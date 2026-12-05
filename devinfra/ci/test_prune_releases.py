@@ -152,15 +152,17 @@ class PruneRepo:
     def get_git_ref(self, ref: str) -> SimpleNamespace:
         return SimpleNamespace(delete=lambda: self.deleted.append(("tag", ref.removeprefix("tags/"))))
 
-    def add_release(self, tag: str, days_old: int, *, draft: bool = False) -> None:
-        date = datetime.now(UTC) - timedelta(days=days_old)
+    def add_release(
+        self, tag: str, days_old: int, *, published_days_old: int | None = None, draft: bool = False
+    ) -> None:
+        now = datetime.now(UTC)
         self.inventory.append(
             SimpleNamespace(
                 tag_name=tag,
                 draft=draft,
                 prerelease=False,
-                created_at=date,
-                published_at=date,
+                created_at=now - timedelta(days=days_old),
+                published_at=now - timedelta(days=published_days_old if published_days_old is not None else days_old),
                 delete_release=lambda: self.deleted.append(("release", tag)),
             )
         )
@@ -254,18 +256,18 @@ def test_no_source_evidence_skips_inventory(repo: PruneRepo, monkeypatch: pytest
     assert repo.deleted == []
 
 
-def test_apply_deletes_at_most_one_bounded_batch(repo: PruneRepo) -> None:
-    for index in range(1, 40):
-        repo.add_release(f"release/example/sha256-{index:012x}", 80)
+def test_apply_prioritizes_oldest_publication_in_one_bounded_batch(repo: PruneRepo) -> None:
     repo.add_release("release/example/sha256-ffffffffffff", 1)
+    # GitHub lists newest publications first. Source dates have the opposite order.
+    for index in range(39, 0, -1):
+        repo.add_release(f"release/example/sha256-{index:012x}", 90 + index, published_days_old=80 - index)
 
     prune_releases.main(["--source-commit", SOURCE, "--apply"])
 
     assert repo.list_calls == 1
     assert len(repo.deleted) == 2 * prune_releases.MAX_DELETES
-    assert repo.deleted[0:2] == [
-        ("release", "release/example/sha256-000000000001"),
-        ("tag", "release/example/sha256-000000000001"),
+    assert [tag for kind, tag in repo.deleted if kind == "release"] == [
+        f"release/example/sha256-{index:012x}" for index in range(1, prune_releases.MAX_DELETES + 1)
     ]
 
 

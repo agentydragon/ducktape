@@ -137,7 +137,8 @@ def main(argv: list[str] | None = None) -> None:
     stale = releases_to_delete(
         releases, pinned=pinned | set(desired.values()), cutoff=datetime.now(UTC) - timedelta(days=RETENTION_DAYS)
     )
-    batch = stale[:MAX_DELETES]
+    publication_dates = {release.tag: release.published_at for release in releases if release.published_at is not None}
+    batch = sorted(stale, key=lambda tag: (publication_dates[tag], tag))[:MAX_DELETES]
     if repo.get_branch("devel").commit.sha != args.source_commit:
         print("Devel advanced during retention planning; discarding plan")
         return

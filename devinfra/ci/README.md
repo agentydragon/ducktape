@@ -207,8 +207,8 @@ maintenance branch, name it `release/<component>/<release-line>`, for example
 ## Release retention
 
 [Retention](../../.github/workflows/prune-releases.yml) reports a batch of up to
-25 deletion candidates daily with a read-only token. It lists releases once over
-REST after selecting the same CI-eligible source as pin sync. Candidates are
+25 deletion candidates daily, oldest publication first, with a read-only token.
+It lists releases once over REST after selecting the same CI-eligible source as pin sync. Candidates are
 public, non-prerelease `release/<component>/sha256-<hash>` releases whose GitHub
 `published_at` is over 30 days old. The newest release by source commit date per
 component, current pins and verified desired tags are protected. A component
