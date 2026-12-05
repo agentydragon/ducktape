@@ -41,7 +41,7 @@ class Release(BaseModel, frozen=True):
 
 
 def pinned_tags(sources: Sources) -> set[str]:
-    """Tags that nix/artifact-pins.json currently fetches from.
+    """Managed tags that nix/artifact-pins.json currently fetches from.
 
     Deleting one of these 404s the nix build, so they are protected regardless of age.
     """
@@ -50,13 +50,14 @@ def pinned_tags(sources: Sources) -> set[str]:
     for pin in sources.pins.values():
         if pin.url.startswith(prefix):
             tag_path, _, _ = urlsplit(pin.url.removeprefix(prefix)).path.rpartition("/")
-            if tag_path:
-                tags.add(unquote(tag_path))
+            tag = unquote(tag_path)
+            if tag_package(tag) is not None:
+                tags.add(tag)
     return tags
 
 
 def releases_to_delete(releases: list[Release], *, pinned: set[str], cutoff: datetime) -> list[str]:
-    """Tags older than the cutoff, minus the ones that must survive.
+    """Managed tags older than the cutoff, minus the ones that must survive.
 
     Two protections, both load-bearing:
 

@@ -260,6 +260,19 @@ py_test(
 )
 
 py_test(
+    name = "test_artifact_pins",
+    srcs = ["test_artifact_pins.py"],
+    data = ["//:nix/artifact-pins.json"],
+    deps = [
+        ":artifacts",
+        ":release_content_hash",
+        "//:conftest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
     name = "test_release_metadata",
     srcs = ["test_release_metadata.py"],
     deps = [

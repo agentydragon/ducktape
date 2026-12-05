@@ -19,7 +19,8 @@ def test_pinned_tags_reads_our_download_urls_and_ignores_foreign_ones():
     sources = Sources(
         pins={
             "example": Pin(
-                url="https://github.com/agentydragon/ducktape/releases/download/example-b4d67e3a82d8/example.whl",
+                url="https://github.com/agentydragon/ducktape/releases/download/"
+                "release%2Fexample%2Fsha256-b4d67e3a82d8/example.whl",
                 sha256="x",
             ),
             "skill-example": Pin(
@@ -30,22 +31,29 @@ def test_pinned_tags_reads_our_download_urls_and_ignores_foreign_ones():
             "foreign": Pin(url="https://github.com/example/foreign/releases/download/5.0.1/foreign", sha256="y"),
         }
     )
-    assert pinned_tags(sources) == {"example-b4d67e3a82d8", "release/skill-example/sha256-cccccccccccc"}
+    assert pinned_tags(sources) == {"release/example/sha256-b4d67e3a82d8", "release/skill-example/sha256-cccccccccccc"}
 
 
 def test_deletes_only_stale_releases():
-    releases = [_release("bbr-aaaaaaaaaaaa", 60), _release("bbr-bbbbbbbbbbbb", 40), _release("bbr-cccccccccccc", 1)]
-    assert releases_to_delete(releases, pinned=set(), cutoff=CUTOFF) == ["bbr-aaaaaaaaaaaa", "bbr-bbbbbbbbbbbb"]
+    releases = [
+        _release("release/example/sha256-aaaaaaaaaaaa", 60),
+        _release("release/example/sha256-bbbbbbbbbbbb", 40),
+        _release("release/example/sha256-cccccccccccc", 1),
+    ]
+    assert releases_to_delete(releases, pinned=set(), cutoff=CUTOFF) == [
+        "release/example/sha256-aaaaaaaaaaaa",
+        "release/example/sha256-bbbbbbbbbbbb",
+    ]
 
 
 def test_keeps_the_newest_release_of_each_package_however_old():
     """A package whose content never changes publishes nothing new, so its live release ages out."""
     releases = [
-        _release("skill-cpap-aaaaaaaaaaaa", 400),
-        _release("bbr-bbbbbbbbbbbb", 90),
-        _release("bbr-cccccccccccc", 80),
+        _release("release/skill-example/sha256-aaaaaaaaaaaa", 400),
+        _release("release/example/sha256-bbbbbbbbbbbb", 90),
+        _release("release/example/sha256-cccccccccccc", 80),
     ]
-    assert releases_to_delete(releases, pinned=set(), cutoff=CUTOFF) == ["bbr-bbbbbbbbbbbb"]
+    assert releases_to_delete(releases, pinned=set(), cutoff=CUTOFF) == ["release/example/sha256-bbbbbbbbbbbb"]
 
 
 def test_keeps_pinned_tags_however_old():
@@ -60,27 +68,35 @@ def test_keeps_pinned_tags_however_old():
     )
     releases = [
         _release("release/example/sha256-aaaaaaaaaaaa", 400),
-        _release("example-bbbbbbbbbbbb", 300),
+        _release("release/example/sha256-bbbbbbbbbbbb", 300),
         _release("release/example/sha256-cccccccccccc", 1),
     ]
-    assert releases_to_delete(releases, pinned=pinned_tags(sources), cutoff=CUTOFF) == ["example-bbbbbbbbbbbb"]
+    assert releases_to_delete(releases, pinned=pinned_tags(sources), cutoff=CUTOFF) == [
+        "release/example/sha256-bbbbbbbbbbbb"
+    ]
 
 
-def test_ignores_tags_that_are_not_content_addressed_releases():
-    releases = [_release("v1.2.3", 400), _release("some-branch-tag", 400), _release("bbr-aaaaaaaaaaaa", 400)]
-    # bbr-aaaaaaaaaaaa survives as its package's newest; the others are not ours to touch.
-    assert releases_to_delete(releases, pinned=set(), cutoff=CUTOFF) == []
+def test_ignores_history_outside_the_release_namespace():
+    releases = [
+        _release("v1.2.3", 400),
+        _release("some-branch-tag", 400),
+        _release("example-aaaaaaa", 400),
+        _release("example-bbbbbbbbbbbb", 300),
+        _release("release/example/sha256-cccccccccccc", 60),
+        _release("release/example/sha256-dddddddddddd", 1),
+    ]
+    assert releases_to_delete(releases, pinned=set(), cutoff=CUTOFF) == ["release/example/sha256-cccccccccccc"]
 
 
 def test_packages_are_independent():
     releases = [
-        _release("example-aaaaaaa", 90),
+        _release("release/example/sha256-aaaaaaaaaaaa", 90),
         _release("release/example/sha256-bbbbbbbbbbbb", 80),
         _release("release/skill-example-check/sha256-cccccccccccc", 90),
-        _release("skill-example-check-dddddddddddd", 80),
+        _release("release/skill-example-check/sha256-dddddddddddd", 80),
     ]
     assert releases_to_delete(releases, pinned=set(), cutoff=CUTOFF) == [
-        "example-aaaaaaa",
+        "release/example/sha256-aaaaaaaaaaaa",
         "release/skill-example-check/sha256-cccccccccccc",
     ]
 
