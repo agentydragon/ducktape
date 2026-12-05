@@ -1,15 +1,14 @@
+// Package policy reconciles declarative policy records through PolicyService.
 package policy
 
 import (
 	"context"
-	"encoding/json"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
+	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
@@ -24,62 +23,57 @@ type PolicyService interface {
 	DeletePolicyBinding(context.Context, *policypb.DeletePolicyBindingRequest, ...grpc.CallOption) (*policypb.DeletePolicyBindingResponse, error)
 }
 
-// Proto field JSON names come from the same Kubernetes API structs used in spec.forProvider.
-func toProto[S proto.Message](from any, to S) (S, error) {
-	data, err := json.Marshal(from)
-	if err != nil {
-		return to, err
-	}
-	return to, protojson.Unmarshal(data, to)
+func keyOf(identity *policypb.PolicyResourceIdentity) records.Key {
+	return records.Key{Name: identity.GetName(), UID: identity.GetUid()}
 }
 
-func sets(service PolicyService) operations[*v1alpha1.PolicySet, *resourcepb.PolicySetSpec] {
-	return operations[*v1alpha1.PolicySet, *resourcepb.PolicySetSpec]{
-		kind: v1alpha1.PolicySetGroupVersionKind,
-		desired: func(cr *v1alpha1.PolicySet) (*resourcepb.PolicySetSpec, error) {
-			return toProto(cr.Spec.ForProvider, &resourcepb.PolicySetSpec{})
+func sets(service PolicyService) records.Operations[*v1alpha1.PolicySet, *resourcepb.PolicySetSpec] {
+	return records.Operations[*v1alpha1.PolicySet, *resourcepb.PolicySetSpec]{
+		Kind: v1alpha1.PolicySetGroupVersionKind,
+		Desired: func(cr *v1alpha1.PolicySet) (*resourcepb.PolicySetSpec, error) {
+			return records.ToProto(cr.Spec.ForProvider, &resourcepb.PolicySetSpec{})
 		},
-		get: func(ctx context.Context, name, createKey string) (record[*resourcepb.PolicySetSpec], error) {
+		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.PolicySetSpec], error) {
 			response, err := service.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: name, CreateIdempotencyKey: createKey})
 			got := response.GetPolicySet()
-			return record[*resourcepb.PolicySetSpec]{identity: got.GetIdentity(), spec: got.GetSpec()}, err
+			return records.Record[*resourcepb.PolicySetSpec]{Key: keyOf(got.GetIdentity()), Spec: got.GetSpec()}, err
 		},
-		create: func(ctx context.Context, name, key string, spec *resourcepb.PolicySetSpec) error {
+		Create: func(ctx context.Context, name, key string, spec *resourcepb.PolicySetSpec) error {
 			_, err := service.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: name, IdempotencyKey: key, Spec: spec})
 			return err
 		},
-		update: func(ctx context.Context, key recordKey, spec *resourcepb.PolicySetSpec) error {
-			_, err := service.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{Name: key.name, RecordUid: key.recordUID, Spec: spec})
+		Update: func(ctx context.Context, key records.Key, spec *resourcepb.PolicySetSpec) error {
+			_, err := service.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{Name: key.Name, RecordUid: key.UID, Spec: spec})
 			return err
 		},
-		delete: func(ctx context.Context, key recordKey) error {
-			_, err := service.DeletePolicySet(ctx, &policypb.DeletePolicySetRequest{Name: key.name, RecordUid: key.recordUID})
+		Delete: func(ctx context.Context, key records.Key) error {
+			_, err := service.DeletePolicySet(ctx, &policypb.DeletePolicySetRequest{Name: key.Name, RecordUid: key.UID})
 			return err
 		},
 	}
 }
 
-func bindings(service PolicyService) operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec] {
-	return operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec]{
-		kind: v1alpha1.PolicyBindingGroupVersionKind,
-		desired: func(cr *v1alpha1.PolicyBinding) (*resourcepb.PolicyBindingSpec, error) {
-			return toProto(cr.Spec.ForProvider, &resourcepb.PolicyBindingSpec{})
+func bindings(service PolicyService) records.Operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec] {
+	return records.Operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec]{
+		Kind: v1alpha1.PolicyBindingGroupVersionKind,
+		Desired: func(cr *v1alpha1.PolicyBinding) (*resourcepb.PolicyBindingSpec, error) {
+			return records.ToProto(cr.Spec.ForProvider, &resourcepb.PolicyBindingSpec{})
 		},
-		get: func(ctx context.Context, name, createKey string) (record[*resourcepb.PolicyBindingSpec], error) {
+		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.PolicyBindingSpec], error) {
 			response, err := service.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: name, CreateIdempotencyKey: createKey})
 			got := response.GetBinding()
-			return record[*resourcepb.PolicyBindingSpec]{identity: got.GetIdentity(), spec: got.GetSpec()}, err
+			return records.Record[*resourcepb.PolicyBindingSpec]{Key: keyOf(got.GetIdentity()), Spec: got.GetSpec()}, err
 		},
-		create: func(ctx context.Context, name, key string, spec *resourcepb.PolicyBindingSpec) error {
+		Create: func(ctx context.Context, name, key string, spec *resourcepb.PolicyBindingSpec) error {
 			_, err := service.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{Name: name, IdempotencyKey: key, Spec: spec})
 			return err
 		},
-		update: func(ctx context.Context, key recordKey, spec *resourcepb.PolicyBindingSpec) error {
-			_, err := service.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{Name: key.name, RecordUid: key.recordUID, Spec: spec})
+		Update: func(ctx context.Context, key records.Key, spec *resourcepb.PolicyBindingSpec) error {
+			_, err := service.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{Name: key.Name, RecordUid: key.UID, Spec: spec})
 			return err
 		},
-		delete: func(ctx context.Context, key recordKey) error {
-			_, err := service.DeletePolicyBinding(ctx, &policypb.DeletePolicyBindingRequest{Name: key.name, RecordUid: key.recordUID})
+		Delete: func(ctx context.Context, key records.Key) error {
+			_, err := service.DeletePolicyBinding(ctx, &policypb.DeletePolicyBindingRequest{Name: key.Name, RecordUid: key.UID})
 			return err
 		},
 	}
@@ -87,11 +81,11 @@ func bindings(service PolicyService) operations[*v1alpha1.PolicyBinding, *resour
 
 func Setup(mgr ctrl.Manager, service policypb.PolicyServiceClient) error {
 	if err := ctrl.NewControllerManagedBy(mgr).Named("agentplane-policy-binding").For(&v1alpha1.PolicyBinding{}).
-		Complete(newReconciler(mgr, bindings(service))); err != nil {
+		Complete(records.NewReconciler(mgr, bindings(service))); err != nil {
 		return err
 	}
 	if err := ctrl.NewControllerManagedBy(mgr).Named("agentplane-policy-set").For(&v1alpha1.PolicySet{}).
-		Complete(newReconciler(mgr, sets(service))); err != nil {
+		Complete(records.NewReconciler(mgr, sets(service))); err != nil {
 		return err
 	}
 	return setupKubernetesIntents(mgr, service)

@@ -36,6 +36,8 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
                 "schema": {"properties": {"testArgument": {"type": "string"}}, "required": ["testArgument"]},
             },
         }
+        pod_template = {"spec": {"containers": [{"name": "test-runtime", "image": "test-image:1"}]}}
+        state_volume = {"name": "test-state", "claim": {}, "layout": {"type": "DirectoryTree"}}
         for kind, plural, valid, invalid in (
             ("ManagedServiceAccount", "managedserviceaccounts", {}, {"expiresAt": "invalid"}),
             (
@@ -52,6 +54,12 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
             ),
             ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
             ("PolicySet", "policysets", {"rules": [action_rule]}, {"rules": [{"type": "egress"}]}),
+            (
+                "EnvironmentTemplate",
+                "environmenttemplates",
+                {"pod": pod_template, "stateVolume": state_volume},
+                {"pod": pod_template, "vm": {}, "stateVolume": state_volume},
+            ),
         ):
             admitted = await api.create_namespaced_custom_object(
                 GROUP, "v1alpha1", "test", plural, _resource(kind, "valid", valid)

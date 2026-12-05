@@ -15,7 +15,7 @@ type PolicyBindingSpec struct {
 
 type PolicyBindingStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
-	AtProvider                 PolicyObservation `json:"atProvider,omitempty"`
+	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
 }
 
 // PolicyBinding manages one PolicyService PolicyBinding named by metadata.name. The provider connects with its own
@@ -34,7 +34,7 @@ type PolicyBinding struct {
 	Status            PolicyBindingStatus `json:"status,omitempty"`
 }
 
-func (cr *PolicyBinding) PolicyObservation() *PolicyObservation { return &cr.Status.AtProvider }
+func (cr *PolicyBinding) RecordObservation() *RecordObservation { return &cr.Status.AtProvider }
 
 // +kubebuilder:object:root=true
 type PolicyBindingList struct {

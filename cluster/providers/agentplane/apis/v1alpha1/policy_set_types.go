@@ -8,8 +8,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-type PolicyObservation struct {
-	// UID identifies the PolicyService record independently of the Kubernetes declaration's UID.
+type RecordObservation struct {
+	// UID identifies the service's record independently of the Kubernetes declaration's UID.
 	UID string `json:"uid,omitempty"`
 }
 
@@ -20,7 +20,7 @@ type PolicySetSpec struct {
 
 type PolicySetStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
-	AtProvider                 PolicyObservation `json:"atProvider,omitempty"`
+	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
 }
 
 // PolicySet manages one PolicyService PolicySet named by metadata.name. The provider connects with its own
@@ -39,7 +39,7 @@ type PolicySet struct {
 	Status            PolicySetStatus `json:"status,omitempty"`
 }
 
-func (cr *PolicySet) PolicyObservation() *PolicyObservation { return &cr.Status.AtProvider }
+func (cr *PolicySet) RecordObservation() *RecordObservation { return &cr.Status.AtProvider }
 
 // +kubebuilder:object:root=true
 type PolicySetList struct {

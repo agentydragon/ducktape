@@ -26,6 +26,7 @@ var (
 // Managed kind metadata.
 var (
 	StandingWorkloadRegistrationGroupVersionKind = SchemeGroupVersion.WithKind("StandingWorkloadRegistration")
+	EnvironmentTemplateGroupVersionKind          = SchemeGroupVersion.WithKind("EnvironmentTemplate")
 	EgressCredentialGroupVersionKind             = SchemeGroupVersion.WithKind("EgressCredential")
 	ManagedServiceAccountGroupVersionKind        = SchemeGroupVersion.WithKind("ManagedServiceAccount")
 	ServiceAccountGrantGroupVersionKind          = SchemeGroupVersion.WithKind("ServiceAccountGrant")
