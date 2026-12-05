@@ -79,6 +79,7 @@ py_library(
         ":publication_test_verdicts",
         ":release_assets",
         ":release_content_hash",
+        ":release_lookup",
         "//devinfra/buildbuddy/ci:bes",
     ],
 )
@@ -134,6 +135,11 @@ py_library(
     name = "release_content_hash",
     srcs = ["release_content_hash.py"],
     visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "release_lookup",
+    srcs = ["release_lookup.py"],
 )
 
 py_library(
@@ -259,6 +265,7 @@ py_test(
         ":publication_test_verdicts",
         ":release_assets",
         ":release_content_hash",
+        ":release_lookup",
         "//devinfra/buildbuddy/ci:bes",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -294,6 +301,16 @@ py_test(
     srcs = ["test_release_content_hash.py"],
     deps = [
         ":release_content_hash",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_release_lookup",
+    srcs = ["test_release_lookup.py"],
+    deps = [
+        ":release_lookup",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
