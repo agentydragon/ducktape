@@ -158,6 +158,33 @@ func TestGitLandedPatchesPreserveWhitespace(t *testing.T) {
 	}
 }
 
+func TestMergeProofBatchContinuesAfterConflict(t *testing.T) {
+	path := createGitRepository(t)
+	tree := fixtureWorktree(t, path, "conflict")
+	const name = "file\nname"
+	writeFixture(t, filepath.Join(tree, name), []byte("some work"))
+	fixtureGit(t, tree, "add", "--", name)
+	fixtureGit(t, tree, "commit", "-m", "side")
+	conflict := fixtureGit(t, tree, "rev-parse", "HEAD")
+	writeFixture(t, filepath.Join(path, name), []byte("different work"))
+	fixtureGit(t, path, "add", "--", name)
+	fixtureGit(t, path, "commit", "-m", "main")
+	setFixtureDefault(t, path)
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.mergeBatch = new(mergeProofBatch)
+	defer repo.mergeBatch.close()
+	if repo.sameTreeAfterMerge(t.Context(), conflict) {
+		t.Fatal("conflicting merge was classified as a no-op")
+	}
+	batch := repo.mergeBatch.cmd
+	if !repo.sameTreeAfterMerge(t.Context(), repo.mainTip) || batch == nil || repo.mergeBatch.cmd != batch {
+		t.Fatal("a conflict prevented the same batch from proving a later no-op")
+	}
+}
+
 func TestGitLandedPatchesCompareBinaryPaths(t *testing.T) {
 	path := createGitRepository(t)
 	for _, file := range []string{"a.bin", "b.bin", "c.bin"} {
@@ -522,8 +549,11 @@ func TestGitWorktreeProofRunsWhileBranchProofsAreBusy(t *testing.T) {
 	wrapper := filepath.Join(bin, "git")
 	writeFixture(t, wrapper, []byte(`#!/bin/sh
 if [ "$3" = merge-tree ]; then
-    touch "$GC_PROOF_DIR/$7.started"
+    read -r main tip
+    touch "$GC_PROOF_DIR/$tip.started"
     while [ ! -f "$GC_PROOF_DIR/release" ]; do sleep 0.02; done
+    { printf '%s %s\n' "$main" "$tip"; cat; } | "$GC_REAL_GIT" "$@"
+    exit $?
 fi
 exec "$GC_REAL_GIT" "$@"
 `))

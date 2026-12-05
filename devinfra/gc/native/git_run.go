@@ -362,6 +362,9 @@ func runGitPipeline(
 	defer close(branchJobs)
 	for _, jobs := range []chan gitProofJob{worktreeJobs, branchJobs, branchJobs} {
 		workers.Go(func() {
+			repo := repo
+			repo.mergeBatch = new(mergeProofBatch)
+			defer repo.mergeBatch.close()
 			for job := range jobs {
 				proved <- gitInspection{job.target, classifyGitItem(ctx, repo, job.target, job.prs, ancestry)}
 			}
