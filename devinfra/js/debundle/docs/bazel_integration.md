@@ -8,7 +8,7 @@ is no combined rule or target-family macro that can silently start another
 analysis when adding a spec variant.
 
 ```python
-load("@ducktape//devinfra/js/debundle:pipeline.bzl", "debundle_analysis", "debundle_apply")
+load("@ducktape//devinfra/js/debundle/rust_pipeline:pipeline.bzl", "debundle_analysis", "debundle_apply")
 
 _TREE = {
     "input_data": ["//path/to:bundle_inputs"],
@@ -161,7 +161,7 @@ Declare a `debundle_cli` target for the graph you want to inspect. Its runfiles
 carry the exported graph and any generated relocation roots.
 
 ```python
-load("@ducktape//devinfra/js/debundle:debundle_cli.bzl", "debundle_cli")
+load("@ducktape//devinfra/js/debundle/rust_pipeline:debundle_cli.bzl", "debundle_cli")
 
 debundle_cli(
     name = "inspect_graph",
@@ -253,7 +253,7 @@ capability. Diagnostic binaries can still be run directly as Bazel targets.
 Build the native CLI and runner optimized for large captured programs and contract audits:
 
 ```sh
-bbr build -c opt //devinfra/js/debundle:debundle //devinfra/js/debundle:debundle-run
+bbr build -c opt //devinfra/js/debundle/rust_pipeline:debundle //devinfra/js/debundle/rust_pipeline:debundle-run
 ```
 
 The Rust executable follows the requested Bazel compilation mode. The optimized
@@ -355,7 +355,7 @@ stub; its header lists the report files and the `PERF_*` knobs:
 
 ```sh
 PERF_RECORD_FREQ=49 \
-  devinfra/js/debundle/perf_wrapper.sh --output-dir /tmp/debundle-profile -- \
+  devinfra/js/debundle/rust_pipeline/perf_wrapper.sh --output-dir /tmp/debundle-profile -- \
   <debundle-run> <transform args...>
 ```
 

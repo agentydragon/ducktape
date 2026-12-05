@@ -1,7 +1,8 @@
 """Action-level controls for the public debundle pipeline's report flags."""
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
-load("//devinfra/js/debundle:pipeline.bzl", "debundle_analysis", "debundle_apply", "debundle_resolve_placement", "debundle_resolve_placements")
+load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placement", "debundle_resolve_placements")
+load("//devinfra/js/debundle/rust_pipeline:pipeline.bzl", "debundle_analysis", "debundle_apply")
 
 _BaselineActions = provider(fields = ["actions"])
 _DebundleCliContract = provider(fields = ["args", "runfiles"])

@@ -96,12 +96,12 @@
       "release": "claude-hook"
     },
     "debundle": {
-      "target": "//devinfra/js/debundle:debundle",
+      "target": "//devinfra/js/debundle/rust_pipeline:debundle",
       "filename": "debundle",
       "release": "debundle"
     },
     "debundle-run": {
-      "target": "//devinfra/js/debundle:debundle-run",
+      "target": "//devinfra/js/debundle/rust_pipeline:debundle-run",
       "filename": "debundle-run",
       "release": "debundle"
     },

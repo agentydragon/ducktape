@@ -92,7 +92,7 @@ rust_test(
         "--ignored",
         "work_bounds",
     ],
-    crate = "//devinfra/js/debundle:analysis",
+    crate = "//devinfra/js/debundle/rust_pipeline:analysis",
     edition = "2024",
     tags = [
         "bench",

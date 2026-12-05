@@ -2521,7 +2521,7 @@ not the module level. A large SCC closing through one
 constraining `(mod_A, mod_B)` edge surfaces as "binding `a` in
 `mod_A` reads binding `b` in `mod_B` at-init; move them together,"
 not "you have a cycle of many modules." See
-[`render_cycle_summary`](../validation/render.rs) for the
+[`render_cycle_summary`](../rust_pipeline/validation/render.rs) for the
 binding-pair blame format.
 
 ### Corollary: the role of the validator
@@ -3237,7 +3237,7 @@ debundler normally does not rewrite program structure. Lazy read edges still emi
 Pass 2 checks whether the remaining graph admits a valid concrete import
 schedule.
 
-`render_cycle_summary` (<../validation/render.rs>) names the binding pairs to
+`render_cycle_summary` (<../rust_pipeline/validation/render.rs>) names the binding pairs to
 colocate, per blocking SCC.
 
 ## Architecture
@@ -3269,7 +3269,7 @@ YAML conventions.
 
 The authoritative stage sequence — which stages exist, which module
 implements each, and when each runs — is the fixed composition in
-`run_transform` (<../pipeline.rs>); this doc does not
+`run_transform` (<../rust_pipeline/pipeline.rs>); this doc does not
 mirror it. The shape to know: spec load/validate → chunk load/prepare
 (one parallel per-chunk SWC parse) → artifact indexes → the read-only
 `build_vendor_resolution_plan` → `materialize_logical_modules` (frontend
@@ -3280,15 +3280,15 @@ optional tree/harness outputs.
 
 Frontend source structure (<../selectors/ownership/chunk_ast.rs>) and chunk
 analysis (statement facts and dependency graph construction —
-<../facts/mod.rs>, <../rust_pipeline/graph>) feed the materialization stages that carry
+<../rust_pipeline/facts/mod.rs>, <../rust_pipeline/graph>) feed the materialization stages that carry
 design invariants:
 
 1. **Binding assignment** → a per-binding `ModuleId`
    (`BindingKind::Owned`) from the spec's explicit member list. Bindings
    with no spec entry default to the entry destination; nothing pulls
    implicitly. (See [Spec explicitness](#spec-explicitness-and-diagnostics).)
-2. **Quotient + validation** (<../rust_pipeline/graph>, <../realizability/mod.rs>,
-   <../validation.rs>) — collapses source units by destination, aggregates edge
+2. **Quotient + validation** (<../rust_pipeline/graph>, <../rust_pipeline/realizability/mod.rs>,
+   <../rust_pipeline/validation.rs>) — collapses source units by destination, aggregates edge
    reasons, and runs the realizability gate over the result; a rejection
    aborts the pipeline with the cycle evidence.
 3. **Diagnostics projections** — cycle evidence, atomic-group conflicts,
@@ -3698,7 +3698,7 @@ declaration in the chunk is recorded as an `UnmatchedSpecClaim`
 (<../rust_pipeline/lowering/materialize/plan_builder.rs>); lowering continues as if the
 member were absent, so the claim neither moves the binding nor adds an export.
 Final validation rejects the full list across chunks before writing the accepted
-JS tree, browser harness, vendor assets, or their manifest (<../reconstruction.rs>). Diagnostic
+JS tree, browser harness, vendor assets, or their manifest (<../rust_pipeline/reconstruction.rs>). Diagnostic
 reports remain available for inspection. The named destination would otherwise
 be one export short.
 
@@ -3903,7 +3903,7 @@ materializer/emitter path for no behavior change, so the layers stay.
 A string that identifies a thing of a known kind gets a newtype; untyped
 `String` is reserved for free-form text (error messages, log lines, the
 actual JavaScript identifier _as text_). The identifier types live in
-<../ids.rs> and <../rust_pipeline/graph>: `ChunkId` (an index interned by `ChunkTable`),
+<../rust_pipeline/ids.rs> and <../rust_pipeline/graph>: `ChunkId` (an index interned by `ChunkTable`),
 `ModuleId` (the in-process dense module handle), `SourceUnitOrdinal`,
 `SourceUnitId` and `DependencyEdgeId`. A
 module's public identity is `spec::ModulePath`, never a `ModuleId`
@@ -3970,7 +3970,7 @@ exploration before crossing the relevant phase.
    added.
 2. **Lazy-position completeness.** `reads_at_init` is implemented
    as a visitor that descends into eager positions and stops at
-   lazy positions (<../rust_pipeline/analysis_domain/lazy_boundary.rs>). Function, arrow, method,
+   lazy positions (<../source/lazy_boundary.rs>). Function, arrow, method,
    getter/setter and constructor bodies and instance class-field initializers
    are lazy; `extends` clauses, decorator expressions, computed member keys,
    static fields and static blocks are eager. Open: an exhaustive table of unit
@@ -4009,16 +4009,16 @@ contract is in <../SPEC.md>
 
 ## File references
 
-- [`cli/mod.rs`](../rust_pipeline/cli/mod.rs) dispatches commands. [`transform_command.rs`](../transform_command.rs)
-  and [`analyze_command.rs`](../analyze_command.rs) turn CLI inputs into typed
+- [`cli/mod.rs`](../rust_pipeline/cli/mod.rs) dispatches commands. [`transform_command.rs`](../rust_pipeline/transform_command.rs)
+  and [`analyze_command.rs`](../rust_pipeline/analyze_command.rs) turn CLI inputs into typed
   requests.
-- [`pipeline.rs`](../pipeline.rs) composes the transform stages.
-  [`prepare_chunks.rs`](../prepare_chunks.rs) parses and indexes a
-  [`SourceProgram`](../artifacts/source_program.rs).
+- [`pipeline.rs`](../rust_pipeline/pipeline.rs) composes the transform stages.
+  [`prepare_chunks.rs`](../rust_pipeline/prepare_chunks.rs) parses and indexes a
+  [`SourceProgram`](../rust_pipeline/artifacts/source_program.rs).
 - [`spec/spec_tree.rs`](../spec/spec_tree.rs) compiles the authoring tree.
   [`spec_resolution.rs`](../resolver/spec_resolution.rs) projects claims into the shared
   [selector resolver](../selectors/resolution/).
-- [`facts/analyze.rs`](../facts/analyze.rs) analyzes `StatementFacts`.
+- [`facts/analyze.rs`](../rust_pipeline/facts/analyze.rs) analyzes `StatementFacts`.
   [`facts/sync_effects/execution_index/`](../rust_pipeline/facts/sync_effects/execution_index)
   (a crate) collects synchronous execution facts for the interpreter above it.
   The value model ([`value_model/`](../rust_pipeline/facts/sync_effects/value_model)) and the
@@ -4030,14 +4030,14 @@ contract is in <../SPEC.md>
   [`graph/atomic_groups.rs`](../rust_pipeline/graph/atomic_groups.rs) computes source-unit
   colocation groups. [`peel/`](../rust_pipeline/peel) searches residual placements.
 - [`graph/assignment_assembly.rs`](../rust_pipeline/graph/assignment_assembly.rs) assembles claims.
-  [`realizability/mod.rs`](../realizability/mod.rs) checks realizability and
-  [`validation.rs`](../validation.rs) reports assignment verdicts.
+  [`realizability/mod.rs`](../rust_pipeline/realizability/mod.rs) checks realizability and
+  [`validation.rs`](../rust_pipeline/validation.rs) reports assignment verdicts.
 - [`lowering/`](../rust_pipeline/lowering) splits accepted assignments. [`vendor/`](../rust_pipeline/vendor)
-  prepares substitutions. Finalized [`EmissionFiles`](../artifacts/emission_files.rs)
+  prepares substitutions. Finalized [`EmissionFiles`](../rust_pipeline/artifacts/emission_files.rs)
   own the output files and indexes.
-- [`reconstruction.rs`](../reconstruction.rs) validates finalized files,
+- [`reconstruction.rs`](../rust_pipeline/reconstruction.rs) validates finalized files,
   including exports, vendor consumers, and unresolved claims.
-  [`artifacts/write_tree.rs`](../artifacts/write_tree.rs) renders accepted scripts
+  [`artifacts/write_tree.rs`](../rust_pipeline/artifacts/write_tree.rs) renders accepted scripts
   from the resulting `ValidatedPlan` and writes output reports.
 
 ## Conventions for updating this doc

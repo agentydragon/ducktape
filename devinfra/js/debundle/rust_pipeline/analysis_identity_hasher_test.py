@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import pytest_bazel
 
-from devinfra.js.debundle.analysis_identity_hasher import (
+from devinfra.js.debundle.rust_pipeline.analysis_identity_hasher import (
     AnalysisManifest,
     RootFragment,
     analysis_digest,

@@ -103,7 +103,7 @@ perf stat -r 5 -- /tmp/debundle-after spec audit-contracts \
   --policy-key peer0 --max-probes 12 --format json > /tmp/audit-after.jsons
 ```
 
-Use [perf_wrapper.sh](../../perf_wrapper.sh) for a separate sampled profile. Keep
+Use [perf_wrapper.sh](../perf_wrapper.sh) for a separate sampled profile. Keep
 profiling and timing runs separate. The timing recipe's stdout contains five
 consecutive reports; compare every report, allowing only engine provenance to
 differ. Keep mixed accept/reject and stale-input controls in the Bazel tests.

@@ -1,4 +1,4 @@
-load("//devinfra/js/debundle:pipeline.bzl", "debundle_analysis", "debundle_apply")
+load("//devinfra/js/debundle/rust_pipeline:pipeline.bzl", "debundle_analysis", "debundle_apply")
 
 package(
     default_testonly = True,

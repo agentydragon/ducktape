@@ -9,9 +9,9 @@ _INPUT_RUNFILES = {
 }
 
 _BENCH_BINARIES = {
-    "DEBUNDLE_BENCH_CANDIDATE_ANALYZER": "//devinfra/js/debundle:debundle_analyze",
-    "DEBUNDLE_BENCH_CANDIDATE_RUNNER": "//devinfra/js/debundle:debundle-run",
-    "DEBUNDLE_BENCH_CANDIDATE_PROJECTOR": "//devinfra/js/debundle:debundle_project_analysis",
+    "DEBUNDLE_BENCH_CANDIDATE_ANALYZER": "//devinfra/js/debundle/rust_pipeline:debundle_analyze",
+    "DEBUNDLE_BENCH_CANDIDATE_RUNNER": "//devinfra/js/debundle/rust_pipeline:debundle-run",
+    "DEBUNDLE_BENCH_CANDIDATE_PROJECTOR": "//devinfra/js/debundle/rust_pipeline:debundle_project_analysis",
 }
 
 _INPUT_DATA = _INPUT_RUNFILES.values() + [

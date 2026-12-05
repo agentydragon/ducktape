@@ -5,34 +5,6 @@ load(":optimized_cc_library.bzl", "optimized_cc_library")
 
 package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
 
-rust_library(
-    name = "anonymous_resolution",
-    srcs = ["anonymous_resolution.rs"],
-    crate_root = "anonymous_resolution.rs",
-    edition = "2024",
-    deps = [
-        ":selector_outcome",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle/resolver:spec_resolution",
-        "//devinfra/js/debundle/rust_pipeline/graph",
-        "//devinfra/js/debundle/selectors/matching/source_match",
-        "//devinfra/js/debundle/selectors/resolution/selector_resolve",
-        "//devinfra/js/debundle/source:graph_provenance",
-        "//devinfra/js/debundle/source:js_ast",
-        "//devinfra/js/debundle/source:source_identity",
-        "//devinfra/js/debundle/spec",
-        "//devinfra/js/debundle/spec:spec_modules",
-        "@crates//:anyhow",
-        "@crates//:swc_ecma_ast",
-    ],
-)
-
-rust_test(
-    name = "anonymous_resolution_test",
-    crate = ":anonymous_resolution",
-    edition = "2024",
-)
-
 # The selector resolver's own source-unit census (kinds, declarations, references).
 rust_library(
     name = "source_unit_census",

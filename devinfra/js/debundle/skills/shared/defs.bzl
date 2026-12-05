@@ -76,7 +76,7 @@ _DEBUNDLE_REFERENCES = [
         srcs = [
             "//devinfra/js/debundle:README.md",
             "//devinfra/js/debundle:SPEC.md",
-            "//devinfra/js/debundle:perf_wrapper.sh",
+            "//devinfra/js/debundle/rust_pipeline:perf_wrapper.sh",
         ],
         prefix = "references",
     ),
