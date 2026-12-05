@@ -1478,8 +1478,15 @@ lean_library(
         ":module_files",
         ":operations_graph",
         ":operations_move",
+        ":operations_reference",
         ":operations_resolved",
     ],
+)
+
+lean_library(
+    name = "operations_reference",
+    srcs = ["EsmSplit/Approaches/Operations/Reference.lean"],
+    deps = [":corejs_link_world"],
 )
 
 lean_cli_binary(
