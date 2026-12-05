@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/prometheus/procfs"
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 )
 
@@ -319,29 +321,93 @@ func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneS
 	return candidate, "clean, idle checkouts and local work proven landed"
 }
 
-func clonePRs(ctx context.Context, repo gitRepository, names []string, lookup pullRequests, events chan<- any) map[string][]pullRequest {
-	if lookup == nil || len(names) == 0 {
+type clonePRResult struct {
+	ready chan struct{}
+	prs   []pullRequest
+}
+
+type clonePRCache struct {
+	mu   sync.Mutex
+	refs map[string]*clonePRResult
+}
+
+// Each worker claims only the names it introduces. A different clone can use
+// a shared name as soon as its batch arrives, even if other batches are slow.
+func (cache *clonePRCache) check(ctx context.Context, repo gitRepository, refs []gitBranch, lookup pullRequests, events chan<- any) map[string][]pullRequest {
+	if lookup == nil {
 		return nil
 	}
+	results := map[string]*clonePRResult{}
+	var claimed []string
+	cache.mu.Lock()
+	for _, ref := range refs {
+		if !strings.HasPrefix(ref.ref, "refs/heads/") {
+			continue
+		}
+		result := cache.refs[ref.ref]
+		if result == nil {
+			result = &clonePRResult{ready: make(chan struct{})}
+			cache.refs[ref.ref] = result
+			claimed = append(claimed, ref.ref)
+		}
+		results[ref.ref] = result
+	}
+	cache.mu.Unlock()
+	if len(claimed) != 0 {
+		fetchClonePRs(ctx, repo, claimed, results, lookup, events)
+	}
+
+	prs := make(map[string][]pullRequest, len(results))
+	for ref, result := range results {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-result.ready:
+			prs[ref] = result.prs
+		}
+	}
+	return prs
+}
+
+func fetchClonePRs(ctx context.Context, repo gitRepository, claimed []string, results map[string]*clonePRResult,
+	lookup pullRequests, events chan<- any,
+) {
 	batches := make(chan pullRequestBatch)
 	go func() {
 		defer close(batches)
-		lookup(ctx, repo, names, batches)
+		lookup(ctx, repo, claimed, batches)
 	}()
 	events <- gitCheckingPRs{true}
 	defer func() { events <- gitCheckingPRs{false} }()
-	prs := map[string][]pullRequest{}
+	pending := make(map[string]*clonePRResult, len(claimed))
+	for _, ref := range claimed {
+		pending[ref] = results[ref]
+	}
 	var lookupErr error
 	for batch := range batches {
 		lookupErr = errors.Join(lookupErr, batch.err)
-		for ref, values := range batch.prs {
-			prs[ref] = values
+		for _, ref := range batch.refs {
+			if result := pending[ref]; result != nil {
+				result.prs = batch.prs[ref]
+				close(result.ready)
+				delete(pending, ref)
+			}
 		}
+	}
+	// Fall back to local proof for names omitted by an unavailable lookup.
+	for _, result := range pending {
+		close(result.ready)
 	}
 	if lookupErr != nil && ctx.Err() == nil {
 		events <- gitProblem{lookupErr, false}
 	}
-	return prs
+}
+
+type cloneRemovalJob struct {
+	clone    foreignClone
+	snapshot cloneSnapshot
+	finding  gitFinding
+	prs      map[string][]pullRequest
 }
 
 func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktree, plan gitPlan, events chan<- any) {
@@ -361,53 +427,70 @@ func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktr
 		inventory.filesystems = measureFilesystems(paths)
 	}
 	events <- inventory
-	type inspectedClone struct {
-		clone    foreignClone
-		snapshot cloneSnapshot
-	}
-	var inspections []inspectedClone
-	var names []string
-	for _, clone := range clones {
-		if ctx.Err() != nil {
-			return
-		}
-		snapshot, err := clone.snapshot(ctx, trees)
-		if err != nil {
-			events <- gitFinding{gitForeignClones, clone.root, review, err.Error()}
-			continue
-		}
-		inspections = append(inspections, inspectedClone{clone, snapshot})
-		if clone.checkPRs {
-			for _, ref := range snapshot.refs {
-				if strings.HasPrefix(ref.ref, "refs/heads/") {
-					names = append(names, ref.ref)
+	var deletes chan cloneRemovalJob
+	if plan.deleteForeignClones {
+		deletes = make(chan cloneRemovalJob, len(clones))
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for job := range deletes {
+				if ctx.Err() == nil {
+					removeForeignClone(ctx, repo, job, events)
 				}
 			}
-		}
+		}()
+		defer func() {
+			close(deletes)
+			<-done
+		}()
 	}
-	checked := clonePRs(ctx, repo, names, plan.lookup, events)
-	for _, inspection := range inspections {
+
+	prsCache := clonePRCache{refs: map[string]*clonePRResult{}}
+	var scans errgroup.Group
+	scans.SetLimit(2)
+	for _, clone := range clones {
 		if ctx.Err() != nil {
-			return
+			break
 		}
-		clone, snapshot := inspection.clone, inspection.snapshot
-		finding := gitFinding{kind: gitForeignClones, item: clone.root}
-		var prs map[string][]pullRequest
-		if clone.checkPRs {
-			prs = checked
-		}
-		finding.verdict, finding.reason = inspectForeignClone(ctx, repo, snapshot, prs, clone.bases)
-		events <- finding
-		if finding.verdict != candidate || !plan.deleteForeignClones || ctx.Err() != nil {
-			continue
-		}
-		outcome := gitRemoval(finding, clone.remove(ctx, repo, snapshot, prs))
-		events <- outcome
-		if outcome.status == removed {
-			for _, base := range clone.bases {
-				if _, err := os.Lstat(base.workspace); errors.Is(err, os.ErrNotExist) {
-					events <- gitRemovedCloneWorkspace(base.workspace)
+		scans.Go(func() error {
+			if ctx.Err() != nil {
+				return nil
+			}
+			snapshot, err := clone.snapshot(ctx, trees)
+			if err != nil {
+				if ctx.Err() == nil {
+					events <- gitFinding{gitForeignClones, clone.root, review, err.Error()}
 				}
+				return nil
+			}
+			var prs map[string][]pullRequest
+			if clone.checkPRs {
+				prs = prsCache.check(ctx, repo, snapshot.refs, plan.lookup, events)
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
+			finding := gitFinding{kind: gitForeignClones, item: clone.root}
+			finding.verdict, finding.reason = inspectForeignClone(ctx, repo, snapshot, prs, clone.bases)
+			if ctx.Err() == nil {
+				events <- finding
+				if finding.verdict == candidate && deletes != nil {
+					deletes <- cloneRemovalJob{clone, snapshot, finding, prs}
+				}
+			}
+			return nil
+		})
+	}
+	_ = scans.Wait()
+}
+
+func removeForeignClone(ctx context.Context, repo gitRepository, job cloneRemovalJob, events chan<- any) {
+	outcome := gitRemoval(job.finding, job.clone.remove(ctx, repo, job.snapshot, job.prs))
+	events <- outcome
+	if outcome.status == removed {
+		for _, base := range job.clone.bases {
+			if _, err := os.Lstat(base.workspace); errors.Is(err, os.ErrNotExist) {
+				events <- gitRemovedCloneWorkspace(base.workspace)
 			}
 		}
 	}
