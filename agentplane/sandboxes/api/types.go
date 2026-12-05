@@ -91,7 +91,7 @@ type SandboxTemplateSpec struct {
 type SandboxSpec struct {
 	// Template names an Environments template, read again at every start.
 	Template string `json:"template"`
-	Running bool `json:"running"`
+	Running  bool   `json:"running"`
 	// WakeOnSend allows queued delivery to request an automatic resume when it needs a suspended
 	// Sandbox. Caller lifecycle authority is checked separately, and a requested stop stays sticky.
 	WakeOnSend bool `json:"wakeOnSend,omitempty"`
@@ -230,11 +230,11 @@ type SandboxStatus struct {
 	OperatingMode OperatingMode `json:"operatingMode,omitempty"`
 	// SuspendedBy is why the Sandbox is suspended. `Idle` keeps a Sandbox stopped that `spec.running` says to run,
 	// and SuspendedAtWakeGeneration is the `spec.wakeGeneration` it stopped it at.
-	SuspendedBy *SuspendedBy `json:"suspendedBy,omitempty"`
-	SuspendedAtWakeGeneration *int64 `json:"suspendedAtWakeGeneration,omitempty"`
+	SuspendedBy               *SuspendedBy `json:"suspendedBy,omitempty"`
+	SuspendedAtWakeGeneration *int64       `json:"suspendedAtWakeGeneration,omitempty"`
 	// StopStage is how far the controller has taken stopping the Sandbox's workload; absent while
 	// the workload runs or starts. Readers dispatch on it; condition reasons are display only.
-	StopStage StopStage `json:"stopStage,omitempty"`
+	StopStage  StopStage          `json:"stopStage,omitempty"`
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
@@ -255,7 +255,7 @@ const (
 
 // WorkspaceBinding projects the creation record and pins the claim's identity.
 type WorkspaceBinding struct {
-	Name string `json:"name"`
+	Name   string       `json:"name"`
 	UID    string       `json:"uid"`
 	Layout VolumeLayout `json:"layout"`
 }
@@ -267,8 +267,8 @@ type SandboxVolumes struct {
 
 // StateBinding projects the state PVC's durable layout record and pins the claim's identity.
 type StateBinding struct {
-	Name string `json:"name"`
-	UID string `json:"uid"`
+	Name   string       `json:"name"`
+	UID    string       `json:"uid"`
 	Layout VolumeLayout `json:"layout"`
 }
 
