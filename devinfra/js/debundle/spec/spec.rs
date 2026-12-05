@@ -1175,14 +1175,15 @@ pub struct LogicalModule {
 }
 
 /// One entry of a [`LogicalModule::imports`] list.
+/// Authored as a one-key map, `{module: …}` or `{chunk: …}`, in YAML and JSON alike.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum ModuleImport {
     /// A logical module of the same chunk.
-    Module(ModulePath),
+    Module { module: ModulePath },
     /// A chunk's own module, by chunk ID: an original provider, or the
     /// module's own chunk.
-    Chunk(String),
+    Chunk { chunk: String },
 }
 
 /// Every `module:` entry of a declared import list names another logical
@@ -1198,7 +1199,7 @@ pub fn validate_module_imports(
         for (raw, module) in modules {
             let path = ModulePath::parse(raw, "").map_err(|e| e.to_string())?;
             for entry in module.imports.iter().flatten() {
-                if let ModuleImport::Module(target) = entry {
+                if let ModuleImport::Module { module: target } = entry {
                     if *target == path {
                         return Err(format!("{chunk}::{path}: imports: lists the module itself"));
                     }

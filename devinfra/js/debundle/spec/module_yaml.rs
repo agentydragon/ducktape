@@ -259,8 +259,12 @@ mod tests {
         assert_eq!(
             module.imports,
             Some(vec![
-                ModuleImport::Module(crate::ModulePath::parse("features/views/table", "").unwrap()),
-                ModuleImport::Chunk("vendor".to_owned()),
+                ModuleImport::Module {
+                    module: crate::ModulePath::parse("features/views/table", "").unwrap(),
+                },
+                ModuleImport::Chunk {
+                    chunk: "vendor".to_owned(),
+                },
             ])
         );
         let written = serde_yaml::to_string(&module).unwrap();
@@ -272,10 +276,38 @@ mod tests {
         for (yaml, expected) in [
             ("imports: []", "omit `imports`"),
             ("imports: [{chunk: a}, {chunk: a}]", "listed more than once"),
-            ("imports: [{file: a}]", "unknown variant"),
+            ("imports: [{file: a}]", "did not match any variant"),
+            (
+                "imports: [{module: a, chunk: b}]",
+                "did not match any variant",
+            ),
         ] {
             let error = parse(yaml).unwrap_err().to_string();
             assert!(error.contains(expected), "{yaml}: {error}");
+        }
+    }
+
+    #[test]
+    fn module_entries_name_another_module_of_the_chunk() {
+        let chunk = |entry: &str| {
+            BTreeMap::from([(
+                "main".to_owned(),
+                BTreeMap::from([
+                    (
+                        "a".to_owned(),
+                        parse(&format!("imports: [{entry}]")).unwrap(),
+                    ),
+                    ("b".to_owned(), LogicalModule::default()),
+                ]),
+            )])
+        };
+        assert!(crate::validate_module_imports(&chunk("{module: b}")).is_ok());
+        for (entry, expected) in [
+            ("{module: a}", "lists the module itself"),
+            ("{module: c}", "unknown module `c`"),
+        ] {
+            let error = crate::validate_module_imports(&chunk(entry)).unwrap_err();
+            assert!(error.contains(expected), "{entry}: {error}");
         }
     }
 
