@@ -291,19 +291,17 @@ pub fn extract_relational_facts(module: &Module, needs: RelationalFactNeeds) -> 
         let facts = &extractor.facts;
         let index = StatementFactIndex::new(facts);
         for &(node, kind) in &facts.node_kind {
-            match kind {
-                NodeKind::Member => {
-                    if let Some((object, member)) = index.member(node) {
-                        rows.member_reads.push((
-                            statement_ordinal,
-                            MemberReadFact {
-                                object: object.map(str::to_owned),
-                                member: member.to_owned(),
-                            },
-                        ));
-                    }
-                }
-                _ => {}
+            if kind != NodeKind::Member {
+                continue;
+            }
+            if let Some((object, member)) = index.member(node) {
+                rows.member_reads.push((
+                    statement_ordinal,
+                    MemberReadFact {
+                        object: object.map(str::to_owned),
+                        member: member.to_owned(),
+                    },
+                ));
             }
         }
     }

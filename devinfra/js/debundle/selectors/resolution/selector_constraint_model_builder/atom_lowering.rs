@@ -498,18 +498,6 @@ fn intern_constraint_value(
     }
 }
 
-fn optional_string_term_const(
-    term: &Option<StringTerm>,
-) -> Result<Option<String>, CompiledSelectorProblemBuildError> {
-    match term {
-        Some(StringTerm::Const { value }) => Ok(Some(value.clone())),
-        Some(StringTerm::Var { .. }) => Err(CompiledSelectorProblemBuildError::UnsupportedAtom {
-            atom: "selector relation currently requires a constant optional string".to_string(),
-        }),
-        None => Ok(None),
-    }
-}
-
 fn required_string_term_const(
     term: &StringTerm,
     context: &'static str,
