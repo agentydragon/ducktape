@@ -40,9 +40,9 @@ rust_library(
     crate_root = "source_unit_census.rs",
     edition = "2024",
     deps = [
-        "//devinfra/js/debundle/analysis_domain",
         "//devinfra/js/debundle/source:binding_targets",
         "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:lazy_boundary",
         "//devinfra/js/debundle/source:source_identity",
         "@crates//:swc_ecma_ast",
         "@crates//:swc_ecma_visit",
