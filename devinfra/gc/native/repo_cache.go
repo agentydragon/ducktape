@@ -211,6 +211,11 @@ func externalCacheRefs(ctx context.Context, external, contents string, dirs map[
 		return nil, err
 	}
 	defer dir.Close()
+	return scanExternalCacheLinks(ctx, dir, filepath.Dir(external), contents, dirs)
+}
+
+func scanExternalCacheLinks(ctx context.Context, dir *os.File, base, contents string, dirs map[string]string) (map[string]bool, error) {
+	path := dir.Name()
 	paths := map[string]bool{}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -247,6 +252,13 @@ func externalCacheRefs(ctx context.Context, external, contents string, dirs map[
 		}
 		if errors.Is(readErr, io.EOF) {
 			return paths, nil
+		}
+		if errors.Is(readErr, os.ErrNotExist) {
+			if _, err := os.Lstat(base); errors.Is(err, os.ErrNotExist) {
+				// An output-base removal can erase the external directory
+				// while this read descriptor is still open.
+				return nil, nil
+			}
 		}
 		if readErr != nil {
 			return nil, readErr

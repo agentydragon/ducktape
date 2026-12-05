@@ -144,6 +144,38 @@ func TestRepoCacheRevalidatesBeforeDetaching(t *testing.T) {
 	}
 }
 
+func TestRepoCacheReferenceScanWhenExternalTreeDisappears(t *testing.T) {
+	for _, removeBase := range []bool{true, false} {
+		t.Run(fmt.Sprintf("removeBase=%t", removeBase), func(t *testing.T) {
+			plan := newCacheFixture(t)
+			base := createBase(t, plan.outputRoot, filepath.Join(plan.outputRoot, "gone"))
+			entry := createCacheEntry(t, plan, 1)
+			linkCacheEntry(t, base.path, "ref", entry)
+			external := filepath.Join(base.path, "external")
+			dir, err := os.Open(external)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dir.Close()
+			path := external
+			if removeBase {
+				path = base.path
+			}
+			if err := os.RemoveAll(path); err != nil {
+				t.Fatal(err)
+			}
+
+			refs, err := scanExternalCacheLinks(t.Context(), dir, base.path, plan.contents(), map[string]string{})
+			if removeBase && (err != nil || len(refs) != 0) {
+				t.Fatalf("removed base should carry no references, got %v, %v", refs, err)
+			}
+			if !removeBase && !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("incomplete scan of a present base should report the read error, got %v, %v", refs, err)
+			}
+		})
+	}
+}
+
 func TestRepoCachePrunesBeforeAndAfterOutputBaseCleanup(t *testing.T) {
 	plan := newCacheFixture(t)
 	base := createBase(t, plan.outputRoot, filepath.Join(plan.outputRoot, "gone"))
