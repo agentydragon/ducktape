@@ -15,7 +15,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 )
 
-const configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
+const (
+	configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
+	// databaseURLEnv is the runtime Secret input holding the Environments database's URL, for record_store.
+	databaseURLEnv = "AGENTPLANE_ENVIRONMENTS_DATABASE_URL"
+
+	maxDatabaseConnections = 100
+)
 
 // config is the Sandbox Controller's deployment contract. Keep its YAML keys in sync with settings.py,
 // which renders the Deployment's required settings file.
@@ -33,6 +39,38 @@ type config struct {
 	RunnerGatewayTokenFile string             `mapstructure:"runner_gateway_token_file"`
 	// IdentityClaims turns the Sandboxes' claims on their Identities on or off; required.
 	IdentityClaims identityClaimsConfig `mapstructure:"identity_claims"`
+	// RecordStore turns on the Environments database, which copies every Sandbox record in Namespace while the
+	// custom resources stay the authority. Enabled only after the accepting image is pinned.
+	RecordStore *recordStoreConfig `mapstructure:"record_store"`
+	// DatabaseURL is the runtime Secret input for RecordStore; it is never in the settings file.
+	DatabaseURL string `mapstructure:"-"`
+}
+
+// recordStoreConfig is the `record_store` block. Both limits are required.
+type recordStoreConfig struct {
+	DatabaseMaxConnections int `mapstructure:"database_max_connections"`
+	// SweepIntervalSeconds is the period of the sweep that drops rows of Sandboxes deleted while no replica led.
+	SweepIntervalSeconds int `mapstructure:"sweep_interval_s"`
+}
+
+// validateRecordStore requires the database URL exactly when the block is present.
+func (c config) validateRecordStore() error {
+	if c.RecordStore == nil {
+		if c.DatabaseURL != "" {
+			return fmt.Errorf("%s is set without record_store", databaseURLEnv)
+		}
+		return nil
+	}
+	if c.DatabaseURL == "" {
+		return fmt.Errorf("record_store needs %s", databaseURLEnv)
+	}
+	if c.RecordStore.DatabaseMaxConnections < 1 || c.RecordStore.DatabaseMaxConnections > maxDatabaseConnections {
+		return fmt.Errorf("record_store.database_max_connections must be between 1 and %d", maxDatabaseConnections)
+	}
+	if c.RecordStore.SweepIntervalSeconds <= 0 {
+		return errors.New("record_store.sweep_interval_s must be positive")
+	}
+	return nil
 }
 
 // Identity claims modes.
@@ -98,6 +136,7 @@ func loadConfig() (config, error) {
 	if c.EnvironmentService != nil {
 		c.EnvironmentService.RuntimeCatalog.Models.NormalizeHarnessNames()
 	}
+	c.DatabaseURL = os.Getenv(databaseURLEnv)
 	if err := c.validate(); err != nil {
 		return config{}, err
 	}
@@ -114,6 +153,9 @@ func (c config) validate() error {
 		return err
 	}
 	if err := c.IdentityClaims.validate(); err != nil {
+		return err
+	}
+	if err := c.validateRecordStore(); err != nil {
 		return err
 	}
 	if err := c.RunnerSecurity.Validate(); err != nil {

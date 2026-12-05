@@ -3692,9 +3692,11 @@ Sandboxes in Git today.
 Identity deletion keeps its claims as built (operator chose to decide later, 2026-12-04).
 
 Preserve existing Environment UIDs: Dispatcher placement, queued work and History use them.
-Inventory controller owner references on Pods, VMs and PVCs before retiring the CR. Slices: a
-schema written through while the CR stays authoritative; a UID-preserving import as a data-only
-PR; the authority switch with its rollback. If registration shares a database with Identity, a
+Inventory controller owner references on Pods, VMs and PVCs before retiring the CR. Slices: the
+leader mirrors every Sandbox CR into `sandbox_record` while the CR stays authoritative (in review,
+2026-12-05, behind the optional `record_store` setting; the mirror copies existing Sandboxes with
+their UIDs, so no separate import); enable it on staging once its image is pinned; the authority
+switch with its rollback. If registration shares a database with Identity, a
 reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
 `KUBERNETES_DECOUPLING_DESIGN`. SandboxTemplates follow (`SANDBOX_TEMPLATE_RECORD_DB`).
 [Architecture review and Environment sketch](service_and_storage_boundaries.md#what-is-an-environment-across-backends)

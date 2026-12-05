@@ -109,6 +109,13 @@ VirtualMachines and VMIs. Without that API, VM Sandboxes report `Running=False` 
 in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/readyz`
 on `:8081`, and replicas elect a leader by a Lease in the namespace.
 
+With the optional `record_store` block, every replica migrates the Environments PostgreSQL database
+(URL in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. The leader then copies each
+Sandbox in the namespace into `sandbox_record`, one row per UID holding the whole object without its
+resource version, and removes the row when the Sandbox is gone. A sweep at startup and every
+`sweep_interval_s` drops rows of Sandboxes deleted while no replica led. The custom resources stay
+the authority, and nothing reads the rows yet.
+
 ## Design notes
 
 - **A finalizer on every Sandbox**, unlike the Policy Controller: the seal and the Pod or VM

@@ -48,10 +48,10 @@ def policy_service(*, target: str = "policy-controller:8443", **tls: object) -> 
     }
 
 
-def test_receiver_omission_does_not_add_a_deployment_key() -> None:
+def test_omitted_opt_in_blocks_add_no_deployment_key() -> None:
     settings = Settings.model_validate(controller_settings() | {"policy_service": policy_service()})
     assert settings.environment_service is None
-    assert "environment_service" not in settings.model_dump(mode="json")
+    assert {"environment_service", "record_store"}.isdisjoint(settings.model_dump(mode="json"))
 
 
 def test_policy_service_is_rendered_with_or_without_the_environment_service() -> None:
