@@ -54,10 +54,7 @@ assert.match(
 // Use the exact arrow bytes from the saved memo case, with a host-free
 // caller that supplies its lexical label independently of the real cache.
 const memo = readFileSync(
-  new URL(
-    "../../rust_pipeline/e2e/cases/emission/syntactic_holes/memoized_sequence_tail/static/app.js",
-    import.meta.url
-  ),
+  new URL("../../cases/emission/syntactic_holes/memoized_sequence_tail/static/app.js", import.meta.url),
   "utf8"
 );
 const parsed = acorn.parse(memo, { ecmaVersion: "latest", sourceType: "module" });

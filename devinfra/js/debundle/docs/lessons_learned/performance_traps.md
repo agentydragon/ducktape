@@ -100,7 +100,7 @@ baseline graphs.
   After changes to source-value facts, run it explicitly with
   `bbr test //devinfra/js/debundle/rust_pipeline/e2e/bench:source_fact_memory_bench_test`;
   its `manual` tag excludes it from ordinary CI. The small file-backed case in
-  `e2e/cases/emission/source_fact_matrix` keeps an emitted-output witness in CI
+  `cases/emission/source_fact_matrix` keeps an emitted-output witness in CI
   but does not enforce the large-input memory bound.
 - Measure the peak of the completed command after each repair. Boxing one
   `FlowFact` variant shrank the enum from 56 to 32 bytes without measurably

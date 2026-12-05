@@ -26,7 +26,7 @@ when § 5 is empty.
 ## 1. Inventory
 
 Tests are `//devinfra/js/debundle/rust_pipeline/e2e:<target>`, `<suite>::<module>` (a module of
-that Rust suite target; for `corpus_test`, the case directory `e2e/cases/<module>`)
+that Rust suite target; for `corpus_test`, the case directory `cases/<module>`)
 or `bench:<target>` (`//devinfra/js/debundle/rust_pipeline/e2e/bench:<target>`, `manual`: run by
 explicit label), unless marked `unit` (crate unit test, by source path).
 "Proves" is the fact a consumer reads; "Premises" are what the rule checks

@@ -1,6 +1,6 @@
 # debundle e2e cases against the Lean checker
 
-195 spec entries from `devinfra/js/debundle/rust_pipeline/e2e/cases`. Definitions: [README](../README.md).
+195 spec entries from `devinfra/js/debundle/cases`. Definitions: [README](../README.md).
 
 ## Outcomes
 

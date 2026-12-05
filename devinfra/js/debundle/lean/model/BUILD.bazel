@@ -150,12 +150,12 @@ js_test(
     data = [
         "linked_async_fixture.mjs",
         ":linked_async_test_runner",
+        "//devinfra/js/debundle/cases:emission/syntactic_holes/memoized_sequence_tail/static/app.js",
         "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/rust_pipeline/e2e:cases/emission/syntactic_holes/memoized_sequence_tail/static/app.js",
     ],
     entry_point = "linked_async_differential_test.mjs",
     env = {"LINKED_ASYNC_TEST": "$(rootpath :linked_async_test_runner)"},
-    no_copy_to_bin = ["//devinfra/js/debundle/rust_pipeline/e2e:cases/emission/syntactic_holes/memoized_sequence_tail/static/app.js"],
+    no_copy_to_bin = ["//devinfra/js/debundle/cases:emission/syntactic_holes/memoized_sequence_tail/static/app.js"],
 )
 
 test_runner(
@@ -211,13 +211,13 @@ js_test(
     data = [
         "linked_async_method_fixture.mjs",
         ":linked_async_method_test_runner",
+        "//devinfra/js/debundle/cases:realizability/await_in_instance_class_field_is_allowed/static/app.js",
         "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/rust_pipeline/e2e:cases/realizability/await_in_instance_class_field_is_allowed/static/app.js",
     ],
     entry_point = "linked_async_method_differential_test.mjs",
     env = {
         "LINKED_ASYNC_METHOD_TEST": "$(rootpath :linked_async_method_test_runner)",
-        "SAVED_ASYNC_METHOD": "$(rootpath //devinfra/js/debundle/rust_pipeline/e2e:cases/realizability/await_in_instance_class_field_is_allowed/static/app.js)",
+        "SAVED_ASYNC_METHOD": "$(rootpath //devinfra/js/debundle/cases:realizability/await_in_instance_class_field_is_allowed/static/app.js)",
     },
-    no_copy_to_bin = ["//devinfra/js/debundle/rust_pipeline/e2e:cases/realizability/await_in_instance_class_field_is_allowed/static/app.js"],
+    no_copy_to_bin = ["//devinfra/js/debundle/cases:realizability/await_in_instance_class_field_is_allowed/static/app.js"],
 )

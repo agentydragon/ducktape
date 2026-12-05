@@ -1,6 +1,6 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
-package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
+package(default_visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"])
 
 rust_library(
     name = "purity",

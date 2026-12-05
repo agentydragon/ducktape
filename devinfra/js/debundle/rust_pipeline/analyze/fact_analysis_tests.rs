@@ -263,7 +263,7 @@ fn first_order_lazy_rebinds_fire_when_the_carrier_runs() {
 
 /// A rebind or call inside a nested closure (depth ≥ 2) fires only when
 /// the nested closure fires: invoking the outer function synchronously
-/// only stashes it (see `e2e/cases/initialization/nested_closure_{read,rebind}`).
+/// only stashes it (see `cases/initialization/nested_closure_{read,rebind}`).
 /// One after the first `await` of an async body runs in a microtask after
 /// the at-init caller has finished. Either stays in the coarse `lazy` set
 /// (it IS lazy from the chunk's top-level POV) but not in `first_order_lazy`.

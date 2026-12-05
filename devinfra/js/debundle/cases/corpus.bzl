@@ -4,7 +4,7 @@ def _short_path(file):
     return file.short_path
 
 def _corpus_files_impl(ctx):
-    prefix = ctx.label.package + "/cases/"
+    prefix = ctx.label.package + "/"
     manifest = ctx.actions.declare_file(ctx.label.name + ".json")
     rows = []
     for file in sorted(ctx.files.srcs, key = _short_path):

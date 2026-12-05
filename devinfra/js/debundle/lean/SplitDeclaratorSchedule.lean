@@ -2,7 +2,7 @@ import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.LinkedSuffix
 
 /-! Conditional schedule obligation for the saved
-`e2e/cases/emission/lowering/split_declarator_fragments/spec.yaml`.
+`cases/emission/lowering/split_declarator_fragments/spec.yaml`.
 
 The declaration prefix follows the original and emitted schedules. The
 retained final operation is modeled as an arbitrary world interaction with

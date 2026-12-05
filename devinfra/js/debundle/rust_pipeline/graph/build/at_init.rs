@@ -553,7 +553,7 @@ fn close_over_call_graph(
     //    body) don't fire when the body is invoked synchronously, so
     //    they don't belong on the promotion call graph — see
     //    docs/design.md "At-init call promotion" and the e2e test
-    //    `e2e/cases/initialization/nested_closure_{read,rebind}`.
+    //    `cases/initialization/nested_closure_{read,rebind}`.
     //
     //    Add every source unit whose body has any first-order lazy reads /
     //    rebinds / calls — or an unresolvable first-order callee — as

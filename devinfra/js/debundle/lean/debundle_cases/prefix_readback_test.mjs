@@ -7,7 +7,7 @@ import { parse } from "yaml";
 import { acorn } from "../translation/parser.mjs";
 
 const id = "emission/lowering/split_declarator_fragments/spec";
-const fixture = new URL("../../rust_pipeline/e2e/cases/emission/lowering/split_declarator_fragments/", import.meta.url);
+const fixture = new URL("../../cases/emission/lowering/split_declarator_fragments/", import.meta.url);
 const root = process.env.TEST_TMPDIR;
 const diagnostic = path.join(root, "diagnostic");
 const report = path.join(root, "report.jsonl");

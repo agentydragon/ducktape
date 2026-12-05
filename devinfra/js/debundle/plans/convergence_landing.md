@@ -157,7 +157,7 @@ Two halves: a public corpus every session can run, and the private corpus.
 
 ### Public: Excalidraw
 
-`//devinfra/js/debundle/excalidraw:canonical_summary` reduces the Excalidraw
+`//devinfra/js/debundle/rust_pipeline/excalidraw:canonical_summary` reduces the Excalidraw
 corpus's accepted tree (<../excalidraw/README.md>) to one JSON file: per chunk,
 the ordinary gate verdict and the translation-validation verdict and counts;
 per emitted file, its SHA-256. Build it at the slice's head and at its `devel`
@@ -167,8 +167,8 @@ fetches the output by name from each invocation that `bbr` prints:
 ```sh
 TASK=${TMPDIR:-/tmp}/agents/<date>/<slug>
 git worktree add --detach "$TASK/base" "$(git merge-base HEAD origin/devel)"
-bbr build //devinfra/js/debundle/excalidraw:canonical_summary   # head; note the invocation
-(cd "$TASK/base" && bbr build //devinfra/js/debundle/excalidraw:canonical_summary)
+bbr build //devinfra/js/debundle/rust_pipeline/excalidraw:canonical_summary   # head; note the invocation
+(cd "$TASK/base" && bbr build //devinfra/js/debundle/rust_pipeline/excalidraw:canonical_summary)
 bbapi artifact download <head-invocation> canonical_summary.json -o "$TASK/head.json"
 bbapi artifact download <base-invocation> canonical_summary.json -o "$TASK/base.json"
 diff "$TASK/base.json" "$TASK/head.json"

@@ -26,6 +26,7 @@ module it bundles. Every other chunk is `inline_in_entry`.
 
 ## Spec
 
+The Rust pipeline targets live in [`rust_pipeline/excalidraw`](../rust_pipeline/excalidraw/BUILD.bazel):
 `:debundle` runs the spec; `:analysis` selects its saved analysis.
 
 The [module specs](spec/modules) use structural source selectors and mirror
@@ -104,7 +105,7 @@ text-to-diagram dialog loads, so that dialog cannot load in this build.
 2. Build `//devinfra/js/debundle/excalidraw:bundle` once; it fails after the
    managed lockfile update, then build again and commit `pnpm-lock.yaml`
    (<../../../docs/lockfiles.md>). Never run `pnpm install`.
-3. Build `:debundle` and re-measure. Update `spec/`: aliases whose module moved
+3. Build `//devinfra/js/debundle/rust_pipeline/excalidraw:debundle` and re-measure. Update `spec/`: aliases whose module moved
    chunks, the clsx chunk's export name in `vendor_marks.yaml`, vendor versions
    in `package.json` matching the ones Excalidraw resolves, and any selector the
    new source no longer matches, validating the new source/spec pair as one.

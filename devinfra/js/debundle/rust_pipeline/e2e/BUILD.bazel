@@ -1,5 +1,4 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load(":corpus.bzl", "corpus_files")
 load(":defs.bzl", "debundle_e2e_test", "debundle_graph_e2e_test")
 
 package(default_testonly = True)
@@ -458,8 +457,8 @@ rust_library(
     ],
     edition = "2024",
     visibility = [
-        "//devinfra/js/debundle/excalidraw:__pkg__",
         "//devinfra/js/debundle/rust_pipeline/e2e/bench:__pkg__",
+        "//devinfra/js/debundle/rust_pipeline/excalidraw:__pkg__",
     ],
     deps = [
         "//devinfra/js/debundle/artifacts:output_layout",
@@ -1354,16 +1353,6 @@ debundle_e2e_test(
     saved_analysis_tools = True,
 )
 
-corpus_files(
-    name = "corpus_files",
-    srcs = glob(["cases/**"]),
-    visibility = [
-        "//devinfra/js/debundle/lean/debundle_cases:__pkg__",
-        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/rust_pipeline:__pkg__",
-    ],
-)
-
 rust_library(
     name = "corpus_runner",
     srcs = [
@@ -1386,8 +1375,8 @@ rust_library(
 
 debundle_e2e_test(
     name = "corpus_test",
-    data = [":corpus_files"],
-    env = {"DEBUNDLE_TEST_CORPUS_MANIFEST": "$(rlocationpath :corpus_files)"},
+    data = ["//devinfra/js/debundle/cases:corpus_files"],
+    env = {"DEBUNDLE_TEST_CORPUS_MANIFEST": "$(rlocationpath //devinfra/js/debundle/cases:corpus_files)"},
     source = "corpus/main.rs",
     use_libtest_harness = False,
     deps = [
@@ -1400,13 +1389,13 @@ rust_test(
     name = "corpus_runner_test",
     crate = ":corpus_runner",
     data = [
-        ":corpus_files",
+        "//devinfra/js/debundle/cases:corpus_files",
         "//devinfra/js/debundle/rust_pipeline:debundle-run",
         "//devinfra/js/debundle/rust_pipeline:debundle_e2e",
     ],
     edition = "2024",
     env = {
-        "DEBUNDLE_TEST_CORPUS_MANIFEST": "$(rlocationpath :corpus_files)",
+        "DEBUNDLE_TEST_CORPUS_MANIFEST": "$(rlocationpath //devinfra/js/debundle/cases:corpus_files)",
         "DEBUNDLE_TEST_DEBUNDLER": "$(rlocationpath //devinfra/js/debundle/rust_pipeline:debundle_e2e)",
         "DEBUNDLE_TEST_RUNNER": "$(rlocationpath //devinfra/js/debundle/rust_pipeline:debundle-run)",
         "DEBUNDLE_TV_ORACLE": "1",
@@ -1427,24 +1416,6 @@ debundle_e2e_test(
     saved_analysis_tools = True,
 )
 
-exports_files(
-    [
-        "cases/emission/catchall_exports/main.js",
-        "cases/emission/catchall_exports/read.probe.mjs",
-    ],
-    visibility = ["//devinfra/js/debundle/lean/approaches/ordered_plan/linked:__pkg__"],
-)
-
-exports_files(
-    [
-        "cases/emission/catchall_export_consumer/app.js",
-        "cases/emission/catchall_export_consumer/read.probe.mjs",
-        "cases/emission/return_object_provider_import/main.js",
-        "cases/emission/return_object_provider_import/provider_module.js",
-    ],
-    visibility = ["//devinfra/js/debundle/lean/debundle_cases:__pkg__"],
-)
-
 debundle_e2e_test(
     name = "no_elimination_test",
     size = "small",
@@ -1463,12 +1434,4 @@ debundle_e2e_test(
     ],
     env = {"DEBUNDLE_TEST_RESOLVER": "$(rlocationpath //devinfra/js/debundle/resolver:debundle_resolve_placement)"},
     deps = ["@crates//:serde_json"],
-)
-
-exports_files(
-    [
-        "cases/emission/syntactic_holes/memoized_sequence_tail/static/app.js",
-        "cases/realizability/await_in_instance_class_field_is_allowed/static/app.js",
-    ],
-    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
 )

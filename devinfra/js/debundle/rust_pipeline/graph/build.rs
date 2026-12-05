@@ -400,7 +400,7 @@ fn emit_direct_binding_edges(
         // an arrow stashed on `globalThis` by the body) doesn't fire
         // when the function is invoked synchronously, so it must not
         // constrain init order or feed at-init call promotion. See
-        // the e2e test `e2e/cases/initialization/nested_closure_{read,rebind}`.
+        // the e2e test `cases/initialization/nested_closure_{read,rebind}`.
         for binding in &stmt.rebinds.first_order_lazy {
             push_binding_edge(binding, DepKind::LazyRebind);
         }

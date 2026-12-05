@@ -1,7 +1,7 @@
 # File-backed E2E cases
 
 Run `bbr test //devinfra/js/debundle/rust_pipeline/e2e:corpus_test`. Each entry of an
-`e2e/cases/**/expect.yaml` is a separately named libtest trial. Filter with
+`cases/**/expect.yaml` is a separately named libtest trial. Filter with
 `--test_arg=initialization/nested_closure_rebind` or list with `--test_arg=--list`.
 
 A case contains `.js` inputs, a flat `spec.yaml`, and `expect.yaml`. The `entry`
