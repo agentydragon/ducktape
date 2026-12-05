@@ -99,9 +99,12 @@ func (f progressFrame) render(width int) string {
 	return strings.Join(lines, "\n")
 }
 
+type stopProgressMsg struct{}
+
 type progressModel struct {
-	frame progressFrame
-	width int
+	frame   progressFrame
+	width   int
+	stopped bool
 }
 
 func (m progressModel) Init() tea.Cmd { return nil }
@@ -112,19 +115,19 @@ func (m progressModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = update.Width
 	case progressFrame:
 		m.frame = update
+	case stopProgressMsg:
+		m.stopped = true
+		return m, tea.Quit
 	}
 	return m, nil
 }
 
 func (m progressModel) View() tea.View {
 	var content string
-	if m.width > 1 {
+	if !m.stopped && m.width > 1 {
 		content = m.frame.render(m.width - 1)
 	}
 	view := tea.NewView(content)
-	// A resize can reflow an inline view into scrollback. The alternate
-	// screen gives the renderer its own surface and preserves prior output.
-	view.AltScreen = true
 	view.DisableBracketedPasteMode = true
 	return view
 }
@@ -144,7 +147,7 @@ func (r *baseReport) progress(stopping bool) {
 		return
 	}
 
-	// Start on the first progress tick so quick commands don't flash a screen.
+	// Start on the first progress tick so quick commands skip the live panel.
 	// Detailed output streams directly to stdout and stays in scrollback.
 	output, ok := r.progressOut.(*os.File)
 	if r.showAll || r.sizes || !ok || os.Getenv("TERM") == "dumb" || !term.IsTerminal(int(output.Fd())) {
@@ -165,8 +168,8 @@ func (r *baseReport) stopProgress() {
 	if r.live == nil {
 		return
 	}
-	// Send waits for the event loop even if it has not started yet.
-	r.live.program.Send(tea.Quit())
+	// Let Bubble Tea erase its live view before finish prints the summary.
+	r.live.program.Send(stopProgressMsg{})
 	if err := <-r.live.done; err != nil {
 		r.log.Warn("terminal progress", "error", err)
 	}

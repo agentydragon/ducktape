@@ -469,7 +469,7 @@ func TestTerminalProgressFitsAndAligns(t *testing.T) {
 	}
 }
 
-func TestProgressViewResizesWithBubbleTea(t *testing.T) {
+func TestInlineProgressViewResizesAndClearsWithBubbleTea(t *testing.T) {
 	report := newReport(io.Discard, io.Discard, false, false, false, nil)
 	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
 	report.gitInspected(gitFinding{kind: gitWorktrees, verdict: keep})
@@ -477,12 +477,19 @@ func TestProgressViewResizesWithBubbleTea(t *testing.T) {
 	report.gitInspected(gitFinding{kind: gitWorktrees, verdict: candidate})
 
 	wide := model.View()
-	if !wide.AltScreen || !strings.Contains(wide.Content, "━") || !strings.Contains(wide.Content, "1/2") {
+	if wide.AltScreen || !strings.Contains(wide.Content, "━") || !strings.Contains(wide.Content, "1/2") {
 		t.Fatalf("unexpected wide view: %q", wide.Content)
 	}
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 30, Height: 24})
 	narrow := next.View()
-	if !narrow.AltScreen || !strings.Contains(narrow.Content, "Worktrees 1/2") || lipgloss.Width(narrow.Content) >= 30 {
+	if narrow.AltScreen || !strings.Contains(narrow.Content, "Worktrees 1/2") || lipgloss.Width(narrow.Content) >= 30 {
 		t.Fatalf("unexpected narrow view: %q", narrow.Content)
+	}
+	finished, quit := next.Update(stopProgressMsg{})
+	if view := finished.View(); view.AltScreen || view.Content != "" {
+		t.Fatalf("the live view should clear before the summary: %+v", view)
+	}
+	if _, ok := quit().(tea.QuitMsg); !ok {
+		t.Fatal("expected the renderer to quit")
 	}
 }
