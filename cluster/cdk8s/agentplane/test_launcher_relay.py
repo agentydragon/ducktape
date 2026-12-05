@@ -80,7 +80,7 @@ class Policies:
 def relay_resources(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
     chart = Chart(scratch_app_factory(), "test")
     LauncherRelayPolicy(
-        chart, "policy", namespace=NAMESPACE, template_name="relay-test-template", settings_config_map=RELAY_SETTINGS
+        chart, "policy", namespace=NAMESPACE, relay_template="relay-test-template", settings_config_map=RELAY_SETTINGS
     )
     return chart.to_json()
 
@@ -102,7 +102,8 @@ def test_tls_injection_grants_only_the_admission_controller_its_required_reads(
         {"apiGroup": "", "kind": "ServiceAccount", "name": "kyverno-admission-controller", "namespace": "kyverno"}
     ]
     assert rbac.binding_rules(binding) == {
-        Permission(NAMESPACE, GROUP, resource, "get") for resource in ("sandboxes", "sandboxtemplates")
+        Permission(NAMESPACE, GROUP, "sandboxes", "get"),
+        Permission(NAMESPACE, "", "podtemplates", "get"),
     }
 
 

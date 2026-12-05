@@ -186,6 +186,7 @@ class EnvironmentSandboxTemplate(Construct):
         self.agent_cli_env = agent_cli_environment(service_urls(env))
         if not env.isolated_codex_executor and executor_resources is not None:
             raise ValueError("executor_resources cannot be set when isolated Codex execution is disabled")
+        self.pod_spec = self._pod_spec()
         self.spec = self._add_sandbox_template()
 
     def _execution_mounts(self) -> list[k8s.VolumeMount]:
@@ -351,6 +352,16 @@ class EnvironmentSandboxTemplate(Construct):
             ],
         )
 
+    def add_launcher_relay_template(self, *, name: str) -> str:
+        """This template's Pod as core PodTemplate `name`, which a VM launcher's relay copies its egress
+        sidecar and pull secrets from at admission (launcher_relay.py)."""
+        return k8s.KubePodTemplate(
+            self,
+            "launcher-relay-template",
+            metadata=k8s.ObjectMeta(name=name, namespace=self.env.namespace),
+            template=k8s.PodTemplateSpec(spec=self.pod_spec),
+        ).name
+
     def add_launcher_relay_settings(self, *, name: str) -> str:
         """The sidecar settings of a VM launcher's relay, as ConfigMap `name`: this template's own, but
         listening on every interface, because the guest is outside the Pod's loopback."""
@@ -376,44 +387,41 @@ class EnvironmentSandboxTemplate(Construct):
             ),
         )
 
-    def _add_sandbox_template(self) -> SandboxTemplateSpec:
+    def _pod_spec(self) -> k8s.PodSpec:
         sidecar_settings = self._add_sidecar_settings(name=f"{self.name}-egress-sidecar")
-        pod = sandbox_pod.render_pod_template(
-            ENVIRONMENT_RUNTIME_LABELS,
-            sandbox_pod.pod_spec(
-                self.env,
-                workload=self._environment_runtime_container(),
-                sidecar_settings=sidecar_settings,
-                additional_workloads=([self._executor_container()] if self.env.isolated_codex_executor else []),
-                # Let LINSTOR's storage-pool topology place the strict-local HDD claims.
-                workload_volumes=[
-                    k8s.Volume(
-                        name=_ENVIRONMENT_VOLUME_NAME,
-                        image=k8s.ImageVolumeSource(
-                            reference=environment_vm.RUNNER_DISK_IMAGE, pull_policy="IfNotPresent"
-                        ),
-                    ),
-                    k8s.Volume(name=_CONFIG_VOLUME, config_map=k8s.ConfigMapVolumeSource(name=self.config_map_name)),
-                    *(
-                        [
-                            k8s.Volume(name=_HOME_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
-                            k8s.Volume(name=_TMP_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
-                            k8s.Volume(name=_EXECUTOR_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
-                        ]
-                        if self.env.isolated_codex_executor
-                        else []
-                    ),
-                    *(key.volume() for key in self.key_files),
-                ],
-                sidecar_resources=self.sidecar_resources,
-                image_pull_secret_name=self.image_pull_secret_name,
-                enable_telemetry=True,
-                keep_sidecar_until_workload_exit=True,
-                fs_group_change_policy="OnRootMismatch",
-            ),
+        return sandbox_pod.pod_spec(
+            self.env,
+            workload=self._environment_runtime_container(),
+            sidecar_settings=sidecar_settings,
+            additional_workloads=([self._executor_container()] if self.env.isolated_codex_executor else []),
+            # Let LINSTOR's storage-pool topology place the strict-local HDD claims.
+            workload_volumes=[
+                k8s.Volume(
+                    name=_ENVIRONMENT_VOLUME_NAME,
+                    image=k8s.ImageVolumeSource(reference=environment_vm.RUNNER_DISK_IMAGE, pull_policy="IfNotPresent"),
+                ),
+                k8s.Volume(name=_CONFIG_VOLUME, config_map=k8s.ConfigMapVolumeSource(name=self.config_map_name)),
+                *(
+                    [
+                        k8s.Volume(name=_HOME_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
+                        k8s.Volume(name=_TMP_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
+                        k8s.Volume(name=_EXECUTOR_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
+                    ]
+                    if self.env.isolated_codex_executor
+                    else []
+                ),
+                *(key.volume() for key in self.key_files),
+            ],
+            sidecar_resources=self.sidecar_resources,
+            image_pull_secret_name=self.image_pull_secret_name,
+            enable_telemetry=True,
+            keep_sidecar_until_workload_exit=True,
+            fs_group_change_policy="OnRootMismatch",
         )
+
+    def _add_sandbox_template(self) -> SandboxTemplateSpec:
         spec = SandboxTemplateSpec(
-            pod=pod,
+            pod=sandbox_pod.render_pod_template(ENVIRONMENT_RUNTIME_LABELS, self.pod_spec),
             state_volume=template_storage.state_volume(self.storage_class),
             workspace_volume=template_storage.workspace_volume(
                 self.storage_class, SandboxTemplateSpecWorkspaceVolumeLayoutType.DIRECTORY_TREE

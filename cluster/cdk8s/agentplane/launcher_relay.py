@@ -1,7 +1,7 @@
 """The egress relay of a VM Sandbox. KubeVirt builds a VM's virt-launcher Pod from the VirtualMachine,
-not from our SandboxTemplate's Pod, so a Kyverno `MutatingPolicy` adds the relay when the Pod is created: the
+not from a runner template's Pod, so a Kyverno `MutatingPolicy` adds the relay when the Pod is created: the
 same egress sidecar, routes and workload trust files as a runner Pod's (environment_sandbox.py), copied at
-admission from the runner SandboxTemplate, so the sidecar image stays pinned where the template's is.
+admission from a core PodTemplate holding the runner Pod, so the sidecar image is pinned the way the runner's is.
 
 The guest reaches the relay at its masquerade gateway, `10.0.2.1`, on the ports a runner Pod's
 workload dials on loopback: the HTTP proxy and the shared platform gRPC listener (platform_routes.py).
@@ -69,7 +69,7 @@ from kyverno_validatingpolicy_crds.io.kyverno.policies import (
     ValidatingPolicySpecVariables,
 )
 
-from agentplane.crd_group import GROUP, VERSION
+from agentplane.crd_group import GROUP
 from agentplane.egress import sidecar_config
 from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from cluster.cdk8s.agentplane import sandbox_pod
@@ -81,7 +81,6 @@ LAUNCHER_LABELS = {"kubevirt.io": "virt-launcher"}
 GUEST_GATEWAY = "10.0.2.1"
 CONTROLLER_USERNAME = "system:serviceaccount:kubevirt:kubevirt-controller"
 _KUBEVIRT_API_VERSION = "kubevirt.io/v1"
-_SANDBOX_API_VERSION = f"{GROUP}/{VERSION}"
 RUNNER_TLS_VOLUME_NAME = "agentplane-runner-relay-tls"
 RUNNER_CREDENTIAL_ID_ANNOTATION = "agentplane.allegedly.works/environment-runtime-credential"
 RUNNER_CREDENTIAL_VMI_UID_ANNOTATION = "agentplane.allegedly.works/environment-runtime-credential-vmi-uid"
@@ -313,8 +312,8 @@ def _mutations(*, relay_name: str, settings_config_map: str, tls_secret: str) ->
 
 
 class LauncherRelayPolicy(Construct):
-    """`template_name` is the runner SandboxTemplate, whose egress sidecar and pull secrets the relay copies
-    at admission, so its image is pinned where the template's is. `settings_config_map` holds the relay's own
+    """`relay_template` is the core PodTemplate holding the runner Pod, whose egress sidecar and pull secrets
+    the relay copies at admission, so its image is pinned where the template's is. `settings_config_map` holds the relay's own
     sidecar settings, which listen where the guest can reach; the runner fence keeps every other peer off
     those ports.
 
@@ -322,7 +321,7 @@ class LauncherRelayPolicy(Construct):
     webhook before any validating one, so validation sees the mutated Pod."""
 
     def __init__(
-        self, scope: Construct, id: str, *, namespace: str, template_name: str, settings_config_map: str
+        self, scope: Construct, id: str, *, namespace: str, relay_template: str, settings_config_map: str
     ) -> None:
         super().__init__(scope, id)
         relay_name = sidecar_config.CONTAINER_NAME
@@ -376,7 +375,7 @@ class LauncherRelayPolicy(Construct):
             ),
         )
         template_variables = {
-            "templatePod": _get(_SANDBOX_API_VERSION, "sandboxtemplates", repr(template_name)) + ".spec.pod.spec",
+            "templatePod": _get("v1", "podtemplates", repr(relay_template)) + ".template.spec",
             "templateRelay": f"variables.templatePod.initContainers.filter(c, c.name == '{relay_name}')[0]",
         }
         MutatingPolicy(
@@ -414,7 +413,7 @@ class LauncherRelayPolicy(Construct):
                 ),
             ),
         )
-        # The built-in view role does not cover Agentplane's CRDs. The policies read the runner SandboxTemplate;
+        # The built-in view role does not cover Agentplane's CRDs. The policies read the relay PodTemplate;
         # the injection names the VMI's credential Secret but never reads Secrets.
         # CLEANUP(added 2026-12-05): Drop `sandboxes` with the Sandbox CRD; no policy reads one, and a Flux apply
         #   could otherwise revoke it before the old policy is replaced.
@@ -424,8 +423,7 @@ class LauncherRelayPolicy(Construct):
             metadata=ApiObjectMetadata(name="launcher-relay-sandbox-reader", namespace=namespace),
             rules=[
                 RolePolicyRule(
-                    resources=[custom_resource(GROUP, "sandboxes"), custom_resource(GROUP, "sandboxtemplates")],
-                    verbs=["get"],
+                    resources=[custom_resource(GROUP, "sandboxes"), custom_resource("", "podtemplates")], verbs=["get"]
                 )
             ],
         )
