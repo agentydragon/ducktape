@@ -7,6 +7,7 @@ go_library(
         "bazel_bases.go",
         "foreign_clones.go",
         "git.go",
+        "git_patches.go",
         "git_run.go",
         "github.go",
         "main.go",

@@ -185,6 +185,36 @@ func TestGitLandedPatchesCompareBinaryPaths(t *testing.T) {
 	}
 }
 
+func TestGitLandedPatchesExcludeSharedHistoryEvenWhenCached(t *testing.T) {
+	path := createGitRepository(t)
+	writeFixture(t, filepath.Join(path, "feature"), []byte("feature\n"))
+	fixtureGit(t, path, "add", "feature")
+	fixtureGit(t, path, "commit", "-m", "add feature")
+	shared := fixtureGit(t, path, "rev-parse", "HEAD")
+	wt := fixtureWorktree(t, path, "reintroduce-feature")
+	fixtureGit(t, path, "revert", "--no-edit", shared)
+	setFixtureDefault(t, path)
+
+	fixtureGit(t, wt, "revert", "--no-commit", shared)
+	fixtureGit(t, wt, "commit", "-m", "remove feature on branch")
+	writeFixture(t, filepath.Join(wt, "feature"), []byte("feature\n"))
+	fixtureGit(t, wt, "add", "feature")
+	fixtureGit(t, wt, "commit", "-m", "reintroduce feature on branch")
+	tip := fixtureGit(t, wt, "rev-parse", "HEAD")
+
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := repo.patchIDs(t.Context(), []string{shared, tip})
+	if err != nil || ids[shared] == "" || ids[shared] != ids[tip] {
+		t.Fatalf("expected matching cached patches, got %v, %v", ids, err)
+	}
+	if repo.patchesLanded(t.Context(), tip) {
+		t.Fatal("accepted a matching patch outside the upstream-only range")
+	}
+}
+
 func TestWorktreeRemovalRejectsNewChanges(t *testing.T) {
 	path := createGitRepository(t)
 	wt := fixtureWorktree(t, path, "changes")
