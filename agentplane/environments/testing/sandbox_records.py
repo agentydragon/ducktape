@@ -142,7 +142,7 @@ async def _locked(connection: asyncpg.Connection, namespace: str, name: str) -> 
 
 async def _update(connection: asyncpg.Connection, sandbox: dict[str, Any]) -> str:
     """Store `sandbox` over its row under the next resource version and notify the change; return that version."""
-    version = await connection.fetchval(
+    version: str = await connection.fetchval(
         """UPDATE sandbox_record SET object = $2::jsonb,
             resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1)
         WHERE uid = $1 RETURNING resource_version::text""",
