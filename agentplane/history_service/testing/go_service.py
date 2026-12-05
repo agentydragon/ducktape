@@ -144,7 +144,7 @@ class GoHistoryService:
         default_factory=dict, init=False
     )
 
-    async def restart(self, *, while_stopped: WhileStopped) -> None:
+    async def restart(self, *, while_stopped: WhileStopped | None = None) -> None:
         """Replace History while retaining its address, credentials and database."""
         self.process = await self._restart(while_stopped)
 
