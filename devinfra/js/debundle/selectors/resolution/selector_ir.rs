@@ -101,11 +101,6 @@ pub enum SelectorAtom {
         class_anchor: SourceUnitTerm,
         member: Option<StringTerm>,
     },
-    IntrinsicAlias {
-        source_unit: SourceUnitTerm,
-        property: StringTerm,
-        referenced_by: SourceUnitTerm,
-    },
 }
 
 pub enum SelectorOperand<'a> {
@@ -210,15 +205,6 @@ impl SelectorAtom {
                     .as_ref()
                     .map(|member| string(member, "makes_decorate_call_for_source_unit.member")),
             ],
-            Self::IntrinsicAlias {
-                source_unit,
-                property,
-                referenced_by,
-            } => [
-                source(source_unit, "intrinsic_alias.source unit"),
-                Some(string(property, "intrinsic_alias.property")),
-                source(referenced_by, "intrinsic_alias.referenced_by"),
-            ],
         };
         operands.into_iter().flatten()
     }
@@ -300,15 +286,6 @@ impl SelectorAtom {
                 member: member
                     .as_ref()
                     .map(|member| remap_string_term(member, variable_map)),
-            },
-            Self::IntrinsicAlias {
-                source_unit,
-                property,
-                referenced_by,
-            } => Self::IntrinsicAlias {
-                source_unit: remap_source_unit_term(source_unit, variable_map),
-                property: remap_string_term(property, variable_map),
-                referenced_by: remap_source_unit_term(referenced_by, variable_map),
             },
         }
     }
@@ -692,10 +669,6 @@ pub enum SelectorFact {
         source_unit: SourceUnitId,
         binding: String,
     },
-    SourceUnitReferencesBinding {
-        source_unit: SourceUnitId,
-        binding: String,
-    },
     MemberRead {
         statement_ordinal: SourceUnitOrdinal,
         object: Option<String>,
@@ -705,10 +678,6 @@ pub enum SelectorFact {
         callee: String,
         class_anchor: String,
         member: Option<String>,
-    },
-    IntrinsicAliasUse {
-        binding: String,
-        property: String,
     },
 }
 
@@ -878,14 +847,14 @@ mod tests {
             },
             binding: const_str("ignored"),
         });
-        program.add_atom(SelectorAtom::IntrinsicAlias {
+        program.add_atom(SelectorAtom::MakesDecorateCallForSourceUnit {
             source_unit: SourceUnitTerm::Var {
                 id: kept_source_unit,
             },
-            property: const_str("defineProperty"),
-            referenced_by: SourceUnitTerm::Var {
+            class_anchor: SourceUnitTerm::Var {
                 id: referenced_source_unit,
             },
+            member: None,
         });
         program.add_atom(SelectorAtom::SourceUnitKind {
             source_unit: SourceUnitTerm::Var {

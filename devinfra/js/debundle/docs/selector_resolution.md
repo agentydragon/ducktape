@@ -126,9 +126,7 @@ The resolve is two halves, so `run` can do the first per chunk in parallel:
    chunk facts (`selector_ir_lowering`); candidates enter as one table of rows
    per entity. `all_different` spans every non-pin target of the chunk, with
    one representative per group, whichever module or tree it comes from.
-   Anchors of relational selectors resolve by export name within the chunk,
-   except `intrinsic_alias`'s `referenced_by`, which resolves within the
-   member's own module.
+   Anchors of relational selectors resolve by export name within the chunk.
    `FactDomains` (`selector_constraint_model_builder`) derives exactly the
    relation tables the program's atoms read.
 4. **Decision.** The program splits into groups of targets that interact: an

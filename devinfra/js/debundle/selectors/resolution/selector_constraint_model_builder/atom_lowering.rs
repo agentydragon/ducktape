@@ -99,22 +99,6 @@ pub(super) fn lower_atom_constraint(
                 support_cache,
             )
         }
-        SelectorAtom::IntrinsicAlias {
-            source_unit,
-            property,
-            referenced_by,
-        } => {
-            let (facts, relation_key) = intrinsic_alias_support(domains, property)?;
-            add_cached_source_unit_pair_allowed_tuples(
-                model,
-                variables,
-                source_unit,
-                referenced_by,
-                facts,
-                relation_key,
-                support_cache,
-            )
-        }
     }
 }
 
@@ -172,17 +156,6 @@ fn decorate_call_support<'a>(
         .relation_supports
         .makes_decorate_call_for_source_unit(member.as_deref());
     Ok((facts, format!("makes_decorate_call_for_unit:{member:?}")))
-}
-
-fn intrinsic_alias_support<'a>(
-    domains: &'a FactDomains,
-    property: &StringTerm,
-) -> Result<RelationSupport<'a, (SourceUnitId, SourceUnitId)>, CompiledSelectorProblemBuildError> {
-    let property = required_string_term_const(property, "intrinsic_alias.property")?;
-    let facts = domains
-        .relation_supports
-        .intrinsic_alias_referenced_by(&property);
-    Ok((facts, format!("intrinsic_alias_referenced_by:{property}")))
 }
 
 #[derive(Debug, Default)]

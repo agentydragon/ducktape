@@ -25,26 +25,47 @@ fn decorator_trio(suffix: &str, class: &str, role: &str) -> String {
     )
 }
 
-fn intrinsic_alias_opts(source: &str) -> FixtureOpts<'_> {
+/// The trio template of one decorated class: the `Object` aliases and the
+/// helper, anchored by the helper's call on `Class.prototype`.
+fn decorator_trio_template(class: &str) -> String {
+    format!(
+        "var getter = Object.getOwnPropertyDescriptor;\n\
+         var define = Object.defineProperty;\n\
+         var helper = EXPR;\n\
+         STMT;\n\
+         helper(ANYTHING, {class}.prototype, ARGS);"
+    )
+}
+
+fn decorator_trio_opts(source: &str) -> FixtureOpts<'_> {
     FixtureOpts::new(
         source,
         vec![
-            logical_module(
+            logical_module_with_binding_groups(
                 "alpha",
-                &[
-                    Member::source_alpha("Alpha", "class Alpha { m() { return 'alpha role'; } }"),
-                    Member::makes_decorate_call("decorate", "Alpha", None, None),
-                    Member::intrinsic_alias("alphaDefine", "defineProperty", "decorate"),
-                    Member::intrinsic_alias("alphaGetter", "getOwnPropertyDescriptor", "decorate"),
-                ],
+                &[Member::source_alpha(
+                    "Alpha",
+                    "class Alpha { m() { return 'alpha role'; } }",
+                )],
+                &[BindingGroup::source_alpha(
+                    decorator_trio_template("Alpha"),
+                    &[
+                        ("getter", "alphaGetter"),
+                        ("define", "alphaDefine"),
+                        ("helper", "decorate"),
+                    ],
+                )],
             ),
-            logical_module(
+            logical_module_with_binding_groups(
                 "beta",
-                &[
-                    Member::source_alpha("Beta", "class Beta { m() { return 'beta role'; } }"),
-                    Member::makes_decorate_call("decorate", "Beta", None, None),
-                    Member::intrinsic_alias("betaDefine", "defineProperty", "decorate"),
-                ],
+                &[Member::source_alpha(
+                    "Beta",
+                    "class Beta { m() { return 'beta role'; } }",
+                )],
+                &[BindingGroup::source_alpha(
+                    decorator_trio_template("Beta"),
+                    &[("define", "betaDefine"), ("helper", "decorate")],
+                )],
             ),
         ],
     )
@@ -92,7 +113,7 @@ fn assert_project_analysis_rejected(opts: FixtureOpts<'_>, tokens: &[&str]) {
 }
 
 #[test]
-fn intrinsic_alias_relations_resolve_without_native_operation_inputs() {
+fn decorator_trio_aliases_resolve_without_native_operation_inputs() {
     const EXPECTED: &str = "[[\"alpha role\",true,false,true,\"alpha role\"],[\"beta role\",true,false,true,\"beta role\"]]\n";
     let source = format!(
         "{}{}\
@@ -105,7 +126,7 @@ fn intrinsic_alias_relations_resolve_without_native_operation_inputs() {
         decorator_trio("a", "Alpha", "alpha role"),
         decorator_trio("b", "Beta", "beta role")
     );
-    let (staged, _fixture) = staged(intrinsic_alias_opts(&source));
+    let (staged, _fixture) = staged(decorator_trio_opts(&source));
     let [direct, _] = staged.assert_fresh_saved_parity(&[], 0, EXPECTED, EXPECTED);
     let app_root = direct.output_root().join("app");
     assert_module_exports(

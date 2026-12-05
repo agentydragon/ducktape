@@ -229,7 +229,7 @@ impl MemberSelectorProgramBuilder {
         selector: &MemberSelectorSpec,
     ) -> Result<(), SelectorIrLoweringError> {
         let source_unit = self.source_unit_for_local_export(logical_module, export_name);
-        self.lower_selector_atoms(logical_module, source_unit, selector)
+        self.lower_selector_atoms(source_unit, selector)
     }
 
     /// The binding variable of projected `source_match` export `export_name`,
@@ -450,7 +450,6 @@ impl MemberSelectorProgramBuilder {
 
     fn lower_selector_atoms(
         &mut self,
-        logical_module: &str,
         source_unit: SelectorVariableId,
         selector: &MemberSelectorSpec,
     ) -> Result<(), SelectorIrLoweringError> {
@@ -485,16 +484,6 @@ impl MemberSelectorProgramBuilder {
                         member: target.member.as_deref().map(const_str),
                     });
                 self.add_kind_atom(source_unit, target.kind);
-                Ok(())
-            }
-            MemberSelectorSpec::IntrinsicAlias(target) => {
-                let referenced_by =
-                    self.source_unit_for_local_export(logical_module, &target.referenced_by);
-                self.program.add_atom(SelectorAtom::IntrinsicAlias {
-                    source_unit: source_unit_term(source_unit),
-                    property: const_str(&target.property),
-                    referenced_by: source_unit_term(referenced_by),
-                });
                 Ok(())
             }
         }
@@ -563,7 +552,7 @@ pub enum SelectorIrLoweringError {
         reason: &'static str,
     },
     #[error(
-        "reads_member/makes_decorate_call/intrinsic_alias \
+        "reads_member/makes_decorate_call \
                  selector anchor `@{export_name}` does not name a lowered member in module \
                  {logical_module}"
     )]
@@ -572,7 +561,7 @@ pub enum SelectorIrLoweringError {
         export_name: String,
     },
     #[error(
-        "reads_member/makes_decorate_call/intrinsic_alias \
+        "reads_member/makes_decorate_call \
                  selector anchor `@{export_name}` is ambiguous across lowered members"
     )]
     AmbiguousAnchor { export_name: String },

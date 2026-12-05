@@ -304,7 +304,8 @@ message RawMemberSelector {
   reserved 2, 4, 5;
   reserved "cross_ref";
   optional MakesDecorateCallSelector makes_decorate_call = 6;
-  optional IntrinsicAliasSelector intrinsic_alias = 7;
+  reserved 7;
+  reserved "intrinsic_alias";
 }
 
 message BindingSelector {
@@ -334,11 +335,6 @@ message MakesDecorateCallSelector {
   optional string class = 1;
   optional string member = 2;
   optional BindingSourceKind kind = 3;
-}
-
-message IntrinsicAliasSelector {
-  optional string property = 1;
-  optional string referenced_by = 2;
 }
 
 message SourceMatchClaim {
