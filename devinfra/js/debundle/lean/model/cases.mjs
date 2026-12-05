@@ -1132,7 +1132,7 @@ export const cases = [
     name: "a native host call with a fresh symbol stops at the boundary",
     source: `console.log("before"); Boolean(Symbol());`,
     end: "unknown",
-    expectedStop: { detail: "host function Boolean is called", left: 0, out: ["before"] },
+    expectedStop: { detail: "a fresh symbol crosses the opaque host boundary", left: 0, out: ["before"] },
   },
   {
     name: "a thrown iterator symbol stays distinct from a string",
@@ -1143,7 +1143,7 @@ export const cases = [
     name: "a native host call with an iterator symbol argument stops at the boundary",
     source: `console.log("before"); Boolean(Symbol.iterator);`,
     end: "unknown",
-    expectedStop: { detail: "host function Boolean is called", left: 0, out: ["before"] },
+    expectedStop: { detail: "Symbol.iterator crosses the opaque host boundary", left: 0, out: ["before"] },
   },
   {
     name: "the intrinsic Symbol supplies each modeled well-known symbol, read directly or through an alias",

@@ -348,8 +348,9 @@ def main : IO Unit := do
   unless (show Nat from supported.state.world.state) == 1 do
     throw (IO.userError "host state lost on refusal")
   assertQueue supported
+  -- The conversation takes one step of fuel.
   let .unknown "host function parseInt is called" refused :=
-    callFnTurn 1 (.host "parseInt") .undef [.obj objectProto]
+    callFnTurn 2 (.host "parseInt") .undef [.obj objectProto]
       turn | throw (IO.userError "host call with an object did not reach the world's conversation")
   unless (show Nat from refused.state.world.state) == 0 do
     throw (IO.userError "host was stepped on an object argument")
