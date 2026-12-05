@@ -1,0 +1,24 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_library(
+    name = "inventory",
+    srcs = ["inventory.py"],
+)
+
+py_binary(
+    name = "inventory_bin",
+    main_module = "devinfra.branch_inventory.inventory",
+    visibility = ["//visibility:public"],
+    deps = [":inventory"],
+)
+
+py_test(
+    name = "test_inventory",
+    srcs = ["test_inventory.py"],
+    deps = [
+        ":inventory",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
