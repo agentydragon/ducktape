@@ -46,8 +46,15 @@ func (s *Service) workloadWriterRule() (auth.Rule, error) {
 	return auth.Services(serviceIDs)
 }
 
-// New Action clients use bound revocation. Keep UID-only revocation available to existing Action
-// replicas until they have all rolled; the follow-up cutover narrows this method to Sandboxes.
+// sandboxWorkloadWriterRule admits only the Sandbox Controller: Actions revokes an exact box incarnation
+// through RevokeActionBoxWorkloadRegistration, never by registration UID alone.
+func (s *Service) sandboxWorkloadWriterRule() (auth.Rule, error) {
+	if len(s.workloadWriters.Sandboxes) == 0 {
+		return auth.Services(nil)
+	}
+	return auth.Services([]string{peertls.SandboxControllerURI})
+}
+
 func (s *Service) actionWorkloadWriterRule() (auth.Rule, error) {
 	if len(s.workloadWriters.Actions) == 0 {
 		return auth.Services(nil)

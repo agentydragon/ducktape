@@ -1086,16 +1086,13 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		t.Fatalf("register deleting Sandbox = %v, %v", response, err)
 	}
 
-	legacyRevoke := &policypb.RevokeWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{
-		Namespace: box.Namespace, Name: box.Name, Subject: identity,
-	}, RecordUid: oldUID}
-	if _, err := boxes.RevokeWorkloadRegistration(ctx, legacyRevoke); err != nil {
-		t.Fatalf("legacy Action client revoke of a replaced registration = %v, want an idempotent no-op", err)
-	}
+	boxOwner := &policypb.WorkloadRegistrationOwner{Namespace: box.Namespace, Name: box.Name, Subject: identity}
+	_, err = boxes.RevokeWorkloadRegistration(ctx, &policypb.RevokeWorkloadRegistrationRequest{Owner: boxOwner, RecordUid: newUID})
+	wantCode(t, "Actions revokes a box only with its Pod and credential", err, codes.PermissionDenied)
 	if !liveRegistration(t, kube.policies, box.Namespace, box.Name) {
-		t.Fatal("legacy revoke revoked the successor")
+		t.Fatal("refused UID-only revoke revoked the box")
 	}
-	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{Owner: legacyRevoke.Owner, RecordUid: oldUID, PodUid: "box-pod", CredentialId: boxCredential}
+	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{Owner: boxOwner, RecordUid: oldUID, PodUid: "box-pod", CredentialId: boxCredential}
 	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, revoke); status.Code(err) != codes.Aborted {
 		t.Fatalf("stale registration revoke = %v, want Aborted", err)
 	}

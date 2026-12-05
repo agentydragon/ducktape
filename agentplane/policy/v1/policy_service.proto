@@ -149,8 +149,7 @@ service PolicyService {
   // Reads only an exact owner's record. An absent, replaced or foreign record returns NOT_FOUND.
   rpc InspectWorkloadRegistration(InspectWorkloadRegistrationRequest) returns (InspectWorkloadRegistrationResponse);
   rpc EnsureWorkloadRegistration(EnsureWorkloadRegistrationRequest) returns (EnsureWorkloadRegistrationResponse);
-  // UID-only revocation for the Sandbox Controller and already-deployed Action clients during
-  // the bound-revocation rollout. The Action permission is removed after all clients are upgraded.
+  // UID-only revocation, for the Sandbox Controller alone.
   rpc RevokeWorkloadRegistration(RevokeWorkloadRegistrationRequest) returns (RevokeWorkloadRegistrationResponse);
   // Action box revocation by exact registration, Pod and start credential. There is deliberately no
   // fallback to the UID-only method when this RPC is unavailable.

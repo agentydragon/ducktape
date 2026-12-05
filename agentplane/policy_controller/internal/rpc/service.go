@@ -228,6 +228,10 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
+	sandboxWorkloadWriter, err := s.sandboxWorkloadWriterRule()
+	if err != nil {
+		return nil, err
+	}
 	actionWorkloadWriter, err := s.actionWorkloadWriterRule()
 	if err != nil {
 		return nil, err
@@ -247,7 +251,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName:  standingWriter,
 		policypb.PolicyService_InspectWorkloadRegistration_FullMethodName:         workloadWriter,
 		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName:          workloadWriter,
-		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:          workloadWriter,
+		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:          sandboxWorkloadWriter,
 		policypb.PolicyService_RevokeActionBoxWorkloadRegistration_FullMethodName: actionWorkloadWriter,
 	}
 	for _, method := range readerServiceMethods {
