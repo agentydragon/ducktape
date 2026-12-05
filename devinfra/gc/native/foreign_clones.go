@@ -42,11 +42,48 @@ func remoteURLs(ctx context.Context, path string) (map[string][]string, error) {
 	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
 		return nil, err
 	}
-	remotes := map[string][]string{}
+	urlCounts := map[string]int{}
 	for entry := range strings.SplitSeq(output, "\x00") {
+		if entry == "" {
+			continue
+		}
 		key, value, _ := strings.Cut(entry, "\n")
+		if !strings.HasPrefix(key, "remote.") || !strings.HasSuffix(key, ".url") || strings.ContainsAny(value, "\r\n") {
+			return nil, fmt.Errorf("malformed remote URL configuration in %q", path)
+		}
 		name := strings.TrimSuffix(strings.TrimPrefix(key, "remote."), ".url")
-		if normalized := normalizeRemote(path, value); name != "" && normalized != "" {
+		if name == "" || strings.ContainsAny(name, "\r\n") || value == "" {
+			return nil, fmt.Errorf("malformed remote URL configuration in %q", path)
+		}
+		urlCounts[name]++
+	}
+
+	names := make([]string, 0, len(urlCounts))
+	for name := range urlCounts {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	remotes := make(map[string][]string, len(urlCounts))
+	for _, name := range names {
+		effective, err := gitOutput(gitCommand(ctx, path, "remote", "get-url", "--all", name))
+		if err != nil {
+			return nil, fmt.Errorf("resolve effective fetch URLs for remote %q in %q: %w", name, path, err)
+		}
+		if !strings.HasSuffix(effective, "\n") {
+			return nil, fmt.Errorf("malformed effective fetch URLs for remote %q in %q", name, path)
+		}
+		urls := strings.Split(strings.TrimSuffix(effective, "\n"), "\n")
+		if len(urls) != urlCounts[name] {
+			return nil, fmt.Errorf("remote %q in %q has %d configured URLs but Git resolved %d fetch URLs", name, path, urlCounts[name], len(urls))
+		}
+		for _, value := range urls {
+			if value == "" || strings.ContainsRune(value, '\r') {
+				return nil, fmt.Errorf("malformed effective fetch URL for remote %q in %q", name, path)
+			}
+			normalized := normalizeRemote(path, value)
+			if normalized == "" {
+				return nil, fmt.Errorf("cannot safely interpret effective fetch URL for remote %q in %q", name, path)
+			}
 			remotes[name] = append(remotes[name], normalized)
 		}
 	}
@@ -59,8 +96,8 @@ func normalizeRemote(path, remote string) string {
 	}
 	if strings.Contains(remote, "://") {
 		address, err := url.Parse(remote)
-		if err != nil || address.RawQuery != "" || address.Fragment != "" {
-			return remote
+		if err != nil || (address.Hostname() == "" && address.Scheme != "file") || address.RawQuery != "" || address.Fragment != "" {
+			return ""
 		}
 		switch address.Scheme {
 		case "http", "https", "ssh", "git":
@@ -68,11 +105,14 @@ func normalizeRemote(path, remote string) string {
 		case "file":
 			if address.Host == "" || address.Host == "localhost" {
 				remote = address.Path
+				if remote == "" {
+					return ""
+				}
 			} else {
-				return remote
+				return ""
 			}
 		default:
-			return remote
+			return ""
 		}
 	} else if host, project, ok := strings.Cut(remote, ":"); ok && host != "" && !strings.ContainsRune(host, '/') {
 		if _, hostname, ok := strings.Cut(host, "@"); ok {

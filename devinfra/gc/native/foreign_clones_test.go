@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,6 +28,98 @@ func fixtureCloneAt(t *testing.T, source, remote, clone string) {
 	fixtureGit(t, clone, "remote", "set-url", "origin", remote)
 	fixtureGit(t, clone, "config", "user.name", "workspace-gc Test")
 	fixtureGit(t, clone, "config", "user.email", "workspace-gc-test@example.invalid")
+}
+
+func fixtureCloneDiscovery(t *testing.T, source, clone string) ([]foreignClone, error) {
+	t.Helper()
+	repo, err := openGitRepository(t.Context(), source)
+	if err != nil {
+		return nil, err
+	}
+	trees, err := repo.worktrees(t.Context())
+	if err != nil {
+		return nil, err
+	}
+	bases := make(chan baseFinding, 1)
+	bases <- baseFinding{workspace: clone}
+	close(bases)
+	return discoverForeignClones(t.Context(), repo, trees, bases)
+}
+
+func installRemoteLookupWrapper(t *testing.T, clone, mode string) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	wrapper := filepath.Join(dir, "git")
+	writeFixture(t, wrapper, []byte(`#!/bin/sh
+if [ "$1" = "-C" ] && [ "$2" = "$GC_REMOTE_LOOKUP_PATH" ] && [ "$3" = "remote" ] && [ "$4" = "get-url" ]; then
+  case "$GC_REMOTE_LOOKUP_MODE" in
+    failed) exit 1 ;;
+    malformed) printf 'https://\n'; exit 0 ;;
+  esac
+fi
+exec "$GC_REAL_GIT" "$@"
+`))
+	if err := os.Chmod(wrapper, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GC_REAL_GIT", git)
+	t.Setenv("GC_REMOTE_LOOKUP_PATH", clone)
+	t.Setenv("GC_REMOTE_LOOKUP_MODE", mode)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestForeignCloneDiscoveryUsesEffectiveFetchURLs(t *testing.T) {
+	source := createGitRepository(t)
+	const rawURL = "https://github.example/acme/widgets"
+	fixtureGit(t, source, "remote", "add", "origin", rawURL)
+	clone := fixtureClone(t, source, rawURL)
+	const rewritePrefix = "https://github.example/acme/"
+	fixtureGit(t, source, "config", "url.https://source.example/acme/.insteadOf", rewritePrefix)
+	fixtureGit(t, clone, "config", "url.https://clone.example/acme/.insteadOf", rewritePrefix)
+	if got := fixtureGit(t, source, "config", "--get", "remote.origin.url"); got != fixtureGit(t, clone, "config", "--get", "remote.origin.url") {
+		t.Fatalf("fixture raw remote URLs differ: source %q, clone %q", got, fixtureGit(t, clone, "config", "--get", "remote.origin.url"))
+	}
+	sourceURLs, err := remoteURLs(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloneURLs, err := remoteURLs(t.Context(), clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sourceURLs["origin"][0] == cloneURLs["origin"][0] {
+		t.Fatalf("Git URL rewrites did not produce distinct effective fetch URLs: %q", sourceURLs["origin"][0])
+	}
+	clones, err := fixtureCloneDiscovery(t, source, clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(clones) != 0 {
+		t.Fatalf("clone with a different effective fetch URL was treated as shared: %+v", clones)
+	}
+}
+
+func TestForeignCloneDiscoveryRejectsFailedOrMalformedEffectiveURLs(t *testing.T) {
+	for _, mode := range []string{"failed", "malformed"} {
+		t.Run(mode, func(t *testing.T) {
+			source := createGitRepository(t)
+			const remote = "https://github.example/acme/widgets"
+			fixtureGit(t, source, "remote", "add", "origin", remote)
+			clone := fixtureClone(t, source, remote)
+			installRemoteLookupWrapper(t, clone, mode)
+			clones, err := fixtureCloneDiscovery(t, source, clone)
+			if err == nil {
+				t.Fatalf("effective URL lookup mode %q unexpectedly succeeded", mode)
+			}
+			if len(clones) != 0 {
+				t.Fatalf("effective URL lookup mode %q authorized clone removal: %+v", mode, clones)
+			}
+		})
+	}
 }
 
 func assertClonePath(t *testing.T, path string, present bool) {
