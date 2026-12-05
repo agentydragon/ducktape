@@ -112,20 +112,24 @@ async def native_dispatcher_client(
         yield dispatcher
 
 
+async def _environments_target(cluster: Cluster) -> str:
+    """The Environments Service's cluster IP. Unlike a port-forward, which follows one Pod, it outlives the
+    Environments rolls and crashes that scenarios cause before they delete their Sandboxes."""
+    cluster_ip = await cluster.kubectl("get", "service", ENVIRONMENT_SERVICE, "-o", "jsonpath={.spec.clusterIP}")
+    return f"{cluster_ip}:{ENVIRONMENT_PORT}"
+
+
 @asynccontextmanager
 async def native_environment_client(
     cluster: Cluster, credentials: grpc.ChannelCredentials | None = None
 ) -> AsyncIterator[EnvironmentServiceClient]:
     if credentials is None:
         credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
-    async with (
-        forward(cluster, f"service/{ENVIRONMENT_SERVICE}", remote_port=ENVIRONMENT_PORT) as target,
-        EnvironmentServiceClient.connect(
-            target,
-            channel_credentials=credentials,
-            server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
-        ) as environment,
-    ):
+    async with EnvironmentServiceClient.connect(
+        await _environments_target(cluster),
+        channel_credentials=credentials,
+        server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
+    ) as environment:
         yield environment
 
 
@@ -136,12 +140,10 @@ async def native_sandbox_clients(
     if credentials is None:
         credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
     server_name = f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local"
-    async with (
-        forward(cluster, f"service/{ENVIRONMENT_SERVICE}", remote_port=ENVIRONMENT_PORT) as target,
-        EnvironmentServiceClient.connect(
-            target, channel_credentials=credentials, server_name=server_name
-        ) as environment,
-    ):
+    target = await _environments_target(cluster)
+    async with EnvironmentServiceClient.connect(
+        target, channel_credentials=credentials, server_name=server_name
+    ) as environment:
         yield NativeSandboxClients(
             cluster=cluster,
             environment=environment,
