@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 )
 
@@ -300,17 +301,32 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 		events <- repoCacheProblem{err}
 		return
 	}
-	items, err := scanRepoCache(ctx, contents, host)
-	if err != nil {
+	var items []repoCacheFinding
+	var refs map[string][]string
+	var refsErr error
+	scans, scanCtx := errgroup.WithContext(ctx)
+	scans.Go(func() error {
+		refs, refsErr = plan.references(scanCtx, contents.Name())
+		// A reference scan failure leaves cache entries for review.
+		return nil
+	})
+	scans.Go(func() error {
+		var err error
+		items, err = scanRepoCache(scanCtx, contents, host)
+		if err != nil {
+			return err
+		}
+		inventory := repoCacheInventory{total: len(items)}
+		if prune {
+			inventory.filesystems = measureFilesystems([]string{filepath.Join(contents.Name(), repoCacheLock)})
+		}
+		events <- inventory
+		return nil
+	})
+	if err := scans.Wait(); err != nil {
 		events <- repoCacheProblem{err}
 		return
 	}
-	inventory := repoCacheInventory{total: len(items)}
-	if prune {
-		inventory.filesystems = measureFilesystems([]string{filepath.Join(contents.Name(), repoCacheLock)})
-	}
-	events <- inventory
-	refs, refsErr := plan.references(ctx, contents.Name())
 	var ready []repoCacheFinding
 	waiting := map[string][]*deferredRepoCacheEntry{}
 	for _, item := range items {
