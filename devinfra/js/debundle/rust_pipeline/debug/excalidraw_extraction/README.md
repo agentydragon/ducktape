@@ -21,7 +21,7 @@ emitted browser/Node behavior pass together. Keep each binding's original
 module home; copying the whole residual group there would obscure ownership.
 
 To reproduce a row: add its claim to the named spec file under
-`excalidraw/spec/modules/`, then build `//devinfra/js/debundle/rust_pipeline/excalidraw:debundle`.
+`rust_pipeline/excalidraw/spec/modules/`, then build `//devinfra/js/debundle/rust_pipeline/excalidraw:debundle`.
 
 | Upstream home (spec file)                                    | Still residual (unit)                                                                                                                           | Claim to add                                                                                                                                                                                   | Witness                                                                                                                                                                                                    |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

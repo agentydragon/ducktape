@@ -3,9 +3,9 @@ load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 _INPUT_RUNFILES = {
     "DEBUNDLE_BENCH_CLSX": "//devinfra/js/debundle/excalidraw:node_modules/clsx/dir",
-    "DEBUNDLE_BENCH_CONFIG": "//devinfra/js/debundle/excalidraw:config.yaml",
+    "DEBUNDLE_BENCH_CONFIG": "//devinfra/js/debundle/rust_pipeline/excalidraw:config.yaml",
     "DEBUNDLE_BENCH_ROUGHJS": "//devinfra/js/debundle/excalidraw:node_modules/roughjs/dir",
-    "DEBUNDLE_BENCH_SPEC_MARKER": "//devinfra/js/debundle/excalidraw:spec/vendor_marks.yaml",
+    "DEBUNDLE_BENCH_SPEC_MARKER": "//devinfra/js/debundle/rust_pipeline/excalidraw:spec/vendor_marks.yaml",
 }
 
 _BENCH_BINARIES = {
@@ -15,8 +15,8 @@ _BENCH_BINARIES = {
 }
 
 _INPUT_DATA = _INPUT_RUNFILES.values() + [
-    "//devinfra/js/debundle/excalidraw:source",
-    "//devinfra/js/debundle/excalidraw:spec",
+    "//devinfra/js/debundle/rust_pipeline/excalidraw:source",
+    "//devinfra/js/debundle/rust_pipeline/excalidraw:spec",
 ]
 
 _INPUT_ENV = {

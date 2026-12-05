@@ -26,8 +26,12 @@ module it bundles. Every other chunk is `inline_in_entry`.
 
 ## Spec
 
-The Rust pipeline targets live in [`rust_pipeline/excalidraw`](../rust_pipeline/excalidraw/BUILD.bazel):
-`:debundle` runs the spec; `:analysis` selects its saved analysis.
+[`spec/`](spec) is the Lean spec: the selector resolver reads it
+(`:spec_placements`, `:selected_deployment_placements`) and the
+[Lean integration](../lean/integration/excalidraw) checks the result. The Rust
+`:debundle` gate does not read it. The Rust pipeline targets in
+[`rust_pipeline/excalidraw`](../rust_pipeline/excalidraw/README.md) read their own
+frozen copy.
 
 The [module specs](spec/modules) use structural source selectors and mirror
 original paths in the pinned

@@ -3,7 +3,8 @@ load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//devinfra/js/debundle/rust_pipeline:pipeline.bzl", "debundle_analysis", "debundle_apply")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
-# The Rust pipeline over the Excalidraw corpus in `//devinfra/js/debundle/excalidraw`.
+# The Rust pipeline over the Excalidraw corpus in `//devinfra/js/debundle/excalidraw`,
+# with its own frozen spec copy (README.md).
 
 package(
     default_testonly = True,
@@ -15,27 +16,82 @@ _PACKAGE_ROOTS = {
     "//devinfra/js/debundle/excalidraw:node_modules/roughjs/dir": "roughjs",
 }
 
+# Same staged chunks as //devinfra/js/debundle/excalidraw:inputs; the config
+# comes from this copy's template.
+run_binary(
+    name = "inputs",
+    srcs = [
+        "spec/chunk_aliases.yaml",
+        "spec/config_template.yaml",
+        "//devinfra/js/debundle/excalidraw:app/index.html",
+        "//devinfra/js/debundle/excalidraw:bundle",
+    ],
+    outs = [
+        "config.yaml",
+        "js-files.txt",
+    ],
+    args = [
+        "--bundle-dir",
+        "$(BINDIR)/devinfra/js/debundle/excalidraw/bundle",
+        "--metafile",
+        "$(BINDIR)/devinfra/js/debundle/excalidraw/bundle_metadata.json",
+        "--chunks-dir",
+        "$(RULEDIR)/chunks",
+        "--inputs-root",
+        package_name() + "/chunks",
+        "--template",
+        "$(execpath spec/config_template.yaml)",
+        "--aliases",
+        "$(execpath spec/chunk_aliases.yaml)",
+        "--index-html",
+        "$(execpath //devinfra/js/debundle/excalidraw:app/index.html)",
+        "--js-list",
+        "$(execpath js-files.txt)",
+        "--js-list-path",
+        package_name() + "/js-files.txt",
+        "--config",
+        "$(execpath config.yaml)",
+    ],
+    out_dirs = ["chunks"],
+    tool = "//devinfra/js/debundle/excalidraw:gen_inputs_bin",
+)
+
+# Chunks and their JS list share bazel-bin, the root the generated config's
+# `inputs` paths resolve against.
+filegroup(
+    name = "source",
+    srcs = [
+        "js-files.txt",
+        ":inputs",
+    ],
+)
+
+filegroup(
+    name = "spec",
+    srcs = glob(["spec/**"]),
+)
+
 # Both stages use the same authored spec and generated sources.
 debundle_analysis(
     name = "analysis",
     package_roots = _PACKAGE_ROOTS,
-    spec_tree_inputs = ["//devinfra/js/debundle/excalidraw:spec"],
-    tree_config = "//devinfra/js/debundle/excalidraw:config.yaml",
-    tree_modules = "../../excalidraw/spec/modules",
-    tree_source_root = "//devinfra/js/debundle/excalidraw:source",
-    tree_vendor_marks = "//devinfra/js/debundle/excalidraw:spec/vendor_marks.yaml",
+    spec_tree_inputs = [":spec"],
+    tree_config = "config.yaml",
+    tree_modules = "spec/modules",
+    tree_source_root = ":source",
+    tree_vendor_marks = "spec/vendor_marks.yaml",
 )
 
 debundle_apply(
     name = "debundle",
     analysis = ":analysis",
     package_roots = _PACKAGE_ROOTS,
-    spec_tree_inputs = ["//devinfra/js/debundle/excalidraw:spec"],
+    spec_tree_inputs = [":spec"],
     split_dependency_graphs = True,
-    tree_config = "//devinfra/js/debundle/excalidraw:config.yaml",
-    tree_modules = "../../excalidraw/spec/modules",
-    tree_source_root = "//devinfra/js/debundle/excalidraw:source",
-    tree_vendor_marks = "//devinfra/js/debundle/excalidraw:spec/vendor_marks.yaml",
+    tree_config = "config.yaml",
+    tree_modules = "spec/modules",
+    tree_source_root = ":source",
+    tree_vendor_marks = "spec/vendor_marks.yaml",
 )
 
 filegroup(
@@ -53,11 +109,11 @@ py_test(
     name = "test_debundle_tree",
     srcs = ["test_debundle_tree.py"],
     data = [
+        "js-files.txt",
         ":debundle",
-        "//devinfra/js/debundle/excalidraw:js-files.txt",
     ],
     env = {
-        "DEBUNDLE_JS_LIST": "$(rlocationpath //devinfra/js/debundle/excalidraw:js-files.txt)",
+        "DEBUNDLE_JS_LIST": "$(rlocationpath js-files.txt)",
         "DEBUNDLE_OUT": "$(rlocationpath :debundle)",
     },
     deps = [
@@ -139,3 +195,5 @@ py_test(
         "@rules_python//python/runfiles",
     ],
 )
+
+exports_files(["spec/vendor_marks.yaml"])
