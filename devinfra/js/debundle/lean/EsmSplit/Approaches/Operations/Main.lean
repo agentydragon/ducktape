@@ -297,7 +297,8 @@ operations and `report` the operation numbers and refusals. With
 `renameMembers`, the members of the accepted moves are renamed after the last
 move (`Resolved.renames`), batch or not. -/
 private def runResolved (premises : List CoreJS.HostPremise) (path out work : System.FilePath)
-    (chunks : List (String × Json)) (options : ResolvedArgs) (standIns keepGoing renameMembers : Bool)
+    (chunks : List (String × Json)) (chunkModules : List (String × String)) (options : ResolvedArgs)
+    (standIns keepGoing renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal)) :
     IO CoreJS.Program := do
@@ -315,7 +316,8 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
   let files ← discover entry deps root work standIns (chunks.map (·.2.1)) digests
-  let resolved ← IO.ofExcept (Resolved.moves files chunks excluded)
+  let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
+  let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init premises name files)
@@ -332,20 +334,22 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
       Except RenameRefusal GraphState := do
     Resolved.distinct renames rename
     state.rename facts rename.operation
-  let requests := resolved.map (·.operation)
-  let operations := if options.sequential then requests.map .move
-    else if requests.isEmpty then [] else [.batch requests []]
+  let operations := if options.sequential then steps.map (·.operation)
+    else if steps.isEmpty then [] else [Resolved.Step.batch steps]
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (applied : List Resolved.Move) (refused : List ((String × String) × String)) (why : Refusal) :=
     ({ excluded, applied := applied.map fun m => (m.chunk, m.owner), refused } : Resolved.Progress).explainRefusal
       chunks resolved why
-  -- A batch puts every owner in the checked layout; a sequential log those before the refused move.
+  -- A batch puts every owner in the checked layout; a sequential log those before the refused step.
   let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
     match result with
     | .ok state => pure (.ok state)
     | .error r => do
-      let applied := if options.sequential then resolved.take (r.operation - 1) else resolved
-      return .error { r with refusal := ← explain applied [] r.refusal }
+      let (applied, refused) := if options.sequential
+        then ((steps.take (r.operation - 1)).flatMap (·.moves), (steps[r.operation - 1]?.map (·.moves)).getD [])
+        else (resolved, resolved)
+      let why ← explain applied [] r.refusal
+      return .error { r with refusal := ({ moves := refused, imports := [] } : Resolved.Step).hint why }
   unless keepGoing do
     moves.set resolved
     let renames := renamesOf resolved
@@ -357,24 +361,24 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
     return ← publishGraph state.checked out work
   -- The state also holds each refused owner and its refusal, for later explanations.
-  let step (move : Resolved.Move) :
+  let step (step : Resolved.Step) :
       StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array ((String × String) × String))
         (Except String) Bool := do
     let (state, accepted, report, owners) ← get
     let number := report.accepted.length + report.refused.length + 1
-    match state.apply (.move move.operation) existing with
+    match state.apply step.operation existing with
     | .ok next =>
-      set (next, accepted.push move, { report with accepted := report.accepted ++ [number] }, owners)
+      set (next, accepted ++ step.moves.toArray, { report with accepted := report.accepted ++ [number] }, owners)
       return true
     | .error why =>
-      let why ← explain accepted.toList owners.toList why
-      let refused := refusalJson { operation := number, refusal := why } move.toJson
+      let why := step.hint (← explain accepted.toList owners.toList why)
+      let refused := refusalJson { operation := number, refusal := why } step.toJson
       set (state, accepted, { report with refused := report.refused ++ [refused] },
-        owners.push ((move.chunk, move.owner), why.reason))
+        owners ++ (step.moves.map fun move => ((move.chunk, move.owner), why.reason)).toArray)
       return false
   let sequential : IO (GraphState × Array Resolved.Move × KeepGoingReport) := do
     let ((), (state, accepted, checked, _)) ←
-      IO.ofExcept ((Resolved.convert files chunks excluded step).run (init, #[], {}, #[]))
+      IO.ofExcept ((Resolved.convert files chunks chunkModules excluded step).run (init, #[], {}, #[]))
     pure (state, accepted, checked)
   let (state, accepted, checked) ← if options.sequential then sequential else
     match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
@@ -501,14 +505,13 @@ def main (args : List String) : IO UInt32 := do
           let some module := bound[id]? | throw (IO.userError s!"{file}: chunk {id} has no --chunk binding")
           if chunks.any (·.1 == module) then throw (IO.userError s!"chunk {id} is resolved twice")
           chunks := chunks.push (module, placement)
-      unless bound.size == chunks.size do
-        throw (IO.userError "a --chunk binding names no resolved chunk")
+      -- A binding without a placement only names its chunk's module for `chunk:` import entries.
       let outDir ← IO.ofExcept (outputDirectory out)
       -- Strict runs rename only on request: `RenameOperation.check` refuses
       -- function and class names, which resolver members routinely include.
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work =>
-        runResolved premises entry outDir work chunks.toList options standIns keepGoing renameMembers
+        runResolved premises entry outDir work chunks.toList bound.toList options standIns keepGoing renameMembers
           moves renamed kept refusal batchRefusal
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
     if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
