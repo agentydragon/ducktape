@@ -241,11 +241,65 @@ def keptEnvelope {w} (ready : State w) (window : List PreparedUnit) (r : Nat) :
   let N ← closeFrom ready r stack {}
   return (K, N)
 
+private partial def closeIncoming (incoming : Std.HashMap Nat (Std.HashSet Nat))
+    (stack : List Nat) (seen : Std.HashSet Nat) : Std.HashSet Nat :=
+  match stack with
+  | [] => seen
+  | q :: rest =>
+    if seen.contains q then closeIncoming incoming rest seen
+    else closeIncoming incoming ((incoming.getD q {}).toList ++ rest) (seen.insert q)
+
+/-- Excluding the incoming closure of the pivot gives a forward-closed envelope.
+The coarser region graph is tried first; the record-level envelope can still
+succeed when the region check loses precision. -/
+private def checkRegionEnvelope? {w} (ready : State w) (index : IncomingRegions ready)
+    (pre crossed : List PreparedUnit) (pivot : LinkedUnit) :
+    Option (PLift (∃ A, KeptPivot ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot A)) := do
+  let blocked := closeIncoming index.incoming [pivot.id + 1] {}
+  let allowed (node : HeapNode) := !blocked.contains node.addr.region
+  if pivotBlocked : blocked.contains (pivot.id + 1) = true then
+    if intrinsics : blocked.contains 0 = false then
+      if handed : ready.world.handed.all (fun a => allowed (.obj a)) = true then
+        if scope : (pre ++ crossed).all (fun u =>
+            !blocked.contains (u.unit.id + 1) && u.nodes.get.all allowed) = true then
+          if closed : blocked.toList.all (fun q => (index.incoming.getD q {}).toList.all
+              blocked.contains) = true then
+            return ⟨⟨fun node => allowed node = true, {
+              access := ⟨Array.all_eq_true_iff_forall_mem.mp handed, by simp, by
+                intro src dst srcOk edge
+                cases mark : blocked.contains dst.addr.region with
+                | false => simp [allowed, mark]
+                | true =>
+                  have dstMem : dst.addr.region ∈ blocked.toList := Std.HashSet.mem_toList.mpr mark
+                  have pred := List.all_eq_true.mp closed _ dstMem
+                  have srcMark := List.all_eq_true.mp pred _ (Std.HashSet.mem_toList.mpr (index.complete edge))
+                  simp [allowed, srcMark] at srcOk⟩
+              away := fun node good eq => by simp [allowed, eq, pivotBlocked] at good
+              intrinsic := fun i => by simp [allowed, HeapNode.addr, intrinsics]
+              scope := by
+                intro u hu
+                rw [← List.map_append] at hu
+                obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+                have ok := List.all_eq_true.mp scope v hv
+                simp only [Bool.and_eq_true, Bool.not_eq_true'] at ok
+                refine ⟨fun eq => ?_, fun a ha => ⟨?_, ?_⟩, fun node hn => ?_⟩
+                · have eq' : blocked.contains (v.unit.id + 1) = true := by rw [eq]; exact pivotBlocked
+                  rw [eq'] at ok
+                  simp at ok
+                · simp [allowed, HeapNode.addr, ha, ok.1]
+                · simp [allowed, HeapNode.addr, ha, ok.1]
+                · exact List.all_eq_true.mp ok.2 node (by rw [v.exactNodes]; exact hn) }⟩⟩
+  none
+
 /-- The window's envelope: everything outside the pivot's region when no row
 points into it, else everything the window can reach. -/
-def checkWindow {w} (ready : State w) (pre crossed : List PreparedUnit) (pivot : LinkedUnit) :
+def checkWindow {w} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
+    (pre crossed : List PreparedUnit) (pivot : LinkedUnit) :
     Except StructuralRefusal
       (PLift (∃ A, KeptPivot ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot A)) := do
+  if let some index := incoming.get then
+    if let some checks := checkRegionEnvelope? ready index pre crossed pivot then
+      return checks
   match checkPivot ready pre crossed pivot with
   | .ok ⟨checks⟩ => return ⟨⟨_, checks.kept⟩⟩
   | .error (.coded code message) => throw (.coded code message)
