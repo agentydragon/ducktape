@@ -14,7 +14,7 @@ from agentplane.net.peertls.config import (
     ClientTLS,
     ServerTLSListener,
 )
-from agentplane.policy_controller.settings import EnvironmentServicePeer, Settings
+from agentplane.policy_controller.settings import EnvironmentServicePeer, Settings, WorkloadRegistrationStore
 
 
 def values(**overrides: Any) -> dict[str, Any]:
@@ -49,12 +49,26 @@ def test_workload_reader_namespaces_are_sorted_and_scoped() -> None:
             Settings(**(settings | {"workload_reader_namespaces": invalid_scope}))
 
 
-def test_action_box_writer_scope_must_be_served_by_the_issuer() -> None:
+@pytest.mark.parametrize("writer", ["actions", "standing"])
+def test_writer_scope_must_be_served_by_the_issuer(writer: str) -> None:
     settings = values(workload_issuer="test-issuer", workload_namespaces={"agents"})
     settings["grpc_tls"] = settings["grpc_tls"].model_copy(update={"client_ca_file": Path("/test/client-ca.crt")})
-    settings["workload_writer_namespaces"] = {"sandbox_controller": ["agents"], "actions": ["outside"]}
+    settings["workload_writer_namespaces"] = {"sandbox_controller": ["agents"], writer: ["outside"]}
     with pytest.raises(ValidationError, match="workload writer scopes require issuer namespaces"):
         Settings(**settings)
+
+
+def test_database_registrations_require_the_issuer() -> None:
+    with pytest.raises(ValidationError, match="database workload_registrations requires workload_issuer"):
+        Settings(**values(workload_registrations=WorkloadRegistrationStore.DATABASE))
+    dumped = Settings(
+        **values(
+            workload_issuer="test-issuer",
+            workload_namespaces={"agents"},
+            workload_registrations=WorkloadRegistrationStore.DATABASE,
+        )
+    ).model_dump(mode="json")
+    assert dumped["workload_registrations"] == "database"
 
 
 def test_api_only_settings_render_without_kubernetes_namespaces() -> None:

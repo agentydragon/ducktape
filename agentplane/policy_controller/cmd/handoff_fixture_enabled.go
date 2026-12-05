@@ -58,7 +58,7 @@ func configureHandoffFixtureIssuer(cfg config, mgr manager.Manager, r *issuer.Re
 		}
 		return records, err
 	}
-	worker, err := workloadprovisioner.NewDriver(open, interval, cfg.WorkloadNamespaces, mgr.GetClient(), mgr.GetAPIReader(), cfg.WorkloadIssuer)
+	worker, err := workloadprovisioner.NewDriver(open, interval, nil, cfg.WorkloadNamespaces, mgr.GetClient(), mgr.GetAPIReader(), cfg.WorkloadIssuer)
 	if err != nil {
 		return err
 	}

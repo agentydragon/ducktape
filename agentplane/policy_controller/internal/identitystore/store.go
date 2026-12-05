@@ -39,7 +39,7 @@ func (s *Store) Listen(ctx context.Context) error {
 	if s.changes != nil {
 		return errors.New("identity store is already listening")
 	}
-	hub, err := wakeups.Listen(ctx, s.databaseURL, IdentitiesChannel, PoliciesChannel)
+	hub, err := wakeups.Listen(ctx, s.databaseURL, IdentitiesChannel, PoliciesChannel, RegistrationsChannel)
 	if err != nil {
 		return fmt.Errorf("listen to Identity changes: %w", err)
 	}
