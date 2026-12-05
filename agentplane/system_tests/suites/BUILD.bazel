@@ -843,6 +843,7 @@ py_test(
         "//agentplane/system_tests/driver:policy_objects",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
+        "//agentplane/system_tests/driver:workload_registrations",
         "//agentplane/system_tests/scenarios:workload_session",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//protobuf",
