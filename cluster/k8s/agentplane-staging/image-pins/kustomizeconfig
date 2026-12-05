@@ -17,3 +17,19 @@ images:
     kind: SandboxTemplate
   - path: spec/pod/spec/volumes[]/image/reference
     kind: SandboxTemplate
+  - path: spec/forProvider/firecracker/bootImage
+    kind: EnvironmentTemplate
+  - path: spec/forProvider/firecracker/runnerImage
+    kind: EnvironmentTemplate
+  - path: spec/forProvider/firecracker/pod/spec/containers[]/image
+    kind: EnvironmentTemplate
+  - path: spec/forProvider/firecracker/pod/spec/initContainers[]/image
+    kind: EnvironmentTemplate
+  - path: spec/forProvider/firecracker/pod/spec/volumes[]/image/reference
+    kind: EnvironmentTemplate
+  - path: spec/forProvider/pod/spec/containers[]/image
+    kind: EnvironmentTemplate
+  - path: spec/forProvider/vm/template/spec/volumes[]/containerDisk/image
+    kind: EnvironmentTemplate
+  - path: spec/forProvider/pod/spec/volumes[]/image/reference
+    kind: EnvironmentTemplate

@@ -98,6 +98,7 @@ flowchart LR
       end
     end
     k8s[Kubernetes API]
+    xprovider[crossplane-provider-agentplane]
     subgraph independent[Independent service]
       direction LR
         index[Git index]
@@ -151,6 +152,9 @@ flowchart LR
     policy -->|workload registrations, native account resources and RBAC reconciliation| k8s
     policy -->|EnvironmentService GetEnvironment for launcher grants, Sandbox grants and registrations: Policy Controller SVID mTLS via environments:8082| sandboxctl
     policy -->|PolicySets, PolicyBindings, Identities and claims| policydb
+    k8s -->|declared Identities, policy records and EnvironmentTemplates| xprovider
+    xprovider -->|PolicyService declarations: provider SVID mTLS| policy
+    xprovider -->|EnvironmentService template RPCs: provider SVID mTLS via environments:8082| sandboxctl
     sandboxctl --> k8s
     sandboxctl -->|leader mirrors Sandbox records; EnvironmentService and the Runtime proxy read them, woken by NOTIFY| environmentsdb
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
@@ -272,7 +276,8 @@ Each service owns a database on one shared CNPG cluster: `app`, `sandbox_service
 (Session history, owned by the History Service), `actions`, `egress`, `notifications` and
 `session_dispatcher` (including the Sessions queue), `policy` (Identity, PolicySet, PolicyBinding
 and claim records) and `environments` (a copy of each Sandbox record; the `Sandbox` resources stay the
-authority). The optional central sampler owns its separate continuation database and uses
+authority. It also holds template records that crossplane-provider-agentplane writes from `EnvironmentTemplate`
+declarations; Sandboxes still start from `SandboxTemplate` resources). The optional central sampler owns its separate continuation database and uses
 PostgreSQL notifications for resident Session work and History export wakeups.
 
 ### Sandbox lifecycle and runner control

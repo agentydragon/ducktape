@@ -34,6 +34,7 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     MTLS,
@@ -64,7 +65,7 @@ from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
-from cluster.cdk8s.service_ref import Port, ServiceRef
+from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = environment_service.NAME
@@ -206,15 +207,18 @@ class SandboxController(Construct):
         authority: EnvironmentServiceAuthority,
         runtime_proxy_readers: Iterable[ServiceSPIFFEID],
         database_url: EnvValue,
+        crossplane_provider_agentplane: Pods | None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
-        """The controller uses its SVID; callers choose the fixture or production Runtime-proxy readers."""
+        """The controller uses its SVID; callers choose the fixture or production Runtime-proxy readers.
+        `crossplane_provider_agentplane` writes EnvironmentTemplate records, where the provider runs."""
         super().__init__(scope, id)
         self.env = env
         self.authority = authority
+        self.crossplane_provider_agentplane = crossplane_provider_agentplane
         namespace = env.namespace
         environments = environment_service.environments_service(namespace)
         prerequisites = Construct(self, "environments-prerequisites")
@@ -281,6 +285,7 @@ class SandboxController(Construct):
                 executor_callers=(CENTRAL_SAMPLER_URI,) if env.central_sampler is not None else (),
             ),
             runtime_catalog=env.runtime_catalog,
+            template_writers=() if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,),
         )
         environments_settings = Settings(
             environment_service=serving,
@@ -347,7 +352,15 @@ class SandboxController(Construct):
             "environments-network-policy",
             metadata=ApiObjectMetadata(name=environments.name, namespace=namespace),
             endpoint_selector=environments.pods.selector,
-            ingress=[*inbound, environment_sandbox.pods(namespace).admit(environments.pod_port)],
+            ingress=[
+                *inbound,
+                environment_sandbox.pods(namespace).admit(environments.pod_port),
+                *(
+                    []
+                    if self.crossplane_provider_agentplane is None
+                    else [self.crossplane_provider_agentplane.admit(environments.pod_port)]
+                ),
+            ],
             egress=outbound,
         )
         for caller in [*environment_callers, environment_sandbox.pods(namespace)]:

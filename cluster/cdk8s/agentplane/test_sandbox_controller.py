@@ -23,6 +23,7 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
 )
 from agentplane.subjects import ServiceAccountRef
+from cluster.cdk8s import crossplane_provider_agentplane
 from cluster.cdk8s.agentplane import (
     actions,
     app,
@@ -355,7 +356,7 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
     # Cilium unions the separate platform-route and workload policies. Check both ends
     # of each permitted connection, including the namespace.
     allowed = {
-        (source["matchLabels"]["k8s:io.kubernetes.pod.namespace"], source["matchLabels"]["app.kubernetes.io/name"])
+        frozenset(source["matchLabels"].items())
         for policy in policies
         if policy["endpointSelector"]["matchLabels"] == receiver.pods.selector
         for rule in policy.get("ingress", [])
@@ -366,7 +367,8 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         )
         for source in rule.get("fromEndpoints", [])
     }
-    assert allowed == {(caller.namespace, caller.selector["app.kubernetes.io/name"]) for caller in callers}
+    # The template writer runs in crossplane-system, which has no egress policy to match.
+    assert allowed == {frozenset(caller.cilium.items()) for caller in [*callers, crossplane_provider_agentplane.PODS]}
     for caller in callers:
         assert any(
             target["matchLabels"] == receiver.pods.cilium

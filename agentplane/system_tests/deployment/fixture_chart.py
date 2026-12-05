@@ -739,6 +739,7 @@ def add_backend_services(
         ),
         runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
         database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
+        crossplane_provider_agentplane=None,
         placement=None,
         registry_secret_name=None,
         memory_request=Size.mebibytes(48),
