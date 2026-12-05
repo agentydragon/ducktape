@@ -60,6 +60,31 @@ test("move an index object over two moved tables ahead of the effectful prologue
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), indexOriginal);
 });
 
+const observersFixture = path.join(import.meta.dirname, "fixtures", "unreachable_observers");
+const observersOriginal = observeModule(path.join(observersFixture, "consumer.mjs"));
+
+test("the observer fixture reads the moved declarations through a later module's hoisted functions", () => {
+  assert.deepEqual(observersOriginal, {
+    output: '{"prologue":"registered"}\n' + "default/library:2:2 library search true\n" + "default/library:3 default\n",
+    exports: {},
+  });
+});
+
+test("move declarations ahead of the prologue that only unreachable hoisted functions observe", () => {
+  // `describe` and `count` in `later.mjs` capture each other and read `items`
+  // and `sidebar`. No unit that runs before the moved declarations reaches them.
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "unreachable-observers-")), "out");
+  const verdict = move(
+    path.join(observersFixture, "entry.mjs"),
+    path.join(observersFixture, "operations.json"),
+    out,
+    0
+  );
+  assert.ok(verdict.modules.includes("sidebar.mjs"), JSON.stringify(verdict.modules));
+  copyFileSync(path.join(observersFixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
+  assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), observersOriginal);
+});
+
 function rejectMove(input, units, reason) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "effect-refusal-"));
   const source = path.join(root, "entry.mjs");
@@ -122,6 +147,15 @@ test("refuse to initialize a binding a hoisted function reads before it runs", (
     "function peek() { return table.length; } console.log(peek()); const table = [1, 2]; export { table };",
     [2],
     /the linked state already exposes the region of unit 2/
+  );
+});
+
+test("refuse to initialize a binding whose hoisted observers a crossed unit hands to the host", () => {
+  // The host may call `peek` before `table` exists; `peek` and `echo` capture each other.
+  rejectMove(
+    "globalThis.hook = peek; const table = [1, 2]; function peek() { return table.length + echo(); } function echo() { return peek.length; } export { table };",
+    [1],
+    /the linked state already exposes the region of unit 1: the moved window reaches/
   );
 });
 
