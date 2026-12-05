@@ -33,6 +33,13 @@ async def policy_manager_client(cluster: Cluster) -> AsyncIterator[PolicyClient]
 
 
 @asynccontextmanager
+async def actions_policy_client(cluster: Cluster) -> AsyncIterator[PolicyClient]:
+    """PolicyService authenticated as the Action Service, for Action-box registration writes."""
+    async with _policy_client(cluster, "actions-workload-tls") as client:
+        yield client
+
+
+@asynccontextmanager
 async def _policy_client(cluster: Cluster, secret_name: str) -> AsyncIterator[PolicyClient]:
     credentials = await service_svid_credentials(cluster, secret_name)
     async with (

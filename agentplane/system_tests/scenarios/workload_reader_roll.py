@@ -20,6 +20,7 @@ from agentplane.system_tests.driver.native_platform import NativePlatformClients
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
+from agentplane.system_tests.driver.workload_registrations import live_registration
 from agentplane.system_tests.scenarios.workload_session import LiveWorkloadSession, live_workload_session
 
 _POLICY_CONTROLLER = "deployment/policy-controller"
@@ -372,9 +373,9 @@ async def live_session_continues_after_the_reader_roll(
         check_next_turn = running.check_next_turn
 
         async def credential_id() -> str:
-            return await cluster.kubectl(
-                "get", "workloadcredential", running.sandbox_name, "-o", "jsonpath={.status.credentialID}"
-            )
+            credential = (await live_registration(cluster, running.sandbox_name))["status"]["credentialID"]
+            assert isinstance(credential, str)
+            return credential
 
         original_credential_id = await credential_id()
         assert original_credential_id
