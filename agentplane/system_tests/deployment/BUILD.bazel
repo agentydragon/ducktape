@@ -242,6 +242,8 @@ py_library(
         ":rendered_fixture",
         ":virtualization",
         "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:environment_records",
+        "//agentplane/system_tests/driver:fixture_database",
         "//agentplane/system_tests/driver:identity",
         "//agentplane/system_tests/driver:policy_service",
         "//agentplane/system_tests/driver:tracing",

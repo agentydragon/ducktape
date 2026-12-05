@@ -472,6 +472,7 @@ def environment(
         else None,
         vm_console_autologin=True,
         sandbox_policy_service_workload_writer=True,
+        sandbox_records_authoritative=True,
     )
 
 

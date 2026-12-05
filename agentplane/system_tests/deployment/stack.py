@@ -38,6 +38,8 @@ from agentplane.system_tests.deployment.virtualization import (
     WorkspaceStorage,
 )
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment_records import DATABASE, records_query
+from agentplane.system_tests.driver.fixture_database import POSTGRES, psql
 from agentplane.system_tests.driver.identity import create_scenario_identity
 from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
@@ -292,7 +294,9 @@ def _baseline_clean(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None
     namespaces = [doc["metadata"]["name"] for doc in fixture.objects if doc["kind"] == "Namespace"]
     if set(namespaces) != {fixture.namespace, CREDENTIALS_NAMESPACE, kubernetes_accounts_namespace(fixture.namespace)}:
         raise RuntimeError(f"unexpected fixture namespaces: {namespaces}")
-    sandboxes = json.loads(k3s.kubectl("get", "sandboxes", "-n", fixture.namespace, "-o", "json"))["items"]
+    sandboxes = json.loads(
+        k3s.kubectl("exec", "-n", fixture.namespace, POSTGRES, "--", *psql(DATABASE, records_query(fixture.namespace)))
+    )
     if sandboxes:
         raise RuntimeError(f"fixture left {len(sandboxes)} Sandboxes; refusing to recycle it")
     owned_pvs = [

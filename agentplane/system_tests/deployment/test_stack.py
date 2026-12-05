@@ -72,12 +72,14 @@ def test_leftover_sandbox_prevents_workload_cleanup(
 
     def kubectl(*args: str) -> str:
         calls.append(args)
-        return json.dumps({"items": [{"metadata": {"name": "test-leftover-sandbox"}}]})
+        # The only read before the check is the Sandbox rows' query, run in the PostgreSQL Pod.
+        assert args[0] == "exec"
+        return json.dumps([{"metadata": {"name": "test-leftover-sandbox"}}])
 
     monkeypatch.setattr(node, "kubectl", kubectl)
     with pytest.raises(RuntimeError, match="Sandboxes"):
         stack._baseline_clean(node, fixture)
-    assert all(command[0] == "get" for command in calls)
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("stop_fails", [False, True])

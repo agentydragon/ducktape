@@ -27,6 +27,7 @@ from agentplane.system_tests.deployment.stack import StackInputs
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment_records import sandbox_record
 from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import NativePlatformClients, native_platform_clients
 from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
@@ -554,7 +555,8 @@ async def _check_native_registration_lifecycle(
     ):
         with attempt:
             assert await cluster.kubectl("get", "workloadcredential", name, "--ignore-not-found") == ""
-    owner = json.loads(await cluster.kubectl("get", "sandbox", name, "-o", "json"))
+    owner = await sandbox_record(cluster, name)
+    assert owner is not None
     assert owner["metadata"]["uid"] == view.target.uid
     assert "deletionTimestamp" not in owner["metadata"]
     assert await platform.environment.get_environment_identity_record(view.target) is None
