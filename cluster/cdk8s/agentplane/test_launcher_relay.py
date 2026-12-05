@@ -115,10 +115,8 @@ def reads(
     vm_credential_id: str = RUNNER_CREDENTIAL_ID,
     vm_vmi_uid: str = "vmi-uid",
     vmi_credential_id: str = RUNNER_CREDENTIAL_ID,
-    sandbox_uid: str = "sb-uid",
 ) -> dict[str, dict]:
-    """`vmi_volumes` follow the credential Secret volume every VMI of ours has; None omits the field.
-    `sandbox_uid` is the live Sandbox's; the VirtualMachine's Sandbox UID label names `sb-uid`."""
+    """`vmi_volumes` follow the credential Secret volume every VMI of ours has; None omits the field."""
     vmi_spec: dict = {"domain": {"devices": {}}}
     if vmi_volumes is not None:
         vmi_spec["volumes"] = [RUNNER_SECRET_VOLUME, *vmi_volumes]
@@ -143,7 +141,6 @@ def reads(
                 "labels": {SANDBOX_LABEL: "sandbox-a", SANDBOX_UID_LABEL: "sb-uid"} if vm_labelled else {},
             }
         },
-        "sandbox": {"metadata": {"uid": sandbox_uid, "name": "sandbox-a"}},
     }
 
 
@@ -542,7 +539,6 @@ def test_rejects_unproven_launcher(tmp_path: Path, policy: Policies, forgery: di
         pytest.param({"vm_vmi_uid": ""}, id="vmi-not-yet-accepted"),
         pytest.param({"vm_credential_id": "", "vmi_credential_id": ""}, id="no-credential"),
         pytest.param({"vmi_credential_id": "fedcba9876543210fedcba9876543210"}, id="vmi-label-mismatch"),
-        pytest.param({"sandbox_uid": "replacement-sandbox"}, id="sandbox-replaced"),
     ],
 )
 def test_mtls_rejects_launcher_without_current_credential_binding(

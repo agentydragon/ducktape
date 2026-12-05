@@ -303,7 +303,8 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   which a launch creates before the Sandbox (`CreateEnvironment` names the Identity).
 - Its Pods run as the namespace's `default` ServiceAccount with `automountServiceAccountToken: false`,
   whatever the template names. A VM's launcher runs the same way; the launcher admission
-  authenticates it through the VM's owner chain and the Sandbox's `WorkloadCredential`.
+  admits it through the VMI's owner chain, the VM's Sandbox labels and the credential the
+  controller recorded on the VM as accepted for that VMI.
 - Its `WorkloadCredential`'s required subject is the Identity by name and UID, read live before
   each start.
 - A Sandbox-owned `WorkloadCredential` without an Identity subject is revoked before the next start;
