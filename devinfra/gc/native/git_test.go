@@ -330,7 +330,7 @@ func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 			}
 			return finding
 		},
-		remove: func(ctx context.Context, finding baseFinding) removalResult {
+		remove: func(ctx context.Context, finding baseFinding, onDetach func(string)) removalResult {
 			if finding.location == ready {
 				select {
 				case <-lookupStarted:
@@ -342,7 +342,7 @@ func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 					return removalResult{path: finding.location.path, status: failed, reason: fmt.Sprintf("worktree still exists: %v", err)}
 				}
 			}
-			result := removeBase(ctx, finding, absentHost)
+			result := removeBase(ctx, finding, absentHost, onDetach)
 			if finding.location == ready && result.status == removed {
 				close(readyRemoved)
 			}

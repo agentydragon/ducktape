@@ -154,7 +154,7 @@ func checkPath(path string, expected identity) error {
 	return nil
 }
 
-func removeBase(ctx context.Context, finding baseFinding, readHost func(context.Context) (hostState, error)) removalResult {
+func removeBase(ctx context.Context, finding baseFinding, readHost func(context.Context) (hostState, error), onDetach func(string)) removalResult {
 	path := finding.location.path
 	result := removalResult{path: path, status: skipped}
 	if err := ctx.Err(); err != nil {
@@ -184,6 +184,10 @@ func removeBase(ctx context.Context, finding baseFinding, readHost func(context.
 			}
 			result.reason = err.Error()
 			return result
+		}
+		// The base's external links left the live namespace at detach time.
+		if onDetach != nil {
+			onDetach(path)
 		}
 		if err := reapTrash(ctx, trash, filepath.Dir(path)); err != nil {
 			result.status = pending

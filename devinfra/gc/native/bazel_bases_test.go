@@ -100,8 +100,8 @@ func TestRunPrunesWhileInspectionIsBlocked(t *testing.T) {
 			}
 			return inspectBase(location, hostState{})
 		},
-		remove: func(ctx context.Context, finding baseFinding) removalResult {
-			result := removeBase(ctx, finding, absentHost)
+		remove: func(ctx context.Context, finding baseFinding, onDetach func(string)) removalResult {
+			result := removeBase(ctx, finding, absentHost, onDetach)
 			if finding.location == ready && result.status == removed {
 				close(deleted)
 			}
@@ -156,7 +156,7 @@ func TestCancelledQuarantineIsRecovered(t *testing.T) {
 	if finding.verdict != candidate {
 		t.Fatalf("quarantine not eligible for recovery: %+v", finding)
 	}
-	result := removeBase(t.Context(), finding, absentHost)
+	result := removeBase(t.Context(), finding, absentHost, nil)
 	if result.status != removed {
 		t.Fatalf("recovery failed: %+v", result)
 	}
@@ -174,7 +174,7 @@ func TestRemovalRechecksDirectoryIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	createBase(t, root, workspace)
-	result := removeBase(t.Context(), finding, absentHost)
+	result := removeBase(t.Context(), finding, absentHost, nil)
 	if result.status != skipped || !strings.Contains(result.reason, "changed") {
 		t.Fatalf("replaced base should have been skipped: %+v", result)
 	}
