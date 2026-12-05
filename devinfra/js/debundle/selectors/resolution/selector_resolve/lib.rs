@@ -14,6 +14,7 @@ mod placement;
 mod projection;
 mod record;
 mod references;
+mod targets;
 
 pub use placement::{FrozenImportAnchor, PlacementAnchors};
 pub use projection::Projection;

@@ -84,10 +84,9 @@ bazel_dep(name = "rules_proto", version = "7.1.0")
 # pinned grpcio/grpcio-tools wheels stay the runtime and are the same 1.85.4.
 bazel_dep(name = "grpc", version = "1.85.4")
 bazel_dep(name = "rules_cc", version = "0.2.29")
-bazel_dep(name = "or-tools", version = "9.15")
 
-# OR-Tools 9.15 still selects bzip2 1.0.8.bcr.2, whose native cc_binary
-# declaration is removed by Bazel 9. Use the BCR compatibility release.
+# `third_party/restic` decompresses with `@bzip2`. 1.0.8.bcr.2's native
+# cc_binary declaration is removed by Bazel 9; use the BCR compatibility release.
 bazel_dep(name = "bzip2", version = "1.0.8.bcr.5")
 bazel_dep(name = "abseil-cpp", version = "20260817.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
@@ -154,19 +153,6 @@ single_version_override(
         "//third_party/patches:rules_conda_rules_python_2_module.patch",
         "//third_party/patches:rules_conda_rules_python_2_extension.patch",
     ],
-)
-
-# or-tools@9.15 pulls pybind11_abseil for wrapper targets even when we only
-# build the C++ CP-SAT backend. Its module creates a dev-only pip hub named
-# "pypi", the name rules_python reserves for its generated unified hub. Keep
-# pybind11_abseil's apparent @pypi mapping inside that module,
-# but give its generated hub a module-specific name. Upstream PR #73 is merged, but
-# the fix is not in a released version yet; remove this override only after a
-# release containing that PR and a successful OR-Tools consumer build.
-single_version_override(
-    module_name = "pybind11_abseil",
-    patch_strip = 1,
-    patches = ["//third_party/patches:pybind11_abseil_rename_pypi_hub.patch"],
 )
 
 # Terraform/OpenTofu validation (cluster/)

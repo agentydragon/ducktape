@@ -224,8 +224,8 @@ fn tree_module_imports_from_another_mapped_chunk() {
 }
 
 /// Two trees of one chunk whose `source_matches[]` entries can only take the
-/// same place: one program, so `all_different` holds across the trees and
-/// neither entity resolves. Another chunk is unaffected.
+/// same place: they collide across the trees, so neither entity resolves.
+/// Another chunk is unaffected.
 #[test]
 fn trees_sharing_a_chunk_claim_one_place() {
     let selector = r#"source_matches:
