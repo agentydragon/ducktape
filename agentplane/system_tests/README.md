@@ -43,7 +43,6 @@ because it scales the app to zero after OAuth consent.
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
 | `//agentplane/system_tests/suites/mcp:test_gateway_crash`              | Abrupt Runtime proxy loss during a live executor read |
-| `//agentplane/system_tests/suites/mcp:test_history_outage`             | History outage during an active central-sampler turn  |
 | `//agentplane/system_tests/suites/mcp:test_delegation`                 | External MCP delegation                               |
 | `//agentplane/system_tests/suites/mcp:test_parent_delegation`          | Parent-to-child Session CLI flow                      |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
@@ -179,11 +178,12 @@ retained history, one turn settlement, and a subsequent input projected by authe
 The Gateway Pod and executor incarnation stay fixed. This checks successful lost-host reconciliation;
 it does not inject the successor startup failure before the driver loads its durable active command.
 
-`test_history_outage` owns another stack. It confirms a central-sampler turn is active, scales only
-History down, verifies its ready endpoints disappear and an authenticated History read fails, then
-finishes the same model response while the other service Pods and Sandbox runner remain ready. It
-compares the sampler journal cursor across the outage with History's committed and folded cursors,
-checks ACTIVE projection and exactly-once command settlement, then completes another input.
+The [Sampler Gateway integration test](../sampler/test_gateway_integration.py) stops History during
+an active turn admitted by Dispatcher. It checks journal progress, backfill at the original cursor,
+active projection, one settlement per command, and successful input after History returns.
+The App-backed `test_services` stack scales History to zero and checks its Kubernetes endpoints
+and authenticated reads disappear and recover. The App, Sessions and sampler Pods and executor
+incarnation stay fixed.
 
 The Pod suite also creates a native Session using a workload's own SVID: creation is refused
 without an explicit environment `bind_session` grant, admitted with the exact Sandbox and

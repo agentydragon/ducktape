@@ -24,7 +24,7 @@ from agentplane.identity.auth import listener as workload_listener
 from agentplane.net.peertls import config as runtime_transport
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.settings import IdentityClaims, Settings
+from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings
 from agentplane.testing.go_process import (
     GoProcess,
     GrpcHealth,
@@ -33,7 +33,7 @@ from agentplane.testing.go_process import (
     go_process,
     restartable_go_process,
 )
-from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
+from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.db_url import render_postgresql_url
 from util.net import listen_tcp
@@ -148,15 +148,6 @@ async def run_gateway(
 
     Both read Identities through `policy_controller`, whose namespace is the Sandbox namespace.
     """
-    binary = Runfiles.CreateOrRaise().root() / _SESSIONS_BINARY
-    migration_log = undeclared_outputs_dir() / f"go-sessions-migration-{uuid4().hex}.log"
-    await asyncio.to_thread(_migrate, binary, database_url, migration_log)
-
-    log_path = undeclared_outputs_dir() / f"go-sessions-{uuid4().hex}.log"
-    # The database URL stays out of the file, as in deployment, where it comes from a runtime source.
-    # Exact service roles exercise the authoring schema and Go loader contract.
-    if environment_runtime_ca is None:
-        environment_runtime_ca = make_ca("Environment Runtime transport test CA")
     async with (
         run_environment_service(
             kubeconfig,
@@ -166,18 +157,36 @@ async def run_gateway(
             runtime_proxy_controller_callers=runtime_proxy_controller_callers,
             runtime_proxy_executor_callers=runtime_proxy_executor_callers,
         ) as environment_service,
-        AsyncExitStack() as listeners,
+        run_dispatcher(environment_service, policy_controller, database_url=database_url) as gateway,
     ):
+        yield gateway
+
+
+@asynccontextmanager
+async def run_dispatcher(
+    environment_service: EnvironmentServiceProcess,
+    policy_controller: PolicyController,
+    *,
+    database_url: str,
+    central_sampler: CentralSamplerTarget | None = None,
+) -> AsyncIterator[GatewayProcess]:
+    """Run Dispatcher against separately started Environments and sampler peers."""
+    binary = Runfiles.CreateOrRaise().root() / _SESSIONS_BINARY
+    migration_log = undeclared_outputs_dir() / f"go-sessions-migration-{uuid4().hex}.log"
+    await asyncio.to_thread(_migrate, binary, database_url, migration_log)
+
+    log_path = undeclared_outputs_dir() / f"go-sessions-{uuid4().hex}.log"
+    async with AsyncExitStack() as listeners:
         rpc_listener = listeners.enter_context(listen_tcp())
         with tempfile.TemporaryDirectory() as settings_dir:
             settings_directory = Path(settings_dir)
             environment_runtime_ca_file, _ = write_ca(
-                environment_runtime_ca, settings_directory, "environment-runtime-ca"
+                environment_service.ca, settings_directory, "environment-runtime-ca"
             )
             rpc_tls_directory = settings_directory / "rpc-tls"
             rpc_tls_directory.mkdir()
             rpc_cert, rpc_key = issue_workload_leaf(
-                environment_runtime_ca, _SESSION_DISPATCHER_URI, rpc_tls_directory, dns_name="localhost"
+                environment_service.ca, _SESSION_DISPATCHER_URI, rpc_tls_directory, dns_name="localhost"
             )
             rpc_settings = workload_listener.Listener(
                 listen_address=f"fd:{rpc_listener.socket.fileno()}",
@@ -188,7 +197,7 @@ async def run_gateway(
             for service in (runtime_transport.APP_URI, runtime_transport.CENTRAL_SAMPLER_URI):
                 directory = settings_directory / service.rsplit("/", 1)[-1]
                 directory.mkdir()
-                service_certificates[service] = issue_workload_leaf(environment_runtime_ca, service, directory)
+                service_certificates[service] = issue_workload_leaf(environment_service.ca, service, directory)
             effective_settings = Settings(
                 sandbox_namespace=policy_controller.namespace,
                 policy_namespace=policy_controller.namespace,
@@ -199,6 +208,7 @@ async def run_gateway(
                 runner_control_target_template=environment_service.target,
                 environment_service_target=environment_service.target,
                 dispatcher_service_callers={runtime_transport.APP_URI},
+                central_sampler=central_sampler,
             )
             settings = effective_settings.model_dump(mode="json", exclude_none=True)
             settings_path = settings_directory / "settings.yaml"
