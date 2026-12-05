@@ -200,11 +200,6 @@ def checkKept? {w} (ready : State w) (pre crossed : List PreparedUnit) (pivot : 
           · exact List.all_eq_true.mp nodes node ((v.exactNodes node).mpr hn) }⟩
   none
 
-/-- The records a node points to in `ready`. -/
-private def edgesOf {w} (ready : State w) : HeapNode → List HeapNode
-  | .obj a => ((ready.objAt a).map Obj.nodes).getD []
-  | .cell a => ((ready.cellAt a).map Binding.nodes).getD []
-
 private def rowNodes {w} (ready : State w) (q : Nat) : Array HeapNode :=
   ((ready.heap[q]?).getD #[]).mapIdx (fun i _ => HeapNode.obj ⟨q, i⟩) ++
     ((ready.cells[q]?).getD #[]).mapIdx (fun i _ => HeapNode.cell ⟨q, i⟩)
@@ -218,7 +213,7 @@ private partial def closeFrom {w} (ready : State w) (r : Nat) (stack : Array Hea
     let stack := stack.pop
     if seen.contains node then closeFrom ready r stack seen
     else
-      let targets := edgesOf ready node
+      let targets := node.targets ready
       match targets.find? (·.addr.region == r) with
       | some _ => .error node
       | none => closeFrom ready r (stack ++ targets.toArray) (seen.insert node)

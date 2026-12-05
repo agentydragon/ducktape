@@ -215,6 +215,38 @@ def opaqueCells (env : Env) (decls : List (Name × DeclKind)) (funs : List Opaqu
     (free : List Name) : List (Option Addr) :=
   (opaqueNames decls funs free).map fun x => env.vars.lookup x
 
+/-- `List.lookup` on a scope's bindings, as one hash map. -/
+def scopeMap (vars : List (Name × Addr)) : Std.HashMap Name Addr :=
+  vars.foldr (fun b m => m.insert b.1 b.2) {}
+
+theorem scopeMap_lookup (vars : List (Name × Addr)) (x : Name) :
+    (scopeMap vars)[x]? = vars.lookup x := by
+  induction vars with
+  | nil => simp [scopeMap]
+  | cons b rest ih =>
+    simp only [scopeMap, List.foldr_cons] at ih ⊢
+    rw [Std.HashMap.getElem?_insert, ih]
+    by_cases h : x = b.1
+    · subst h; simp [List.lookup]
+    · have : (x == b.fst) = false := beq_false_of_ne h
+      simp [List.lookup, this, Ne.symm h]
+
+/-- `opaqueCells` through one hash map of the scope. An opaque stand-in hands
+every binding of its module to its functions: searching the module's list of
+bindings for each of them is quadratic in the module. -/
+def opaqueCellsIndexed (env : Env) (decls : List (Name × DeclKind)) (funs : List OpaqueHoist)
+    (free : List Name) : List (Option Addr) :=
+  let names := opaqueNames decls funs free
+  if names.length < 64 then names.map fun x => env.vars.lookup x
+  else
+    let scope := scopeMap env.vars
+    names.map fun x => scope[x]?
+
+@[csimp] theorem opaqueCells_eq_indexed : @opaqueCells = @opaqueCellsIndexed := by
+  funext env decls funs free
+  simp only [opaqueCells, opaqueCellsIndexed]
+  split <;> simp [scopeMap_lookup]
+
 /-- What an opaque statement that only makes functions does: its `k`-th declaration gets a new function, part
 `part + k` of the code, as a declaration with that function as its initializer would. -/
 def initClosures (code : Nat) (cells : List (Option Addr)) (env : Env) :
@@ -1623,6 +1655,52 @@ def initOpaque (code : Nat) (cells : List (Option Addr)) (env : Env) :
         makeOpaqueGenerator code part cells (.fixed x) length async
     initVar env x v
     initOpaque code cells env rest (part + 1)
+
+/-- `initVar` at a binding already looked up. -/
+def initAt (a : Option Addr) (v : Val) : M W Unit :=
+  match a with
+  | some a => setCell a v
+  | none => unknown "model: a declaration outside its scope"
+
+theorem initVar_eq (env : Env) (x : Name) (v : Val) :
+    initVar (W := W) env x v = initAt (env.vars.lookup x) v :=
+  rfl
+
+/-- `initOpaque` through one hash map of the scope (`opaqueCellsIndexed`). -/
+def initOpaqueIndexed (code : Nat) (cells : List (Option Addr)) (env : Env)
+    (funs : List OpaqueHoist) (part : Nat) : M W Unit :=
+  if funs.length < 64 then initOpaque code cells env funs part
+  else go (scopeMap env.vars) funs part
+where
+  go (scope : Std.HashMap Name Addr) : List OpaqueHoist → Nat → M W Unit
+    | [], _ => pure ()
+    | (x, length, kind) :: rest, part => do
+      let v ←
+        match kind with
+        | .ordinary constructor =>
+          makeOpaque code part cells (.fixed x) length constructor
+        | .asyncFn =>
+          makeOpaque code part cells (.fixed x) length false asyncFunctionProto
+        | .generator async =>
+          makeOpaqueGenerator code part cells (.fixed x) length async
+      initAt scope[x]? v
+      go scope rest (part + 1)
+
+private theorem initOpaqueIndexed_go (code : Nat) (cells : List (Option Addr)) (env : Env) :
+    ∀ (funs : List OpaqueHoist) (part : Nat),
+      initOpaqueIndexed.go (W := W) code cells (scopeMap env.vars) funs part =
+        initOpaque code cells env funs part
+  | [], _ => rfl
+  | (x, length, kind) :: rest, part => by
+    simp only [initOpaqueIndexed.go, initOpaque, initVar_eq, scopeMap_lookup,
+      initOpaqueIndexed_go code cells env rest (part + 1)]
+
+@[csimp] theorem initOpaque_eq_indexed : @initOpaque = @initOpaqueIndexed := by
+  funext W code cells env funs part
+  simp only [initOpaqueIndexed]
+  split
+  · rfl
+  · exact (initOpaqueIndexed_go code cells env funs part).symm
 
 /-- A declared function gets its value, in the region of its declaration and the scope of its module. -/
 def initFunction : LinkedUnit → M W Unit

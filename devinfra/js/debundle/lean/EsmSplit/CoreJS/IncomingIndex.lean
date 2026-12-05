@@ -298,4 +298,18 @@ def CheckedIncoming.sealed? {w} {ready : State w} (index : CheckedIncoming ready
   else
     none
 
+/-- The records `node` points to in `s`. -/
+def _root_.CoreJS.HeapNode.targets {w} (s : State w) : HeapNode → List HeapNode
+  | .obj a => ((s.objAt a).map Obj.nodes).getD []
+  | .cell a => ((s.cellAt a).map Binding.nodes).getD []
+
+/-- A record outside region `r` that points into it, as the index proposes and
+`s` confirms. -/
+def CheckedIncoming.exposed {w} {ready : State w} (index : CheckedIncoming ready) (r : Nat) :
+    Bool :=
+  let confirmed (x : HeapNode) : Bool :=
+    x.addr.region != r && (x.targets ready).any (·.addr.region == r)
+  (index.idx.toRegion r).toList.any confirmed ||
+    index.idx.groups.any fun g => g.regions.contains r && g.members.toList.any confirmed
+
 end CoreJS.LinkedBehavior

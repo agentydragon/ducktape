@@ -190,21 +190,6 @@ private theorem isModuleReceiver_eq {v : Val} (h : isModuleReceiver v = true) : 
     | rfl
     | contradiction
 
-private def bindingMap (vars : List (Name × Addr)) : Std.HashMap Name Addr :=
-  vars.foldr (fun b m => m.insert b.1 b.2) {}
-
-private theorem bindingMap_lookup (vars : List (Name × Addr)) (x : Name) :
-    (bindingMap vars)[x]? = vars.lookup x := by
-  induction vars with
-  | nil => simp [bindingMap]
-  | cons b rest ih =>
-    simp only [bindingMap, List.foldr_cons] at ih ⊢
-    rw [Std.HashMap.getElem?_insert, ih]
-    by_cases h : x = b.1
-    · subst h; simp [List.lookup]
-    · have : (x == b.fst) = false := beq_false_of_ne h
-      simp [List.lookup, this, Ne.symm h]
-
 /-- `List.lookup` on a scope's bindings through a hash map. A linked schedule
 gives every unit of a module the same scope with tens of thousands of bindings. -/
 private structure ScopeIndex where
@@ -219,8 +204,8 @@ private def ScopeIndex.of (vars : List (Name × Addr)) :
   | some i =>
     match withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) i.vars vars (fun _ => inferInstance) with
     | isTrue h => ⟨{ i with vars, exact := h ▸ i.exact }, rfl⟩
-    | isFalse _ => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
-  | none => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
+    | isFalse _ => ⟨⟨vars, scopeMap vars, scopeMap_lookup vars⟩, rfl⟩
+  | none => ⟨⟨vars, scopeMap vars, scopeMap_lookup vars⟩, rfl⟩
 
 private theorem capture_mem {env : Env} {i : ScopeIndex} (hi : i.vars = env.vars)
     (free : List Name) (n : HeapNode) :
@@ -307,17 +292,17 @@ structure CheckedPivot {w : World} (ready : State w) (pre crossed : List LinkedU
   scope : ∀ u ∈ pre ++ crossed, IsolatedUnit (pivot.id + 1) u
 
 /-- The initial heap gives code outside region `r` no access to it. With an
-index, that is a question about the edges into `r`; the index can only
-confirm it, so a refusal falls back to scanning the heap. -/
+index, that is a question about the edges into `r`: a refusal names an edge
+the state confirms, else falls back to scanning the heap. -/
 def outsideAccess? {w : World} (ready : State w) (incoming : Thunk (Option (CheckedIncoming ready)))
     (r : Nat) : Option (PLift (Access [] (Unprotected r (fun _ => False)) ready)) :=
-  let scan : Option (PLift (Access [] (Unprotected r (fun _ => False)) ready)) :=
+  let scan (_ : Unit) : Option (PLift (Access [] (Unprotected r (fun _ => False)) ready)) :=
     if access : accessOk ready [] (outsideRegion r) = true then
       some ⟨accessOk_outsideRegion access⟩
     else
       none
   match incoming.get with
-  | none => scan
+  | none => scan ()
   | some index =>
     if handed : ready.world.handed.all (fun a => outsideRegion r (.obj a)) = true then
       match index.sealed? r with
@@ -329,9 +314,9 @@ def outsideAccess? {w : World} (ready : State w) (incoming : Thunk (Option (Chec
             rw [← outsideRegion_iff] at hsrc ⊢
             simp only [outsideRegion, bne_iff_ne] at hsrc ⊢
             exact fun hdst => hsrc (sealed src dst edge hdst) }⟩
-      | none => scan
+      | none => if index.exposed r then none else scan ()
     else
-      scan
+      none
 
 def checkPivot {w : World} (ready : State w) (incoming : Thunk (Option (CheckedIncoming ready)))
     (pre crossed : List PreparedUnit) (pivot : LinkedUnit) :
