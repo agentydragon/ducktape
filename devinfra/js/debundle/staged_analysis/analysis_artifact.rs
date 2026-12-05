@@ -15,11 +15,11 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use analysis::facts::ChunkFactAnalysis;
 use analysis::facts::saved::SavedChunkFactAnalysis;
-use analysis::purity::saved::{PuritySnapshot, SavedPurityGraph};
+use analysis::facts::statement_facts::ChunkFactAnalysis;
 use analysis_codec::ContextOrdinals;
 use anyhow::{Context, Result, ensure};
+use purity::saved::{PuritySnapshot, RestoredPurities};
 use serde::{Deserialize, Serialize};
 
 use super::ExportReentryReport;
@@ -48,7 +48,8 @@ pub struct AnalysisArtifactBody {
 /// here instead of implementing Serde on the runtime containers.
 #[derive(Serialize, Deserialize)]
 struct SavedAnalysisBody<'a> {
-    purity_graph: SavedPurityGraph,
+    // Native protobuf; verdict fields below contain indices into this table.
+    purity_graph: Vec<u8>,
     program_summary: SavedProgramSummary<'a>,
     export_reentry: Cow<'a, BTreeMap<String, ExportReentryReport>>,
     chunks: BTreeMap<String, SavedChunkFactAnalysis<'a>>,
@@ -70,7 +71,7 @@ impl<'a> SavedAnalysisBody<'a> {
             })
             .collect::<Result<_>>()?;
         Ok(Self {
-            purity_graph: purities.finish(),
+            purity_graph: purities.encode(),
             program_summary,
             export_reentry: Cow::Borrowed(&body.export_reentry),
             chunks,
@@ -78,7 +79,7 @@ impl<'a> SavedAnalysisBody<'a> {
     }
 
     fn restore(self, ordinals: &ContextOrdinals) -> Result<AnalysisArtifactBody> {
-        let purities = self.purity_graph.restore()?;
+        let purities = RestoredPurities::decode(&self.purity_graph)?;
         Ok(AnalysisArtifactBody {
             program_summary: self.program_summary.restore(ordinals, &purities)?,
             export_reentry: self.export_reentry.into_owned(),
@@ -98,13 +99,12 @@ pub fn write_artifact(
     body: &AnalysisArtifactBody,
     ordinals: &ContextOrdinals,
 ) -> Result<Vec<u8>> {
-    let header = rmp_serde::to_vec_named(header)?;
+    let mut bytes = vec![0; 4];
+    header.serialize(&mut rmp_serde::Serializer::new(&mut bytes).with_struct_map())?;
+    let header_len = u32::try_from(bytes.len() - 4)?;
+    bytes[..4].copy_from_slice(&header_len.to_le_bytes());
     let saved = SavedAnalysisBody::snapshot(body, ordinals)?;
-    let body = analysis_codec::encode(&saved)?;
-    let mut bytes = Vec::with_capacity(4 + header.len() + body.len());
-    bytes.extend_from_slice(&u32::try_from(header.len())?.to_le_bytes());
-    bytes.extend_from_slice(&header);
-    bytes.extend_from_slice(&body);
+    analysis_codec::encode(&saved, &mut bytes)?;
     Ok(bytes)
 }
 
@@ -131,18 +131,9 @@ pub fn read_body(body: &[u8], ordinals: &ContextOrdinals) -> Result<AnalysisArti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::program_summary::{
-        ProgramSummaryOptions, collect_program_summary, reparse_unretained_entries,
-    };
-    use analysis::AnalysisInputs;
-    use analysis_projection::AnalysisProjection;
-    use artifact::reports::{ChunkAnalysisReport, ChunkFileRecord};
-    use artifact::{
-        ArtifactIndexes, ChunkArtifact, ChunkBundle, ChunkMetadata, FileMetadata, FileRole,
-        JsChunk, JsFile, JsFileBody,
-    };
-    use program_analysis::analyze_program_shallow;
-    use source_identity::ChunkTable;
+    use crate::test_support::{collect_test_program_summary, test_bundle_parsed_in};
+    use analysis_vocabulary::inputs::AnalysisInputs;
+    use artifact::{ChunkBundle, JsFile};
     use std::process::Command;
     use swc_common::{GLOBALS, Globals};
 
@@ -168,70 +159,6 @@ mod tests {
         ),
     ];
 
-    /// Parses `CHUNKS` in `parse_order` into retained ASTs, so whole-program
-    /// analysis reads the same modules the test numbers.
-    fn bundle(parse_order: &[usize]) -> ChunkBundle {
-        let mut parsed = BTreeMap::new();
-        for &index in parse_order {
-            let (name, source) = CHUNKS[index];
-            let entry = format!("{}.js", name.rsplit('/').next().expect("named chunk"));
-            let module = js_ast::parse_js_module(&format!("{name}/{entry}"), source)
-                .expect("fixture parses");
-            parsed.insert(index, (entry, module));
-        }
-        let mut chunk_table = ChunkTable::default();
-        let chunks = CHUNKS
-            .iter()
-            .enumerate()
-            .map(|(index, (name, _))| {
-                let (entry, module) = parsed.remove(&index).expect("every chunk parsed");
-                let analysis = analyze_program_shallow(&module);
-                let source_path = format!("{name}.js");
-                ChunkArtifact {
-                    chunk_id: chunk_table.intern((*name).to_string()),
-                    js: JsChunk {
-                        entry_file: entry.clone(),
-                        files: vec![JsFile {
-                            path: entry.clone(),
-                            body: JsFileBody::Ast(module),
-                            header_lines: Vec::new(),
-                            binding_comments: BTreeMap::new(),
-                            leading_item_comments: BTreeMap::new(),
-                            metadata: FileMetadata {
-                                chunk_id: (*name).to_string(),
-                                chunk_file: entry.clone(),
-                                role: FileRole::Entry,
-                                source_path: source_path.clone(),
-                            },
-                        }],
-                        metadata: ChunkMetadata {
-                            source_path: source_path.clone(),
-                        },
-                    },
-                    analysis: ChunkAnalysisReport {
-                        chunk_id: (*name).to_string(),
-                        source_path,
-                        entry_file: entry.clone(),
-                        counts: Default::default(),
-                        files: vec![ChunkFileRecord {
-                            file: entry,
-                            role: FileRole::Entry,
-                        }],
-                        imports: analysis.imports,
-                        export_aliases: analysis.export_aliases,
-                        unresolved_exports: Vec::new(),
-                        kept_top_level_declarations: Vec::new(),
-                        runtime_facts: analysis.runtime_facts,
-                    },
-                }
-            })
-            .collect();
-        ChunkBundle {
-            chunks,
-            chunk_table,
-        }
-    }
-
     fn modules(artifact: &ChunkBundle) -> impl Iterator<Item = &swc_ecma_ast::Module> {
         artifact.chunks.iter().map(|chunk| {
             &chunk
@@ -247,31 +174,7 @@ mod tests {
         let mut assertion = spec::ChunkExportPurity::default();
         assertion.pure_exports.insert("wrap".to_string());
         let assertions = BTreeMap::from([("static/peer".to_string(), assertion)]);
-        let indexes = ArtifactIndexes::build(artifact).expect("build indexes");
-        let no_options = BTreeMap::new();
-        let host_behavior = spec::HostBehavior::default();
-        let program_summary = collect_program_summary(
-            artifact,
-            &indexes,
-            &AnalysisProjection::new(
-                &no_options,
-                &assertions,
-                &host_behavior,
-                None,
-                BTreeMap::new(),
-                analysis_projection::AnalysisSourceSites::default(),
-                BTreeMap::new(),
-            )
-            .expect("empty projection is valid"),
-            ProgramSummaryOptions {
-                graph_provenance: None,
-                vendor_plan: None,
-                replacement_packages: &BTreeMap::new(),
-            },
-            None,
-            &reparse_unretained_entries(artifact, None),
-        )
-        .expect("program summary analysis succeeds");
+        let program_summary = collect_test_program_summary(artifact, &assertions);
         let chunks = artifact
             .chunks
             .iter()
@@ -291,7 +194,7 @@ mod tests {
                         .unwrap_or_default(),
                     ..AnalysisInputs::default()
                 };
-                let facts = analysis::facts::analyze_chunk(module, &inputs, None);
+                let facts = analyze::analyze_chunk(module, &inputs, None);
                 (name, facts)
             })
             .collect();
@@ -323,7 +226,7 @@ mod tests {
                 .iter()
                 .find(|fact| fact.declared.iter().any(|binding| binding.0 == name))
                 .expect("fixture statement");
-            let analysis::purity::Purity::NotPure { reasons } = &fact.purity else {
+            let analysis_vocabulary::purity::Purity::NotPure { reasons } = &fact.purity else {
                 panic!("effect call must be impure");
             };
             assert!(
@@ -342,7 +245,7 @@ mod tests {
     #[test]
     fn decodes_into_a_fresh_globals() {
         let (bytes, debug_first) = GLOBALS.set(&Globals::new(), || {
-            let artifact = bundle(&[0, 1]);
+            let artifact = test_bundle_parsed_in(CHUNKS, &[0, 1]);
             let body = analyze(&artifact);
             assert_shared_imported_cause(&body);
             let ordinals = ContextOrdinals::new(modules(&artifact));
@@ -355,7 +258,7 @@ mod tests {
             // Parsing a module first and the chunks in reverse shifts every
             // context number away from the first `Globals`.
             js_ast::parse_js_module("shift.js", "let a = () => { let b; };").expect("parses");
-            let artifact = bundle(&[1, 0]);
+            let artifact = test_bundle_parsed_in(CHUNKS, &[1, 0]);
             let fresh = analyze(&artifact);
             let ordinals = ContextOrdinals::new(modules(&artifact));
             let (read, body) = read_header(&bytes).expect("header");
@@ -369,6 +272,28 @@ mod tests {
                 write_artifact(&header(), &decoded, &ordinals).expect("re-encode"),
                 write_artifact(&header(), &fresh, &ordinals).expect("encode fresh"),
             );
+        });
+    }
+
+    #[test]
+    fn saved_statement_requires_explicit_synchronous_prefix_effects() {
+        GLOBALS.set(&Globals::new(), || {
+            let source = js_ast::parse_js_module("app.js", "export const value = 1;")
+                .expect("parse fixture");
+            let facts = analyze::analyze_chunk(&source.module, &AnalysisInputs::default(), None);
+            let ordinals = ContextOrdinals::new([&source.module]);
+            let mut purities = PuritySnapshot::default();
+            let saved = SavedChunkFactAnalysis::snapshot(&facts, &ordinals, &mut purities)
+                .expect("snapshot");
+            let mut encoded = serde_json::to_value(saved).expect("serialize saved chunk");
+            serde_json::from_value::<SavedChunkFactAnalysis<'_>>(encoded.clone())
+                .expect("complete facts decode");
+            encoded["facts"][0]
+                .as_object_mut()
+                .expect("statement facts are a map")
+                .remove("synchronous_prefix_effects")
+                .expect("field is serialized");
+            assert!(serde_json::from_value::<SavedChunkFactAnalysis<'_>>(encoded).is_err());
         });
     }
 
@@ -387,7 +312,7 @@ mod tests {
             &[0, 1]
         };
         js_ast::with_swc_globals(|| {
-            let artifact = bundle(order);
+            let artifact = test_bundle_parsed_in(CHUNKS, order);
             let body = analyze(&artifact);
             let ordinals = ContextOrdinals::new(modules(&artifact));
             std::fs::write(

@@ -7,51 +7,47 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::report_builders::build_dependency_graph_report;
-use analysis::assignment_assembly::{AtomicGroupConflict, assemble_assignment};
-use analysis::atomic_groups::{AtomicGroup, DependencyGraphAndAtomicGroups};
-use analysis::graph::{build_module_quotient, chunk_constraining_module_edges};
-use analysis::module_assignment::ModuleAssignment;
-use analysis::{
-    BindingCatalogue, BindingScopeError, DependencyGraphReport, EntryDestination, ModuleId,
-    ModuleQuotient, PlannedModule, StructuralPlacementCheck,
-};
+use analysis::{BindingCatalogue, BindingScopeError, EntryDestination, ModuleId, PlannedModule};
+use graph::module_assignment::ModuleAssignment;
+use graph::placement_projection::StructuralPlacementCheck;
+use graph::report::DependencyGraphReport;
+use graph::{assignment_assembly::AtomicGroupConflict, assignment_assembly::assemble_assignment};
+use graph::{atomic_groups::AtomicGroup, atomic_groups::DependencyGraphAndAtomicGroups};
+use report_io::{JsonlReport, write_json};
 use source_identity::SourceUnitId;
 
 use crate::AssignmentInputs;
-use crate::esm_import_order::EsmImportOrder;
 use crate::realizability::CrossRebindEdge;
 use crate::realizability::{
     CandidateEmittedOrder, EffectConflictDiagnosticRow, EffectRelocationAssessment,
-    EffectTranslationValidationInputs, EffectTranslationValidationResult, RealizabilityVerdict,
-    SccRejection, TranslationValidationEvidenceReport, TranslationValidationReport,
-    TranslationValidationResult, check_realizability, effect_translation_assess,
-    translation_validate,
+    EffectTranslationValidationInputs, EffectTranslationValidationReport,
+    EffectTranslationValidationResult, RealizabilityVerdict, SccRejection,
+    TranslationValidationEvidenceReport, TranslationValidationReport, TranslationValidationResult,
+    check_realizability_with_schedule, effect_translation_assess, translation_validate,
 };
-use crate::validation::{AssignmentReport, AssignmentValidation, validation_from_verdict};
+use crate::validation::report::{AssignmentReport, AssignmentValidation};
+use crate::validation::{validate_assignment_with_priority, validation_from_verdict};
+use esm_schedule::{EsmImportSchedule, ImportScheduleError};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Error)]
 pub enum AssignmentAnalysisBuildError {
     #[error(transparent)]
     BindingScope(#[from] BindingScopeError),
-    #[error(
-        "entry destination logical:{entry} must follow the {planned_module_count} planned output modules"
-    )]
-    InvalidEntryDestination {
-        entry: usize,
-        planned_module_count: usize,
-    },
+    #[error(transparent)]
+    ImportSchedule(#[from] ImportScheduleError),
 }
 
 /// Per-chunk assignment analysis: the spec's assignment of the
-/// dependency graph, plus the realizability views derived from it
-/// (`module_quotient`, `import_order`, `assembly_conflicts`) and small
-/// caches downstream consumers consult on the hot path.
+/// dependency graph, atomic-group conflicts, and the concrete import schedule.
 ///
 /// Holds a reference to the [`AssignmentInputs`] it was built
 /// from (`inputs`); report emission and downstream emit code reach
 /// inputs (`bindings`, `planned_modules`, etc.) through `inputs()`.
 /// Fields are private so the assignment cannot change independently of its
-/// cached quotient, SCCs, and import order.
+/// cached realizability verdict and import schedule.
 #[derive(Debug, Clone)]
 pub struct AssignmentAnalysis {
     inputs: Arc<AssignmentInputs>,
@@ -71,16 +67,9 @@ pub struct AssignmentAnalysis {
     /// by construction; the materializer bails on these before
     /// emitting code.
     assembly_conflicts: Vec<AtomicGroupConflict>,
-    module_quotient: ModuleQuotient,
-    /// SCC partition of `module_quotient` in `tarjan_scc` reverse-
-    /// topological order. Precomputed at build time for
-    /// `report_builders::build_quotient_scc_reports`.
-    module_quotient_sccs: Vec<Vec<ModuleId>>,
-    /// Shared per-module ESM import ordering — the single source of
-    /// truth the emitter renders import declarations from and the
-    /// realizability gate's evaluation simulator mirrors. See
-    /// `esm_import_order::EsmImportOrder`.
-    import_order: EsmImportOrder,
+    /// The author-supplied shared priority, retained exactly for reports/plans.
+    import_priority: Vec<spec::ModulePath>,
+    import_schedule: EsmImportSchedule,
     /// Planning and final validation share this verdict for the immutable
     /// graph/assignment pair. A rebuilt assignment starts with an empty cache.
     realizability: OnceLock<RealizabilityVerdict>,
@@ -109,7 +98,7 @@ impl ValidatedAssignment<'_> {
 }
 
 /// An immutable assignment the gate rejected. It still projects to syntax
-/// placement so `debundle run --emit-on-rejection` can lower it for reading;
+/// placement so `debundle-run --emit-on-rejection` can lower it for reading;
 /// the report says why the result is not runnable.
 #[derive(Debug)]
 pub struct RejectedAssignment<'a> {
@@ -147,7 +136,7 @@ impl<'a> CandidatePreflight<'a> {
     /// The projection must be for this immutable assignment.
     pub fn prepare(
         assignment_analysis: &'a AssignmentAnalysis,
-        projection: &analysis::PlacementProjection<'_>,
+        projection: &graph::placement_projection::PlacementProjection<'_>,
     ) -> Self {
         assert!(
             std::ptr::eq(&assignment_analysis.assignment, projection.assignment()),
@@ -173,12 +162,18 @@ impl<'a> CandidatePreflight<'a> {
         legacy_gate_rejects(&self.legacy_validation)
     }
 
+    /// Structural placement result for the same immutable assignment and
+    /// projection. This is independent of effect-sweep diagnostics.
+    pub fn placement_assessment(&self) -> &StructuralPlacementAssessment {
+        &self.placement
+    }
+
     /// Run legacy translation validation and the candidate effect sweep over
     /// the retained emitted order and placement. The visitors stream complete
     /// evidence without retaining a second copy of its rows.
     pub fn evaluate<E>(
         self,
-        facts: &[analysis::facts::StatementFacts],
+        facts: &[analysis::facts::statement_facts::StatementFacts],
         translation_validation_visitor: Option<
             &mut impl FnMut(&TranslationValidationEvidenceReport) -> Result<(), E>,
         >,
@@ -212,17 +207,18 @@ impl<'a> CandidatePreflight<'a> {
                 )?
             }
         };
-        let candidate_assessment = CandidateRelocationAssessment {
-            placement: self.placement,
-            effect,
-        };
+        let candidate_assessment = CandidateRelocationAssessmentReport::new(
+            self.placement,
+            effect.assessment,
+            effect.report.legacy_gate_accepts,
+        );
         if let Some(audit) = audit {
             audit.finish(TvAuditRecord {
                 argv: std::env::args().collect(),
                 chunk_id: self.assignment_analysis.inputs.chunk_id(),
                 translation_validation: &translation_validation.report,
-                candidate: candidate_assessment.report(),
-                effect: &candidate_assessment.effect.report,
+                candidate: &candidate_assessment,
+                effect: &effect.report,
             });
         }
         Ok(CandidateEvaluation {
@@ -230,6 +226,7 @@ impl<'a> CandidatePreflight<'a> {
             legacy_validation: self.legacy_validation,
             translation_validation,
             candidate_assessment,
+            effect_validation: effect.report,
         })
     }
 }
@@ -243,7 +240,8 @@ pub struct CandidateEvaluation<'a> {
     assignment_analysis: &'a AssignmentAnalysis,
     legacy_validation: AssignmentValidation,
     translation_validation: TranslationValidationResult,
-    candidate_assessment: CandidateRelocationAssessment,
+    candidate_assessment: CandidateRelocationAssessmentReport,
+    effect_validation: EffectTranslationValidationReport,
 }
 
 impl<'a> CandidateEvaluation<'a> {
@@ -264,8 +262,16 @@ impl<'a> CandidateEvaluation<'a> {
         &self.translation_validation
     }
 
-    pub fn candidate_assessment(&self) -> &CandidateRelocationAssessment {
+    pub fn candidate_assessment(&self) -> &CandidateRelocationAssessmentReport {
         &self.candidate_assessment
+    }
+
+    pub fn into_candidate_assessment(self) -> CandidateRelocationAssessmentReport {
+        self.candidate_assessment
+    }
+
+    pub fn effect_validation(&self) -> &EffectTranslationValidationReport {
+        &self.effect_validation
     }
 
     pub fn into_validation(self) -> Result<ValidatedAssignment<'a>, RejectedAssignment<'a>> {
@@ -341,7 +347,7 @@ pub struct StructuralPlacementAssessment {
     /// uses; diagnostic counts do not reconstruct the emitter's decision.
     pub emission_mappable: bool,
     pub coverage: StructuralPlacementCoverage,
-    pub projection_violations: Vec<analysis::PlacementProjectionViolation>,
+    pub projection_violations: Vec<graph::placement_projection::PlacementProjectionViolation>,
     pub cross_destination_rebinds: Vec<CrossDestinationRebindObligation>,
     pub atomic_group_obligations: Vec<AtomicGroupPlacementObligation>,
     pub semantic_order_sccs: Vec<SemanticOrderSccObligation>,
@@ -352,15 +358,6 @@ pub struct SemanticOrderSccObligation {
     pub rejection: SccRejection,
     pub modules: Vec<analysis::ModuleId>,
     pub dependency_edges: Vec<usize>,
-}
-
-/// A same-assignment candidate result. The effect assessment and its report
-/// are retained together from one sweep, beside typed structural placement
-/// obligations derived from the validation that admitted this exact analysis.
-#[derive(Debug, Clone)]
-pub struct CandidateRelocationAssessment {
-    pub placement: StructuralPlacementAssessment,
-    pub effect: EffectTranslationValidationResult,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -387,22 +384,26 @@ pub enum CandidateRelocationStatus {
     AcceptedWithinCheckedScope,
 }
 
-impl CandidateRelocationAssessment {
-    pub fn report(&self) -> CandidateRelocationAssessmentReport {
+impl CandidateRelocationAssessmentReport {
+    fn new(
+        placement: StructuralPlacementAssessment,
+        effect: EffectRelocationAssessment,
+        legacy_gate_accepts: bool,
+    ) -> Self {
         let effect_blocked = matches!(
-            self.effect.assessment.decision,
+            effect.decision,
             crate::realizability::EffectRelocationDecision::Conflict { .. }
         );
         let effect_accepted = matches!(
-            self.effect.assessment.decision,
+            effect.decision,
             crate::realizability::EffectRelocationDecision::Accepted { .. }
         );
         CandidateRelocationAssessmentReport {
-            status: candidate_relocation_status(effect_blocked, effect_accepted, &self.placement),
-            legacy_gate_accepts: self.effect.report.legacy_gate_accepts,
-            legacy_gate_ordering_veto: has_legacy_gate_ordering_veto(&self.placement),
-            effect: self.effect.assessment.clone(),
-            placement: self.placement.clone(),
+            status: candidate_relocation_status(effect_blocked, effect_accepted, &placement),
+            legacy_gate_accepts,
+            legacy_gate_ordering_veto: has_legacy_gate_ordering_veto(&placement),
+            effect,
+            placement,
         }
     }
 }
@@ -434,9 +435,9 @@ fn has_legacy_gate_ordering_veto(placement: &StructuralPlacementAssessment) -> b
 }
 
 fn structural_placement_assessment(
-    graph: &analysis::DependencyGraph,
+    graph: &graph::DependencyGraph,
     validation: &AssignmentValidation,
-    projection: &analysis::PlacementProjection<'_>,
+    projection: &graph::placement_projection::PlacementProjection<'_>,
 ) -> StructuralPlacementAssessment {
     let cross_destination_rebinds: Vec<CrossDestinationRebindObligation> = validation
         .verdict
@@ -541,20 +542,15 @@ impl AssignmentAnalysis {
         &self.atomic_groups
     }
 
-    pub fn module_quotient(&self) -> &ModuleQuotient {
-        &self.module_quotient
-    }
-
     /// Canonical report path for a destination. Real output paths come from
     /// their `PlannedModule`; the entry keeps the historic report label at
     /// this serialization boundary without becoming a planned output.
     pub fn module_path(&self, id: ModuleId) -> spec::ModulePath {
-        if id == self.assignment.entry_destination().module_id() {
-            let report_id = format!("{}::anon_residual_sentinel", self.inputs.chunk_id());
-            return spec::ModulePath::parse(&report_id, self.inputs.chunk_id())
-                .expect("entry destination report path is canonical");
-        }
-        self.inputs.planned_module_path(id)
+        module_path(
+            &self.inputs,
+            self.assignment.entry_destination().module_id(),
+            id,
+        )
     }
 
     /// Build an assignment analysis from a caller-computed dependency graph +
@@ -573,15 +569,10 @@ impl AssignmentAnalysis {
         binding_catalogue: BindingCatalogue,
         planned_modules: Vec<PlannedModule>,
         chunk_renames: HashMap<swc_ecma_ast::Id, swc_atoms::Atom>,
-        entry_destination: EntryDestination,
+        priority: &[spec::ModulePath],
     ) -> Result<Self, AssignmentAnalysisBuildError> {
+        let entry_destination = EntryDestination::after_planned_modules(planned_modules.len());
         let entry_module_id = entry_destination.module_id();
-        if entry_module_id != ModuleId(planned_modules.len()) {
-            return Err(AssignmentAnalysisBuildError::InvalidEntryDestination {
-                entry: entry_module_id.0,
-                planned_module_count: planned_modules.len(),
-            });
-        }
         let DependencyGraphAndAtomicGroups {
             dependency_graph,
             atomic_groups,
@@ -600,23 +591,6 @@ impl AssignmentAnalysis {
         };
         let assignment = outcome.assignment;
         let assembly_conflicts = outcome.conflicts;
-        let module_quotient = build_module_quotient(&dependency_graph, &assignment);
-        // Cache the module-quotient SCC partition so downstream consumers
-        // (`report_builders::build_quotient_scc_reports`, the validator's
-        // verdict path) share one Tarjan walk instead of each
-        // recomputing it.
-        let module_quotient_sccs = module_quotient.sccs();
-        // Drive Lemma-2 ordering through the canonical
-        // `ChunkConstrainingEdgeSet` so the emitter and the gate's
-        // simulator share one source of truth — see
-        // `graph::chunk_constraining_module_edges` for the invariant doc.
-        let canonical_edges = chunk_constraining_module_edges(&dependency_graph, &assignment);
-        let import_order = EsmImportOrder::build_for_assignment(
-            &canonical_edges,
-            &dependency_graph,
-            &assignment,
-            &emitted_modules(planned_modules.len(), entry_module_id),
-        );
         let inputs = Arc::new(AssignmentInputs::build(
             chunk_id,
             dependency_graph,
@@ -625,32 +599,59 @@ impl AssignmentAnalysis {
             planned_modules,
             &chunk_renames,
         )?);
+        let (validation, import_schedule) = validate_assignment_with_priority(
+            inputs.dependency_graph(),
+            &assignment,
+            &|id| module_path(&inputs, entry_module_id, id),
+            &emitted_modules(inputs.planned_modules().len(), entry_module_id),
+            priority,
+        )?;
         Ok(Self {
             inputs,
             assignment,
             atomic_groups,
             assembly_conflicts,
-            module_quotient,
-            module_quotient_sccs,
-            import_order,
-            realizability: OnceLock::new(),
+            import_priority: priority.to_vec(),
+            import_schedule,
+            realizability: OnceLock::from(validation.verdict),
         })
     }
 
-    /// SCC partition of `module_quotient` (the module quotient), in
-    /// `tarjan_scc` reverse-topological order. Precomputed at build
-    /// time and shared with downstream consumers in lieu of a fresh
-    /// Tarjan walk.
-    pub fn module_quotient_sccs(&self) -> &[Vec<ModuleId>] {
-        &self.module_quotient_sccs
+    /// Concrete schedule retained by the gate, effect sweeps and emitter.
+    pub fn import_schedule(&self) -> &EsmImportSchedule {
+        &self.import_schedule
     }
 
-    /// Shared per-module ESM import ordering. The emitter renders
-    /// every import-directive list through this; the candidate's exact
-    /// emitted-order simulation consumes this same object
-    /// (see `esm_import_order::EsmImportOrder` for the contract).
-    pub fn import_order(&self) -> &EsmImportOrder {
-        &self.import_order
+    pub fn import_priority(&self) -> &[spec::ModulePath] {
+        &self.import_priority
+    }
+
+    /// Accepted output must match the retained schedule exactly. Rejected
+    /// assignments can still be lowered for `--emit-on-rejection` diagnostics:
+    /// invalid writes may invent imports and entry constraints may have no
+    /// binding import at all. Such reading-only output has no valid schedule;
+    /// retain the supplied priority without certifying its target set.
+    pub fn sort_candidate_imports<T>(
+        &self,
+        module: ModuleId,
+        imports: &mut [(ModuleId, T)],
+    ) -> Result<(), ImportScheduleError> {
+        if self.realizability_verdict().is_realizable() && self.assembly_conflicts.is_empty() {
+            return self.import_schedule.sort_imports(module, imports);
+        }
+        let entry = self.assignment.entry_destination().module_id();
+        let positions: HashMap<_, _> = std::iter::once((entry, 0))
+            .chain(
+                self.import_schedule
+                    .imports(entry)
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    .map(|(index, module)| (module, index + 1)),
+            )
+            .collect();
+        imports.sort_by_key(|(target, _)| positions[target]);
+        Ok(())
     }
 
     /// Validate the assignment and its module quotient. Spec authors consume the
@@ -668,13 +669,14 @@ impl AssignmentAnalysis {
             &self.assignment,
             &|id| self.module_path(id),
             self.realizability_verdict().clone(),
+            &self.import_schedule,
         );
         validation.report.atomic_group_conflicts = self.assembly_conflicts.clone();
-        validation.report.linker_order = self
-            .import_order
-            .linker_order()
-            .iter()
-            .map(|id| self.module_path(*id))
+        let mut modules: Vec<_> = self.import_schedule.post_order().iter().collect();
+        modules.sort_unstable_by_key(|(_, rank)| *rank);
+        validation.report.linker_order = modules
+            .into_iter()
+            .map(|(&id, _)| self.module_path(id))
             .collect();
         validation
     }
@@ -699,21 +701,23 @@ impl AssignmentAnalysis {
     }
 
     pub fn realizability_verdict(&self) -> &RealizabilityVerdict {
-        self.realizability
-            .get_or_init(|| check_realizability(self.inputs.dependency_graph(), &self.assignment))
+        self.realizability.get_or_init(|| {
+            check_realizability_with_schedule(
+                self.inputs.dependency_graph(),
+                &self.assignment,
+                &self.import_schedule,
+            )
+            .expect("retained schedule was built from this immutable assignment")
+        })
     }
 
     /// Project one immutable candidate through the emitter's exact ESM loader
     /// order before either translation sweep consumes it.
     fn candidate_emitted_order(&self) -> CandidateEmittedOrder {
-        CandidateEmittedOrder::from_assignment(
+        CandidateEmittedOrder::from_schedule(
             self.inputs.dependency_graph(),
             &self.assignment,
-            &emitted_modules(
-                self.inputs.planned_modules().len(),
-                self.assignment.entry_destination().module_id(),
-            ),
-            &self.import_order,
+            &self.import_schedule,
         )
     }
 
@@ -769,7 +773,7 @@ impl AssignmentAnalysis {
     /// The effect report and typed effect assessment come from one sweep.
     fn effect_assessment<E>(
         &self,
-        facts: &[analysis::facts::StatementFacts],
+        facts: &[analysis::facts::statement_facts::StatementFacts],
         legacy: &TranslationValidationResult,
         emitted_order: &CandidateEmittedOrder,
         visitor: Option<&mut impl FnMut(&EffectConflictDiagnosticRow<'_>) -> Result<(), E>>,
@@ -800,6 +804,15 @@ impl AssignmentAnalysis {
     }
 }
 
+fn module_path(inputs: &AssignmentInputs, entry: ModuleId, id: ModuleId) -> spec::ModulePath {
+    if id == entry {
+        let report_id = format!("{}::anon_residual_sentinel", inputs.chunk_id());
+        return spec::ModulePath::parse(&report_id, inputs.chunk_id())
+            .expect("entry destination report path is canonical");
+    }
+    inputs.planned_module_path(id)
+}
+
 /// The modules the emitted entry imports, plus the entry itself.
 fn emitted_modules(planned_module_count: usize, entry: ModuleId) -> BTreeSet<ModuleId> {
     let mut modules: BTreeSet<ModuleId> = (0..planned_module_count).map(ModuleId).collect();
@@ -822,7 +835,7 @@ struct TvAuditRecord<'a> {
     argv: Vec<String>,
     chunk_id: &'a str,
     translation_validation: &'a TranslationValidationReport,
-    candidate: CandidateRelocationAssessmentReport,
+    candidate: &'a CandidateRelocationAssessmentReport,
     effect: &'a crate::realizability::EffectTranslationValidationReport,
 }
 
@@ -846,11 +859,11 @@ pub fn tv_audit_dir() -> Option<&'static std::path::Path> {
 /// `<pid>-<n>.conflicts.jsonl` (every effect conflict row, as
 /// `--effect-conflicts-jsonl` exports them) under the Bazel test's
 /// `$TEST_UNDECLARED_OUTPUTS_DIR/debundle_tv_audit/`, beside the
-/// `<pid>.sources.json` input sources `debundle run` writes there. Process id
+/// `<pid>.sources.json` input sources `debundle-run` writes there. Process id
 /// and sequence keep the CLI runs of one test apart. Diagnostic only.
 struct TvAudit {
     stem: std::path::PathBuf,
-    conflicts: std::io::BufWriter<std::fs::File>,
+    conflicts: JsonlReport,
 }
 
 impl TvAudit {
@@ -859,33 +872,22 @@ impl TvAudit {
         let dir = tv_audit_dir()?;
         let sequence = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let stem = dir.join(format!("{}-{sequence}", std::process::id()));
-        let path = stem.with_extension("conflicts.jsonl");
-        let conflicts = std::fs::create_dir_all(dir)
-            .and_then(|()| std::fs::File::create(&path))
-            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: create {path:?}: {error}"));
-        Some(Self {
-            stem,
-            conflicts: std::io::BufWriter::new(conflicts),
-        })
+        let conflicts = JsonlReport::create(stem.with_extension("conflicts.jsonl"))
+            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: {error:#}"));
+        Some(Self { stem, conflicts })
     }
 
     fn conflict(&mut self, row: &EffectConflictDiagnosticRow<'_>) {
-        use std::io::Write;
-        serde_json::to_writer(&mut self.conflicts, row)
-            .map_err(std::io::Error::from)
-            .and_then(|()| writeln!(self.conflicts))
-            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: write {:?}: {error}", self.stem));
+        self.conflicts
+            .write(row)
+            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: {error:#}"));
     }
 
-    fn finish(mut self, record: TvAuditRecord<'_>) {
-        use std::io::Write;
-        let path = self.stem.with_extension("json");
+    fn finish(self, record: TvAuditRecord<'_>) {
         self.conflicts
-            .flush()
-            .and_then(|()| std::fs::File::create(&path))
-            .map_err(serde_json::Error::io)
-            .and_then(|file| serde_json::to_writer(std::io::BufWriter::new(file), &record))
-            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: write {path:?}: {error}"));
+            .finish()
+            .and_then(|()| write_json(self.stem.with_extension("json"), &record))
+            .unwrap_or_else(|error| panic!("DEBUNDLE_TV_AUDIT: {error:#}"));
     }
 }
 

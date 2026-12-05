@@ -3,17 +3,17 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use debundle_e2e_support::{TreeFixture, debundler_path, run_tree_graph_fixture, tree_spec_args};
+use debundle_e2e_support::{
+    TreeFixture, debundler_path, process, read_tree, run_tree_graph_fixture, runner_path,
+    tree_spec_args, write_tree_fixture,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 fn checked(command: &mut Command) -> Value {
-    let output = command.output().expect("execute debundle");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = debundle_e2e_support::process::debundle_output(command)
+        .unwrap_or_else(|err| panic!("{err}"));
+    process::assert_success(&output);
     serde_json::from_slice(&output.stdout).expect("structured command result")
 }
 
@@ -28,35 +28,12 @@ fn create(graph: &Path, destination: &Path) -> Value {
 }
 
 fn verify(directory: &Path) -> Output {
-    Command::new(debundler_path())
-        .args(["snapshot", "verify"])
-        .arg(directory)
-        .output()
-        .expect("verify snapshot")
-}
-
-fn app_files(root: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
-    fn collect(
-        root: &Path,
-        directory: &Path,
-        files: &mut std::collections::BTreeMap<std::path::PathBuf, Vec<u8>>,
-    ) {
-        for entry in fs::read_dir(directory).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                collect(root, &path, files);
-            } else {
-                files.insert(
-                    path.strip_prefix(root).unwrap().to_path_buf(),
-                    fs::read(path).unwrap(),
-                );
-            }
-        }
-    }
-
-    let mut files = std::collections::BTreeMap::new();
-    collect(root, root, &mut files);
-    files
+    debundle_e2e_support::process::debundle_output(
+        Command::new(debundler_path())
+            .args(["snapshot", "verify"])
+            .arg(directory),
+    )
+    .expect("verify snapshot")
 }
 
 #[test]
@@ -93,6 +70,7 @@ fn delegated_workers_replay_after_original_inputs_are_removed_and_edit_independe
     assert!(verify(&moved_second).status.success());
     let query = checked(
         Command::new(first_report["engine"].as_str().unwrap())
+            .env_clear()
             .arg("--graph-package-root")
             .arg(format!(
                 "__packages_root__={}",
@@ -123,15 +101,17 @@ fn delegated_workers_replay_after_original_inputs_are_removed_and_edit_independe
         .iter()
         .map(|arg| arg.as_str().unwrap())
         .collect();
+    assert_eq!(argv[0], first_report["runner"].as_str().unwrap());
+    assert_eq!(Path::new(argv[0]).file_name().unwrap(), "debundle-run");
+    assert_eq!(argv[1], "--tree-config");
     assert!(argv.contains(&"--packages-root"));
     assert!(argv.contains(&"--fail-fast"));
     assert!(!argv.iter().any(|arg| arg.starts_with("__packages_root__=")));
-    let replay = Command::new(argv[0]).args(&argv[1..]).output().unwrap();
-    assert!(
-        replay.status.success(),
-        "{}",
-        String::from_utf8_lossy(&replay.stderr)
-    );
+    let replay = debundle_e2e_support::process::debundle_output(
+        Command::new(argv[0]).env_clear().args(&argv[1..]),
+    )
+    .unwrap();
+    process::assert_success(&replay);
     assert!(first.join("output/app/main/entry.js").is_file());
 
     let modules = Path::new(first_report["modules"].as_str().unwrap());
@@ -145,34 +125,24 @@ fn delegated_workers_replay_after_original_inputs_are_removed_and_edit_independe
 
 #[test]
 fn unmapped_output_replay_stays_inside_relocated_spec_root() {
-    let fixture = run_tree_graph_fixture(
-        &TreeFixture {
-            chunks: &[("main", "const value = 1; console.log(value);\n")],
-            module_roots: &[("main", "main")],
-            modules: &[(
-                "main/value.yaml",
-                "members: [{selector: {binding: {name: value}}}]\n",
-            )],
-        },
-        &[],
-    );
-    assert!(fixture.result.status.success(), "{}", fixture.result.stderr);
-    fs::remove_dir_all(&fixture.out_root).unwrap();
+    let fixture = write_tree_fixture(&TreeFixture {
+        chunks: &[("main", "const value = 1; console.log(value);\n")],
+        module_roots: &[("main", "main")],
+        modules: &[(
+            "main/value.yaml",
+            "members: [{selector: {binding: {name: value}}}]\n",
+        )],
+    });
 
     let original_output_parent = TempDir::new().unwrap();
     let original_out = original_output_parent.path().join("outside output");
-    let original = Command::new(debundler_path())
-        .args(["run", "--graphs"])
-        .args(tree_spec_args(fixture.root()))
-        .arg("--out-root")
-        .arg(&original_out)
-        .output()
-        .unwrap();
-    assert!(
-        original.status.success(),
-        "{}",
-        String::from_utf8_lossy(&original.stderr)
-    );
+    let original = debundle_e2e_support::process::debundle_output(
+        Command::new(runner_path())
+            .arg("--graphs")
+            .args(tree_spec_args(fixture.root(), &original_out)),
+    )
+    .unwrap();
+    process::assert_success(&original);
     let original_graph = original_out.join("reports/tree/main/dependency_graph.json.gz");
     let workers = TempDir::new().unwrap();
     let destination = workers.path().join("worker");
@@ -192,20 +162,21 @@ fn unmapped_output_replay_stays_inside_relocated_spec_root() {
     let mut yaml = fs::read_to_string(&module).unwrap();
     yaml.push_str("# changed after snapshot\n");
     fs::write(&module, yaml).unwrap();
-    let stale = Command::new(debundler_path())
-        .args(["--spec-root"])
-        .arg(spec_root)
-        .arg("--graph-source-root")
-        .arg(graph_source_root)
-        .args(["coverage", "--graph"])
-        .arg(graph)
-        .arg("--modules")
-        .arg(&modules)
-        .arg("--source-root")
-        .arg(source_root)
-        .args(["--format", "json"])
-        .output()
-        .unwrap();
+    let stale = debundle_e2e_support::process::debundle_output(
+        Command::new(debundler_path())
+            .args(["--spec-root"])
+            .arg(spec_root)
+            .arg("--graph-source-root")
+            .arg(graph_source_root)
+            .args(["coverage", "--graph"])
+            .arg(graph)
+            .arg("--modules")
+            .arg(&modules)
+            .arg("--source-root")
+            .arg(source_root)
+            .args(["--format", "json"]),
+    )
+    .unwrap();
     assert_eq!(
         stale.status.code(),
         Some(1),
@@ -237,56 +208,46 @@ fn unmapped_output_replay_stays_inside_relocated_spec_root() {
         spec_root.to_str().unwrap()
     );
 
-    let replay = Command::new(argv[0])
-        .args(&argv[1..])
-        .current_dir(spec_root)
-        .output()
-        .unwrap();
-    assert!(
-        replay.status.success(),
-        "{}",
-        String::from_utf8_lossy(&replay.stderr)
-    );
+    let replay = debundle_e2e_support::process::debundle_output(
+        Command::new(argv[0])
+            .args(&argv[1..])
+            .current_dir(spec_root),
+    )
+    .unwrap();
+    process::assert_success(&replay);
     let refreshed_graph = out_root.join("reports/tree/main/dependency_graph.json.gz");
     assert!(refreshed_graph.is_file());
     assert!(out_root.join("app/main/entry.js").is_file());
-    let refreshed = Command::new(debundler_path())
-        .args(["--spec-root"])
-        .arg(spec_root)
-        .arg("--graph-source-root")
-        .arg(graph_source_root)
-        .args(["coverage", "--graph"])
-        .arg(&refreshed_graph)
-        .arg("--modules")
-        .arg(&modules)
-        .arg("--source-root")
-        .arg(source_root)
-        .args(["--format", "json"])
-        .output()
-        .unwrap();
-    assert!(
-        refreshed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&refreshed.stderr)
-    );
+    let refreshed = debundle_e2e_support::process::debundle_output(
+        Command::new(debundler_path())
+            .args(["--spec-root"])
+            .arg(spec_root)
+            .arg("--graph-source-root")
+            .arg(graph_source_root)
+            .args(["coverage", "--graph"])
+            .arg(&refreshed_graph)
+            .arg("--modules")
+            .arg(&modules)
+            .arg("--source-root")
+            .arg(source_root)
+            .args(["--format", "json"]),
+    )
+    .unwrap();
+    process::assert_success(&refreshed);
     assert!(!fixture.root().exists());
     assert!(!original_out.exists());
 }
 
 #[test]
 fn snapshot_replays_bundled_swap_with_existence_only_package_input() {
-    let fixture = run_tree_graph_fixture(
-        &TreeFixture {
-            chunks: &[(
-                "main",
-                "export const value = () => 3; export const directoryValue = () => 4;\n",
-            )],
-            module_roots: &[("main", "main")],
-            modules: &[("main/empty.yaml", "members: []\n")],
-        },
-        &[],
-    );
-    assert!(fixture.result.status.success(), "{}", fixture.result.stderr);
+    let fixture = write_tree_fixture(&TreeFixture {
+        chunks: &[(
+            "main",
+            "export const value = () => 3; export const directoryValue = () => 4;\n",
+        )],
+        module_roots: &[("main", "main")],
+        modules: &[("main/empty.yaml", "members: []\n")],
+    });
 
     let package = TempDir::new().unwrap();
     fs::create_dir_all(package.path().join("dist")).unwrap();
@@ -338,27 +299,18 @@ fn snapshot_replays_bundled_swap_with_existence_only_package_input() {
     )
     .unwrap();
 
-    fs::remove_dir_all(&fixture.out_root).unwrap();
-    let original = Command::new(debundler_path())
-        .args(["run", "--graphs"])
-        .args(tree_spec_args(fixture.root()))
-        .arg("--package-root")
-        .arg(format!("fixture-package={}", package.path().display()))
-        .arg("--package-root")
-        .arg(format!(
+    let fixture = fixture.run(&[
+        "--graphs",
+        "--package-root",
+        &format!("fixture-package={}", package.path().display()),
+        "--package-root",
+        &format!(
             "fixture-directory-package={}",
             directory_package.path().display()
-        ))
-        .arg("--out-root")
-        .arg(&fixture.out_root)
-        .output()
-        .unwrap();
-    assert!(
-        original.status.success(),
-        "{}",
-        String::from_utf8_lossy(&original.stderr)
-    );
-    let original_app = app_files(&fixture.out_root.join("app"));
+        ),
+    ]);
+    assert!(fixture.result.status.success(), "{}", fixture.result.stderr);
+    let original_app = read_tree(&fixture.out_root.join("app"));
 
     let workers = TempDir::new().unwrap();
     let destination = workers.path().join("worker");
@@ -376,12 +328,10 @@ fn snapshot_replays_bundled_swap_with_existence_only_package_input() {
         .iter()
         .map(|arg| arg.as_str().unwrap())
         .collect();
-    let replay = Command::new(argv[0]).args(&argv[1..]).output().unwrap();
-    assert!(
-        replay.status.success(),
-        "{}",
-        String::from_utf8_lossy(&replay.stderr)
-    );
+    let replay =
+        debundle_e2e_support::process::debundle_output(Command::new(argv[0]).args(&argv[1..]))
+            .unwrap();
+    process::assert_success(&replay);
     let snapshot_file = Path::new(
         report["graph_package_roots"]["fixture-package"]
             .as_str()
@@ -397,7 +347,7 @@ fn snapshot_replays_bundled_swap_with_existence_only_package_input() {
     .join("dist");
     assert!(snapshot_directory.is_dir());
     assert_eq!(fs::read_dir(&snapshot_directory).unwrap().count(), 0);
-    assert_eq!(original_app, app_files(&destination.join("output/app")));
+    assert_eq!(original_app, read_tree(&destination.join("output/app")));
 
     fs::remove_dir(&snapshot_directory).unwrap();
     fs::write(&snapshot_directory, b"directory replaced by a file").unwrap();
@@ -429,13 +379,14 @@ fn stale_inputs_and_existing_destinations_do_not_publish_or_overwrite_snapshots(
     let graph = fixture.report_root.join("main/dependency_graph.json.gz");
     create(&graph, &destination);
     let before = fs::read(destination.join("snapshot.json")).unwrap();
-    let repeated = Command::new(debundler_path())
-        .args(["snapshot", "create", "--graph"])
-        .arg(&graph)
-        .arg("--destination")
-        .arg(&destination)
-        .output()
-        .unwrap();
+    let repeated = debundle_e2e_support::process::debundle_output(
+        Command::new(debundler_path())
+            .args(["snapshot", "create", "--graph"])
+            .arg(&graph)
+            .arg("--destination")
+            .arg(&destination),
+    )
+    .unwrap();
     assert!(!repeated.status.success());
     assert_eq!(fs::read(destination.join("snapshot.json")).unwrap(), before);
 
@@ -445,13 +396,14 @@ fn stale_inputs_and_existing_destinations_do_not_publish_or_overwrite_snapshots(
     )
     .unwrap();
     let stale_destination = workers.path().join("stale worker");
-    let stale = Command::new(debundler_path())
-        .args(["snapshot", "create", "--graph"])
-        .arg(&graph)
-        .arg("--destination")
-        .arg(&stale_destination)
-        .output()
-        .unwrap();
+    let stale = debundle_e2e_support::process::debundle_output(
+        Command::new(debundler_path())
+            .args(["snapshot", "create", "--graph"])
+            .arg(&graph)
+            .arg("--destination")
+            .arg(&stale_destination),
+    )
+    .unwrap();
     assert!(!stale.status.success());
     assert!(!stale_destination.exists());
     assert!(verify(&destination).status.success());
@@ -483,6 +435,15 @@ fn snapshot_engine_and_yaml_membership_are_verified() {
     assert!(!verify(&destination).status.success());
     fs::remove_file(added).unwrap();
     assert!(verify(&destination).status.success());
+
+    let runner = Path::new(report["runner"].as_str().unwrap());
+    let original_runner = runner.with_extension("original");
+    fs::rename(runner, &original_runner).unwrap();
+    fs::write(runner, "changed runner bytes").unwrap();
+    assert!(!verify(&destination).status.success());
+    fs::rename(original_runner, runner).unwrap();
+    assert!(verify(&destination).status.success());
+
     let engine = report["engine"].as_str().unwrap();
     let permissions = fs::metadata(engine).unwrap().permissions();
     fs::set_permissions(
@@ -496,15 +457,11 @@ fn snapshot_engine_and_yaml_membership_are_verified() {
 
 #[test]
 fn browser_snapshot_replay_keeps_html_assets_and_summary_after_original_removal() {
-    let fixture = run_tree_graph_fixture(
-        &TreeFixture {
-            chunks: &[("main", "console.log(7);\n")],
-            module_roots: &[("main", "main")],
-            modules: &[("main/empty.yaml", "members: []\n")],
-        },
-        &[],
-    );
-    assert!(fixture.result.status.success(), "{}", fixture.result.stderr);
+    let fixture = write_tree_fixture(&TreeFixture {
+        chunks: &[("main", "console.log(7);\n")],
+        module_roots: &[("main", "main")],
+        modules: &[("main/empty.yaml", "members: []\n")],
+    });
     let config = fixture.root().join("spec_config.yaml");
     let mut yaml = fs::read_to_string(&config).unwrap();
     yaml.push_str("browser_harness:\n  asset_summary_path: assets.json\n");
@@ -521,30 +478,20 @@ fn browser_snapshot_replay_keeps_html_assets_and_summary_after_original_removal(
         "body { color: navy; }\n",
     )
     .unwrap();
-    fs::remove_dir_all(&fixture.out_root).unwrap();
-    let original = Command::new(debundler_path())
-        .args(["run", "--graphs"])
-        .args(tree_spec_args(fixture.root()))
-        .arg("--out-root")
-        .arg(&fixture.out_root)
-        .output()
-        .unwrap();
-    assert!(
-        original.status.success(),
-        "{}",
-        String::from_utf8_lossy(&original.stderr)
-    );
+    let fixture = fixture.run(&["--graphs"]);
+    assert!(fixture.result.status.success(), "{}", fixture.result.stderr);
 
     let workers = TempDir::new().unwrap();
     let destination = workers.path().join("browser worker");
     let nested_destination = fixture.root().join("snapshot/worker");
-    let nested = Command::new(debundler_path())
-        .args(["snapshot", "create", "--graph"])
-        .arg(fixture.report_root.join("main/dependency_graph.json.gz"))
-        .arg("--destination")
-        .arg(&nested_destination)
-        .output()
-        .unwrap();
+    let nested = debundle_e2e_support::process::debundle_output(
+        Command::new(debundler_path())
+            .args(["snapshot", "create", "--graph"])
+            .arg(fixture.report_root.join("main/dependency_graph.json.gz"))
+            .arg("--destination")
+            .arg(&nested_destination),
+    )
+    .unwrap();
     assert!(!nested.status.success());
     assert!(!nested_destination.exists());
     let report = create(
@@ -559,12 +506,10 @@ fn browser_snapshot_replay_keeps_html_assets_and_summary_after_original_removal(
         .iter()
         .map(|arg| arg.as_str().unwrap())
         .collect();
-    let replay = Command::new(argv[0]).args(&argv[1..]).output().unwrap();
-    assert!(
-        replay.status.success(),
-        "{}",
-        String::from_utf8_lossy(&replay.stderr)
-    );
+    let replay =
+        debundle_e2e_support::process::debundle_output(Command::new(argv[0]).args(&argv[1..]))
+            .unwrap();
+    process::assert_success(&replay);
     assert!(destination.join("output/app/index.html").is_file());
     assert_eq!(
         fs::read_to_string(destination.join("output/app/style.css")).unwrap(),

@@ -7,17 +7,18 @@ import (
 	"slices"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/history_servicepb"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/runner_gateway/dispatcher/session_dispatcherpb"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/dispatchstate"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -50,8 +51,7 @@ type RunnerSnapshot struct {
 
 // SessionState is the result of get_session.
 type SessionState struct {
-	// SandboxReady is the Sandbox's Ready condition, absent until its controller sets it.
-	SandboxReady *Readiness `json:"sandbox_ready,omitempty"`
+	SandboxReady Readiness `json:"sandbox_ready"`
 	// Status is absent for a Session not created through the Session Dispatcher.
 	Status *SessionMaterialization `json:"status,omitempty"`
 	// Session is absent until the Session's runner has written it.
@@ -59,8 +59,9 @@ type SessionState struct {
 	Dispatches []CommandDelivery `json:"dispatches"`
 }
 
-// Readiness is a Sandbox's Ready condition.
+// Readiness is a Sandbox's readiness as EnvironmentService reports it.
 type Readiness struct {
+	// Status is True when the Sandbox is ready and False otherwise, a Ready condition's vocabulary.
 	Status  metav1.ConditionStatus `json:"status"`
 	Reason  string                 `json:"reason"`
 	Message string                 `json:"message,omitempty"`
@@ -102,7 +103,7 @@ type SessionList struct {
 	Sessions []SessionListing `json:"sessions"`
 }
 
-// getSession reads a Session of the named incarnation from the API server, the Session Dispatcher and the History
+// getSession reads a Session of the named incarnation from EnvironmentService, the Session Dispatcher and the History
 // Service. A Session that neither its session nor its history ties to that incarnation is refused as not found, so a
 // grant on one Sandbox reads no other's Sessions.
 func (e *Executor) getSession(ctx context.Context, args contract.GetSessionArgs) (SessionState, error) {
@@ -111,7 +112,7 @@ func (e *Executor) getSession(ctx context.Context, args contract.GetSessionArgs)
 		return SessionState{}, err
 	}
 	defer cancel()
-	sandbox, session, summary, err := e.sessionForRead(ctx, args.Sandbox, args.SessionID)
+	environment, session, summary, err := e.sessionForRead(ctx, args.Sandbox, args.SessionID)
 	if err != nil {
 		return SessionState{}, err
 	}
@@ -130,9 +131,13 @@ func (e *Executor) getSession(ctx context.Context, args contract.GetSessionArgs)
 			return SessionState{}, err
 		}
 	}
-	state := SessionState{Dispatches: make([]CommandDelivery, 0, len(recent))}
-	if ready := meta.FindStatusCondition(sandbox.Status.Conditions, sandboxapi.ConditionReady); ready != nil {
-		state.SandboxReady = &Readiness{Status: ready.Status, Reason: ready.Reason, Message: ready.Message}
+	readiness := environment.GetObservedState().GetReadiness()
+	state := SessionState{
+		SandboxReady: Readiness{Status: metav1.ConditionFalse, Reason: readiness.GetReason(), Message: readiness.GetDetail()},
+		Dispatches:   make([]CommandDelivery, 0, len(recent)),
+	}
+	if readiness.GetState() == environmentpb.ReadinessState_READINESS_STATE_READY {
+		state.SandboxReady.Status = metav1.ConditionTrue
 	}
 	if o := session.GetSession(); o != nil {
 		if o.GetStatus() == nil {
@@ -150,7 +155,7 @@ func (e *Executor) getSession(ctx context.Context, args contract.GetSessionArgs)
 		state.Dispatches = append(state.Dispatches, CommandDelivery{
 			CommandID: dispatch.GetCommandId(), Operation: dispatch.GetOperation().String(), History: history[dispatch.GetCommandId()],
 			Delivery: Delivery{
-				State: dispatch.GetState().String(), Reason: dispatch.Reason,
+				State: dispatchstate.NormalizeDeliveryState(dispatch.GetState()).String(), Reason: dispatch.Reason,
 				CreatedAt: dispatch.GetCreatedAt().AsTime(), UpdatedAt: dispatch.GetUpdatedAt().AsTime(),
 			},
 		})
@@ -304,8 +309,8 @@ func readError(service string, err error) error {
 }
 
 // sessionForRead ties both authorities' evidence to the live Sandbox incarnation before reading history.
-func (e *Executor) sessionForRead(ctx context.Context, ref contract.SandboxRef, sessionID string) (*sandboxapi.Sandbox, *dispatcherpb.GetSessionResponse, *historypb.SessionSummary, error) {
-	sandbox, err := e.requireSandbox(ctx, ref)
+func (e *Executor) sessionForRead(ctx context.Context, ref contract.SandboxRef, sessionID string) (*environmentpb.EnvironmentDescriptor, *dispatcherpb.GetSessionResponse, *historypb.SessionSummary, error) {
+	environment, err := e.requireSandbox(ctx, ref)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -320,10 +325,7 @@ func (e *Executor) sessionForRead(ctx context.Context, ref contract.SandboxRef, 
 	// The incarnations the Session's session and its history tie it to, as far as each is known.
 	var tied []string
 	if session != nil {
-		target := session.GetSession().GetPlacement().GetEnvironmentHosted().GetEnvironment()
-		if session.GetSession().GetPlacement().GetCentralSamplerV1() != nil {
-			target = session.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
-		}
+		target := sessionplacement.Target(session.GetSession().GetPlacement())
 		tied = append(tied, target.GetUid())
 	}
 	if written := summary.GetSandbox(); written != nil && written.Uid != nil {
@@ -333,5 +335,5 @@ func (e *Executor) sessionForRead(ctx context.Context, ref contract.SandboxRef, 
 		return nil, nil, nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND, "no Session %s of Sandbox %q incarnation %s is known",
 			sessionID, ref.Name, ref.UID)
 	}
-	return sandbox, session, summary, nil
+	return environment, session, summary, nil
 }

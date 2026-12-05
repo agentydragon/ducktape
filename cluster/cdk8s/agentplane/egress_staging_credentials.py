@@ -11,14 +11,19 @@ methods and credentials. See cluster/docs/cilium_network_policy.md, "Egress thro
 
 from collections.abc import Sequence
 
-from agentplane_egresscredential_crds.works.allegedly.agentplane import (
-    EgressCredentialSpecTargets,
-    EgressCredentialSpecTargetsMethod,
+from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
+    EgressCredentialSpecForProvider,
+    EgressCredentialSpecForProviderSource,
+    EgressCredentialSpecForProviderTargets,
+    EgressCredentialSpecForProviderTargetsMethod,
 )
-from agentplane_policyset_crds.works.allegedly.agentplane import (
-    PolicySetSpecRules,
-    PolicySetSpecRulesCredentialRef,
-    PolicySetSpecRulesMethods,
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
+    PolicySet,
+    PolicySetSpec,
+    PolicySetSpecForProvider,
+    PolicySetSpecForProviderRules,
+    PolicySetSpecForProviderRulesCredentialRef,
+    PolicySetSpecForProviderRulesMethods,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
@@ -34,20 +39,19 @@ from cluster.cdk8s.agentplane.egress_credentials import (
     credential_external_secret,
     inference_credentials,
 )
-from cluster.cdk8s.agentplane.egress_policies import add_egress_policy
 from cluster.cdk8s.aiquota import AGENTPLANE_STAGING_BEARER, SERVICE as AIQUOTA_SERVICE
 from cluster.cdk8s.authentik import app as authentik
 from cluster.cdk8s.clickhouse import client as clickhouse
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
-from cluster.cdk8s.haku import mailbox
+from cluster.cdk8s.haku import mailbox, mailbox_endpoint
 from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.plaid_mcp import pgweb as plaid_pgweb
+from cluster.cdk8s.platform_sessions import app as platform_sessions
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import Rule
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.public_coder.egress import add_gateway_resources
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 # Written by tf/gitops/agent-machine-access/grocy-sf.tf into agents-infra, named after the Authentik
 # service account whose app password it holds.
@@ -66,13 +70,8 @@ HAKU_MAILBOX_POLICY = "haku-mailbox"
 GOOGLE_READONLY_POLICY = "google-readonly"
 ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
 AIQUOTA_READ_POLICY = "aiquota-read"
-QUEST_READ_POLICY = "quest-read"
+QUEST_SCHEDULER_READ_POLICY = "quest-scheduler-read"
 THRIVE_READ_POLICY = "thrive-read"
-PLATFORM_SESSIONS_API = ServiceRef(
-    name="platform-sessions",
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace="platform-sessions", labels=(("app", "platform-sessions-gateway"),)),
-)
 PLAID_PGWEB_CREDENTIAL = "plaid-pgweb"
 # Credentials whose egress rules ride in the Action PolicySets that approve the same system's
 # reads (actions_staging_policies.py), so a binding to one set grants both.
@@ -80,9 +79,7 @@ GROCY_SF_READONLY_CREDENTIAL = "grocy-sf-readonly"
 HOME_ASSISTANT_READONLY_CREDENTIAL = "home-assistant-readonly"
 
 
-def add_staging_egress_credentials(
-    scope: Construct, *, namespace: str, credentials_namespace: str, identity_catalog: bool
-) -> None:
+def add_staging_egress_credentials(scope: Construct, *, namespace: str, credentials_namespace: str) -> None:
     construct = Construct(scope, "staging-egress-credentials")
     reader = ServiceAccount(
         construct, "reader", metadata=ApiObjectMetadata(name=EXTERNAL_CREDS_READER, namespace=credentials_namespace)
@@ -95,6 +92,30 @@ def add_staging_egress_credentials(
         key="token",
         store=EXTERNAL_CREDS_STORE,
     )
+    archive = "gaffer-private-archive"
+    _present(
+        construct,
+        archive,
+        namespace=namespace,
+        credential=archive,
+        description="Read source archives of agentydragon/gaffer-private with a repository-scoped GitHub App token.",
+        source=Source.secret_ref(name=archive, key="token"),
+        target=_BEARER,
+        rules=[
+            _rule(
+                archive,
+                "api.github.com",
+                method=PolicySetSpecForProviderRulesMethods.GET,
+                paths=["/repos/agentydragon/gaffer-private/tarball/*"],
+            ),
+            # GitHub redirects private archives to a signed URL on codeload.
+            Rule.egress(
+                hosts=["codeload.github.com"],
+                methods=[PolicySetSpecForProviderRulesMethods.GET],
+                paths=["/agentydragon/gaffer-private/legacy.tar.gz/*"],
+            ),
+        ],
+    )
     _forgejo_haku(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _forgejo_finance_agent(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _google_readonly(construct, namespace=namespace)
@@ -102,21 +123,14 @@ def add_staging_egress_credentials(
     _home_assistant_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _activitywatch_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _aiquota_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
-    _quest_read(construct, namespace=namespace)
+    _quest_scheduler_read(construct, namespace=namespace)
     _thrive_read(construct, namespace=namespace)
     _haku_mailbox(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
-    _buildbuddy(construct, namespace=namespace, credentials_namespace=credentials_namespace)
+    _buildbuddy(construct, credentials_namespace=credentials_namespace)
     _plaid_pgweb(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     inference_credentials(construct, reader=reader, credentials_namespace=credentials_namespace)
-    add_gateway_resources(
-        construct,
-        reader=reader,
-        namespace=namespace,
-        credentials_namespace=credentials_namespace,
-        identity_catalog=identity_catalog,
-    )
+    add_gateway_resources(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     # Keep these grants in sync with the egress PolicySets in the named functions below.
-    # Local Gateways check the selected backend's identity/target port, even for a public hostname.
     NetworkPolicy(
         construct,
         "networkpolicy-egress-staging-credentials",
@@ -126,7 +140,7 @@ def add_staging_egress_credentials(
             authentik.SERVER.egress(),  # _grocy_sf_readonly: the public route targets Authentik's outpost.
             activitywatch.READ.egress(),  # _activitywatch_read: bearer read sidecar.
             AIQUOTA_SERVICE.egress(),  # _aiquota_read: public Gateway and internal Service routes.
-            PLATFORM_SESSIONS_API.egress(),  # _quest_read: public Gateway's read-only API backend.
+            platform_sessions.SERVICE.egress(),  # _quest_scheduler_read: public Gateway's read-only API backend.
             clickhouse.HTTP.egress(),  # _aiquota_read: typed history.
             mailbox.HTTP.egress(),  # _haku_mailbox: application policy excludes management APIs.
             plaid_pgweb.SERVICE.egress(),  # _plaid_pgweb.
@@ -135,11 +149,11 @@ def add_staging_egress_credentials(
     )
 
 
-_BASIC_PASSWORD = EgressCredentialSpecTargets(
-    header="Authorization", method=EgressCredentialSpecTargetsMethod.BASIC_PASSWORD
+_BASIC_PASSWORD = EgressCredentialSpecForProviderTargets(
+    header="Authorization", method=EgressCredentialSpecForProviderTargetsMethod.BASIC_PASSWORD
 )
-_BEARER = EgressCredentialSpecTargets(
-    header="Authorization", method=EgressCredentialSpecTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
+_BEARER = EgressCredentialSpecForProviderTargets(
+    header="Authorization", method=EgressCredentialSpecForProviderTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
 )
 
 
@@ -153,39 +167,35 @@ def _copy_secret(
     source: str,
     key: str,
     target: str | None = None,
-) -> None:
-    """ESO copy of `source_namespace`/`source` into the credentials namespace as `target` (default:
-    the same name), through a store that reads that one Secret."""
+) -> EgressCredentialSpecForProviderSource:
+    """Copy one key through a single-Secret store and return its destination for the egress credential."""
+    name = target or source
     credential_external_secret(
         scope,
         namespace=credentials_namespace,
-        target=target or source,
+        target=name,
         source=source,
         key=key,
         store=single_secret_store(
-            scope,
-            f"agentplane-staging-{store}",
-            reader=reader,
-            source_namespace=source_namespace,
-            source_secret=source,
-            consumer_namespace=credentials_namespace,
+            scope, f"agentplane-staging-{store}", reader=reader, source_namespace=source_namespace, source_secret=source
         ),
     )
+    return Source.secret_ref(name=name, key=key)
 
 
 def _rule(
     credential: str,
     *hosts: str,
-    method: PolicySetSpecRulesMethods | None = None,
+    method: PolicySetSpecForProviderRulesMethods | None = None,
     paths: Sequence[str] | None = None,
     cluster_internal: bool | None = None,
-) -> PolicySetSpecRules:
+) -> PolicySetSpecForProviderRules:
     return Rule.egress(
         hosts=list(hosts),
         cluster_internal=cluster_internal,
         methods=None if method is None else [method],
         paths=None if paths is None else list(paths),
-        credential_ref=PolicySetSpecRulesCredentialRef(name=credential),
+        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=credential),
     )
 
 
@@ -196,17 +206,14 @@ def _credential(
     namespace: str,
     credential: str,
     description: str,
-    secret: str,
-    key: str,
-    target: EgressCredentialSpecTargets,
+    source: EgressCredentialSpecForProviderSource,
+    target: EgressCredentialSpecForProviderTargets,
 ) -> None:
     EgressCredential(
         scope,
         f"egresscredential-{id}",
         metadata=ApiObjectMetadata(name=credential, namespace=namespace),
-        description=description,
-        source=Source.secret_ref(name=secret, key=key),
-        targets=[target],
+        definition=EgressCredentialSpecForProvider(description=description, source=source, targets=[target]),
     )
 
 
@@ -217,29 +224,24 @@ def _present(
     namespace: str,
     credential: str,
     description: str,
-    secret: str,
-    key: str,
-    target: EgressCredentialSpecTargets,
-    rules: Sequence[PolicySetSpecRules],
+    source: EgressCredentialSpecForProviderSource,
+    target: EgressCredentialSpecForProviderTargets,
+    rules: Sequence[PolicySetSpecForProviderRules],
 ) -> None:
-    """The EgressCredential `credential`, read from `secret`/`key`, and the egress PolicySet `policy`
+    """The EgressCredential `credential`, read from `source`, and the egress PolicySet `policy`
     that scopes where the proxy presents it."""
     _credential(
+        scope, policy, namespace=namespace, credential=credential, description=description, source=source, target=target
+    )
+    PolicySet(
         scope,
-        policy,
-        namespace=namespace,
-        credential=credential,
-        description=description,
-        secret=secret,
-        key=key,
-        target=target,
-    )
-    add_egress_policy(
-        scope, f"egresspolicy-{policy}", metadata=ApiObjectMetadata(name=policy, namespace=namespace), rules=rules
+        f"egresspolicy-{policy}",
+        metadata=ApiObjectMetadata(name=policy, namespace=namespace),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=rules)),
     )
 
 
-def _forgejo_rules(credential: str) -> list[PolicySetSpecRules]:
+def _forgejo_rules(credential: str) -> list[PolicySetSpecForProviderRules]:
     # No method or path list. The credential is a whole Forgejo account, so a verb or path list
     # here would narrow the request without narrowing the authority behind it -- the same reason
     # the Kubernetes rule carries none. What it does admit is the whole Forgejo surface: git
@@ -255,7 +257,7 @@ def _forgejo_rules(credential: str) -> list[PolicySetSpecRules]:
 
 
 def _forgejo_haku(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
-    _copy_secret(
+    source = _copy_secret(
         scope,
         "forgejo",
         reader=reader,
@@ -277,8 +279,7 @@ def _forgejo_haku(scope: Construct, *, reader: ServiceAccount, namespace: str, c
             "nothing but the host: treat a sandbox bound to this as holding haku's Forgejo "
             "account."
         ),
-        secret="haku-forgejo-git",
-        key="password",
+        source=source,
         # Git over HTTP and Forgejo's REST API both authenticate with `Basic
         # base64(haku:<password>)`, so the placeholder travels as the password half. A client
         # sends the username itself; only the secret half is substituted here.
@@ -293,7 +294,7 @@ def _forgejo_finance_agent(
     # Sources directly from the `forgejo` namespace, where tf/gitops/finance-agent creates the
     # Secret -- unlike `_forgejo_haku` above, nothing else needs a copy of it, so there is no
     # existing namespace to piggyback on.
-    _copy_secret(
+    source = _copy_secret(
         scope,
         "forgejo-finance-agent",
         reader=reader,
@@ -314,8 +315,7 @@ def _forgejo_finance_agent(
             "full authority, but the account owns exactly one repo, so the blast radius is that "
             "repo alone."
         ),
-        secret="finance-agent-git-creds",
-        key="password",
+        source=source,
         # Same Basic-auth shape as forgejo-haku.
         target=_BASIC_PASSWORD,
         rules=_forgejo_rules("forgejo-finance-agent"),
@@ -341,8 +341,7 @@ def _google_readonly(scope: Construct, *, namespace: str) -> None:
             "`insufficientPermissions`. `google-readonly`'s rules restrict where the proxy "
             "presents it."
         ),
-        secret="google-access-token",
-        key="access_token",
+        source=Source.secret_ref(name="google-access-token", key="access_token"),
         target=_BEARER,
         rules=[
             # One API per host, so read-only methods are the only restriction needed.
@@ -357,21 +356,21 @@ def _google_readonly(scope: Construct, *, namespace: str) -> None:
                 "tasks.googleapis.com",
                 "youtube.googleapis.com",
                 # keep-sorted end
-                method=PolicySetSpecRulesMethods.GET,
+                method=PolicySetSpecForProviderRulesMethods.GET,
             ),
             # www.googleapis.com serves many Google APIs, so paths pick the ones meant here.
             # YouTube is reachable on both hosts; client libraries differ on which they use.
             _rule(
                 credential,
                 "www.googleapis.com",
-                method=PolicySetSpecRulesMethods.GET,
+                method=PolicySetSpecForProviderRulesMethods.GET,
                 paths=["/calendar/v3/**", "/drive/v3/**", "/youtube/v3/**"],
             ),
             # Drive Activity's only read is a POST query.
             _rule(
                 credential,
                 "driveactivity.googleapis.com",
-                method=PolicySetSpecRulesMethods.POST,
+                method=PolicySetSpecForProviderRulesMethods.POST,
                 paths=["/v2/activity:query"],
             ),
         ],
@@ -380,7 +379,7 @@ def _google_readonly(scope: Construct, *, namespace: str) -> None:
 
 def _grocy_sf_readonly(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
     credential = GROCY_SF_READONLY_CREDENTIAL
-    _copy_secret(
+    source = _copy_secret(
         scope,
         "grocy-sf",
         reader=reader,
@@ -402,8 +401,7 @@ def _grocy_sf_readonly(scope: Construct, *, reader: ServiceAccount, namespace: s
             "account as a user with no permissions, and the `grocy-sf-reads` PolicySet presents the "
             "password only on GETs to Grocy's read routes."
         ),
-        secret=credential,
-        key="password",
+        source=source,
         # The grocy-sf.allegedly.works outpost turns HTTP Basic into a client_credentials grant
         # against its own proxy provider, so the placeholder travels as the password half. A
         # client sends the username itself; only the password is substituted here.
@@ -411,7 +409,7 @@ def _grocy_sf_readonly(scope: Construct, *, reader: ServiceAccount, namespace: s
     )
 
 
-def grocy_sf_read_egress_rules() -> list[PolicySetSpecRules]:
+def grocy_sf_read_egress_rules() -> list[PolicySetSpecForProviderRules]:
     """Where the proxy presents `grocy-sf-readonly`; part of the `grocy-sf-reads` PolicySet."""
     return [
         # Talks to Grocy's own REST API (grocy-sf.allegedly.works/api/...) rather than
@@ -424,7 +422,7 @@ def grocy_sf_read_egress_rules() -> list[PolicySetSpecRules]:
         _rule(
             GROCY_SF_READONLY_CREDENTIAL,
             "grocy-sf.allegedly.works",
-            method=PolicySetSpecRulesMethods.GET,
+            method=PolicySetSpecForProviderRulesMethods.GET,
             paths=[
                 # keep-sorted start
                 "/api/files/**",
@@ -445,7 +443,7 @@ def _home_assistant_readonly(
     scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str
 ) -> None:
     credential = HOME_ASSISTANT_READONLY_CREDENTIAL
-    _copy_secret(
+    source = _copy_secret(
         scope,
         "home-assistant",
         reader=reader,
@@ -467,13 +465,12 @@ def _home_assistant_readonly(
             "call, and the `home-assistant-reads` PolicySet presents the token only on GETs of "
             "entity states and their history."
         ),
-        secret=credential,
-        key="token",
+        source=source,
         target=_BEARER,
     )
 
 
-def home_assistant_read_egress_rules() -> list[PolicySetSpecRules]:
+def home_assistant_read_egress_rules() -> list[PolicySetSpecForProviderRules]:
     """Where the proxy presents `home-assistant-readonly`; part of the `home-assistant-reads` PolicySet."""
     return [
         # A path rule sees no query string, so `/api/history/period/*` admits every entity's
@@ -483,7 +480,7 @@ def home_assistant_read_egress_rules() -> list[PolicySetSpecRules]:
             HOME_ASSISTANT_READONLY_CREDENTIAL,
             HOME_ASSISTANT_HOST,
             cluster_internal=True,
-            method=PolicySetSpecRulesMethods.GET,
+            method=PolicySetSpecForProviderRulesMethods.GET,
             paths=["/api/states", "/api/states/*", "/api/history/period/*"],
         )
     ]
@@ -493,7 +490,7 @@ def _activitywatch_read(
     scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str
 ) -> None:
     # Exact source access: the activitywatch namespace also holds the write token.
-    _copy_secret(
+    source = _copy_secret(
         scope,
         "activitywatch",
         reader=reader,
@@ -503,8 +500,7 @@ def _activitywatch_read(
         key="token",
     )
     credential = "activitywatch-read"
-    host = "activitywatch-read.allegedly.works"
-    # Keep this policy in sync with its backend grant in add_staging_egress_credentials.
+    host = activitywatch.READ_HOSTNAME
     _present(
         scope,
         ACTIVITYWATCH_READ_POLICY,
@@ -517,19 +513,23 @@ def _activitywatch_read(
             "without the trailing slash) only, so it cannot write; what it reads is every "
             "device's window titles, URLs and AFK history."
         ),
-        secret="activitywatch-read-token",
-        key="token",
+        source=source,
         target=_BEARER,
         rules=[
             # The API half of what the read route admits; its web UI stays unreachable.
-            _rule(credential, host, method=PolicySetSpecRulesMethods.GET, paths=["/api/0/**"]),
+            _rule(credential, host, method=PolicySetSpecForProviderRulesMethods.GET, paths=["/api/0/**"]),
             # Both spellings of the query endpoint, as the route answers both (its anchored block in
             # cluster/k8s/activitywatch/bearer-proxy.conf.template): a spelling this fence refuses
             # dies with `403 denied; reason=no-rule` before the route could redirect it. Two paths
             # rather than one glob: `*` does not cross a `/` and `/api/0/query/**` does not match the
             # bare `/api/0/query`, so no single pattern covers both without also admitting
             # `/api/0/queryanything`.
-            _rule(credential, host, method=PolicySetSpecRulesMethods.POST, paths=["/api/0/query", "/api/0/query/"]),
+            _rule(
+                credential,
+                host,
+                method=PolicySetSpecForProviderRulesMethods.POST,
+                paths=["/api/0/query", "/api/0/query/"],
+            ),
         ],
     )
 
@@ -549,12 +549,13 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
             "subscription quotas and each provider's raw usage response -- and "
             "`aiquota-read`'s rule presents it only on GETs under /v1/."
         ),
-        secret=AGENTPLANE_STAGING_BEARER.secret_key.secret.name,
-        key=AGENTPLANE_STAGING_BEARER.secret_key.key,
+        source=Source.secret_ref(
+            name=AGENTPLANE_STAGING_BEARER.secret_key.secret.name, key=AGENTPLANE_STAGING_BEARER.secret_key.key
+        ),
         target=_BEARER,
     )
     history = clickhouse.AIQUOTA_HISTORY_CREDENTIALS
-    _copy_secret(
+    source = _copy_secret(
         scope,
         "aiquota-history-clickhouse",
         reader=reader,
@@ -569,96 +570,110 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
         namespace=namespace,
         credential=history,
         description="Typed AIQuota history ClickHouse reader; HTTP Basic password for aiquota_history_reader.",
-        secret=history,
-        key=clickhouse.PASSWORD_KEY,
+        source=source,
         target=_BASIC_PASSWORD,
     )
-    # Keep this policy in sync with its backend grants in add_staging_egress_credentials.
-    add_egress_policy(
+    PolicySet(
         scope,
         f"egresspolicy-{AIQUOTA_READ_POLICY}",
         metadata=ApiObjectMetadata(name=AIQUOTA_READ_POLICY, namespace=namespace),
-        rules=[
-            _rule(credential, "aiquota.allegedly.works", method=PolicySetSpecRulesMethods.GET, paths=["/v1/**"]),
-            # A second route over the cluster Service, beside the public one, because the public
-            # Gateway leg intermittently loses connections to this API's pod in the other region -- a
-            # flat-5.0 s `503 ... connection timeout`. Bursty, not a steady rate: 3 in its first 40
-            # reads today, none in the 180 after. Budget a couple of retries; trust no fixed rate.
-            # Two spelling traps, both re-verified 2026-10-09: the rule matches the host string
-            # exactly, so the short `aiquota-api.cli-proxy-api` is refused `no-rule`; and the bare
-            # FQDN dials port 80, which this backend's Cilium grant (8080 only) does not admit, so it
-            # blackholes into a client timeout rather than refusing. Spell it
-            # `aiquota-api.cli-proxy-api.svc.cluster.local:8080`.
-            _rule(
-                credential,
-                AIQUOTA_SERVICE.fqdn,
-                cluster_internal=True,
-                method=PolicySetSpecRulesMethods.GET,
-                paths=["/v1/quotas", "/v1/providers/*/raw"],
-            ),
-            # The database's readonly profile and per-table grants (clickhouse/installation.py) bound
-            # what this password reads: the typed history, never raw provider responses.
-            _rule(
-                history, clickhouse.HTTP.fqdn, cluster_internal=True, method=PolicySetSpecRulesMethods.GET, paths=["/"]
-            ),
-        ],
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    _rule(
+                        credential,
+                        "aiquota.allegedly.works",
+                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        paths=["/v1/**"],
+                    ),
+                    # A second route over the cluster Service, beside the public one, because the public
+                    # Gateway leg intermittently loses connections to this API's pod in the other region -- a
+                    # flat-5.0 s `503 ... connection timeout`. Bursty, not a steady rate: 3 in its first 40
+                    # reads today, none in the 180 after. Budget a couple of retries; trust no fixed rate.
+                    # Two spelling traps, both re-verified 2026-10-09: the rule matches the host string
+                    # exactly, so the short `aiquota-api.cli-proxy-api` is refused `no-rule`; and the bare
+                    # FQDN dials port 80, which this backend's Cilium grant (8080 only) does not admit, so it
+                    # blackholes into a client timeout rather than refusing. Spell it
+                    # `aiquota-api.cli-proxy-api.svc.cluster.local:8080`.
+                    _rule(
+                        credential,
+                        AIQUOTA_SERVICE.fqdn,
+                        cluster_internal=True,
+                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        paths=["/v1/quotas", "/v1/providers/*/raw"],
+                    ),
+                    # The database's readonly profile and per-table grants (clickhouse/installation.py) bound
+                    # what this password reads: the typed history, never raw provider responses.
+                    _rule(
+                        history,
+                        clickhouse.HTTP.fqdn,
+                        cluster_internal=True,
+                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        paths=["/"],
+                    ),
+                ]
+            )
+        ),
     )
 
 
-def _quest_read(scope: Construct, *, namespace: str) -> None:
+def _quest_scheduler_read(scope: Construct, *, namespace: str) -> None:
     # ESO mints this read-only bearer in platform-sessions; Reflector copies it into the
     # isolated credentials namespace. No Quest account session reaches the sandbox.
     _credential(
         scope,
-        QUEST_READ_POLICY,
+        QUEST_SCHEDULER_READ_POLICY,
         namespace=namespace,
-        credential=QUEST_READ_POLICY,
+        credential=QUEST_SCHEDULER_READ_POLICY,
         description=(
             "Quest scheduling, account, and insurance lookup API. "
-            "The upstream paths are exposed under https://platform-sessions.allegedly.works/proxy/quest. "
+            "The upstream paths are exposed under https://platform-sessions.allegedly.works/proxy/quest-scheduler. "
             "The bearer is substituted only for the listed lookup paths."
         ),
-        secret="platform-sessions-quest-bearer",
-        key="token",
+        source=Source.secret_ref(name="platform-sessions-quest-scheduler-bearer", key="token"),
         target=_BEARER,
     )
-    add_egress_policy(
+    PolicySet(
         scope,
-        "egresspolicy-quest-read",
-        metadata=ApiObjectMetadata(name=QUEST_READ_POLICY, namespace=namespace),
-        rules=[
-            _rule(
-                QUEST_READ_POLICY,
-                "platform-sessions.allegedly.works",
-                method=PolicySetSpecRulesMethods.GET,
-                paths=[
-                    "/proxy/quest/guest/getReasons/*",
-                    "/proxy/quest/guest/getPscDetails/*",
-                    "/proxy/quest/api/getInsuranceProfile",
-                    "/proxy/quest/guest/getTokenBasicInfoAPI/*",
-                    "/proxy/quest/guest/getEncounterInfo/appointment",
-                    "/proxy/quest/guest/getEncounterInfo/demographics",
-                    "/proxy/quest/guest/getEncounterInfo/insurance",
-                    "/proxy/quest/guest/getEncounterInfo/secondaryInsurance",
-                    "/proxy/quest/guest/getPayorList/*",
-                    "/proxy/quest/guest/getAppointment/*",
-                ],
-            ),
-            # Quest uses POST for these lookups; their inputs and outputs can contain sensitive health data.
-            _rule(
-                QUEST_READ_POLICY,
-                "platform-sessions.allegedly.works",
-                method=PolicySetSpecRulesMethods.POST,
-                paths=[
-                    "/proxy/quest/guest/getPscsWithAvailability",
-                    "/proxy/quest/api/getOpenEorders",
-                    "/proxy/quest/api/getUserDemographics",
-                    "/proxy/quest/guest/examoneEligibility",
-                    "/proxy/quest/guest/verifyInsurance/V2",
-                    "/proxy/quest/guest/getPricing",
-                ],
-            ),
-        ],
+        "egresspolicy-quest-scheduler-read",
+        metadata=ApiObjectMetadata(name=QUEST_SCHEDULER_READ_POLICY, namespace=namespace),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    _rule(
+                        QUEST_SCHEDULER_READ_POLICY,
+                        "platform-sessions.allegedly.works",
+                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        paths=[
+                            "/proxy/quest-scheduler/guest/getReasons/*",
+                            "/proxy/quest-scheduler/guest/getPscDetails/*",
+                            "/proxy/quest-scheduler/api/getInsuranceProfile",
+                            "/proxy/quest-scheduler/guest/getTokenBasicInfoAPI/*",
+                            "/proxy/quest-scheduler/guest/getEncounterInfo/appointment",
+                            "/proxy/quest-scheduler/guest/getEncounterInfo/demographics",
+                            "/proxy/quest-scheduler/guest/getEncounterInfo/insurance",
+                            "/proxy/quest-scheduler/guest/getEncounterInfo/secondaryInsurance",
+                            "/proxy/quest-scheduler/guest/getPayorList/*",
+                            "/proxy/quest-scheduler/guest/getAppointment/*",
+                        ],
+                    ),
+                    # Quest uses POST for these lookups; their inputs and outputs can contain sensitive health data.
+                    _rule(
+                        QUEST_SCHEDULER_READ_POLICY,
+                        "platform-sessions.allegedly.works",
+                        method=PolicySetSpecForProviderRulesMethods.POST,
+                        paths=[
+                            "/proxy/quest-scheduler/guest/getPscsWithAvailability",
+                            "/proxy/quest-scheduler/api/getOpenEorders",
+                            "/proxy/quest-scheduler/api/getUserDemographics",
+                            "/proxy/quest-scheduler/guest/examoneEligibility",
+                            "/proxy/quest-scheduler/guest/verifyInsurance/V2",
+                            "/proxy/quest-scheduler/guest/getPricing",
+                        ],
+                    ),
+                ]
+            )
+        ),
     )
 
 
@@ -669,34 +684,37 @@ def _thrive_read(scope: Construct, *, namespace: str) -> None:
         namespace=namespace,
         credential=THRIVE_READ_POLICY,
         description="Read Thrive Market catalog, orders, account, cart, and autoship through Platform Sessions.",
-        secret="platform-sessions-thrive-read-bearer",
-        key="token",
+        source=Source.secret_ref(name="platform-sessions-thrive-read-bearer", key="token"),
         target=_BEARER,
     )
-    add_egress_policy(
+    PolicySet(
         scope,
         "egresspolicy-thrive-read",
         metadata=ApiObjectMetadata(name=THRIVE_READ_POLICY, namespace=namespace),
-        rules=[
-            _rule(
-                THRIVE_READ_POLICY,
-                "platform-sessions.allegedly.works",
-                method=PolicySetSpecRulesMethods.GET,
-                paths=[
-                    "/proxy/thrive/products",
-                    "/proxy/thrive/account/orders",
-                    "/proxy/thrive/account",
-                    "/proxy/thrive/carts",
-                    "/proxy/thrive/autoship/items",
-                    "/proxy/thrive/autoship/schedule/first",
-                ],
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    _rule(
+                        THRIVE_READ_POLICY,
+                        "platform-sessions.allegedly.works",
+                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        paths=[
+                            "/proxy/thrive/products",
+                            "/proxy/thrive/account/orders",
+                            "/proxy/thrive/account",
+                            "/proxy/thrive/carts",
+                            "/proxy/thrive/autoship/items",
+                            "/proxy/thrive/autoship/schedule/first",
+                        ],
+                    )
+                ]
             )
-        ],
+        ),
     )
 
 
 def _haku_mailbox(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
-    _copy_secret(
+    source = _copy_secret(
         scope,
         "haku-mail",
         reader=reader,
@@ -706,8 +724,7 @@ def _haku_mailbox(scope: Construct, *, reader: ServiceAccount, namespace: str, c
         key="jwt",
     )
     credential = "haku-mailbox"
-    host = "haku-mailbox.allegedly.works"
-    # Keep this policy in sync with its backend grant in add_staging_egress_credentials.
+    host = mailbox_endpoint.PUBLIC_HOSTNAME
     _present(
         scope,
         HAKU_MAILBOX_POLICY,
@@ -719,21 +736,25 @@ def _haku_mailbox(scope: Construct, *, reader: ServiceAccount, namespace: str, c
             "into this namespace by ESO. It reads and changes the contents of that one mailbox "
             "over JMAP; it cannot send mail or administer the server (haku/docs/security.md)."
         ),
-        secret=_HAKU_MAIL_TOKEN,
-        key="jwt",
+        source=source,
         target=_BEARER,
         rules=[
             # JMAP only: the session document and the API, blob and event-source endpoints under
             # /jmap/. The same host serves Stalwart's management API, which stays unreachable.
             # JMAP's reads and writes share one POST endpoint, so no rule here can narrow it
             # to reads; the account itself is what bounds it.
-            _rule(credential, host, method=PolicySetSpecRulesMethods.GET, paths=["/.well-known/jmap", "/jmap/**"]),
-            _rule(credential, host, method=PolicySetSpecRulesMethods.POST, paths=["/jmap/**"]),
+            _rule(
+                credential,
+                host,
+                method=PolicySetSpecForProviderRulesMethods.GET,
+                paths=["/.well-known/jmap", "/jmap/**"],
+            ),
+            _rule(credential, host, method=PolicySetSpecForProviderRulesMethods.POST, paths=["/jmap/**"]),
         ],
     )
 
 
-def _buildbuddy(scope: Construct, *, namespace: str, credentials_namespace: str) -> None:
+def _buildbuddy(scope: Construct, *, credentials_namespace: str) -> None:
     # The shared BuildBuddy API key lives in external-creds; this environment's ExternalSecret
     # copies it into the isolated namespace the shared egress credential reads.
     credential_external_secret(
@@ -747,14 +768,14 @@ def _buildbuddy(scope: Construct, *, namespace: str, credentials_namespace: str)
 
 
 def _plaid_pgweb(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
-    _copy_secret(
+    source = _copy_secret(
         scope,
         "plaid-pgweb",
         reader=reader,
         credentials_namespace=credentials_namespace,
-        source_namespace=plaid_pgweb.AUTH.namespace,
-        source=plaid_pgweb.AUTH.name,
-        key=plaid_pgweb.AUTH_KEY,
+        source_namespace=plaid_pgweb.AUTH.secret.namespace,
+        source=plaid_pgweb.AUTH.secret.name,
+        key=plaid_pgweb.AUTH.key,
     )
     _credential(
         scope,
@@ -769,7 +790,6 @@ def _plaid_pgweb(scope: Construct, *, reader: ServiceAccount, namespace: str, cr
             "transactions and holdings -- and Agentplane's egress rules present the password only on "
             "pgweb's query API."
         ),
-        secret=plaid_pgweb.AUTH.name,
-        key=plaid_pgweb.AUTH_KEY,
+        source=source,
         target=_BASIC_PASSWORD,
     )

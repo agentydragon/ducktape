@@ -11,6 +11,7 @@ import (
 
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"golang.org/x/net/http/httpguts"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
@@ -98,11 +99,6 @@ type Source interface{ isSource() }
 // SecretKey reads a key of a Secret in the credentials namespace.
 type SecretKey struct{ Name, Key string }
 
-// ProjectedWorkloadToken selects the destination audience the sidecar projected and presented on
-// the hop. The proxy never implicitly reuses the hop credential; it reviews the named token as the
-// same Pod that authenticated the hop before substitution.
-type ProjectedWorkloadToken struct{ Audience string }
-
 // KubernetesServiceAccount is a ServiceAccount the proxy acts as by impersonation on its own API
 // server: it presents its own bearer there with Impersonate-User naming the account.
 type KubernetesServiceAccount struct{ Namespace, Name string }
@@ -114,7 +110,6 @@ func (a KubernetesServiceAccount) Username() string {
 }
 
 func (SecretKey) isSource()                {}
-func (ProjectedWorkloadToken) isSource()   {}
 func (KubernetesServiceAccount) isSource() {}
 
 // Credential is a credential a sandbox may present without holding, named so that its
@@ -188,13 +183,10 @@ func onlyAuthorizationBearer(targets []Target) bool {
 func sourceFromAPI(source egressapi.CredentialSource) (Source, error) {
 	var parsed []Source
 	if source.SecretRef != nil {
-		parsed = append(parsed, SecretKey{Name: source.SecretRef.Name, Key: source.SecretRef.Key})
-	}
-	if source.ProjectedWorkloadToken != nil {
-		if source.ProjectedWorkloadToken.Audience == "" {
-			return nil, errors.New("projectedWorkloadToken.audience is required")
+		if len(validation.IsDNS1123Subdomain(source.SecretRef.Name)) != 0 || len(validation.IsConfigMapKey(source.SecretRef.Key)) != 0 {
+			return nil, errors.New("secretRef must name a valid Secret and key")
 		}
-		parsed = append(parsed, ProjectedWorkloadToken{Audience: source.ProjectedWorkloadToken.Audience})
+		parsed = append(parsed, SecretKey{Name: source.SecretRef.Name, Key: source.SecretRef.Key})
 	}
 	if account := source.KubernetesServiceAccount; account != nil {
 		// The API server builds the username from these, so a name it would not accept must not reach a header.
@@ -207,7 +199,7 @@ func sourceFromAPI(source egressapi.CredentialSource) (Source, error) {
 		parsed = append(parsed, KubernetesServiceAccount{Namespace: account.Namespace, Name: account.Name})
 	}
 	if len(parsed) != 1 {
-		return nil, errors.New("source must set exactly one of secretRef, projectedWorkloadToken or kubernetesServiceAccount")
+		return nil, errors.New("source must set exactly one of secretRef or kubernetesServiceAccount")
 	}
 	return parsed[0], nil
 }
@@ -222,8 +214,8 @@ func targetFromAPI(target egressapi.Target) (Target, error) {
 		}
 		return JSONField{Field: target.Field}, nil
 	}
-	if target.Header == "" {
-		return nil, errors.New("header is required")
+	if !httpguts.ValidHeaderFieldName(target.Header) {
+		return nil, errors.New("valid header name is required")
 	}
 	if target.Field != "" {
 		return nil, fmt.Errorf("%s takes no field", target.Method)

@@ -2,18 +2,19 @@
 use crate::contract_audit::{AuditContractsArgs, run as run_audit_contracts};
 use crate::propose_commutations::ProposeCommutationsArgs;
 use crate::validate::{ValidateArgs, run_validate_cmd};
-use crate::{emit_report, print_section};
+use crate::{emit_report, write_section};
 use anyhow::{Context, Result, bail};
 use clap::{Args as ClapArgs, Subcommand};
+use command_output::{infallible, write_report};
 use graph_provenance::CurrentRoots;
 use graph_provenance::VerifiedGraphSourceContext;
-use peel::{OutputFormat, print_report};
-use transform_command::ProjectAnalysisArgs;
+use peel::output_format::OutputFormat;
+use resolved_placement::{ResolvePlacementArgs, ResolvePlacementsArgs};
+use transform_command::{ProjectAnalysisArgs, ProjectApplyArgs};
 
-use selector_codemod::match_selector::{
-    MatchSelectorConfig, render_match_selector_text, run_match_selector,
-};
-use selector_codemod::{SelectorCodemodConfig, render_selector_codemod_text, run_selector_codemod};
+use match_selector::{MatchSelectorConfig, render_match_selector_text, run_match_selector};
+use selector_codemod::driver::{SelectorCodemodConfig, run_selector_codemod};
+use selector_codemod::report::render_selector_codemod_text;
 use selector_debt::{
     SelectorDebtReport, SourceAwareSelectorDebtConfig, compute_selector_debt_with_source,
     populate_name_only_module_groups, render_selector_debt_text,
@@ -96,7 +97,8 @@ enum SpecNsCommand {
     /// loosest readable unique form — holes and stable anchors over long
     /// exact current-source bodies, which can be over-narrow even when
     /// they match today. Automated forms: exact function/class
-    /// declarations, and `var`/`let`/`const` declaration groups with
+    /// declarations, jointly proven adjacent declaration runs, and
+    /// `var`/`let`/`const` declaration groups with
     /// non-target declarator runs collapsed to `DECLARATORS_BEFORE` /
     /// `DECLARATORS_BETWEEN` / `DECLARATORS_AFTER`. Dry-run JSON
     /// includes candidate count, matched top-level body index, group id,
@@ -118,7 +120,7 @@ enum SpecNsCommand {
     /// not ok (kinds: SPEC.md § Outcomes) and what each matched template's
     /// free identifiers mean, in one machine-readable pass.
     ///
-    /// The full mode is `debundle run` in dry-run keep-going mode: it
+    /// The full mode is `debundle-run` in dry-run keep-going mode: it
     /// takes the same inputs (`--spec` / `--tree-config` + package
     /// roots) and needs the full pipeline, not just the modules tree —
     /// run it via the Bazel `:debundle` target, not the standalone
@@ -164,12 +166,20 @@ enum SpecNsCommand {
     /// Write the run's analysis projection: everything `debundle analyze`
     /// reads from the spec, with premises resolved by the selector solve.
     ///
-    /// Takes `debundle run`'s inputs and runs the selector solve and nothing
+    /// Takes `debundle-run`'s inputs and runs the selector solve and nothing
     /// after it. The bytes are canonical: an edit the analysis does not read
     /// (module assignment, renames, notes, `commuting_statements`) leaves
     /// them unchanged.
     #[command(name = "project-analysis")]
     ProjectAnalysis(ProjectAnalysisArgs),
+    /// Resolve canonical ownership selectors and export one chunk's source-unit assignment.
+    ResolvePlacement(ResolvePlacementArgs),
+    /// Resolve canonical ownership selectors once and export several chunks' source-unit assignments.
+    #[command(name = "resolve-placements")]
+    ResolvePlacements(ResolvePlacementsArgs),
+    /// Internal Bazel action API for canonical apply inputs.
+    #[command(hide = true)]
+    ProjectApply(ProjectApplyArgs),
 }
 
 /// Args for `debundle spec stats`. Source is the on-disk modules tree;
@@ -345,7 +355,10 @@ struct MatchSelectorArgs {
     pub format: Option<OutputFormat>,
 }
 
-fn run_synthesize_selectors_cmd(args: SelectorCodemodArgs) -> Result<()> {
+fn run_synthesize_selectors_cmd(
+    args: SelectorCodemodArgs,
+    output: &mut dyn std::io::Write,
+) -> Result<()> {
     let format = OutputFormat::resolve(args.format);
     let config = SelectorCodemodConfig {
         modules_root: args.modules_root,
@@ -360,24 +373,26 @@ fn run_synthesize_selectors_cmd(args: SelectorCodemodArgs) -> Result<()> {
         candidates: args.candidates,
     };
     if format == OutputFormat::Ndjson {
-        let report =
-            selector_codemod::run_selector_codemod_with_module_results(&config, &mut |module| {
-                print_section("module", module)?;
-                std::io::Write::flush(&mut std::io::stdout())?;
+        let report = selector_codemod::driver::run_selector_codemod_with_module_results(
+            &config,
+            &mut |module| {
+                write_section(output, "module", module)?;
                 Ok(())
-            })?;
-        return print_section("summary", &report.summary);
+            },
+        )?;
+        return write_section(output, "summary", &report.summary);
     }
     let report = run_selector_codemod(&config)?;
     emit_report(
+        output,
         args.format,
         &report,
-        render_selector_codemod_text,
+        infallible(render_selector_codemod_text),
         "writing synthesize-selectors output",
     )
 }
 
-fn run_match_selector_cmd(args: MatchSelectorArgs) -> Result<()> {
+fn run_match_selector_cmd(args: MatchSelectorArgs, output: &mut dyn std::io::Write) -> Result<()> {
     if args.explain {
         let config = crate::selector_explanation::ExplanationConfig {
             source_file: args.source_file,
@@ -392,9 +407,10 @@ fn run_match_selector_cmd(args: MatchSelectorArgs) -> Result<()> {
         };
         let report = crate::selector_explanation::explain(&config)?;
         return emit_report(
+            output,
             args.format,
             &report,
-            crate::selector_explanation::render,
+            infallible(crate::selector_explanation::render),
             "writing selector explanation",
         );
     }
@@ -407,32 +423,33 @@ fn run_match_selector_cmd(args: MatchSelectorArgs) -> Result<()> {
         check_slack: !args.no_slack,
     })?;
     emit_report(
+        output,
         args.format,
         &report,
-        render_match_selector_text,
+        infallible(render_match_selector_text),
         "writing match-selector output",
     )
 }
 
-fn run_spec_stats_cmd(args: SpecStatsArgs) -> Result<()> {
+fn run_spec_stats_cmd(args: SpecStatsArgs, output: &mut dyn std::io::Write) -> Result<()> {
     let stats = compute_spec_stats(&args.modules_root)?;
     let format = OutputFormat::resolve(args.format);
     match format {
         OutputFormat::Ndjson => {
-            print_section("modules", &stats.modules)?;
-            print_section("bindings", &stats.bindings)?;
+            write_section(output, "modules", &stats.modules)?;
+            write_section(output, "bindings", &stats.bindings)?;
             Ok(())
         }
-        _ => print_report(&stats, format, render_spec_stats_text)
+        _ => write_report(&stats, format, output, infallible(render_spec_stats_text))
             .context("writing spec stats output"),
     }
 }
 
-fn run_selector_debt_cmd(args: SelectorDebtArgs) -> Result<()> {
+fn run_selector_debt_cmd(args: SelectorDebtArgs, output: &mut dyn std::io::Write) -> Result<()> {
     if args.group_module_depth == Some(0) {
         bail!("--group-module-depth must be at least 1");
     }
-    let source_file = selector_codemod::source_input::optional_chunk_source_file(
+    let source_file = source_input::optional_chunk_source_file(
         args.source_file.as_deref(),
         args.source_root.as_deref(),
         args.chunk.as_deref(),
@@ -467,51 +484,69 @@ fn run_selector_debt_cmd(args: SelectorDebtArgs) -> Result<()> {
     }
     let format = OutputFormat::resolve(args.format);
     if format == OutputFormat::Ndjson {
-        emit_selector_debt_ndjson(&report)?;
+        emit_selector_debt_ndjson(&report, output)?;
         return Ok(());
     }
-    print_report(&report, format, render_selector_debt_text).context("writing selector-debt output")
+    write_report(
+        &report,
+        format,
+        output,
+        infallible(render_selector_debt_text),
+    )
+    .context("writing selector-debt output")
 }
 
 /// One tagged JSON object per row, then a final `summary` line — the
 /// streaming shape `jq -c` consumers dispatch on via `.section`.
-fn emit_selector_debt_ndjson(report: &SelectorDebtReport) -> Result<()> {
+fn emit_selector_debt_ndjson(
+    report: &SelectorDebtReport,
+    output: &mut dyn std::io::Write,
+) -> Result<()> {
     for row in &report.name_only {
-        print_section("name_only", row)?;
+        write_section(output, "name_only", row)?;
     }
     for row in &report.repeated_source_match {
-        print_section("repeated_source_match", row)?;
+        write_section(output, "repeated_source_match", row)?;
     }
     for row in &report.name_only_module_groups {
-        print_section("name_only_module_group", row)?;
+        write_section(output, "name_only_module_group", row)?;
     }
     for row in &report.source_aware_near_ambiguous {
-        print_section("source_aware_near_ambiguous", row)?;
+        write_section(output, "source_aware_near_ambiguous", row)?;
     }
     for row in &report.source_aware_repeated_exact {
-        print_section("source_aware_repeated_exact", row)?;
+        write_section(output, "source_aware_repeated_exact", row)?;
     }
     for row in &report.source_aware_binding_group_suggestions {
-        print_section("source_aware_binding_group_suggestion", row)?;
+        write_section(output, "source_aware_binding_group_suggestion", row)?;
     }
-    print_section("summary", &report.summary)
+    write_section(output, "summary", &report.summary)
 }
 
-pub(super) fn run(args: SpecNs, source_context: Option<&VerifiedGraphSourceContext>) -> Result<()> {
+pub(super) fn run(
+    stderr: &mut (dyn std::io::Write + Send),
+    args: SpecNs,
+    source_context: Option<&VerifiedGraphSourceContext>,
+    output: &mut dyn std::io::Write,
+) -> Result<()> {
     match args.command {
-        SpecNsCommand::Stats(s) => run_spec_stats_cmd(s),
-        SpecNsCommand::SelectorDebt(s) => run_selector_debt_cmd(s),
-        SpecNsCommand::SynthesizeSelectors(s) => run_synthesize_selectors_cmd(s),
-        SpecNsCommand::MatchSelector(s) => run_match_selector_cmd(s),
+        SpecNsCommand::Stats(s) => run_spec_stats_cmd(s, output),
+        SpecNsCommand::SelectorDebt(s) => run_selector_debt_cmd(s, output),
+        SpecNsCommand::SynthesizeSelectors(s) => run_synthesize_selectors_cmd(s, output),
+        SpecNsCommand::MatchSelector(s) => run_match_selector_cmd(s, output),
         SpecNsCommand::Validate(v) => {
-            run_validate_cmd(v).context("running keep-going selector validation")
+            run_validate_cmd(stderr, v, output).context("running keep-going selector validation")
         }
-        SpecNsCommand::AuditContracts(a) => run_audit_contracts(a),
-        SpecNsCommand::Lint(args) => crate::spec_lint::run(args),
-        SpecNsCommand::ProjectAnalysis(args) => args.run(),
+        SpecNsCommand::AuditContracts(a) => run_audit_contracts(stderr, a, output),
+        SpecNsCommand::Lint(args) => crate::spec_lint::run(stderr, args, output),
+        SpecNsCommand::ProjectAnalysis(args) => args.run(stderr),
+        SpecNsCommand::ResolvePlacement(args) => args.run(stderr),
+        SpecNsCommand::ResolvePlacements(args) => args.run(stderr),
+        SpecNsCommand::ProjectApply(args) => args.run(),
         SpecNsCommand::ProposeCommutations(p) => crate::propose_commutations::run(
             p,
             source_context.context("propose-commutations verifies its graph before dispatch")?,
+            output,
         ),
     }
 }

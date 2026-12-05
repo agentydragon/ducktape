@@ -1,22 +1,19 @@
-"""Ergonomic wrapper for Agentplane's own `ServiceAccountGrant` CRD
-(agentplane/crds/manifests/crd-serviceaccountgrants.yaml), following cdk8s-plus's own construction
-pattern: a class named after the kind.
-"""
+"""Declare a PolicyService grant through the Crossplane provider."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
-from agentplane_serviceaccountgrant_crds.works.allegedly.agentplane import (
+from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import KubernetesRoleSet
+from agentplane_m_serviceaccountgrant_crds.works.allegedly.m.agentplane import (
     ServiceAccountGrant as _ServiceAccountGrant,
     ServiceAccountGrantSpec,
-    ServiceAccountGrantSpecServiceAccount,
+    ServiceAccountGrantSpecForProvider,
+    ServiceAccountGrantSpecForProviderServiceAccount,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
 from constructs import Construct
-
-from cluster.cdk8s.providers.agentplane.kubernetes_role_set import KubernetesRoleSet
 
 
 class ServiceAccountGrant(_ServiceAccountGrant):
@@ -39,7 +36,11 @@ class ServiceAccountGrant(_ServiceAccountGrant):
             id,
             metadata=metadata,
             spec=ServiceAccountGrantSpec(
-                service_account=ServiceAccountGrantSpecServiceAccount(namespace=namespace, name=service_account.name),
-                role_sets=[role_set.name for role_set in role_sets],
+                for_provider=ServiceAccountGrantSpecForProvider(
+                    service_account=ServiceAccountGrantSpecForProviderServiceAccount(
+                        namespace=namespace, name=service_account.name
+                    ),
+                    role_sets=[role_set.name for role_set in role_sets],
+                )
             ),
         )

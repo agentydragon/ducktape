@@ -1,5 +1,9 @@
 # Firecracker launcher contract
 
+Host supervision lives in `host/`; the guest thaw agent lives in `guest/`. Shared transports
+and workload identity live in `vsock/` and `workloadidentity/`. The management protocol remains
+in `agentplane/env/firecracker`.
+
 The `environment-runtime` container owns one Firecracker VM for the lifetime of its Sandbox Pod.
 The Sandbox controller writes the Pod annotation projected at
 `/run/agentplane/firecracker-intent/running`; `true` requests a running VM, and `false` requests a
@@ -8,7 +12,7 @@ and `GET /readyz` on Pod port `9092`. Readiness requires the `running` phase and
 Runtime on port `9090`.
 Once suspension is requested, resume or deletion waits for a matching supervisor's `suspended`
 acknowledgement before requesting a running VM. This ensures the projected intent cannot skip a
-checkpoint while deletion waits for the post-restore Gateway connection epoch.
+checkpoint while deletion waits for post-restore Runtime observation.
 
 The launcher reads strict JSON configuration from `/run/agentplane/firecracker/config.json`.
 Pod environment supplies `POD_UID`, `SANDBOX_UID`, `FIRECRACKER_VCPU_COUNT`,
@@ -85,5 +89,4 @@ boot or an end-to-end isolated tenant boundary; those require the live Pod accep
 
 Launcher configuration digests are domain-separated by implementation version. The size-record
 manifest replaces the earlier experimental content-digest format; old manifests are rejected
-rather than migrated. Replace the disposable proof Pod before using this format. This does not
-enable Firecracker in staging.
+rather than migrated. Replace the disposable proof Pod before using this format.

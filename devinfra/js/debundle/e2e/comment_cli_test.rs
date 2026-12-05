@@ -4,7 +4,7 @@ use debundle_e2e_graph_support::GraphFixture;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-use debundle_e2e_support::parse_stdout_json;
+use debundle_e2e_support::{parse_stdout_json, process};
 use serde_yaml::Value;
 
 fn fixture() -> GraphFixture {
@@ -31,6 +31,13 @@ fn binding_and_module_comments_set_read_clear_and_dry_run() {
         assert_eq!(set["comment"], "plugin glue");
         let read = fixture.json(&[namespace, "comment", locator]);
         assert_eq!(read["action"], "read");
+        let key = if namespace == "bindings" {
+            "binding"
+        } else {
+            "module"
+        };
+        assert_eq!(read[key], locator);
+        assert!(read.get("sym").is_none());
         assert_eq!(read["comment"], "plugin glue");
         let saved = fs::read(&file).unwrap();
         assert_eq!(
@@ -83,6 +90,32 @@ fn ambiguous_binding_comment_refuses_with_locations_without_writes() {
 }
 
 #[test]
+fn a_failed_editor_reports_the_recoverable_draft_and_preserves_the_spec() {
+    let fixture = fixture();
+    fixture.json(&["bindings", "comment", "a", "original"]);
+    let editor = fixture.graph.with_file_name("failing-editor.sh");
+    fs::write(&editor, "printf 'unfinished edit' > \"$1\"\nexit 1\n").unwrap();
+    let output = process::debundle_output(
+        fixture
+            .process(&["bindings", "comment", "a", "--edit"])
+            .env("EDITOR", format!("sh {}", editor.display()))
+            .env("TMPDIR", fixture.graph.parent().unwrap()),
+    )
+    .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let (_, draft) = stderr
+        .trim_end()
+        .split_once("Comment draft: ")
+        .expect("draft path in diagnostic");
+    assert_eq!(fs::read_to_string(draft).unwrap(), "unfinished edit");
+    assert_eq!(
+        fixture.json(&["bindings", "comment", "a"])["comment"],
+        "original"
+    );
+}
+
+#[test]
 fn edit_mode_replaces_or_clears_the_prepopulated_comment() {
     for (replacement, action) in [("from-fake-editor", "set"), ("", "cleared")] {
         let fixture = fixture();
@@ -91,18 +124,15 @@ fn edit_mode_replaces_or_clears_the_prepopulated_comment() {
         // The editor must receive the existing text, not an empty buffer.
         fs::write(&editor, "#!/bin/sh\n[ \"$(cat \"$1\")\" = existing ] || exit 1\nprintf %s \"$REPLACEMENT\" > \"$1\"\n").unwrap();
         fs::set_permissions(&editor, fs::Permissions::from_mode(0o755)).unwrap();
-        let out = fixture
-            .process(&["bindings", "comment", "a", "--edit", "--format", "json"])
-            .env("EDITOR", &editor)
-            .env_remove("VISUAL")
-            .env("REPLACEMENT", replacement)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        let out = process::debundle_output(
+            fixture
+                .process(&["bindings", "comment", "a", "--edit", "--format", "json"])
+                .env("EDITOR", &editor)
+                .env_remove("VISUAL")
+                .env("REPLACEMENT", replacement),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        process::assert_success(&out);
         assert_eq!(parse_stdout_json(&out)["action"], action);
         let read = fixture.json(&["bindings", "comment", "a"]);
         if replacement.is_empty() {
@@ -161,4 +191,43 @@ fn comment_edit_modes_are_mutually_exclusive_in_both_namespaces() {
             fixture.assert_rejected_unchanged(&args, &["cannot be used with"]);
         }
     }
+}
+
+#[test]
+fn closed_stdout_does_not_replay_the_comment_editor_or_lose_the_written_comment() {
+    use std::process::Stdio;
+    let fixture = fixture();
+    let counter = fixture.root().join("editor-invocations");
+    let editor = fixture.root().join("counting-editor");
+    fs::write(
+        &editor,
+        format!(
+            "#!/bin/sh\nprintf 'called\\n' >> '{}'\nprintf 'written once' > \"$1\"\n",
+            counter.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&editor, fs::Permissions::from_mode(0o755)).unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = process::debundle_output(
+        fixture
+            .process(&[
+                "modules",
+                "comment",
+                "runtime/plugin",
+                "--edit",
+                "--format",
+                "json",
+            ])
+            .env("EDITOR", editor)
+            .stdout(Stdio::from(writer)),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(counter).unwrap().lines().count(), 1);
+    let saved: Value =
+        serde_yaml::from_slice(&fs::read(fixture.modules.join("runtime/plugin.yaml")).unwrap())
+            .unwrap();
+    assert_eq!(saved["comment"], "written once");
 }

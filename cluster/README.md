@@ -11,15 +11,15 @@ Small Talos k8s cluster with GitOps and HTTPS.
 - Secrets: SOPS (age, decrypted by Flux); ESO's Kubernetes provider mirrors a few
   cross-namespace. No Vault (<docs/decisions.md> § "Secrets: SOPS SSOT").
 
-Prerequisites: SSH to Proxmox host `root@atlas`, OVH API credentials
-(`secrets/ovh-credentials.sops.yaml`), `gh auth login` (Flux), direnv in `cluster/` —
-its `.envrc` exports `KUBECONFIG`/`TALOSCONFIG` and provides `talosctl`, `kubectl`,
-`get-passwords` (service credentials).
+Prerequisites (credentials and access): <docs/bootstrap.md#prerequisites>. direnv in
+`cluster/` exports `KUBECONFIG` and `TALOSCONFIG` for the devshell's `kubectl` and
+`talosctl`.
 
 ## Infrastructure
 
 - Network `10.2.0.0/16` (VLAN 4 on Proxmox `vmbr4`): `10.2.0.2` atlas (reachable only
-  from the Proxmox VLAN), `10.2.1.x` control plane, `10.2.2.x` workers (Proxmox).
+  from the Proxmox VLAN). The only cluster node in the Proxmox region is `wyrm2`
+  ([nodes](docs/topology.md#nodes)).
 - Domain `*.allegedly.works`: AWS Route 53, DNS-01, dual LE issuers. Kubeconfig points at
   `api.allegedly.works`.
 - HTTPS: Internet → OVH bare metal:443 → Cilium Envoy → pods.
@@ -33,20 +33,26 @@ its `.envrc` exports `KUBECONFIG`/`TALOSCONFIG` and provides `talosctl`, `kubect
 Inventory: [nodes](docs/topology.md#nodes).
 
 Region is `topology.kubernetes.io/region`. Never schedule workloads needing persistent
-availability on roaming nodes; `rugged` is tainted
-`node-role.kubernetes.io/roaming=true:NoSchedule`. Changing the roaming-node count
-requires raising `maxUnavailable` on DaemonSets scheduling onto them
-(`//cluster/cdk8s/monitoring:test_roaming_daemonset_capacity` fails otherwise;
-<docs/mesh_membership.md> § Roaming k8s nodes).
+availability on roaming nodes; the laptops are tainted
+`node-role.kubernetes.io/roaming=true:NoSchedule`, and marked out of service while offline
+(<roaming_node_controller/README.md>), so DaemonSets need no roaming-specific rollout
+budget or Helm `disableWait`. A DaemonSet that tolerates every taint still counts an
+offline laptop.
 
 GPU: wyrm2 provides `nvidia.com/gpu`; GPU pods need `runtimeClassName: nvidia`
 (<docs/gpu.md>).
 
 ## Services
 
-Curated; the full set is the HTTPRoutes under `k8s/` and `k8s/authentik/proxy-routes/`.
-
 Service inventory: [curated services](docs/topology.md#services).
+Resource sizing and availability: [VPA rollout plan](plans/vpa.md) and
+[current inventory](https://agentydragon.github.io/ducktape/vpa/).
+
+To find checked-in `HTTPRoute` manifests, run this from the repository root.
+
+```bash
+git grep -l '^kind: HTTPRoute$' -- cluster/generated cluster/k8s
+```
 
 SSO: apps use Authentik via Terraform-managed OIDC/proxy providers plus a shrinking set of
 blueprint-managed proxy providers (<docs/sso.md>). ActivityWatch: per-device importers push
@@ -55,8 +61,8 @@ into a central aw-server (<docs/activitywatch/README.md>).
 ## Storage
 
 All storage is region-local (no cross-site synchronous replication). Curated; SSOT is the
-`StorageClass` manifests (e.g. `generated/{local-path-provisioner,openebs-lvm}/`) plus CSI
-Helm values.
+`StorageClass` manifests (e.g. `generated/seaweedfs-csi/`) plus CSI and Piraeus Helm values
+(`generated/piraeus/`).
 
 Storage-class inventory: [storage](docs/topology.md#storage).
 
@@ -72,18 +78,25 @@ DNS (Route 53) and the public website must keep working and recover with OVH onl
 must not depend on Proxmox-pinned storage (`lvm-proxmox-*`, `local-path-proxmox`) or
 nodes. Full set and checklist: <docs/decisions.md> § "OVH-Only Resilience Invariants".
 
-## In-cluster Terraform (tofu-controller)
+## In-cluster Terraform
 
-`Terraform` CRs (`tf/gitops/*`, infra-drift) run on two custom GHCR images (not Forgejo:
-the Forgejo pull credential is created by one of those CRs):
+Most `tf/gitops/*` roots are Crossplane provider-opentofu `Workspace`s: cdk8s inlines a
+root's HCL into the manifest, so a `.tf` edit regenerates `cluster/generated/**`
+(<docs/crossplane-opentofu-artifact-triggers.md>, `cdk8s/opentofu.py`). The tofu-controller
+runs the `Terraform` CRs for `home-switch` and infra-drift.
 
-- `ghcr.io/agentydragon/tofu-controller`: built from an upstream commit with the
-  `ExternalArtifact` source kind (<../third_party/tofu_controller/README.md>), so
-  each module reads its own content-addressed `ArtifactGenerator` artifact
-  (`cdk8s/terraform.py`, <cdk8s/infra_drift/README.md>) and only changed modules replan.
-  Drop once upstream releases flux-iac/tofu-controller#1901.
-- `ghcr.io/agentydragon/tf-runner`: upstream runner with all pinned providers baked in
-  (<tf_runner/README.md>); its protocol must match the controller.
+### tofu-controller
+
+`Terraform` CRs use the upstream tofu-controller chart and
+image, with `ExternalArtifact` enabled. Each module reads its own content-addressed
+`ArtifactGenerator` artifact (`cdk8s/terraform.py`, <cdk8s/infra_drift/README.md>), so
+only changed modules replan. Flux applies the chart release's CRD separately, since Helm
+does not upgrade CRDs from the chart's `crds/` directory.
+
+The controller uses our `ghcr.io/agentydragon/tf-runner`, an upstream runner with all pinned
+providers baked in (<tf_runner/README.md>). Its upstream base must match the controller's
+release and their rollout must be coordinated. Both images come from GHCR, not Forgejo; the
+Forgejo user behind the pull credential is created by an OpenTofu root (`tf/gitops/forgejo-images`).
 
 ## Layout
 

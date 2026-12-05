@@ -1,8 +1,9 @@
 load("//devinfra/python:defs.bzl", "py_library")
 
+package(default_testonly = True)
+
 py_library(
     name = "fixtures",
-    testonly = True,
     srcs = ["fixtures.py"],
     visibility = ["//:__subpackages__"],
     deps = [
@@ -11,6 +12,17 @@ py_library(
         "@pypi//httpx2",
         "@pypi//openai",
         "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "responses",
+    srcs = ["responses.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//openai_utils:model",
+        "@pypi//pydantic",
+        "@pypi//pydantic_core",
     ],
 )
 

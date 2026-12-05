@@ -1,0 +1,385 @@
+package server
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"net"
+	"net/http"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/status"
+)
+
+func TestWorkloadModelConfigGRPCUsesVerifiedTLSHTTPPeer(t *testing.T) {
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-model-config-grpc").Workload
+	ca := transporttesting.NewCA(t)
+	serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
+	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
+	resolver, err := auth.NewSVIDResolver(workload.Objects, []string{testNamespace}, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &countedModelConfigService{delegate: &modelConfigService{
+		models: map[string]modelConfig{"configured": {Model: "configured", TotalContextBudgetTokens: 8192}},
+	}}
+	grpcServer := newModelConfigServer(auth.AnySubject(resolver), service)
+	address := serveWorkloadModelConfigHTTP2(t, grpcServer, serverCredentials)
+	client := newWorkloadModelConfigGRPCClient(t, address, clientCredentials, clientCredentials)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	response, err := modelconfigpb.NewModelConfigServiceClient(client).GetModelConfig(
+		ctx,
+		&modelconfigpb.GetModelConfigRequest{Model: "configured"},
+	)
+	if err != nil || response.GetTotalContextBudgetTokens() != 8192 {
+		t.Fatalf("SVID-authenticated model config = %v, %v; want configured budget", response, err)
+	}
+	if got := service.calls.Load(); got != 1 {
+		t.Fatalf("ModelConfig handler calls = %d, want one after actual TLS peer admission", got)
+	}
+}
+
+func TestWorkloadModelConfigReadinessWaitsForIdentitySnapshot(t *testing.T) {
+	policy := policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI)
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, testNamespace, "llm-model-config-delayed-snapshot").Workload
+	releaseSnapshot := make(chan struct{})
+	watchStarted := make(chan struct{}, 1)
+	delayedPolicy := &delayedIdentitySnapshotPolicy{
+		PolicyServiceClient: policy.Policy(),
+		release:             releaseSnapshot,
+		started:             watchStarted,
+	}
+	identities, err := identitycache.New(delayedPolicy, identitycache.StandardGrace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheContext, cancelCache := context.WithCancel(t.Context())
+	cacheDone := make(chan struct{})
+	go func() {
+		defer close(cacheDone)
+		_ = identities.Run(cacheContext)
+	}()
+	t.Cleanup(func() {
+		cancelCache()
+		<-cacheDone
+	})
+	select {
+	case <-watchStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Identity watch did not start")
+	}
+
+	resolver, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, identities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &countedModelConfigService{delegate: &modelConfigService{
+		models: map[string]modelConfig{"configured": {Model: "configured", TotalContextBudgetTokens: 8192}},
+	}}
+	grpcServer, healthStatus := newModelConfigServerWithHealth(auth.AnySubject(resolver), service)
+	serviceServer := &EmbeddedService{healthStatus: healthStatus}
+	if err := serviceServer.GateIdentityReadiness(t.Context(), identities.WaitCurrent); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(serviceServer.stopHealthGate)
+
+	ca := transporttesting.NewCA(t)
+	address := serveWorkloadModelConfigHTTP2(t, grpcServer, ca.Issue(t, peertls.LLMIngressURI))
+	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
+	client := newWorkloadModelConfigGRPCClient(t, address, clientCredentials, clientCredentials)
+	healthClient := healthpb.NewHealthClient(client)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	checkHealth := func(service string) healthpb.HealthCheckResponse_ServingStatus {
+		t.Helper()
+		response, err := healthClient.Check(ctx, &healthpb.HealthCheckRequest{Service: service})
+		if err != nil {
+			t.Fatalf("health check for %q: %v", service, err)
+		}
+		return response.GetStatus()
+	}
+	if got := checkHealth(""); got != healthpb.HealthCheckResponse_NOT_SERVING {
+		t.Fatalf("readiness before Identity snapshot = %v, want NOT_SERVING", got)
+	}
+	assertTCPProbePasses(t, address)
+	modelConfig := modelconfigpb.NewModelConfigServiceClient(client)
+	request := &modelconfigpb.GetModelConfigRequest{Model: "configured"}
+	if _, err := modelConfig.GetModelConfig(ctx, request); status.Code(err) != codes.Unavailable {
+		t.Fatalf("Identity-authenticated call before snapshot = %v, want unavailable", err)
+	}
+	if got := service.calls.Load(); got != 0 {
+		t.Fatalf("ModelConfig handler calls before snapshot = %d, want zero", got)
+	}
+
+	close(releaseSnapshot)
+	waitForModelConfigHealth(t, healthClient, "", healthpb.HealthCheckResponse_SERVING)
+	response, err := modelConfig.GetModelConfig(ctx, request)
+	if err != nil || response.GetTotalContextBudgetTokens() != 8192 {
+		t.Fatalf("Identity-authenticated model config after snapshot = %v, %v; want configured budget", response, err)
+	}
+	if got := service.calls.Load(); got != 1 {
+		t.Fatalf("ModelConfig handler calls after snapshot = %d, want one", got)
+	}
+}
+
+func TestLegacyHealthServerRemainsCompatibleWithTCPProbe(t *testing.T) {
+	ca := transporttesting.NewCA(t)
+	serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
+	clientCredentials := ca.IssueWithUsage(t, peertls.AppURI, x509.ExtKeyUsageClientAuth)
+	healthStatus := health.NewServer()
+	grpcServer := grpc.NewServer()
+	healthpb.RegisterHealthServer(grpcServer, healthStatus)
+	address := serveWorkloadModelConfigHTTP2(t, grpcServer, serverCredentials)
+	client := newWorkloadModelConfigGRPCClient(t, address, clientCredentials, clientCredentials)
+	healthClient := healthpb.NewHealthClient(client)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	response, err := healthClient.Check(ctx, &healthpb.HealthCheckRequest{})
+	if err != nil || response.GetStatus() != healthpb.HealthCheckResponse_SERVING {
+		t.Fatalf("legacy overall health = %v, %v; want SERVING", response, err)
+	}
+	if _, err := healthClient.Check(ctx, &healthpb.HealthCheckRequest{Service: "liveness"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("legacy named liveness health = %v, want unknown service", err)
+	}
+	assertTCPProbePasses(t, address)
+}
+
+type delayedIdentitySnapshotPolicy struct {
+	policypb.PolicyServiceClient
+	release <-chan struct{}
+	started chan<- struct{}
+}
+
+func (p *delayedIdentitySnapshotPolicy) WatchIdentities(
+	ctx context.Context,
+	request *policypb.WatchIdentitiesRequest,
+	options ...grpc.CallOption,
+) (grpc.ServerStreamingClient[policypb.WatchIdentitiesResponse], error) {
+	stream, err := p.PolicyServiceClient.WatchIdentities(ctx, request, options...)
+	if err != nil {
+		return nil, err
+	}
+	p.started <- struct{}{}
+	return &delayedIdentitySnapshotStream{ServerStreamingClient: stream, release: p.release}, nil
+}
+
+type delayedIdentitySnapshotStream struct {
+	grpc.ServerStreamingClient[policypb.WatchIdentitiesResponse]
+	release <-chan struct{}
+}
+
+func (s *delayedIdentitySnapshotStream) Recv() (*policypb.WatchIdentitiesResponse, error) {
+	select {
+	case <-s.release:
+		return s.ServerStreamingClient.Recv()
+	case <-s.Context().Done():
+		return nil, s.Context().Err()
+	}
+}
+
+func waitForModelConfigHealth(
+	t *testing.T,
+	client healthpb.HealthClient,
+	service string,
+	want healthpb.HealthCheckResponse_ServingStatus,
+) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for {
+		response, err := client.Check(ctx, &healthpb.HealthCheckRequest{Service: service})
+		if err == nil && response.GetStatus() == want {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("health status for %q did not become %v: last response %v, error %v", service, want, response, err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func assertTCPProbePasses(t *testing.T, address string) {
+	t.Helper()
+	connection, err := net.DialTimeout("tcp", address, 5*time.Second)
+	if err != nil {
+		t.Fatalf("TCP liveness probe to %s: %v", address, err)
+	}
+	if err := connection.Close(); err != nil {
+		t.Fatalf("close TCP liveness probe connection: %v", err)
+	}
+}
+
+func TestWorkloadModelConfigGRPCRejectsUntrustedExpiredAndUnacceptedLeavesBeforeHandler(t *testing.T) {
+	for _, test := range []struct {
+		name                string
+		workloadName        string
+		prepare             func(t *testing.T, ca *transporttesting.CA, workload workloadauthtesting.Workload) peertls.Config
+		mutate              func(t *testing.T, workload workloadauthtesting.Workload)
+		wantUnauthenticated bool
+	}{
+		{
+			name:         "untrusted leaf",
+			workloadName: "llm-model-config-untrusted",
+			prepare: func(t *testing.T, _ *transporttesting.CA, workload workloadauthtesting.Workload) peertls.Config {
+				untrustedCA := transporttesting.NewCA(t)
+				return untrustedCA.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
+			},
+		},
+		{
+			name:         "expired leaf",
+			workloadName: "llm-model-config-expired",
+			prepare: func(t *testing.T, ca *transporttesting.CA, workload workloadauthtesting.Workload) peertls.Config {
+				now := time.Now().UTC()
+				return ca.IssueWithValidity(
+					t,
+					workload.URI,
+					now.Add(-2*time.Hour),
+					now.Add(-time.Minute),
+					x509.ExtKeyUsageClientAuth,
+				)
+			},
+		},
+		{
+			name:                "rotated credential",
+			workloadName:        "llm-model-config-unaccepted",
+			wantUnauthenticated: true,
+			prepare: func(t *testing.T, ca *transporttesting.CA, workload workloadauthtesting.Workload) peertls.Config {
+				return ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
+			},
+			mutate: func(t *testing.T, workload workloadauthtesting.Workload) {
+				workload.Issue(t, "ffffffffffffffffffffffffffffffff")
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, test.workloadName).Workload
+			ca := transporttesting.NewCA(t)
+			serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
+			trustedClientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
+			invalidClientCredentials := test.prepare(t, ca, workload)
+			resolver, err := auth.NewSVIDResolver(workload.Objects, []string{testNamespace}, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
+			if err != nil {
+				t.Fatal(err)
+			}
+			service := &countedModelConfigService{delegate: &modelConfigService{models: map[string]modelConfig{
+				"configured": {Model: "configured", TotalContextBudgetTokens: 8192},
+			}}}
+			grpcServer := newModelConfigServer(auth.AnySubject(resolver), service)
+			address := serveWorkloadModelConfigHTTP2(t, grpcServer, serverCredentials)
+			client := newWorkloadModelConfigGRPCClient(t, address, trustedClientCredentials, invalidClientCredentials)
+			if test.mutate != nil {
+				test.mutate(t, workload)
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			_, err = modelconfigpb.NewModelConfigServiceClient(client).GetModelConfig(
+				ctx,
+				&modelconfigpb.GetModelConfigRequest{Model: "configured"},
+			)
+			if err == nil {
+				t.Fatal("invalid workload leaf admitted")
+			}
+			if test.wantUnauthenticated && status.Code(err) != codes.Unauthenticated {
+				t.Fatalf("unaccepted Sandbox credential status = %v, want unauthenticated", err)
+			}
+			if got := service.calls.Load(); got != 0 {
+				t.Fatalf("ModelConfig handler calls = %d, want zero for invalid workload leaf", got)
+			}
+		})
+	}
+}
+
+type countedModelConfigService struct {
+	modelconfigpb.UnimplementedModelConfigServiceServer
+	delegate modelconfigpb.ModelConfigServiceServer
+	calls    atomic.Int32
+}
+
+func (s *countedModelConfigService) GetModelConfig(
+	ctx context.Context,
+	request *modelconfigpb.GetModelConfigRequest,
+) (*modelconfigpb.GetModelConfigResponse, error) {
+	s.calls.Add(1)
+	return s.delegate.GetModelConfig(ctx, request)
+}
+
+func serveWorkloadModelConfigHTTP2(
+	t *testing.T,
+	grpcServer *grpc.Server,
+	serverCredentials peertls.Config,
+) string {
+	t.Helper()
+	tlsConfig, err := serverCredentials.WorkloadServerTLSConfigWithServices(peertls.LLMIngressURI, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsConfig.NextProtos = []string{"h2"}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := &http.Server{
+		Handler:   rpcHandler(grpcServer, http.NotFoundHandler()),
+		TLSConfig: tlsConfig,
+	}
+	go func() {
+		if err := httpServer.ServeTLS(listener, "", ""); err != nil && err != http.ErrServerClosed {
+			t.Errorf("serve workload ModelConfig HTTP/2 listener: %v", err)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = httpServer.Close()
+		grpcServer.Stop()
+	})
+	return listener.Addr().String()
+}
+
+func newWorkloadModelConfigGRPCClient(
+	t *testing.T,
+	address string,
+	trustedCredentials peertls.Config,
+	clientLeaf peertls.Config,
+) *grpc.ClientConn {
+	t.Helper()
+	tlsConfig, err := trustedCredentials.ClientTLSConfig(peertls.LLMIngressURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientCertificate, err := tls.LoadX509KeyPair(clientLeaf.CertFile, clientLeaf.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsConfig = tlsConfig.Clone()
+	tlsConfig.Certificates = nil
+	tlsConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		return &clientCertificate, nil
+	}
+	tlsConfig.NextProtos = []string{"h2"}
+	client, err := grpc.NewClient(address, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	return client
+}

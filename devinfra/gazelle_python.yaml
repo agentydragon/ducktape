@@ -6,10 +6,8 @@
 ---
 manifest:
   modules_mapping:
-    08ae81f72d5a2b5fa9e0__mypyc: mypy
-    Crypto: pycryptodome
+    6ec57f84c680d3a3778b__mypyc: mypy
     FreeCADTemplates: freecad_stubs
-    IPython: ipython
     OpenSSL: pyopenssl
     PIL: pillow
     absl: absl_py
@@ -20,14 +18,13 @@ manifest:
     agent_framework_openai: agent_framework_openai
     agent_framework_redis: agent_framework_redis
     agents: openai_agents
-    aioboto3: aioboto3
     aiobotocore: aiobotocore
     aiodocker: aiodocker
     aiofile: aiofile
     aiofiles: aiofiles
     aiohappyeyeballs: aiohappyeyeballs
     aiohttp: aiohttp
-    aiohttp_socks: aiohttp_socks
+    aiohttp_retry: aiohttp_retry
     aioitertools: aioitertools
     aioquic: aioquic
     aiosignal: aiosignal
@@ -41,7 +38,6 @@ manifest:
     argon2: argon2_cffi
     asgiref: asgiref
     ast_serialize: ast_serialize
-    asttokens: asttokens
     asyncpg: asyncpg
     asyncvnc: asyncvnc
     atomicwrites: atomicwrites
@@ -67,11 +63,9 @@ manifest:
     cffi: cffi
     charset_normalizer: charset_normalizer
     claude_agent_sdk: claude_agent_sdk
-    claude_code_sdk: claude_code_sdk
     click: click
     cloudpickle: cloudpickle
     colorama: colorama
-    comm: comm
     constructs: constructs
     contourpy: contourpy
     cryptography: cryptography
@@ -79,24 +73,21 @@ manifest:
     cyclopts: cyclopts
     dateutil: python_dateutil
     dbus_fast: dbus_fast
-    dbus_next: dbus_next
     debugpy: debugpy
     defusedxml: defusedxml
-    distro: distro
     django: django
     dns: dnspython
     docker: docker
     docstring_parser: docstring_parser
     dotenv: python_dotenv
     durationpy: durationpy
-    e2e-tests: splitwise
     email_validator: email_validator
     exceptiongroup: exceptiongroup
-    executing: executing
     ezdxf: ezdxf
     farama_notifications: farama_notifications
     fastapi: fastapi
     fastmcp: fastmcp_slim
+    filelock: filelock
     flask: flask
     flexcache: flexcache
     flexparser: flexparser
@@ -182,6 +173,7 @@ manifest:
     google.type.timeofday_pb2: googleapis_common_protos
     google_auth_httplib2: google_auth_httplib2
     googleapiclient: google_api_python_client
+    grafana_foundation_sdk: grafana_foundation_sdk
     greenlet: greenlet
     griffe: griffelib
     grpc: grpcio
@@ -191,7 +183,6 @@ manifest:
     h11: h11
     h2: h2
     hamcrest: pyhamcrest
-    hass_client: hass_client
     hcloud: hcloud
     hpack: hpack
     httpcore: httpcore
@@ -211,18 +202,10 @@ manifest:
     interface_meta: interface_meta
     inventree: inventree
     invoke: invoke
-    ipykernel: ipykernel
-    ipykernel_launcher: ipykernel
-    ipython_pygments_lexers: ipython_pygments_lexers
     itsdangerous: itsdangerous
-    jaraco.classes: jaraco.classes
-    jaraco.context: jaraco_context
-    jaraco.functools: jaraco_functools
     jax: jax
     jaxlib: jaxlib
     jaxtyping: jaxtyping
-    jedi: jedi
-    jeepney: jeepney
     jinja2: jinja2
     jiter: jiter
     jmespath: jmespath
@@ -231,19 +214,16 @@ manifest:
     jsii: jsii
     jsonlines: jsonlines
     jsonpatch: jsonpatch
+    jsonpatch_cli: jsonpatch
     jsonpath_ng: jsonpath_ng
     jsonpointer: jsonpointer
     jsonref: jsonref
     jsonschema: jsonschema
     jsonschema_path: jsonschema_path
     jsonschema_specifications: jsonschema_specifications
-    jupyter: jupyter_core
-    jupyter_client: jupyter_client
-    jupyter_core: jupyter_core
     jwt: pyjwt
     kaitaistruct: kaitaistruct
     key_value: py_key_value_aio
-    keyring: keyring
     keysymdef: keysymdef
     kiwisolver: kiwisolver
     kubernetes: kubernetes
@@ -262,8 +242,6 @@ manifest:
     markdown_it: markdown_it_py
     markupsafe: markupsafe
     matplotlib: matplotlib
-    matplotlib_inline: matplotlib_inline
-    mautrix: mautrix
     mcp: mcp
     mcp_types: mcp_types
     mdit_py_plugins: mdit_py_plugins
@@ -277,7 +255,6 @@ manifest:
     mpl_toolkits.axes_grid1: matplotlib
     mpl_toolkits.axisartist: matplotlib
     mpl_toolkits.mplot3d: matplotlib
-    msgpack: msgpack
     msgspec: msgspec
     multidict: multidict
     multipart: python_multipart
@@ -290,7 +267,6 @@ manifest:
     narwhals: narwhals
     nest_asyncio2: nest_asyncio2
     networkx: networkx
-    nio: matrix_nio
     nltk: nltk
     nulltype: nulltype
     numpy: numpy
@@ -302,26 +278,6 @@ manifest:
     opentelemetry.baggage: opentelemetry_api
     opentelemetry.context: opentelemetry_api
     opentelemetry.environment_variables: opentelemetry_api
-    opentelemetry.exporter.otlp.proto.common: opentelemetry_exporter_otlp_proto_common
-    opentelemetry.exporter.otlp.proto.grpc: opentelemetry_exporter_otlp_proto_grpc
-    opentelemetry.exporter.otlp.proto.http: opentelemetry_exporter_otlp_proto_http
-    opentelemetry.instrumentation.asgi: opentelemetry_instrumentation_asgi
-    opentelemetry.instrumentation.auto_instrumentation: opentelemetry_instrumentation
-    opentelemetry.instrumentation.bootstrap: opentelemetry_instrumentation
-    opentelemetry.instrumentation.bootstrap_gen: opentelemetry_instrumentation
-    opentelemetry.instrumentation.cidict: opentelemetry_instrumentation
-    opentelemetry.instrumentation.dependencies: opentelemetry_instrumentation
-    opentelemetry.instrumentation.distro: opentelemetry_instrumentation
-    opentelemetry.instrumentation.environment_variables: opentelemetry_instrumentation
-    opentelemetry.instrumentation.fastapi: opentelemetry_instrumentation_fastapi
-    opentelemetry.instrumentation.grpc: opentelemetry_instrumentation_grpc
-    opentelemetry.instrumentation.httpx: opentelemetry_instrumentation_httpx
-    opentelemetry.instrumentation.instrumentor: opentelemetry_instrumentation
-    opentelemetry.instrumentation.log_utils: opentelemetry_instrumentation
-    opentelemetry.instrumentation.propagators: opentelemetry_instrumentation
-    opentelemetry.instrumentation.sqlcommenter_utils: opentelemetry_instrumentation
-    opentelemetry.instrumentation.utils: opentelemetry_instrumentation
-    opentelemetry.instrumentation.version: opentelemetry_instrumentation
     opentelemetry.metrics: opentelemetry_api
     opentelemetry.propagate: opentelemetry_api
     opentelemetry.propagators.composite: opentelemetry_api
@@ -336,7 +292,6 @@ manifest:
     opentelemetry.sdk.version: opentelemetry_sdk
     opentelemetry.semconv: opentelemetry_semantic_conventions
     opentelemetry.trace: opentelemetry_api
-    opentelemetry.util.http: opentelemetry_util_http
     opentelemetry.util.re: opentelemetry_api
     opentelemetry.util.types: opentelemetry_api
     opentelemetry.version: opentelemetry_api
@@ -345,12 +300,10 @@ manifest:
     packaging: packaging
     pandas: pandas
     paramiko: paramiko
-    parso: parso
     pathable: pathable
     pathlib_abc: pathlib_abc
     pathspec: pathspec
     patsy: patsy
-    pexpect: pexpect
     pint: pint
     plaid: plaid_python
     platformdirs: platformdirs
@@ -358,7 +311,6 @@ manifest:
     pluggy: pluggy
     polars: polars
     prometheus_client: prometheus_client
-    prompt_toolkit: prompt_toolkit
     propcache: propcache
     proto: proto_plus
     proxytypes: jsonref
@@ -366,11 +318,10 @@ manifest:
     psycopg: psycopg
     psycopg2: psycopg2_binary
     psycopg_binary: psycopg_binary
-    ptyprocess: ptyprocess
     publication: publication
     publicsuffix2: publicsuffix2
-    pure_eval: pure_eval
     py: pytest
+    pyaes: pyaes
     pyasn1: pyasn1
     pyasn1_modules: pyasn1_modules
     pycparser: pycparser
@@ -379,7 +330,6 @@ manifest:
     pydantic_core: pydantic_core
     pydantic_graph: pydantic_graph
     pydantic_settings: pydantic_settings
-    pyee: pyee
     pygit2: pygit2
     pygments: pygments
     pygohcl: pygohcl
@@ -395,7 +345,6 @@ manifest:
     pytest_httpx2: pytest_httpx2
     pytest_timeout: pytest_timeout
     python_multipart: python_multipart
-    python_socks: python_socks
     pytz: pytz
     qrcode: qrcode
     qtpy: QtPy
@@ -410,11 +359,11 @@ manifest:
     rich: rich
     rich_rst: rich_rst
     rpds: rpds_py
+    rsa: rsa
     ruamel.yaml: ruamel_yaml
     s3fs: s3fs
     s3transfer: s3transfer
     scipy: scipy
-    secretstorage: secretstorage
     semver: semver
     service_identity: service_identity
     setuptools: setuptools
@@ -424,39 +373,37 @@ manifest:
     sniffio: sniffio
     sortedcontainers: sortedcontainers
     soupsieve: soupsieve
-    splitwise: splitwise
+    sparklines: sparklines
     sqlalchemy: sqlalchemy
     sqlparse: sqlparse
     sse_starlette: sse_starlette
-    stack_data: stack_data
     starlette: starlette
     statsmodels: statsmodels
     structlog: structlog
-    svg: svg_py
     syrupy: syrupy
     tabulate: tabulate
+    telethon: telethon
     tenacity: tenacity
+    termcolor: termcolor
     testcontainers: testcontainers
-    tests: splitwise
     textual: textual
     tiktoken: tiktoken
     tiktoken_ext.openai_public: tiktoken
     tomli_w: tomli_w
     tornado: tornado
     tqdm: tqdm
-    traitlets: traitlets
     trio: trio
     truststore: truststore
     typeguard: typeguard
     typer: typer
     typer_di: typer_di
+    types_boto3_s3: types_boto3_s3
     typing_extensions: typing_extensions
     typing_inspection: typing_inspection
     tzlocal: tzlocal
     ulid: python_ulid
     uncalled_for: uncalled_for
     unidiff: unidiff
-    unpaddedbase64: unpaddedbase64
     upath: universal_pathlib
     uritemplate: uritemplate
     urllib3: urllib3
@@ -475,8 +422,6 @@ manifest:
     yaml: pyyaml
     yarl: yarl
     zipp: zipp
-    zmq: pyzmq
     zstandard: zstandard
   pip_repository:
     name: pypi
-integrity: 03ead7934a9c34cc71464f1a8ab94dc661aedc60f317ed08cd554408a303542e

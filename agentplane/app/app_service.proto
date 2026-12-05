@@ -2,8 +2,9 @@ syntax = "proto3";
 
 package agentplane.app;
 
+import "agentplane/proto/journal_stats.proto";
 import "agentplane/proto/session.proto";
-import "agentplane/runner_gateway/dispatcher/session_dispatcher.proto";
+import "agentplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
@@ -24,6 +25,11 @@ service AppService {
   // Read the health checks for services the app depends on.
   rpc GetSystemStatus(GetSystemStatusRequest) returns (GetSystemStatusResponse) {
     option (google.api.http) = {get: "/v1/system/status"};
+  }
+
+  // Last successful measurements, refreshed independently of browser requests.
+  rpc GetJournalStats(google.protobuf.Empty) returns (GetJournalStatsResponse) {
+    option (google.api.http) = {get: "/v1/system/journal-stats"};
   }
 
   // Browser-safe deployment settings for optional search links.
@@ -58,7 +64,21 @@ service AppService {
     option (google.api.http) = {post: "/v1/threads/{thread_id}/unarchive" body: "*"};
   }
 
-  // List app-owned Thread metadata newest first.
+  // Per-operator attention for an exact Dispatcher receipt or History execution failure.
+  rpc AcknowledgeCommandNotice(AcknowledgeCommandNoticeRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {post: "/v1/threads/{thread_id}/notice-acknowledgements" body: "*"};
+  }
+  // Returns only acknowledgements of the supplied command/revision pairs (1 to 100).
+  rpc BatchGetCommandNoticeAcknowledgements(BatchGetCommandNoticeAcknowledgementsRequest) returns (CommandNoticeAcknowledgements) {
+    option (google.api.http) = {post: "/v1/threads/{thread_id}/notice-acknowledgements:batchGet" body: "*"};
+  }
+  // Paginated acknowledgements of Dispatcher receipts or History failures for Delivery history.
+  rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (CommandNoticeAcknowledgements) {
+    option (google.api.http) = {get: "/v1/threads/{thread_id}/notice-acknowledgements"};
+  }
+
+  // List App-owned titles and archived state by metadata creation time, newest first.
+  // Session membership and Environment placement come from Dispatcher, not this list.
   rpc ListThreadMetadata(ListThreadMetadataRequest) returns (ListThreadMetadataResponse) {
     option (google.api.http) = {
       get: "/v1/threads"
@@ -85,13 +105,6 @@ service AppService {
     };
   }
 
-  // Read the current live Runner status without waking the Sandbox.
-  rpc GetEnvironmentRuntimeStatus(GetEnvironmentRuntimeStatusRequest)
-      returns (agentplane.proto.EnvironmentRuntimeStatus) {
-    option (google.api.http) = {
-      get: "/sandboxes/{name}/runner-status"
-    };
-  }
 }
 
 message ListModelsResponse {
@@ -114,13 +127,27 @@ message ListSandboxPresetsResponse {
   repeated SandboxPreset presets = 1;
 }
 
+message GetJournalStatsResponse {
+  // Absent until a measurement succeeds.
+  agentplane.journalstats.JournalStats sampler = 1;
+  agentplane.journalstats.JournalStats history = 2;
+}
+
 message GetSystemStatusRequest {}
 
 message GetSystemStatusResponse {
   repeated SystemComponentStatus components = 1;
 }
 
+enum JournalStore {
+  JOURNAL_STORE_UNSPECIFIED = 0;
+  JOURNAL_STORE_HISTORY = 1;
+  JOURNAL_STORE_SAMPLER = 2;
+}
+
 message SystemComponentStatus {
+  // Identifies the optional storage measurement belonging to this component.
+  JournalStore journal_store = 5;
   string name = 1;
   SystemComponentState state = 2;
   optional string detail = 3;
@@ -192,6 +219,43 @@ message ThreadMetadataTarget {
   string thread_id = 1;
 }
 
+// Receipt versions are assigned by Dispatcher to live updates and deletion receipts.
+message CommandNoticeRevision {
+  string command_id = 1;
+  // Exactly one of receipt_version and outcome_cursor must be positive.
+  optional int64 receipt_version = 2;
+  optional int64 outcome_cursor = 3;
+}
+
+message CommandNoticeAcknowledgement {
+  CommandNoticeRevision notice = 1;
+  google.protobuf.Timestamp acknowledged_at = 2;
+}
+
+message AcknowledgeCommandNoticeRequest {
+  string thread_id = 1;
+  CommandNoticeRevision notice = 2;
+}
+
+message BatchGetCommandNoticeAcknowledgementsRequest {
+  string thread_id = 1;
+  repeated CommandNoticeRevision notices = 2;
+}
+
+message ListCommandNoticeAcknowledgementsRequest {
+  string thread_id = 1;
+  // Defaults to 25, maximum 100.
+  uint32 page_size = 2;
+  string page_token = 3;
+  // False lists Dispatcher receipt acknowledgements; true lists History execution failures.
+  bool execution_failures = 4;
+}
+
+message CommandNoticeAcknowledgements {
+  repeated CommandNoticeAcknowledgement acknowledgements = 1;
+  optional string next_page_token = 2;
+}
+
 message RenameThreadRequest {
   string thread_id = 1;
   optional string name = 2;
@@ -211,8 +275,8 @@ message ListThreadMetadataRequest {
   uint32 limit = 2;
   // Opaque cursor returned by the prior page.
   string page_token = 3;
-  // Restrict the listing to one exact Sandbox incarnation.
-  string sandbox_uid = 4;
+  reserved 4;
+  reserved "sandbox_uid";
 }
 
 message ListThreadMetadataResponse {
@@ -241,11 +305,9 @@ message CreateSessionRequest {
   google.protobuf.Struct spec = 4;
   // Omitted selects the preset; null clears it; a string (including empty) replaces it.
   google.protobuf.Value setup_script = 5;
-}
-
-message GetEnvironmentRuntimeStatusRequest {
-  string name = 1;
-  string sandbox_uid = 2;
+  // The Identity the browser showed for the Sandbox (Sandbox.spec.identity). The app rejects a different current
+  // name, resolves its live UID from PolicyService, and forwards the exact (name, uid) to the Dispatcher.
+  string identity_name = 6;
 }
 
 message CreateSessionResponse {

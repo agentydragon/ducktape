@@ -1,22 +1,18 @@
 """Public acceptance round for the exact recipe shipped with the agent skills."""
 
 import json
-import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import cast
 
 import pytest
 import pytest_bazel
-from python.runfiles import runfiles
+import yaml
 
-from devinfra.js.debundle.skills.shared.examples.isolated_edit import (
-    Snapshot,
-    graph_command,
-    merge_and_regenerate,
-    recorded_run,
-)
+from devinfra.js.debundle.skills.shared.examples.contract_examples import tree_run_argv
+from devinfra.js.debundle.skills.shared.examples.isolated_edit import Snapshot, graph_command, recorded_run
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
@@ -26,41 +22,17 @@ def run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return result
 
 
-def test_worker_patch_is_integrated_only_after_baseline_verification(tmp_path: Path) -> None:
-    files = runfiles.Create()
-    assert files is not None
-    engine = files.Rlocation(os.environ["DEBUNDLE_HANDOFF_ENGINE"])
-    node = files.Rlocation(os.environ["DEBUNDLE_HANDOFF_NODE"])
-    fixture_config = files.Rlocation("ducktape/devinfra/js/debundle/skills/shared/examples/fixture/spec_config.yaml")
-    assert engine is not None
-    assert node is not None
-    assert fixture_config is not None
+def test_worker_patch_is_integrated_only_after_baseline_verification(
+    engine: str, runner: str, node: str, shared: Path, original: Path, tmp_path: Path
+) -> None:
     evidence = undeclared_outputs_dir() / "delegation"
     evidence.mkdir()
-    original = tmp_path / "original inputs"
-    shutil.copytree(Path(fixture_config).parent, original)
     original_output = run([node, str(original / "source/main.js")], tmp_path).stdout
     output = tmp_path / "baseline output"
     packages = tmp_path / "package inputs"
     packages.mkdir()
     recorded_run(
-        [
-            engine,
-            "run",
-            "--graphs",
-            "--tree-config",
-            str(original / "spec_config.yaml"),
-            "--tree-modules",
-            str(original / "modules"),
-            "--tree-vendor-marks",
-            str(original / "vendor_marks.yaml"),
-            "--tree-source-root",
-            str(original),
-            "--packages-root",
-            str(packages),
-            "--out-root",
-            str(output),
-        ],
+        [*tree_run_argv(runner, original, output), "--graphs", "--packages-root", str(packages)],
         tmp_path,
         evidence / "initial-run",
     )
@@ -86,10 +58,32 @@ def test_worker_patch_is_integrated_only_after_baseline_verification(tmp_path: P
     shutil.rmtree(output)
     shutil.rmtree(packages)
     worker_records = evidence / "worker"
-    merge_and_regenerate(worker, Path("main"), ["values", "calculation"], "arithmetic", worker_records)
-    assert json.loads((worker_records / "apply.stdout").read_text())["gate"] == "claims_checked"
-    for step in ("baseline", "preview", "apply", "regenerate"):
-        assert json.loads((worker_records / f"{step}.result.json").read_text()) == {"exit_code": 0}
+    reviewed_import_order = ["arithmetic"]
+    priority = tmp_path / "reviewed priority.json"
+    priority.write_text(json.dumps(reviewed_import_order))
+
+    def merge(snapshot_record: str, records: Path) -> None:
+        run(
+            [
+                sys.executable,
+                str(shared / "examples/isolated_edit.py"),
+                "--snapshot-report",
+                str(evidence / snapshot_record),
+                "--module-subdir",
+                "main",
+                "--target",
+                "arithmetic",
+                "--import-order",
+                str(priority),
+                "--evidence",
+                str(records),
+                "values",
+                "calculation",
+            ],
+            tmp_path,
+        )
+
+    merge("worker-snapshot-create.stdout", worker_records)
     plan = json.loads((worker_records / "apply.plan.json").read_text())
     assert plan["executable"] == worker["engine"]
     assert plan["argv"] == json.loads((worker_records / "apply.invocation.json").read_text())["argv"]
@@ -131,7 +125,8 @@ def test_worker_patch_is_integrated_only_after_baseline_verification(tmp_path: P
     assert json.loads(invalid.with_suffix(".result.json").read_text()) == {"exit_code": 2}
     assert not invalid.with_suffix(".invocation.json").exists()
 
-    # Verify the receiving baseline BEFORE applying the reviewed YAML delta.
+    # Verify the receiving baseline before replaying the reviewed merge and
+    # priority delta. Each snapshot keeps its own relocated config and roots.
     recorded_run(
         [integration["engine"], "snapshot", "verify", integration["directory"]],
         Path(integration["directory"]),
@@ -143,17 +138,38 @@ def test_worker_patch_is_integrated_only_after_baseline_verification(tmp_path: P
         json.loads(worker_manifest.read_text())["graph_sha256"]
         == json.loads(integration_manifest.read_text())["graph_sha256"]
     )
-    for name in ("values.yaml", "calculation.yaml"):
-        assert not (Path(worker["modules"]) / "main" / name).exists()
-        (Path(integration["modules"]) / "main" / name).unlink()
-    shutil.copyfile(
-        Path(worker["modules"]) / "main/arithmetic.yaml", Path(integration["modules"]) / "main/arithmetic.yaml"
-    )
-    recorded_run(integration["regeneration_argv"], Path(integration["directory"]), evidence / "integration")
-    for snapshot_info in (worker, integration):
+    worker_config = Path(worker["tree_config"])
+    integration_config = Path(integration["tree_config"])
+    assert worker_config != integration_config
+    integration_config_before = yaml.safe_load(integration_config.read_text())
+    integration_records = evidence / "integration"
+    merge("integration-snapshot-create.stdout", integration_records)
+    integration_config_after = yaml.safe_load(integration_config.read_text())
+    assert integration_config_after["import_order"]["main"] == reviewed_import_order
+    integration_config_before.pop("import_order", None)
+    integration_config_after.pop("import_order", None)
+    assert integration_config_after == integration_config_before
+    for snapshot_info, records in ((worker, worker_records), (integration, integration_records)):
+        assert json.loads((records / "import_order.json").read_text()) == reviewed_import_order
         entry = Path(snapshot_info["directory"]) / "output/app/main/entry.js"
-        actual = run([node, str(entry)], tmp_path)
-        assert actual.stdout == original_output == "7\n"
+        assert run([node, str(entry)], tmp_path).stdout == original_output == "7\n"
+        modules = Path(snapshot_info["modules"]) / "main"
+        written_config = yaml.safe_load(Path(snapshot_info["tree_config"]).read_text())
+        assert written_config["import_order"]["main"] == reviewed_import_order
+        assert not (modules / "values.yaml").exists()
+        assert not (modules / "calculation.yaml").exists()
+        assert (modules / "arithmetic.yaml").is_file()
+        assert json.loads((records / "apply.stdout").read_text())["gate"] == "claims_checked"
+        assert json.loads((records / "preview_write_check.json").read_text())["unchanged"] is True
+        for step in ("baseline", "preview", "apply", "regenerate"):
+            assert json.loads((records / f"{step}.result.json").read_text()) == {"exit_code": 0}
+        apply_invocation = json.loads((records / "apply.invocation.json").read_text())
+        assert apply_invocation["argv"][apply_invocation["argv"].index("--import-order") + 1] == str(
+            records / "import_order.json"
+        )
+    assert (Path(worker["modules"]) / "main/arithmetic.yaml").read_bytes() == (
+        Path(integration["modules"]) / "main/arithmetic.yaml"
+    ).read_bytes()
     shutil.copyfile(worker_manifest, evidence / "worker-baseline.json")
     shutil.copyfile(integration_manifest, evidence / "integration-baseline.json")
 

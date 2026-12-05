@@ -4,14 +4,12 @@ name: LiteLLM Crossplane Provider
 
 on:
   pull_request:
-    paths:
+    paths: &provider_paths
       - ".github/workflows/crossplane-provider-litellm.yml"
       - "cluster/cdk8s/providers/litellm/**"
   push:
     branches: [devel]
-    paths:
-      - ".github/workflows/crossplane-provider-litellm.yml"
-      - "cluster/cdk8s/providers/litellm/**"
+    paths: *provider_paths
   workflow_dispatch:
 
 concurrency:
@@ -33,9 +31,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Read the pinned build toolchain
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python3 cluster/cdk8s/providers/litellm/release.py go_version)"
+          echo "go_version=$version" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26.7"
+          go-version: ${{ steps.release.outputs.go_version }}
           cache: false
 
       - uses: docker/setup-buildx-action@v4

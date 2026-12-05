@@ -6,7 +6,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use debundle_e2e_support::{debundler_path, run_match_selector, write_text_file};
+use debundle_e2e_support::{
+    CaseWorkspace, debundler_path, process, run_match_selector, write_text_file,
+};
 use serde_json::{Value, json};
 
 /// The one outcome a match-selector report carries.
@@ -28,16 +30,15 @@ function computeTotal(items) {
 }
 "#;
 
-fn fixture() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("app.js");
-    write_text_file(&source, CHUNK);
-    (dir, source)
+fn fixture(chunk: &str) -> (CaseWorkspace, PathBuf) {
+    let workspace = CaseWorkspace::default();
+    let source = workspace.write_text("app.js", chunk);
+    (workspace, source)
 }
 
 #[test]
 fn addressed_selectors_use_the_full_typed_spec_schema() {
-    let (dir, source) = fixture();
+    let (dir, source) = fixture(CHUNK);
     let module = dir.path().join("module.yaml");
     let claim =
         "source_matches: [{match: 'const value = renderPanel(\"left\");', bindings: [value]}]";
@@ -67,22 +68,29 @@ fn addressed_selectors_use_the_full_typed_spec_schema() {
         if flat_spec {
             command.arg("--spec").arg(&flat);
         }
-        command.output().unwrap()
+        process::debundle_output(&mut command).unwrap_or_else(|err| panic!("{err}"))
     };
 
     let module_selector = format!("{}#/source_matches/0", module.display());
     let module_result = run(&module_selector, false);
-    assert!(
-        module_result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&module_result.stderr)
+    process::assert_success(&module_result);
+    let report: Value = serde_json::from_slice(&module_result.stdout).unwrap();
+    assert_eq!(
+        report["comparisons"][0]["selector"],
+        json!({
+            "origin": module_selector,
+            "match": "const value = renderPanel(\"left\");",
+            "identifiers": "alpha_all",
+            "target_binding": "value",
+            "kind": "binding_group",
+        })
+    );
+    assert_eq!(
+        report["comparisons"][0]["result"]["matched_binding"],
+        "leftPanel"
     );
     let flat_result = run("#/logical_modules/app/ui~1left/source_matches/0", true);
-    assert!(
-        flat_result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&flat_result.stderr)
-    );
+    process::assert_success(&flat_result);
 
     write_text_file(&module, &format!("{claim}\nunknown_field: true\n"));
     let invalid_module = run(&module_selector, false);
@@ -107,7 +115,7 @@ fn addressed_selectors_use_the_full_typed_spec_schema() {
 
 #[test]
 fn unique_match_reports_the_bound_target() {
-    let (_dir, source) = fixture();
+    let (_dir, source) = fixture(CHUNK);
     let report = run_match_selector(
         &source,
         "const w = makeWidget(\"widget\", 3, theme);",
@@ -130,10 +138,7 @@ fn unique_match_reports_the_bound_target() {
 
 #[test]
 fn split_declarator_match_reports_pre_split_body_index() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("app.js");
-    write_text_file(
-        &source,
+    let (_workspace, source) = fixture(
         "const runtimeFirst = build(\"left\"), runtimeSecond = build(\"right\");\n\
          const after = initAfter();\n",
     );
@@ -149,7 +154,7 @@ fn split_declarator_match_reports_pre_split_body_index() {
 
 #[test]
 fn no_match_is_not_unique() {
-    let (_dir, source) = fixture();
+    let (_dir, source) = fixture(CHUNK);
     let report = run_match_selector(
         &source,
         "const w = { kind: \"missing\" };",
@@ -162,9 +167,7 @@ fn no_match_is_not_unique() {
 
 #[test]
 fn no_match_identifies_the_first_differing_declarator() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("app.js");
-    write_text_file(&source, "const a = 1, b = 2;\n");
+    let (_workspace, source) = fixture("const a = 1, b = 2;\n");
 
     let report = run_match_selector(
         &source,
@@ -174,19 +177,40 @@ fn no_match_identifies_the_first_differing_declarator() {
     assert_eq!(outcome(&report)["kind"], "no_match", "{report:#}");
     assert_eq!(
         outcome(&report)["nearest_unclaimed"][0]["reason"],
-        "variable declarator #1 differs: selector `second = 4`, candidate `b = 2`",
+        serde_json::json!({
+            "code": "variable_declarator",
+            "index": 1,
+            "selector": {"kind": "binding", "names": ["second"], "initializer": {"kind": "number", "value": "4"}},
+            "candidate": {"kind": "binding", "names": ["b"], "initializer": {"kind": "number", "value": "2"}}
+        }),
         "{report:#}"
+    );
+    let text = process::debundle_output(
+        Command::new(debundler_path())
+            .args(["spec", "match-selector", "--source-file"])
+            .arg(&source)
+            .args([
+                "--match",
+                "const first = 1, second = 4;",
+                "--target-binding",
+                "second",
+                "--no-slack",
+                "--format",
+                "text",
+            ]),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
+    let output = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        output.contains("variable declarator #1 differs: selector `second = 4`, candidate `b = 2`"),
+        "{output}"
     );
 }
 
 #[test]
 fn defaulted_destructure_local_can_be_renamed() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("app.js");
-    write_text_file(
-        &source,
-        "const actual = function({ key: local = 0 }) { return local.value; };\n",
-    );
+    let (_workspace, source) =
+        fixture("const actual = function({ key: local = 0 }) { return local.value; };\n");
     let report = run_match_selector(
         &source,
         "const selected = function({ key = 0 }) { return key.value; };",
@@ -198,7 +222,7 @@ fn defaulted_destructure_local_can_be_renamed() {
 
 #[test]
 fn ambiguous_match_lists_candidates_in_body_order() {
-    let (_dir, source) = fixture();
+    let (_dir, source) = fixture(CHUNK);
     let report = run_match_selector(
         &source,
         "const p = renderPanel(ANYTHING);",
@@ -214,8 +238,8 @@ fn ambiguous_match_lists_candidates_in_body_order() {
             ],
             "truncated": false,
             "differentiators": [
-                {"candidate_body_index": 0, "anchor_body_index": 0, "anchor": "string literal \"left\""},
-                {"candidate_body_index": 2, "anchor_body_index": 2, "anchor": "string literal \"right\""},
+                {"candidate_body_index": 0, "anchor_body_index": 0, "anchor": {"kind": "string_literal", "value": "left"}},
+                {"candidate_body_index": 2, "anchor_body_index": 2, "anchor": {"kind": "string_literal", "value": "right"}},
             ],
         }),
         "{report:#}"
@@ -224,7 +248,7 @@ fn ambiguous_match_lists_candidates_in_body_order() {
 
 #[test]
 fn over_pinned_selector_reports_holeable_slack() {
-    let (_dir, source) = fixture();
+    let (_dir, source) = fixture(CHUNK);
     // The callee + arity already single out the one `makeWidget` call, so the
     // pinned literal arguments are unnecessary precision.
     let report = run_match_selector(
@@ -249,7 +273,7 @@ fn over_pinned_selector_reports_holeable_slack() {
 
 #[test]
 fn minimally_pinned_selector_reports_empty_slack() {
-    let (_dir, source) = fixture();
+    let (_dir, source) = fixture(CHUNK);
     // The "left" literal is the only thing distinguishing leftPanel from
     // rightPanel; holing it would make the selector ambiguous, so there is no
     // slack to report.
@@ -265,7 +289,7 @@ fn minimally_pinned_selector_reports_empty_slack() {
 
 #[test]
 fn no_slack_flag_skips_slack_analysis() {
-    let (_dir, source) = fixture();
+    let (_dir, source) = fixture(CHUNK);
     let report = run_match_selector(
         &source,
         "const w = makeWidget(\"widget\", 3, theme);",
@@ -278,7 +302,7 @@ fn no_slack_flag_skips_slack_analysis() {
 
 #[test]
 fn slack_drops_an_unneeded_object_property() {
-    let (_dir, source) = fixture();
+    let (_dir, source) = fixture(CHUNK);
     // errorState is the only object literal, so any one of its keys alone pins
     // it — the others are droppable kvps, not just holeable values.
     let report = run_match_selector(
@@ -302,7 +326,7 @@ fn slack_drops_an_unneeded_object_property() {
 
 #[test]
 fn slack_drops_a_statement_from_an_over_pinned_body() {
-    let (_dir, source) = fixture();
+    let (_dir, source) = fixture(CHUNK);
     // computeTotal is the only function, so its body statements are not needed
     // for uniqueness and collapse to STMT_LIST runs.
     let report = run_match_selector(
@@ -324,13 +348,10 @@ fn slack_drops_a_statement_from_an_over_pinned_body() {
 
 #[test]
 fn slack_drops_a_destructure_pattern_property() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("app.js");
     // One object-destructuring statement; the `loadConfig` initializer plus any
     // one destructured key already pin it, so the sibling pattern props are
     // droppable (the destructure analogue of an object-literal property drop).
-    write_text_file(
-        &source,
+    let (_workspace, source) = fixture(
         "const lone = initLone();\nconst { primary, secondary, tertiary } = loadConfig();\n",
     );
     let report = run_match_selector(
@@ -355,7 +376,7 @@ fn slack_drops_a_destructure_pattern_property() {
 
 #[test]
 fn slack_drops_a_top_level_context_statement() {
-    let (_dir, source) = fixture();
+    let (_dir, source) = fixture(CHUNK);
     // The `makeWidget` call alone pins widgetConfig, so the trailing `rightPanel`
     // context statement is unnecessary precision and is dropped outright (a
     // top-level STMT_LIST is not honored on the member-resolution path). No error:
@@ -383,12 +404,9 @@ fn slack_drops_a_top_level_context_statement() {
 
 #[test]
 fn seq_exprs_selector_resolves_a_memoized_hook() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("app.js");
     // One memoized hook and one sibling that never assigns a memo, so the
     // memoized-callback anchor is the only thing the probe needs.
-    write_text_file(
-        &source,
+    let (_workspace, source) = fixture(
         "const slots = [];\n\
          function loadLabel(cache, label) {\n\
            let memo;\n\
@@ -421,13 +439,10 @@ fn seq_exprs_selector_resolves_a_memoized_hook() {
 
 #[test]
 fn slack_holes_a_comma_sequence_element() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("app.js");
     // The one sequence-valued declaration: any element of it already pins it,
     // so the siblings are droppable — the sequence analogue of dropping an
     // object property.
-    write_text_file(
-        &source,
+    let (_workspace, source) = fixture(
         "const leftFlag = readLeft();\n\
          const rightFlag = readRight();\n\
          const sequenced = (leftFlag, \"marker\", rightFlag);\n",
@@ -451,15 +466,16 @@ fn slack_holes_a_comma_sequence_element() {
 
 #[test]
 fn seq_exprs_outside_a_sequence_is_an_invalid_probe() {
-    let (_dir, source) = fixture();
+    let (_dir, source) = fixture(CHUNK);
     let report = run_match_selector(
         &source,
         "const w = (SEQ_EXPRS);",
         &["--target-binding", "w", "--no-slack"],
     );
     assert_eq!(outcome(&report)["kind"], "invalid", "{report:#}");
+    assert_eq!(outcome(&report)["error"]["cause"], "unsupported");
     assert!(
-        outcome(&report)["error"]
+        outcome(&report)["error"]["reason"]
             .as_str()
             .unwrap()
             .contains("run-hole keyword outside a list position"),
@@ -468,9 +484,7 @@ fn seq_exprs_outside_a_sequence_is_an_invalid_probe() {
 }
 
 fn assert_class_members_differ(left: &str, right: &str) {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("app.js");
-    write_text_file(&source, &format!("class C {{ {left} }}"));
+    let (_workspace, source) = fixture(&format!("class C {{ {left} }}"));
     for (member, expected) in [(left, "resolved"), (right, "no_match")] {
         let report = run_match_selector(
             &source,
@@ -507,9 +521,7 @@ fn class_methods_preserve_accessor_kind() {
 
 #[test]
 fn unprojected_decorators_are_invalid_selectors() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("app.js");
-    write_text_file(&source, "class C { x = 1; m() {} }");
+    let (_workspace, source) = fixture("class C { x = 1; m() {} }");
     for selector in [
         "@dec class C { x = 1; m() {} }",
         "class C { @dec x = 1; m() {} }",
@@ -527,7 +539,7 @@ fn unprojected_decorators_are_invalid_selectors() {
 
 #[test]
 fn invalid_regex_predicate_is_not_a_no_match() {
-    let (_dir, source) = fixture();
+    let (_dir, source) = fixture(CHUNK);
     for (selector, error) in [
         ("const w = STR_LITERAL_MATCHING_RE(\"[\");", "regex"),
         ("const w = STR_LITERAL_MATCHING_RE();", "malformed"),
@@ -540,7 +552,10 @@ fn invalid_regex_predicate_is_not_a_no_match() {
             "{selector}: {report:#}"
         );
         assert!(
-            outcome(&report)["error"].as_str().unwrap().contains(error),
+            outcome(&report)["error"]["reason"]
+                .as_str()
+                .unwrap()
+                .contains(error),
             "{report:#}"
         );
     }
@@ -548,12 +563,8 @@ fn invalid_regex_predicate_is_not_a_no_match() {
 
 #[test]
 fn ast_contains_string_matches_an_exact_descendant_literal() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("app.js");
-    write_text_file(
-        &source,
-        "const a = wrap(inner(\"key\"));\nconst b = wrap(inner(\"keyish\"));\n",
-    );
+    let (_workspace, source) =
+        fixture("const a = wrap(inner(\"key\"));\nconst b = wrap(inner(\"keyish\"));\n");
     let report = run_match_selector(
         &source,
         "const Selected = AST_CONTAINS_STRING(\"key\");",
@@ -567,4 +578,130 @@ fn ast_contains_string_matches_an_exact_descendant_literal() {
         &["--target-binding", "Selected", "--no-slack"],
     );
     assert_eq!(outcome(&malformed)["kind"], "invalid", "{malformed:#}");
+}
+
+#[test]
+fn invalid_selector_reports_keep_native_parser_diagnostics_and_source_context() {
+    let (_dir, source) = fixture(CHUNK);
+    for (selector, minimum_diagnostics) in [
+        ("with (first) {} with (second) {}", 2),
+        ("42 = 1;", 1),
+        ("const selected =", 1),
+    ] {
+        let report = run_match_selector(&source, selector, &["--no-slack"]);
+        let invalid = &outcome(&report)["error"];
+        assert_eq!(outcome(&report)["kind"], "invalid", "{report:#}");
+        assert_eq!(invalid["cause"], "parse", "{report:#}");
+        assert_eq!(invalid["match_source"], selector);
+        assert_eq!(invalid["field"], "source_match");
+        let diagnostics = invalid["diagnostics"].as_array().unwrap();
+        assert!(diagnostics.len() >= minimum_diagnostics, "{report:#}");
+        for diagnostic in diagnostics {
+            assert!(
+                !diagnostic["message"].as_str().unwrap().is_empty(),
+                "{report:#}"
+            );
+            if let Some(range) = diagnostic["range"].as_object() {
+                assert!(range["start"].as_u64().unwrap() <= range["end"].as_u64().unwrap());
+                assert!(range["end"].as_u64().unwrap() <= selector.len() as u64);
+            }
+        }
+        let text = process::debundle_output(
+            Command::new(debundler_path())
+                .args(["spec", "match-selector", "--source-file"])
+                .arg(&source)
+                .args(["--match", selector, "--no-slack", "--format", "text"]),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        process::assert_success(&text);
+        let text = String::from_utf8(text.stdout).unwrap();
+        assert!(text.contains(selector), "{text}");
+        for diagnostic in diagnostics {
+            assert!(
+                text.contains(diagnostic["message"].as_str().unwrap()),
+                "{text}"
+            );
+        }
+    }
+    let valid = run_match_selector(
+        &source,
+        "const selected = makeWidget(\"widget\", 3, theme);",
+        &["--target-binding", "selected", "--no-slack"],
+    );
+    assert_eq!(outcome(&valid)["kind"], "resolved", "{valid:#}");
+    assert_eq!(outcome(&valid)["binding"], "widgetConfig");
+}
+
+#[test]
+fn solver_stop_and_operational_settings_failure_remain_distinct() {
+    let (dir, source) = fixture(CHUNK);
+    let modules = dir.path().join("modules");
+    write_text_file(
+        &modules.join("probe.yaml"),
+        "source_matches:\n  - match: 'const first = renderPanel(EXPR);'\n    bindings: [first]\n  - match: 'const second = renderPanel(EXPR);'\n    bindings: [second]\n",
+    );
+    let run = |limit: &str, format: &str| {
+        process::debundle_output(
+            Command::new(debundler_path())
+                .args(["spec", "validate", "--modules"])
+                .arg(&modules)
+                .arg("--source-file")
+                .arg(&source)
+                .args(["--report-only", "--format", format])
+                .env("DUCKTAPE_DEBUNDLE_ORTOOLS_CPSAT_MAX_TIME_SECONDS", limit),
+        )
+        .unwrap_or_else(|err| panic!("{err}"))
+    };
+    // Smaller than the clock's resolution: CP-SAT stops before its initial
+    // search. No assertion depends on elapsed time or machine performance.
+    let stopped = run("1e-300", "json");
+    process::assert_success(&stopped);
+    let report: Value = serde_json::from_slice(&stopped.stdout).unwrap();
+    let outcomes = report["outcomes"].as_array().unwrap();
+    assert_eq!(outcomes.len(), 2, "{report:#}");
+    for outcome in outcomes {
+        assert_eq!(
+            outcome["outcome"],
+            json!({"kind": "undecided", "reason": "cp_sat_unknown"})
+        );
+    }
+    let text = run("1e-300", "text");
+    assert!(String::from_utf8_lossy(&text.stdout).contains("CP-SAT returned UNKNOWN"));
+    let operational = run("invalid", "json");
+    assert!(!operational.status.success());
+    assert!(
+        operational.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&operational.stdout)
+    );
+    assert!(String::from_utf8_lossy(&operational.stderr).contains("must be a positive number"));
+    let control = run("", "json");
+    process::assert_success(&control);
+    let control: Value = serde_json::from_slice(&control.stdout).unwrap();
+    assert_eq!(control["counts"]["ambiguous"], 2, "{control:#}");
+}
+
+#[test]
+fn ambiguous_target_reports_each_position_in_the_selectors_coordinate_system() {
+    let (_workspace, source) = fixture("var a = 1; var b = 2;");
+    for (pattern, kind, positions) in [
+        (
+            "var x = 1; var x = 2;",
+            "statement_binding",
+            [[0, 0], [1, 0]],
+        ),
+        (
+            "var x = 1, DECLARATORS_BETWEEN, x = 2;",
+            "declarator_binding",
+            [[0, 0], [2, 0]],
+        ),
+        ("var [x, x] = z;", "statement_binding", [[0, 0], [0, 1]]),
+    ] {
+        let report = run_match_selector(&source, pattern, &["--target-binding", "x", "--no-slack"]);
+        assert_eq!(
+            outcome(&report)["error"]["problem"],
+            json!({"kind": "ambiguous", "index_kind": kind, "indices": positions}),
+            "{pattern}"
+        );
+    }
 }

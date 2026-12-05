@@ -1,10 +1,11 @@
 """Dispatch manifest generation to each component's local cdk8s helpers."""
 
+import argparse
 import functools
-import posixpath
 from pathlib import Path
 
 from cdk8s import App
+from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 from python.runfiles import Runfiles
 
 from agentplane.crds.generate import CRD_FILES
@@ -18,6 +19,7 @@ from cluster.cdk8s import (
     aiquota,
     airlock,
     alloy_otlp_bearer,
+    attendant,
     buildbuddy_executor,
     buildbuddy_kvm_worker,
     buildbuddy_provider,
@@ -26,6 +28,7 @@ from cluster.cdk8s import (
     cpap_sync,
     crossplane,
     crossplane_forgejo_agentydragon,
+    crossplane_provider_agentplane,
     descheduler,
     dns_automation,
     ducktape_flux,
@@ -36,6 +39,7 @@ from cluster.cdk8s import (
     flux_image_automation_ghcr,
     flux_monitoring,
     flux_sources,
+    flux_system_vpa,
     flux_webhook,
     flux_webhook_token,
     gateway,
@@ -43,7 +47,6 @@ from cluster.cdk8s import (
     github_tf,
     goldilocks,
     google_mcp,
-    grafana_dashboards,
     ha_mcp,
     headlamp,
     hubble_ui,
@@ -65,6 +68,7 @@ from cluster.cdk8s import (
     proxmox_proxy,
     reflector,
     reloader,
+    roaming_node_controller,
     route53_domain_delegation,
     seaweedfs_csi,
     session_archive,
@@ -73,25 +77,22 @@ from cluster.cdk8s import (
     tana_mcp,
     terraform,
     tofu_controller_release,
+    tofu_state,
     user_agentydragon,
     valkey,
-    vector_talos_logs,
     volsync,
     vpa,
     website,
 )
-from cluster.cdk8s.activitywatch import (
-    app as activitywatch_app,
-    flux_kustomizations as activitywatch_flux_kustomizations,
-)
+from cluster.cdk8s.activitywatch import app as activitywatch_app
 from cluster.cdk8s.agentplane import (
     binding_delegation,
     db_backups as agentplane_staging_db_backups,
+    gaffer_archive,
     generation as agentplane_generation,
-    runner_gateway_workload,
     staging,
+    staging_vpa,
 )
-from cluster.cdk8s.agents import flux_kustomizations as agents_flux_kustomizations
 from cluster.cdk8s.artifact_generators import (
     artifact,
     artifact_generators as artifact_generators_factory,
@@ -137,7 +138,6 @@ from cluster.cdk8s.external_secrets import (
     operator as external_secrets_operator,
 )
 from cluster.cdk8s.fleet_rules import add_fleet_rules
-from cluster.cdk8s.flux import SecretGeneratorArgs
 from cluster.cdk8s.forgejo import (
     app as forgejo_app,
     budget_namespace as forgejo_budget_namespace,
@@ -162,22 +162,16 @@ from cluster.cdk8s.github_secrets_sync import (
     secrets as github_secrets_sync_secrets,
     workspace as github_secrets_sync_workspace,
 )
-from cluster.cdk8s.gitlab_spike import (
-    app as gitlab_spike_app,
-    benchmark as gitlab_spike_benchmark,
-    bootstrap as gitlab_spike_bootstrap,
-    delivery as gitlab_spike_delivery,
-    demo as gitlab_spike_demo,
-    dependencies as gitlab_spike_dependencies,
-    flux as gitlab_spike_flux,
-    runner as gitlab_spike_runner,
+from cluster.cdk8s.gitlab import (
+    app as gitlab_app,
+    bootstrap as gitlab_bootstrap,
+    delivery as gitlab_delivery,
+    demo as gitlab_demo,
+    dependencies as gitlab_dependencies,
+    flux as gitlab_flux,
+    runner as gitlab_runner,
 )
-from cluster.cdk8s.grocy import (
-    app as grocy_app,
-    flux_kustomizations as grocy_flux_kustomizations,
-    mcp as grocy_mcp,
-    user_perms as grocy_user_perms,
-)
+from cluster.cdk8s.grocy import app as grocy_app, mcp as grocy_mcp, user_perms as grocy_user_perms
 from cluster.cdk8s.haku import (
     charts as haku_charts,
     flux_kustomizations as haku_flux_kustomizations,
@@ -194,15 +188,18 @@ from cluster.cdk8s.home_assistant import (
     app as home_assistant_app,
     backup as home_assistant_backup,
     db as home_assistant_db,
-    flux_kustomizations as home_assistant_flux_kustomizations,
     namespace as home_assistant_namespace,
 )
 from cluster.cdk8s.infra_drift import drift_watch
-from cluster.cdk8s.kubevirt import app as kubevirt_app, cdi as kubevirt_cdi, operators as kubevirt_operators
+from cluster.cdk8s.kubevirt import (
+    app as kubevirt_app,
+    cdi as kubevirt_cdi,
+    operators as kubevirt_operators,
+    vpa as kubevirt_vpa,
+)
 from cluster.cdk8s.kyverno import app as kyverno_app, policies as kyverno_policies
 from cluster.cdk8s.litellm import (
     buildbuddy_crossplane as litellm_buildbuddy_crossplane,
-    buildbuddy_sync as litellm_buildbuddy_sync,
     crossplane_keys as litellm_crossplane_keys,
     database as litellm_database,
     keys as litellm_keys,
@@ -210,7 +207,7 @@ from cluster.cdk8s.litellm import (
     proxy as litellm_proxy,
     secrets as litellm_secrets,
 )
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT, PARKED_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT, PARKED_ROOT
 from cluster.cdk8s.matrix import matrix, user_provisioner as matrix_user_provisioner
 from cluster.cdk8s.monitoring import (
     aiquota_analytics,
@@ -232,11 +229,12 @@ from cluster.cdk8s.monitoring import (
     rules as monitoring_rules,
     smokeping,
     stack as monitoring_stack,
+    talos_logs,
     tempo,
 )
-from cluster.cdk8s.nix_cache import attic as nix_cache_attic, flux_kustomizations as nix_cache_flux_kustomizations
+from cluster.cdk8s.nix_cache import attic as nix_cache_attic
 from cluster.cdk8s.oci_cache import flux_kustomizations as oci_cache_flux_kustomizations, zot as oci_cache_zot
-from cluster.cdk8s.ollama import app as ollama_app
+from cluster.cdk8s.ollama import app as ollama_app, tabby
 from cluster.cdk8s.parked import (
     augur_evidence as parked_augur_evidence,
     flux_kustomizations as parked_flux_kustomizations,
@@ -249,7 +247,6 @@ from cluster.cdk8s.seaweedfs import (
     cluster as seaweedfs_cluster,
     drivefs_artifacts_bucket as seaweedfs_drivefs_artifacts_bucket,
     external_credentials as seaweedfs_external_credentials,
-    flux_kustomizations as seaweedfs_flux_kustomizations,
     loom_gym_bucket as seaweedfs_loom_gym_bucket,
     monitoring as seaweedfs_monitoring,
     namespace as seaweedfs_namespace,
@@ -261,7 +258,6 @@ from cluster.cdk8s.snapshot_controller import flux_kustomizations as snapshot_co
 from cluster.cdk8s.ssh_mcp import backend as ssh_mcp_backend, config as ssh_mcp_config, generation as ssh_mcp_generation
 from cluster.cdk8s.sshpiper_crds import flux_kustomizations as sshpiper_crds_flux_kustomizations
 from cluster.cdk8s.study_casino import app as study_casino_app
-from cluster.cdk8s.tofu_state import db as tofu_state_db, namespace as tofu_state_namespace
 from cluster.scripts import nebula_mesh
 from devinfra.bazel.workspace import get_build_workspace_directory
 
@@ -269,13 +265,11 @@ from devinfra.bazel.workspace import get_build_workspace_directory
 def generate_manifests(root: Path) -> None:
     """Write every converted directory's generated manifests under ``root``."""
     write_generated_readme(root)
-    gitlab_spike_demo.write_manifests(root)
+    gitlab_demo.write_manifests(root)
     mesh = nebula_mesh.load(Runfiles.CreateOrRaise().root() / "ducktape/nebula-mesh.json")
     agentplane_staging_resource_chart = agentplane_generation.write_environment_manifests(
         root, staging.LAYOUT, staging.chart
     )
-    staging_assignable_grants = staging.assignable_grants()
-    binding_delegation.write_manifests(root, staging.ENV, staging_assignable_grants)
     agentplane_staging_health_checks = agentplane_generation.environment_health_checks(
         agentplane_staging_resource_chart, staging.ENV.namespace
     )
@@ -283,21 +277,14 @@ def generate_manifests(root: Path) -> None:
     ssh_config = ssh_mcp_config.load()
     seaweedfs_cluster.write_manifests(root)
     litellm_namespace.write_manifests(root)
-    litellm_proxy.write_manifests(root, mesh)
-    litellm_database.write_manifests(root)
+    litellm_proxy_chart = litellm_proxy.write_manifests(root, mesh)
+    litellm_database_chart = litellm_database.write_manifests(root)
     litellm_secrets.write_manifests(root)
-    tofu_state_namespace.write_manifests(root)
-    tofu_state_db.write_manifests(root)
-    mcp_oauth_state.write_manifests(root)
     authentik_namespace.write_manifests(root)
     authentik_db.write_manifests(root)
     authentik_app.write_manifests(root)
     authentik_proxy_routes.write_manifests(root)
-    forgejo_namespace.write_manifests(root)
-    forgejo_db.write_manifests(root)
-    forgejo_cache.write_manifests(root)
     home_assistant_namespace.write_manifests(root)
-    forgejo_app.write_manifests(root)
     home_assistant_app.write_manifests(root)
     home_assistant_backup.write_manifests(root)
     home_assistant_db.write_manifests(root)
@@ -315,36 +302,63 @@ def generate_manifests(root: Path) -> None:
     flux_output.mkdir(parents=True, exist_ok=True)
     flux_app = App(outdir=str(flux_output))
     flux_chart = flux.kustomizations_chart(flux_app)
+    host_firewall_artifact = artifact("host-firewall", f"{HAND_WRITTEN_ROOT}/host-firewall")
+    flux.flux_kustomization(
+        flux_chart, "host-firewall", write_directory(root, host_firewall_artifact, siblings=["canary.yaml"])
+    )
     agentplane_crds_artifact = artifact("agentplane-crds", agentplane_crds.OUTPUT_DIR)
     agentplane_crds_kustomization = agentplane_crds.agentplane_crds(
         flux_chart, write_directory(root, agentplane_crds_artifact, siblings=CRD_FILES)
     )
     agent_sandbox_controller_artifact = artifact("agent-sandbox-controller", agent_sandbox.CONTROLLER_DIR)
-    agent_sandbox_controller_kustomization = agent_sandbox.agent_sandbox_controller(
+    agent_sandbox_controller_kustomization = flux.flux_kustomization(
         flux_chart,
+        "agent-sandbox-controller",
         write_directory(
             root,
             agent_sandbox_controller_artifact,
             remote_resources=[agent_sandbox.RELEASE],
             patch_charts=[agent_sandbox.controller_patches],
         ),
+        timeout="5m",
+        description=(
+            f"kubernetes-sigs/agent-sandbox {agent_sandbox.VERSION} combined release asset "
+            "(Sandbox, SandboxTemplate, SandboxClaim, SandboxWarmPool CRDs)."
+        ),
     )
     artifact_generators_factory(flux_chart)
     external_secrets_crds_kustomization = external_secrets_flux_kustomizations.external_secrets_crds(flux_chart)
     flux_image_automation_ghcr_artifact = artifact("flux-image-automation-ghcr", flux_image_automation_ghcr.OUTPUT_DIR)
-    flux_image_automation_ghcr_kustomization = flux_image_automation_ghcr.flux_image_automation_ghcr(
+    flux_image_automation_ghcr_kustomization = flux.flux_kustomization(
         flux_chart,
+        "flux-image-automation-ghcr",
         write_directory(root, flux_image_automation_ghcr_artifact, flux_image_automation_ghcr.automation_chart),
+        retry_interval=None,
+        wait=None,
     )
     haku_namespace_artifact = artifact(haku_namespace.NAME, haku_namespace.OUTPUT_DIR)
-    haku_namespace_kustomization = haku_namespace.haku_namespace(
-        flux_chart, write_directory(root, haku_namespace_artifact, haku_namespace.chart)
-    )
-    kube_api_proxy_artifact = artifact("kube-api-proxy", kube_api_proxy.OUTPUT_DIR)
-    kube_api_proxy.kube_api_proxy(flux_chart, write_directory(root, kube_api_proxy_artifact, kube_api_proxy.chart))
-    kubevirt_cdi_operator_artifact = artifact("kubevirt-cdi-operator", kubevirt_operators.CDI_OPERATOR_DIR)
-    cdi_operator_kustomization = kubevirt_operators.cdi_operator(
+    haku_namespace_kustomization = flux.flux_kustomization(
         flux_chart,
+        haku_namespace.NAME,
+        write_directory(root, haku_namespace_artifact, haku_namespace.chart),
+        retry_interval=None,
+        wait=None,
+        timeout="2m",
+    )
+    kube_api_proxy_app = App()
+    kube_api_proxy_chart = kube_api_proxy.chart(kube_api_proxy_app)
+    kube_api_proxy_artifact = artifact("kube-api-proxy", kube_api_proxy.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        kube_api_proxy.NAME,
+        write_directory(root, kube_api_proxy_artifact, app=kube_api_proxy_app),
+        wait=None,
+        health_checks=flux.health_checks(kube_api_proxy_chart, ["Deployment", "HTTPRoute"]),
+    )
+    kubevirt_cdi_operator_artifact = artifact("kubevirt-cdi-operator", kubevirt_operators.CDI_OPERATOR_DIR)
+    cdi_operator_kustomization = flux.flux_kustomization(
+        flux_chart,
+        "cdi-operator",
         write_directory(
             root,
             kubevirt_cdi_operator_artifact,
@@ -352,17 +366,21 @@ def generate_manifests(root: Path) -> None:
             patch_charts=[kubevirt_operators.cdi_operator_namespace_patch],
             json6902_patches=[kubevirt_operators.CDI_OPERATOR_ON_HIL],
         ),
+        timeout="10m",
     )
     kubevirt_operator_artifact = artifact("kubevirt-operator", kubevirt_operators.VIRT_OPERATOR_DIR)
-    kubevirt_operator_kustomization = kubevirt_operators.kubevirt_operator(
+    kubevirt_operator_kustomization = flux.flux_kustomization(
         flux_chart,
+        "kubevirt-operator",
         write_directory(
             root,
             kubevirt_operator_artifact,
+            kubevirt_operators.virt_operator_chart,
             remote_resources=[kubevirt_operators.VIRT_OPERATOR_RELEASE],
             patch_charts=[kubevirt_operators.virt_operator_namespace_patch],
-            json6902_patches=[kubevirt_operators.VIRT_OPERATOR_ON_HIL],
+            json6902_patches=[kubevirt_operators.VIRT_OPERATOR_ON_HIL, kubevirt_operators.VIRT_OPERATOR_AVAILABILITY],
         ),
+        timeout="10m",
     )
     kyverno_artifact = artifact("kyverno", kyverno_app.OUTPUT_DIR)
     kyverno_kustomization = kyverno_app.kyverno(flux_chart, write_directory(root, kyverno_artifact, kyverno_app.chart))
@@ -372,16 +390,25 @@ def generate_manifests(root: Path) -> None:
     )
     monitoring_crds_kustomization = monitoring_flux_kustomizations.monitoring_crds(flux_chart)
     grafana_helmrepository_artifact = artifact("grafana-helmrepository", grafana_helmrepository.OUTPUT_DIR)
-    grafana_helmrepository.grafana_helmrepository(
-        flux_chart, write_directory(root, grafana_helmrepository_artifact, grafana_helmrepository.chart)
+    flux.flux_kustomization(
+        flux_chart,
+        "grafana-helmrepository",
+        write_directory(root, grafana_helmrepository_artifact, grafana_helmrepository.chart),
+        timeout="5m",
     )
     monitoring_namespace_artifact = artifact("monitoring-namespace", monitoring_namespace.OUTPUT_DIR)
-    monitoring_namespace_kustomization = monitoring_namespace.monitoring_namespace(
-        flux_chart, write_directory(root, monitoring_namespace_artifact, monitoring_namespace.chart)
+    monitoring_namespace_kustomization = flux.flux_kustomization(
+        flux_chart,
+        "monitoring-namespace",
+        write_directory(root, monitoring_namespace_artifact, monitoring_namespace.chart),
+        depends_on=[],
     )
     node_feature_discovery_artifact = artifact("node-feature-discovery", node_feature_discovery.OUTPUT_DIR)
-    node_feature_discovery_kustomization = node_feature_discovery.node_feature_discovery(
-        flux_chart, write_directory(root, node_feature_discovery_artifact, node_feature_discovery.chart)
+    node_feature_discovery_kustomization = flux.flux_kustomization(
+        flux_chart,
+        node_feature_discovery.NAME,
+        write_directory(root, node_feature_discovery_artifact, node_feature_discovery.chart),
+        timeout="5m",
     )
     nvidia_runtimeclass_artifact = artifact("nvidia-runtimeclass", nvidia_runtimeclass.OUTPUT_DIR)
     nvidia_runtimeclass.nvidia_runtimeclass(
@@ -390,7 +417,9 @@ def generate_manifests(root: Path) -> None:
     gecko_namespace_artifact = artifact("gecko-namespace", f"{PARKED_ROOT}/gecko/namespace")
     gecko_namespace_kustomization = parked_flux_kustomizations.gecko_namespace(flux_chart, gecko_namespace_artifact)
     reflector_artifact = artifact("reflector", reflector.OUTPUT_DIR)
-    reflector.reflector(flux_chart, write_directory(root, reflector_artifact, reflector.chart))
+    flux.flux_kustomization(
+        flux_chart, reflector.NAME, write_directory(root, reflector_artifact, reflector.chart), timeout="5m"
+    )
     snapshot_controller_flux_kustomizations.snapshot_controller_crds(flux_chart)
     piraeus_operator_artifact = artifact("piraeus-operator", piraeus.OPERATOR_OUTPUT_DIR)
     piraeus_operator_kustomization = piraeus.operator_kustomization(
@@ -400,25 +429,39 @@ def generate_manifests(root: Path) -> None:
     talos_cloud_controller_manager_artifact = artifact(
         "talos-cloud-controller-manager", talos_cloud_controller_manager.OUTPUT_DIR
     )
-    talos_cloud_controller_manager.talos_cloud_controller_manager(
+    flux.flux_kustomization(
         flux_chart,
+        talos_cloud_controller_manager.NAME,
         write_directory(
             root,
             talos_cloud_controller_manager_artifact,
             talos_cloud_controller_manager.helmrepository_chart,
             siblings=[talos_cloud_controller_manager.write_helmrelease(root)],
         ),
+        interval="30m",
+        target_namespace=talos_cloud_controller_manager.NAMESPACE,
     )
     user_agentydragon_artifact = artifact("user-agentydragon", user_agentydragon.OUTPUT_DIR)
-    user_agentydragon_kustomization = user_agentydragon.user_agentydragon(
+    user_agentydragon_kustomization = flux.flux_kustomization(
         flux_chart,
+        user_agentydragon.NAME,
         # The SOPS sibling turns on Flux decryption.
         write_directory(
             root, user_agentydragon_artifact, user_agentydragon.chart, siblings=["atuin-user-password.sops.yaml"]
         ),
+        wait=None,
+        timeout="10m",
     )
+    valkey_app = App()
+    valkey_chart = valkey.chart(valkey_app)
     valkey_artifact = artifact("valkey", valkey.OUTPUT_DIR)
-    valkey_kustomization = valkey.valkey(flux_chart, write_directory(root, valkey_artifact, valkey.chart))
+    valkey_kustomization = flux.flux_kustomization(
+        flux_chart,
+        valkey.NAME,
+        write_directory(root, valkey_artifact, app=valkey_app),
+        wait=None,
+        health_checks=flux.health_checks(valkey_chart, ["HelmRelease"]),
+    )
     gaffer_private_source_artifact = artifact("gaffer-private-source", gaffer_private_source.OUTPUT_DIR)
     gaffer_private_source.gaffer_private_source(
         flux_chart,
@@ -430,33 +473,68 @@ def generate_manifests(root: Path) -> None:
         flux_chart, write_directory(root, kubevirt_artifact, kubevirt_app.chart), kubevirt_operator_kustomization
     )
     haku_rbac_artifact = artifact(haku_rbac.NAME, haku_rbac.OUTPUT_DIR)
-    haku_rbac_kustomization = haku_rbac.haku_rbac(
-        flux_chart, write_directory(root, haku_rbac_artifact, haku_rbac.chart), haku_namespace_kustomization
+    haku_rbac_kustomization = flux.flux_kustomization(
+        flux_chart,
+        haku_rbac.NAME,
+        write_directory(root, haku_rbac_artifact, haku_rbac.chart),
+        retry_interval=None,
+        wait=None,
+        timeout="2m",
+        depends_on=[flux.flux_kustomization_depends_on(haku_namespace_kustomization)],
     )
     descheduler_artifact = artifact("descheduler", descheduler.OUTPUT_DIR)
-    descheduler.descheduler(
+    flux.flux_kustomization(
         flux_chart,
+        descheduler.NAME,
         write_directory(root, descheduler_artifact, descheduler.chart, descheduler.rbac_chart),
-        kyverno_kustomization,
+        depends_on=[flux.flux_kustomization_depends_on(kyverno_kustomization)],
+        timeout="5m",
     )
     buildbuddy_executor_artifact = artifact("buildbuddy-executor", buildbuddy_executor.OUTPUT_DIR)
     buildbuddy_executor_kustomization = buildbuddy_executor.buildbuddy_executor(
         flux_chart, buildbuddy_executor_artifact, kubevirt_kustomization, kyverno_kustomization
     )
     kyverno_policies_artifact = artifact("kyverno-policies", kyverno_policies.OUTPUT_DIR)
-    kyverno_policies_kustomization = kyverno_policies.kyverno_policies(
-        flux_chart, write_directory(root, kyverno_policies_artifact, *kyverno_policies.CHARTS), kyverno_kustomization
+    kyverno_policies_kustomization = flux.flux_kustomization(
+        flux_chart,
+        kyverno_policies_artifact.name,
+        write_directory(root, kyverno_policies_artifact, *kyverno_policies.CHARTS),
+        depends_on=[flux.flux_kustomization_depends_on(kyverno_kustomization)],
+        interval="5m",
+        timeout="2m",
     )
     keda_artifact = artifact("keda", keda.OUTPUT_DIR)
-    keda_kustomization = keda.keda(flux_chart, write_directory(root, keda_artifact, keda.chart), kyverno_kustomization)
+    keda_kustomization = flux.flux_kustomization(
+        flux_chart,
+        keda.NAME,
+        write_directory(root, keda_artifact, keda.chart),
+        timeout="5m",
+        depends_on=[flux.flux_kustomization_depends_on(kyverno_kustomization)],
+    )
     metrics_server_artifact = artifact("metrics-server", metrics_server.OUTPUT_DIR)
-    metrics_server.metrics_server(
-        flux_chart, write_directory(root, metrics_server_artifact, metrics_server.chart), kyverno_kustomization
+    flux.flux_kustomization(
+        flux_chart,
+        metrics_server.NAME,
+        write_directory(root, metrics_server_artifact, metrics_server.chart),
+        timeout="5m",
+        depends_on=[
+            # Kyverno webhook must be ready before creating workloads
+            flux.flux_kustomization_depends_on(kyverno_kustomization)
+        ],
     )
     cdi_artifact = artifact("cdi", kubevirt_cdi.OUTPUT_DIR)
     reloader_artifact = artifact("reloader", reloader.OUTPUT_DIR)
-    reloader.reloader(flux_chart, write_directory(root, reloader_artifact, reloader.chart), kyverno_kustomization)
-    kubevirt_cdi.cdi(flux_chart, write_directory(root, cdi_artifact, kubevirt_cdi.chart), cdi_operator_kustomization)
+    flux.flux_kustomization(
+        flux_chart,
+        reloader.NAME,
+        write_directory(root, reloader_artifact, reloader.chart),
+        interval="10m0s",
+        timeout="5m",
+        depends_on=[flux.flux_kustomization_depends_on(kyverno_kustomization)],
+    )
+    cdi_kustomization = kubevirt_cdi.cdi(
+        flux_chart, write_directory(root, cdi_artifact, kubevirt_cdi.chart), cdi_operator_kustomization
+    )
     clickhouse_operator_artifact = artifact("clickhouse-operator", clickhouse_operator.OUTPUT_DIR)
     clickhouse_operator_kustomization = clickhouse_operator.clickhouse_operator(
         flux_chart,
@@ -470,8 +548,9 @@ def generate_manifests(root: Path) -> None:
         monitoring_crds_kustomization,
     )
     platform_monitoring_artifact = artifact("platform-monitoring", platform_monitoring.OUTPUT_DIR)
-    platform_monitoring.platform_monitoring(
+    flux.flux_kustomization(
         flux_chart,
+        platform_monitoring.NAME,
         write_directory(
             root,
             platform_monitoring_artifact,
@@ -481,53 +560,86 @@ def generate_manifests(root: Path) -> None:
             monitoring_rules.chart,
             seaweedfs_monitoring.chart,
         ),
-        monitoring_crds_kustomization,
+        depends_on=flux.flux_kustomization_depends_on_many(
+            # The PodMonitor, ServiceMonitor and PrometheusRule CRDs.
+            monitoring_crds_kustomization
+        ),
     )
     monitoring_gateway_probe_artifact = artifact("monitoring-gateway-probe", gateway_probe.OUTPUT_DIR)
-    gateway_probe.gateway_probe(
+    flux.flux_kustomization(
         flux_chart,
+        "monitoring-gateway-probe",
         write_directory(
             root,
             monitoring_gateway_probe_artifact,
             functools.partial(gateway_probe.chart, mesh=mesh),
-            namespace=gateway_probe.NAMESPACE,
+            namespace=monitoring_namespace.NAMESPACE,
             config_map_generator=[gateway_probe.CONFIG_MAP],
         ),
-        monitoring_crds_kustomization,
+        timeout="5m",
+        depends_on=[
+            # the PodMonitor and PrometheusRule CRDs
+            flux.flux_kustomization_depends_on(monitoring_crds_kustomization)
+        ],
     )
     monitoring_smokeping_artifact = artifact("monitoring-smokeping", smokeping.OUTPUT_DIR)
-    smokeping.smokeping(
+    flux.flux_kustomization(
         flux_chart,
+        f"{monitoring_namespace.NAMESPACE}-{smokeping.NAME}",
         write_directory(root, monitoring_smokeping_artifact, functools.partial(smokeping.chart, mesh=mesh)),
-        monitoring_crds_kustomization,
+        timeout="5m",
+        depends_on=[
+            # the PodMonitor and PrometheusRule CRDs
+            flux.flux_kustomization_depends_on(monitoring_crds_kustomization)
+        ],
+        description="ICMP loss and RTT from optiplex and wyrm2 to home LAN and OVH targets.",
     )
     monitoring_home_application_probes_artifact = artifact(
         "monitoring-home-application-probes", home_application_probes.OUTPUT_DIR
     )
-    home_application_probes.home_application_probes(
+    flux.flux_kustomization(
         flux_chart,
+        f"{monitoring_namespace.NAMESPACE}-{home_application_probes.NAME}",
         write_directory(
             root,
             monitoring_home_application_probes_artifact,
             home_application_probes.chart,
-            namespace=home_application_probes.NAMESPACE,
+            namespace=monitoring_namespace.NAMESPACE,
             config_map_generator=[home_application_probes.CONFIG_MAP],
         ),
-        monitoring_crds_kustomization,
+        timeout="5m",
+        depends_on=[
+            # The PodMonitor CRD is owned by monitoring-crds.
+            flux.flux_kustomization_depends_on(monitoring_crds_kustomization)
+        ],
+        description="Direct TCP and HTTPS connectivity probes from optiplex and wyrm2.",
     )
+    grafana_operator_app = App()
+    grafana_operator_chart = grafana_operator.chart(grafana_operator_app)
     grafana_operator_artifact = artifact("grafana-operator", grafana_operator.OUTPUT_DIR)
     grafana_operator_kustomization = grafana_operator.grafana_operator(
         flux_chart,
-        write_directory(root, grafana_operator_artifact, grafana_operator.chart),
+        write_directory(root, grafana_operator_artifact, app=grafana_operator_app),
         monitoring_namespace_kustomization,
+        health_checks=flux.health_checks(grafana_operator_chart, ["HelmRelease"]),
     )
     nvidia_device_plugin_artifact = artifact("nvidia-device-plugin", nvidia_device_plugin.OUTPUT_DIR)
-    nvidia_device_plugin_kustomization = nvidia_device_plugin.nvidia_device_plugin(
-        flux_chart, write_directory(root, nvidia_device_plugin_artifact, nvidia_device_plugin.chart)
+    nvidia_device_plugin_kustomization = flux.flux_kustomization(
+        flux_chart,
+        nvidia_device_plugin.NAME,
+        write_directory(root, nvidia_device_plugin_artifact, nvidia_device_plugin.chart),
+        timeout="5m",
     )
     cert_manager_artifact = artifact("cert-manager", cert_manager_app.OUTPUT_DIR)
-    cert_manager_kustomization = cert_manager_app.cert_manager(
-        flux_chart, write_directory(root, cert_manager_artifact, cert_manager_app.chart), monitoring_crds_kustomization
+    cert_manager_kustomization = flux.flux_kustomization(
+        flux_chart,
+        cert_manager_app.NAME,
+        write_directory(root, cert_manager_artifact, cert_manager_app.chart),
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            # the ServiceMonitor/PodMonitor CRD
+            monitoring_crds_kustomization
+        ),
     )
     piraeus_cluster_artifact = artifact("piraeus-cluster", piraeus.CLUSTER_OUTPUT_DIR)
     piraeus_cluster_kustomization = piraeus.cluster_kustomization(
@@ -538,26 +650,67 @@ def generate_manifests(root: Path) -> None:
         monitoring_crds_kustomization,
     )
     seaweedfs_operator_artifact = artifact("seaweedfs-operator", seaweedfs_operator_release.OUTPUT_DIR)
-    seaweedfs_operator_kustomization = seaweedfs_operator_release.seaweedfs_operator(
+    seaweedfs_operator_kustomization = flux.flux_kustomization(
         flux_chart,
+        seaweedfs_operator_release.NAME,
         write_directory(root, seaweedfs_operator_artifact, seaweedfs_namespace.chart, seaweedfs_operator_release.chart),
+        suspend=False,
+        timeout="5m",
     )
     snapshot_controller_flux_kustomizations.snapshot_controller(flux_chart)
     haku_forgejo_tea_artifact = artifact(haku_forgejo_tea.NAME, haku_forgejo_tea.OUTPUT_DIR)
-    haku_forgejo_tea.haku_forgejo_tea(
+    flux.flux_kustomization(
         flux_chart,
+        haku_forgejo_tea.NAME,
         write_directory(root, haku_forgejo_tea_artifact, siblings=["haku-forgejo-tea.sops.yaml"]),
-        haku_rbac_kustomization,
+        timeout="5m",
+        depends_on=[
+            # haku-sandbox ns the secret lives in
+            flux.flux_kustomization_depends_on(haku_rbac_kustomization)
+        ],
+        description=(
+            "Forgejo API token Reflector mirrors into haku-ci's KEDA scaler. "
+            "Split out of haku/managed-agent so haku-ci doesn't depend on the "
+            "(parked) worker."
+        ),
     )
+    claude_rbac_app = App()
+    claude_rbac_chart = agent_rbac_base.chart(claude_rbac_app)
     claude_rbac_artifact = artifact("claude-rbac", agent_rbac_base.OUTPUT_DIR)
     claude_rbac_kustomization = agent_rbac_base.claude_rbac(
-        flux_chart, write_directory(root, claude_rbac_artifact, agent_rbac_base.chart), kyverno_policies_kustomization
+        flux_chart,
+        write_directory(root, claude_rbac_artifact, app=claude_rbac_app),
+        kyverno_policies_kustomization,
+        health_checks=flux.health_checks(claude_rbac_chart, ["Namespace"]),
     )
     vpa_artifact = artifact("vpa", vpa.OUTPUT_DIR)
-    vpa.vpa(flux_chart, write_directory(root, vpa_artifact, vpa.chart), kyverno_kustomization)
-    dcgm_exporter_artifact = artifact("dcgm-exporter", dcgm_exporter_exporter.OUTPUT_DIR)
-    dcgm_exporter_exporter.dcgm_exporter(
+    vpa_kustomization = flux.flux_kustomization(
         flux_chart,
+        vpa.NAME,
+        write_directory(root, vpa_artifact, vpa.chart),
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(kyverno_kustomization),
+    )
+    kubevirt_vpa_artifact = artifact(kubevirt_vpa.NAME, kubevirt_vpa.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        kubevirt_vpa.NAME,
+        write_directory(root, kubevirt_vpa_artifact, kubevirt_vpa.chart),
+        depends_on=flux.flux_kustomization_depends_on_many(
+            vpa_kustomization, kubevirt_kustomization, cdi_kustomization
+        ),
+    )
+    flux_system_vpa_artifact = artifact(flux_system_vpa.NAME, flux_system_vpa.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        flux_system_vpa.NAME,
+        write_directory(root, flux_system_vpa_artifact, flux_system_vpa.chart),
+        depends_on=flux.flux_kustomization_depends_on_many(vpa_kustomization),
+    )
+    dcgm_exporter_artifact = artifact("dcgm-exporter", dcgm_exporter_exporter.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        dcgm_exporter_exporter.NAME,
         write_directory(
             root,
             dcgm_exporter_artifact,
@@ -565,18 +718,32 @@ def generate_manifests(root: Path) -> None:
             namespace=dcgm_exporter_exporter.NAMESPACE,
             config_map_generator=[dcgm_exporter_exporter.COUNTERS_CONFIG_MAP],
         ),
-        monitoring_crds_kustomization,
+        timeout="2m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            # the PodMonitor CRD
+            monitoring_crds_kustomization
+        ),
     )
     cert_manager_trust_artifact = artifact("cert-manager-trust", cert_manager_trust.OUTPUT_DIR)
-    cert_manager_trust_kustomization = cert_manager_trust.cert_manager_trust(
+    cert_manager_trust_kustomization = flux.flux_kustomization(
         flux_chart,
+        "cert-manager-trust",
         write_directory(root, cert_manager_trust_artifact, cert_manager_trust.chart),
-        cert_manager_kustomization,
-        kyverno_kustomization,
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            cert_manager_kustomization,
+            # Kyverno VWC must be operational before creating resources
+            kyverno_kustomization,
+        ),
     )
     cnpg_artifact = artifact("cnpg", operator.OUTPUT_DIR)
-    cnpg_kustomization = operator.cnpg(
-        flux_chart, write_directory(root, cnpg_artifact, operator.chart), cert_manager_kustomization
+    cnpg_kustomization = flux.flux_kustomization(
+        flux_chart,
+        operator.NAME,
+        write_directory(root, cnpg_artifact, operator.chart),
+        timeout="10m",
+        # The plugin-barman-cloud chart renders a cert-manager Issuer and Certificates.
+        depends_on=[flux.flux_kustomization_depends_on(cert_manager_kustomization)],
     )
     external_secrets_operator_artifact = artifact("external-secrets-operator", external_secrets_operator.OUTPUT_DIR)
     external_secrets_operator_kustomization = external_secrets_operator.external_secrets_operator(
@@ -584,15 +751,6 @@ def generate_manifests(root: Path) -> None:
         write_directory(root, external_secrets_operator_artifact, external_secrets_operator.chart),
         external_secrets_crds_kustomization,
         cert_manager_kustomization,
-    )
-    crossplane_litellm_provider_artifact = artifact(
-        crossplane.LITELLM_PROVIDER_KUSTOMIZATION_NAME, crossplane.LITELLM_PROVIDER_OUTPUT_DIR
-    )
-    crossplane_provider_kustomization = crossplane.litellm_provider(
-        flux_chart,
-        write_directory(root, crossplane_litellm_provider_artifact, crossplane.litellm_provider_chart),
-        crossplane_kustomization,
-        external_secrets_operator_kustomization,
     )
     crossplane_opentofu_provider_artifact = artifact(
         crossplane.OPENTOFU_PROVIDER_KUSTOMIZATION_NAME, crossplane.OPENTOFU_PROVIDER_OUTPUT_DIR
@@ -605,6 +763,7 @@ def generate_manifests(root: Path) -> None:
             functools.partial(
                 crossplane.opentofu_provider_chart,
                 kubernetes_identities=(
+                    gitlab_flux.KUBERNETES_IDENTITY,
                     sso_providers.KUBERNETES_IDENTITY,
                     agent_machine_access.KUBERNETES_IDENTITY,
                     forgejo_images.KUBERNETES_IDENTITY,
@@ -613,6 +772,7 @@ def generate_manifests(root: Path) -> None:
                     forgejo_crossplane_roots.HAKU_STATE_IDENTITY,
                     forgejo_crossplane_roots.BUDGET_LEDGER_IDENTITY,
                     forgejo_crossplane_roots.CPAP_DATA_IDENTITY,
+                    "opentofu-thrive-scrape",
                     forgejo_crossplane_roots.FINANCE_AGENT_IDENTITY,
                     forgejo_crossplane_roots.AGENTYDRAGON_REPOS_IDENTITY,
                     alloy_otlp_bearer_token.KUBERNETES_IDENTITY,
@@ -646,35 +806,46 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
     )
     external_secrets_config_artifact = artifact("external-secrets-config", external_secrets_config.OUTPUT_DIR)
-    external_secrets_config.external_secrets_config(
+    external_secrets_config_kustomization = flux.flux_kustomization(
         flux_chart,
+        external_secrets_config.NAME,
         write_directory(root, external_secrets_config_artifact, external_secrets_config.chart),
-        external_secrets_operator_kustomization,
+        interval="10m0s",
+        retry_interval="30s",
+        timeout="5m0s",
+        depends_on=[flux.flux_kustomization_depends_on(external_secrets_operator_kustomization)],
     )
     gateway_artifact = artifact("gateway", gateway.OUTPUT_DIR)
-    gateway.gateway(
+    flux.flux_kustomization(
         flux_chart,
+        "gateway",
         write_directory(root, gateway_artifact, functools.partial(gateway.chart, mesh=mesh)),
-        kyverno_kustomization,
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(kyverno_kustomization),
     )
-    tofu_controller_artifact = artifact(
-        "tofu-controller", tofu_controller_release.OUTPUT_DIR, tofu_controller_release.PINS_DIR
-    )
-    tofu_controller_kustomization = tofu_controller_release.tofu_controller(
+    tofu_controller_artifact = artifact("tofu-controller", tofu_controller_release.OUTPUT_DIR)
+    tofu_controller_kustomization = flux.flux_kustomization(
         flux_chart,
-        write_directory(
-            root,
-            tofu_controller_artifact,
-            tofu_controller_release.chart,
-            components=[posixpath.relpath(tofu_controller_release.PINS_DIR, tofu_controller_release.OUTPUT_DIR)],
+        tofu_controller_release.NAME,
+        write_directory(root, tofu_controller_artifact, tofu_controller_release.chart),
+        interval="10m0s",
+        timeout="10m0s",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            kyverno_kustomization, flux_image_automation_ghcr_kustomization
         ),
-        kyverno_kustomization,
-        flux_image_automation_ghcr_kustomization,
+    )
+    tofu_controller_vpa_artifact = artifact(tofu_controller_release.VPA_NAME, tofu_controller_release.VPA_OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        tofu_controller_release.VPA_NAME,
+        write_directory(root, tofu_controller_vpa_artifact, tofu_controller_release.vpa_chart),
+        depends_on=flux.flux_kustomization_depends_on_many(vpa_kustomization, tofu_controller_kustomization),
     )
     monitoring_home_switch_artifact = artifact("monitoring-home-switch", monitoring_home_switch.OUTPUT_DIR)
     home_switch_module = terraform.gitops_module(monitoring_home_switch.NAME)
-    monitoring_home_switch_kustomization = monitoring_home_switch.home_switch(
+    monitoring_home_switch_kustomization = flux.flux_kustomization(
         flux_chart,
+        "monitoring-home-switch",
         write_directory(
             root,
             monitoring_home_switch_artifact,
@@ -685,68 +856,94 @@ def generate_manifests(root: Path) -> None:
             ),
             siblings=[monitoring_home_switch.TOFU_PASSWORD_FILE],
         ),
-        cert_manager_kustomization,
-        external_secrets_operator_kustomization,
-        tofu_controller_kustomization,
+        # Health-checks the Terraform too, so a plan awaiting approval also shows as this
+        # Kustomization not Ready.
+        timeout="10m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            cert_manager_kustomization, external_secrets_operator_kustomization, tofu_controller_kustomization
+        ),
     )
     monitoring_mktxp_artifact = artifact("monitoring-mktxp", monitoring_mktxp.OUTPUT_DIR)
-    monitoring_mktxp.mktxp(
+    flux.flux_kustomization(
         flux_chart,
+        f"{monitoring_namespace.NAMESPACE}-{monitoring_mktxp.NAME}",
         write_directory(
             root,
             monitoring_mktxp_artifact,
             monitoring_mktxp.chart,
             config_map_generator=monitoring_mktxp.write_config_maps(root),
         ),
-        external_secrets_operator_kustomization,
-        monitoring_crds_kustomization,
-        monitoring_home_switch_kustomization,
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            # ExternalSecret, ClusterSecretStore
+            external_secrets_operator_kustomization,
+            # ServiceMonitor
+            monitoring_crds_kustomization,
+            # The `monitoring` user's password
+            monitoring_home_switch_kustomization,
+        ),
+        description="Home MikroTik switch metrics: per-port traffic, errors, link state, health.",
     )
     volsync_artifact = artifact("volsync", volsync.OUTPUT_DIR)
     volsync_kustomization = volsync.volsync(
         flux_chart, write_directory(root, volsync_artifact, volsync.chart), monitoring_crds_kustomization
     )
     agent_shared_rbac_artifact = artifact("agent-shared-rbac", agent_shared_rbac.OUTPUT_DIR)
-    agent_shared_rbac.agent_shared_rbac(
+    flux.flux_kustomization(
         flux_chart,
+        agent_shared_rbac.NAME,
         write_directory(root, agent_shared_rbac_artifact, agent_shared_rbac.chart),
-        claude_rbac_kustomization,
-    )
-    agent_shared_secrets_artifact = artifact("agent-shared-secrets", f"{HAND_WRITTEN_ROOT}/agents/shared-secrets")
-    agents_flux_kustomizations.agent_shared_secrets(
-        flux_chart,
-        write_directory(root, agent_shared_secrets_artifact, siblings=["attic-push-token.sops.yaml"]),
-        claude_rbac_kustomization,
+        retry_interval=None,
+        wait=None,
+        timeout="2m",
+        depends_on=flux.flux_kustomization_depends_on_many(claude_rbac_kustomization),
+        description=(
+            "Cluster-scoped agent RBAC (ClusterRoleBindings) + flux-system "
+            "RoleBindings only. Namespace-scoped RoleBindings live in per-service "
+            "agent-rbac/ directories."
+        ),
     )
     external_creds_artifact = artifact("external-creds", external_creds.OUTPUT_DIR)
-    external_creds.external_creds(
+    flux.flux_kustomization(
         flux_chart,
-        # Each credential's SOPS source Secret is a sibling, which turns on Flux decryption.
+        "external-creds",
         write_directory(
             root,
             external_creds_artifact,
             external_creds.chart,
             siblings=[credential.secret_file for credential in external_creds.CREDENTIALS],
         ),
+        retry_interval=None,
+        wait=None,
+        timeout="5m",
     )
     goldilocks_artifact = artifact("goldilocks", goldilocks.OUTPUT_DIR)
-    goldilocks.goldilocks(
-        flux_chart, write_directory(root, goldilocks_artifact, goldilocks.chart), kyverno_kustomization
+    flux.flux_kustomization(
+        flux_chart,
+        goldilocks.NAME,
+        write_directory(root, goldilocks_artifact, goldilocks.chart),
+        timeout="5m",
+        # Kyverno's failurePolicy: Fail webhooks admit the Namespace.
+        depends_on=[flux.flux_kustomization_depends_on(kyverno_kustomization)],
     )
     clickhouse_schema_artifact = artifact("clickhouse-schema", clickhouse_schema.OUTPUT_DIR)
-    clickhouse_schema.clickhouse_schema(
+    flux.flux_kustomization(
         flux_chart,
+        clickhouse_schema.NAME,
         write_directory(
             root,
             clickhouse_schema_artifact,
             clickhouse_schema.chart,
             config_map_generator=[clickhouse_schema.write_config_map(root)],
         ),
-        clickhouse_kustomization,
+        timeout="20m",
+        # bootstrap-never-converges: the Job's 20m deadline runs from apply and Flux never recreates it.
+        depends_on=[flux.flux_kustomization_depends_on(clickhouse_kustomization)],
     )
     cert_manager_environment_artifact = artifact("cert-manager-environment", cert_manager_environment.OUTPUT_DIR)
-    cert_manager_environment_kustomization = cert_manager_environment.cert_manager_environment(
+    cert_manager_environment_kustomization = flux.flux_kustomization(
         flux_chart,
+        cert_manager_environment.NAME,
         write_directory(
             root,
             cert_manager_environment_artifact,
@@ -755,18 +952,22 @@ def generate_manifests(root: Path) -> None:
             cert_manager_config.chart,
             cert_manager_cluster_ca.chart,
         ),
-        cert_manager_kustomization,
-        cert_manager_trust_kustomization,
-        external_secrets_operator_kustomization,
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            cert_manager_kustomization, cert_manager_trust_kustomization, external_secrets_operator_kustomization
+        ),
     )
-    tofu_state_db_artifact = artifact("tofu-state-db", tofu_state_db.OUTPUT_DIR)
-    tofu_state_db_kustomization = tofu_state_db.tofu_state_db(
-        flux_chart, tofu_state_db_artifact, cnpg_kustomization, seaweedfs_operator_kustomization
+    tofu_state_db_artifact = artifact("tofu-state-db", tofu_state.OUTPUT_DIR)
+    tofu_state_db_kustomization = tofu_state.tofu_state_db(
+        flux_chart,
+        write_directory(root, tofu_state_db_artifact, tofu_state.chart, siblings=[tofu_state.CREDENTIALS_FILE]),
+        cnpg_kustomization,
+        seaweedfs_operator_kustomization,
     )
     mcp_oauth_state_artifact = artifact("mcp-oauth-state", mcp_oauth_state.OUTPUT_DIR)
     mcp_oauth_state_kustomization = mcp_oauth_state.mcp_oauth_state_db(
         flux_chart,
-        mcp_oauth_state_artifact,
+        write_directory(root, mcp_oauth_state_artifact, mcp_oauth_state.chart),
         cnpg_kustomization,
         external_secrets_operator_kustomization,
         monitoring_crds_kustomization,
@@ -774,21 +975,27 @@ def generate_manifests(root: Path) -> None:
         seaweedfs_operator_kustomization,
     )
     website_artifact = artifact("website", website.OUTPUT_DIR, website.PINS_DIR)
-    website.website(
+    flux.flux_kustomization(
         flux_chart,
-        write_directory(
-            root, website_artifact, website.chart, components=[posixpath.relpath(website.PINS_DIR, website.OUTPUT_DIR)]
+        website_artifact.name,
+        write_directory(root, website_artifact, website.chart, include_copied_components=True),
+        timeout="5m",
+        # Kyverno's failurePolicy: Fail webhooks admit the Deployment and HTTPRoute.
+        depends_on=flux.flux_kustomization_depends_on_many(
+            external_secrets_operator_kustomization, kyverno_kustomization
         ),
-        external_secrets_operator_kustomization,
-        kyverno_kustomization,
     )
     proxmox_proxy_artifact = artifact("proxmox-proxy", proxmox_proxy.OUTPUT_DIR)
-    proxmox_proxy_kustomization = proxmox_proxy.proxmox_proxy(
+    proxmox_proxy_kustomization = flux.flux_kustomization(
         flux_chart,
+        proxmox_proxy.NAME,
         write_directory(
             root, proxmox_proxy_artifact, proxmox_proxy.chart, config_map_generator=[proxmox_proxy.config_map(mesh)]
         ),
-        kyverno_kustomization,
+        suspend=False,
+        timeout="5m",
+        # Kyverno's failurePolicy: Fail webhooks admit the Deployment.
+        depends_on=[flux.flux_kustomization_depends_on(kyverno_kustomization)],
     )
     kube_system_artifact = artifact("kube-system", kube_system.OUTPUT_DIR)
     kube_system.kube_system(
@@ -811,47 +1018,67 @@ def generate_manifests(root: Path) -> None:
     authentik_kustomization = authentik_flux_kustomizations.authentik(
         flux_chart, authentik_artifact, cnpg_kustomization, monitoring_crds_kustomization
     )
-    gaffer_private_source_flux_kustomizations.gaffer_private_bridge(
-        flux_chart, kyverno_kustomization, tofu_controller_kustomization
-    )
+    gaffer_private_source_flux_kustomizations.gaffer_private_bridge(flux_chart, kyverno_kustomization)
     dns_automation_artifact = artifact("dns-automation", dns_automation.OUTPUT_DIR)
-    dns_automation_kustomization = dns_automation.dns_automation(
+    dns_automation_kustomization = flux.flux_kustomization(
         flux_chart,
+        dns_automation.NAME,
         write_directory(root, dns_automation_artifact, dns_automation.chart),
-        external_secrets_operator_kustomization,
+        depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
+        description="Make Route 53 credentials available to the Crossplane domain delegation Workspace.",
     )
     route53_domain_delegation_artifact = artifact(route53_domain_delegation.NAME, route53_domain_delegation.OUTPUT_DIR)
-    route53_domain_delegation.resources(
+    opentofu.workspace_kustomization(
         flux_chart,
+        route53_domain_delegation.NAME,
         write_directory(root, route53_domain_delegation_artifact, route53_domain_delegation.chart),
-        crossplane_opentofu_provider_kustomization,
-        tofu_state_db_kustomization,
-        dns_automation_kustomization,
+        depends_on=[
+            crossplane_opentofu_provider_kustomization,
+            tofu_state_db_kustomization,
+            dns_automation_kustomization,
+        ],
+        timeout="10m",
+        description="Manage Route 53 domain registration and nameserver delegation using the existing dns_records state.",
     )
     external_dns_artifact = artifact("external-dns", external_dns.OUTPUT_DIR)
-    external_dns_kustomization = external_dns.external_dns(
+    external_dns_kustomization = flux.flux_kustomization(
         flux_chart,
+        external_dns.NAME,
         write_directory(root, external_dns_artifact, external_dns.chart),
-        external_secrets_operator_kustomization,
+        timeout="5m",
+        depends_on=[flux.flux_kustomization_depends_on(external_secrets_operator_kustomization)],
     )
     external_dns_records_artifact = artifact("external-dns-records", external_dns.RECORDS_OUTPUT_DIR)
-    external_dns.records(
+    flux.flux_kustomization(
         flux_chart,
+        f"{external_dns.NAME}-records",
         write_directory(root, external_dns_records_artifact, functools.partial(external_dns.records_chart, mesh=mesh)),
-        external_dns_kustomization,
+        depends_on=[flux.flux_kustomization_depends_on(external_dns_kustomization)],
     )
+    infra_drift_app = App()
+    infra_drift_chart = drift_watch.chart(infra_drift_app)
     infra_drift_artifact = artifact("infra-drift", drift_watch.OUTPUT_DIR)
     drift_watch.infra_drift(
-        flux_chart, write_directory(root, infra_drift_artifact, drift_watch.chart), tofu_controller_kustomization
+        flux_chart,
+        write_directory(root, infra_drift_artifact, app=infra_drift_app),
+        tofu_controller_kustomization,
+        health_checks=flux.health_checks(infra_drift_chart, ["Terraform"]),
     )
     alloy_otlp_bearer_artifact = artifact("alloy-otlp-bearer", alloy_otlp_bearer.OUTPUT_DIR)
-    alloy_otlp_bearer.alloy_otlp_bearer(
+    flux.flux_kustomization(
         flux_chart,
+        alloy_otlp_bearer.NAME,
         write_directory(
             root, alloy_otlp_bearer_artifact, alloy_otlp_bearer.chart, siblings=[f"{alloy_otlp_bearer.NAME}.sops.yaml"]
         ),
-        external_secrets_operator_kustomization,
+        retry_interval=None,
+        wait=None,
+        timeout="2m",
+        # ExternalSecret CRD and ESO's failurePolicy: Fail webhook
+        depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
     )
+    github_secrets_sync_secrets_app = App()
+    github_secrets_sync_secrets_chart = github_secrets_sync_secrets.chart(github_secrets_sync_secrets_app)
     github_secrets_sync_secrets_artifact = artifact(
         "github-secrets-sync-secrets", github_secrets_sync_secrets.OUTPUT_DIR
     )
@@ -860,43 +1087,69 @@ def generate_manifests(root: Path) -> None:
         write_directory(
             root,
             github_secrets_sync_secrets_artifact,
-            github_secrets_sync_secrets.chart,
+            app=github_secrets_sync_secrets_app,
             siblings=["ci-age-key.sops.yaml"],
         ),
         external_secrets_operator_kustomization,
+        health_checks=flux.health_checks(github_secrets_sync_secrets_chart, ["ExternalSecret"]),
     )
     ntfy_artifact = artifact("ntfy", ntfy.OUTPUT_DIR)
-    ntfy.ntfy(
+    flux.flux_kustomization(
         flux_chart,
+        ntfy.NAME,
         write_directory(root, ntfy_artifact, ntfy.chart, siblings=["credentials.sops.yaml"]),
-        cnpg_kustomization,
-        external_secrets_operator_kustomization,
-        monitoring_crds_kustomization,
-        kyverno_kustomization,
-        seaweedfs_operator_kustomization,
+        description="Self-hosted ntfy for Android and cluster alert notifications.",
+        timeout="10m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            cnpg_kustomization,
+            external_secrets_operator_kustomization,
+            monitoring_crds_kustomization,
+            # Kyverno's failurePolicy: Fail webhooks admit the Deployment and HTTPRoute.
+            kyverno_kustomization,
+            seaweedfs_operator_kustomization,
+        ),
     )
-    ollama_app_artifact = artifact("ollama-app", ollama_app.OUTPUT_DIR)
+    checkpoint_artifact = artifact(tabby.STAGING_NAMESPACE, f"{GENERATED_ROOT}/{tabby.STAGING_NAMESPACE}")
+    checkpoints = flux.flux_kustomization(
+        flux_chart,
+        tabby.STAGING_NAMESPACE,
+        write_directory(root, checkpoint_artifact, tabby.checkpoint_chart),
+        timeout="2h",
+        deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
+        depends_on=flux.flux_kustomization_depends_on_many(kyverno_kustomization),
+    )
+    ollama_app_artifact = artifact("ollama-app", ollama_app.OUTPUT_DIR, ollama_app.PINS_DIR)
     ollama_kustomization = ollama_app.ollama(
         flux_chart,
         # No `namespace=`: that transformer would also rewrite the RoleBinding's `claude-sandbox` subject.
-        write_directory(root, ollama_app_artifact, ollama_app.chart),
+        write_directory(root, ollama_app_artifact, ollama_app.chart, include_copied_components=True),
         external_secrets_operator_kustomization,
         kyverno_kustomization,
+        monitoring_crds_kustomization,
+        checkpoints,
     )
     seaweedfs_cluster_artifact = artifact("seaweedfs-cluster", seaweedfs_cluster.OUTPUT_DIR)
-    seaweedfs_flux_kustomizations.seaweedfs_cluster(
+    flux.flux_kustomization(
         flux_chart,
+        "seaweedfs-cluster",
         seaweedfs_cluster_artifact,
-        seaweedfs_operator_kustomization,
-        cnpg_kustomization,
-        external_secrets_operator_kustomization,
+        retry_interval=None,
+        suspend=False,
+        decryption=flux.SOPS_DECRYPTION,
+        depends_on=flux.flux_kustomization_depends_on_many(
+            seaweedfs_operator_kustomization, cnpg_kustomization, external_secrets_operator_kustomization
+        ),
+        wait=False,
+        timeout="5m",
     )
     atuin_user_provisioner_artifact = artifact("atuin-user-provisioner", atuin_user_provisioner.OUTPUT_DIR)
-    atuin_user_provisioner.atuin_user_provisioner(
+    flux.flux_kustomization(
         flux_chart,
+        atuin_user_provisioner.NAME,
         write_directory(root, atuin_user_provisioner_artifact, atuin_user_provisioner.chart),
-        atuin_kustomization,
-        user_agentydragon_kustomization,
+        retry_interval=None,
+        wait=None,
+        depends_on=flux.flux_kustomization_depends_on_many(atuin_kustomization, user_agentydragon_kustomization),
     )
     authentik_tf_artifact = artifact(authentik_tf.NAME, authentik_tf.OUTPUT_DIR)
     sso_providers_artifact = artifact(sso_providers.WORKSPACE_NAME, sso_providers.OUTPUT_DIR)
@@ -951,11 +1204,13 @@ def generate_manifests(root: Path) -> None:
     forgejo_haku_state_artifact = artifact(
         forgejo_crossplane_roots.HAKU_STATE_NAME, forgejo_crossplane_roots.output_dir("haku-state")
     )
-    forgejo_haku_state_kustomization = forgejo_crossplane_roots.resources(
+    forgejo_haku_state_kustomization = opentofu.workspace_kustomization(
         flux_chart,
+        forgejo_crossplane_roots.HAKU_STATE_NAME,
         write_directory(root, forgejo_haku_state_artifact, forgejo_crossplane_roots.haku_state_chart),
         forgejo_gitops_artifact,
-        module_name="haku-state",
+        timeout="10m",
+        description="Manage the haku-state Forgejo root with its existing OpenTofu state.",
         depends_on=[
             crossplane_opentofu_provider_kustomization,
             tofu_state_db_kustomization,
@@ -965,11 +1220,13 @@ def generate_manifests(root: Path) -> None:
     forgejo_budget_ledger_artifact = artifact(
         forgejo_crossplane_roots.BUDGET_LEDGER_NAME, forgejo_crossplane_roots.output_dir("budget-ledger")
     )
-    forgejo_crossplane_roots.resources(
+    opentofu.workspace_kustomization(
         flux_chart,
+        forgejo_crossplane_roots.BUDGET_LEDGER_NAME,
         write_directory(root, forgejo_budget_ledger_artifact, forgejo_crossplane_roots.budget_ledger_chart),
         forgejo_gitops_artifact,
-        module_name="budget-ledger",
+        timeout="10m",
+        description="Manage the budget-ledger Forgejo root with its existing OpenTofu state.",
         depends_on=[
             crossplane_opentofu_provider_kustomization,
             tofu_state_db_kustomization,
@@ -979,11 +1236,13 @@ def generate_manifests(root: Path) -> None:
     forgejo_cpap_data_artifact = artifact(
         forgejo_crossplane_roots.CPAP_DATA_NAME, forgejo_crossplane_roots.output_dir("cpap-data")
     )
-    forgejo_crossplane_roots.resources(
+    opentofu.workspace_kustomization(
         flux_chart,
+        forgejo_crossplane_roots.CPAP_DATA_NAME,
         write_directory(root, forgejo_cpap_data_artifact, forgejo_crossplane_roots.cpap_data_chart),
         forgejo_gitops_artifact,
-        module_name="cpap-data",
+        timeout="10m",
+        description="Manage the cpap-data Forgejo root with its existing OpenTofu state.",
         depends_on=[
             crossplane_opentofu_provider_kustomization,
             tofu_state_db_kustomization,
@@ -993,11 +1252,13 @@ def generate_manifests(root: Path) -> None:
     forgejo_finance_agent_artifact = artifact(
         forgejo_crossplane_roots.FINANCE_AGENT_NAME, forgejo_crossplane_roots.output_dir("finance-agent")
     )
-    forgejo_crossplane_roots.resources(
+    opentofu.workspace_kustomization(
         flux_chart,
+        forgejo_crossplane_roots.FINANCE_AGENT_NAME,
         write_directory(root, forgejo_finance_agent_artifact, forgejo_crossplane_roots.finance_agent_chart),
         forgejo_gitops_artifact,
-        module_name="finance-agent",
+        timeout="10m",
+        description="Manage the finance-agent Forgejo root with its existing OpenTofu state.",
         depends_on=[
             crossplane_opentofu_provider_kustomization,
             tofu_state_db_kustomization,
@@ -1008,11 +1269,13 @@ def generate_manifests(root: Path) -> None:
         forgejo_crossplane_roots.AGENTYDRAGON_REPOS_NAME,
         forgejo_crossplane_roots.output_dir("forgejo-agentydragon-repos"),
     )
-    forgejo_crossplane_roots.resources(
+    opentofu.workspace_kustomization(
         flux_chart,
+        forgejo_crossplane_roots.AGENTYDRAGON_REPOS_NAME,
         write_directory(root, forgejo_agentydragon_repos_artifact, forgejo_crossplane_roots.agentydragon_repos_chart),
         forgejo_gitops_artifact,
-        module_name="forgejo-agentydragon-repos",
+        timeout="10m",
+        description="Manage the forgejo-agentydragon-repos Forgejo root with its existing OpenTofu state.",
         depends_on=[
             crossplane_opentofu_provider_kustomization,
             tofu_state_db_kustomization,
@@ -1022,34 +1285,42 @@ def generate_manifests(root: Path) -> None:
     crossplane_forgejo_agentydragon_artifact = artifact(
         crossplane_forgejo_agentydragon.NAME, crossplane_forgejo_agentydragon.OUTPUT_DIR
     )
-    crossplane_forgejo_agentydragon.resources(
+    opentofu.workspace_kustomization(
         flux_chart,
+        crossplane_forgejo_agentydragon.NAME,
         write_directory(root, crossplane_forgejo_agentydragon_artifact, crossplane_forgejo_agentydragon.chart),
-        crossplane_opentofu_provider_kustomization,
-        tofu_state_db_kustomization,
+        depends_on=[crossplane_opentofu_provider_kustomization, tofu_state_db_kustomization],
+        timeout="10m",
+        description="Manage Forgejo SSH keys with their existing OpenTofu state.",
     )
+    monitoring_stack_app = App()
+    monitoring_stack_chart = monitoring_stack.chart(monitoring_stack_app)
     monitoring_stack_artifact = artifact("monitoring-stack", monitoring_stack.OUTPUT_DIR)
     monitoring_stack_kustomization = monitoring_stack.monitoring_stack(
         flux_chart,
         # The SOPS sibling turns on Flux decryption.
         write_directory(
-            root, monitoring_stack_artifact, monitoring_stack.chart, siblings=["grafana-admin-password.sops.yaml"]
+            root, monitoring_stack_artifact, app=monitoring_stack_app, siblings=["grafana-admin-password.sops.yaml"]
         ),
         monitoring_namespace_kustomization,
         monitoring_crds_kustomization,
         kyverno_kustomization,
+        health_checks=flux.health_checks(monitoring_stack_chart, ["HelmRelease"]),
     )
     claude_sandbox_secrets_artifact = artifact("claude-sandbox-secrets", claude_sandbox_secrets.OUTPUT_DIR)
-    claude_sandbox_secrets.claude_sandbox_secrets(
+    flux.flux_kustomization(
         flux_chart,
+        claude_sandbox_secrets.NAME,
         write_directory(
             root,
             claude_sandbox_secrets_artifact,
             claude_sandbox_secrets.chart,
             siblings=claude_sandbox_secrets.SOPS_FILES,
         ),
-        claude_rbac_kustomization,
-        external_secrets_operator_kustomization,
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            claude_rbac_kustomization, external_secrets_operator_kustomization
+        ),
     )
     haku_openclaw_spike_backup_artifact = artifact("haku-openclaw-spike-backup", haku_openclaw_spike_backup.OUTPUT_DIR)
     # The retained Restic recovery package is reproducible and is not a Flux artifact.
@@ -1061,41 +1332,54 @@ def generate_manifests(root: Path) -> None:
     )
     copy_source_file(root, haku_openclaw_spike_backup.OUTPUT_DIR, f"{haku_openclaw_spike_backup.OUTPUT_DIR}/README.md")
     authentik_db_backups_artifact = artifact("authentik-db-backups", authentik_db_backups.OUTPUT_DIR)
-    authentik_db_backups.authentik_db_backups(
+    flux.flux_kustomization(
         flux_chart,
+        authentik_db_backups.NAME,
         write_directory(root, authentik_db_backups_artifact, authentik_db_backups.chart),
-        cnpg_kustomization,
-        seaweedfs_operator_kustomization,
+        timeout="15m",
+        depends_on=flux.flux_kustomization_depends_on_many(cnpg_kustomization, seaweedfs_operator_kustomization),
+        description="Creates the Authentik CNPG backup schedule and its SeaweedFS storage.",
     )
     agentplane_staging_db_backups_artifact = artifact(
         "agentplane-staging-db-backups", agentplane_staging_db_backups.OUTPUT_DIR
     )
-    agentplane_staging_db_backups.agentplane_staging_db_backups(
+    flux.flux_kustomization(
         flux_chart,
+        agentplane_staging_db_backups.NAME,
         write_directory(root, agentplane_staging_db_backups_artifact, agentplane_staging_db_backups.chart),
-        cnpg_kustomization,
-        seaweedfs_operator_kustomization,
+        timeout="15m",
+        depends_on=flux.flux_kustomization_depends_on_many(cnpg_kustomization, seaweedfs_operator_kustomization),
+        description="Creates the agentplane staging CNPG backup schedule and its SeaweedFS storage.",
     )
+    loki_app = App()
+    loki_chart = loki.chart(loki_app)
     monitoring_loki_artifact = artifact("monitoring-loki", loki.OUTPUT_DIR)
     loki_kustomization = loki.loki(
         flux_chart,
-        write_directory(root, monitoring_loki_artifact, loki.chart),
+        write_directory(root, monitoring_loki_artifact, app=loki_app),
         seaweedfs_operator_kustomization,
         monitoring_crds_kustomization,
+        health_checks=flux.health_checks(loki_chart, ["HelmRelease", "Bucket", "S3Credentials"]),
     )
+    mimir_app = App()
+    mimir_chart = mimir.chart(mimir_app)
     monitoring_mimir_artifact = artifact("monitoring-mimir", mimir.OUTPUT_DIR)
     monitoring_mimir_kustomization = mimir.mimir(
         flux_chart,
-        write_directory(root, monitoring_mimir_artifact, mimir.chart),
+        write_directory(root, monitoring_mimir_artifact, app=mimir_app),
         monitoring_crds_kustomization,
         seaweedfs_operator_kustomization,
+        health_checks=flux.health_checks(mimir_chart, ["Bucket", "S3Credentials", "HelmRelease"]),
     )
+    tempo_app = App()
+    tempo_chart = tempo.chart(tempo_app)
     monitoring_tempo_artifact = artifact("monitoring-tempo", tempo.OUTPUT_DIR)
     tempo.tempo(
         flux_chart,
-        write_directory(root, monitoring_tempo_artifact, tempo.chart),
+        write_directory(root, monitoring_tempo_artifact, app=tempo_app),
         monitoring_crds_kustomization,
         seaweedfs_operator_kustomization,
+        health_checks=flux.health_checks(tempo_chart, ["Bucket", "S3Credentials", "HelmRelease"]),
     )
     seaweedfs_drivefs_artifacts_bucket_artifact = artifact(
         "seaweedfs-drivefs-artifacts-bucket", seaweedfs_drivefs_artifacts_bucket.OUTPUT_DIR
@@ -1108,15 +1392,18 @@ def generate_manifests(root: Path) -> None:
     seaweedfs_external_credentials_artifact = artifact(
         "seaweedfs-external-credentials", seaweedfs_external_credentials.OUTPUT_DIR
     )
-    seaweedfs_external_credentials.seaweedfs_external_credentials(
+    flux.flux_kustomization(
         flux_chart,
+        seaweedfs_external_credentials_artifact.name,
         write_directory(
             root,
             seaweedfs_external_credentials_artifact,
             seaweedfs_external_credentials.chart,
             siblings=["claude-reader-credentials.sops.yaml", "drivefs-artifacts-credentials.sops.yaml"],
         ),
-        seaweedfs_operator_kustomization,
+        depends_on=[flux.flux_kustomization_depends_on(seaweedfs_operator_kustomization)],
+        timeout="5m",
+        description="Externally managed SeaweedFS S3 credential source Secrets and grants.",
     )
     seaweedfs_loom_gym_bucket_artifact = artifact("seaweedfs-loom-gym-bucket", seaweedfs_loom_gym_bucket.OUTPUT_DIR)
     seaweedfs_loom_gym_bucket.seaweedfs_loom_gym_bucket(
@@ -1133,29 +1420,47 @@ def generate_manifests(root: Path) -> None:
         seaweedfs_operator_kustomization,
     )
     seaweedfs_csi_artifact = artifact("seaweedfs-csi", seaweedfs_csi.OUTPUT_DIR)
-    seaweedfs_csi.seaweedfs_csi(flux_chart, write_directory(root, seaweedfs_csi_artifact, seaweedfs_csi.chart))
+    flux.flux_kustomization(
+        flux_chart,
+        seaweedfs_csi.NAME,
+        write_directory(root, seaweedfs_csi_artifact, seaweedfs_csi.chart),
+        timeout="10m",
+    )
     kubectl_passthrough_mcp_artifact = artifact("kubectl-passthrough-mcp", kubectl_passthrough_mcp.OUTPUT_DIR)
-    kubectl_passthrough_mcp.kubectl_passthrough_mcp(
-        flux_chart, write_directory(root, kubectl_passthrough_mcp_artifact, kubectl_passthrough_mcp.chart)
+    flux.flux_kustomization(
+        flux_chart,
+        kubectl_passthrough_mcp.NAME,
+        write_directory(root, kubectl_passthrough_mcp_artifact, kubectl_passthrough_mcp.chart),
+        suspend=False,
+        timeout="5m",
     )
     forgejo_artifact = artifact("forgejo", f"{HAND_WRITTEN_ROOT}/forgejo")
     forgejo_kustomization = forgejo_flux_kustomizations.forgejo(
         flux_chart,
-        forgejo_artifact,
+        write_directory(
+            root,
+            forgejo_artifact,
+            forgejo_namespace.chart,
+            forgejo_db.chart,
+            forgejo_cache.chart,
+            forgejo_app.chart,
+            siblings=[
+                "forgejo-db-ssd-creds.sops.yaml",
+                "forgejo-admin-password.sops.yaml",
+                "forgejo-secret-key.sops.yaml",
+            ],
+        ),
         cnpg_kustomization,
         external_secrets_operator_kustomization,
         seaweedfs_operator_kustomization,
         monitoring_crds_kustomization,
         valkey_kustomization,
     )
-    gitlab_spike_dependencies_artifact = artifact("gitlab-spike-dependencies", gitlab_spike_dependencies.OUTPUT_DIR)
-    gitlab_spike_dependencies_kustomization = gitlab_spike_flux.dependencies(
+    gitlab_dependencies_artifact = artifact("gitlab-dependencies", gitlab_dependencies.OUTPUT_DIR)
+    gitlab_dependencies_kustomization = gitlab_flux.dependencies(
         flux_chart,
         write_directory(
-            root,
-            gitlab_spike_dependencies_artifact,
-            gitlab_spike_bootstrap.namespace_chart,
-            gitlab_spike_dependencies.chart,
+            root, gitlab_dependencies_artifact, gitlab_bootstrap.namespace_chart, gitlab_dependencies.chart
         ),
         external_secrets_operator_kustomization,
         cnpg_kustomization,
@@ -1163,45 +1468,40 @@ def generate_manifests(root: Path) -> None:
         valkey_kustomization,
         piraeus_cluster_kustomization,
     )
-    gitlab_spike_app_artifact = artifact(gitlab_spike_app.NAME, gitlab_spike_app.OUTPUT_DIR)
-    gitlab_spike_app_kustomization = gitlab_spike_flux.app(
+    gitlab_app_artifact = artifact(gitlab_app.NAME, gitlab_app.OUTPUT_DIR)
+    gitlab_app_kustomization = gitlab_flux.app(
         flux_chart,
-        write_directory(root, gitlab_spike_app_artifact, gitlab_spike_app.chart),
-        gitlab_spike_dependencies_kustomization,
+        write_directory(root, gitlab_app_artifact, gitlab_app.chart),
+        gitlab_dependencies_kustomization,
         sso_providers_kustomization,
     )
-    gitlab_spike_bootstrap_artifact = artifact(gitlab_spike_bootstrap.NAME, gitlab_spike_bootstrap.OUTPUT_DIR)
-    gitlab_spike_bootstrap_kustomization = gitlab_spike_flux.bootstrap(
+    gitlab_bootstrap_artifact = artifact(gitlab_bootstrap.NAME, gitlab_bootstrap.OUTPUT_DIR)
+    gitlab_bootstrap_kustomization = flux.flux_kustomization(
         flux_chart,
-        write_directory(root, gitlab_spike_bootstrap_artifact, gitlab_spike_bootstrap.chart),
-        gitlab_spike_app_kustomization,
+        "gitlab-bootstrap",
+        write_directory(root, gitlab_bootstrap_artifact, gitlab_bootstrap.chart),
+        timeout="15m",
+        depends_on=flux.flux_kustomization_depends_on_many(gitlab_app_kustomization),
     )
-    gitlab_spike_module = terraform.gitops_module("gitlab-spike")
-    gitlab_spike_gitops_artifact = artifact(gitlab_spike_flux.GITOPS_NAME, gitlab_spike_flux.GITOPS_DIR)
-    gitlab_spike_gitops_kustomization = gitlab_spike_flux.gitops(
+    gitlab_gitops_artifact = artifact(gitlab_flux.GITOPS_NAME, gitlab_flux.GITOPS_DIR)
+    gitlab_gitops_kustomization = gitlab_flux.gitops(
         flux_chart,
-        write_directory(
-            root,
-            gitlab_spike_gitops_artifact,
-            lambda app: gitlab_spike_flux.gitops_chart(app, module=gitlab_spike_module),
-        ),
-        gitlab_spike_bootstrap_kustomization,
-        tofu_controller_kustomization,
-        forgejo_kustomization,
+        write_directory(root, gitlab_gitops_artifact, gitlab_flux.gitops_chart),
+        gitlab_bootstrap_kustomization,
+        crossplane_opentofu_provider_kustomization,
     )
-    gitlab_spike_integrations_artifact = artifact(
-        gitlab_spike_flux.INTEGRATIONS_NAME, gitlab_spike_flux.INTEGRATIONS_DIR
-    )
-    gitlab_spike_flux.integrations(
+    gitlab_integrations_artifact = artifact(gitlab_flux.INTEGRATIONS_NAME, gitlab_flux.INTEGRATIONS_DIR)
+    gitlab_integrations_app = App()
+    gitlab_runner_chart = gitlab_runner.chart(gitlab_integrations_app)
+    flux.flux_kustomization(
         flux_chart,
-        write_directory(
-            root,
-            gitlab_spike_integrations_artifact,
-            gitlab_spike_runner.chart,
-            gitlab_spike_delivery.chart,
-            gitlab_spike_benchmark.chart,
-        ),
-        gitlab_spike_gitops_kustomization,
+        gitlab_flux.INTEGRATIONS_NAME,
+        write_directory(root, gitlab_integrations_artifact, gitlab_delivery.chart, app=gitlab_integrations_app),
+        timeout="10m",
+        # The source and demo cannot become ready before the manual seed and first image.
+        wait=False,
+        health_checks=flux.health_checks(gitlab_runner_chart, ["HelmRelease"]),
+        depends_on=flux.flux_kustomization_depends_on_many(gitlab_gitops_kustomization),
     )
     matrix_app_artifact = artifact("matrix-app", matrix.OUTPUT_DIR)
     matrix_kustomization = matrix.matrix(
@@ -1211,19 +1511,13 @@ def generate_manifests(root: Path) -> None:
         seaweedfs_operator_kustomization,
     )
     headlamp_app_artifact = artifact("headlamp-app", headlamp.OUTPUT_DIR)
-    headlamp.headlamp(flux_chart, write_directory(root, headlamp_app_artifact, headlamp.chart))
+    flux.flux_kustomization(
+        flux_chart, headlamp.NAME, write_directory(root, headlamp_app_artifact, headlamp.chart), timeout="10m"
+    )
     grafana_instance_artifact = artifact("grafana-instance", grafana_instance.OUTPUT_DIR)
     grafana_instance.grafana_instance(
         flux_chart,
-        write_directory(
-            root,
-            grafana_instance_artifact,
-            grafana_instance.chart,
-            config_map_generator=grafana_dashboards.config_map_generator(
-                root, grafana_instance.OUTPUT_DIR, grafana_instance.DASHBOARDS
-            ),
-            configurations=[grafana_dashboards.write_kustomize_config(root, grafana_instance.OUTPUT_DIR)],
-        ),
+        write_directory(root, grafana_instance_artifact, grafana_instance.chart),
         grafana_operator_kustomization,
         cnpg_kustomization,
         seaweedfs_operator_kustomization,
@@ -1244,22 +1538,29 @@ def generate_manifests(root: Path) -> None:
         valkey_kustomization,
         seaweedfs_operator_kustomization,
     )
-    vector_talos_logs_artifact = artifact("vector-talos-logs", vector_talos_logs.OUTPUT_DIR)
-    vector_talos_logs.vector_talos_logs(
+    talos_logs_artifact = artifact("vector-talos-logs", talos_logs.OUTPUT_DIR)
+    flux.flux_kustomization(
         flux_chart,
+        talos_logs.NAME,
         write_directory(
             root,
-            vector_talos_logs_artifact,
-            vector_talos_logs.chart,
-            namespace=vector_talos_logs.NAMESPACE,
-            config_map_generator=[vector_talos_logs.CONFIG_MAP],
+            talos_logs_artifact,
+            talos_logs.chart,
+            namespace=talos_logs.NAMESPACE,
+            config_map_generator=[talos_logs.CONFIG_MAP],
         ),
+        timeout="2m",
     )
+    monitoring_alloy_app = App()
+    monitoring_alloy_chart = alloy.chart(monitoring_alloy_app)
     monitoring_alloy_artifact = artifact("monitoring-alloy", alloy.OUTPUT_DIR)
     alloy.alloy(
         flux_chart,
-        write_directory(root, monitoring_alloy_artifact, alloy.chart, namespace=alloy.NAMESPACE),
+        write_directory(
+            root, monitoring_alloy_artifact, app=monitoring_alloy_app, namespace=monitoring_namespace.NAMESPACE
+        ),
         monitoring_crds_kustomization,
+        health_checks=flux.health_checks(monitoring_alloy_chart, ["HelmRelease"]),
     )
     public_coder_agent_backup_artifact = artifact("public-coder-agent-backup", public_coder_backup.OUTPUT_DIR)
     public_coder_backup.public_coder_agent_backup(
@@ -1274,7 +1575,12 @@ def generate_manifests(root: Path) -> None:
     session_backup_artifact = artifact("session-backup", session_backup.OUTPUT_DIR)
     session_backup_kustomization = session_backup.session_backup(
         flux_chart,
-        write_directory(root, session_backup_artifact, session_backup.chart, siblings=["rest-server-auth.sops.yaml"]),
+        write_directory(
+            root,
+            session_backup_artifact,
+            functools.partial(session_backup.chart, importer=session_archive.IMPORTER),
+            siblings=["rest-server-auth.sops.yaml"],
+        ),
         piraeus_cluster_kustomization,
     )
     oci_cache_artifact = artifact("oci-cache", oci_cache_zot.OUTPUT_DIR)
@@ -1282,20 +1588,44 @@ def generate_manifests(root: Path) -> None:
         flux_chart, oci_cache_artifact, monitoring_crds_kustomization, piraeus_cluster_kustomization
     )
     seaweedfs_public_s3_artifact = artifact("seaweedfs-public-s3", seaweedfs_public_s3.OUTPUT_DIR)
-    seaweedfs_public_s3.seaweedfs_public_s3(
+    flux.flux_kustomization(
         flux_chart,
+        seaweedfs_public_s3_artifact.name,
         write_directory(root, seaweedfs_public_s3_artifact, seaweedfs_public_s3.chart),
-        seaweedfs_operator_kustomization,
-        kyverno_kustomization,
-        monitoring_crds_kustomization,
+        depends_on=flux.flux_kustomization_depends_on_many(
+            # S3Identity, S3Credentials, S3Policy and S3PolicyBinding CRDs
+            seaweedfs_operator_kustomization,
+            # Kyverno's failurePolicy: Fail webhooks admit the Deployment and HTTPRoute.
+            kyverno_kustomization,
+            # ServiceMonitor.
+            monitoring_crds_kustomization,
+        ),
+        timeout="5m",
     )
     forgejo_images_artifact = artifact("forgejo-images", forgejo_images.OUTPUT_DIR)
-    forgejo_images_kustomization = forgejo_images.forgejo_images(
+    forgejo_images_kustomization = flux.flux_kustomization(
         flux_chart,
+        forgejo_images.NAME,
         # The SOPS sibling (the tenant's canonical registry credential) turns on Flux decryption.
         write_directory(root, forgejo_images_artifact, forgejo_images.chart, siblings=["registry-creds.sops.yaml"]),
+        timeout="10m",
+        depends_on=[flux.flux_kustomization_depends_on(external_secrets_operator_kustomization)],
+        description=(
+            "ducktape-ci Forgejo registry tenant — shared credential (read by consumers, "
+            "including flux-system, via per-namespace ExternalSecrets against "
+            "kubernetes-forgejo-images-secret-store) + Crossplane Workspace that "
+            "provisions the Forgejo user."
+        ),
+    )
+    crossplane_litellm_provider_artifact = artifact(
+        crossplane.LITELLM_PROVIDER_KUSTOMIZATION_NAME, crossplane.LITELLM_PROVIDER_OUTPUT_DIR
+    )
+    crossplane_provider_kustomization = crossplane.litellm_provider(
+        flux_chart,
+        write_directory(root, crossplane_litellm_provider_artifact, crossplane.litellm_provider_chart),
+        crossplane_kustomization,
         external_secrets_operator_kustomization,
-        tofu_controller_kustomization,
+        forgejo_images_kustomization,
     )
     forgejo_images_workspace_artifact = artifact(forgejo_images.WORKSPACE_NAME, forgejo_images.WORKSPACE_DIR)
     opentofu.workspace_kustomization(
@@ -1353,12 +1683,19 @@ def generate_manifests(root: Path) -> None:
         ],
     )
     flux_webhook_artifact = artifact("flux-webhook", flux_webhook.OUTPUT_DIR)
-    flux_webhook.flux_webhook(
+    flux.flux_kustomization(
         flux_chart,
+        flux_webhook.NAME,
         write_directory(root, flux_webhook_artifact, flux_webhook.chart),
-        external_secrets_operator_kustomization,
-        kyverno_kustomization,
-        flux_webhook_token_kustomization,
+        retry_interval=None,
+        wait=None,
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            external_secrets_operator_kustomization,
+            # Kyverno's failurePolicy: Fail webhooks admit the HTTPRoute.
+            kyverno_kustomization,
+            flux_webhook_token_kustomization,
+        ),
     )
     cdviz_database_artifact = artifact("cdviz-database", cdviz_database.OUTPUT_DIR)
     cdviz_database_kustomization = cdviz_database.cdviz_database(
@@ -1384,16 +1721,7 @@ def generate_manifests(root: Path) -> None:
     cdviz_app_artifact = artifact("cdviz", cdviz_collector.OUTPUT_DIR)
     cdviz_collector.cdviz_app(
         flux_chart,
-        write_directory(
-            root,
-            cdviz_app_artifact,
-            cdviz_collector.chart,
-            cdviz_dashboards.chart,
-            config_map_generator=grafana_dashboards.config_map_generator(
-                root, cdviz_collector.OUTPUT_DIR, [cdviz_dashboards.DASHBOARD, cdviz_dashboards.FEEDBACK_DASHBOARD]
-            ),
-            configurations=[grafana_dashboards.write_kustomize_config(root, cdviz_collector.OUTPUT_DIR)],
-        ),
+        write_directory(root, cdviz_app_artifact, cdviz_collector.chart, cdviz_dashboards.chart),
         cdviz_database_kustomization,
         cdviz_webhook_kustomization,
         monitoring_crds_kustomization,
@@ -1407,25 +1735,23 @@ def generate_manifests(root: Path) -> None:
         keda_kustomization,
         external_secrets_operator_kustomization,
     )
+    flux_annotations_app = App()
+    flux_annotations_chart = flux_annotations.chart(flux_annotations_app)
     flux_annotations_artifact = artifact("flux-grafana-secrets", flux_annotations.OUTPUT_DIR)
     flux_annotations.flux_annotations(
         flux_chart,
-        write_directory(root, flux_annotations_artifact, flux_annotations.chart),
+        write_directory(root, flux_annotations_artifact, app=flux_annotations_app),
         grafana_operator_kustomization,
+        health_checks=flux.health_checks(flux_annotations_chart, ["GrafanaServiceAccount"]),
     )
     clickhouse_grafana_artifact = artifact("clickhouse-grafana", aiquota_analytics.OUTPUT_DIR)
-    aiquota_analytics.clickhouse_grafana(
+    flux.flux_kustomization(
         flux_chart,
-        write_directory(
-            root,
-            clickhouse_grafana_artifact,
-            aiquota_analytics.chart,
-            config_map_generator=grafana_dashboards.config_map_generator(
-                root, aiquota_analytics.OUTPUT_DIR, [aiquota_analytics.DASHBOARD]
-            ),
-            configurations=[grafana_dashboards.write_kustomize_config(root, aiquota_analytics.OUTPUT_DIR)],
-        ),
-        grafana_operator_kustomization,
+        "clickhouse-grafana",
+        write_directory(root, clickhouse_grafana_artifact, aiquota_analytics.chart),
+        timeout="5m",
+        # The GrafanaDashboard and GrafanaDatasource CRDs.
+        depends_on=flux.flux_kustomization_depends_on_many(grafana_operator_kustomization),
     )
     agent_box_artifact = artifact("agent-box", f"{PARKED_ROOT}/agent-box")
     parked_flux_kustomizations.agent_box(
@@ -1444,8 +1770,9 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
     )
     activitywatch_artifact = artifact("activitywatch", activitywatch_app.OUTPUT_DIR)
-    activitywatch_kustomization = activitywatch_flux_kustomizations.activitywatch(
+    activitywatch_kustomization = flux.flux_kustomization(
         flux_chart,
+        "activitywatch",
         write_directory(
             root,
             activitywatch_artifact,
@@ -1454,7 +1781,8 @@ def generate_manifests(root: Path) -> None:
             components=["./image-pins"],
             config_map_generator=activitywatch_app.CONFIG_MAPS,
         ),
-        external_secrets_operator_kustomization,
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
     )
     airlock_artifact = artifact("airlock", airlock.OUTPUT_DIR, airlock.PINS_DIR)
     airlock_directory = write_directory(
@@ -1462,10 +1790,20 @@ def generate_manifests(root: Path) -> None:
         airlock_artifact,
         airlock.chart,
         siblings=airlock.SOPS_FILES,
-        components=[posixpath.relpath(airlock.PINS_DIR, airlock.OUTPUT_DIR)],
+        include_copied_components=True,
         config_map_generator=[airlock.CONFIG_MAP],
     )
-    airlock_kustomization = airlock.airlock(flux_chart, airlock_directory, external_secrets_operator_kustomization)
+    airlock_kustomization = flux.flux_kustomization(
+        flux_chart,
+        airlock.NAME,
+        airlock_directory,
+        suspend=False,
+        timeout="5m",
+        depends_on=[
+            flux.flux_kustomization_depends_on(external_secrets_operator_kustomization),
+            flux.flux_kustomization_depends_on(cert_manager_environment_kustomization),
+        ],
+    )
     authentik_jwt_rotation_artifact = artifact(
         "authentik-jwt-rotation", authentik_jwt_rotation.OUTPUT_DIR, authentik_jwt_rotation.PINS_DIR
     )
@@ -1475,23 +1813,35 @@ def generate_manifests(root: Path) -> None:
             root,
             authentik_jwt_rotation_artifact,
             authentik_jwt_rotation.chart,
-            components=[posixpath.relpath(authentik_jwt_rotation.PINS_DIR, authentik_jwt_rotation.OUTPUT_DIR)],
+            include_copied_components=True,
             config_map_generator=[authentik_jwt_rotation.CONFIG_MAP],
         ),
         external_secrets_operator_kustomization,
+        cert_manager_environment_kustomization,
     )
     loki_read_proxy_artifact = artifact("loki-read-proxy", loki_read_proxy.OUTPUT_DIR, loki_read_proxy.PINS_DIR)
-    loki_read_proxy.loki_read_proxy(
+    flux.flux_kustomization(
         flux_chart,
-        write_directory(
-            root,
-            loki_read_proxy_artifact,
-            loki_read_proxy.chart,
-            components=[posixpath.relpath(loki_read_proxy.PINS_DIR, loki_read_proxy.OUTPUT_DIR)],
-        ),
-        external_secrets_operator_kustomization,
+        loki_read_proxy.NAME,
+        write_directory(root, loki_read_proxy_artifact, loki_read_proxy.chart, include_copied_components=True),
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
+        description="Read-only namespace-filtering Loki query proxy so Haku can read logs for allowlisted namespaces without touching Loki (auth_enabled:false) directly.",
     )
-    agents_flux_kustomizations.plaid_spend_policy(flux_chart)
+    roaming_node_controller_artifact = artifact(
+        "roaming-node-controller", roaming_node_controller.OUTPUT_DIR, roaming_node_controller.PINS_DIR
+    )
+    flux.flux_kustomization(
+        flux_chart,
+        roaming_node_controller.NAME,
+        write_directory(
+            root, roaming_node_controller_artifact, roaming_node_controller.chart, include_copied_components=True
+        ),
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
+        description="Marks roaming laptop nodes out of service while their kubelet is silent, so offline laptops stop blocking DaemonSet rollouts, Helm waits and pod alerts.",
+    )
+    ducktape_flux.plaid_spend_policy(flux_chart)
     plaid_mcp_artifact = artifact("plaid-mcp", plaid_mcp_component.OUTPUT_DIR)
     plaid_mcp_directory = plaid_mcp_component.write_directory(root, plaid_mcp_artifact)
     plaid_mcp_kustomization = plaid_mcp_component.plaid_mcp(
@@ -1531,21 +1881,26 @@ def generate_manifests(root: Path) -> None:
         kubevirt_kustomization,
         monitoring_crds_kustomization,
         piraeus_cluster_kustomization,
+        external_secrets_operator_kustomization,
     )
     buildbuddy_kvm_autoscaler_artifact = artifact(
         buildbuddy_kvm_worker.AUTOSCALER_NAME, buildbuddy_kvm_worker.AUTOSCALER_OUTPUT_DIR
     )
-    buildbuddy_kvm_worker.autoscaler(
+    flux.flux_kustomization(
         flux_chart,
+        buildbuddy_kvm_worker.AUTOSCALER_NAME,
         write_directory(root, buildbuddy_kvm_autoscaler_artifact, buildbuddy_kvm_worker.autoscaler_chart),
-        buildbuddy_kvm_worker_kustomization,
-        keda_kustomization,
-        monitoring_stack_kustomization,
-        monitoring_mimir_kustomization,
+        depends_on=flux.flux_kustomization_depends_on_many(
+            buildbuddy_kvm_worker_kustomization,
+            keda_kustomization,
+            monitoring_stack_kustomization,
+            monitoring_mimir_kustomization,
+        ),
     )
     cpap_sync_artifact = artifact("cpap-sync", cpap_sync.OUTPUT_DIR)
-    cpap_sync.cpap_sync(
+    flux.flux_kustomization(
         flux_chart,
+        cpap_sync.NAME,
         write_directory(
             root,
             cpap_sync_artifact,
@@ -1554,24 +1909,31 @@ def generate_manifests(root: Path) -> None:
             siblings=[cpap_sync.CARD_SECRET_FILE],
             components=["./image-pins"],
         ),
-        external_secrets_operator_kustomization,
-        kubevirt_kustomization,
-        monitoring_crds_kustomization,
+        timeout="30m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            external_secrets_operator_kustomization,
+            kubevirt_kustomization,
+            monitoring_crds_kustomization,
+            cert_manager_environment_kustomization,
+        ),
     )
     claude_session_sync_artifact = artifact(
         "claude-session-sync", claude_session_sync.OUTPUT_DIR, claude_session_sync.PINS_DIR
     )
     claude_session_sync.claude_session_sync(
         flux_chart,
-        write_directory(
-            root,
-            claude_session_sync_artifact,
-            claude_session_sync.chart,
-            components=[posixpath.relpath(claude_session_sync.PINS_DIR, claude_session_sync.OUTPUT_DIR)],
-        ),
+        write_directory(root, claude_session_sync_artifact, claude_session_sync.chart, include_copied_components=True),
         cnpg_kustomization,
         external_secrets_operator_kustomization,
         seaweedfs_operator_kustomization,
+    )
+    attendant_artifact = artifact(attendant.NAME, attendant.OUTPUT_DIR, attendant.PINS_DIR)
+    attendant.attendant(
+        flux_chart,
+        write_directory(root, attendant_artifact, attendant.chart, include_copied_components=True),
+        external_secrets_config_kustomization,
+        forgejo_images_kustomization,
+        piraeus_cluster_kustomization,
     )
     platform_sessions_artifact = artifact("platform-sessions", platform_sessions_app.OUTPUT_DIR)
     platform_sessions_kustomization = platform_sessions_app.platform_sessions(
@@ -1598,8 +1960,8 @@ def generate_manifests(root: Path) -> None:
             root,
             platform_sessions_remote_artifact,
             platform_sessions_remote.chart,
-            components=[posixpath.relpath(platform_sessions_remote.PINS_DIR, platform_sessions_remote.OUTPUT_DIR)],
-            config_map_generator=[platform_sessions_remote.CONFIG],
+            include_copied_components=True,
+            config_map_generator=[platform_sessions_remote.CONFIG, platform_sessions_remote.CANARY_CONFIG],
         ),
         platform_sessions_kustomization,
         cert_manager_environment_kustomization,
@@ -1607,14 +1969,10 @@ def generate_manifests(root: Path) -> None:
         piraeus_cluster_kustomization,
     )
     session_archive_artifact = artifact(
-        "ai-session-archive",
+        session_archive.NAME,
         session_archive.OUTPUT_DIR,
         session_archive.PINS_DIR,
-        files={
-            "secrets/shared/session-backup.yaml": (
-                f"{session_archive.OUTPUT_DIR}/{session_backup.IMPORTER_CREDENTIALS_SOURCE}"
-            )
-        },
+        files={"secrets/shared/session-backup.yaml": session_archive.CREDENTIALS_SOURCE},
     )
     session_archive.archive(
         flux_chart,
@@ -1622,88 +1980,96 @@ def generate_manifests(root: Path) -> None:
             root,
             session_archive_artifact,
             session_archive.chart,
-            components=[posixpath.relpath(session_archive.PINS_DIR, session_archive.OUTPUT_DIR)],
-            secret_generator=[
-                SecretGeneratorArgs(
-                    name=session_backup.IMPORTER_CREDENTIALS_SECRET,
-                    namespace=session_backup.NAMESPACE,
-                    files=[f"session-backup.yaml={session_backup.IMPORTER_CREDENTIALS_SOURCE}"],
-                )
-            ],
+            include_copied_components=True,
+            secret_generator=[session_archive.CREDENTIALS],
         ),
         session_backup_kustomization,
         cnpg_kustomization,
         external_secrets_operator_kustomization,
         forgejo_images_kustomization,
         sso_providers_kustomization,
-        seaweedfs_operator_kustomization,
         forgejo_image_automation_kustomization,
     )
     github_exporter_artifact = artifact("github-exporter", github_exporter_app.OUTPUT_DIR, github_exporter_app.PINS_DIR)
-    github_exporter_app.github_exporter(
+    flux.flux_kustomization(
         flux_chart,
-        write_directory(
-            root,
-            github_exporter_artifact,
-            github_exporter_app.chart,
-            components=[posixpath.relpath(github_exporter_app.PINS_DIR, github_exporter_app.OUTPUT_DIR)],
-            config_map_generator=grafana_dashboards.config_map_generator(
-                root, github_exporter_app.OUTPUT_DIR, [github_exporter_app.DASHBOARD]
-            ),
-            configurations=[grafana_dashboards.write_kustomize_config(root, github_exporter_app.OUTPUT_DIR)],
+        "github-exporter",
+        write_directory(root, github_exporter_artifact, github_exporter_app.chart, include_copied_components=True),
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            monitoring_namespace_kustomization,
+            # ServiceMonitor
+            monitoring_crds_kustomization,
+            external_secrets_operator_kustomization,
+            # GrafanaDashboard
+            grafana_operator_kustomization,
         ),
-        monitoring_namespace_kustomization,
-        monitoring_crds_kustomization,
-        external_secrets_operator_kustomization,
-        grafana_operator_kustomization,
+        description="GitHub API rate-limit metrics for the human and agent accounts.",
     )
     att_gateway_access_code_artifact = artifact(att_gateway_access_code.NAME, att_gateway_access_code.OUTPUT_DIR)
-    att_gateway_access_code_kustomization = att_gateway_access_code.att_gateway_exporter_secrets(
+    att_gateway_access_code_kustomization = flux.flux_kustomization(
         flux_chart,
+        att_gateway_access_code.NAME,
         write_directory(root, att_gateway_access_code_artifact, siblings=["access-code.sops.yaml"]),
-        monitoring_namespace_kustomization,
+        timeout="5m",
+        depends_on=[flux.flux_kustomization_depends_on(monitoring_namespace_kustomization)],
+        description="AT&T gateway device access code, for the exporter's login-only pages.",
     )
     att_gateway_exporter_artifact = artifact(
         "att-gateway-exporter", att_gateway_exporter_app.OUTPUT_DIR, att_gateway_exporter_app.PINS_DIR
     )
-    att_gateway_exporter_app.att_gateway_exporter(
+    flux.flux_kustomization(
         flux_chart,
+        att_gateway_exporter_app.NAME,
         write_directory(
-            root,
-            att_gateway_exporter_artifact,
-            att_gateway_exporter_app.chart,
-            components=[posixpath.relpath(att_gateway_exporter_app.PINS_DIR, att_gateway_exporter_app.OUTPUT_DIR)],
-            config_map_generator=grafana_dashboards.config_map_generator(
-                root, att_gateway_exporter_app.OUTPUT_DIR, [att_gateway_exporter_app.DASHBOARD]
-            ),
-            configurations=[grafana_dashboards.write_kustomize_config(root, att_gateway_exporter_app.OUTPUT_DIR)],
+            root, att_gateway_exporter_artifact, att_gateway_exporter_app.chart, include_copied_components=True
         ),
-        monitoring_namespace_kustomization,
-        att_gateway_access_code_kustomization,
-        monitoring_crds_kustomization,
-        grafana_operator_kustomization,
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            monitoring_namespace_kustomization,
+            att_gateway_access_code_kustomization,
+            # ServiceMonitor
+            monitoring_crds_kustomization,
+            # GrafanaDashboard
+            grafana_operator_kustomization,
+        ),
+        description="AT&T gateway metrics: WAN, fiber optics, LAN ports, NAT sessions, speed tests.",
     )
     grocy_sf_artifact = artifact("grocy-sf", grocy_app.output_dir("sf"), grocy_mcp.output_dir("sf"), grocy_mcp.PINS_DIR)
-    grocy_sf_kustomization = grocy_flux_kustomizations.grocy_sf(
+    grocy_sf_kustomization = flux.flux_kustomization(
         flux_chart,
+        "grocy-sf",
         grocy_sf_artifact,
-        volsync_kustomization,
-        external_secrets_operator_kustomization,
-        mcp_oauth_state_kustomization,
-        monitoring_crds_kustomization,
-        kyverno_kustomization,
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            volsync_kustomization,
+            external_secrets_operator_kustomization,
+            mcp_oauth_state_kustomization,
+            # the ServiceMonitor/PodMonitor CRD
+            monitoring_crds_kustomization,
+            # Kyverno's failurePolicy: Fail webhooks admit the Deployments, Job, Namespace and HTTPRoute.
+            kyverno_kustomization,
+            cert_manager_environment_kustomization,
+        ),
     )
     grocy_vallejo_artifact = artifact(
         "grocy-vallejo", grocy_app.output_dir("vallejo"), grocy_mcp.output_dir("vallejo"), grocy_mcp.PINS_DIR
     )
-    grocy_vallejo_kustomization = grocy_flux_kustomizations.grocy_vallejo(
+    grocy_vallejo_kustomization = flux.flux_kustomization(
         flux_chart,
+        "grocy-vallejo",
         grocy_vallejo_artifact,
-        volsync_kustomization,
-        external_secrets_operator_kustomization,
-        mcp_oauth_state_kustomization,
-        monitoring_crds_kustomization,
-        kyverno_kustomization,
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            volsync_kustomization,
+            external_secrets_operator_kustomization,
+            mcp_oauth_state_kustomization,
+            # the ServiceMonitor/PodMonitor CRD
+            monitoring_crds_kustomization,
+            # Kyverno's failurePolicy: Fail webhooks admit the Deployments, Job, Namespace and HTTPRoute.
+            kyverno_kustomization,
+            cert_manager_environment_kustomization,
+        ),
     )
     haku_mailbox_artifact = artifact("haku-mailbox", haku_mailbox.OUTPUT_DIR)
     haku_flux_kustomizations.haku_mailbox(
@@ -1721,15 +2087,27 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
         seaweedfs_operator_kustomization,
     )
-    home_assistant_artifact = artifact("home-assistant", f"{HAND_WRITTEN_ROOT}/home-assistant")
-    home_assistant_flux_kustomizations.home_assistant(
+    home_assistant_artifact = artifact("home-assistant", home_assistant_namespace.OUTPUT_DIR)
+    flux.flux_kustomization(
         flux_chart,
+        "home-assistant",
         home_assistant_artifact,
-        volsync_kustomization,
-        external_secrets_operator_kustomization,
-        seaweedfs_operator_kustomization,
-        monitoring_crds_kustomization,
-        cnpg_kustomization,
+        timeout="10m",
+        decryption=flux.SOPS_DECRYPTION,
+        depends_on=flux.flux_kustomization_depends_on_many(
+            volsync_kustomization,
+            external_secrets_operator_kustomization,
+            # Bucket, S3Identity and S3Credentials CRDs
+            seaweedfs_operator_kustomization,
+            # ServiceMonitor + PrometheusRule
+            monitoring_crds_kustomization,
+            # The recorder's Cluster
+            cnpg_kustomization,
+        ),
+        description=(
+            "Home Assistant with its recorder Postgres, encrypted Restic/VolSync backups and its dedicated private "
+            "SeaweedFS S3 bucket."
+        ),
     )
     matrix_user_provisioner_artifact = artifact(
         "matrix-user-provisioner", matrix_user_provisioner.OUTPUT_DIR, matrix_user_provisioner.PINS_DIR
@@ -1737,10 +2115,7 @@ def generate_manifests(root: Path) -> None:
     matrix_user_provisioner.matrix_user_provisioner(
         flux_chart,
         write_directory(
-            root,
-            matrix_user_provisioner_artifact,
-            matrix_user_provisioner.chart,
-            components=[posixpath.relpath(matrix_user_provisioner.PINS_DIR, matrix_user_provisioner.OUTPUT_DIR)],
+            root, matrix_user_provisioner_artifact, matrix_user_provisioner.chart, include_copied_components=True
         ),
         external_secrets_operator_kustomization,
         matrix_kustomization,
@@ -1754,13 +2129,18 @@ def generate_manifests(root: Path) -> None:
         components=["./image-pins"],
         config_map_generator=[nix_cache_attic.NEXT_CONFIG_MAP, nix_cache_attic.ROTATORS_CONFIG_MAP],
     )
-    nix_cache_kustomization = nix_cache_flux_kustomizations.nix_cache(
+    nix_cache_kustomization = flux.flux_kustomization(
         flux_chart,
+        "nix-cache",
         nix_cache_directory,
-        cnpg_kustomization,
-        external_secrets_operator_kustomization,
-        seaweedfs_operator_kustomization,
-        piraeus_cluster_kustomization,
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            cnpg_kustomization,
+            external_secrets_operator_kustomization,
+            seaweedfs_operator_kustomization,
+            piraeus_cluster_kustomization,
+            cert_manager_environment_kustomization,
+        ),
     )
     sdr_artifact = artifact("sdr", f"{PARKED_ROOT}/sdr")
     parked_flux_kustomizations.sdr(flux_chart, sdr_artifact, external_secrets_operator_kustomization)
@@ -1778,15 +2158,13 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
     )
     google_mcp_artifact = artifact("google-mcp", google_mcp.OUTPUT_DIR, google_mcp.PINS_DIR)
-    google_mcp.google_mcp(
+    flux.flux_kustomization(
         flux_chart,
-        write_directory(
-            root,
-            google_mcp_artifact,
-            google_mcp.chart,
-            components=[posixpath.relpath(google_mcp.PINS_DIR, google_mcp.OUTPUT_DIR)],
-        ),
-        external_secrets_operator_kustomization,
+        google_mcp.NAME,
+        write_directory(root, google_mcp_artifact, google_mcp.chart, include_copied_components=True),
+        description="Gmail/Calendar MCP backend for Agentplane staging.",
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
     )
     study_casino_artifact = artifact("study-casino", study_casino_app.OUTPUT_DIR, study_casino_app.PINS_DIR)
     study_casino_kustomization = study_casino_app.study_casino(
@@ -1795,12 +2173,20 @@ def generate_manifests(root: Path) -> None:
             root,
             study_casino_artifact,
             study_casino_app.chart,
-            components=[posixpath.relpath(study_casino_app.PINS_DIR, study_casino_app.OUTPUT_DIR)],
+            include_copied_components=True,
             config_map_generator=study_casino_app.config_maps(root),
         ),
         cnpg_kustomization,
         external_secrets_operator_kustomization,
         seaweedfs_operator_kustomization,
+        cert_manager_environment_kustomization,
+    )
+    study_casino_vpa_artifact = artifact(study_casino_app.VPA_NAME, study_casino_app.VPA_OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        study_casino_app.VPA_NAME,
+        write_directory(root, study_casino_vpa_artifact, study_casino_app.vpa_chart),
+        depends_on=flux.flux_kustomization_depends_on_many(vpa_kustomization, study_casino_kustomization),
     )
     litellm_artifact = artifact("litellm", litellm_namespace.OUTPUT_DIR)
     litellm_kustomization = litellm_proxy.litellm(
@@ -1810,10 +2196,15 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
         monitoring_crds_kustomization,
         seaweedfs_operator_kustomization,
+        health_checks=[
+            *flux.health_checks(litellm_database_chart, ["Cluster"]),
+            *flux.health_checks(litellm_proxy_chart, ["Deployment", "HTTPRoute"]),
+        ],
     )
     aiquota_artifact = artifact("aiquota", aiquota.OUTPUT_DIR)
-    aiquota.aiquota(
+    flux.flux_kustomization(
         flux_chart,
+        aiquota.NAME,
         write_directory(
             root,
             aiquota_artifact,
@@ -1822,59 +2213,93 @@ def generate_manifests(root: Path) -> None:
             components=["./image-pins"],
             config_map_generator=[aiquota.CONFIG_CONFIG_MAP],
         ),
-        external_secrets_operator_kustomization,
-        kyverno_kustomization,
+        description="aiquota API with Claude and Codex quota through the CLIProxyAPI integration.",
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            # Materializes the narrow mirrored copies of the API bearer for its
+            # consumers; the source Secret stays SOPS-managed here.
+            external_secrets_operator_kustomization,
+            # Kyverno's failurePolicy: Fail webhooks admit the Deployment and HTTPRoute.
+            kyverno_kustomization,
+        ),
     )
     grocy_sf_user_perms_artifact = artifact(
         "grocy-sf-user-perms", grocy_user_perms.output_dir("sf"), grocy_user_perms.BASE_DIR, grocy_user_perms.PINS_DIR
     )
-    grocy_flux_kustomizations.grocy_sf_user_perms(flux_chart, grocy_sf_user_perms_artifact, grocy_sf_kustomization)
+    flux.flux_kustomization(
+        flux_chart,
+        "grocy-sf-user-perms",
+        grocy_sf_user_perms_artifact,
+        timeout="5m",
+        # bootstrap-never-converges: the Job's retries (no TTL) run from apply and Flux never recreates it.
+        depends_on=flux.flux_kustomization_depends_on_many(grocy_sf_kustomization),
+    )
     grocy_vallejo_user_perms_artifact = artifact(
         "grocy-vallejo-user-perms",
         grocy_user_perms.output_dir("vallejo"),
         grocy_user_perms.BASE_DIR,
         grocy_user_perms.PINS_DIR,
     )
-    grocy_flux_kustomizations.grocy_vallejo_user_perms(
-        flux_chart, grocy_vallejo_user_perms_artifact, grocy_vallejo_kustomization
+    flux.flux_kustomization(
+        flux_chart,
+        "grocy-vallejo-user-perms",
+        grocy_vallejo_user_perms_artifact,
+        timeout="5m",
+        # bootstrap-never-converges: the Job's retries (no TTL) run from apply and Flux never recreates it.
+        depends_on=flux.flux_kustomization_depends_on_many(grocy_vallejo_kustomization),
     )
     ha_mcp_artifact = artifact("ha-mcp", ha_mcp.OUTPUT_DIR, ha_mcp.PINS_DIR)
-    ha_mcp_kustomization = ha_mcp.ha_mcp(
+    ha_mcp_kustomization = flux.flux_kustomization(
         flux_chart,
-        write_directory(
-            root, ha_mcp_artifact, ha_mcp.chart, components=[posixpath.relpath(ha_mcp.PINS_DIR, ha_mcp.OUTPUT_DIR)]
+        ha_mcp.NAME,
+        write_directory(root, ha_mcp_artifact, ha_mcp.chart, include_copied_components=True),
+        timeout="5m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            external_secrets_operator_kustomization,
+            # the ServiceMonitor CRD
+            monitoring_crds_kustomization,
+            cert_manager_environment_kustomization,
         ),
-        external_secrets_operator_kustomization,
-        monitoring_crds_kustomization,
     )
     forgejo_token_rotation_artifact = artifact(
         "forgejo-token-rotation", forgejo_token_rotation.OUTPUT_DIR, forgejo_token_rotation.PINS_DIR
     )
-    forgejo_token_rotation.forgejo_token_rotation(
+    flux.flux_kustomization(
         flux_chart,
+        forgejo_token_rotation.NAME,
         write_directory(
             root,
             forgejo_token_rotation_artifact,
             forgejo_token_rotation.chart,
-            components=[posixpath.relpath(forgejo_token_rotation.PINS_DIR, forgejo_token_rotation.OUTPUT_DIR)],
+            include_copied_components=True,
             config_map_generator=[forgejo_token_rotation.CONFIG_MAP],
         ),
-        external_secrets_operator_kustomization,
+        retry_interval=None,
+        wait=None,
+        timeout="2m",
+        depends_on=flux.flux_kustomization_depends_on_many(
+            external_secrets_operator_kustomization, cert_manager_environment_kustomization
+        ),
     )
     haku_ui_image_webhook_artifact = artifact("haku-ui-image-webhook", haku_ui_image_webhook.OUTPUT_DIR)
-    haku_ui_image_webhook.haku_ui_image_webhook(
+    flux.flux_kustomization(
         flux_chart,
+        haku_ui_image_webhook.NAME,
         write_directory(root, haku_ui_image_webhook_artifact, haku_ui_image_webhook.chart),
-        external_secrets_operator_kustomization,
+        retry_interval=None,
+        wait=None,
+        depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
     )
     haku_workloads_artifact = artifact("haku-workloads", haku_workloads.OUTPUT_DIR)
     haku_workloads.haku_workloads(flux_chart, write_directory(root, haku_workloads_artifact, haku_workloads.chart))
     litellm_keys_tf_artifact = artifact("litellm-keys-tf", litellm_keys.OUTPUT_DIR)
-    litellm_keys_tf_kustomization = litellm_keys.litellm_keys_tf(
+    litellm_keys_tf_kustomization = flux.flux_kustomization(
         flux_chart,
+        "litellm-keys-tf",
         write_directory(root, litellm_keys_tf_artifact, siblings=["buildbuddy-org-admin-api-key.sops.yaml"]),
-        tofu_controller_kustomization,
-        litellm_kustomization,
+        timeout="20m",
+        depends_on=flux.flux_kustomization_depends_on_many(litellm_kustomization),
+        description="Provide the BuildBuddy org-admin API key used by LiteLLM's live-test sync.",
     )
     litellm_crossplane_keys_artifact = artifact("litellm-crossplane-keys", litellm_crossplane_keys.OUTPUT_DIR)
     litellm_crossplane_keys_kustomization = litellm_crossplane_keys.resources(
@@ -1898,14 +2323,26 @@ def generate_manifests(root: Path) -> None:
     )
     buildbuddy_provider_kustomization = buildbuddy_provider.resources(
         flux_chart,
-        write_directory(
-            root,
-            buildbuddy_provider_artifact,
-            buildbuddy_provider.chart,
-            components=[posixpath.relpath(buildbuddy_provider.PINS_DIR, buildbuddy_provider.OUTPUT_DIR)],
-        ),
+        write_directory(root, buildbuddy_provider_artifact, buildbuddy_provider.chart, include_copied_components=True),
         crossplane_provider_kustomization,
         litellm_kustomization,
+        cert_manager_environment_kustomization,
+    )
+    crossplane_provider_agentplane_artifact = artifact(
+        crossplane_provider_agentplane.NAME,
+        crossplane_provider_agentplane.OUTPUT_DIR,
+        crossplane_provider_agentplane.PINS_DIR,
+    )
+    crossplane_provider_agentplane_kustomization = crossplane_provider_agentplane.resources(
+        flux_chart,
+        write_directory(
+            root,
+            crossplane_provider_agentplane_artifact,
+            crossplane_provider_agentplane.chart,
+            include_copied_components=True,
+        ),
+        crossplane_provider_kustomization,
+        cert_manager_environment_kustomization,
     )
     litellm_buildbuddy_crossplane_artifact = artifact(
         litellm_buildbuddy_crossplane.NAME, litellm_buildbuddy_crossplane.OUTPUT_DIR
@@ -1916,18 +2353,6 @@ def generate_manifests(root: Path) -> None:
         buildbuddy_provider_kustomization,
         litellm_crossplane_keys_kustomization,
         litellm_keys_tf_kustomization,
-    )
-    litellm_buildbuddy_sync_artifact = artifact("litellm-buildbuddy-sync", litellm_buildbuddy_sync.OUTPUT_DIR)
-    litellm_buildbuddy_sync_module = terraform.gitops_module(litellm_buildbuddy_sync.TF_MODULE)
-    litellm_buildbuddy_sync.resources(
-        flux_chart,
-        write_directory(
-            root,
-            litellm_buildbuddy_sync_artifact,
-            functools.partial(litellm_buildbuddy_sync.chart, module=litellm_buildbuddy_sync_module),
-        ),
-        tofu_controller_kustomization,
-        litellm_crossplane_keys_kustomization,
     )
     haku_workspaces_app_artifact = artifact("haku-workspaces-app", haku_workspaces.OUTPUT_DIR)
     haku_workspaces.haku_workspaces(
@@ -1950,6 +2375,7 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
         monitoring_crds_kustomization,
         seaweedfs_operator_kustomization,
+        cert_manager_environment_kustomization,
     )
     agentplane_staging_artifact = artifact("agentplane-staging", staging.LAYOUT.output_dir)
     agentplane_staging_kustomization = staging.agentplane_staging(
@@ -1958,24 +2384,43 @@ def generate_manifests(root: Path) -> None:
         agentplane_staging_health_checks,
         agentplane_crds_kustomization,
         cert_manager_trust_kustomization,
+        cert_manager_environment_kustomization,
         cnpg_kustomization,
         external_secrets_operator_kustomization,
         kyverno_kustomization,
         monitoring_crds_kustomization,
         litellm_crossplane_keys_kustomization,
+        crossplane_provider_agentplane_kustomization,
+    )
+    archive_artifact = artifact(gaffer_archive.NAME, gaffer_archive.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        gaffer_archive.NAME,
+        write_directory(root, archive_artifact, gaffer_archive.chart),
+        depends_on=flux.flux_kustomization_depends_on_many(
+            agentplane_staging_kustomization, external_secrets_operator_kustomization
+        ),
+        namespace=gaffer_archive.GITHUB_APP_NAMESPACE,
+        post_build=gaffer_archive.github_app_ids(),
+    )
+    agentplane_staging_vpa_artifact = artifact(staging_vpa.NAME, staging_vpa.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        staging_vpa.NAME,
+        write_directory(root, agentplane_staging_vpa_artifact, staging_vpa.chart),
+        depends_on=flux.flux_kustomization_depends_on_many(vpa_kustomization, agentplane_staging_kustomization),
     )
     agentplane_staging_delivery_artifact = artifact(
         "agentplane-staging-delivery", staging.LAYOUT.delivery_output_dir, staging.LAYOUT.image_pins
     )
-    runner_gateway_workload.serving(
+    flux.flux_kustomization(
         flux_chart,
+        agentplane_staging_delivery_artifact.name,
         write_directory(
-            root,
-            agentplane_staging_delivery_artifact,
-            staging.delivery_chart,
-            components=[posixpath.relpath(staging.LAYOUT.image_pins, staging.LAYOUT.delivery_output_dir)],
+            root, agentplane_staging_delivery_artifact, staging.delivery_chart, include_copied_components=True
         ),
-        agentplane_staging_kustomization,
+        timeout="10m",
+        depends_on=flux.flux_kustomization_depends_on_many(agentplane_staging_kustomization),
     )
     public_coder_agent_access_artifact = artifact("public-coder-agent-access", public_coder_app.ACCESS_DIR)
     public_coder_agent_access_kustomization = public_coder_app.public_coder_agent_access(
@@ -2000,11 +2445,8 @@ def generate_manifests(root: Path) -> None:
         "cli-proxy-api": cli_proxy_api_kustomization,
         "clickhouse": clickhouse_kustomization,
         "cnpg-system": cnpg_kustomization,
-        "ducktape-flux": None,
         "external-dns": external_dns_kustomization,
         "haku-console": haku_console_kustomization,
-        # Bootstrap roots have no generated owner Kustomization to depend on.
-        "flux-system": None,
         "forgejo": forgejo_kustomization,
         "gatus": gatus_kustomization,
         "grocy-sf": grocy_sf_kustomization,
@@ -2029,16 +2471,15 @@ def generate_manifests(root: Path) -> None:
         "study-casino": study_casino_kustomization,
         "tana-mcp": tana_mcp_kustomization,
     }
-    binding_delegation.add_flux_kustomizations(
-        flux_chart, staging.ENV, namespace_dependencies, staging_assignable_grants
+    binding_delegation.write_delegations(
+        root, flux_chart, staging.ENV, namespace_dependencies, staging.ASSIGNABLE_GRANTS
     )
-    agent_namespace_rbac.write_manifests(root)
-    agent_namespace_rbac.add_flux_kustomizations(flux_chart, claude_rbac_kustomization)
-    # The retired devbox artifact is intentionally empty so its existing inventory can be pruned.
+    agent_namespace_rbac.write_namespace_bindings(root, flux_chart, claude_rbac_kustomization)
     write_artifact_generators(
         root,
         ducktape=[
             agentplane_staging_artifact,
+            archive_artifact,
             agentplane_staging_delivery_artifact,
             agentplane_staging_db_backups_artifact,
             monitoring_stack_artifact,
@@ -2049,8 +2490,6 @@ def generate_manifests(root: Path) -> None:
             claude_rbac_artifact,
             authentik_artifact,
             authentik_tf_artifact,
-            sso_providers_artifact,
-            agent_machine_access_artifact,
             cert_manager_artifact,
             cert_manager_environment_artifact,
             cnpg_artifact,
@@ -2062,24 +2501,24 @@ def generate_manifests(root: Path) -> None:
             external_secrets_config_artifact,
             external_secrets_operator_artifact,
             forgejo_artifact,
-            gitlab_spike_dependencies_artifact,
-            gitlab_spike_app_artifact,
-            gitlab_spike_bootstrap_artifact,
-            gitlab_spike_gitops_artifact,
-            gitlab_spike_integrations_artifact,
+            gitlab_dependencies_artifact,
+            gitlab_app_artifact,
+            gitlab_bootstrap_artifact,
+            gitlab_gitops_artifact,
+            gitlab_integrations_artifact,
             forgejo_images_artifact,
-            forgejo_images_workspace_artifact,
             gateway_artifact,
             kyverno_artifact,
             litellm_keys_tf_artifact,
             litellm_crossplane_keys_artifact,
-            litellm_buildbuddy_sync_artifact,
             buildbuddy_provider_artifact,
+            crossplane_provider_agentplane_artifact,
             litellm_buildbuddy_crossplane_artifact,
             reflector_artifact,
             seaweedfs_cluster_artifact,
             seaweedfs_operator_artifact,
             tofu_controller_artifact,
+            tofu_controller_vpa_artifact,
             tofu_state_db_artifact,
             mcp_oauth_state_artifact,
             valkey_artifact,
@@ -2117,6 +2556,7 @@ def generate_manifests(root: Path) -> None:
             kubectl_passthrough_mcp_artifact,
             loki_read_proxy_artifact,
             plaid_mcp_artifact,
+            roaming_node_controller_artifact,
             public_coder_agent_access_artifact,
             session_archive_artifact,
             session_backup_artifact,
@@ -2124,9 +2564,9 @@ def generate_manifests(root: Path) -> None:
             airlock_artifact,
             alloy_otlp_bearer_artifact,
             agent_shared_rbac_artifact,
-            agent_shared_secrets_artifact,
             aiquota_artifact,
             clickhouse_grafana_artifact,
+            attendant_artifact,
             atuin_artifact,
             atuin_user_provisioner_artifact,
             authentik_db_backups_artifact,
@@ -2152,9 +2592,6 @@ def generate_manifests(root: Path) -> None:
             gaffer_private_source_artifact,
             gatus_artifact,
             github_tf_artifact,
-            github_branch_protection_artifact,
-            github_secrets_sync_artifact,
-            flux_webhook_token_artifact,
             github_exporter_artifact,
             att_gateway_exporter_artifact,
             att_gateway_access_code_artifact,
@@ -2168,6 +2605,7 @@ def generate_manifests(root: Path) -> None:
             haku_ui_image_webhook_artifact,
             haku_workloads_artifact,
             haku_workspaces_app_artifact,
+            host_firewall_artifact,
             haku_ci_artifact,
             headlamp_app_artifact,
             infra_drift_artifact,
@@ -2176,6 +2614,7 @@ def generate_manifests(root: Path) -> None:
             kube_system_artifact,
             kubevirt_cdi_operator_artifact,
             kubevirt_operator_artifact,
+            kubevirt_vpa_artifact,
             langfuse_artifact,
             matrix_app_artifact,
             matrix_user_provisioner_artifact,
@@ -2191,6 +2630,7 @@ def generate_manifests(root: Path) -> None:
             monitoring_tempo_artifact,
             node_feature_discovery_artifact,
             oci_cache_artifact,
+            checkpoint_artifact,
             ollama_app_artifact,
             piraeus_operator_artifact,
             piraeus_cluster_artifact,
@@ -2202,14 +2642,15 @@ def generate_manifests(root: Path) -> None:
             seaweedfs_pr_visuals_bucket_artifact,
             ssh_mcp_artifact,
             study_casino_artifact,
+            study_casino_vpa_artifact,
             talos_cloud_controller_manager_artifact,
             user_agentydragon_artifact,
-            vector_talos_logs_artifact,
+            talos_logs_artifact,
             vpa_artifact,
+            flux_system_vpa_artifact,
+            agentplane_staging_vpa_artifact,
             website_artifact,
             home_switch_module,
-            gitlab_spike_module,
-            litellm_buildbuddy_sync_module,
         ],
         flux_system=[external_creds_artifact],
     )
@@ -2218,7 +2659,9 @@ def generate_manifests(root: Path) -> None:
 
 
 def main() -> None:
-    generate_manifests(get_build_workspace_directory())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output-root", type=Path, default=get_build_workspace_directory())
+    generate_manifests(parser.parse_args().output_root)
 
 
 if __name__ == "__main__":

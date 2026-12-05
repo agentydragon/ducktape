@@ -1,8 +1,9 @@
 //! Small Bazel entry point for the canonical analysis projection.
 
+use analysis_thread::run_analysis_command;
 use clap::{CommandFactory, FromArgMatches, Parser};
-use swc_common::{GLOBALS, Globals};
-use transform_command::{ProjectAnalysisArgs, validate_transform_arg_matches};
+use transform_command::ProjectAnalysisArgs;
+use transform_inputs::validate_transform_arg_matches;
 
 #[derive(Parser)]
 struct Args {
@@ -11,18 +12,11 @@ struct Args {
 }
 
 fn main() -> std::process::ExitCode {
-    GLOBALS.set(&Globals::default(), || {
+    run_analysis_command(|| {
         let matches = Args::command().get_matches();
-        let result = (|| -> anyhow::Result<()> {
-            validate_transform_arg_matches(&matches)?;
-            Args::from_arg_matches(&matches)?.project.run()
-        })();
-        match result {
-            Ok(()) => std::process::ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("{error:#}");
-                std::process::ExitCode::FAILURE
-            }
-        }
+        validate_transform_arg_matches(&matches)?;
+        Args::from_arg_matches(&matches)?
+            .project
+            .run(&mut std::io::stderr())
     })
 }

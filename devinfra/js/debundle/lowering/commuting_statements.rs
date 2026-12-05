@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use analysis::analysis_inputs::{
+use analysis_vocabulary::inputs::{
     CommutingEndpoint, CommutingStatementsRef, ResolvedCommutingStatements,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -15,7 +15,8 @@ use js_ast::{source_unit_ordinal_for_statement, split_var_declarators};
 use selector_outcome::Outcome as SelectorOutcome;
 use selector_resolve::{Chunk as SelectorChunk, EntityIndex};
 use source_identity::{SourceUnitOrdinal, StatementId};
-use spec::{CommutingStatementsContract, ResolvedMemberSelector, SourceUnitSelector};
+use spec::ResolvedMemberSelector;
+use spec::input_contracts::{CommutingStatementsContract, SourceUnitSelector};
 use swc_ecma_ast::{Module, ModuleItem};
 
 use frontend_elaboration::{ResolvedMemberSite, select_one_declared_binding};
@@ -26,7 +27,7 @@ use frontend_elaboration::{ResolvedMemberSite, select_one_declared_binding};
 /// the entry and endpoint.
 pub(super) fn resolve_chunk_commuting_statements(
     chunk_name: &str,
-    body: &[ModuleItem],
+    module: &Module,
     contracts: &[CommutingStatementsContract],
     graph_provenance: Option<&GraphProvenance>,
     resolved_member_sites: &BTreeMap<(String, String), Vec<ResolvedMemberSite>>,
@@ -38,13 +39,8 @@ pub(super) fn resolve_chunk_commuting_statements(
     let spec_path = graph_provenance
         .context("commuting statements require graph provenance")?
         .author_spec_path()?;
-    let module = Module {
-        span: Default::default(),
-        body: body.to_vec(),
-        shebang: None,
-    };
-    let structural = analysis::facts::collect_chunk_source_facts(&module, None);
-    let selector_chunk = SelectorChunk::new(chunk_name, &module, structural);
+    let body = &module.body;
+    let selector_chunk = SelectorChunk::new(chunk_name, module);
     let mut seen_pairs = BTreeMap::<(SourceUnitOrdinal, SourceUnitOrdinal), usize>::new();
     let mut chunk_pairs = Vec::with_capacity(contracts.len());
     for (input_index, contract) in contracts.iter().enumerate() {
@@ -111,7 +107,7 @@ fn resolve_source_unit_endpoint(
             let parsed = spec_resolution::parse_anonymous_selector(
                 endpoint_id,
                 format!("<anonymous source_match in {endpoint_id}>"),
-                &spec::AnonymousStatementSelector {
+                &spec::annotations::AnonymousStatementSelector {
                     match_source: claim.match_source.clone(),
                     identifiers: claim.identifiers,
                     target_binding: None,

@@ -1,0 +1,71 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "sandboxinventory",
+    srcs = ["inventory.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/sandboxinventory",
+    visibility = ["//agentplane/session_dispatcher/internal/app:__pkg__"],
+    deps = [
+        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/identity/auth",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/sandboxes/api",
+        "//agentplane/session_dispatcher/dispatcher",
+        "@com_github_sethvargo_go_retry//:go-retry",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/emptypb",
+    ],
+)
+
+go_test(
+    name = "sandboxinventory_test",
+    srcs = ["inventory_test.go"],
+    embed = [":sandboxinventory"],
+    deps = [
+        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/sandboxes/api",
+    ],
+)
+
+go_test(
+    name = "delivery_integration_test",
+    size = "medium",
+    srcs = ["delivery_integration_test.go"],
+    embed = [":sandboxinventory"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/environments/testing/servicetest",
+        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
+        "//agentplane/net/peertls/testing",
+        "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/postgres/wakeups",
+        "//agentplane/proto:command_go_proto",
+        "//agentplane/proto:environment_lifecycle_go_proto",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/proto:session_go_proto",
+        "//agentplane/sandboxes/api",
+        "//agentplane/session_dispatcher/dispatcher",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/session_dispatcher/internal/placement",
+        "//agentplane/session_dispatcher/internal/store",
+        "//agentplane/session_dispatcher/migrations",
+        "//agentplane/testing/grpcserver",
+        "//agentplane/testing/kubeapiserver",
+        "//agentplane/testing/postgres",
+        "@com_github_google_uuid//:uuid",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/runtime",
+        "@io_k8s_apimachinery//pkg/util/wait",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//credentials",
+    ],
+)

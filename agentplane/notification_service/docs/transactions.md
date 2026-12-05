@@ -1,0 +1,84 @@
+# Source and subscription transaction contract
+
+This contract governs source writes, the matching and projection boundaries inside the Notification
+Service, and the order of a mailbox append and its checkpoint. The mailboxes belong to the Session
+Dispatcher; this service holds subscriptions, source state and source scheduling.
+
+## Authority and participants
+
+`internal/transaction.Runner` owns begin, commit and rollback for Notification
+Service writes. Production wiring shares one runner between `internal/subscriptionstore.Store`, GitHub state
+and the GitHub fanout coordinator. It delegates the SQL lifecycle to
+`postgres.Transaction`; participants do not own that lifecycle. Its callback
+receives a concrete `transaction.Tx` wrapping an unexported `*sql.Tx`, with only
+`QueryContext`, `QueryRowContext` and `ExecContext`.
+There is no unwrap, commit, rollback, begin or database accessor on this capability.
+SQL argument lists use the driver's variadic SQL values; domain boundaries remain
+closed typed sums.
+
+Participant methods accept `transaction.Tx` and perform their writes directly.
+An operation opens one runner callback at its outer boundary; a participant never
+calls another transaction-opening method from that callback. Reads outside a write
+transaction may use the database directly. Lease and notification helpers consume
+only the query/exec capability they need.
+
+`internal/sources/github/publication` owns the concrete GitHub wake publication
+adapter and subscription initialization participants. It does not import `internal/subscriptionstore`.
+GitHub state calls the wake adapter explicitly in its transaction.
+
+`internal/sources/github/publication/fanout.Coordinator` owns fact-based delivery matching,
+recording, ingestion, observation projection and retention. It holds the database,
+shared runner, `internal/subscriptionstore.Store` and the `internal/mailbox` appender.
+Source-owned projectors build the event to append and the checkpoint step in the same operation.
+
+Subscription creation accepts the closed `sourceadapter.Authorization` sum:
+`ActionsAuthorization` or `GitHubAuthorization`. Sourceadapter dispatches source
+locking, binding and initialization explicitly. `internal/subscriptionstore` owns
+idempotency replay, quotas and the subscription insert. Replay returns before
+source grants or snapshots are written; new GitHub subscriptions establish their
+grant before the subscription insert. Binding values use the existing relational
+columns in `model.SubscriptionBinding`.
+
+The common `model` package retains owner, destination and provider-neutral persistence values used
+throughout the transaction, codecs, fanout and projection. Subscription lifecycle and persistence types
+belong to `internal/subscriptionstore`; shared values stay at the common owner.
+GitHub-only values and their codecs belong in
+`internal/sources/github/{model,storagecodec}`. Mixed RPC/subscription sums belong
+at an explicit typed adapter boundary that can import both domains. Neither domain
+imports that adapter. Providers remain explicitly wired.
+
+## Mailbox append, then checkpoint
+
+A source never writes entries to this service's database. It appends each event to the Session's
+mailbox through `internal/mailbox.Append`, then advances its checkpoint in a fenced transaction. The
+two cross databases, so the append goes first and the checkpoint second. A crash between them repeats
+the append, which is idempotent: the Dispatcher keys an entry by Session, provider and source event key,
+replays the stored entry for the same payload, and adds the subscription ID to it. A second matching
+subscription therefore adds only its subscription association.
+
+The checkpoint transaction rechecks the claim, the subscription version and the access and generation
+fences. If one has moved, the appended entries stay in the mailbox, the checkpoint does not advance and
+the subscription is scheduled again. GitHub's checkpoint is a set of delivered deliveries and
+observations (`github_subscription_delivery`, `github_subscription_observation`), not a position, so a
+fact committed later can still bring in the deliveries that waited for it.
+
+## Atomicity, ordering and wakeups
+
+Every combined GitHub fact and subscription write takes the GitHub ingress advisory lock
+first, then subscription rows in stable ID order. GitHub network calls finish before
+entering the callback. Source claims, subscription versions, access and generation
+fences, checkpoint, scheduling and wake publication share one transaction. Recheck
+fences after writes, before returning success; expiry rolls back the whole page,
+including facts, checkpoint and schedule changes and transactional notifications. Entries already
+appended to a mailbox are not rolled back.
+
+A successful refresh settles `next_attempt` to SQL NULL. Changed facts publish
+wakeups before commit. Quiet workers wait on committed notifications or a real due
+deadline; retry timers cover storage failures only.
+
+Webhook ingress verifies and digests the complete signed request before its transaction.
+The receipt identity, digest, compact fact and subject/revision links commit together; with
+zero body retention the transaction stores no request body. Body cleanup backfills legacy facts
+first and nulls only bodies whose facts exist. It leaves receipt positions, digests, links and
+the delivery and observation checkpoints intact. Receipt cleanup at fact retention remains a separate
+operation.

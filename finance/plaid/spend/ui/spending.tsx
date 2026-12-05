@@ -7,6 +7,7 @@ import {
   Group,
   NumberInput,
   Paper,
+  SegmentedControl,
   SimpleGrid,
   Skeleton,
   Stack,
@@ -14,21 +15,27 @@ import {
   Title,
 } from "@mantine/core";
 
-import type { AllowanceView, CardView, SpendTransactionsView, SpendView } from "./schema";
+import type { ActiveAllowance, CardView, RecentSpending, SpendView } from "./schema";
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
 
-import { Metric, Money, SignalLabel, time, periodLabels, type Signal } from "./spend_display";
+import {
+  coverageIssueText,
+  linkedSyncDescription,
+  Metric,
+  Money,
+  SignalLabel,
+  time,
+  periodLabels,
+  type Signal,
+} from "./spend_display";
 import { SpendingHistoryChart } from "./SpendingHistoryChart";
 import type { AllowancePeriodId, EstimatePeriodId } from "./types";
 
 function cardTitle(card: CardView): string {
   return `${card.label || card.account_name || "Card"}${card.mask ? ` ···· ${card.mask}` : ""}`;
 }
-function spendPeriod(allowance: AllowanceView, periodId: AllowancePeriodId) {
+function spendPeriod(allowance: ActiveAllowance, periodId: AllowancePeriodId) {
   return allowance.spend_periods.find((report) => report.period.id === periodId);
-}
-function pacePeriod(allowance: AllowanceView, periodId: AllowancePeriodId) {
-  return allowance.recorded_pace_periods.find((report) => report.period.id === periodId);
 }
 function signalFor(available: number, projected: number): Signal {
   return available <= 0 ? "exceeded" : projected < 0 ? "warning" : "normal";
@@ -40,7 +47,7 @@ function PurchaseCheck({
   onPurchaseChange,
   estimateLoading,
 }: {
-  allowance: AllowanceView;
+  allowance: ActiveAllowance;
   purchase: number | string;
   onPurchaseChange: (value: number | string) => void;
   estimateLoading: boolean;
@@ -49,7 +56,7 @@ function PurchaseCheck({
   const valid = typeof purchase === "number" && purchase >= 0 && Number.isSafeInteger(cents);
   const available = allowance.available_minor_units;
   const projected = allowance.forecast.projected_cycle_end_minor_units;
-  const after = valid && available != null ? available - cents : null;
+  const after = valid ? available - cents : null;
   const projectedAfter = valid && projected != null ? projected - cents : null;
   const signal =
     after != null
@@ -113,7 +120,7 @@ function PurchaseCheck({
                 {estimateLoading && after > 0 ? (
                   <Skeleton height={20} width={112} radius="xl" />
                 ) : (
-                  signal && <SignalLabel signal={signal} />
+                  signal && <SignalLabel signal={signal} remainingMinorUnits={after} />
                 )}
               </Group>
               <Text size="sm">
@@ -152,22 +159,17 @@ function PurchaseCheck({
 
 function AllowancePanel({
   allowance,
+  recent,
   purchase,
   onPurchaseChange,
   estimateLoading,
 }: {
-  allowance: AllowanceView;
+  allowance: ActiveAllowance;
+  recent: RecentSpending;
   purchase: number | string;
   onPurchaseChange: (value: number | string) => void;
   estimateLoading: boolean;
 }) {
-  if (allowance.status !== "active" || allowance.available_minor_units == null) {
-    return (
-      <Alert color="yellow" title="Allowance unavailable">
-        {allowance.note || "The allowance cannot be calculated right now. Check account sync before relying on it."}
-      </Alert>
-    );
-  }
   const m = (value: number | null | undefined) => <Money value={value} currency={allowance.currency} />;
   const available = allowance.available_minor_units;
   const projected = allowance.forecast.projected_cycle_end_minor_units;
@@ -175,7 +177,7 @@ function AllowancePanel({
     ? (allowance.spending_signal as Signal)
     : null;
   const cycleSpend = spendPeriod(allowance, "credit_cycle");
-  const selectedPace = pacePeriod(allowance, allowance.forecast.basis_period.id);
+  const selectedPace = recent.periods.find((report) => report.period.id === allowance.forecast.basis_period.id);
   const unmatched = selectedPace?.unmatched_charges;
   const historyPeriods = [
     { id: "rolling_7d", label: "LAST 7 DAYS" },
@@ -211,7 +213,7 @@ function AllowancePanel({
               {estimateLoading ? (
                 <Skeleton height={20} width={112} radius="xl" />
               ) : signal ? (
-                <SignalLabel signal={signal} />
+                <SignalLabel signal={signal} remainingMinorUnits={available} />
               ) : (
                 <Badge color="gray" variant="light">
                   Pace warming up
@@ -222,13 +224,16 @@ function AllowancePanel({
               {m(available)}
             </Text>
             <Text size="sm" c="teal.0">
-              {available <= 0 ? "You're past your available allowance." : "Includes posted and pending purchases."}
+              Includes posted and pending purchases.
             </Text>
             <Divider color="teal.6" />
             <Text size="sm">Next credit: {time(allowance.next_credit_at)}</Text>
-            <Text size="xs" c="teal.0">
-              Oldest account sync: {time(allowance.last_synced_at)}.
-            </Text>
+            <Group gap="xs">
+              <Text size="xs" c="teal.0">
+                Oldest linked sync: {time(allowance.last_synced_at)}.
+              </Text>
+              <HelpTooltip topic="Linked sync time" description={linkedSyncDescription} />
+            </Group>
           </Stack>
         </Paper>
         <Paper component="section" aria-label="Spending pace" withBorder radius="lg" p="xl">
@@ -398,8 +403,8 @@ function AllowancePanel({
                 })}
               </SimpleGrid>
               <Text size="sm" c="dimmed">
-                {m(allowance.unmatched_refunds_minor_units)} of unlinked refunds are excluded from the balance. Oldest
-                account sync: {time(allowance.last_synced_at)}. Plaid data can lag or be misclassified.
+                {m(allowance.unmatched_refunds_minor_units)} of unlinked refunds are excluded from the balance. Plaid
+                data can lag or be misclassified.
               </Text>
             </Stack>
           </Accordion.Panel>
@@ -466,13 +471,42 @@ function SpendCard({ card }: { card: CardView }) {
   );
 }
 
+function RecordedSpending({ recent }: { recent: RecentSpending }) {
+  return (
+    <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+      {recent.periods.map((report) => (
+        <Paper withBorder radius="lg" p="lg" key={report.period.id}>
+          <Stack gap="xs">
+            <Metric
+              label={periodLabels[report.period.id]}
+              value={<Money value={report.recorded_spend_minor_units} currency={recent.currency} />}
+              detail={`${report.period.start} to ${report.period.end}`}
+            />
+            <Text size="sm">
+              {report.observed_daily_minor_units == null ? (
+                "Pace unavailable"
+              ) : (
+                <>
+                  <Money value={report.observed_daily_minor_units} currency={recent.currency} /> / day
+                </>
+              )}
+            </Text>
+            {report.unmatched_charges && report.unmatched_charges.count > 0 && (
+              <Text size="xs" c="dimmed">
+                Unmatched: {report.unmatched_charges.count} (
+                <Money value={report.unmatched_charges.amount_minor_units} currency={recent.currency} />)
+              </Text>
+            )}
+          </Stack>
+        </Paper>
+      ))}
+    </SimpleGrid>
+  );
+}
+
 export function SpendingPage({
   view,
-  connectionState,
   error,
-  transactions,
-  transactionsLoading,
-  transactionsError,
   estimatePeriodId,
   estimatePending,
   purchase,
@@ -480,11 +514,7 @@ export function SpendingPage({
   onEstimatePeriodChange,
 }: {
   view: SpendView | null;
-  connectionState: string;
   error: string | null;
-  transactions: SpendTransactionsView | null;
-  transactionsLoading: boolean;
-  transactionsError: string | null;
   estimatePeriodId: EstimatePeriodId;
   estimatePending: boolean;
   purchase: number | string;
@@ -492,44 +522,77 @@ export function SpendingPage({
   onEstimatePeriodChange: (periodId: EstimatePeriodId) => void;
 }) {
   const cards = view?.cards || [];
+  const spending = view?.spending;
+  const allowance = spending?.status === "complete" ? spending.allowance : null;
   return (
     <Stack gap="xl">
-      <Group justify="space-between" gap="md">
-        <Title order={1} size="h3">
-          Flexible spending
-        </Title>
-        <Badge color={connectionState === "Live updates" ? "teal" : "gray"} variant="dot" aria-live="polite">
-          {connectionState}
-        </Badge>
-      </Group>
-      {view?.allowance?.status === "active" && (
-        <SpendingHistoryChart
-          transactions={transactions?.requested_period_id === estimatePeriodId ? transactions : null}
-          allowance={view.allowance}
-          loading={transactionsLoading || transactions?.requested_period_id !== estimatePeriodId}
-          error={transactionsError}
-          periodId={estimatePeriodId}
-          onPeriodChange={onEstimatePeriodChange}
-        />
-      )}
+      {view && spending?.status !== "unconfigured" && <SpendingHistoryChart revision={view.generated_at} />}
       {error && (
         <Alert color="red" title="Couldn't refresh your view">
           {error}. Showing the most recent data we have.
         </Alert>
       )}
-      {view?.allowance ? (
+      {spending?.status === "complete" && allowance?.status === "active" ? (
         <>
-          {view.allowance.status === "active" && view.allowance.note && (
+          {allowance.note && (
             <Alert color="yellow" title="Allowance needs review" style={{ overflowWrap: "anywhere" }}>
-              {view.allowance.note}
+              {allowance.note}
             </Alert>
           )}
+          <Group gap="xs">
+            <Text size="sm">Estimate window</Text>
+            <HelpTooltip
+              topic="Estimate window"
+              description="Choose the window for recorded spending pace and balance forecast; the graph history is controlled separately."
+            />
+            <SegmentedControl
+              aria-label="Estimate window"
+              size="xs"
+              value={estimatePeriodId}
+              onChange={(value) => onEstimatePeriodChange(value as EstimatePeriodId)}
+              data={[
+                { value: "rolling_7d", label: "7 days" },
+                { value: "rolling_30d", label: "30 days" },
+              ]}
+            />
+          </Group>
           <AllowancePanel
-            allowance={view.allowance}
+            allowance={allowance}
+            recent={spending.recent}
             purchase={purchase}
             onPurchaseChange={onPurchaseChange}
             estimateLoading={estimatePending && !error}
           />
+        </>
+      ) : spending?.status === "partial" || spending?.status === "unavailable" ? (
+        <>
+          <Alert
+            color="yellow"
+            title={
+              spending.status === "partial" ? "Recorded flexible spending · partial coverage" : "Spending unavailable"
+            }
+          >
+            <Stack gap={4}>
+              {spending.account_issues.map((issue, index) => (
+                <Text key={index} size="sm">
+                  {coverageIssueText(issue)}
+                </Text>
+              ))}
+              <Text size="sm">
+                {spending.status === "partial"
+                  ? "The allowance balance and forecast are unavailable."
+                  : spending.reason === "source_unavailable"
+                    ? "The spending source could not be read."
+                    : "No recent spending data is available."}
+              </Text>
+            </Stack>
+          </Alert>
+          {spending.status === "partial" && <RecordedSpending recent={spending.recent} />}
+        </>
+      ) : spending?.status === "complete" && allowance?.status === "pending_activation" ? (
+        <>
+          <Alert title="Allowance scheduled">Starts {allowance.activation_at}.</Alert>
+          <RecordedSpending recent={spending.recent} />
         </>
       ) : (
         <Alert color="yellow" title="No flexible allowance yet">

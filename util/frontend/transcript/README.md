@@ -41,7 +41,9 @@ own decoding, grouping, fetching, loading/error UI and any provisional tail.
   releases that pinned target, including any nested-landmark lookup, so anchor
   restoration cannot undo the reader's movement.
 - `earlier` offers optional prepend loading near the start; `tail` holds provisional
-  content or an empty state. The library owns neither API nor cursor semantics.
+  content or an empty state. The library owns neither API nor cursor semantics. A reader
+  scrolled into a tail below the last row is anchored to the tail, which may be taller than
+  the viewport.
 - `diagnostics` optionally receives geometry and interaction events. Applications can pass a
   `HistoryRecorder` directly; the virtualized history installs no recorder by itself.
 - `HistoryRecorder` provides bounded, opt-in User Timing, browser-performance, and layout capture.
@@ -51,3 +53,9 @@ own decoding, grouping, fetching, loading/error UI and any provisional tail.
 The viewport exposes `data-scroll-mode` and `data-layout-settled` for browser
 checks. A settled layout has measured the mounted rows, reconciled the reader's
 position and finished loading their marked (`aria-busy`) content.
+
+**Gotcha:** settled does not wait for lines a `CodeBlock` has not drawn yet.
+CodeMirror measures only the lines it draws, near the visible part, and its
+estimate for the rest is off for wrapped text, so an expanded block keeps
+changing height as scrolling draws them. A browser check that scrolls must
+first draw the block end to end: scroll its last line into view and wait for it.

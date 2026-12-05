@@ -13,10 +13,11 @@ from github.GithubException import UnknownObjectException
 
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
 from devinfra.ci import sync_pins
-from devinfra.ci.artifacts import Artifact, Pin, Sources
+from devinfra.ci.artifacts import Artifact, Pin, Sources, release_asset_url
 from devinfra.ci.pin_publication import Configuration
 from devinfra.ci.pin_publication_test_support import SOURCE, normal, output, release as release_row, run
-from devinfra.ci.plan_releases import content_hash, content_tag
+from devinfra.ci.plan_releases import content_hash
+from devinfra.ci.release_content_hash import content_tag
 from devinfra.ci.sync_pins import missing_wheel_imports
 
 BUILD = str(invocation_id(run_id="200", attempt="1", role="build"))
@@ -31,39 +32,49 @@ def _wheel(files: dict[str, str]) -> bytes:
 
 
 @pytest.mark.parametrize(
-    ("old_util", "old_ws", "old_gmail", "expected"),
+    ("util_files", "hook_source", "expected"),
     [
-        (True, True, True, []),
-        (False, True, True, ["ws imports util.agent_sandbox", "gmail-archiver imports util.fmt"]),
-        (False, False, True, ["gmail-archiver imports util.fmt"]),
-        (False, False, False, []),
+        ({"util/otel.py": ""}, "from util.otel import JsonlSpanExporter", []),
+        ({"util/otel/__init__.py": ""}, "from util.otel import JsonlSpanExporter", []),
+        ({}, "from util.otel import JsonlSpanExporter", ["ducktape-git-hooks imports util.otel"]),
+        ({}, "from util import otel", ["ducktape-git-hooks imports util.otel"]),
+        ({}, "import logging", []),
     ],
 )
 def test_util_pin_waits_for_released_wheel_consumers(
-    old_util: bool, old_ws: bool, old_gmail: bool, expected: list[str]
+    util_files: dict[str, str], hook_source: str, expected: list[str]
 ) -> None:
-    util_files = {"util/agent_sandbox.py": "", "util/fmt.py": ""} if old_util else {}
-    consumers = {
-        "ws": _wheel({"devinfra/ws/cli.py": "from util.agent_sandbox import CLAIMS_PLURAL" if old_ws else ""}),
-        "gmail-archiver": _wheel(
-            {
-                "gmail_archiver/main.py": "from util.fmt import format_truncation_suffix" if old_gmail else "",
-                "gmail_archiver/planners/doordash.py": "",
-            }
-        ),
-    }
-    assert missing_wheel_imports(_wheel(util_files), consumers) == expected
+    hooks = _wheel({"devinfra/precommit/git_hook.py": hook_source})
+    assert missing_wheel_imports(_wheel(util_files), hooks) == expected
 
 
-@pytest.mark.parametrize("migrated_consumers", [False, True])
+@pytest.mark.parametrize(
+    ("new_util", "new_hooks", "util_has_otel", "hooks_import_otel", "hooks_available", "advance"),
+    [
+        (True, False, False, True, True, False),  # Existing hooks block removal of util.otel.
+        (False, True, False, True, True, False),  # New hooks cannot add an unavailable import.
+        (True, True, True, True, True, True),  # Both pins advance when the proposed pair is compatible.
+        (True, True, False, False, True, True),  # A migrated hooks wheel allows util.otel removal.
+        (True, False, True, False, False, False),  # Missing hooks wheel blocks the util update.
+    ],
+)
 def test_pin_sync_never_publishes_incompatible_wheel_set(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, migrated_consumers: bool
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    new_util: bool,
+    new_hooks: bool,
+    util_has_otel: bool,
+    hooks_import_otel: bool,
+    hooks_available: bool,
+    advance: bool,
 ) -> None:
-    filenames = {name: f"{name}.whl" for name in ("ducktape-util", "ws", "gmail-archiver")}
+    # Hooks precede util in the real artifact inventory.
+    filenames = {name: f"{name}.whl" for name in ("ducktape-git-hooks", "ducktape-util", "unrelated")}
 
     def release(name: str, revision: str) -> SimpleNamespace:
+        digest = revision * 12
         return SimpleNamespace(
-            tag_name=f"{name}-{revision * 7}",
+            tag_name=f"release/{name}/sha256-{digest}",
             created_at=int(revision),
             draft=False,
             prerelease=False,
@@ -71,41 +82,42 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
         )
 
     old_util = release("ducktape-util", "1")
-    new_util = release("ducktape-util", "2")
-    old_ws = release("ws", "1")
-    old_gmail = release("gmail-archiver", "1")
-    latest_ws = release("ws", "2") if migrated_consumers else old_ws
-    latest_gmail = release("gmail-archiver", "2") if migrated_consumers else old_gmail
-    selected = {"ducktape-util": new_util, "ws": latest_ws, "gmail-archiver": latest_gmail}
+    old_hooks = release("ducktape-git-hooks", "1")
+    latest_util = release("ducktape-util", "2") if new_util else old_util
+    latest_hooks = release("ducktape-git-hooks", "2") if new_hooks else old_hooks
+    old_unrelated = release("unrelated", "1")
+    latest_unrelated = release("unrelated", "2")
+    # Missing exact-source evidence for hooks must still check the currently pinned wheel.
+    selected = {"ducktape-util": latest_util, "unrelated": latest_unrelated}
+    if new_hooks:
+        selected["ducktape-git-hooks"] = latest_hooks
     _configure(monkeypatch, tmp_path, filenames, selected)
     monkeypatch.setattr(
         sync_pins, "desired_tags", lambda *_args, **_kwargs: {name: r.tag_name for name, r in selected.items()}
     )
 
     def url(release: SimpleNamespace, name: str) -> str:
-        return f"{sync_pins.BASE}/{release.tag_name}/{filenames[name]}"
+        return release_asset_url(release.tag_name, filenames[name])
 
     source = tmp_path / "pins.json"
     source.write_text(
         Sources(
             pins={
-                "ducktape-util": Pin(url=url(old_util, "ducktape-util"), sha256=HASH),
-                "ws": Pin(url=url(old_ws, "ws"), sha256=HASH),
-                "gmail-archiver": Pin(url=url(old_gmail, "gmail-archiver"), sha256=HASH),
+                "ducktape-util": Pin(url=url(old_util, "ducktape-util"), sha256="old"),
+                **(
+                    {"ducktape-git-hooks": Pin(url=url(old_hooks, "ducktape-git-hooks"), sha256="old")}
+                    if hooks_available
+                    else {}
+                ),
+                "unrelated": Pin(url=url(old_unrelated, "unrelated"), sha256="old"),
             }
         ).model_dump_json()
     )
     monkeypatch.setattr(sync_pins, "sources_path", lambda: source)
     wheels = {
-        url(new_util, "ducktape-util"): _wheel({}),
-        url(latest_ws, "ws"): _wheel(
-            {"devinfra/ws/cli.py": "" if migrated_consumers else "from util.agent_sandbox import CLAIMS_PLURAL"}
-        ),
-        url(latest_gmail, "gmail-archiver"): _wheel(
-            {
-                "gmail_archiver/main.py": "" if migrated_consumers else "from util.fmt import format_truncation_suffix",
-                "gmail_archiver/planners/doordash.py": "",
-            }
+        url(latest_util, "ducktape-util"): _wheel({"util/otel.py": ""} if util_has_otel else {}),
+        url(latest_hooks, "ducktape-git-hooks"): _wheel(
+            {"devinfra/precommit/git_hook.py": "from util.otel import JsonlSpanExporter" if hooks_import_otel else ""}
         ),
     }
     monkeypatch.setattr(sync_pins, "download_wheel", lambda url: wheels[url])
@@ -113,9 +125,12 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
     sync_pins.main(["--source-commit", SOURCE])
 
     pins = Sources.model_validate_json(source.read_text()).pins
-    assert pins["ducktape-util"].url == url(new_util if migrated_consumers else old_util, "ducktape-util")
-    assert pins["ws"].url == url(latest_ws, "ws")
-    assert pins["gmail-archiver"].url == url(latest_gmail, "gmail-archiver")
+    assert pins["ducktape-util"].url == url(latest_util if advance else old_util, "ducktape-util")
+    if hooks_available:
+        assert pins["ducktape-git-hooks"].url == url(latest_hooks if advance else old_hooks, "ducktape-git-hooks")
+    else:
+        assert "ducktape-git-hooks" not in pins
+    assert pins["unrelated"].url == url(latest_unrelated, "unrelated")
 
 
 HASH = base64.b64encode(hashlib.sha256(b"stamped asset").digest()).decode()
@@ -154,7 +169,7 @@ def _configure(monkeypatch, tmp_path, filenames, selected):
 def test_rollback_selects_existing_a_instead_of_newer_b_without_release_job(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, overall_success: bool, run_attempt: int
 ) -> None:
-    a = SimpleNamespace(tag_name="bbr-" + "a" * 12, target_commitish="feature-origin", draft=False, prerelease=False)
+    a = SimpleNamespace(tag_name="release/bbr/sha256-" + "a" * 12, target_commitish="feature-origin", draft=False, prerelease=False)
     repo, current = _configure(monkeypatch, tmp_path, {"bbr": "wheel.whl"}, {"bbr": a})
     # No Release bbr job: planner skipped existing A, despite unrelated failure.
     current.conclusion = "failure"
@@ -163,11 +178,11 @@ def test_rollback_selects_existing_a_instead_of_newer_b_without_release_job(
     monkeypatch.setattr(sync_pins, "read_build", {BUILD: dataclasses.replace(normal(), successful=overall_success)}.get)
     source = tmp_path / "pins.json"
     source.write_text(
-        Sources(pins={"bbr": Pin(url=f"{sync_pins.BASE}/bbr-{'b' * 12}/wheel.whl", sha256=HASH)}).model_dump_json()
+        Sources(pins={"bbr": Pin(url=release_asset_url(content_tag("bbr", "b" * 64), "wheel.whl"), sha256=HASH)}).model_dump_json()
     )
     sync_pins.main(["--source-commit", SOURCE])
     result = Sources.model_validate_json(source.read_text())
-    assert result.pins["bbr"].url == f"{sync_pins.BASE}/{a.tag_name}/wheel.whl"
+    assert result.pins["bbr"].url == "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbr%2Fsha256-aaaaaaaaaaaa/wheel.whl"
     # The sync commit has a new SHA and its own CI run, but still builds A.
     pin_commit = "3" * 40
     pin_run = run(
@@ -198,7 +213,7 @@ def test_rollback_selects_existing_a_instead_of_newer_b_without_release_job(
 def test_unavailable_or_unverified_candidate_never_changes_pin(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
 ) -> None:
-    a = SimpleNamespace(tag_name="bbr-" + "a" * 12, target_commitish="feature-origin", draft=False, prerelease=False)
+    a = SimpleNamespace(tag_name="release/bbr/sha256-" + "a" * 12, target_commitish="feature-origin", draft=False, prerelease=False)
     repo, current = _configure(monkeypatch, tmp_path, {"bbr": "wheel.whl"}, {"bbr": a})
     source = tmp_path / "pins.json"
     original = Sources(pins={"bbr": Pin(url="old", sha256=HASH)}).model_dump_json()
@@ -256,11 +271,12 @@ def test_multi_asset_publication_updates_atomically_and_checks_stamped_bytes(
     source.write_text(original)
     sync_pins.main(["--source-commit", SOURCE])
     pins = Sources.model_validate_json(source.read_text()).pins
-    assert all((published.tag_name in pin.url) == complete for pin in pins.values())
+    assert pins["wheel"].url == (release_asset_url(published.tag_name, "wheel.whl") if complete else "old")
+    assert pins["extension"].url == (release_asset_url(published.tag_name, "extension.zip") if complete else "old")
 
 
 def test_dry_run_verifies_candidate_without_writing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    published = SimpleNamespace(tag_name="bbr-" + "a" * 12, draft=False, prerelease=False)
+    published = SimpleNamespace(tag_name="release/bbr/sha256-" + "a" * 12, draft=False, prerelease=False)
     _configure(monkeypatch, tmp_path, {"bbr": "wheel.whl"}, {"bbr": published})
     source = tmp_path / "pins.json"
     original = Sources(pins={"bbr": Pin(url="old", sha256=HASH)}).model_dump_json()

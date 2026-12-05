@@ -3,7 +3,7 @@
 //! Every command that edits the spec on disk (`modules merge`,
 //! `modules delete --force`, `bindings assign`) must reject edits that
 //! would render the spec unrealizable BEFORE writing any YAML. Two
-//! invariants the gate enforces, mirroring what `debundle run` checks
+//! invariants the gate enforces, mirroring what `debundle-run` checks
 //! against the on-disk spec:
 //!
 //! 1. **No cross-module init-order cycles** — `check_realizability` /
@@ -23,7 +23,7 @@
 //! `render_cycle_summary` / `render_atomic_group_conflict_summary`
 //! text the materializer emits when its own gate rejects, so authors
 //! see one consistent diagnostic regardless of whether the rejection
-//! came from `debundle run` or a CLI edit verb. The error also
+//! came from `debundle-run` or a CLI edit verb. The error also
 //! carries a machine-readable [`GateRejectionReport`] payload (the
 //! same `BlockingSccEntry` / `AtomicGroupConflictReport` projections
 //! the pipeline writes to disk), which the CLI dispatchers serialize
@@ -45,29 +45,40 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ::gate::{
-    BlockingSccEntry, render_atomic_group_conflict_summary, render_cycle_summary,
-    validate_assignment,
-};
-use analysis::assignment_assembly::detect_atomic_group_conflict;
-use analysis::{
-    AtomicGroupConflictReport, DependencyGraphInput, DependencyGraphReport, ModuleAssignment,
-    ModuleId, compute_atomic_groups,
-};
+use ::gate::{BlockingSccEntry, render_atomic_group_conflict_summary, render_cycle_summary};
+use analysis::ModuleId;
 use anonymous_resolution::{
     DirectBindingSourceCheck, DirectBindingSourceResolution, ResolvedSourceClaims, SourceClaimSet,
     resolve_source_claims,
 };
 use anyhow::{Context, Result, bail};
-use graph_provenance::VerifiedGraphSourceContext;
+use graph::DependencyGraphInput;
+use graph::report::{AtomicGroupConflictReport, DependencyGraphReport};
+use graph_provenance::{CurrentRoots, VerifiedGraphSourceContext};
 use serde::Serialize;
 use source_identity::SourceUnitId;
-use spec::{BindingSourceKind, MemberSelectorSpec, ModulePath};
+use spec::annotations::AnonymousStatementSelector;
+use spec::member_selectors::MemberSelectorSpec;
+use spec::{BindingSourceKind, ModulePath};
 use spec_modules::{
-    ModuleClaims, ModuleFile, collect_module_files, ensure_unaliased_module_tree, is_module_yaml,
-    module_claims, module_path_from_file, read_module_claims,
+    ModuleClaims, ModuleFile, collect_module_files, ensure_unaliased_module_tree, module_claims,
+    module_path_from_file, read_module_claims, read_module_file,
 };
 use spec_tree::ModuleTreeScope;
+
+pub type ModuleDocs = BTreeMap<String, (PathBuf, ModuleFile)>;
+
+/// Load one planning snapshot for resolution, collision checks, and edits.
+/// Batch persistence compares against this same pre-edit snapshot.
+pub fn load_module_docs(modules_root: &Path) -> Result<ModuleDocs> {
+    let mut docs = BTreeMap::new();
+    for file in collect_module_files(modules_root)? {
+        let module_path = module_path_from_file(&file, modules_root);
+        let doc = read_module_file(&file)?;
+        docs.insert(module_path, (file, doc));
+    }
+    Ok(docs)
+}
 
 /// Shared CLI contract for edits that may need graph validation.
 #[derive(Debug, clap::Args)]
@@ -81,18 +92,48 @@ pub struct GraphEditArgs {
     /// Skip validation. Can permit name collisions or unrealizable specs.
     #[arg(long)]
     pub no_verify: bool,
-    /// dependency graph for validation; required unless --no-verify or the edit
-    /// cannot change ownership (such as deleting a structurally empty module).
+    /// Dependency graph for validation; required unless --no-verify.
+    /// Empty owners also affect the emitted universe and import priority.
     #[arg(long = "graph", env = "DEBUNDLE_GRAPH")]
     pub dependency_graph_path: Option<PathBuf>,
     /// Root for relative source paths used to resolve source-backed claims.
     #[arg(long = "source-root", env = "DEBUNDLE_SOURCE_ROOT")]
     pub source_root: Option<PathBuf>,
+    /// JSON array with the complete final nonentry priority. Required when
+    /// creating owners; omitted priority retains surviving owners' order.
+    #[arg(long = "import-order")]
+    pub import_order: Option<PathBuf>,
     /// Output format. Default text on tty, JSON on pipe.
     #[arg(long, value_enum)]
-    pub format: Option<peel::OutputFormat>,
+    pub format: Option<peel::output_format::OutputFormat>,
 }
 impl GraphEditArgs {
+    pub fn edits_with_graph(&self) -> bool {
+        self.dependency_graph_path.is_some()
+    }
+
+    pub fn writes_with_graph(&self) -> bool {
+        self.edits_with_graph() && !self.dry_run
+    }
+
+    /// Warn that `--no-verify` leaves `edit` unchecked.
+    pub fn warn_no_verify(
+        &self,
+        stderr: &mut (dyn std::io::Write + Send),
+        edit: &str,
+    ) -> Result<()> {
+        if self.no_verify {
+            command_diagnostics::write_diagnostic(
+                stderr,
+                format_args!(
+                    "warning: --no-verify skips the realizability gate; {edit} will not be \
+                     re-checked for cross-module cycles."
+                ),
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn gate<'a>(
         &'a self,
         source_context: Option<&'a VerifiedGraphSourceContext>,
@@ -102,14 +143,31 @@ impl GraphEditArgs {
             self.dependency_graph_path.as_deref(),
             self.source_root.as_deref(),
             source_context,
+            self.import_order
+                .as_deref()
+                .map(fs::read)
+                .transpose()?
+                .map(|bytes| serde_json::from_slice(&bytes))
+                .transpose()?,
         )
+    }
+
+    pub fn verify_graph(&self, roots: &CurrentRoots) -> Result<Option<VerifiedGraphSourceContext>> {
+        let Some(graph) = &self.dependency_graph_path else {
+            return Ok(None);
+        };
+        graph_compatibility::verify_graph_compatibility(
+            graph,
+            &self.modules_root,
+            self.source_root.as_deref(),
+            roots,
+            None,
+        )
+        .map(Some)
     }
 }
 
-/// How a spec-mutating CLI verb validates its edit. Replaces the
-/// `(no_verify: bool, dependency_graph_path: Option<&Path>)` pair whose
-/// `(false, None)` combination used to silently skip the
-/// realizability gate.
+/// How a spec-mutating CLI verb validates its edit.
 #[derive(Debug)]
 pub enum Gate<'a> {
     /// Run name-collision checks and the post-edit realizability +
@@ -122,9 +180,29 @@ pub enum Gate<'a> {
         source_root: Option<&'a Path>,
         /// The graph-preflighted physical source and retained input bytes.
         source_context: Option<&'a VerifiedGraphSourceContext>,
+        import_order: Option<Vec<ModulePath>>,
     },
     /// `--no-verify`: skip all validation.
     Skip,
+}
+
+/// A config update staged only after complete candidate verification.
+#[derive(Debug)]
+pub enum CheckedImportOrder {
+    Unchanged,
+    Update { path: PathBuf, bytes: Vec<u8> },
+}
+
+impl CheckedImportOrder {
+    pub fn write(&self, dry_run: bool, files_written: &mut Vec<String>) -> Result<()> {
+        if let Self::Update { path, bytes } = self {
+            if !dry_run {
+                yaml_edit::write_bytes_atomic(path, bytes)?;
+            }
+            files_written.push(path.display().to_string());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -141,6 +219,7 @@ impl<'a> Gate<'a> {
         graph: Option<&'a Path>,
         source_root: Option<&'a Path>,
         source_context: Option<&'a VerifiedGraphSourceContext>,
+        import_order: Option<Vec<ModulePath>>,
     ) -> Result<Self> {
         if no_verify {
             return Ok(Self::Skip);
@@ -151,6 +230,7 @@ impl<'a> Gate<'a> {
                 input: Arc::new(DependencyGraphInput::read(graph)?),
                 source_root,
                 source_context,
+                import_order,
             }),
             None => bail!(
                 "realizability gate requires --graph (path to dependency_graph.json.gz) or --no-verify"
@@ -163,13 +243,24 @@ impl<'a> Gate<'a> {
         !matches!(self, Self::Skip)
     }
 
-    /// The [`GateOutcome`] label a successful edit reports for this
-    /// validation mode.
-    pub fn outcome(&self) -> crate::outcome::GateOutcome {
-        match self {
-            Self::Run { .. } => crate::outcome::GateOutcome::ClaimsChecked,
-            Self::Skip => crate::outcome::GateOutcome::Skipped,
-        }
+    /// The same concrete priority used by graph checking and optional full
+    /// candidate assessment. Removing owners only filters their old slots;
+    /// inserting/reordering owners requires the explicit CLI input.
+    pub fn import_priority_for_spec(
+        &self,
+        modules_root: &Path,
+        post_spec: &PostEditSpec,
+    ) -> Result<Vec<ModulePath>> {
+        let Self::Run {
+            input,
+            import_order,
+            ..
+        } = self
+        else {
+            bail!("candidate assessment requires graph verification");
+        };
+        let modules = emitted_module_paths(input.report(), modules_root, post_spec, None, None)?;
+        priority_for_modules(input.report(), &modules, import_order.as_deref())
     }
 
     /// Run the realizability + atom-split gate against the post-edit
@@ -177,27 +268,31 @@ impl<'a> Gate<'a> {
     /// skipped gates don't pay for spec assembly.
     pub fn check(
         &self,
+        stderr: &mut (dyn std::io::Write + Send),
         modules_root: &Path,
         post_spec: impl FnOnce() -> Result<PostEditSpec>,
-    ) -> Result<()> {
-        self.check_expected(modules_root, post_spec, &[])
+    ) -> Result<CheckedImportOrder> {
+        self.check_expected(stderr, modules_root, post_spec, &[])
     }
 
     /// Check the gate and prove newly authored selectors still claim the
     /// binding their edit intended, not merely some unique declaration.
     pub fn check_expected(
         &self,
+        stderr: &mut (dyn std::io::Write + Send),
         modules_root: &Path,
         post_spec: impl FnOnce() -> Result<PostEditSpec>,
         expected: &[ExpectedResolvedMember],
-    ) -> Result<()> {
+    ) -> Result<CheckedImportOrder> {
         match self {
             Self::Run {
                 graph_path,
                 input,
                 source_root,
                 source_context,
+                import_order,
             } => gate_post_edit_assignment_with_expected(
+                stderr,
                 graph_path,
                 input,
                 modules_root,
@@ -206,9 +301,12 @@ impl<'a> Gate<'a> {
                     verified: *source_context,
                 },
                 &post_spec()?,
-                ExpectedPostEditClaims::Members(expected),
+                ExpectedPostEditClaims::Members {
+                    members: expected,
+                    import_order: import_order.as_deref(),
+                },
             ),
-            Self::Skip => Ok(()),
+            Self::Skip => Ok(CheckedImportOrder::Unchanged),
         }
     }
 
@@ -216,10 +314,12 @@ impl<'a> Gate<'a> {
     /// residual, against the same graph used to plan the edit.
     pub fn check_source_units(
         &self,
+        stderr: &mut (dyn std::io::Write + Send),
         modules_root: &Path,
         post_spec: &PostEditSpec,
         assignments: &SourceUnitModuleAssignments,
         scope: Option<&ModuleTreeScope>,
+        import_order: &[ModulePath],
     ) -> Result<()> {
         match self {
             Self::Run {
@@ -227,7 +327,9 @@ impl<'a> Gate<'a> {
                 input,
                 source_root,
                 source_context,
+                ..
             } => gate_post_edit_assignment_with_expected(
+                stderr,
                 graph_path,
                 input,
                 modules_root,
@@ -236,19 +338,84 @@ impl<'a> Gate<'a> {
                     verified: *source_context,
                 },
                 post_spec,
-                ExpectedPostEditClaims::SourceUnits { assignments, scope },
-            ),
+                ExpectedPostEditClaims::SourceUnits {
+                    assignments,
+                    scope,
+                    import_order,
+                },
+            )
+            .map(|_| ()),
             Self::Skip => Ok(()),
         }
     }
 }
 
 enum ExpectedPostEditClaims<'a> {
-    Members(&'a [ExpectedResolvedMember]),
+    Members {
+        members: &'a [ExpectedResolvedMember],
+        import_order: Option<&'a [ModulePath]>,
+    },
     SourceUnits {
         assignments: &'a SourceUnitModuleAssignments,
         scope: Option<&'a ModuleTreeScope>,
+        import_order: &'a [ModulePath],
     },
+}
+
+fn emitted_module_paths(
+    report: &DependencyGraphReport,
+    modules_root: &Path,
+    post_spec: &PostEditSpec,
+    scope: Option<&ModuleTreeScope>,
+    final_owners: Option<&BTreeMap<String, Option<ModulePath>>>,
+) -> Result<BTreeSet<ModulePath>> {
+    let mut emitted: BTreeSet<ModulePath> = post_spec
+        .modules
+        .iter()
+        .map(|module| {
+            let path = module_path_from_file(&module.path, modules_root);
+            let path = scope.map_or(Ok(path.as_str()), |scope| scope.logical_destination(&path))?;
+            Ok(ModulePath::parse(path, "")?)
+        })
+        .collect::<Result<_>>()?;
+    if let Some(owners) = final_owners {
+        emitted.extend(owners.values().flatten().cloned());
+    } else {
+        emitted.extend(
+            report
+                .quotient
+                .nodes
+                .iter()
+                .filter(|module| module.kind == graph::report::ModuleDestinationKind::Unassigned)
+                .map(|module| module.path.clone()),
+        );
+    }
+    Ok(emitted)
+}
+
+fn priority_for_modules(
+    report: &DependencyGraphReport,
+    modules: &BTreeSet<ModulePath>,
+    explicit: Option<&[ModulePath]>,
+) -> Result<Vec<ModulePath>> {
+    let priority = explicit.map(<[_]>::to_vec).unwrap_or_else(|| {
+        report
+            .import_order
+            .iter()
+            .filter(|path| modules.contains(*path))
+            .cloned()
+            .collect()
+    });
+    if priority.len() != modules.len()
+        || priority.iter().collect::<BTreeSet<_>>() != modules.iter().collect()
+    {
+        return Err(anyhow::Error::new(::esm_schedule::ImportScheduleError::PriorityPaths {
+            expected: modules.iter().cloned().collect(),
+            actual: priority,
+        }))
+        .context("supply --import-order with the complete final priority when creating or reordering owners");
+    }
+    Ok(priority)
 }
 
 #[derive(Debug, Clone)]
@@ -304,8 +471,7 @@ fn write_rejection_artifact<T: Serialize>(
     value: &T,
 ) -> Result<()> {
     let path = rejection_artifact_path(dependency_graph_path, filename);
-    fs::write(&path, serde_json::to_string_pretty(value)?)
-        .with_context(|| format!("writing {}", path.display()))
+    report_io::write_json(path, value)
 }
 
 /// Remove the previous gate result when replacing it with a completed
@@ -359,29 +525,6 @@ pub enum LocalBindingResolution {
     Ambiguous(BTreeSet<SourceUnitId>),
 }
 
-/// How a member's binding claim reached the source unit projection.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProjectedBindingKind {
-    /// A direct local-name pin, retaining its optional source kind.
-    LocalName {
-        source_kind: Option<BindingSourceKind>,
-    },
-    /// A direct import claim. Imports are handled as re-exports and do not
-    /// claim a local declaration source unit.
-    ImportSpecifier,
-    /// A non-name selector resolved by the canonical source resolver.
-    SourceResolved,
-}
-
-/// One member's typed projection. `None` resolution is reserved for imports;
-/// local claims always retain either resolved source units or an explicit mismatch.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectedMemberClaim {
-    pub binding_name: String,
-    pub kind: ProjectedBindingKind,
-    pub resolution: Option<LocalBindingResolution>,
-}
-
 /// A local name claim that could not be assigned to a unique declaration
 /// identity using the dependency graph's declaration and co-declaration evidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -389,7 +532,6 @@ pub struct UnresolvedLocalBindingClaim {
     pub module_path: PathBuf,
     pub claim_name: String,
     pub binding_name: String,
-    pub source_kind: Option<BindingSourceKind>,
     pub resolution: LocalBindingResolution,
 }
 
@@ -404,18 +546,20 @@ pub struct UnresolvedDirectBindingSourceClaim {
 }
 
 /// Typed claim projection shared by the normal realizability gate and the
-/// complete source unit-assignment check used by `modules refine`.
+/// complete source unit-assignment check used by `modules apply`.
 #[derive(Debug, Clone, Default)]
 pub struct ModuleClaimProjection {
-    /// In the same order as `PostEditModule::claims.member_selectors`.
-    pub members: Vec<ProjectedMemberClaim>,
+    /// Local name for each authored member, in selector order. Imports have no
+    /// local declaration to move. Resolution lives in `local_bindings`.
+    pub local_name_by_member: Vec<Option<String>>,
+    /// Canonical selector results used to verify names and locate authored edits.
+    pub resolved_member_bindings: BTreeMap<String, String>,
+    pub anonymous_selector_source_units: BTreeMap<AnonymousStatementSelector, SourceUnitId>,
     /// Local binding names contributed by this module, including source-backed
     /// claims, with declaration-site identity preserved.
     pub local_bindings: BTreeMap<String, LocalBindingResolution>,
     /// Every local source unit contributed by the module's resolved claims.
     pub source_units: BTreeSet<SourceUnitId>,
-    /// Anonymous statement source units resolved by source location.
-    pub anonymous_source_units: BTreeSet<SourceUnitId>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -506,28 +650,47 @@ impl<'a> LocalBindingIndex<'a> {
     }
 }
 
-/// Project the typed in-memory spec used by edit commands into the canonical
-/// resolver's per-module claim sets.
-pub fn source_claim_sets_from_post_spec(post_spec: &PostEditSpec) -> Vec<SourceClaimSet<'_>> {
-    post_spec
+/// Resolve an edit's module claims and project them onto the same graph.
+pub fn resolve_edit_claims(
+    stderr: &mut (dyn std::io::Write + Send),
+    input: &DependencyGraphInput,
+    dependency_graph_path: &Path,
+    modules_root: &Path,
+    source_root: Option<&Path>,
+    source_context: Option<&VerifiedGraphSourceContext>,
+    post_spec: &PostEditSpec,
+) -> Result<SourceUnitClaimProjection> {
+    let claim_sets: Vec<_> = post_spec
         .modules
         .iter()
         .map(|module| SourceClaimSet {
             module_path: &module.path,
-            member_selectors: &module.claims.member_selectors,
-            source_matches: &module.claims.source_matches,
-            anonymous_selectors: &module.claims.anonymous_selectors,
+            module: &module.claims,
         })
-        .collect()
+        .collect();
+    let resolved = command_diagnostics::run(stderr, |diagnostics| {
+        resolve_source_claims(
+            anonymous_resolution::SourceClaimsContext {
+                graph: input.report(),
+                dependency_graph_path,
+                modules_root,
+                source_root,
+                source_context,
+                diagnostics,
+            },
+            &claim_sets,
+        )
+    })?;
+    project_source_unit_claims(input, post_spec, resolved)
 }
 
 /// Resolve typed binding claims to source unit identities. Direct imports remain
 /// distinct from local declarations, and repeated local declarations are
 /// joined only when `dependency_graph.json.gz` carries matching `CoDeclaration` edges.
-pub fn project_source_unit_claims(
+fn project_source_unit_claims(
     input: &DependencyGraphInput,
     post_spec: &PostEditSpec,
-    resolved_claims: &[ResolvedSourceClaims],
+    resolved_claims: Vec<ResolvedSourceClaims>,
 ) -> Result<SourceUnitClaimProjection> {
     anyhow::ensure!(
         post_spec.modules.len() == resolved_claims.len(),
@@ -540,23 +703,7 @@ pub fn project_source_unit_claims(
         for (member_index, (claim_name, selector)) in
             module.claims.member_selectors.iter().enumerate()
         {
-            match selector {
-                MemberSelectorSpec::Binding(binding)
-                    if binding.kind == Some(BindingSourceKind::ImportSpecifier) =>
-                {
-                    record_direct_binding_source_check(
-                        &mut projection,
-                        &module.path,
-                        claim_name,
-                        binding,
-                        resolved.direct_binding_checks.get(member_index),
-                    );
-                    module_projection.members.push(ProjectedMemberClaim {
-                        binding_name: binding.name.clone(),
-                        kind: ProjectedBindingKind::ImportSpecifier,
-                        resolution: None,
-                    });
-                }
+            let binding_name = match selector {
                 MemberSelectorSpec::Binding(binding) => {
                     record_direct_binding_source_check(
                         &mut projection,
@@ -565,49 +712,30 @@ pub fn project_source_unit_claims(
                         binding,
                         resolved.direct_binding_checks.get(member_index),
                     );
-                    let resolution = binding_index.resolve(&binding.name);
-                    record_local_binding_claim(
-                        &mut projection,
-                        &mut module_projection,
-                        &module.path,
-                        claim_name,
-                        &binding.name,
-                        binding.kind,
-                        resolution.clone(),
-                    );
-                    module_projection.members.push(ProjectedMemberClaim {
-                        binding_name: binding.name.clone(),
-                        kind: ProjectedBindingKind::LocalName {
-                            source_kind: binding.kind,
-                        },
-                        resolution: Some(resolution),
-                    });
+                    if binding.kind == Some(BindingSourceKind::ImportSpecifier) {
+                        module_projection.local_name_by_member.push(None);
+                        continue;
+                    }
+                    &binding.name
                 }
-                _ => {
-                    let binding_name =
-                        resolved.member_bindings.get(claim_name).with_context(|| {
-                            format!(
-                                "member {claim_name:?} in {} has no resolved binding",
-                                module.path.display()
-                            )
-                        })?;
-                    let resolution = binding_index.resolve(binding_name);
-                    record_local_binding_claim(
-                        &mut projection,
-                        &mut module_projection,
-                        &module.path,
-                        claim_name,
-                        binding_name,
-                        None,
-                        resolution.clone(),
-                    );
-                    module_projection.members.push(ProjectedMemberClaim {
-                        binding_name: binding_name.clone(),
-                        kind: ProjectedBindingKind::SourceResolved,
-                        resolution: Some(resolution),
-                    });
-                }
-            }
+                _ => resolved.member_bindings.get(claim_name).with_context(|| {
+                    format!(
+                        "member {claim_name:?} in {} has no resolved binding",
+                        module.path.display()
+                    )
+                })?,
+            };
+            record_local_binding_claim(
+                &mut projection,
+                &mut module_projection,
+                &module.path,
+                claim_name,
+                binding_name,
+                binding_index.resolve(binding_name),
+            );
+            module_projection
+                .local_name_by_member
+                .push(Some(binding_name.clone()));
         }
         for binding_name in &resolved.bindings {
             if module_projection.local_bindings.contains_key(binding_name) {
@@ -620,15 +748,17 @@ pub fn project_source_unit_claims(
                 &module.path,
                 "source-backed claim",
                 binding_name,
-                None,
                 resolution,
             );
         }
-        module_projection.anonymous_source_units = resolved.anonymous_source_units.clone();
         module_projection
             .source_units
-            .extend(module_projection.anonymous_source_units.iter().copied());
-        projection.modules.push(module_projection);
+            .extend(&resolved.anonymous_source_units);
+        projection.modules.push(ModuleClaimProjection {
+            resolved_member_bindings: resolved.member_bindings,
+            anonymous_selector_source_units: resolved.anonymous_selector_source_units,
+            ..module_projection
+        });
     }
     Ok(projection)
 }
@@ -637,20 +767,19 @@ fn record_direct_binding_source_check(
     projection: &mut SourceUnitClaimProjection,
     module_path: &Path,
     claim_name: &str,
-    binding: &spec::BindingSelector,
+    binding: &spec::member_selectors::BindingSelector,
     check: Option<&Option<DirectBindingSourceCheck>>,
 ) {
-    if binding.kind.is_none() {
+    let Some(expected_kind) = binding.kind else {
         return;
-    }
-    let check =
-        check
-            .and_then(Option::as_ref)
-            .cloned()
-            .unwrap_or_else(|| DirectBindingSourceCheck {
-                expected_kind: binding.kind.expect("checked above"),
-                resolution: DirectBindingSourceResolution::Missing,
-            });
+    };
+    let check = check
+        .and_then(Option::as_ref)
+        .cloned()
+        .unwrap_or(DirectBindingSourceCheck {
+            expected_kind,
+            resolution: DirectBindingSourceResolution::Missing,
+        });
     if !matches!(
         check.resolution,
         DirectBindingSourceResolution::Matched { .. }
@@ -672,7 +801,6 @@ fn record_local_binding_claim(
     module_path: &Path,
     claim_name: &str,
     binding_name: &str,
-    source_kind: Option<BindingSourceKind>,
     resolution: LocalBindingResolution,
 ) {
     match &resolution {
@@ -688,7 +816,6 @@ fn record_local_binding_claim(
                     module_path: module_path.to_path_buf(),
                     claim_name: claim_name.to_string(),
                     binding_name: binding_name.to_string(),
-                    source_kind,
                     resolution: resolution.clone(),
                 });
         }
@@ -786,8 +913,9 @@ pub fn post_delete_spec(modules_root: &Path, deleted_abs: &[PathBuf]) -> Result<
             continue;
         }
         modules.push(PostEditModule {
-            path: file.clone(),
-            claims: read_gate_claims(&file)?,
+            claims: read_module_claims(&file)
+                .with_context(|| format!("reading module {}", file.display()))?,
+            path: file,
         });
     }
     Ok(PostEditSpec { modules })
@@ -796,7 +924,7 @@ pub fn post_delete_spec(modules_root: &Path, deleted_abs: &[PathBuf]) -> Result<
 /// Build the post-edit spec view from in-memory module docs — the
 /// exact post-batch state `bindings assign` / `bindings unassign`
 /// will write. Each typed doc uses the same `ModuleFile` →
-/// `module_claims` path `debundle run`'s spec loading uses, so plain
+/// `module_claims` path `debundle-run`'s spec loading uses, so plain
 /// binding members, canonical `source_matches:` claims, and
 /// `anonymous_statements:` all contribute the same claims to the gate
 /// that they would contribute to a run over the written spec.
@@ -806,7 +934,7 @@ pub fn post_delete_spec(modules_root: &Path, deleted_abs: &[PathBuf]) -> Result<
 /// of the gate's view so the gate runs against the same module set
 /// the post-write spec will have.
 pub fn post_edit_spec_from_docs(
-    docs: &BTreeMap<String, (PathBuf, ModuleFile)>,
+    docs: &ModuleDocs,
     deleted_module_paths: &BTreeSet<String>,
 ) -> Result<PostEditSpec> {
     let mut modules: Vec<PostEditModule> = Vec::new();
@@ -815,9 +943,6 @@ pub fn post_edit_spec_from_docs(
             continue;
         }
         let claims = module_claims(doc.clone())?;
-        if claims.is_empty() {
-            continue;
-        }
         modules.push(PostEditModule {
             path: file.clone(),
             claims,
@@ -826,23 +951,15 @@ pub fn post_edit_spec_from_docs(
     Ok(PostEditSpec { modules })
 }
 
-/// Parse a spec module YAML and return the source unit claims its
-/// `members:` and `anonymous_statements:` entries declare.
-pub fn read_gate_claims(path: &Path) -> Result<ModuleClaims> {
-    if !is_module_yaml(path) {
-        return Ok(ModuleClaims::default());
-    }
-    read_module_claims(path).with_context(|| format!("reading module {}", path.display()))
-}
-
 fn gate_post_edit_assignment_with_expected(
+    stderr: &mut (dyn std::io::Write + Send),
     dependency_graph_path: &Path,
     input: &DependencyGraphInput,
     modules_root: &Path,
     source_lookup: EditSourceLookup<'_>,
     post_spec: &PostEditSpec,
     expected: ExpectedPostEditClaims<'_>,
-) -> Result<()> {
+) -> Result<CheckedImportOrder> {
     ensure_unaliased_module_tree(modules_root)?;
     let dependency_graph_report = input.report();
     let dependency_graph = input.graph();
@@ -851,29 +968,36 @@ fn gate_post_edit_assignment_with_expected(
     // source units they claim. A claim the gate cannot resolve (missing chunk
     // source, unmatched/ambiguous selector) is a hard error — the claimed
     // source unit must never silently fall to residual.
-    let claim_sets = source_claim_sets_from_post_spec(post_spec);
-    let resolved_claims = resolve_source_claims(
-        dependency_graph_report,
+    let claim_projection = resolve_edit_claims(
+        stderr,
+        input,
         dependency_graph_path,
         modules_root,
         source_lookup.root,
         source_lookup.verified,
-        &claim_sets,
+        post_spec,
     )?;
-    let claim_projection = project_source_unit_claims(input, post_spec, &resolved_claims)?;
     reject_unresolved_projected_claims(&claim_projection)?;
+    let scope = match &expected {
+        ExpectedPostEditClaims::SourceUnits { scope, .. } => *scope,
+        ExpectedPostEditClaims::Members { .. } => None,
+    };
+    let explicit_priority = match &expected {
+        ExpectedPostEditClaims::SourceUnits { import_order, .. } => Some(*import_order),
+        ExpectedPostEditClaims::Members { import_order, .. } => *import_order,
+    };
+    let actual_source_unit_modules = source_unit_module_assignments_from_projection(
+        dependency_graph_report,
+        modules_root,
+        post_spec,
+        &claim_projection,
+        scope,
+    )?;
     match expected {
         ExpectedPostEditClaims::SourceUnits {
             assignments: expected_source_unit_modules,
-            scope,
+            ..
         } => {
-            let actual_source_unit_modules = source_unit_module_assignments_from_projection(
-                dependency_graph_report,
-                modules_root,
-                post_spec,
-                &claim_projection,
-                scope,
-            )?;
             if &actual_source_unit_modules != expected_source_unit_modules {
                 let source_unit_ids = actual_source_unit_modules
                     .keys()
@@ -895,8 +1019,8 @@ fn gate_post_edit_assignment_with_expected(
                 );
             }
         }
-        ExpectedPostEditClaims::Members(expected) => {
-            for target in expected {
+        ExpectedPostEditClaims::Members { members, .. } => {
+            for target in members {
                 let module_idx = post_spec
                     .modules
                     .iter()
@@ -904,8 +1028,8 @@ fn gate_post_edit_assignment_with_expected(
                     .with_context(|| {
                         format!("expected module {} is absent", target.module_path.display())
                     })?;
-                let actual = resolved_claims[module_idx]
-                    .member_bindings
+                let actual = claim_projection.modules[module_idx]
+                    .resolved_member_bindings
                     .get(&target.export_name);
                 if actual != Some(&target.binding_name) {
                     bail!(
@@ -920,70 +1044,115 @@ fn gate_post_edit_assignment_with_expected(
         }
     }
 
-    // ModuleId assignment: residual at logical:0, every surviving
-    // spec module gets a fresh logical:N starting at 1. The path map
-    // renders diagnostics with the same canonical [`ModulePath`]
-    // every wire artifact uses (the module YAML's path relative to
-    // the modules root, `.yaml` stripped).
-    let residual = ModuleId(0);
-    let mut of: Vec<ModuleId> = vec![residual; dependency_graph.num_nodes()];
-    let mut module_path_by_id: HashMap<ModuleId, ModulePath> = [(
-        residual,
-        ModulePath::parse("residual", "").expect("residual is a canonical path"),
-    )]
-    .into_iter()
-    .collect();
-    for (next_idx, (module_idx, module)) in (1usize..).zip(post_spec.modules.iter().enumerate()) {
-        let mid = ModuleId(next_idx);
-        let raw = module_path_from_file(&module.path, modules_root);
-        module_path_by_id.insert(
-            mid,
-            ModulePath::parse(&raw, "")
-                .with_context(|| format!("module YAML {} path", module.path.display()))?,
-        );
-        for source_unit in &claim_projection.modules[module_idx].source_units {
-            of[source_unit.0] = mid;
-        }
+    // Compare explicit claims rather than inferring them from effective owners:
+    // coarse routing can assign an unclaimed unit to an authored destination.
+    let mut before_spec = post_delete_spec(modules_root, &[])?;
+    if let Some(scope) = scope {
+        before_spec.modules.retain(|module| {
+            module
+                .path
+                .strip_prefix(modules_root)
+                .is_ok_and(|path| scope.contains(path))
+        });
     }
-    let assignment = ModuleAssignment::from_assignments(
-        of,
-        analysis::EntryDestination::from_module_id(residual),
-    );
-
-    let module_path = |m: ModuleId| {
-        module_path_by_id.get(&m).cloned().unwrap_or_else(|| {
-            panic!(
-                "module id logical:{} not assigned by the post-edit spec",
-                m.0
-            )
-        })
-    };
-
-    // Atom splits remain the primary diagnosis; the shared validation below
-    // supplies any co-occurring cycle report as secondary evidence.
-    let atomic_groups = compute_atomic_groups(dependency_graph);
-    let atomic_conflicts = atomic_groups
+    let before_projection = resolve_edit_claims(
+        stderr,
+        input,
+        dependency_graph_path,
+        modules_root,
+        source_lookup.root,
+        source_lookup.verified,
+        &before_spec,
+    )?;
+    // A repair may remove unresolved or duplicate baseline claims. Only their
+    // resolved unit coverage is relevant here; the post-edit claims above must
+    // still resolve uniquely and completely.
+    let before_claimed = before_projection
+        .modules
         .iter()
-        .filter_map(|atomic_group| {
-            detect_atomic_group_conflict(
-                atomic_group,
-                |source_unit| assignment.of(source_unit),
-                |source_unit| {
-                    dependency_graph_report
-                        .nodes
-                        .get(source_unit.0)
-                        .map(|node| {
-                            node.declared_bindings
-                                .iter()
-                                .map(|binding| binding.binding.clone())
-                                .collect()
-                        })
-                        .unwrap_or_default()
-                },
-            )
+        .flat_map(|module| module.source_units.iter().copied())
+        .collect::<BTreeSet<_>>();
+    let logical_path = |path: &str| -> Result<ModulePath> {
+        Ok(ModulePath::parse(
+            scope.map_or(Ok(path), |scope| scope.logical_destination(path))?,
+            "",
+        )?)
+    };
+    let surviving_modules = actual_source_unit_modules
+        .values()
+        .flatten()
+        .map(|path| logical_path(path))
+        .collect::<Result<BTreeSet<_>>>()?;
+    let unassigned_mode = source_lookup
+        .verified
+        .and_then(|context| {
+            context
+                .tree_config()
+                .map(|config| (config, context.chunk_id()))
         })
-        .collect::<Vec<_>>();
-    let report = validate_assignment(dependency_graph, &assignment, &module_path);
+        .map(|(config, chunk)| spec_tree::unassigned_mode_from_config(config, chunk))
+        .transpose()?;
+    let mut owners = BTreeMap::new();
+    for node in &dependency_graph_report.nodes {
+        let baseline = dependency_graph_report
+            .module(&node.destination)
+            .with_context(|| format!("source unit {} has no destination", node.id))?;
+        let owner = match &actual_source_unit_modules[&node.id] {
+            Some(path) => Some(logical_path(path)?),
+            None => {
+                let newly_unclaimed = before_claimed.contains(
+                    &input
+                        .source_unit_id(&node.id)
+                        .expect("report unit ID is indexed"),
+                ) || (baseline.kind
+                    == graph::report::ModuleDestinationKind::Specified
+                    && !surviving_modules.contains(&baseline.path));
+                if newly_unclaimed {
+                    anyhow::ensure!(
+                        matches!(
+                            unassigned_mode.as_ref().context("unclaiming source units requires fingerprint-verified tree configuration")?,
+                            spec::UnassignedMode::InlineInEntry
+                        ),
+                        "graph-only edit cannot resolve newly unclaimed source unit {:?} under non-inline unassigned_mode; validate the candidate through canonical materialization instead",
+                        node.id,
+                    );
+                    None
+                } else {
+                    (baseline.kind != graph::report::ModuleDestinationKind::Entry)
+                        .then(|| baseline.path.clone())
+                }
+            }
+        };
+        owners.insert(node.id.clone(), owner);
+    }
+    let mut owner_values: Vec<_> = owners.values().cloned().collect();
+    peel::assignment::reindex_generated_atomic_group_owners(&mut owner_values)?;
+    for (owner, reindexed) in owners.values_mut().zip(owner_values) {
+        *owner = reindexed;
+    }
+    let emitted_modules = emitted_module_paths(
+        dependency_graph_report,
+        modules_root,
+        post_spec,
+        scope,
+        Some(&owners),
+    )?;
+    let import_order =
+        priority_for_modules(dependency_graph_report, &emitted_modules, explicit_priority)?;
+    let (paths, validation) =
+        peel::assignment::check_resolved_owners(input, &owners, &emitted_modules, &import_order)?;
+    let mut module_path_by_id: HashMap<ModuleId, ModulePath> = paths
+        .into_iter()
+        .enumerate()
+        .map(|(index, path)| (ModuleId(index), path))
+        .collect();
+    module_path_by_id.insert(
+        ModuleId(module_path_by_id.len()),
+        ModulePath::parse("residual", "")?,
+    );
+    let atomic_conflicts = validation.report.atomic_group_conflicts.clone();
+    let report = validation.report;
+    let module_path = |id: ModuleId| module_path_by_id[&id].clone();
 
     // Replace artifacts only after this candidate's assignment and shared
     // realizability report are complete. A preflight error keeps the last
@@ -1016,12 +1185,17 @@ fn gate_post_edit_assignment_with_expected(
         }
         let summary =
             render_atomic_group_conflict_summary(&atomic_conflicts, &module_path, dependency_graph);
-        eprintln!("error: post-edit spec splits one or more atomic groups:\n{summary}");
-        return Err(GateRejection {
+        let error = GateRejection {
             report: GateRejectionReport::AtomSplit { conflicts },
             message: "realizability gate rejected the edit (atom-split)",
-        }
-        .into());
+        };
+        return command_diagnostics::finish(
+            Err(error.into()),
+            command_diagnostics::write_diagnostic(
+                stderr,
+                format_args!("error: post-edit spec splits one or more atomic groups:\n{summary}"),
+            ),
+        );
     }
 
     // Check 2 — module-quotient cycles.
@@ -1033,14 +1207,40 @@ fn gate_post_edit_assignment_with_expected(
             &blocking_sccs,
         )?;
         let summary = render_cycle_summary(&report.cycles);
-        eprintln!("error: post-edit spec is unrealizable:\n{summary}");
-        return Err(GateRejection {
+        let error = GateRejection {
             report: GateRejectionReport::UnrealizableCycles { blocking_sccs },
             message: "realizability gate rejected the edit",
-        }
-        .into());
+        };
+        return command_diagnostics::finish(
+            Err(error.into()),
+            command_diagnostics::write_diagnostic(
+                stderr,
+                format_args!("error: post-edit spec is unrealizable:\n{summary}"),
+            ),
+        );
     }
-    Ok(())
+    anyhow::ensure!(
+        report.cross_rebinds.is_empty(),
+        "realizability gate rejected cross-module rebindings: {:?}",
+        report.cross_rebinds
+    );
+    if import_order == dependency_graph_report.import_order {
+        return Ok(CheckedImportOrder::Unchanged);
+    }
+    let verified = source_lookup
+        .verified
+        .context("changing import_order requires verified tree configuration")?;
+    let path = verified
+        .tree_config_path()
+        .context("changing import_order requires a tree configuration path")?;
+    let config = verified
+        .tree_config()
+        .context("changing import_order requires retained tree configuration")?;
+    let bytes = spec_tree::update_chunk_import_order(config, verified.chunk_id(), import_order)?;
+    Ok(CheckedImportOrder::Update {
+        path: path.to_owned(),
+        bytes,
+    })
 }
 
 fn reject_unresolved_projected_claims(projection: &SourceUnitClaimProjection) -> Result<()> {

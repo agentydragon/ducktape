@@ -1,0 +1,31 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+go_library(
+    name = "lifecycle",
+    srcs = [
+        "policy.go",
+        "types.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/lifecycle",
+    deps = [
+        "//agentplane/environments/access",
+        "//agentplane/environments/internal/recordstore",
+        "//agentplane/identity/auth",
+        "//agentplane/policy/reader",
+        "//agentplane/proto:environment_lifecycle_go_proto",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/sandboxes/api",
+        "//agentplane/sandboxes/sandboxreader",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/api/errors",
+        "@io_k8s_apimachinery//pkg/types",
+        "@io_k8s_apimachinery//pkg/util/sets",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)

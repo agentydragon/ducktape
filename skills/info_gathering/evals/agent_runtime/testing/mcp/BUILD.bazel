@@ -1,0 +1,37 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+package(default_testonly = True)
+
+py_library(
+    name = "echo_server",
+    srcs = ["echo_server.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//openai_utils:pydantic_strict_mode",
+        "@pypi//fastmcp_slim",
+    ],
+)
+
+py_library(
+    name = "fixtures",
+    srcs = ["fixtures.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":echo_server",
+        "//skills/info_gathering/evals/agent_runtime:mcp_provider",
+        "//skills/info_gathering/evals/agent_runtime:tool_provider",
+        "@pypi//fastmcp_slim",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "responses",
+    srcs = ["responses.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":echo_server",
+        "//openai_utils:model",
+        "//openai_utils/testing:responses",
+    ],
+)

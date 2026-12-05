@@ -4,18 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox/contract"
-	"github.com/agentydragon/ducktape/agentplane/action_service/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/worker"
 )
 
-// Executor runs the sandbox Actions in this process, for the caller the request names: as its ServiceAccount, or
-// as its Identity. That identity comes from
-// ExecutionRequest.Caller, which the authenticated admission path sets and no argument can reach: a surface that
-// took the account as an argument would instead mean "stamp a Pod as any account you can name".
+// Executor runs the sandbox Actions in this process for the Identity the request names. That Identity comes from
+// ExecutionRequest.Caller, which the authenticated admission path sets after delegation review and no argument can
+// reach: the platform actor's own ServiceAccount is not a workload identity.
 //
 // A box outlives any one call and is its caller's to dispose of, so a drain leaves boxes alone.
 type Executor struct {
@@ -24,8 +24,8 @@ type Executor struct {
 	inputs    contract.Inputs
 }
 
-func NewExecutor(binding catalog.PodBinding, inventory *Inventory) (*Executor, error) {
-	inputs, err := contract.Bind(binding)
+func NewExecutor(binding catalog.PodBinding, inventory *Inventory, patternBudget time.Duration) (*Executor, error) {
+	inputs, err := contract.Bind(binding, patternBudget)
 	if err != nil {
 		return nil, err
 	}
@@ -42,21 +42,15 @@ func (e *Executor) Actions() map[string]catalog.ActionDefinition {
 // large repository does, but never runs unbounded. A caller no box can be given is refused before the lease is held:
 // nothing has happened, so the outcome is known.
 func (e *Executor) Execute(ctx context.Context, request store.ExecutionRequest, lease *worker.Lease) (store.ExecutionOutcome, error) {
-	var caller Caller
+	var caller Identity
 	switch recorded := request.Caller.(type) {
 	case store.ServiceAccountCaller:
-		if recorded.Account.Namespace != e.binding.Namespace {
-			// A Pod can only run as a ServiceAccount of its own namespace, so a caller from anywhere else cannot be
-			// given a box that is it. Stamping the box as some other account would quietly hand it authority its
-			// caller never had.
-			return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_NOT_LOCAL, fmt.Sprintf("sandboxes run as their caller, so the calling ServiceAccount "+
-				"must live in %q; %q cannot be given one", e.binding.Namespace, recorded.Account.Namespace)), nil
-		}
-		caller = Account(recorded.Account)
+		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_UNKNOWN,
+			"sandbox Actions require a reviewed Identity effective caller; a ServiceAccount actor alone cannot create a box"), nil
 	case store.IdentityCaller:
 		caller = Identity(recorded.Identity)
 	default:
-		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_UNKNOWN, "this request's caller is of a kind this release does not know"), nil
+		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_UNKNOWN, "this request's caller is not a reviewed Identity effective caller"), nil
 	}
 	return worker.Hold(ctx, lease, func(ctx context.Context) (store.ExecutionOutcome, error) {
 		return e.attempt(ctx, request, caller)
@@ -65,7 +59,7 @@ func (e *Executor) Execute(ctx context.Context, request store.ExecutionRequest, 
 
 // attempt is one attempt at request from a caller the group can serve. A refusal the caller can act on is a
 // failed Execution with its reason; only an outcome this cannot characterise is an error.
-func (e *Executor) attempt(ctx context.Context, request store.ExecutionRequest, caller Caller) (store.ExecutionOutcome, error) {
+func (e *Executor) attempt(ctx context.Context, request store.ExecutionRequest, caller Identity) (store.ExecutionOutcome, error) {
 	outcome, err := e.dispatch(ctx, request, caller)
 	var foreign *ForeignError
 	var unavailable *UnavailableError
@@ -94,23 +88,23 @@ type DisposeResult struct {
 	Existed bool   `json:"existed"`
 }
 
-func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest, caller Caller) (store.ExecutionOutcome, error) {
+func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest, caller Identity) (store.ExecutionOutcome, error) {
 	action := request.Action.Name
 	switch action {
 	case string(contract.Create):
-		args, err := e.inputs.Create.Decode(request.Arguments)
+		args, err := e.inputs.Create.Decode(ctx, request.Arguments)
 		if err != nil {
 			return store.ExecutionOutcome{}, err
 		}
 		return worker.Succeeded(e.inventory.Create(ctx, caller, string(args.Name), args.Template))
 	case string(contract.GetTemplate):
-		args, err := e.inputs.GetTemplate.Decode(request.Arguments)
+		args, err := e.inputs.GetTemplate.Decode(ctx, request.Arguments)
 		if err != nil {
 			return store.ExecutionOutcome{}, err
 		}
 		return worker.Succeeded(e.inventory.Template(ctx, args.Template))
 	case string(contract.Exec):
-		args, err := e.inputs.DecodeExec.Decode(request.Arguments)
+		args, err := e.inputs.DecodeExec.Decode(ctx, request.Arguments)
 		if err != nil {
 			return store.ExecutionOutcome{}, err
 		}
@@ -118,19 +112,19 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			Text: args.Script, Cwd: args.Cwd, TimeoutSeconds: args.TimeoutSeconds, MaxOutputBytes: args.MaxOutputBytes,
 		}))
 	case string(contract.List):
-		if _, err := e.inputs.List.Decode(request.Arguments); err != nil {
+		if _, err := e.inputs.List.Decode(ctx, request.Arguments); err != nil {
 			return store.ExecutionOutcome{}, err
 		}
 		boxes, err := e.inventory.List(ctx, caller)
 		return worker.Succeeded(SandboxList{Sandboxes: boxes}, err)
 	case string(contract.Get):
-		args, err := e.inputs.Get.Decode(request.Arguments)
+		args, err := e.inputs.Get.Decode(ctx, request.Arguments)
 		if err != nil {
 			return store.ExecutionOutcome{}, err
 		}
 		return worker.Succeeded(e.inventory.Get(ctx, caller, string(args.Name)))
 	case string(contract.Dispose):
-		args, err := e.inputs.Dispose.Decode(request.Arguments)
+		args, err := e.inputs.Dispose.Decode(ctx, request.Arguments)
 		if err != nil {
 			return store.ExecutionOutcome{}, err
 		}

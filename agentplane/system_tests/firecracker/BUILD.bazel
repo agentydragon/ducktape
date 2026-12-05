@@ -41,7 +41,7 @@ py_library(
     name = "runtime",
     srcs = ["runtime.py"],
     deps = [
-        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/deployment:virtualization",
         "//agentplane/system_tests/k3s:baseline",
         "//agentplane/system_tests/vm:guest_logs",
         "//devinfra/testing:undeclared_outputs",
@@ -57,6 +57,7 @@ py_library(
     visibility = ["//agentplane/system_tests:__subpackages__"],
     deps = [
         ":runtime",
+        "//agentplane/system_tests/deployment:pytest_plugin",
         "//agentplane/system_tests/deployment:virtualization",
         "@pypi//pytest",
     ],

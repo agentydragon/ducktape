@@ -1,45 +1,38 @@
+use super::statement_facts::{LocalRecordFactoryPurityCertificate, StatementFacts};
 use super::*;
-use crate::analysis_inputs::ProofDependencies;
-use crate::facts::abstract_domain::effect::{Effect, HavocCause, InvokeSite};
-use crate::purity::Effects;
+use analysis_vocabulary::effect::{Effect, HavocCause, InvokeSite};
+use analysis_vocabulary::inputs::ProofDependencies;
+use analysis_vocabulary::purity::Effects;
+use js_ast::item_var_decl;
 use source_identity::SourceUnitOrdinal;
 
 /// Everything a statement's purity transfer reads besides the statement's own
 /// facts. Each input is source-only: the transfer runs at the statement's
 /// program point in the synchronous runtime store (or, on the vendor-prune
 /// path, outside it) and produces the purity the interpreter consumes there.
-pub(crate) struct StatementPurityContext<'a> {
-    pub(crate) body: &'a [TopLevelItemView<'a>],
-    pub(crate) shadowed: &'a BTreeSet<&'static str>,
-    pub(crate) hints: &'a AnalysisInputs,
-    pub(crate) graph: &'a ChunkCodeGraph,
-    pub(crate) proofs: ItemPurityProofs<'a>,
+pub struct StatementPurityContext<'a> {
+    pub body: &'a [TopLevelItemView<'a>],
+    pub shadowed: &'a BTreeSet<&'static str>,
+    pub hints: &'a AnalysisInputs,
+    pub graph: &'a ChunkCodeGraph,
+    pub proofs: ItemPurityProofs<'a>,
     /// `var` bindings declared by more than one statement.
-    pub(crate) shared_vars: &'a BTreeSet<Id>,
+    pub shared_vars: &'a BTreeSet<Id>,
     /// Native-root member reads with their exact integrity proof or the
     /// diagnostic explaining why this read did not have one.
-    pub(crate) native_own_data_reads:
-        &'a BTreeMap<SourceUnitOrdinal, Vec<NativeOwnDataReadDiagnostic>>,
+    pub native_own_data_reads: &'a BTreeMap<SourceUnitOrdinal, Vec<NativeOwnDataReadDiagnostic>>,
 }
 
-pub(crate) enum NativeOwnDataReadDiagnostic {
+pub enum NativeOwnDataReadDiagnostic {
     Proven { dependencies: ProofDependencies },
     MissingProof { span: Span, detail: String },
     Unrecognized { span: Span, detail: String },
 }
 
 impl StatementPurityContext<'_> {
-    pub(crate) fn statement_effects(&self, fact: &StatementFacts) -> Effects {
+    pub fn statement_effects(&self, fact: &StatementFacts) -> Effects {
         let item = self.body[fact.ordinal.0].as_module_item();
-        let mut effects = item_purity(
-            item,
-            fact.kind,
-            self.shadowed,
-            self.hints,
-            self.graph,
-            &self.proofs,
-            !fact.local_effects.is_empty(),
-        );
+        let mut effects = item_purity(item, fact.kind, self, !fact.local_effects.is_empty());
         // An author assertion about this statement covers its reads.
         let author_asserted = !fact.local_effects.is_empty()
             || (fact.kind == StatementKind::VarDecl
@@ -89,54 +82,58 @@ impl StatementPurityContext<'_> {
 
 /// The unchanged classifier obligations consumed while preparing one owner.
 /// Timing completeness is independent of these evaluation-effect obligations.
-pub(crate) struct PreparedPurity(Effects);
+pub struct PreparedPurity(Effects);
 
 /// Final evaluation purity after retaining residual classifier obligations
 /// and applying only exact existing execution certificates. This is not a
 /// claim that the current timing Outcome is a complete effect ledger.
-pub(crate) struct CompletedPurity {
-    pub(crate) verdict: Purity,
+pub struct CompletedPurity {
+    pub verdict: Purity,
     // NotPure's projection drops dependencies; runtime ledger evidence must
     // retain them independently of the projected verdict.
     dependencies: ProofDependencies,
 }
 
 impl PreparedPurity {
-    pub(crate) fn new(effects: Effects) -> Self {
+    pub fn new(effects: Effects) -> Self {
         Self(effects)
     }
 
-    pub(crate) fn is_pure(&self) -> bool {
+    pub fn is_pure(&self) -> bool {
         self.0.is_pure()
     }
 
-    pub(crate) fn proof_dependencies(&self) -> ProofDependencies {
+    pub fn proof_dependencies(&self) -> ProofDependencies {
         self.0.proof_dependencies()
     }
 
-    pub(crate) fn complete(
+    pub fn complete(
         self,
         certificate: Option<&LocalRecordFactoryPurityCertificate>,
+        private_own_field_reads: &[Span],
+        read_dependencies: &ProofDependencies,
     ) -> (
         CompletedPurity,
-        Option<crate::reports::schema::PurityCompletionDisagreement>,
+        Option<analysis_vocabulary::report_schema::PurityCompletionDisagreement>,
     ) {
-        let Some(certificate) =
-            certificate.filter(|certificate| !certificate.checked_owners.is_empty())
-        else {
-            // Both facts have exactly the same projection without a discharge.
+        let certificate = certificate.filter(|certificate| !certificate.checked_owners.is_empty());
+        if certificate.is_none() && private_own_field_reads.is_empty() {
             return (CompletedPurity::unrefined(self.0), None);
-        };
+        }
         // A disagreement is possible only for a previously pure owner.
         // Preserve that exact diagnostic projection only on this rare path.
         let prepared = self.is_pure().then(|| self.0.clone().project());
-        let effects = self
-            .0
-            .discharge_call(certificate.call_span, &certificate.dependencies);
+        let effects = if let Some(certificate) = certificate {
+            self.0
+                .discharge_call(certificate.call_span, &certificate.dependencies)
+        } else {
+            self.0
+        }
+        .discharge_private_own_field_reads(private_own_field_reads, read_dependencies);
         let dependencies = effects.proof_dependencies();
         let completed = effects.project();
         let disagreement = prepared.filter(|_| !completed.is_pure()).map(|prepared| {
-            crate::reports::schema::PurityCompletionDisagreement {
+            analysis_vocabulary::report_schema::PurityCompletionDisagreement {
                 prepared,
                 completed: completed.clone(),
             }
@@ -154,36 +151,39 @@ impl PreparedPurity {
 impl CompletedPurity {
     /// The vendor-prune path finalizes the same classifier without executing
     /// or minting a runtime refinement certificate.
-    pub(crate) fn unrefined(effects: Effects) -> Self {
+    pub fn unrefined(effects: Effects) -> Self {
         Self {
             dependencies: effects.proof_dependencies(),
             verdict: effects.project(),
         }
     }
 
-    pub(crate) fn proof_dependencies(&self) -> &ProofDependencies {
+    pub fn proof_dependencies(&self) -> &ProofDependencies {
         &self.dependencies
     }
 
-    pub(crate) fn is_pure(&self) -> bool {
+    pub fn is_pure(&self) -> bool {
         self.verdict.is_pure()
     }
 }
 
-pub(crate) struct ItemPurityProofs<'a> {
-    pub(crate) native_operations: &'a ValidatedNativeOperationFacts,
-    pub(crate) fresh_record_destructuring: &'a crate::purity::FreshRecordDestructuringContext<'a>,
+pub struct ItemPurityProofs<'a> {
+    pub native_operations: &'a ValidatedNativeOperationFacts,
+    pub fresh_record_destructuring: &'a purity::FreshRecordDestructuringContext<'a>,
 }
 
 pub(crate) fn item_purity(
     item: &ModuleItem,
     kind: StatementKind,
-    shadowed: &BTreeSet<&'static str>,
-    hints: &AnalysisInputs,
-    graph: &ChunkCodeGraph,
-    proofs: &ItemPurityProofs<'_>,
+    context: &StatementPurityContext<'_>,
     has_local_effect: bool,
 ) -> Effects {
+    // Statement purity is classified in the chunk's top-level scope.
+    let scope = PurityScope::chunk_top(
+        context.shadowed,
+        &context.hints.assumptions.declared_pure,
+        context.graph,
+    );
     match kind {
         StatementKind::Import | StatementKind::FnDecl => Effects::none(),
         // `export { ... }` / `export * from ...` / `export default
@@ -193,72 +193,40 @@ pub(crate) fn item_purity(
         // keys), so those route through the regular classifiers.
         StatementKind::Export => match item {
             ModuleItem::ModuleDecl(ModuleDecl::ExportDefaultExpr(default_expr)) => {
-                classify_expr_purity(
-                    &default_expr.expr,
-                    shadowed,
-                    &BTreeSet::new(),
-                    &hints.assumptions.declared_pure,
-                    graph,
-                )
+                classify_expr_purity(&default_expr.expr, &scope)
             }
             ModuleItem::ModuleDecl(ModuleDecl::ExportDefaultDecl(_)) => match class_of_item(item) {
-                Some(class) => classify_class_static_purity(
-                    class,
-                    shadowed,
-                    &BTreeSet::new(),
-                    &hints.assumptions.declared_pure,
-                    graph,
-                ),
+                Some(class) => classify_class_static_purity(class, &scope),
                 None => Effects::none(),
             },
             _ => Effects::none(),
         },
-        StatementKind::VarDecl if has_trusted_initializer_purity(item, hints) => Effects::none(),
+        StatementKind::VarDecl if has_trusted_initializer_purity(item, context.hints) => {
+            Effects::none()
+        }
         StatementKind::VarDecl if has_local_effect => Effects::none(),
-        // Top-level (non-function-body) scope: a chunk-top read of a
-        // PlainData const is legitimately pure, so no PlainData name is
-        // lexically shadowed here.
         StatementKind::VarDecl => {
-            if let Some(input) = native_pure_initializer(item, proofs.native_operations) {
+            if let Some(input) = native_pure_initializer(item, context.proofs.native_operations) {
                 return Effects::none().with_dependencies(
-                    &crate::analysis_inputs::ProofDependencies {
+                    &analysis_vocabulary::inputs::ProofDependencies {
                         native_operation_inputs: BTreeSet::from([input.evidence.reference.clone()]),
                         ..Default::default()
                     },
                 );
             }
-            var_decl_of_item(item)
+            item_var_decl(item)
                 .map(|var| {
-                    classify_var_decl_purity(
-                        var,
-                        shadowed,
-                        &BTreeSet::new(),
-                        &hints.assumptions.declared_pure,
-                        graph,
-                        proofs.fresh_record_destructuring,
-                    )
+                    classify_var_decl_purity(var, &scope, context.proofs.fresh_record_destructuring)
                 })
                 .unwrap_or(Effects::none())
         }
         StatementKind::ClassDecl => match class_of_item(item) {
-            Some(class) => classify_class_static_purity(
-                class,
-                shadowed,
-                &BTreeSet::new(),
-                &hints.assumptions.declared_pure,
-                graph,
-            ),
+            Some(class) => classify_class_static_purity(class, &scope),
             None => Effects::none(),
         },
         StatementKind::SideEffect if has_local_effect => Effects::none(),
         StatementKind::SideEffect => match item {
-            ModuleItem::Stmt(Stmt::Expr(expr)) => classify_expr_purity(
-                &expr.expr,
-                shadowed,
-                &BTreeSet::new(),
-                &hints.assumptions.declared_pure,
-                graph,
-            ),
+            ModuleItem::Stmt(Stmt::Expr(expr)) => classify_expr_purity(&expr.expr, &scope),
             // Bare blocks, control flow, loops, etc. — soundness-first.
             _ => Effects::of(Effect::Havoc(HavocCause::ControlFlow), item.span()),
         },
@@ -271,8 +239,8 @@ pub(crate) fn item_purity(
 fn native_pure_initializer<'a>(
     item: &ModuleItem,
     native_facts: &'a ValidatedNativeOperationFacts,
-) -> Option<&'a crate::analysis_inputs::ResolvedNativeOperationInput> {
-    let var = var_decl_of_item(item)?;
+) -> Option<&'a analysis_vocabulary::inputs::ResolvedNativeOperationInput> {
+    let var = item_var_decl(item)?;
     let [decl] = var.decls.as_slice() else {
         return None;
     };
@@ -290,8 +258,8 @@ fn native_pure_initializer<'a>(
 /// Whether this exact top-level item is the simple initialized declarator
 /// carrying the initializer-only trust assertion. It deliberately does not
 /// feed any call or constructor purity rule.
-pub(crate) fn has_trusted_initializer_purity(item: &ModuleItem, hints: &AnalysisInputs) -> bool {
-    let Some(var) = var_decl_of_item(item) else {
+pub fn has_trusted_initializer_purity(item: &ModuleItem, hints: &AnalysisInputs) -> bool {
+    let Some(var) = item_var_decl(item) else {
         return false;
     };
     if var.decls.len() != 1 {

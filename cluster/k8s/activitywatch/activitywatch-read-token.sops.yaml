@@ -18,7 +18,7 @@ metadata:
         reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: haku-console
 type: Opaque
 stringData:
-    token: ENC[AES256_GCM,data:Eo//MbwAS5D+TNI0hlbK/T2DL66OfLwlTPatuikY5JKMW9b6t3zdNhBvp7a/GigDYqBTyk5/oImWwcCvVO/otA==,iv:cc7K59nTizCAtk7v0II11kprqljyDQ9IgWI19OnVeOI=,tag:Si49dG50qI/+r/NtpRhDHA==,type:str]
+    token: ENC[AES256_GCM,data:8+vl9al2gJA+ujHREapP/DhjjDpmiV2dNvXuWL46Gs7S1d+tT+vEODNEMRXovDqll2c2jorPlMiZfvZ9Lju4Gg==,iv:K0yhKNaSSXhDQsc4xrzGn6Y2Tf+5wd/Q20vs5EmmhaI=,tag:Y98A1WMQzTneInYO/KRtzA==,type:str]
 sops:
     age:
         - enc: |
@@ -40,6 +40,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age1nywlwepsyfxvyhqwkjquzz02nmus65gf6qewfjju4alym8f7se5qnua8na
     encrypted_regex: ^(data|stringData)$
-    lastmodified: "2026-11-10T01:37:15Z"
-    mac: ENC[AES256_GCM,data:e5iVJ5mNrhpin7xAdfijKtukELQNTt4khKimC7MJhuXLEpKdDITIzhhRa0oRPRQ4+i8nLRFmKuJE0FxnqElmVWBusAR6oN5vDKpdRn1sUlV8yhFgoH8MMCNfRYIJhNR9EkjNMFuMLGaayPKl5eh3kpkB6E8HOpcq5t4Kqo7xntE=,iv:NmtU6pJb1raqHi7rrBxjnWtyGbgNqw2sMYFvdUir8cs=,tag:kg8dVmUebL1ba65sxgvCxg==,type:str]
+    lastmodified: "2026-12-04T09:31:34Z"
+    mac: ENC[AES256_GCM,data:rfP6VPH5aNAyjvJmUA8wFxCW94Csg0n/JKNvmbdn1DfedxVNzWG6GTZFXCbu9ZT3vcLZ58k/pz4kv5xv47wh37FaitZBxjm+yqUhAIgxszQQS9DXxpv0s3KEUXtCQXfGTjqOAlqiug4qqUhk0uJaOQCfDWySg1gO/6aTBDie3Mo=,iv:UO23mHu0fFNnqQ/HSwkS+hUwVVHtAghUXu5H6uMUEyw=,tag:2O6CoTcOGI+M3A+qS4de3w==,type:str]
     version: 3.13.3

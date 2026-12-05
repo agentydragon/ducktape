@@ -2,13 +2,25 @@ package gateway
 
 import (
 	"context"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
-
-	providerpb "github.com/agentydragon/ducktape/platform_sessions/provider/v1/providerpb"
+	"time"
 )
+
+// trustedCAFile writes a TLS test server's certificate to a PEM file for `ProviderHTTPConfig.CAFile`.
+func trustedCAFile(t *testing.T, server *httptest.Server) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
 func testOwnerConfig() OwnerConfig {
 	return OwnerConfig{Issuer: "https://issuer.invalid/", ClientID: "client", ClientSecret: strings.Repeat("c", 40), SessionSecret: strings.Repeat("s", 40), PublicBaseURL: "https://sessions.invalid", AllowedSubject: "owner"}
@@ -38,20 +50,20 @@ func TestGeneratedHTTPRequiresOwnerAndSameOriginForBrowserMutations(t *testing.T
 	if result.Code != http.StatusSeeOther || result.Header().Get("Location") != "/auth/login" {
 		t.Fatalf("unauthenticated script: status=%d location=%q", result.Code, result.Header().Get("Location"))
 	}
-	request = httptest.NewRequest("GET", "https://sessions.invalid/api/v1/instances", nil)
+	request = httptest.NewRequest("GET", "https://sessions.invalid/api/instances", nil)
 	result = httptest.NewRecorder()
 	handler.ServeHTTP(result, request)
 	if result.Code != 401 {
 		t.Fatalf("unauthenticated: %d", result.Code)
 	}
-	request = httptest.NewRequest("GET", "https://sessions.invalid/api/v1/instances", nil)
+	request = httptest.NewRequest("GET", "https://sessions.invalid/api/instances", nil)
 	request.Header.Set("Authorization", "Bearer "+bearer)
 	result = httptest.NewRecorder()
 	handler.ServeHTTP(result, request)
 	if result.Code != 200 || !strings.Contains(result.Body.String(), "instances") {
 		t.Fatalf("authorized: %d %s", result.Code, result.Body)
 	}
-	request = httptest.NewRequest("POST", "https://sessions.invalid/api/v1/instances/nope:probe", strings.NewReader("{}"))
+	request = httptest.NewRequest("POST", "https://sessions.invalid/api/instances/nope:probe", strings.NewReader("{}"))
 	request.Header.Set("Authorization", "Bearer "+bearer)
 	request.Header.Set("Origin", "https://evil.invalid")
 	result = httptest.NewRecorder()
@@ -74,7 +86,7 @@ func TestGeneratedHTTPRequiresOwnerAndSameOriginForBrowserMutations(t *testing.T
 	if result.Code != 200 || result.Body.String() != "<body>test</body>" {
 		t.Fatalf("owner UI: %d %q", result.Code, result.Body)
 	}
-	const csp = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+	const csp = "default-src 'none'; script-src 'self'; connect-src 'self' wss://sessions.invalid; style-src 'self'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 	if result.Header().Get("Content-Security-Policy") != csp {
 		t.Fatalf("owner UI CSP: %q", result.Header().Get("Content-Security-Policy"))
 	}
@@ -92,7 +104,7 @@ func TestGeneratedHTTPRequiresOwnerAndSameOriginForBrowserMutations(t *testing.T
 			t.Fatalf("owner UI asset %s: status=%d content-type=%q body=%q", asset.path, result.Code, result.Header().Get("Content-Type"), result.Body.String())
 		}
 	}
-	request = httptest.NewRequest("GET", "https://sessions.invalid/api/v1/instances", nil)
+	request = httptest.NewRequest("GET", "https://sessions.invalid/api/instances", nil)
 	request.AddCookie(&http.Cookie{Name: ownerCookie, Value: good})
 	request.Header.Set("Authorization", "Bearer bad")
 	result = httptest.NewRecorder()
@@ -104,24 +116,21 @@ func TestGeneratedHTTPRequiresOwnerAndSameOriginForBrowserMutations(t *testing.T
 
 func TestHTTPImportReachesProviderOnce(t *testing.T) {
 	fake := &fakeProvider{}
-	service, err := New([]Provider{{Ref: &providerpb.InstanceRef{ProviderId: "chatgpt", InstanceId: "personal"}, Client: fake}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	service := newTestService(t, fake)
 	ownerToken := strings.Repeat("o", 40)
 	handler, err := HTTPServer(context.Background(), service, HTTPConfig{
 		Owner: testOwnerConfig(), Bearers: []Bearer{{Token: ownerToken, Owner: true}},
-		Providers: map[string]ProviderHTTPConfig{"personal": {ID: "personal", Origin: "https://provider.invalid", OwnerToken: strings.Repeat("i", 40), RouteToken: strings.Repeat("r", 40)}},
+		Providers: map[string]ProviderHTTPConfig{"personal": {ID: "personal", Origin: "https://provider.invalid", OwnerToken: strings.Repeat("i", 40), RouteToken: strings.Repeat("r", 40), OperationTimeout: time.Minute}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest("POST", "https://sessions.invalid/api/v1/instances/personal:importSession", strings.NewReader(`{"mediaType":"application/json","formatVersion":"1","candidate":"dGVzdA=="}`))
+	request := httptest.NewRequest("POST", "https://sessions.invalid/api/instances/personal:importSession", strings.NewReader(`{"mediaType":"application/json","candidate":"dGVzdA=="}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+ownerToken)
 	result := httptest.NewRecorder()
 	handler.ServeHTTP(result, request)
-	if result.Code != 200 || fake.calls != 1 || !strings.Contains(result.Body.String(), "IMPORT_OUTCOME_INSTALLED") {
+	if result.Code != 200 || fake.calls != 1 || !strings.Contains(result.Body.String(), `"installed":{}`) {
 		t.Fatalf("import: status=%d body=%s calls=%d", result.Code, result.Body, fake.calls)
 	}
 }

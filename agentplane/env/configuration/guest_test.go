@@ -41,12 +41,17 @@ func TestGuestResourcePropertiesModeValidatesSeedBeforeOutput(t *testing.T) {
 		func(v map[string]any) {
 			v["environment"].(map[string]any)["resources"].(map[string]any)["service_memory_max_bytes"] = 0
 		},
-		func(v map[string]any) { v["environment"] = map[string]any{"kind": "pod", "supervision": "pid1"} },
+		func(v map[string]any) { v["environment"] = map[string]any{"supervision": "pid1"} },
 		func(v map[string]any) { v["unexpected"] = true },
 		func(v map[string]any) {
 			env := v["environment"].(map[string]any)
 			configurationVMExecutor(env)
 			delete(env, "executor")
+		},
+		func(v map[string]any) {
+			env := v["environment"].(map[string]any)
+			configurationVMSystemdExecutor(env)
+			delete(env["resources"].(map[string]any), "executor_workload")
 		},
 	} {
 		invalid := validGuestConfiguration(t)
@@ -92,17 +97,20 @@ func TestGuestMemoryCapacityRequiresLiveAllocationToMatchSeed(t *testing.T) {
 	}
 }
 
-func TestGuestMemoryTotalBytesParsesMeminfoLines(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "meminfo")
-	if err := os.WriteFile(path, []byte("MemTotal:       1536000 kB\nHugePages_Total: 0\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := guestMemoryTotalBytes(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := int64(1536000 * 1024); got != want {
-		t.Fatalf("MemTotal = %d, want %d", got, want)
+func TestGuestMemoryBytesFromProcfsRejectsMissingOrZero(t *testing.T) {
+	zero := uint64(0)
+	for _, test := range []struct {
+		name          string
+		memTotalBytes *uint64
+	}{
+		{name: "missing"},
+		{name: "zero", memTotalBytes: &zero},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := guestMemoryBytesFromProcfs(test.memTotalBytes, "/proc/test"); err == nil {
+				t.Fatal("guestMemoryBytesFromProcfs() accepted missing or zero MemTotal")
+			}
+		})
 	}
 }
 
@@ -132,7 +140,7 @@ func writeJSONFixture(t *testing.T, path string, value any) {
 func validGuestConfiguration(t *testing.T) map[string]any {
 	t.Helper()
 	value, _, _ := configurationFixture(t)
-	value["environment"] = configurationVMEnvironment()
+	value["environment"] = configurationSystemdEnvironment()
 	return value
 }
 

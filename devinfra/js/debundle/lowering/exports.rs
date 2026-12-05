@@ -3,18 +3,20 @@
 //! and convert binding maps into `export { ... }` ModuleItems.
 
 use crate::naturalize::NaturalizedModuleBody;
-use crate::rename_ledger::{RenameIntent, RenameLedger, RenameOrigin, RenameScope};
-use analysis::{BindingKind, top_level_id};
-use binding_targets::binding_name_strings;
-use frontend_elaboration::chunk_ast::{ExportedNameOrigin, SourceExportIdentity, TopLevelDecl};
+use analysis::BindingKind;
+use binding_targets::{ExportReferences, ReferenceCollector, public_export_name};
+use js_ast::top_level_id;
 use js_ast::{named_export_module_item, named_export_specifier};
+use rename_ledger::{RenameIntent, RenameLedger, RenameOrigin, RenameScope};
 use rustc_hash::FxHashSet;
+use selector_ownership::chunk_ast::{ExportedNameOrigin, SourceExportIdentity, TopLevelDecl};
 use source_identity::StatementId;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::ControlFlow;
 use swc_atoms::Atom;
 use swc_common::DUMMY_SP;
 use swc_ecma_ast::*;
-use swc_ecma_visit::{Visit, VisitWith};
+use swc_ecma_visit::VisitWith;
 
 /// Literal ESM export names and the source binding (or source export site) that
 /// owns each name. Coarse residual planning may union surfaces only when every
@@ -77,14 +79,23 @@ pub(super) fn trim_dead_named_specifiers(
         return;
     }
 
-    let mut collector = TargetedRefCollector::new(&candidate_syms);
+    let mut refs = FxHashSet::default();
+    let mut collector = ReferenceCollector::new(ExportReferences::AllNames, |id| {
+        if candidate_syms.contains(&id.0) {
+            refs.insert(id.0.clone());
+        }
+        if refs.len() == candidate_syms.len() {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
     for item in body.iter() {
         if collector.is_complete() {
             break;
         }
         item.visit_with(&mut collector);
     }
-    let refs = collector.into_found_syms();
     if refs.len() == candidate_syms.len() {
         return;
     }
@@ -138,125 +149,6 @@ fn claimed_named_import_syms(
     candidate_syms
 }
 
-// Mirrors `RefCollector`'s binding/shadowing rules, but only stores
-// symbols that can affect dead import-specifier trimming.
-struct TargetedRefCollector<'a> {
-    targets: &'a FxHashSet<Atom>,
-    found: FxHashSet<Atom>,
-    shadowed_scopes: Vec<BTreeSet<String>>,
-}
-
-impl<'a> TargetedRefCollector<'a> {
-    fn new(targets: &'a FxHashSet<Atom>) -> Self {
-        Self {
-            targets,
-            found: FxHashSet::default(),
-            shadowed_scopes: Vec::new(),
-        }
-    }
-
-    fn is_complete(&self) -> bool {
-        self.found.len() == self.targets.len()
-    }
-
-    fn into_found_syms(self) -> FxHashSet<Atom> {
-        self.found
-    }
-
-    fn is_shadowed(&self, name: &str) -> bool {
-        self.shadowed_scopes
-            .iter()
-            .rev()
-            .any(|scope| scope.contains(name))
-    }
-
-    fn with_shadowed_scope<F: FnOnce(&mut Self)>(&mut self, names: BTreeSet<String>, f: F) {
-        self.shadowed_scopes.push(names);
-        f(self);
-        self.shadowed_scopes.pop();
-    }
-}
-
-impl Visit for TargetedRefCollector<'_> {
-    fn visit_ident(&mut self, node: &Ident) {
-        if !self.is_complete()
-            && self.targets.contains(&node.sym)
-            && !self.is_shadowed(node.sym.as_ref())
-        {
-            self.found.insert(node.sym.clone());
-        }
-    }
-
-    fn visit_binding_ident(&mut self, _node: &BindingIdent) {}
-
-    fn visit_assign_expr(&mut self, node: &AssignExpr) {
-        binding_targets::record_assign_target(&node.left, self);
-        node.visit_children_with(self);
-    }
-
-    fn visit_for_head(&mut self, node: &ForHead) {
-        if let ForHead::Pat(pattern) = node {
-            binding_targets::record_pat_write(pattern, self);
-        }
-        node.visit_children_with(self);
-    }
-
-    fn visit_import_decl(&mut self, _node: &ImportDecl) {}
-
-    fn visit_function(&mut self, node: &Function) {
-        if self.is_complete() {
-            return;
-        }
-        let shadowed = node
-            .params
-            .iter()
-            .flat_map(|param| binding_name_strings(&param.pat))
-            .collect::<BTreeSet<_>>();
-        self.with_shadowed_scope(shadowed, |collector| node.visit_children_with(collector));
-    }
-
-    fn visit_arrow_expr(&mut self, node: &ArrowExpr) {
-        if self.is_complete() {
-            return;
-        }
-        let shadowed = node
-            .params
-            .iter()
-            .flat_map(binding_name_strings)
-            .collect::<BTreeSet<_>>();
-        self.with_shadowed_scope(shadowed, |collector| node.visit_children_with(collector));
-    }
-
-    fn visit_member_expr(&mut self, node: &MemberExpr) {
-        node.obj.visit_with(self);
-        if !self.is_complete()
-            && let MemberProp::Computed(computed) = &node.prop
-        {
-            computed.expr.visit_with(self);
-        }
-    }
-
-    fn visit_prop_name(&mut self, node: &PropName) {
-        if !self.is_complete()
-            && let PropName::Computed(computed) = node
-        {
-            computed.expr.visit_with(self);
-        }
-    }
-
-    fn visit_jsx_element_name(&mut self, _node: &JSXElementName) {}
-
-    fn visit_jsx_attr_name(&mut self, _node: &JSXAttrName) {}
-}
-
-impl binding_targets::TargetAccessRecorder for TargetedRefCollector<'_> {
-    fn record_binding_write(&mut self, id: &Id) {
-        if self.targets.contains(&id.0) && !self.is_shadowed(id.0.as_ref()) {
-            self.found.insert(id.0.clone());
-        }
-    }
-}
-
 pub(super) fn export_named_for_bindings(
     bindings: &BTreeMap<String, String>,
     top_level_mark: swc_common::Mark,
@@ -307,12 +199,7 @@ pub(super) fn omit_existing_local_exports(
                 let ModuleExportName::Ident(local) = &named.orig else {
                     return None;
                 };
-                let public = named
-                    .exported
-                    .as_ref()
-                    .map(binding_targets::module_export_name)
-                    .unwrap_or_else(|| local.sym.to_string());
-                Some((local.sym.to_string(), public))
+                Some((local.sym.to_string(), public_export_name(named)))
             }
             _ => None,
         })
@@ -328,13 +215,14 @@ pub(super) fn entry_exports_for_moved_bindings(
 ) -> Vec<ModuleItem> {
     let mut exports = BTreeMap::<String, String>::new();
     for decl in declarations.iter().filter(|decl| decl.exported) {
-        for (name, id) in &decl.bindings {
+        for id in &decl.bindings {
             if binding_assignment.contains_key(id) {
+                let name = id.0.as_str();
                 let final_local = entry_renames
                     .get(name)
                     .cloned()
-                    .unwrap_or_else(|| name.clone());
-                exports.insert(final_local, name.clone());
+                    .unwrap_or_else(|| name.to_owned());
+                exports.insert(final_local, name.to_owned());
             }
         }
     }
@@ -345,34 +233,6 @@ pub(super) fn entry_exports_for_moved_bindings(
     }
 }
 
-/// Compute the residual entry bindings every moved module body
-/// references but entry doesn't yet export. The per-module emit
-/// path needs every such reference to import from entry, so the
-/// materializer auto-grows entry's export list to cover them — that
-/// way peeling a body whose lazy/eager reads target an
-/// unexported residual binding emits valid JS without making the
-/// peel proposer responsible for predicting the materializer's
-/// export policy. See docs/design.md "Valid peels and atomic modules"
-/// (importability clause).
-///
-/// Submits one `EntryPublicExports`-scope intent per grown export,
-/// keyed by the residual binding's original name and targeting the
-/// minted public name; the caller seals the ledger and maps originals
-/// to entry's post-rename locals before feeding
-/// `export_named_for_bindings`.
-///
-/// Skips:
-/// - bindings already in `existing_exports` (the upstream source
-///   exports plus the moved-binding re-exports already emitted by
-///   `entry_exports_for_moved_bindings`),
-/// - names not declared anywhere in the chunk
-///   (`declaration_by_name` covers every top-level decl, so this is
-///   the "globals / runtime imports / unknown ident" case the
-///   per-module emit path silently lets fall through to the implicit
-///   runtime resolution),
-/// - bindings owned by a logical module (`binding_assignment`), which
-///   are imported directly module→module rather than mediated by
-///   entry.
 pub(super) const AUTO_GROWN_EXPORT_CONTRIBUTOR: &str = "auto-grown residual export";
 
 /// The entry-side facts `auto_grown_residual_exports` consults; see
@@ -389,6 +249,33 @@ pub(super) struct ExportGrowthFacts<'a> {
     pub(super) entry_declared_names: &'a HashSet<String>,
 }
 
+/// Compute the residual entry bindings every moved module body
+/// references but entry doesn't yet export. The per-module emit
+/// path needs every such reference to import from entry, so the
+/// materializer auto-grows entry's export list to cover them — that
+/// way peeling a body whose lazy/eager reads target an
+/// unexported residual binding emits valid JS without making the
+/// proposal tooling responsible for predicting the materializer's
+/// export policy. See docs/design.md "Valid peels and atomic modules"
+/// (importability clause).
+///
+/// Submits one `EntryPublicExports`-scope intent per grown export,
+/// keyed by the residual binding's original name and targeting the
+/// minted public name; the caller seals the ledger and maps originals
+/// to entry's post-rename locals before feeding
+/// `export_named_for_bindings`.
+///
+/// Skips:
+/// - bindings already in `facts.pre_existing_entry_exports` (the
+///   source chunk entry's own exports),
+/// - names not declared anywhere in the chunk
+///   (`declaration_by_name` covers every top-level decl, so this is
+///   the "globals / runtime imports / unknown ident" case the
+///   per-module emit path silently lets fall through to the implicit
+///   runtime resolution),
+/// - bindings owned by a logical module (`binding_assignment`), which
+///   are imported directly module→module rather than mediated by
+///   entry.
 pub(super) fn auto_grown_residual_exports<'a>(
     modules: impl IntoIterator<Item = &'a NaturalizedModuleBody>,
     facts: &ExportGrowthFacts<'_>,

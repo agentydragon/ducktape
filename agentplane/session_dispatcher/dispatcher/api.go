@@ -1,0 +1,712 @@
+package dispatcher
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
+	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/sets"
+)
+
+// SandboxReader is the shared, UID-fenced live Sandbox view supplied by the
+// unified process. A missing Sandbox is distinct from a suspended one.
+type SandboxReader interface {
+	GetSandbox(context.Context, string) (SandboxSnapshot, bool, error)
+}
+
+// ExecutionIdentityReader resolves the exact Identity the live Sandbox names. Its UID is live
+// delivery/write authority; retained reads use the UID recorded in the Session.
+type ExecutionIdentityReader interface {
+	GetExecutionIdentity(context.Context, SandboxSnapshot) (*identitypb.Identity, bool, error)
+}
+
+// EnvironmentReader reads the exact live Environment selected by a native CreateSession placement
+// from EnvironmentService, uncached. Identity grants are evaluated against its current
+// configuration after Dispatcher has taken the shared Sandbox admission lock.
+type EnvironmentReader interface {
+	GetEnvironment(context.Context, SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error)
+}
+
+// stopRequested reports whether the Environment is being deleted or an operator asked it to stop,
+// either of which refuses a new Session.
+func stopRequested(environment *environmentpb.EnvironmentDescriptor) bool {
+	state := environment.GetObservedState()
+	return state.GetDeletionRequestedAt() != nil || !environment.GetConfiguration().GetRunning() ||
+		state.GetSuspendedBy() == string(sandboxapi.SuspendedByRequested)
+}
+
+type SandboxSnapshot struct {
+	Name, Namespace, UID string
+	// Blocker is the current dispatch reason, empty only when the Runtime is Ready.
+	Blocker        string
+	WakeOnSend     bool
+	WakeGeneration int64
+	ManualStop     bool
+	Incarnation    string
+	Deleting       bool
+	ReadyDetail    string
+}
+
+// SessionCommandDelivery delivers durable Session commands to the Runtime proxy or central sampler.
+type SessionCommandDelivery interface {
+	Deliver(context.Context, SandboxSnapshot, string, *commandpb.Command) (*eventlogpb.EventEntry, error)
+}
+
+type Service struct {
+	dispatcherpb.UnimplementedSessionDispatcherServer
+	Store              *store.Store
+	DispatcherServices sets.Set[string]
+	Sandboxes          SandboxReader
+	EnvironmentRules   *reader.Index[access.Rule]
+	PolicyReady        func() error
+	Hub                *wakeups.Hub
+	WatchLease         time.Duration
+	CentralTarget      *CentralTarget
+	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
+	MailboxLimits store.MailboxLimits
+	// SendRules are the `session_inbox_access` rules an Identity sender needs for another Identity's Session.
+	SendRules *reader.Index[inboxaccess.Rule]
+	// MailboxNoticeDebounce is the window the notice worker applies, which WatchMailboxStatus reports against.
+	MailboxNoticeDebounce store.NoticeDebounce
+	// Claims claims the Identity of every open Session at PolicyService; nil when `identity_claims` is disabled,
+	// in which case no claim call is made.
+	Claims *SessionClaims
+}
+
+func NewService(db *sql.DB, queueCap int) *Service {
+	return &Service{Store: store.NewStore(db, queueCap)}
+}
+
+// NewDeliveryWorker shares this Service's Store and opens a notification listener.
+// Run closes that listener after joining the worker's goroutines. Injected Hubs
+// remain owned by their caller.
+func (s *Service) NewDeliveryWorker(ctx context.Context, databaseURL string) (*DeliveryWorker, error) {
+	hub, err := wakeups.Listen(ctx, databaseURL, store.NotifyChannel)
+	if err != nil {
+		return nil, err
+	}
+	return &DeliveryWorker{Store: s.Store, Hub: hub, ownsHub: true, Ready: make(chan struct{})}, nil
+}
+
+// maxFilterCommands bounds DispatchFilter.command_ids, the size of a Session's queue.
+const maxFilterCommands = 1000
+
+// Methods applies the caller's explicit authorization rule to every SessionDispatcher RPC. Handlers
+// serve an IdentityAdmission as an IdentityCaller, so the rule may admit Identity callers.
+func Methods(rule auth.Rule) auth.Methods {
+	return auth.Methods{
+		dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName: rule,
+		dispatcherpb.SessionDispatcher_InterruptTurn_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcher_CreateSession_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcher_GetSession_FullMethodName:            rule,
+		dispatcherpb.SessionDispatcher_ListSessions_FullMethodName:          rule,
+		dispatcherpb.SessionDispatcher_WatchSessions_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcher_GetDispatch_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName:       rule,
+		dispatcherpb.SessionDispatcher_ListDispatches_FullMethodName:        rule,
+		dispatcherpb.SessionDispatcher_BatchGetDispatches_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName: rule,
+		dispatcherpb.SessionDispatcher_CancelDispatch_FullMethodName:        rule,
+		dispatcherpb.SessionDispatcher_ReadMailbox_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcher_WatchMailbox_FullMethodName:          rule,
+		dispatcherpb.SessionDispatcher_AcknowledgeMailbox_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_WatchMailboxStatus_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_GetMailboxStatus_FullMethodName:      rule,
+		dispatcherpb.SessionDispatcher_GetMailboxMessage_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_AppendMailboxEvent_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_AppendMailboxMessage_FullMethodName:  rule,
+	}
+}
+
+func (s *Service) caller(ctx context.Context) (store.Caller, error) {
+	admitted, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	switch identity := admitted.(type) {
+	case auth.ServiceAdmission:
+		if !s.DispatcherServices.Has(identity.Caller.SPIFFEID) {
+			return nil, status.Error(codes.PermissionDenied, "service is not a Dispatcher caller")
+		}
+		return store.ServiceCaller{SPIFFEID: identity.Caller.SPIFFEID}, nil
+	case auth.DelegatedServiceIdentityAdmission:
+		caller := store.IdentityCaller{Identity: &identitypb.Identity{Name: identity.EffectiveCaller.Name, Uid: identity.EffectiveCaller.UID}, Proof: store.IdentityServiceDelegation{ActorSPIFFEID: identity.Actor.SPIFFEID, Action: store.ActionCorrelation{RequestID: identity.Provenance.GetAction().GetRequestId(), ExecutionID: identity.Provenance.GetAction().GetExecutionId()}}}
+		if err := store.ValidateCaller(caller); err != nil {
+			return nil, status.Error(codes.Unauthenticated, "delegated service attribution is incomplete")
+		}
+		return caller, nil
+	case auth.IdentityAdmission:
+		return identityCaller(identity.Caller)
+	}
+	return nil, status.Error(codes.Unauthenticated, "call not admitted")
+}
+
+func identityCaller(principal auth.IdentityPrincipal) (store.IdentityCaller, error) {
+	if principal.Identity.Name == "" || principal.Identity.UID == "" || (principal.PodName == "") != (principal.PodUID == "") {
+		return store.IdentityCaller{}, status.Error(codes.Unauthenticated, "Identity caller is incomplete")
+	}
+	proof := store.IdentitySVID{}
+	if principal.PodName != "" {
+		proof.Pod = &store.PodIdentity{Name: principal.PodName, UID: principal.PodUID}
+	}
+	return store.IdentityCaller{Identity: &identitypb.Identity{Name: principal.Identity.Name, Uid: principal.Identity.UID}, Proof: proof}, nil
+}
+
+func (s *Service) executionIdentity(ctx context.Context, sandbox SandboxSnapshot) (*identitypb.Identity, bool, error) {
+	reader, ok := s.Sandboxes.(ExecutionIdentityReader)
+	if !ok {
+		return nil, false, errors.New("Sandbox execution Identity reader unavailable")
+	}
+	return reader.GetExecutionIdentity(ctx, sandbox)
+}
+
+func (s *Service) authorizeIdentityPlacement(
+	ctx context.Context,
+	caller store.IdentityCaller,
+	sandbox SandboxSnapshot,
+) (*identitypb.Identity, error) {
+	if s.EnvironmentRules == nil || s.PolicyReady == nil {
+		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
+	}
+	if err := s.PolicyReady(); err != nil {
+		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
+	}
+	environmentReader, ok := s.Sandboxes.(EnvironmentReader)
+	if !ok {
+		return nil, status.Error(codes.Unavailable, "sandbox environment reader unavailable")
+	}
+	environment, found, err := environmentReader.GetEnvironment(ctx, sandbox)
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "sandbox environment unavailable")
+	}
+	target := environment.GetTarget()
+	if !found || target.GetName() != sandbox.Name || target.GetNamespace() != sandbox.Namespace || target.GetUid() != sandbox.UID {
+		return nil, status.Error(codes.NotFound, "sandbox not found")
+	}
+	identity, identityFound, err := s.executionIdentity(ctx, sandbox)
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "sandbox execution identity unavailable")
+	}
+	if !identityFound || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
+		environment.IdentityName == nil || environment.GetIdentityName() != identity.GetName() {
+		return nil, status.Error(codes.NotFound, "sandbox not found")
+	}
+	policyCaller := reader.Identity{Name: caller.Identity.GetName(), UID: types.UID(caller.Identity.GetUid())}
+	bound := access.Environment{Name: target.GetName(), UID: types.UID(target.GetUid()), Identity: environment.IdentityName}
+	if access.Evaluate(s.EnvironmentRules, policyCaller, "bind_session", bound) == access.Denied {
+		if store.SameIdentity(identity, caller.Identity) {
+			return nil, status.Error(codes.PermissionDenied, "caller may not bind a Session to this sandbox")
+		}
+		return nil, status.Error(codes.NotFound, "sandbox not found")
+	}
+	if stopRequested(environment) {
+		return nil, status.Error(codes.FailedPrecondition, "sandbox cannot accept a new Session")
+	}
+	return identity, nil
+}
+
+func (s *Service) checkIdentityPlacement(
+	ctx context.Context,
+	caller store.IdentityCaller,
+	sandbox SandboxSnapshot,
+	execution *identitypb.Identity,
+) error {
+	identity, err := s.authorizeIdentityPlacement(ctx, caller, sandbox)
+	if err != nil {
+		return err
+	}
+	if !store.SameIdentity(identity, execution) {
+		return status.Error(codes.FailedPrecondition, "sandbox execution identity changed")
+	}
+	return nil
+}
+
+// requireLiveExecution checks the recorded target before applying scoped backend trust or proving
+// that an Identity caller still matches its current and retained execution Identity.
+func (s *Service) requireLiveExecution(ctx context.Context, session *store.Session, sandbox SandboxSnapshot, caller store.Caller) error {
+	if session == nil || session.SandboxName != sandbox.Name || session.SandboxUID != sandbox.UID {
+		return status.Error(codes.PermissionDenied, "Session target does not match")
+	}
+	switch c := caller.(type) {
+	case store.ServiceCaller:
+		return nil
+	case store.IdentityCaller:
+		return s.requireLiveIdentity(ctx, session, sandbox, c)
+	default:
+		return status.Error(codes.PermissionDenied, "caller does not own the Session")
+	}
+}
+
+// requireLiveIdentity proves an Identity caller owns the Session and its Sandbox still names that
+// exact Identity incarnation.
+func (s *Service) requireLiveIdentity(ctx context.Context, session *store.Session, sandbox SandboxSnapshot, caller store.IdentityCaller) error {
+	if !store.SameIdentity(session.ExecutionIdentity, caller.Identity) {
+		return status.Error(codes.PermissionDenied, "caller does not own the Session")
+	}
+	identity, found, err := s.executionIdentity(ctx, sandbox)
+	if err != nil {
+		return status.Error(codes.Unavailable, "sandbox execution identity unavailable")
+	}
+	if !found || !store.SameIdentity(identity, session.ExecutionIdentity) {
+		return status.Error(codes.FailedPrecondition, "sandbox execution identity changed")
+	}
+	return nil
+}
+
+func apiError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, store.ErrCommandConflict):
+		return status.Error(codes.AlreadyExists, "command_id was used for other work")
+	case errors.Is(err, store.ErrSessionConflict):
+		return status.Error(codes.AlreadyExists, "session_id was opened with another request")
+	case errors.Is(err, store.ErrSandboxDeleted):
+		return status.Error(codes.FailedPrecondition, "sandbox was deleted")
+	case errors.Is(err, store.ErrSessionUnconfirmed):
+		return status.Error(codes.FailedPrecondition, "Session is not confirmed")
+	case errors.Is(err, store.ErrSessionClosed):
+		return status.Error(codes.FailedPrecondition, "Session admission is closed")
+	case errors.Is(err, store.ErrQueueFull):
+		return status.Error(codes.ResourceExhausted, err.Error())
+	case errors.Is(err, store.ErrNotFound):
+		return status.Error(codes.NotFound, "dispatch not found")
+	case errors.Is(err, store.ErrNotAuthorized):
+		return status.Error(codes.PermissionDenied, "caller does not own the Session")
+	case errors.Is(err, store.ErrNoMailbox):
+		return status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, store.ErrMailboxEntryConflict):
+		return status.Error(codes.AlreadyExists, err.Error())
+	case errors.Is(err, store.ErrMailboxQuota):
+		return status.Error(codes.ResourceExhausted, err.Error())
+	case errors.Is(err, store.ErrMailboxAcknowledgeTooFar):
+		return status.Error(codes.OutOfRange, err.Error())
+	case errors.Is(err, store.ErrMailboxServiceCallerOnly):
+		return status.Error(codes.PermissionDenied, err.Error())
+	case errors.Is(err, store.ErrMailboxMessageBodyInvalid):
+		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, store.ErrNotCancellable):
+		return status.Error(codes.FailedPrecondition, "delivery already began")
+	default:
+		if _, ok := status.FromError(err); ok {
+			return err
+		}
+		return status.Error(codes.Unavailable, "dispatcher storage unavailable")
+	}
+}
+
+func required(values ...string) error {
+	for _, value := range values {
+		if value == "" {
+			return status.Error(codes.InvalidArgument, "required dispatcher field is empty")
+		}
+	}
+	return nil
+}
+
+func (s *Service) sandbox(ctx context.Context, name string) (SandboxSnapshot, error) {
+	current, found, err := s.Sandboxes.GetSandbox(ctx, name)
+	if err != nil {
+		return SandboxSnapshot{}, status.Error(codes.Unavailable, "sandbox inventory unavailable")
+	}
+	if !found {
+		return SandboxSnapshot{}, status.Error(codes.NotFound, "sandbox not found")
+	}
+	return current, nil
+}
+
+// commandTarget resolves the Session's placement and applies an optional incarnation-scoped
+// authorization precondition before checking the live Sandbox and execution account.
+func (s *Service) commandTarget(ctx context.Context, sessionID, expectedSandboxUID string, caller store.Caller) (*store.Session, SandboxSnapshot, error) {
+	session, err := s.Store.GetSessionForCaller(ctx, sessionID, caller)
+	if err != nil {
+		return nil, SandboxSnapshot{}, apiError(err)
+	}
+	if expectedSandboxUID != "" && expectedSandboxUID != session.SandboxUID {
+		return nil, SandboxSnapshot{}, status.Error(codes.PermissionDenied, "Session target does not match")
+	}
+	current, err := s.sandbox(ctx, session.SandboxName)
+	if err != nil {
+		return nil, SandboxSnapshot{}, err
+	}
+	if err := s.requireLiveExecution(ctx, session, current, caller); err != nil {
+		return nil, SandboxSnapshot{}, err
+	}
+	return session, current, nil
+}
+
+func (s *Service) enqueue(ctx context.Context, commandID, sessionID, expectedSandboxUID string, command *commandpb.Command) (dispatch *dispatcherpb.Dispatch, resultErr error) {
+	ctx, span := observability.Start(
+		ctx, "Dispatcher Enqueue",
+		trace.WithAttributes(attribute.String("session.id", sessionID)),
+	)
+	defer func() { observability.End(span, resultErr) }()
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := required(commandID, sessionID); err != nil {
+		return nil, err
+	}
+	session, _, err := s.commandTarget(ctx, sessionID, expectedSandboxUID, caller)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.Store.Enqueue(ctx, sessionID, session.SandboxName, session.SandboxUID, command, caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return store.DescribeDispatch(row, false)
+}
+
+func (s *Service) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_SubmitInput{
+			SubmitInput: &commandpb.SubmitInput{Text: request.GetText()},
+		}})
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.SubmitInputResponse{Dispatch: row}, nil
+}
+
+func (s *Service) ChangeModel(ctx context.Context, request *dispatcherpb.ChangeModelRequest) (*dispatcherpb.ChangeModelResponse, error) {
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_ChangeModel{
+			ChangeModel: &commandpb.ChangeModel{Model: request.GetModel()},
+		}})
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.ChangeModelResponse{Dispatch: row}, nil
+}
+
+func (s *Service) ChangeReasoningEffort(ctx context.Context, request *dispatcherpb.ChangeReasoningEffortRequest) (*dispatcherpb.ChangeReasoningEffortResponse, error) {
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_ChangeReasoningEffort{
+			ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: request.GetEffort()},
+		}})
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.ChangeReasoningEffortResponse{Dispatch: row}, nil
+}
+
+func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.CreateSessionRequest) (response *dispatcherpb.CreateSessionResponse, resultErr error) {
+	target := sessionplacement.Target(request.GetSpec().GetPlacement())
+	ctx, span := observability.Start(
+		ctx, "Dispatcher CreateSession",
+		trace.WithAttributes(
+			attribute.String("session.id", request.GetSessionId()),
+			attribute.String("sandbox.name", target.GetName()),
+		),
+	)
+	defer func() { observability.End(span, resultErr) }()
+	if err := required(request.GetSessionId()); err != nil {
+		return nil, err
+	}
+	if err := canonicalSessionID(request.GetSessionId()); err != nil {
+		return nil, err
+	}
+	named := request.GetIdentity()
+	if named.GetName() == "" || named.GetUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "identity (name and uid) is required")
+	}
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Recover an accepted request without consulting current owner availability. This
+	// path only reads the receipt; it never queues, wakes, binds or materializes work.
+	row, err := s.Store.GetSession(ctx, request.GetSessionId())
+	if err == nil {
+		if err := row.AuthorizeCreateRetry(caller); err != nil {
+			return nil, apiError(err)
+		}
+		sessionPlacement, err := placement.PlacementFromRequest(request)
+		if err != nil {
+			return nil, apiError(store.ErrSessionConflict)
+		}
+		if err := row.MatchRequest(target.GetName(), target.GetUid(), sessionPlacement, named, request.GetSpec(), request.SetupScript); err != nil {
+			return nil, apiError(err)
+		}
+		session, err := DescribeSession(row)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		return &dispatcherpb.CreateSessionResponse{Session: session}, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return nil, apiError(err)
+	}
+	sessionPlacement, err := placement.PlacementFromRequest(request)
+	if err != nil {
+		return nil, err
+	}
+	identityCaller, isIdentityCaller := caller.(store.IdentityCaller)
+	if isIdentityCaller && sessionPlacement != placement.EnvironmentHosted {
+		return nil, status.Error(codes.PermissionDenied, "an Identity caller may only create a native Session on a granted sandbox")
+	}
+	current, err := s.sandbox(ctx, target.GetName())
+	if err != nil {
+		return nil, err
+	}
+	if current.UID != target.GetUid() {
+		if isIdentityCaller {
+			return nil, status.Error(codes.NotFound, "sandbox not found")
+		}
+		return nil, status.Error(codes.FailedPrecondition, "sandbox identity changed")
+	}
+	if err := ValidateRuntime(sessionPlacement, request.SetupScript, s.CentralTarget); err != nil {
+		return nil, err
+	}
+	// The Dispatcher is the authority for the Identity a Session executes as: the exact Identity its
+	// Sandbox names now, recorded once with its UID. ServiceAccounts authenticate platform actors;
+	// they are never Session execution principals.
+	var execution store.SessionExecution
+	if isIdentityCaller {
+		identity, err := s.authorizeIdentityPlacement(ctx, identityCaller, current)
+		if err != nil {
+			return nil, err
+		}
+		execution.Identity = identity
+	} else {
+		identity, identityFound, err := s.executionIdentity(ctx, current)
+		if err != nil {
+			return nil, status.Error(codes.Unavailable, "sandbox execution identity unavailable")
+		}
+		if !identityFound {
+			return nil, status.Error(codes.FailedPrecondition, "sandbox execution identity unavailable")
+		}
+		if identity == nil || identity.GetName() == "" || identity.GetUid() == "" {
+			return nil, status.Error(codes.FailedPrecondition, "sandbox execution identity is incomplete")
+		}
+		execution.Identity = identity
+	}
+	if !store.SameIdentity(named, execution.Identity) {
+		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
+	}
+	commit := func(ctx context.Context) (*store.Session, error) {
+		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), target.GetName(), current.UID, sessionPlacement,
+			request.GetSpec(), request.SetupScript, execution, caller, func(ctx context.Context) error {
+				if isIdentityCaller {
+					return s.checkIdentityPlacement(ctx, identityCaller, current, execution.Identity)
+				}
+				latest, err := s.sandbox(ctx, target.GetName())
+				if err != nil {
+					return err
+				}
+				if latest.UID != current.UID {
+					return status.Error(codes.FailedPrecondition, "sandbox identity changed")
+				}
+				identityNow, found, err := s.executionIdentity(ctx, latest)
+				if err != nil {
+					return status.Error(codes.Unavailable, "sandbox execution identity unavailable")
+				}
+				if !found || identityNow == nil || identityNow.GetName() == "" || identityNow.GetUid() == "" || !store.SameIdentity(identityNow, execution.Identity) {
+					return status.Error(codes.FailedPrecondition, "sandbox execution identity changed")
+				}
+				return nil
+			})
+	}
+	if s.Claims != nil {
+		row, err = s.Claims.Bind(ctx, execution.Identity, request.GetSessionId(), commit)
+	} else {
+		row, err = commit(ctx)
+	}
+	if err != nil {
+		if isIdentityCaller && errors.Is(err, store.ErrSandboxDeleted) {
+			return nil, status.Error(codes.NotFound, "sandbox not found")
+		}
+		return nil, apiError(err)
+	}
+	if !isIdentityCaller {
+		if _, err := s.Store.GetSessionForCaller(ctx, row.SessionID, caller); err != nil {
+			return nil, apiError(err)
+		}
+	}
+	session, err := DescribeSession(row)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return &dispatcherpb.CreateSessionResponse{Session: session}, nil
+}
+
+func canonicalSessionID(value string) error {
+	parsed, err := uuid.Parse(value)
+	if err != nil || parsed.String() != value {
+		return status.Error(codes.InvalidArgument, "session_id must be a canonical UUID")
+	}
+	return nil
+}
+
+func (s *Service) GetSession(ctx context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
+	if err := required(request.GetSessionId()); err != nil {
+		return nil, err
+	}
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.Store.GetSessionForCaller(ctx, request.GetSessionId(), caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	session, err := DescribeSession(row)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return &dispatcherpb.GetSessionResponse{Session: session}, nil
+}
+
+func (s *Service) ListSessions(ctx context.Context, request *dispatcherpb.ListSessionsRequest) (*dispatcherpb.ListSessionsResponse, error) {
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	limit := request.GetLimit()
+	if limit == 0 {
+		limit = 50
+	}
+	if limit > 100 {
+		return nil, status.Error(codes.InvalidArgument, "limit must be between 1 and 100")
+	}
+	var after string
+	if token := request.GetPageToken(); token != "" {
+		if len(token) > 128 {
+			return nil, status.Error(codes.InvalidArgument, "invalid session page token")
+		}
+		decoded, err := base64.RawURLEncoding.DecodeString(token)
+		if err != nil || canonicalSessionID(string(decoded)) != nil {
+			return nil, status.Error(codes.InvalidArgument, "invalid session page token")
+		}
+		after = string(decoded)
+	}
+	rows, err := s.Store.ListSessionsForCaller(ctx, after, int(limit)+1, caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	response := &dispatcherpb.ListSessionsResponse{}
+	if len(rows) > int(limit) {
+		rows = rows[:limit]
+		response.NextPageToken = base64.RawURLEncoding.EncodeToString([]byte(rows[len(rows)-1].SessionID))
+	}
+	for _, row := range rows {
+		session, err := DescribeSession(row)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		response.Sessions = append(response.Sessions, session)
+	}
+	return response, nil
+}
+
+func (s *Service) GetDispatch(ctx context.Context, request *dispatcherpb.GetDispatchRequest) (*dispatcherpb.GetDispatchResponse, error) {
+	if err := required(request.GetCommandId()); err != nil {
+		return nil, err
+	}
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.Store.GetDispatchForCaller(ctx, request.GetCommandId(), caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	dispatch, err := store.DescribeDispatch(row, true)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return &dispatcherpb.GetDispatchResponse{Dispatch: dispatch}, nil
+}
+
+func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.CancelDispatchRequest) (*dispatcherpb.CancelDispatchResponse, error) {
+	if err := required(request.GetCommandId()); err != nil {
+		return nil, err
+	}
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	queued, err := s.Store.GetDispatchForCaller(ctx, request.GetCommandId(), caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	if !store.Privileged(caller) {
+		session, openErr := s.Store.GetSession(ctx, queued.SessionID)
+		if openErr != nil {
+			return nil, apiError(openErr)
+		}
+		current, err := s.sandbox(ctx, session.SandboxName)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.requireLiveExecution(ctx, session, current, caller); err != nil {
+			return nil, err
+		}
+	}
+	row, err := s.Store.CancelForCaller(ctx, request.GetCommandId(), caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	dispatch, err := store.DescribeDispatch(row, false)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return &dispatcherpb.CancelDispatchResponse{Dispatch: dispatch}, nil
+}
+
+func (s *Service) ListDispatches(ctx context.Context, request *dispatcherpb.ListDispatchesRequest) (*dispatcherpb.ListDispatchesResponse, error) {
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	filter, err := dispatchFilter(request.GetFilter())
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.Store.ListDispatchesForCaller(ctx, filter, caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return &dispatcherpb.ListDispatchesResponse{Dispatches: rows}, nil
+}
+
+func (s *Service) InterruptTurn(ctx context.Context, request *dispatcherpb.InterruptTurnRequest) (*dispatcherpb.InterruptTurnResponse, error) {
+	if err := required(request.GetTurnId()); err != nil {
+		return nil, err
+	}
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_InterruptTurn{
+			InterruptTurn: &commandpb.InterruptTurn{TurnId: request.GetTurnId()},
+		}})
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.InterruptTurnResponse{Dispatch: row}, nil
+}

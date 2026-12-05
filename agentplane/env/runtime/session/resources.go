@@ -4,7 +4,7 @@ package session
 import (
 	"context"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/cosi-project/runtime/pkg/controller"
 	"github.com/cosi-project/runtime/pkg/resource"
@@ -32,7 +32,6 @@ type ReconcileSnapshot struct {
 	Harness           sessionpb.Harness
 	Demand            uint64
 	OperationRevision uint64
-	SetupRequested    bool
 	Setup             sessionpb.SetupState
 	Pending           int
 	ProcessID         string
@@ -72,7 +71,6 @@ type LifecycleStatus struct {
 	Sealed                 bool
 	SealUID                string
 	SealCursor             uint64
-	Delivered              bool
 	AcknowledgementPresent bool
 	AcknowledgementSealed  bool
 	AcknowledgementCursor  uint64

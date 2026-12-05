@@ -10,10 +10,10 @@
 //! cross-module inits of a local class whose constructor only touches
 //! `this`.
 
-use analysis::DependencyGraphReport;
 use analysis_model::DepKind;
 use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
 use debundle_e2e_support::*;
+use graph::report::DependencyGraphReport;
 
 fn trusted_dataflow_opts<'a>(
     source: &'a str,
@@ -28,7 +28,7 @@ fn sequenced_edges_between<'a>(
     graph: &'a DependencyGraphReport,
     a: &str,
     b: &str,
-) -> Vec<&'a analysis::DependencyEdgeReport> {
+) -> Vec<&'a graph::report::DependencyEdgeReport> {
     graph
         .edges
         .iter()
@@ -40,6 +40,27 @@ fn sequenced_edges_between<'a>(
         .collect()
 }
 
+fn assert_split_behavior(
+    fixture: &Fixture,
+    expected_output: &str,
+    mod_a_exports: &[&str],
+    mod_b_exports: &[&str],
+) {
+    assert_preserved_entry_output(fixture, expected_output);
+    assert_module_exports(
+        &fixture.out_root,
+        "static/app/modules/mod_a.js",
+        mod_a_exports,
+        mod_b_exports,
+    );
+    assert_module_exports(
+        &fixture.out_root,
+        "static/app/modules/mod_b.js",
+        mod_b_exports,
+        mod_a_exports,
+    );
+}
+
 #[test]
 fn s_chain_skips_disjoint_global_property_writes() {
     // Two top-level impure statements, each writing a distinct
@@ -48,7 +69,7 @@ fn s_chain_skips_disjoint_global_property_writes() {
     // sets `{globalThis.alpha}` and `{globalThis.beta}` are
     // disjoint and the read sets are empty, so no S-edge is
     // warranted.
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"const tagA = (globalThis.alpha = "alpha-val", "tag-a");
 const tagB = (globalThis.beta = "beta-val", "tag-b");
@@ -62,7 +83,12 @@ export { tagA, tagB };
         )
         .with_dataflow_aware_s_chain(),
     );
-    assert_entry_output(&fixture, "tag-a tag-b alpha-val beta-val\n");
+    assert_split_behavior(
+        &fixture,
+        "tag-a tag-b alpha-val beta-val\n",
+        &["tagA"],
+        &["tagB"],
+    );
 
     let graph = fixture.dependency_graph();
     let source_unit_a = source_unit_for_binding(&graph, "tagA");
@@ -90,7 +116,7 @@ fn s_chain_skips_fresh_local_alloc_after_global_write() {
     //   boxedB.writes = {boxedB}
     //   boxedB.reads  = {Object}
     // No intersection — no S-edge.
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"const tagA = (globalThis.tag = "first", "tag-a");
 const boxedB = Object.freeze({ kind: "fresh" });
@@ -104,7 +130,7 @@ export { tagA, boxedB };
         )
         .with_dataflow_aware_s_chain(),
     );
-    assert_entry_output(&fixture, "tag-a fresh first\n");
+    assert_split_behavior(&fixture, "tag-a fresh first\n", &["tagA"], &["boxedB"]);
 
     let graph = fixture.dependency_graph();
     let source_unit_a = source_unit_for_binding(&graph, "tagA");
@@ -129,7 +155,7 @@ fn unproven_constructor_calls_keep_conservative_s_edge() {
     // behavior: relaxing it requires proving the constructor
     // cell-confined (the kernel's construct rule, or a `pure_new` spec
     // annotation), not assuming it.
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"function kind(value) { return value; }
 class Holder1 { constructor() { this.kind = kind("h1"); } }
@@ -140,13 +166,19 @@ console.log(instA.kind, instB.kind);
 export { Holder1, Holder2, instA, instB };
 "#,
             vec![
-                logical_module("mod_a", &[Member::new("Holder1"), Member::new("instA")]),
-                logical_module("mod_b", &[Member::new("Holder2"), Member::new("instB")]),
+                logical_module("mod_a", &binding_members(["Holder1", "instA"])),
+                logical_module("mod_b", &binding_members(["Holder2", "instB"])),
             ],
         )
+        .with_import_order(&["mod_a", "mod_b", "residual"])
         .with_dataflow_aware_s_chain(),
     );
-    assert_entry_output(&fixture, "h1 h2\n");
+    assert_split_behavior(
+        &fixture,
+        "h1 h2\n",
+        &["Holder1", "instA"],
+        &["Holder2", "instB"],
+    );
 
     let graph = fixture.dependency_graph();
     let source_unit_a = source_unit_for_binding(&graph, "instA");
@@ -160,7 +192,7 @@ fn checked_constructor_calls_need_no_trusted_summary() {
     // (one store to the fresh instance) and covers both initializers
     // without the trusted dataflow assumption: their cell sets are
     // disjoint, so no S-edge joins them.
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"class Holder1 { constructor() { this.kind = "h1"; } }
 class Holder2 { constructor() { this.kind = "h2"; } }
@@ -170,13 +202,18 @@ console.log(instA.kind, instB.kind);
 export { Holder1, Holder2, instA, instB };
 "#,
             vec![
-                logical_module("mod_a", &[Member::new("Holder1"), Member::new("instA")]),
-                logical_module("mod_b", &[Member::new("Holder2"), Member::new("instB")]),
+                logical_module("mod_a", &binding_members(["Holder1", "instA"])),
+                logical_module("mod_b", &binding_members(["Holder2", "instB"])),
             ],
         )
         .with_dataflow_aware_s_chain(),
     );
-    assert_entry_output(&fixture, "h1 h2\n");
+    assert_split_behavior(
+        &fixture,
+        "h1 h2\n",
+        &["Holder1", "instA"],
+        &["Holder2", "instB"],
+    );
 
     let graph = fixture.dependency_graph();
     let source_unit_a = source_unit_for_binding(&graph, "instA");
@@ -191,28 +228,32 @@ export { Holder1, Holder2, instA, instB };
 
 #[test]
 fn trusted_constructor_calls_use_dataflow_summary() {
-    // The default above remains conservative because an unproven
-    // `new` may have arbitrary observable effects. Some real bundle
-    // specs are separately audited and accept the old dataflow
-    // assumption for conservative-but-present summaries: calls/news
-    // stay impure, but they do not become barriers against every
-    // prior impure source_unit. In that trusted mode these two constructor
-    // calls touch disjoint binding cells, so there is no S-edge
-    // between them.
-    let fixture = run_fixture(trusted_dataflow_opts(
-        r#"class Holder1 { constructor() { this.kind = "h1"; } }
-class Holder2 { constructor() { this.kind = "h2"; } }
+    // The unproven constructors of `unproven_constructor_calls_keep_conservative_s_edge`:
+    // audited specs that accept the dataflow assumption keep the calls impure
+    // but drop the S-edge, since their syntactic cell sets are disjoint.
+    let fixture = run_fixture_with_graphs(
+        trusted_dataflow_opts(
+            r#"function kind(value) { return value; }
+class Holder1 { constructor() { this.kind = kind("h1"); } }
+class Holder2 { constructor() { this.kind = kind("h2"); } }
 const instA = new Holder1();
 const instB = new Holder2();
 console.log(instA.kind, instB.kind);
 export { Holder1, Holder2, instA, instB };
 "#,
-        vec![
-            logical_module("mod_a", &[Member::new("Holder1"), Member::new("instA")]),
-            logical_module("mod_b", &[Member::new("Holder2"), Member::new("instB")]),
-        ],
-    ));
-    assert_entry_output(&fixture, "h1 h2\n");
+            vec![
+                logical_module("mod_a", &binding_members(["Holder1", "instA"])),
+                logical_module("mod_b", &binding_members(["Holder2", "instB"])),
+            ],
+        )
+        .with_import_order(&["mod_a", "mod_b", "residual"]),
+    );
+    assert_split_behavior(
+        &fixture,
+        "h1 h2\n",
+        &["Holder1", "instA"],
+        &["Holder2", "instB"],
+    );
 
     let graph = fixture.dependency_graph();
     let source_unit_a = source_unit_for_binding(&graph, "instA");
@@ -220,9 +261,8 @@ export { Holder1, Holder2, instA, instB };
     let offending = sequenced_edges_between(&graph, source_unit_a, source_unit_b);
     assert!(
         offending.is_empty(),
-        "trusted dataflow summarization should not add an unrelated S-edge \
-         between constructor calls whose syntactic summaries touch disjoint \
-         binding cells. Offending edges: {offending:#?}\n\nFull graph: {graph:#?}",
+        "trusted dataflow summaries must drop the S-edge between constructor \
+         calls with disjoint syntactic cells. Offending edges: {offending:#?}",
     );
 }
 
@@ -233,7 +273,7 @@ fn s_chain_keeps_edge_when_writes_overlap() {
     // Both statements write `globalThis.shared` (the LAST one
     // wins, and any reader of `globalThis.shared` observes the
     // ordering). The edge must remain.
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"const tagA = (globalThis.shared = "from-a", "tag-a");
 const tagB = (globalThis.shared = "from-b", "tag-b");
@@ -247,7 +287,7 @@ export { tagA, tagB };
         )
         .with_dataflow_aware_s_chain(),
     );
-    assert_entry_output(&fixture, "tag-a tag-b from-b\n");
+    assert_split_behavior(&fixture, "tag-a tag-b from-b\n", &["tagA"], &["tagB"]);
 
     let graph = fixture.dependency_graph();
     let source_unit_a = source_unit_for_binding(&graph, "tagA");
@@ -290,7 +330,7 @@ fn bail_out_keeps_s_edge_when_statement_uses_direct_eval() {
     // (chunk_admission_test pins that rejection); this fixture opts
     // out via the spec override so the per-statement dataflow bail-out
     // stays exercised on its own.
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"const tagA = (globalThis.alpha = "alpha-val", "tag-a");
 const tagB = (eval("globalThis.beta = 'beta-val'"), "tag-b");
@@ -305,7 +345,12 @@ export { tagA, tagB };
         .with_dataflow_aware_s_chain()
         .with_admission_overrides(&["a1_eval"]),
     );
-    assert_entry_output(&fixture, "tag-a tag-b alpha-val beta-val\n");
+    assert_split_behavior(
+        &fixture,
+        "tag-a tag-b alpha-val beta-val\n",
+        &["tagA"],
+        &["tagB"],
+    );
 
     let graph = fixture.dependency_graph();
     assert_kept_sequenced_between(
@@ -320,7 +365,7 @@ fn bail_out_keeps_s_edge_when_statement_writes_global_this_with_dynamic_key() {
     // `globalThis[<expr>] = ...` can't be reduced to a statically
     // known property cell — the statement must fall back to the
     // strict S-edge.
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"const tagA = (globalThis.alpha = "alpha-val", "tag-a");
 const keyB = "beta";
@@ -329,13 +374,18 @@ console.log(tagA, tagB, globalThis.alpha, globalThis.beta);
 export { tagA, tagB };
 "#,
             vec![
-                logical_module("mod_a", &[Member::new("tagA"), Member::new("keyB")]),
+                logical_module("mod_a", &binding_members(["tagA", "keyB"])),
                 logical_module("mod_b", &[Member::new("tagB")]),
             ],
         )
         .with_dataflow_aware_s_chain(),
     );
-    assert_entry_output(&fixture, "tag-a tag-b alpha-val beta-val\n");
+    assert_split_behavior(
+        &fixture,
+        "tag-a tag-b alpha-val beta-val\n",
+        &["tagA", "keyB"],
+        &["tagB"],
+    );
 
     let graph = fixture.dependency_graph();
     assert_kept_sequenced_between(
@@ -350,7 +400,7 @@ fn bail_out_keeps_s_edge_when_statement_uses_function_constructor() {
     // `Function(...)` (and `new Function(...)`) compile a string to
     // executable code in the global scope — same risk class as
     // direct `eval`.
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"const tagA = (globalThis.alpha = "alpha-val", "tag-a");
 const fnB = new Function("globalThis.beta = 'beta-val'");
@@ -360,12 +410,23 @@ export { tagA, tagB };
 "#,
             vec![
                 logical_module("mod_a", &[Member::new("tagA")]),
-                logical_module("mod_b", &[Member::new("fnB"), Member::new("tagB")]),
+                logical_module("mod_b", &binding_members(["fnB", "tagB"])),
             ],
         )
         .with_dataflow_aware_s_chain(),
     );
-    assert_entry_output(&fixture, "tag-a tag-b alpha-val beta-val\n");
+    assert_split_behavior(
+        &fixture,
+        "tag-a tag-b alpha-val beta-val\n",
+        &["tagA"],
+        &["tagB"],
+    );
+    assert_module_source(
+        &fixture.out_root,
+        "static/app/modules/mod_b.js",
+        &["fnB", "new Function"],
+        &[],
+    );
 
     let graph = fixture.dependency_graph();
     assert_kept_sequenced_between(

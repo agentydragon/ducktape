@@ -16,6 +16,8 @@ from google.protobuf.message import DecodeError
 from opentelemetry.proto.collector.trace.v1 import trace_service_pb2, trace_service_pb2_grpc
 from opentelemetry.proto.common.v1.common_pb2 import KeyValue
 
+from testing.threaded_http import serve_http_in_thread
+
 if TYPE_CHECKING:
     from opentelemetry.proto.trace.v1.trace_pb2 import Span
 
@@ -28,6 +30,12 @@ _SAFE_ATTRIBUTES = frozenset(
         "deployment.environment.name",
         "sandbox.name",
         "sandbox.uid",
+        "sandbox.phase",
+        "sandbox.incarnation_uid",
+        "runtime.boot_id",
+        "runtime.proxy.allow_suspending",
+        "runtime.proxy.pod_ready",
+        "runtime.proxy.route",
         "session.id",
         "thread.id",
         "harness",
@@ -40,13 +48,6 @@ _SAFE_ATTRIBUTES = frozenset(
         "agentplane.session.recording.position",
         "agentplane.codex.generation",
         "agentplane.environment_runtime.quiesce.stage",
-    }
-)
-_SAFE_EVENTS = frozenset(
-    {
-        "agentplane.environment_runtime.quiesce_stage",
-        "agentplane.gateway.runner.quiesce_stage_observed",
-        "agentplane.gateway.runner.quiesce_stage_published",
     }
 )
 _SAFE_QUIESCE_STAGES = frozenset({"none", "draining", "flushing", "quiesced"})
@@ -71,14 +72,23 @@ def _attributes(items: Iterable[KeyValue]) -> dict[str, str | int | bool]:
 def _events(items: Iterable[Span.Event]) -> list[dict[str, object]]:
     events: list[dict[str, object]] = []
     for item in items:
-        if item.name not in _SAFE_EVENTS:
+        if item.name == "agentplane.environment_runtime.quiesce_stage":
+            stage = _attributes(item.attributes).get(_QUIESCE_STAGE_ATTRIBUTE)
+            if stage not in _SAFE_QUIESCE_STAGES:
+                continue
+            attributes: dict[str, object] = {_QUIESCE_STAGE_ATTRIBUTE: stage}
+        elif item.name == "runner.control.ready":
+            values = _attributes(item.attributes)
+            attributes = {
+                key: values[key]
+                for key in ("sandbox.incarnation_uid", "runtime.boot_id")
+                if key in values and isinstance(values[key], str)
+            }
+            if len(attributes) != 2:
+                continue
+        else:
             continue
-        stage = _attributes(item.attributes).get(_QUIESCE_STAGE_ATTRIBUTE)
-        if stage not in _SAFE_QUIESCE_STAGES:
-            continue
-        events.append(
-            {"name": item.name, "time_unix_nano": item.time_unix_nano, "attributes": {_QUIESCE_STAGE_ATTRIBUTE: stage}}
-        )
+        events.append({"name": item.name, "time_unix_nano": item.time_unix_nano, "attributes": attributes})
     return events
 
 
@@ -184,12 +194,7 @@ class ProcessTraces:
                 def log_message(self, format: str, *args: object) -> None:
                     pass
 
-            http = ThreadingHTTPServer((self._host, 0), Handler)
-            cleanup.callback(http.server_close)
-            thread = threading.Thread(target=http.serve_forever, name="otlp-http", daemon=True)
-            thread.start()
-            cleanup.callback(thread.join)
-            cleanup.callback(http.shutdown)
+            http = cleanup.enter_context(serve_http_in_thread(ThreadingHTTPServer((self._host, 0), Handler)))
             self.grpc_port = grpc_port
             self.http_port = http.server_port
             self._receiver = receiver

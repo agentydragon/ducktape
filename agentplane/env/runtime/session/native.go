@@ -9,10 +9,10 @@ import (
 	"maps"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/claude"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/codex"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	harness "github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/harnesses/claude"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/harnesses/codex"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/journal"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -26,7 +26,6 @@ import (
 
 type interruptTargetKey struct{}
 
-// Run read-only reconciliation off the stdout reader, which must deliver its RPC replies.
 func (s *Session) startHarness(ctx context.Context) (resultErr error) {
 	s.mu.Lock()
 	s.processState = sessionpb.ProcessState_PROCESS_STATE_STARTING
@@ -43,7 +42,7 @@ func (s *Session) startHarness(ctx context.Context) (resultErr error) {
 	case harnessKind == sessionpb.Harness_HARNESS_CODEX && s.deps.codexAppServer != nil:
 		return s.startOnCodexServer(ctx)
 	default:
-		return errors.New("this runner is not configured for the selected harness")
+		return errors.New("this Environment Runtime is not configured for the selected harness")
 	}
 }
 
@@ -65,10 +64,7 @@ func (s *Session) startProcess(ctx context.Context, adapter harness.ProcessAdapt
 	if err := s.recoverAdapter(ctx, adapter); err != nil {
 		return err
 	}
-	command, err := adapter.Command()
-	if err != nil {
-		return err
-	}
+	command := adapter.Command()
 	harnessEnv, err := adapter.Environment()
 	if err != nil {
 		return err
@@ -145,6 +141,13 @@ func (s *Session) startOnCodexServer(ctx context.Context) error {
 		s.mu.Unlock()
 		return fmt.Errorf("harness startup failed: %w", err)
 	}
+	// This runs after the shared handshake lock is released and outside the
+	// native stdout reader, so history RPC replies can be delivered normally.
+	if recovery, ok := adapter.(harness.InputRecoveryAdapter); ok {
+		if err := recovery.RecoverInputs(ctx); err != nil {
+			zap.L().Warn("Codex input recovery could not establish delivery", zap.String("session", s.id), zap.Error(err))
+		}
+	}
 	return nil
 }
 
@@ -174,8 +177,8 @@ func (s *Session) appServerAttachment() *codexappserver.Attachment {
 					return s.receive(ctx, line, adapter)
 				})
 			},
-			Stderr: func(ctx context.Context, text string) error {
-				return s.Emit(ctx, observation(&eventpb.HarnessStderr{Text: text}), nil)
+			Stderr: func(ctx context.Context, data []byte) error {
+				return s.Emit(ctx, harness.Observation(&eventpb.HarnessStderr{Data: data}), nil)
 			},
 			End: s.harnessEnded,
 		}
@@ -203,7 +206,7 @@ func (s *Session) prepare(ctx context.Context, adapter harness.Adapter, pid int)
 	s.mu.Unlock()
 	s.recordMu.Unlock()
 	// The native handshake succeeded; persist its observation even if preparation was canceled.
-	if err := s.Emit(s.deps.ctx, observation(&eventpb.HarnessStarted{Resumed: resuming, Pid: int32(pid)}), nil); err != nil {
+	if err := s.Emit(s.deps.ctx, harness.Observation(&eventpb.HarnessStarted{Resumed: resuming, Pid: int32(pid)}), nil); err != nil {
 		return err
 	}
 	if !resuming {
@@ -218,7 +221,7 @@ func (s *Session) prepare(ctx context.Context, adapter harness.Adapter, pid int)
 		if err != nil {
 			return err
 		}
-		if err := s.Emit(s.deps.ctx, observation(report), nil); err != nil {
+		if err := s.Emit(s.deps.ctx, harness.Observation(report), nil); err != nil {
 			return err
 		}
 	}
@@ -377,7 +380,7 @@ func (s *Session) SendNative(ctx context.Context, frame json.RawMessage) error {
 }
 
 func (s *Session) sendNative(ctx, journalCtx context.Context, frame json.RawMessage) error {
-	if err := s.Emit(journalCtx, observation(&eventpb.Native{Direction: eventpb.Direction_DIRECTION_TO_HARNESS, Line: string(frame)}), nil); err != nil {
+	if err := s.Emit(journalCtx, harness.Observation(&eventpb.Native{Direction: eventpb.Direction_DIRECTION_TO_HARNESS, Line: string(frame)}), nil); err != nil {
 		return err
 	}
 	if err := s.journal.CommitBatch(journalCtx); err != nil {
@@ -421,7 +424,7 @@ func (s *Session) receive(ctx context.Context, line []byte, adapter harness.Adap
 	if err := s.checkpointNativeResponse(ctx, line); err != nil {
 		return err
 	}
-	entry, err := s.recordEvent(ctx, observation(&eventpb.Native{Direction: eventpb.Direction_DIRECTION_FROM_HARNESS, Line: string(line)}), nil, nil)
+	entry, err := s.recordEvent(ctx, harness.Observation(&eventpb.Native{Direction: eventpb.Direction_DIRECTION_FROM_HARNESS, Line: string(line)}), nil, nil)
 	if err != nil {
 		return err
 	}
@@ -431,7 +434,7 @@ func (s *Session) receive(ctx context.Context, line []byte, adapter harness.Adap
 	}
 	frame := append(json.RawMessage(nil), line...)
 	if err := adapter.OnFrame(ctx, frame, entry.Origin.Sequence); err != nil {
-		// Native protocols may acquire fields independently of the runner. Preserve the
+		// Native protocols may acquire fields independently of the Runtime. Preserve the
 		// original frame and report the translation failure; storage failures stop us.
 		var storageErr *journal.StorageError
 		if errors.Is(err, context.Canceled) || errors.As(err, &storageErr) {
@@ -446,7 +449,7 @@ func (s *Session) receive(ctx context.Context, line []byte, adapter harness.Adap
 func (s *Session) harnessEnded(ctx context.Context, code int) error {
 	s.mu.Lock()
 	s.codexExitEpoch++
-	stoppedByRunner := s.nativeStop != stopNone
+	stoppedByRuntime := s.nativeStop != stopNone
 	s.codexAppServer = nil
 	s.processID = ""
 	s.processState = sessionpb.ProcessState_PROCESS_STATE_UNSPECIFIED
@@ -459,7 +462,7 @@ func (s *Session) harnessEnded(ctx context.Context, code int) error {
 			return err
 		}
 	}
-	if err := s.Emit(ctx, observation(&eventpb.HarnessExited{ExitCode: int32(code), StoppedByRunner: stoppedByRunner}), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(&eventpb.HarnessExited{ExitCode: int32(code), StoppedByRunner: stoppedByRuntime}), nil); err != nil {
 		return err
 	}
 	s.wake()

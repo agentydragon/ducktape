@@ -1,32 +1,25 @@
 //! `modules` command arguments, dispatch, and report presentation. Merge and
 //! delete planning/persistence live in `module`, separate from CLI rendering.
-use crate::binding::CandidateEffectAssessmentContext;
-use crate::candidate_assessment::CandidateEffectAssessmentExistingTreeArgs;
-use crate::comment::{ModuleCommentArgs, run_module_comment_cmd};
-use crate::edit_gate::GraphEditArgs;
 use crate::emit_report;
-use crate::module::{DeleteArgs, MergeArgs, run_delete, run_merge};
-use crate::module_apply::{ModulesApplyArgs, run_modules_apply};
-use crate::outcome::{emit_gate_rejection_json, print_outcome_json};
-use crate::source_unit_refine::{
-    SourceUnitAssignment, SourceUnitRefineOptions, run_source_unit_refine,
-};
-use anyhow::{Context, Result};
+use crate::module_apply::{ModulesApplyArgs, read_assignment_request, run_modules_apply};
+use crate::module_proposals::{GraphCorpusScope, discover_graphs, scope_graphs_to_tree};
+use crate::source_unit_apply::{SourceUnitApplyOptions, run_source_unit_apply};
+use anyhow::{Context, Result, ensure};
 use clap::{Args as ClapArgs, Subcommand};
+use comment::{ModuleCommentArgs, run_module_comment_cmd};
+use edit_gate::GraphEditArgs;
 use graph_provenance::{CurrentRoots, VerifiedGraphSourceContext};
-use peel::decompose::{
-    ModuleDecompositionCoarseningMode, ModuleDecompositionOptions, ModuleDecompositionReport,
-    ModuleDecompositionStrategy, decompose_modules_from_files_with_options,
+use module::{DeleteArgs, MergeArgs, run_delete, run_merge};
+use peel::assignment::{
+    AssignmentPlan, AssignmentProblem, AssignmentSnapshot, SourceUnitAssignment, accepted,
 };
-use peel::propose::{DEFAULT_SIZE_CAP_LINES, ProposalOptions};
-use peel::{CommonArgs, OutputFormat, PlanWorkArgs, run_plan_work_report};
-use std::path::PathBuf;
-use std::{fs, io::Read};
+use peel::output_format::OutputFormat;
+use peel::plan::{CommonArgs, ProposeArgs};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// Args for `debundle modules ...`. Aggregates the existing
-/// comment-edit verb (in `cli::comment`) with the new
-/// `merge` / `delete` / `propose` verbs lifted from `module merge`
-/// and the proposal planner.
+/// comment-edit, merge, delete, propose, check, apply and list verbs.
 #[derive(Debug, ClapArgs)]
 pub(super) struct ModulesNs {
     #[command(subcommand)]
@@ -34,38 +27,53 @@ pub(super) struct ModulesNs {
 }
 
 impl ModulesNs {
-    pub(super) fn writes_with_graph(&self) -> bool {
+    fn graph_edit_args(&self) -> Option<&GraphEditArgs> {
         match &self.command {
-            ModulesNsCommand::Merge(args) => {
-                args.edit.dependency_graph_path.is_some() && !args.edit.dry_run
-            }
-            ModulesNsCommand::Delete(args) => {
-                args.edit.dependency_graph_path.is_some() && !args.edit.dry_run
-            }
-            ModulesNsCommand::Apply(args) => !args.dry_run,
-            ModulesNsCommand::Refine(args) => !args.dry_run,
-            _ => false,
-        }
-    }
-    pub(super) fn format(&self) -> Option<OutputFormat> {
-        match &self.command {
-            ModulesNsCommand::Merge(args) => args.edit.format,
-            ModulesNsCommand::Delete(args) => args.edit.format,
-            ModulesNsCommand::Propose(args) => args.format,
-            ModulesNsCommand::Apply(args) => args.format,
-            ModulesNsCommand::Refine(args) => args.format,
-            ModulesNsCommand::Decompose(args) => args.format,
+            ModulesNsCommand::Merge(args) => Some(&args.edit),
+            ModulesNsCommand::Delete(args) => Some(&args.edit),
             _ => None,
         }
     }
+
+    pub(super) fn supports_selected_ownership_edit(&self) -> bool {
+        matches!(&self.command, ModulesNsCommand::Apply(_))
+    }
+
+    pub(super) fn edits_with_graph(&self) -> bool {
+        matches!(&self.command, ModulesNsCommand::Apply(_))
+            || self
+                .graph_edit_args()
+                .is_some_and(GraphEditArgs::edits_with_graph)
+    }
+
+    pub(super) fn writes_with_graph(&self) -> bool {
+        matches!(&self.command, ModulesNsCommand::Apply(args) if !args.dry_run)
+            || self
+                .graph_edit_args()
+                .is_some_and(GraphEditArgs::writes_with_graph)
+    }
+
+    pub(super) fn format(&self) -> Option<OutputFormat> {
+        match &self.command {
+            ModulesNsCommand::Propose(args) => args.format,
+            ModulesNsCommand::Check(args) => args.format,
+            ModulesNsCommand::Apply(args) => args.format,
+            _ => self.graph_edit_args().and_then(|edit| edit.format),
+        }
+    }
+
     pub(super) fn verify_graph(
         &self,
         roots: &CurrentRoots,
-    ) -> Result<Option<VerifiedGraphSourceContext>> {
-        match &self.command {
-            ModulesNsCommand::Merge(args) => verify_edit(&args.edit, roots),
-            ModulesNsCommand::Delete(args) => verify_edit(&args.edit, roots),
-            ModulesNsCommand::Propose(args) => crate::verify_graph_compatibility(
+    ) -> Result<graph_compatibility::VerifiedGraphContexts> {
+        if let ModulesNsCommand::Propose(args) = &self.command {
+            return verify_proposal_graphs(args, roots);
+        }
+        if let Some(edit) = self.graph_edit_args() {
+            return edit.verify_graph(roots).map(crate::single_graph_context);
+        }
+        let context = match &self.command {
+            ModulesNsCommand::Check(args) => graph_compatibility::verify_graph_compatibility(
                 &args.common.dependency_graph_path,
                 &args.common.modules_root,
                 args.source_root.as_deref(),
@@ -73,50 +81,75 @@ impl ModulesNs {
                 args.tree_config.as_deref(),
             )
             .map(Some),
-            ModulesNsCommand::Apply(args) => crate::verify_graph_compatibility(
+            ModulesNsCommand::Apply(args) => graph_compatibility::verify_graph_compatibility(
                 &args.graph,
                 &args.modules_root,
                 Some(&args.source_root),
-                roots,
-                args.tree_config.as_deref(),
-            )
-            .map(Some),
-            ModulesNsCommand::Refine(args) => crate::verify_graph_compatibility(
-                &args.graph,
-                &args.modules_root,
-                Some(&args.source_root),
-                roots,
-                args.tree_config.as_deref(),
-            )
-            .map(Some),
-            ModulesNsCommand::Decompose(args) => crate::verify_graph_compatibility(
-                &args.common.dependency_graph_path,
-                &args.common.modules_root,
-                args.source_root.as_deref(),
                 roots,
                 args.tree_config.as_deref(),
             )
             .map(Some),
             _ => Ok(None),
-        }
+        }?;
+        Ok(crate::single_graph_context(context))
     }
 }
 
-fn verify_edit(
-    edit: &crate::edit_gate::GraphEditArgs,
+fn verify_proposal_graphs(
+    args: &ProposeArgs,
     roots: &CurrentRoots,
-) -> Result<Option<VerifiedGraphSourceContext>> {
-    if let Some(graph) = &edit.dependency_graph_path {
-        return crate::verify_graph_compatibility(
+) -> Result<graph_compatibility::VerifiedGraphContexts> {
+    if let Some(graph) = &args.dependency_graph_path {
+        return graph_compatibility::verify_graph_compatibility(
             graph,
-            &edit.modules_root,
-            edit.source_root.as_deref(),
+            &args.modules_root,
+            args.source_root.as_deref(),
             roots,
-            None,
+            args.tree_config.as_deref(),
         )
-        .map(Some);
+        .map(|context| crate::single_graph_context(Some(context)));
     }
-    Ok(None)
+
+    let reports_root = args
+        .graphs_root
+        .as_deref()
+        .context("one of --graph or --graphs is required")?;
+    let graphs = discover_graphs(reports_root)?;
+
+    // Check current input provenance for the entire corpus before producing
+    // any report. Out-of-scope chunks still need current graph/source evidence.
+    for graph in graphs.values() {
+        graph_compatibility::verify_graph_compatibility_with_scope(
+            graph,
+            Some(&args.modules_root),
+            args.source_root.as_deref(),
+            roots,
+            graph_compatibility::GraphCompatibilityScope::ExactSourceUnit,
+        )?;
+    }
+
+    let config = args
+        .tree_config
+        .as_deref()
+        .context("--graphs requires --tree-config")?;
+    let scope = scope_graphs_to_tree(&graphs, config)?;
+    let mut contexts = graph_compatibility::VerifiedGraphContexts::new();
+    for (chunk_id, graph) in scope.configured {
+        let context = graph_compatibility::verify_graph_compatibility(
+            &graph,
+            &args.modules_root,
+            args.source_root.as_deref(),
+            roots,
+            Some(config),
+        )?;
+        ensure!(
+            context.chunk_id() == chunk_id,
+            "configured graph chunk identity changed while verifying {}",
+            graph.display()
+        );
+        contexts.insert(chunk_id, context);
+    }
+    Ok(contexts)
 }
 
 #[derive(Debug, Subcommand)]
@@ -145,65 +178,29 @@ enum ModulesNsCommand {
     /// "Non-empty" means any `members:`, `source_matches:`,
     /// `annotations:`, or `anonymous_statements:`. Multiple paths delete
     /// atomically: every path is validated up front; if any check fails,
-    /// nothing is deleted. All-empty deletions cannot change the
-    /// assignment, so the gate is a no-op; `--force` deletions of
-    /// non-empty modules run the realizability gate against the
-    /// post-delete spec (requires `--graph` unless `--no-verify`).
+    /// nothing is deleted. Every deletion checks the final owner universe
+    /// and import priority, including empty owners (requires `--graph`
+    /// unless `--no-verify`). `--force` allows claims to return to residual.
     /// `--dry-run --analysis` additionally reports statement-order
     /// commutation for the exact post-delete candidate. It requires the full
     /// tree transform context and does not change the legacy gate.
     Delete(Box<DeleteArgs>),
-    /// Emit module-assignment proposals derived from the atomic DAG.
-    ///
-    /// Read-only: surfaces *suggested* binding → module assignments +
-    /// diagnostics; reviewed fresh residual proposals are claimed with
-    /// `modules apply` (see docs/cli.md). With `--source-root`, JSON rows
-    /// carry `landable_today`, `unaddressable_anonymous_source_unit_ids`, and
-    /// `landability_notes` from full-JS-AST selector uniqueness.
-    /// Rows also carry bounded `observed_consumers` evidence: incoming value
-    /// reads, writes, and scheduling/promoted edges to added source units, with
-    /// source units, current modules, raw edges, and total/omitted counts.
-    /// Consumers already in the resulting proposal class are excluded. This
-    /// evidence does not infer semantic ownership.
-    /// `landable_today` is `false` both for proposals with unaddressable
-    /// anonymous statements and for `blocked_residual_dependency`
-    /// proposals (outgoing constraining edges into other residual classes)
-    /// — the latter need their closure grown or manual co-location
-    /// before they can land.
-    Propose(PlanWorkArgs),
-    /// Claim reviewed residual proposal bindings using proven structural selectors.
+    /// Construct an entry-residual peel into one fresh owner appended to the
+    /// supplied priority, preserving existing assignments and their DFS trace.
+    /// Returns a snapshot-bound plan or a scoped outcome. Check it with
+    /// `modules check --plan` and preview with `modules apply --plan --dry-run`
+    /// before applying it.
+    Propose(ProposeArgs),
+    /// Check an explicit source-unit destination batch against the complete
+    /// accepted assignment. Omitted units retain their owners; writes no spec.
+    Check(ModulesCheckArgs),
+    /// Apply exact source-unit assignments.
+    /// `--assignments` accepts the same changes as `modules check --batch`,
+    /// including anonymous and existing units, and proves the entire resolved map.
     /// `--dry-run --analysis` additionally reports statement-order commutation for
     /// the exact candidate using the full tree transform context; it does not
     /// change the realizability gate.
     Apply(ModulesApplyArgs),
-    /// Move reviewed existing source-unit claims as one validated batch.
-    ///
-    /// The JSON batch contains `{ "unit_id": "...", "module": "..." }`
-    /// rows. Omitted source units keep their current module. This command moves
-    /// existing selectors and metadata without synthesizing selectors, then
-    /// resolves the entire scoped spec again and requires the complete source-unit
-    /// assignment to match the requested assignment before running the normal
-    /// realizability and atomic-group gates. Import/export scaffolding and
-    /// residual source units cannot be moved. Module comments and notes stay with
-    /// their original YAML module. `--dry-run --analysis` additionally reports
-    /// statement-order commutation for the exact candidate; it requires the full
-    /// tree transform context and does not change the gate verdict.
-    Refine(ModulesRefineArgs),
-    /// Report a read-only, gate-checked refinement of existing module groups.
-    ///
-    /// The planner keeps each current module separate from the others and
-    /// groups its source units by the gated atomic/same-module seed classes. It
-    /// validates the complete candidate against the structural atoms and
-    /// shared realizability gate. `--atomic` skips same-module seed contraction
-    /// for a faster, more fragmented structural baseline. Suggested paths are
-    /// review aids; the command does not edit the spec. Pair `--atomic` with
-    /// `--include-residual` to split residual body atoms while keeping top-level
-    /// imports and exports in the entry module. `--preserve-selector-anchors`
-    /// resolves current claims using `--source-root` and keeps local
-    /// intrinsic aliases and source_match member references together.
-    /// `--include-unchanged` adds one-fragment rows for current named modules
-    /// that the selected strategy leaves intact.
-    Decompose(ModuleDecomposeArgs),
     /// List all modules in the spec with summary stats.
     ///
     /// Per-row: `member_count`, `anonymous_statement_count`, `residual`
@@ -212,100 +209,548 @@ enum ModulesNsCommand {
 }
 
 #[derive(Debug, ClapArgs)]
-struct ModuleDecomposeArgs {
+struct ModulesCheckArgs {
     #[command(flatten)]
     common: CommonArgs,
-
-    /// Tree config for chunk-scoped module claims in a multi-chunk spec.
-    #[arg(long = "tree-config")]
-    tree_config: Option<PathBuf>,
-
-    /// Output format. Default `text` on tty, `json` on pipe.
-    #[arg(long, value_enum)]
-    format: Option<OutputFormat>,
-
-    /// Use structural atomic groups only, skipping same-module seed contractions.
-    #[arg(long)]
-    atomic: bool,
-
-    /// With `--atomic`, also split residual body atoms into proposed modules.
-    /// Top-level import and export declarations stay in the entry module.
-    #[arg(long, requires = "atomic")]
-    include_residual: bool,
-
-    /// With `--atomic`, merge only module groups named by blocking SCCs from
-    /// the shared gate, revalidating the complete candidate after each round.
-    #[arg(long, requires = "atomic")]
-    coarsen_blocking_sccs: bool,
-
-    /// First co-locate whole candidate groups joined by reported structural
-    /// atomic groups, then run the normal blocking-SCC coarsening.
-    #[arg(long, requires = "coarsen_blocking_sccs")]
-    coarsen_atomic_conflicts: bool,
-
-    /// Rejoin accepted atomic fragments from the same original module when
-    /// each incremental contraction still passes the shared gate.
-    #[arg(long, requires = "coarsen_blocking_sccs")]
-    rejoin_original_modules: bool,
-
-    /// Limit speculative pair checks per original home across all rejoining
-    /// passes. Whole-home checks remain available; zero skips pair fallback.
-    #[arg(long, requires = "rejoin_original_modules")]
-    rejoin_pair_attempt_limit: Option<usize>,
-
-    /// Limit complete stable-order passes over original homes during rejoining.
-    /// Zero skips rejoining; the final complete candidate is still gate-checked.
-    #[arg(long, requires = "rejoin_original_modules")]
-    rejoin_home_pass_limit: Option<usize>,
-
-    /// Source root used to resolve existing source-backed and relational claims.
-    #[arg(long = "source-root", env = "DEBUNDLE_SOURCE_ROOT")]
-    source_root: Option<PathBuf>,
-
-    /// Keep local intrinsic_alias members and source_match captures with their
-    /// resolved in-module referenced members.
-    #[arg(long, requires = "source_root")]
-    preserve_selector_anchors: bool,
-
-    /// Include unchanged current named modules as one-fragment report rows.
-    #[arg(long)]
-    include_unchanged: bool,
-}
-
-#[derive(Debug, ClapArgs)]
-struct ModulesRefineArgs {
-    /// JSON array of reviewed source-unit IDs and extensionless destination module IDs; `-` reads stdin.
-    #[arg(long)]
-    batch: String,
-
-    /// Modules tree root.
-    #[arg(long = "modules", env = "DEBUNDLE_MODULES")]
-    modules_root: PathBuf,
-
-    /// Current dependency graph used to resolve selectors and check the complete result.
-    #[arg(long = "graph", env = "DEBUNDLE_GRAPH")]
-    graph: PathBuf,
-
-    /// Root for the chunk source used by existing selectors.
-    #[arg(long = "source-root", env = "DEBUNDLE_SOURCE_ROOT")]
-    source_root: PathBuf,
-
-    /// Tree config that scopes this graph-backed edit to its chunk's module roots.
+    /// JSON array of {unit_id, module} destination changes; `-` reads stdin.
+    #[arg(long, required_unless_present = "plan", conflicts_with = "plan")]
+    batch: Option<String>,
+    /// Saved exact plan, including graph/program identity and logical destinations.
+    #[arg(long, conflicts_with = "batch")]
+    plan: Option<PathBuf>,
+    /// Complete JSON array of nonentry module paths for an explicit batch that
+    /// changes the owner universe or global import priority.
+    #[arg(long = "import-order", conflicts_with = "plan")]
+    import_order: Option<PathBuf>,
+    /// Check graph constraints only; never synthesize selectors or return an
+    /// executable plan. The default also preflights the source writer.
+    #[arg(long, conflicts_with = "plan")]
+    graph_only: bool,
     #[arg(long = "tree-config", env = "DEBUNDLE_TREE_CONFIG")]
     tree_config: Option<PathBuf>,
-
-    /// Opt-in report-only relocation assessment using the complete transform
-    /// context and a verified staged analysis artifact. Requires --dry-run.
-    #[command(flatten)]
-    effect_assessment: CandidateEffectAssessmentExistingTreeArgs,
-
-    /// Validate the complete edit without writing module YAML.
-    #[arg(long)]
-    dry_run: bool,
-
-    /// Output format. Default text on tty, JSON on pipe.
+    #[arg(
+        long = "source-root",
+        env = "DEBUNDLE_SOURCE_ROOT",
+        required_unless_present = "graph_only"
+    )]
+    source_root: Option<PathBuf>,
     #[arg(long, value_enum)]
     format: Option<OutputFormat>,
+}
+
+#[derive(Clone, Copy, serde::Serialize, strum::Display)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+enum AssignmentCheckScope {
+    GraphOnly,
+    ExecutablePlan,
+}
+
+fn run_modules_check(
+    args: ModulesCheckArgs,
+    output: &mut dyn std::io::Write,
+    stderr: &mut (dyn std::io::Write + Send),
+    source_context: Option<&VerifiedGraphSourceContext>,
+) -> Result<()> {
+    let input = graph::DependencyGraphInput::read(&args.common.dependency_graph_path)?;
+    let (mut changes, import_order) = read_assignment_request(
+        &args.common.dependency_graph_path,
+        args.plan.as_deref(),
+        args.batch.as_deref(),
+        args.import_order.as_deref(),
+    )?;
+    if args.plan.is_none()
+        && input.report().ownership_subset.is_none()
+        && let Some(config) = &args.tree_config
+    {
+        let scope = spec_tree::ModuleTreeScope::from_config(config, &input.report().chunk_id)?;
+        for change in &mut changes {
+            let physical = scope.canonical_destination(&change.module)?;
+            change.module = scope.logical_destination(&physical)?.to_owned();
+        }
+    }
+    let problem = AssignmentProblem::prepare(&input)?;
+    let import_order = import_order.unwrap_or_else(|| input.report().import_order.clone());
+    let candidate = problem.candidate(&changes)?;
+    let validation = problem.validate_with_priority(&candidate, &import_order)?;
+    for change in &mut changes {
+        let unit = input
+            .source_unit_id(&change.unit_id)
+            .expect("checked source unit");
+        change.module = candidate[unit.0]
+            .as_ref()
+            .expect("explicit destination")
+            .as_str()
+            .to_string();
+    }
+    let residual_units_extracted = problem.residual_gain(&candidate);
+    let existing_units_moved = problem.existing_units_moved(&candidate);
+    let graph_accepted = accepted(&validation);
+    let selector_realization_error = if graph_accepted && !args.graph_only {
+        let realization = (|| {
+            let source_root = args
+                .source_root
+                .as_deref()
+                .context("executable plan check requires --source-root for selector preflight")?;
+            run_source_unit_apply(
+                stderr,
+                &args.common.modules_root,
+                &args.common.dependency_graph_path,
+                input,
+                source_root,
+                source_context,
+                preview_options(args.tree_config.as_deref(), changes.clone(), &import_order),
+            )
+        })();
+        realization.err().map(|error| format!("{error:#}"))
+    } else {
+        None
+    };
+    let is_accepted = graph_accepted && selector_realization_error.is_none();
+    #[derive(serde::Serialize)]
+    struct CheckReport {
+        scope: AssignmentCheckScope,
+        accepted: bool,
+        graph_accepted: bool,
+        changes: Vec<SourceUnitAssignment>,
+        import_order: Vec<spec::ModulePath>,
+        residual_units_extracted: usize,
+        existing_units_moved: usize,
+        validation: gate::AssignmentReport,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        selector_realization_error: Option<String>,
+        plan: Option<AssignmentPlan>,
+    }
+    let report = CheckReport {
+        scope: if args.graph_only {
+            AssignmentCheckScope::GraphOnly
+        } else {
+            AssignmentCheckScope::ExecutablePlan
+        },
+        accepted: is_accepted,
+        graph_accepted,
+        plan: if is_accepted && !args.graph_only {
+            Some(AssignmentPlan {
+                snapshot: AssignmentSnapshot::read(&args.common.dependency_graph_path)?,
+                changes: changes.clone(),
+                import_order: import_order.clone(),
+            })
+        } else {
+            None
+        },
+        changes,
+        import_order,
+        residual_units_extracted,
+        existing_units_moved,
+        validation: validation.report,
+        selector_realization_error,
+    };
+    emit_report(
+        output,
+        args.format,
+        &report,
+        |report, text| {
+            text.push_str(&format!(
+                "scope={} accepted={} graph_accepted={} residual_units_extracted={} existing_units_moved={}\n",
+                report.scope, report.accepted, report.graph_accepted, report.residual_units_extracted, report.existing_units_moved
+            ));
+            Ok(())
+        },
+        "writing assignment check",
+    )?;
+    if let Some(error) = &report.selector_realization_error {
+        anyhow::bail!("selector realization rejected the batch: {error}");
+    }
+    ensure!(is_accepted, "complete assignment gate rejected the batch");
+    Ok(())
+}
+
+fn run_assignment_search(
+    args: &ProposeArgs,
+    stderr: &mut (dyn std::io::Write + Send),
+    source_contexts: &graph_compatibility::VerifiedGraphContexts,
+    output: &mut dyn std::io::Write,
+) -> Result<()> {
+    if let Some(reports_root) = &args.graphs_root {
+        return run_graph_corpus_search(args, reports_root, stderr, source_contexts, output);
+    }
+
+    let graph_path = args
+        .dependency_graph_path
+        .as_deref()
+        .context("one of --graph or --graphs is required")?;
+    let (_, report, plan) =
+        search_one_graph(args, graph_path, stderr, source_contexts.values().next())?;
+    #[derive(serde::Serialize)]
+    struct CompleteReport<'a> {
+        #[serde(flatten)]
+        search: &'a peel::search::SearchReport,
+        plan: Option<AssignmentPlan>,
+    }
+    emit_report(
+        output,
+        args.format,
+        &CompleteReport {
+            search: &report,
+            plan,
+        },
+        |report, text| {
+            text.push_str(&serde_json::to_string_pretty(report)?);
+            text.push('\n');
+            Ok(())
+        },
+        "writing complete search",
+    )?;
+    Ok(())
+}
+
+struct ConstructedProposal {
+    chunk_id: String,
+    graph: PathBuf,
+    input: Option<graph::DependencyGraphInput>,
+    search: peel::search::SearchReport,
+}
+
+fn construct_one_graph(
+    args: &ProposeArgs,
+    graph_path: &std::path::Path,
+) -> Result<ConstructedProposal> {
+    let input = graph::DependencyGraphInput::read(graph_path)?;
+    let chunk_id = input.report().chunk_id.clone();
+    let problem = AssignmentProblem::new(&input)?;
+    let into = args
+        .into
+        .iter()
+        .map(|destination| spec::ModulePath::parse(destination, "").map(|path| path.to_string()))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let options = peel::search::SearchOptions {
+        into,
+        required: args.required.clone(),
+        only_units: args
+            .only_units
+            .as_ref()
+            .map(|path| -> Result<Vec<String>> { Ok(serde_json::from_slice(&fs::read(path)?)?) })
+            .transpose()?,
+    };
+    let search = peel::placement::search(&problem, &options)?;
+    let input = (search.status == peel::search::SearchStatus::Found).then_some(input);
+    Ok(ConstructedProposal {
+        chunk_id,
+        graph: graph_path.to_path_buf(),
+        input,
+        search,
+    })
+}
+
+fn reject_selector_realization(report: &mut peel::search::SearchReport, error: &anyhow::Error) {
+    report.status = peel::search::SearchStatus::InventoryOnly;
+    report.blockers.push(format!(
+        "selected closure cannot be realized by the source-unit writer: {error:#}"
+    ));
+}
+
+fn preview_options<'a>(
+    tree_config: Option<&'a Path>,
+    assignments: Vec<SourceUnitAssignment>,
+    import_order: &[spec::ModulePath],
+) -> SourceUnitApplyOptions<'a> {
+    SourceUnitApplyOptions {
+        chunk_logical_destinations: true,
+        tree_config,
+        assignments,
+        import_order: Some(import_order.to_vec()),
+        readable_names: Default::default(),
+        selector_overrides: Default::default(),
+        dry_run: true,
+        effect_assessment_context: None,
+    }
+}
+
+fn preflight_one_proposal(
+    args: &ProposeArgs,
+    proposal: &mut ConstructedProposal,
+    stderr: &mut (dyn std::io::Write + Send),
+    context: Option<&VerifiedGraphSourceContext>,
+) {
+    if proposal.search.status != peel::search::SearchStatus::Found {
+        return;
+    }
+    let Some(source_root) = args.source_root.as_deref() else {
+        proposal.search.status = peel::search::SearchStatus::InventoryOnly;
+        proposal.search.blockers.push(
+            "provide --source-root to preflight selector synthesis before receiving an executable plan".into(),
+        );
+        proposal.input = None;
+        return;
+    };
+    let context = context.filter(|context| context.chunk_id() == proposal.chunk_id);
+    if let Err(error) = run_source_unit_apply(
+        stderr,
+        &args.modules_root,
+        &proposal.graph,
+        proposal
+            .input
+            .take()
+            .expect("found proposal retains its graph"),
+        source_root,
+        context,
+        preview_options(
+            args.tree_config.as_deref(),
+            proposal.search.changes.clone(),
+            &proposal.search.import_order,
+        ),
+    ) {
+        reject_selector_realization(&mut proposal.search, &error);
+    }
+}
+
+fn take_proposal_plan(proposal: &mut ConstructedProposal) -> Result<Option<AssignmentPlan>> {
+    if proposal.search.status != peel::search::SearchStatus::Found {
+        return Ok(None);
+    }
+    Ok(Some(AssignmentPlan {
+        snapshot: AssignmentSnapshot::read(&proposal.graph)?,
+        changes: std::mem::take(&mut proposal.search.changes),
+        import_order: std::mem::take(&mut proposal.search.import_order),
+    }))
+}
+
+fn search_one_graph(
+    args: &ProposeArgs,
+    graph_path: &std::path::Path,
+    stderr: &mut (dyn std::io::Write + Send),
+    context: Option<&VerifiedGraphSourceContext>,
+) -> Result<(String, peel::search::SearchReport, Option<AssignmentPlan>)> {
+    let mut proposal = construct_one_graph(args, graph_path)?;
+    preflight_one_proposal(args, &mut proposal, stderr, context);
+    let plan = take_proposal_plan(&mut proposal)?;
+    Ok((proposal.chunk_id, proposal.search, plan))
+}
+
+/// Preflight every selected row from one exact capture in one scoped source /
+/// full-base frontend session. A failure remains graph-feasible inventory.
+fn preflight_selected_corpus(
+    args: &ProposeArgs,
+    proposals: &mut [ConstructedProposal],
+    contexts: &graph_compatibility::VerifiedGraphContexts,
+    stderr: &mut (dyn std::io::Write + Send),
+) -> Result<usize> {
+    struct Group {
+        provenance: graph_provenance::GraphProvenance,
+        rows: Vec<usize>,
+    }
+    let mut groups =
+        std::collections::BTreeMap::<pipeline::SelectedOwnershipProgramKey, Group>::new();
+    for (row, proposal) in proposals.iter_mut().enumerate() {
+        let context = contexts
+            .get(&proposal.chunk_id)
+            .context("missing verified graph context")?;
+        if proposal.search.status != peel::search::SearchStatus::Found {
+            continue;
+        }
+        let input = proposal
+            .input
+            .as_ref()
+            .expect("found proposal retains its graph");
+        if args.source_root.is_none() || input.report().ownership_subset.is_none() {
+            preflight_one_proposal(args, proposal, stderr, Some(context));
+            continue;
+        }
+        let provenance =
+            crate::selected_view_apply::selected_provenance(context, &proposal.graph, input)?;
+        let key = pipeline::SelectedOwnershipProgram::key(context, &provenance)?;
+        match groups.entry(key) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(Group {
+                    provenance,
+                    rows: vec![row],
+                });
+            }
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                entry.get_mut().rows.push(row);
+            }
+        }
+    }
+    let mut preparations = 0;
+    for group in groups.into_values() {
+        let first = &proposals[group.rows[0]];
+        let context = contexts.get(&first.chunk_id).expect("verified context");
+        let targets = group
+            .rows
+            .iter()
+            .map(|row| proposals[*row].chunk_id.clone())
+            .collect();
+        preparations += 1;
+        let prepared = (|| {
+            let request = crate::graph_transform_request(context)?;
+            let program =
+                pipeline::SelectedOwnershipProgram::prepare(&request, context, &group.provenance)?;
+            command_diagnostics::run(stderr, |diagnostics| {
+                program.with_preflight_session(targets, diagnostics, |session| {
+                    for row in &group.rows {
+                        let proposal = &mut proposals[*row];
+                        let context = contexts.get(&proposal.chunk_id).expect("verified context");
+                        let realized = (|| {
+                            program.verify_context(context, &group.provenance)?;
+                            // Selected plans and their view keys are chunk-logical.
+                            crate::selected_view_apply::run_prepared(
+                                context,
+                                proposal
+                                    .input
+                                    .take()
+                                    .expect("each selected proposal consumes its graph once"),
+                                preview_options(
+                                    args.tree_config.as_deref(),
+                                    proposal.search.changes.clone(),
+                                    &proposal.search.import_order,
+                                ),
+                                session,
+                            )
+                        })();
+                        if let Err(error) = realized {
+                            reject_selector_realization(&mut proposal.search, &error);
+                        }
+                    }
+                    Ok(())
+                })
+            })
+        })();
+        if let Err(error) = prepared {
+            for row in &group.rows {
+                reject_selector_realization(&mut proposals[*row].search, &error);
+                proposals[*row].input = None;
+            }
+        }
+    }
+    Ok(preparations)
+}
+
+fn run_graph_corpus_search(
+    args: &ProposeArgs,
+    reports_root: &std::path::Path,
+    stderr: &mut (dyn std::io::Write + Send),
+    source_contexts: &graph_compatibility::VerifiedGraphContexts,
+    output: &mut dyn std::io::Write,
+) -> Result<()> {
+    use serde::Serialize;
+
+    #[derive(Clone, Copy, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    enum CorpusStatus {
+        Found,
+        InventoryOnly,
+        UnsupportedResidualRouting,
+        ExhaustedNoPeel,
+    }
+
+    #[derive(Serialize)]
+    struct ChunkResult {
+        chunk_id: String,
+        graph: PathBuf,
+        search: peel::search::SearchReport,
+        plan: Option<AssignmentPlan>,
+    }
+
+    #[derive(Serialize)]
+    struct CorpusScope {
+        evaluated: &'static str,
+        configured_chunks: Vec<String>,
+        skipped_unconfigured_graphs: Vec<crate::module_proposals::UnconfiguredGraph>,
+    }
+
+    #[derive(Serialize)]
+    struct PreparationWork {
+        /// Number of selected source/full-base preparation attempts, including
+        /// failed attempts. Each attempt serves one exact verified capture.
+        selected_programs: usize,
+    }
+
+    #[derive(Serialize)]
+    struct CorpusReport {
+        status: CorpusStatus,
+        preparation: PreparationWork,
+        scope: CorpusScope,
+        chunks: Vec<ChunkResult>,
+    }
+
+    let graphs = discover_graphs(reports_root)?;
+    let config = args
+        .tree_config
+        .as_deref()
+        .context("--graphs requires --tree-config")?;
+    let GraphCorpusScope {
+        configured,
+        skipped_unconfigured,
+    } = scope_graphs_to_tree(&graphs, config)?;
+
+    let mut proposals = Vec::with_capacity(configured.len());
+    for (chunk_id, graph) in configured {
+        let proposal = construct_one_graph(args, &graph)?;
+        ensure!(
+            proposal.search.scope.required_units.is_empty(),
+            "multi-graph proposal cannot carry required source-unit IDs"
+        );
+        ensure!(
+            proposal.chunk_id == chunk_id,
+            "graph header chunk ID changed while reading {}",
+            graph.display()
+        );
+        proposals.push(proposal);
+    }
+    let selected_programs =
+        preflight_selected_corpus(args, &mut proposals, source_contexts, stderr)?;
+    let mut chunks = Vec::with_capacity(proposals.len());
+    for mut proposal in proposals {
+        let plan = take_proposal_plan(&mut proposal)?;
+        chunks.push(ChunkResult {
+            chunk_id: proposal.chunk_id,
+            graph: proposal.graph,
+            search: proposal.search,
+            plan,
+        });
+    }
+
+    let status = if chunks
+        .iter()
+        .any(|chunk| chunk.search.status == peel::search::SearchStatus::Found)
+    {
+        CorpusStatus::Found
+    } else if chunks
+        .iter()
+        .any(|chunk| chunk.search.status == peel::search::SearchStatus::InventoryOnly)
+    {
+        CorpusStatus::InventoryOnly
+    } else if chunks
+        .iter()
+        .any(|chunk| chunk.search.status == peel::search::SearchStatus::UnsupportedResidualRouting)
+    {
+        CorpusStatus::UnsupportedResidualRouting
+    } else {
+        CorpusStatus::ExhaustedNoPeel
+    };
+    let configured_chunks = chunks.iter().map(|chunk| chunk.chunk_id.clone()).collect();
+    let report = CorpusReport {
+        status,
+        preparation: PreparationWork { selected_programs },
+        scope: CorpusScope {
+            evaluated: "configured_chunks_only",
+            configured_chunks,
+            skipped_unconfigured_graphs: skipped_unconfigured,
+        },
+        chunks,
+    };
+    emit_report(
+        output,
+        args.format,
+        &report,
+        |report, text| {
+            text.push_str(&serde_json::to_string_pretty(report)?);
+            text.push('\n');
+            Ok(())
+        },
+        "writing graph corpus search",
+    )?;
+    Ok(())
 }
 
 /// Args for `debundle modules list`.
@@ -370,7 +815,7 @@ struct ModulesListReport {
     pub modules: Vec<ModuleListEntry>,
 }
 
-fn run_modules_list(args: ModulesListArgs) -> Result<()> {
+fn run_modules_list(args: ModulesListArgs, output: &mut dyn std::io::Write) -> Result<()> {
     use spec::is_residual_namespace_path;
     use spec_modules::{collect_module_files, module_path_from_file, read_module_file};
     let files = collect_module_files(&args.modules_root)
@@ -407,9 +852,13 @@ fn run_modules_list(args: ModulesListArgs) -> Result<()> {
     let report = ModulesListReport { modules: entries };
     let with_anonymous = args.with_anonymous;
     emit_report(
+        output,
         args.format,
         &report,
-        |report, out| render_modules_list_text(report, out, with_anonymous),
+        |report, out| {
+            render_modules_list_text(report, out, with_anonymous);
+            Ok(())
+        },
         "writing modules list output",
     )
 }
@@ -435,332 +884,31 @@ fn render_modules_list_text(report: &ModulesListReport, out: &mut String, with_a
     }
 }
 
-fn render_module_decomposition_text(report: &ModuleDecompositionReport, out: &mut String) {
-    let strategy = match report.strategy {
-        ModuleDecompositionStrategy::Seed => "seed",
-        ModuleDecompositionStrategy::Atomic => "atomic",
-        ModuleDecompositionStrategy::AtomicIncludingResidual => "atomic_including_residual",
-    };
-    out.push_str(&format!("strategy: {strategy}\n"));
-    if report.preserve_selector_anchors {
-        let relation_count = report
-            .selector_anchor_relations
-            .as_ref()
-            .map_or(0, Vec::len);
-        out.push_str(&format!(
-            "selector anchor cohesion: enabled ({relation_count} local selector-anchor relation(s))\n"
-        ));
-    }
-    out.push_str(if report.candidate_is_realizable {
-        "candidate is realizable\n"
-    } else {
-        "candidate is not realizable\n"
-    });
-    out.push_str(&format!(
-        "coverage: {}/{} source units; unchanged modules={}\n",
-        report.assigned_source_unit_count, report.source_unit_count, report.unchanged_module_count
-    ));
-    for module in &report.modules {
-        out.push_str(&format!(
-            "{} → {} part(s)\n",
-            module.module_id,
-            module.fragments.len()
-        ));
-        for fragment in &module.fragments {
-            out.push_str(&format!(
-                "  {}  source_units={} bindings={}\n",
-                fragment.suggested_module_path,
-                fragment.source_unit_ids.join(", "),
-                fragment.binding_ids.join(", "),
-            ));
-        }
-    }
-    for conflict in &report.atomic_group_conflicts {
-        out.push_str(&format!(
-            "atomic group {} spans candidate modules: {}\n",
-            conflict.atomic_group_id,
-            conflict
-                .candidate_modules
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", "),
-        ));
-    }
-    if !report.cycles.is_empty() {
-        out.push_str(&format!("gate cycles: {}\n", report.cycles.len()));
-    }
-    if !report.cross_rebinds.is_empty() {
-        out.push_str(&format!(
-            "cross-module rebinds: {}\n",
-            report.cross_rebinds.len()
-        ));
-    }
-    if let Some(coarsening) = &report.coarsening {
-        out.push_str(&format!(
-            "SCC coarsening stopped: {:?}; rounds={}\n",
-            coarsening.stop_reason,
-            coarsening.rounds.len()
-        ));
-        for merge in &coarsening.atomic_conflict_merges {
-            out.push_str(&format!(
-                "  atomic groups {}: merged {} into {}\n",
-                merge.atomic_group_ids.join(", "),
-                merge
-                    .merged_candidate_paths
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                merge.suggested_module_path,
-            ));
-        }
-        for (round_idx, round) in coarsening.rounds.iter().enumerate() {
-            out.push_str(&format!(
-                "  round {}: merged {} blocking SCC(s) into {}\n",
-                round_idx + 1,
-                round.blocking_sccs.len(),
-                round
-                    .suggested_merge_paths
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            ));
-        }
-        for group in &coarsening.groups {
-            out.push_str(&format!(
-                "  final {}  origins={} source_units={} bindings={}\n",
-                group.suggested_module_path,
-                group
-                    .origin_module_paths
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                group.source_unit_ids.join(", "),
-                group.binding_ids.join(", "),
-            ));
-        }
-        if let Some(collisions) = &coarsening.naming_collisions {
-            for collision in collisions {
-                out.push_str(&format!(
-                    "  name collision {} in {}: {}\n",
-                    collision.readable_name,
-                    collision.suggested_module_path,
-                    collision
-                        .claims
-                        .iter()
-                        .map(|claim| format!(
-                            "{}:{} (source units {})",
-                            claim.original_module_path,
-                            claim.binding_id,
-                            claim.source_unit_ids.join(", ")
-                        ))
-                        .collect::<Vec<_>>()
-                        .join("; ")
-                ));
-            }
-        }
-        if let Some(rejoining) = &coarsening.original_home_rejoining {
-            let whole_home_pass_limit = rejoining
-                .whole_home_pass_limit
-                .map_or_else(|| "unlimited".to_owned(), |limit| limit.to_string());
-            out.push_str(&format!(
-                "original-home rejoining stopped: {:?}; restored={}/{} groups={} largest_group_source_units={} largest_group_origins={} contractions={}/{} whole_home_passes={}/{} budget_limited_homes={}\n",
-                rejoining.stop_reason,
-                rejoining.fully_restored_module_count,
-                rejoining.original_module_count,
-                rejoining.final_group_count,
-                rejoining.largest_group_source_unit_count,
-                rejoining.largest_group_origin_module_count,
-                rejoining.accepted_contractions,
-                rejoining.attempted_contractions,
-                rejoining.whole_home_pass_count,
-                whole_home_pass_limit,
-                rejoining.budget_limited_home_count,
-            ));
-        }
-    }
-}
-
-fn run_module_decompose(
-    args: ModuleDecomposeArgs,
-    source_context: Option<&VerifiedGraphSourceContext>,
-) -> Result<()> {
-    anyhow::ensure!(
-        !args.include_residual || args.atomic,
-        "--include-residual requires --atomic"
-    );
-    let report = decompose_modules_from_files_with_options(
-        &ProposalOptions {
-            dependency_graph_path: args.common.dependency_graph_path,
-            modules_root: args.common.modules_root,
-            tree_config: args.tree_config,
-            source_root: args.source_root,
-            source_context: source_context.cloned(),
-            size_cap_lines: DEFAULT_SIZE_CAP_LINES,
-        },
-        ModuleDecompositionOptions {
-            strategy: if args.atomic {
-                if args.include_residual {
-                    ModuleDecompositionStrategy::AtomicIncludingResidual
-                } else {
-                    ModuleDecompositionStrategy::Atomic
-                }
-            } else {
-                ModuleDecompositionStrategy::Seed
-            },
-            coarsening: if args.coarsen_blocking_sccs {
-                ModuleDecompositionCoarseningMode::MergeBlockingSccs
-            } else {
-                ModuleDecompositionCoarseningMode::None
-            },
-            preserve_selector_anchors: args.preserve_selector_anchors,
-            include_unchanged: args.include_unchanged,
-            coarsen_atomic_conflicts: args.coarsen_atomic_conflicts,
-            rejoin_original_modules: args.rejoin_original_modules,
-            rejoin_pair_attempt_limit: args.rejoin_pair_attempt_limit,
-            whole_home_pass_limit: args.rejoin_home_pass_limit,
-        },
-    )?;
-    emit_report(
-        args.format,
-        &report,
-        render_module_decomposition_text,
-        "writing module decomposition output",
-    )
-}
-
-fn run_modules_refine(
-    args: ModulesRefineArgs,
-    source_context: Option<&VerifiedGraphSourceContext>,
-    analysis_engine_sha256: &'static str,
-) -> Result<()> {
-    let text = if args.batch == "-" {
-        let mut text = String::new();
-        std::io::stdin().read_to_string(&mut text)?;
-        text
-    } else {
-        fs::read_to_string(&args.batch).with_context(|| format!("reading {}", args.batch))?
-    };
-    let assignments: Vec<SourceUnitAssignment> =
-        serde_json::from_str(&text).context("parsing modules refine batch")?;
-    let edit = GraphEditArgs {
-        modules_root: args.modules_root.clone(),
-        dry_run: args.dry_run,
-        no_verify: false,
-        dependency_graph_path: Some(args.graph.clone()),
-        source_root: Some(args.source_root.clone()),
-        format: args.format,
-    };
-    let candidate_context =
-        args.effect_assessment
-            .resolve(&edit, source_context, args.tree_config.as_deref())?;
-    let effect_assessment_context =
-        candidate_context
-            .as_ref()
-            .map(|context| CandidateEffectAssessmentContext {
-                transform: &context.transform,
-                analysis: pipeline::AnalysisArtifactInput {
-                    path: &context.analysis_path,
-                    analysis_engine_sha256,
-                },
-                graph_source: context.graph_source,
-            });
-    let outcome = match run_source_unit_refine(
-        &args.modules_root,
-        &args.graph,
-        &args.source_root,
-        source_context,
-        SourceUnitRefineOptions {
-            tree_config: args.tree_config.as_deref(),
-            assignments,
-            dry_run: args.dry_run,
-            effect_assessment_context,
-        },
-    ) {
-        Ok(outcome) => outcome,
-        Err(err) => {
-            emit_gate_rejection_json("refine", args.format, &err);
-            return Err(err);
-        }
-    };
-    outcome.outcome.warn_if_unassessed_write();
-    match OutputFormat::resolve(args.format) {
-        OutputFormat::Text => println!(
-            "{}: {} source_unit(s), {} file(s) written, {} file(s) deleted",
-            outcome.outcome.action,
-            outcome.source_units_reassigned,
-            outcome.outcome.files_written.len(),
-            outcome.outcome.files_deleted.len(),
-        ),
-        format => print_outcome_json(&outcome, format)?,
-    }
-    Ok(())
-}
-
-// --- Text renderers -------------------------------------------------
 //
 // Each query command needs a text rendering for tty output. v1 keeps
 // these compact: one line per item plus a brief summary header.
 
-fn render_plan_work_text(report: &peel::PlanWorkReport, out: &mut String) {
-    out.push_str(&format!(
-        "{} proposal(s), {} diagnostic(s)\n",
-        report.report.proposals.len(),
-        report.report.diagnostics.len(),
-    ));
-    for proposal in &report.report.proposals {
-        let landable = if proposal.landable_today {
-            "landable"
-        } else {
-            "needs-manual-work"
-        };
-        out.push_str(&format!(
-            "  {}  source_units={} size={} {}\n",
-            proposal.proposed_module_id,
-            proposal.source_unit_ids.len(),
-            proposal.size_lines_estimate,
-            landable,
-        ));
-        for note in &proposal.landability_notes {
-            out.push_str(&format!("    note: {note}\n"));
-        }
-        if !proposal.unaddressable_anonymous_source_unit_ids.is_empty() {
-            out.push_str(&format!(
-                "    unaddressable anonymous source units: {}\n",
-                proposal.unaddressable_anonymous_source_unit_ids.join(", "),
-            ));
-        }
-    }
-}
-
 pub(super) fn run(
+    stderr: &mut (dyn std::io::Write + Send),
     args: ModulesNs,
-    source_context: Option<&VerifiedGraphSourceContext>,
+    source_contexts: &graph_compatibility::VerifiedGraphContexts,
     analysis_engine_sha256: &'static str,
+    output: &mut dyn std::io::Write,
 ) -> Result<()> {
+    let source_context = source_contexts.values().next();
     match args.command {
-        ModulesNsCommand::Comment(c) => run_module_comment_cmd(c),
-        ModulesNsCommand::Merge(m) => run_merge(*m, source_context, analysis_engine_sha256),
-        ModulesNsCommand::Delete(d) => run_delete(*d, source_context, analysis_engine_sha256),
-        ModulesNsCommand::Propose(p) => {
-            let report = run_plan_work_report(&p, source_context)?;
-            emit_report(
-                p.format,
-                &report,
-                render_plan_work_text,
-                "writing propose output",
-            )
+        ModulesNsCommand::Comment(c) => run_module_comment_cmd(output, c),
+        ModulesNsCommand::Merge(m) => {
+            run_merge(output, stderr, *m, source_context, analysis_engine_sha256)
         }
-        ModulesNsCommand::Decompose(args) => run_module_decompose(args, source_context),
+        ModulesNsCommand::Delete(d) => {
+            run_delete(output, stderr, *d, source_context, analysis_engine_sha256)
+        }
+        ModulesNsCommand::Propose(p) => run_assignment_search(&p, stderr, source_contexts, output),
+        ModulesNsCommand::Check(args) => run_modules_check(args, output, stderr, source_context),
         ModulesNsCommand::Apply(args) => {
-            run_modules_apply(args, source_context, analysis_engine_sha256)
+            run_modules_apply(output, stderr, args, source_context, analysis_engine_sha256)
         }
-        ModulesNsCommand::Refine(args) => {
-            run_modules_refine(args, source_context, analysis_engine_sha256)
-        }
-        ModulesNsCommand::List(args) => run_modules_list(args),
+        ModulesNsCommand::List(args) => run_modules_list(args, output),
     }
 }

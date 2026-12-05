@@ -1,68 +1,254 @@
-load("//agentplane/system_tests/k3s:defs.bzl", "k3s_suite")
-load("//devinfra/python:defs.bzl", "py_library")
-
-# gazelle:map_kind py_test k3s_suite //agentplane/system_tests/k3s:defs.bzl
+# The retained and cold targets share the source through firecracker_test.
+# gazelle:exclude test_firecracker.py
+# gazelle:exclude test_vm.py
+load("//agentplane/system_tests/firecracker:defs.bzl", "firecracker_test")
+load(
+    "//agentplane/system_tests/k3s:defs.bzl",
+    "APP_IMAGES",
+    "BACKEND_SERVICE_IMAGES",
+    "DELETION_TEST_DISK_IMAGE",
+    "FIRECRACKER_GUEST_IMAGES",
+    "GENERIC_DEVICE_PLUGIN_IMAGE",
+    "HARNESSES_IMAGES",
+    "K3S_BINARY",
+    "K3S_BINARY_RLOCATION",
+    "K3S_EXEC_PROPERTIES",
+    "K3S_PERSISTENCE_PROPERTIES",
+    "K3S_TAGS",
+    "MCP_EDGE_IMAGES",
+    "PKI_IMAGES",
+    "RUNNER_DISK_IMAGE",
+    "VM_GUEST_BOOT_IMAGE",
+    "VM_GUEST_ROOT_IMAGE",
+    "VM_GUEST_ROOT_PROFILE_IMAGE",
+    "VM_IMAGES",
+    "VM_RUNNER_DISK_IMAGE",
+    "image_manifest",
+    "k3s_recycling_key",
+)
+load("//agentplane/system_tests/vm:defs.bzl", "vm_test")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(
     default_testonly = True,
     default_visibility = ["//agentplane:__subpackages__"],
 )
 
-# The experimental KVM variant under x/vm_kvm runs this file.
-exports_files(["test_vm.py"])
+# Manual hardware and fixture-lifetime comparisons run the same scenario bodies.
+exports_files([
+    "test_firecracker.py",
+    "test_vm.py",
+])
 
-# Bazel-built Debian guest and production launcher on the dedicated KVM worker.
-k3s_suite(
-    name = "test_firecracker",
-    srcs = ["test_firecracker.py"],
-    # Sized by measurement on one passing, uncached run, commit 0b00b93f0bc0a8043fb2afee0b59d653f35812b8, BuildBuddy
-    # invocation f6ad2fda-409c-446f-8ade-8ac18f5da377 (2026-11-10):
-    # - Memory: the K3s node working set peaked at 2,942 MiB and resident memory at 1,699 MiB in
-    #   `test.outputs/memory/working-sets.jsonl` (`bbapi artifact cat <invocation> working-sets.jsonl`). The same
-    #   samples' usage including page cache reached 7,861 MiB, which is not need. Guest memory in use, MemTotal less
-    #   MemAvailable, peaked at 2.8 GiB on both workers; that was sampled over the VM console and not retained.
-    #   6GB (BuildBuddy reads it as 6 GiB) is about twice the peak working set.
-    # - CPU: four matches the worker's four vCPUs. Eight were no faster (warm means 251.064 s at four, 268.020 s at
-    #   eight): https://github.com/agentydragon/ducktape/blob/791540fbaa160bde261e469adfdd2fcc84f378ec/devinfra/buildbuddy/debug/2026_11_09_hil_kvm_worker_canary.md
-    # - Disk: the whole work disk held 15 of 79 GB shortly after the run, including the executor's file cache and
-    #   image store, read with `df -B1G /var/lib/k3s-env` in a kvm-vm action; not retained.
-    # Verified at invocation ff1d84df-d048-4872-aa6b-0886c2363230 (2026-11-10): the executor assigned 6.44 GB and 4000
-    # milli-CPU, as `buildbuddy_remote_execution_assigned_ram_bytes` and `..._assigned_milli_cpu` show in Mimir. The
-    # execution platform's default of three compute units still rides along; the explicit values win. Do not clear it
-    # with an empty value: invocation 90e96273-cba5-4176-825b-8af7119ddb5d did, and the executor then assigned only
-    # 1.03 GB and 1000 milli-CPU.
-    exec_properties = {
-        "test.EstimatedCPU": "4",
-        "test.EstimatedFreeDiskBytes": "20GB",
-        "test.EstimatedMemory": "6GB",
-    },
-    require_kvm = True,
-    stack = "firecracker",
+image_manifest(
+    name = "probe_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | APP_IMAGES | MCP_EDGE_IMAGES | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+image_manifest(
+    name = "pod_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | APP_IMAGES | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+image_manifest(
+    name = "deletion_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | HARNESSES_IMAGES | DELETION_TEST_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+image_manifest(
+    name = "vm_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | APP_IMAGES | VM_RUNNER_DISK_IMAGE,
+    guest = VM_GUEST_BOOT_IMAGE | VM_GUEST_ROOT_IMAGE,
+    pki = PKI_IMAGES,
+    vm = VM_IMAGES,
+)
+
+image_manifest(
+    name = "vm_native_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | VM_RUNNER_DISK_IMAGE,
+    guest = VM_GUEST_BOOT_IMAGE | VM_GUEST_ROOT_IMAGE,
+    pki = PKI_IMAGES,
+    vm = VM_IMAGES,
+)
+
+# vm_native_host_root_manifests.json attaches the guest root as a host disk, so the image is not imported.
+image_manifest(
+    name = "vm_native_host_root_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | VM_RUNNER_DISK_IMAGE,
+    guest = VM_GUEST_BOOT_IMAGE,
+    pki = PKI_IMAGES,
+    vm = VM_IMAGES,
+)
+
+image_manifest(
+    name = "vm_profile_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | APP_IMAGES | VM_RUNNER_DISK_IMAGE,
+    guest = VM_GUEST_BOOT_IMAGE | VM_GUEST_ROOT_PROFILE_IMAGE,
+    pki = PKI_IMAGES,
+    vm = VM_IMAGES,
+)
+
+image_manifest(
+    name = "firecracker_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | RUNNER_DISK_IMAGE,
+    guest = FIRECRACKER_GUEST_IMAGES,
+    pki = PKI_IMAGES,
+    vm = GENERIC_DEVICE_PLUGIN_IMAGE,
+)
+
+image_manifest(
+    name = "real_model_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | APP_IMAGES | MCP_EDGE_IMAGES | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+py_library(
+    name = "manual_pod_stack",
+    srcs = ["manual_pod_stack.py"],
     deps = [
-        "//:conftest",
-        "//agentplane/app/testing:client",
-        "//agentplane/runner_gateway/dispatcher:testing_client",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/scenarios:firecracker",
-        "//agentplane/system_tests/scenarios:workload_trust",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
+        "//agentplane/system_tests/deployment:rendered_fixture",
+        "//agentplane/system_tests/deployment:stack",
+        "//util:net",
     ],
 )
 
-# Each target starts exactly one stack. Per-test clients and Sandbox cleanup remain isolated.
-k3s_suite(
-    name = "test_pod",
-    srcs = ["test_pod.py"],
-    stack = "pod",
+# The manual experiment constructs a fresh pod stack for each arm.
+py_test(
+    name = "test_probe_cadence",
+    size = "enormous",
+    srcs = ["test_probe_cadence.py"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":probe_image_manifest",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:probe_manifests.json",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:probe_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :probe_image_manifest)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = False),
+    },
+    tags = K3S_TAGS + ["manual"],
     deps = [
-        ":pod_cases",
-        ":pod_runners",
+        ":manual_pod_stack",
         "//:conftest",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/driver:tracing",
+        "//devinfra/testing:undeclared_outputs",
+        "//util:net",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+# The manual experiment constructs a fresh pod stack for each arm.
+py_test(
+    name = "test_import_transactions",
+    size = "enormous",
+    srcs = ["test_import_transactions.py"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":probe_image_manifest",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:probe_manifests.json",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:probe_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :probe_image_manifest)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = False),
+    },
+    tags = K3S_TAGS + ["manual"],
+    deps = [
+        ":manual_pod_stack",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/driver:tracing",
+        "//agentplane/system_tests/k3s:baseline",
+        "//devinfra/testing:undeclared_outputs",
+        "//util:net",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+# Reuse only K3s/PKI; each action recreates workloads, credentials and the device plugin.
+firecracker_test(
+    name = "test_firecracker",
+    recycle = True,
+)
+
+# Scheduled acceptance retains startup coverage without rebuilding on every PR.
+firecracker_test(
+    name = "test_firecracker_cold",
+    recycle = False,
+    tags = ["manual"],
+)
+
+# App scenarios share a bounded case batch; platform cases own a separate native stack.
+py_test(
+    name = "test_pod",
+    size = "enormous",
+    srcs = ["test_pod.py"],
+    args = [
+        "-o",
+        "junit_duration_report=call",
+        "--durations=0",
+    ],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":pod_image_manifest",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:pod_manifests.json",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pod_image_manifest)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = False),
+    },
+    tags = K3S_TAGS,
+    deps = [
+        ":pod_cases",
+        ":pod_worker",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
         "//agentplane/system_tests/driver:case_batch",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:dispatcher_transport",
@@ -74,14 +260,71 @@ k3s_suite(
     ],
 )
 
-# This suite scales the Dispatcher and deletes controller Pods; it needs its own stack.
-k3s_suite(
-    name = "test_dispatcher",
-    srcs = ["test_dispatcher.py"],
-    stack = "pod",
+# A recovered controller still runs every assertion; a permanent outage must fail its bounded wait.
+py_test(
+    name = "test_storage_startup",
+    size = "enormous",
+    srcs = ["test_storage_startup.py"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":pod_native_image_manifest",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:pod_native_manifests.json",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_native_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pod_native_image_manifest)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = False),
+    },
+    tags = K3S_TAGS + ["manual"],
     deps = [
         "//:conftest",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:executor",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/scenarios:storage",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+# This suite scales Dispatcher and deletes controller Pods on its own native stack.
+py_test(
+    name = "test_dispatcher",
+    size = "enormous",
+    srcs = ["test_dispatcher.py"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":pod_native_image_manifest",
+        ":pod_native_manifests.json",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath :pod_native_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pod_native_image_manifest)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = False),
+    },
+    tags = K3S_TAGS,
+    deps = [
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
         "//agentplane/system_tests/deployment:stack",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/scenarios:dispatcher",
@@ -91,48 +334,63 @@ k3s_suite(
 )
 
 # Every VM scenario boots independently on the same stack and runs concurrently.
-k3s_suite(
+# The recycled runner keeps the image store only (issue #20575).
+vm_test(
     name = "test_vm",
-    srcs = ["test_vm.py"],
-    boot_evidence = True,
-    stack = "vm",
-    deps = [
-        "//:conftest",
-        "//agentplane/app/testing:client",
-        "//agentplane/proto:session_pb2",
-        "//agentplane/runner_gateway/dispatcher:testing_client",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:offered_models",
-        "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scenario",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/driver:tracing",
-        "//agentplane/system_tests/scenarios:vm_sandbox",
-        "//agentplane/system_tests/vm:configuration",
-        "//agentplane/system_tests/vm:trace_contract",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//protobuf",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
+    guest_root_host_disk = True,
+    recycle = True,
+    retain_k3s = False,
 )
 
-# One real guest exercises the ordinary Sandbox deletion and ACPI shutdown path. It still uses
-# the standard VM fixture, but avoids sessions, harnesses and concurrent guests.
-k3s_suite(
-    name = "test_vm_shutdown_diagnostic",
-    srcs = ["test_vm_shutdown_diagnostic.py"],
-    shutdown_diagnostic = True,
-    stack = "vm",
+# Same scenarios on managed BuildBuddy for on-demand comparisons.
+vm_test(
+    name = "test_vm_tcg",
+    pool = None,
     tags = ["manual"],
+)
+
+# One real guest exercises ordinary Sandbox deletion and ACPI shutdown.
+py_test(
+    name = "test_vm_shutdown_diagnostic",
+    size = "enormous",
+    srcs = ["test_vm_shutdown_diagnostic.py"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":vm_image_manifest",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:vm_manifests.json",
+        "@cert_manager_v1_21_3_release//file",
+        "@kubevirt_operator_bundle//file",
+        "@kyverno_install//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :vm_image_manifest)",
+        "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
+        "KYVERNO_INSTALL_RLOCATION": "$(rlocationpath @kyverno_install//file)",
+        "AGENTPLANE_K3S_REQUIRE_KVM": "0",
+        "AGENTPLANE_VM_BOOT_EVIDENCE": "0",
+        "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "1",
+        "K3S_PROFILE_GUEST_ROOT": "0",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"} | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = True),
+    },
+    tags = K3S_TAGS + ["manual"],
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
+        "//agentplane/system_tests:app_fixtures",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:app_sandbox",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/vm:host_qemu",
+        "//agentplane/system_tests/vm:pytest_plugin",
         "//agentplane/system_tests/vm:shutdown_diagnostic",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//opentelemetry_api",
@@ -142,18 +400,46 @@ k3s_suite(
     ],
 )
 
-k3s_suite(
+py_test(
     name = "test_vm_manual",
+    size = "enormous",
     srcs = ["test_vm_manual.py"],
-    stack = "vm",
-    tags = ["manual"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":vm_image_manifest",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:vm_manifests.json",
+        "@cert_manager_v1_21_3_release//file",
+        "@kubevirt_operator_bundle//file",
+        "@kyverno_install//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :vm_image_manifest)",
+        "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
+        "KYVERNO_INSTALL_RLOCATION": "$(rlocationpath @kyverno_install//file)",
+        "AGENTPLANE_K3S_REQUIRE_KVM": "0",
+        "AGENTPLANE_VM_BOOT_EVIDENCE": "0",
+        "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "0",
+        "K3S_PROFILE_GUEST_ROOT": "0",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"} | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = True),
+    },
+    tags = K3S_TAGS + ["manual"],
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
-        "//agentplane/runner_gateway/dispatcher:testing_client",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/system_tests:app_fixtures",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:executor",
+        "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/scenarios:storage",
@@ -161,49 +447,149 @@ k3s_suite(
         "//agentplane/system_tests/scenarios:vm_workspace_ownership",
         "//agentplane/system_tests/vm:block_storage",
         "//agentplane/system_tests/vm:guest_logs",
+        "//agentplane/system_tests/vm:pytest_plugin",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
 
-# Manual profile variant imports one perf-capable root; only the OOM guest records.
-k3s_suite(
-    name = "test_vm_profile",
-    srcs = ["test_vm.py"],
-    main = "test_vm.py",
-    profile_guest = True,
-    stack = "vm",
-    tags = ["manual"],
+# Exercise a shared command-slice OOM without losing the native executor.
+py_test(
+    name = "test_vm_oom",
+    size = "enormous",
+    srcs = ["test_vm_oom.py"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":vm_image_manifest",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:vm_manifests.json",
+        "@cert_manager_v1_21_3_release//file",
+        "@kubevirt_operator_bundle//file",
+        "@kyverno_install//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :vm_image_manifest)",
+        "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
+        "KYVERNO_INSTALL_RLOCATION": "$(rlocationpath @kyverno_install//file)",
+        "AGENTPLANE_K3S_REQUIRE_KVM": "0",
+        "AGENTPLANE_VM_BOOT_EVIDENCE": "1",
+        "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "0",
+        "K3S_PROFILE_GUEST_ROOT": "0",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"} | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = True),
+    },
+    tags = K3S_TAGS + ["manual"],
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
         "//agentplane/proto:session_pb2",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/system_tests:app_fixtures",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:offered_models",
-        "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scenario",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/scenarios:vm_sandbox",
-        "//agentplane/system_tests/vm:configuration",
-        "//agentplane/system_tests/vm:trace_contract",
+        "//agentplane/system_tests/vm:pytest_plugin",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
 
-k3s_suite(
-    name = "test_real_model",
-    srcs = ["test_real_model.py"],
-    stack = "real_model",
+py_test(
+    name = "test_vm_profile",
+    size = "enormous",
+    srcs = ["test_vm_oom.py"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":vm_profile_image_manifest",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:vm_manifests.json",
+        "@cert_manager_v1_21_3_release//file",
+        "@kubevirt_operator_bundle//file",
+        "@kyverno_install//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :vm_profile_image_manifest)",
+        "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
+        "KYVERNO_INSTALL_RLOCATION": "$(rlocationpath @kyverno_install//file)",
+        "AGENTPLANE_K3S_REQUIRE_KVM": "0",
+        "AGENTPLANE_VM_BOOT_EVIDENCE": "0",
+        "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "0",
+        "K3S_PROFILE_GUEST_ROOT": "1",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"} | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = True),
+    },
+    main = "test_vm_oom.py",
+    tags = K3S_TAGS + ["manual"],
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
         "//agentplane/proto:session_pb2",
-        "//agentplane/runner_gateway/dispatcher:testing_client",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:native_platform",
+        "//agentplane/system_tests/driver:offered_models",
+        "//agentplane/system_tests/driver:scenario",
+        "//agentplane/system_tests/driver:scripted_upstream",
+        "//agentplane/system_tests/driver:tracing",
+        "//agentplane/system_tests/scenarios:vm_sandbox",
+        "//agentplane/system_tests/vm:pytest_plugin",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_real_model",
+    size = "enormous",
+    srcs = ["test_real_model.py"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":real_model_image_manifest",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:real_model_manifests.json",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:real_model_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :real_model_image_manifest)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = False),
+        "test.env-secrets": "OPENAI_API_KEY",
+    },
+    tags = K3S_TAGS + ["live_openai_api"],
+    deps = [
+        "//:conftest",
+        "//agentplane/app/testing:client",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/system_tests:app_fixtures",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/scenarios:egress",
@@ -218,59 +604,298 @@ py_library(
     name = "pod_cases",
     srcs = ["pod_cases.py"],
     deps = [
-        ":pod_runners",
-        "//agentplane/app/testing:client",
-        "//agentplane/runner_gateway/dispatcher:testing_client",
-        "//agentplane/system_tests/driver:agent",
-        "//agentplane/system_tests/driver:cluster",
+        ":pod_worker",
         "//agentplane/system_tests/driver:executor",
         "//agentplane/system_tests/driver:harness_pair",
+        "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scenario",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/scenarios:agent_messaging",
         "//agentplane/system_tests/scenarios:dispatcher_workload",
         "//agentplane/system_tests/scenarios:egress",
         "//agentplane/system_tests/scenarios:launch_presets",
-        "//agentplane/system_tests/scenarios:mcp",
         "//agentplane/system_tests/scenarios:runner_credentials",
+        "//agentplane/system_tests/scenarios:runtime_proxy",
         "//agentplane/system_tests/scenarios:session_instructions",
-        "//agentplane/system_tests/scenarios:storage",
         "//agentplane/system_tests/scenarios:suspend_resume",
-        "//agentplane/system_tests/scenarios:thread_stream",
-        "//agentplane/system_tests/scenarios:workload_trust",
-        "@pypi//httpx",
+        "//agentplane/system_tests/scenarios:thread_history",
         "@pypi//pytest",
     ],
 )
 
-py_library(
-    name = "pod_runners",
-    srcs = ["pod_runners.py"],
-    deps = [
-        "//agentplane/app/testing:client",
-        "//agentplane/environments/v1:environment_service_pb2",
-        "//agentplane/proto:session_pb2",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:scenario",
-        "//agentplane/system_tests/driver:tracing",
-        "@pypi//protobuf",
-    ],
-)
-
-k3s_suite(
+py_test(
     name = "test_session_deletion",
+    size = "enormous",
     srcs = ["test_session_deletion.py"],
-    stack = "deletion",
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":deletion_image_manifest",
+        ":pod_native_manifests.json",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath :pod_native_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :deletion_image_manifest)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = False),
+    },
+    tags = K3S_TAGS,
     deps = [
         "//:conftest",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
         "//agentplane/system_tests/deployment:stack",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/scenarios:session_deletion",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_binary(
+    name = "suite_recipe_bin",
+    main_module = "agentplane.system_tests.suites.suite_recipe",
+    deps = [":suite_recipe"],
+)
+
+genrule(
+    name = "suite_manifests",
+    outs = [
+        "firecracker_manifests.json",
+        "gateway_budget_manifests.json",
+        "history_manifests.json",
+        "mcp_manifests.json",
+        "mcp_services_manifests.json",
+        "pod_native_manifests.json",
+        "pod_manifests.json",
+        "probe_manifests.json",
+        "recovery_manifests.json",
+        "real_model_manifests.json",
+        "vm_manifests.json",
+        "vm_native_host_root_manifests.json",
+        "vm_native_manifests.json",
+    ],
+    cmd = "JSII_NODE=\"$(execpath @nodejs_linux_amd64//:bin/node)\" \"$(execpath :suite_recipe_bin)\" \"$(RULEDIR)\"",
+    tools = [
+        ":suite_recipe_bin",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+)
+
+py_library(
+    name = "pod_worker",
+    srcs = ["pod_worker.py"],
+    deps = [
+        "//agentplane/app/testing:client",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/system_tests/driver:cleanup",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/driver:scenario",
+        "//agentplane/system_tests/driver:scripted_upstream",
+        "//agentplane/system_tests/driver:tracing",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_pod_worker",
+    srcs = ["test_pod_worker.py"],
+    deps = [
+        ":pod_worker",
+        "//:conftest",
+        "//agentplane/app/testing:client",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:case_batch",
+        "//agentplane/system_tests/driver:cleanup",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/driver:scenario",
+        "//agentplane/system_tests/driver:scripted_upstream",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+image_manifest(
+    name = "pod_native_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+_COMPATIBLE_POLICY_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-policy-controller:workload-handoff"
+
+image_manifest(
+    name = "workload_registration_handoff_images",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | {
+        "//agentplane/policy_controller:workload_handoff_fixture_image": _COMPATIBLE_POLICY_IMAGE,
+    } | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+# This test hands registration authority to PostgreSQL and renews a detached Certificate in place.
+py_test(
+    name = "test_workload_registration_handoff",
+    size = "enormous",
+    srcs = ["test_workload_registration_handoff.py"],
+    data = [
+        ":pod_native_manifests.json",
+        ":workload_registration_handoff_images",
+        "//agentplane/crds",
+        K3S_BINARY,
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "COMPATIBLE_POLICY_IMAGE": _COMPATIBLE_POLICY_IMAGE,
+        "NATIVE_POLICY_IMAGE": BACKEND_SERVICE_IMAGES["//agentplane/policy_controller:image"],
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath :pod_native_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :workload_registration_handoff_images)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES,
+    tags = K3S_TAGS,
+    deps = [
+        "//:conftest",
+        "//agentplane:crd_group",
+        "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/deployment:stack",
+        "//agentplane/system_tests/deployment:svid_box",
+        "//agentplane/system_tests/driver:action_cli",
+        "//agentplane/system_tests/driver:cleanup_diagnostics",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:identity",
+        "//agentplane/system_tests/driver:native_platform",
+        "//agentplane/system_tests/driver:native_sandbox",
+        "//agentplane/system_tests/driver:policy_objects",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/driver:scripted_upstream",
+        "//agentplane/system_tests/scenarios:workload_session",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+        "@pypi//tenacity",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_pod_platform",
+    size = "enormous",
+    srcs = ["test_pod_platform.py"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":pod_native_image_manifest",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:pod_native_manifests.json",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_native_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pod_native_image_manifest)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = False),
+    },
+    tags = K3S_TAGS,
+    deps = [
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/driver:action_cli",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:native_auth",
+        "//agentplane/system_tests/driver:native_platform",
+        "//agentplane/system_tests/driver:native_pod_pool",
+        "//agentplane/system_tests/driver:native_sandbox",
+        "//agentplane/system_tests/driver:policy_objects",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/driver:scripted_upstream",
+        "//agentplane/system_tests/scenarios:cert_manager_reissue",
+        "//agentplane/system_tests/scenarios:egress_native",
+        "//agentplane/system_tests/scenarios:workload_reader_roll",
+        "//agentplane/system_tests/scenarios:workload_trust",
+        "//util:net",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+# Storage mutates its own template and requires a stack with no other Sandboxes.
+py_test(
+    name = "test_pod_storage",
+    size = "enormous",
+    srcs = ["test_pod_storage.py"],
+    data = [
+        "//agentplane/crds",
+        K3S_BINARY,
+        ":pod_native_image_manifest",
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:pod_native_manifests.json",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_native_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pod_native_image_manifest)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+        "test.runner-recycling-key": k3s_recycling_key(vm = False),
+    },
+    tags = K3S_TAGS,
+    deps = [
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:executor",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/scenarios:storage",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+# Disposable NixOS worker qualification uses the same cold acceptance recipe.
+firecracker_test(
+    name = "test_firecracker_nixos_spike",
+    pool = "kvm-vm-nixos-spike",
+    recycle = False,
+    tags = ["manual"],
+)
+
+py_library(
+    name = "suite_recipe",
+    srcs = ["suite_recipe.py"],
+    deps = [
+        "//agentplane/system_tests/deployment:render_fixture",
+        "//agentplane/system_tests/deployment:rendered_fixture",
+        "//agentplane/system_tests/deployment:suite_deployment",
+        "//agentplane/system_tests/suites/mcp:mcp_deployment",
+        "//agentplane/system_tests/suites/mcp:mcp_services_deployment",
     ],
 )

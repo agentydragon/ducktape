@@ -20,31 +20,35 @@ use std::fmt::Write as _;
 use std::path::Path;
 use transform_command::TransformArgs;
 
-use crate::print_section;
-use analysis::CommutingStatementsDiagnostic;
+use crate::write_section;
 use anyhow::{Context, Result, bail};
 use clap::Args as ClapArgs;
+use command_output::write_report;
+use graph::CommutingStatementsDiagnostic;
 use output_layout::{COMMUTING_STATEMENTS_DIAGNOSTICS_REPORT, SELECTOR_DIAGNOSTICS_REPORT};
-use peel::{OutputFormat, print_report};
-use pipeline::{RunOutput, TransformRunOptions, TransformSpecSource, run_transform};
-use selector_codemod::source_input::resolve_chunk_source_file;
+use peel::output_format::OutputFormat;
+use pipeline::{TransformRunOptions, run_transform};
 use selector_outcome::{
-    Entity, Outcome, Placement, SelectorKind, SelectorOutcome, SelectorOutcomeReport,
-    SelectorValidationCounts, Severity,
+    Entity, InvalidSelectorError, InvalidSelectorReport, Outcome, Placement, SelectorKind,
+    SelectorOutcome, SelectorOutcomeReport, SelectorValidationCounts, Severity,
 };
+use selector_resolve::Elimination;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use source_input::resolve_chunk_source_file;
 use source_match::source_match_claim_member_selectors;
-use spec::{AnonymousStatementSelector, MemberSelectorSpec};
+use spec::annotations::AnonymousStatementSelector;
+use spec::member_selectors::MemberSelectorSpec;
 use spec_modules::read_flat_transform_spec;
 use spec_resolution::{
     anonymous_statement, member_from_source_match, member_from_spec, parse_anonymous_selector,
     resolve_chunk, spec_module, validate_logical_module_claims,
 };
 use spec_tree::compile_spec_tree;
+use transform_inputs::TransformSpecSource;
 
 /// Args for `debundle spec validate`. The spec source and package-root flags
-/// mirror `debundle run` (`--spec` / `--tree-config` + roots) so the same
+/// mirror `debundle-run` (`--spec` / `--tree-config` + roots) so the same
 /// inputs validate and run.
 #[derive(Debug, ClapArgs)]
 pub struct ValidateArgs {
@@ -63,6 +67,13 @@ pub struct ValidateArgs {
     /// By default, error outcomes cause a nonzero exit after the full report.
     #[arg(long)]
     pub report_only: bool,
+
+    /// Report a selector that is unique only because other selectors took its
+    /// other candidates as an error (`ambiguous`, with its candidates) rather
+    /// than a `resolved_by: elimination` / `referenced_by` warning.
+    /// Semantics: docs/selector_resolution.md § Strict resolution.
+    #[arg(long)]
+    pub no_elimination: bool,
 
     /// Tree-shaped modules root to source-preflight without a full transform spec.
     #[arg(long = "modules")]
@@ -88,7 +99,7 @@ pub struct ValidateArgs {
 #[derive(Debug, Default, Serialize)]
 struct ValidateReport {
     #[serde(flatten)]
-    selectors: SelectorOutcomeReport,
+    selectors: SelectorOutcomeReport<InvalidSelectorReport>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     commuting_statements_diagnostics: Vec<CommutingStatementsDiagnostic>,
 }
@@ -106,22 +117,29 @@ impl ValidateReport {
     }
 }
 
-pub fn run_validate_cmd(args: ValidateArgs) -> Result<()> {
+pub fn run_validate_cmd(
+    stderr: &mut (dyn std::io::Write + Send),
+    args: ValidateArgs,
+    output: &mut dyn std::io::Write,
+) -> Result<()> {
     let format = OutputFormat::resolve(args.format);
     let report_only = args.report_only;
     let report = if args.source_only_requested() {
         ValidateReport {
-            selectors: js_ast::with_swc_globals(|| run_source_only_validate(&args))?,
+            selectors: js_ast::with_swc_globals(|| run_source_only_validate(&args))?.to_report(),
             commuting_statements_diagnostics: Vec::new(),
         }
     } else {
-        run_spec_validate(args)?
+        run_spec_validate(stderr, args)?
     };
     if format == OutputFormat::Ndjson {
-        emit_validate_ndjson(&report)?;
+        emit_validate_ndjson(&report, output)?;
     } else {
-        print_report(&report, format, |report, buf| report.render_text(buf))
-            .context("writing validate output")?;
+        write_report(&report, format, output, |report, buf| {
+            report.render_text(buf);
+            Ok(())
+        })
+        .context("writing validate output")?;
     }
     if !report_only
         && report
@@ -140,35 +158,46 @@ pub(crate) struct CapturedPass {
     capture: tempfile::TempDir,
     /// The pass's own failure. The keep-going pass writes the per-chunk
     /// reports *and then* fails the pipeline with the collected findings —
-    /// that rejection is the contract for `debundle run`; callers emit the
+    /// that rejection is the contract for `debundle-run`; callers emit the
     /// reports before deciding their exit status.
     pub error: Option<anyhow::Error>,
     pub expected_chunks: BTreeSet<String>,
 }
 
-pub(crate) fn run_captured_pass(transform: TransformArgs) -> Result<CapturedPass> {
+pub(crate) fn run_captured_pass(
+    stderr: &mut (dyn std::io::Write + Send),
+    transform: TransformArgs,
+    elimination: Elimination,
+) -> Result<CapturedPass> {
     let keep_going = !transform.fail_fast;
-    let cli = transform.resolve()?;
+    let cli = transform.context.resolve()?;
     let expected_chunks = expected_validation_chunks(&cli.spec_source)?;
     // Dry-run + a report dir makes the materialize pass emit per-chunk
     // reports, independent of how the spec configures `report_out_dir`.
     let capture = tempfile::tempdir().context("creating report capture dir")?;
-    let pass = run_transform(
-        &cli,
-        TransformRunOptions {
-            ownership_subset: None,
-            output: RunOutput::DryRun,
-            artifacts: pipeline::RunArtifacts::Program,
-            graph_reports: lowering::GraphReportSelection::None,
-            keep_going,
-            report_dir_override: Some(capture.path().to_path_buf()),
-            list_template_identifiers: true,
-            effect_conflicts_jsonl: false,
-            effect_conflicts_chunks: Default::default(),
-            full_reports: Default::default(),
-            full_report_chunks: Default::default(),
-        },
-    );
+    let pass = command_diagnostics::run(stderr, |diagnostics| {
+        run_transform(
+            &cli,
+            TransformRunOptions {
+                keep_going,
+                report_dir_override: Some(capture.path().to_path_buf()),
+                list_template_identifiers: true,
+                elimination,
+                ..TransformRunOptions::dry_run()
+            },
+            diagnostics,
+        )
+    });
+    let pass = match pass {
+        Err(error)
+            if error
+                .downcast_ref::<command_diagnostics::DiagnosticOutputError>()
+                .is_some() =>
+        {
+            return Err(error);
+        }
+        result => result,
+    };
     Ok(CapturedPass {
         capture,
         error: pass.err(),
@@ -193,11 +222,15 @@ impl CapturedPass {
     }
 }
 
-fn run_spec_validate(args: ValidateArgs) -> Result<ValidateReport> {
+fn run_spec_validate(
+    stderr: &mut (dyn std::io::Write + Send),
+    args: ValidateArgs,
+) -> Result<ValidateReport> {
     let keep_going = !args.transform.fail_fast;
-    let pass = run_captured_pass(args.transform)?;
+    let elimination = args.elimination();
+    let pass = run_captured_pass(stderr, args.transform, elimination)?;
     let expected_chunks = &pass.expected_chunks;
-    let chunks: Vec<(String, SelectorOutcomeReport)> =
+    let chunks: Vec<(String, SelectorOutcomeReport<InvalidSelectorReport>)> =
         pass.chunk_reports(SELECTOR_DIAGNOSTICS_REPORT)?;
     let premise_diagnostics: Vec<(String, Vec<CommutingStatementsDiagnostic>)> =
         pass.chunk_reports(COMMUTING_STATEMENTS_DIAGNOSTICS_REPORT)?;
@@ -242,7 +275,9 @@ fn run_spec_validate(args: ValidateArgs) -> Result<ValidateReport> {
         report.outcomes.extend(chunk.outcomes);
         report.templates.extend(chunk.templates);
     }
-    report.outcomes.sort();
+    report
+        .outcomes
+        .sort_by(|left, right| left.identity().cmp(&right.identity()));
     report.templates.sort();
     let commuting_statements_diagnostics = premise_diagnostics
         .into_iter()
@@ -280,6 +315,14 @@ fn expected_validation_chunks(source: &TransformSpecSource) -> Result<BTreeSet<S
 }
 
 impl ValidateArgs {
+    fn elimination(&self) -> Elimination {
+        if self.no_elimination {
+            Elimination::Forbidden
+        } else {
+            Elimination::Allowed
+        }
+    }
+
     fn source_only_requested(&self) -> bool {
         self.modules_root.is_some()
             || self.source_file.is_some()
@@ -289,10 +332,9 @@ impl ValidateArgs {
 }
 
 fn run_source_only_validate(args: &ValidateArgs) -> Result<SelectorOutcomeReport> {
-    if args.transform.context.spec.is_some()
-        || args.transform.context.tree_config.is_some()
-        || args.transform.context.tree_modules.is_some()
-        || args.transform.context.auxiliary.has_explicit_inputs()
+    if args.transform.context.source.spec.is_some()
+        || args.transform.context.source.tree_config.is_some()
+        || args.transform.context.has_explicit_auxiliary_inputs()
     {
         bail!(
             "source-only validation uses --modules plus --source-file or --source-root + --chunk; \
@@ -314,13 +356,7 @@ fn run_source_only_validate(args: &ValidateArgs) -> Result<SelectorOutcomeReport
         .unwrap_or(&source_file)
         .to_string_lossy()
         .replace('\\', "/");
-    validate_modules_against_source(modules_root, &source_file, &chunk)
-}
-
-fn invalid(error: &impl std::fmt::Display) -> Outcome {
-    Outcome::Invalid {
-        error: format!("{error:#}"),
-    }
+    validate_modules_against_source(modules_root, &source_file, &chunk, args.elimination())
 }
 
 /// One `Invalid` record for a spec entry that could not become an entity.
@@ -330,7 +366,7 @@ fn invalid_outcome(
     entity: Option<Entity>,
     selector_kind: SelectorKind,
     selector: Option<&AnonymousStatementSelector>,
-    error: &impl std::fmt::Display,
+    error: InvalidSelectorError,
 ) -> SelectorOutcome {
     SelectorOutcome {
         chunk: chunk.to_string(),
@@ -342,7 +378,7 @@ fn invalid_outcome(
         target_binding: selector.and_then(|selector| selector.target_binding.clone()),
         selector_preview: selector
             .map(|selector| source_match::source_match_preview(&selector.match_source)),
-        outcome: invalid(error),
+        outcome: Outcome::Invalid { error },
     }
 }
 
@@ -351,11 +387,9 @@ fn validate_modules_against_source(
     modules_root: &Path,
     source_file: &Path,
     chunk: &str,
+    elimination: Elimination,
 ) -> Result<SelectorOutcomeReport> {
-    let source = std::fs::read_to_string(source_file)
-        .with_context(|| format!("reading source file {}", source_file.display()))?;
-    let parsed = js_ast::parse_js_module_consuming(&source_file.display().to_string(), source)
-        .with_context(|| format!("parsing source file {}", source_file.display()))?;
+    let parsed = js_ast::parse_js_module_file(source_file)?;
 
     let mut outcomes = Vec::new();
     let mut modules = Vec::new();
@@ -375,7 +409,7 @@ fn validate_modules_against_source(
                 None,
                 SelectorKind::Annotations,
                 None,
-                &error,
+                InvalidSelectorError::from_request_error(error)?,
             ));
         }
         let mut members = Vec::new();
@@ -401,7 +435,7 @@ fn validate_modules_against_source(
                         member.name.map(Entity::Export),
                         SelectorKind::UnparsedMember,
                         None,
-                        &error,
+                        error.into(),
                     ));
                 }
             }
@@ -420,8 +454,8 @@ fn validate_modules_against_source(
                         &module_path,
                         None,
                         SelectorKind::SourceMatches,
-                        Some(&claim.source_match().selector()),
-                        &error,
+                        Some(&claim.selector()),
+                        error.into(),
                     ));
                 }
             }
@@ -456,15 +490,15 @@ fn validate_modules_against_source(
                         entity,
                         SelectorKind::AnonymousStatement,
                         statement.selector().ok().as_ref(),
-                        &error,
+                        InvalidSelectorError::from_request_error(error)?,
                     ));
                 }
             }
         }
         modules.push(spec_module(module_path, members, anonymous_statements));
     }
-    let source_chunk = selector_resolve::Chunk::analyze(chunk, &parsed.module);
-    let resolution = resolve_chunk(&source_chunk, &modules)?;
+    let source_chunk = selector_resolve::Chunk::new(chunk, &parsed.module);
+    let resolution = resolve_chunk(&source_chunk, &modules, elimination)?;
     for resolved in resolution.outcomes {
         validation.record(matches!(
             &resolved.outcome.outcome,
@@ -474,7 +508,7 @@ fn validate_modules_against_source(
             outcomes.push(resolved.outcome);
         }
     }
-    outcomes.sort();
+    outcomes.sort_by(|left, right| left.identity().cmp(&right.identity()));
     let mut templates = resolution.templates;
     templates.sort();
     Ok(SelectorOutcomeReport {
@@ -507,13 +541,7 @@ fn collect_chunk_reports<T: DeserializeOwned>(
             collect_chunk_reports(root, &path, filename, reports)?;
         } else if path.file_name().and_then(|name| name.to_str()) == Some(filename) {
             let chunk = report_chunk_id(root, &path)?;
-            let text = std::fs::read_to_string(&path)
-                .with_context(|| format!("reading {}", path.display()))?;
-            reports.push((
-                chunk,
-                serde_json::from_str(&text)
-                    .with_context(|| format!("parsing {}", path.display()))?,
-            ));
+            reports.push((chunk, report_io::read_json(&path)?));
         }
     }
     Ok(())
@@ -539,7 +567,7 @@ fn report_chunk_id(root: &Path, report_path: &Path) -> Result<String> {
 /// One JSON object per outcome, one per listed template, then a final
 /// `summary` line with the counts — the streaming shape `jq -c` consumers
 /// dispatch on.
-fn emit_validate_ndjson(report: &ValidateReport) -> Result<()> {
+fn emit_validate_ndjson(report: &ValidateReport, output: &mut dyn std::io::Write) -> Result<()> {
     #[derive(Serialize)]
     struct Summary<T> {
         counts: T,
@@ -547,15 +575,16 @@ fn emit_validate_ndjson(report: &ValidateReport) -> Result<()> {
         validation: Option<selector_outcome::SelectorValidationSummary>,
     }
     for outcome in &report.selectors.outcomes {
-        print_section("outcome", outcome)?;
+        write_section(output, "outcome", outcome)?;
     }
     for template in &report.selectors.templates {
-        print_section("template", template)?;
+        write_section(output, "template", template)?;
     }
     for diagnostic in &report.commuting_statements_diagnostics {
-        print_section("commuting_statements_diagnostic", diagnostic)?;
+        write_section(output, "commuting_statements_diagnostic", diagnostic)?;
     }
-    print_section(
+    write_section(
+        output,
         "summary",
         &Summary {
             counts: report.selectors.counts(),

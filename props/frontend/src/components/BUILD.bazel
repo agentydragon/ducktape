@@ -100,6 +100,19 @@ ts_library(
 )
 
 ts_library(
+    name = "LLMStructuredItems",
+    srcs = ["LLMStructuredItems.tsx"],
+    tsconfig = "//props/frontend:tsconfig",
+    deps = [
+        ":ExpandableItem",
+        ":JsonCode",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend:node_modules/react",
+        "//props/frontend/src/lib:llmRequestUtils",
+    ],
+)
+
+ts_library(
     name = "LLMRequestSection",
     srcs = ["LLMRequestSection.tsx"],
     tsconfig = "//props/frontend:tsconfig",
@@ -108,6 +121,7 @@ ts_library(
         ":CopyButton",
         ":ExpandableItem",
         ":JsonCode",
+        ":LLMStructuredItems",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
         "//props/frontend/src/lib:llmRequestUtils",
@@ -122,7 +136,7 @@ ts_library(
         ":CollapsibleSection",
         ":CopyButton",
         ":ExpandableItem",
-        ":JsonCode",
+        ":LLMStructuredItems",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
         "//props/frontend/src/lib:llmRequestUtils",
@@ -153,7 +167,6 @@ ts_library(
         ":RawJsonSection",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
-        "//props/frontend/src/lib:client",
         "//props/frontend/src/lib:icons",
         "//props/frontend/src/lib:schema",
     ],
@@ -167,7 +180,6 @@ ts_library(
         "//props/frontend:node_modules/@mantine/core",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
-        "//props/frontend/src/lib:client",
         "//props/frontend/src/lib:fileTypes",
         "//props/frontend/src/lib:icons",
         "//props/frontend/src/lib:schema",
@@ -184,7 +196,7 @@ ts_library(
         "//props/frontend:node_modules/react",
         "//props/frontend/src/lib:CritiqueIssueLink",
         "//props/frontend/src/lib:OccurrenceLink",
-        "//props/frontend/src/lib:client",
+        "//props/frontend/src/lib:colors",
         "//props/frontend/src/lib:schema",
     ],
 )
@@ -194,12 +206,10 @@ ts_library(
     srcs = ["IssueComment.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
-        ":CopyButton",
         "//props/frontend:node_modules/@mantine/core",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
         "//props/frontend/src/lib:OccurrenceLink",
-        "//props/frontend/src/lib:client",
         "//props/frontend/src/lib:colors",
         "//props/frontend/src/lib:formatters",
         "//props/frontend/src/lib:icons",
@@ -215,9 +225,8 @@ ts_library(
         ":IssueComment",
         "//props/frontend:node_modules/@mantine/core",
         "//props/frontend:node_modules/@types/react",
-        "//props/frontend:node_modules/highlight.js",
         "//props/frontend:node_modules/react",
-        "//props/frontend/src/lib:client",
+        "//props/frontend/src/lib:colors",
         "//props/frontend/src/lib:fileTypes",
         "//props/frontend/src/lib:highlighting",
         "//props/frontend/src/lib:icons",
@@ -237,12 +246,10 @@ ts_library(
         "//props/frontend:node_modules/@mantine/core",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
-        "//props/frontend/src/lib:client",
         "//props/frontend/src/lib:colors",
         "//props/frontend/src/lib:formatters",
         "//props/frontend/src/lib:runModalContext",
         "//props/frontend/src/lib:schema",
-        "//props/frontend/src/lib:types",
     ],
 )
 
@@ -259,9 +266,20 @@ ts_library(
         "//props/frontend/src/lib:DefinitionIdLink",
         "//props/frontend/src/lib:FileLink",
         "//props/frontend/src/lib:SnapshotLink",
-        "//props/frontend/src/lib:client",
         "//props/frontend/src/lib:colors",
         "//props/frontend/src/lib:formatters",
+        "//props/frontend/src/lib:schema",
+    ],
+)
+
+ts_library(
+    name = "RunStatusBadge",
+    srcs = ["RunStatusBadge.tsx"],
+    tsconfig = "//props/frontend:tsconfig",
+    deps = [
+        "//props/frontend:node_modules/@mantine/core",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend:node_modules/react",
         "//props/frontend/src/lib:schema",
     ],
 )
@@ -272,6 +290,7 @@ ts_library(
     tsconfig = "//props/frontend:tsconfig",
     deps = [
         ":BackButton",
+        ":RunStatusBadge",
         "//props/frontend:node_modules/@mantine/core",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
@@ -280,8 +299,8 @@ ts_library(
         "//props/frontend/src/lib:RunIdLink",
         "//props/frontend/src/lib:client",
         "//props/frontend/src/lib:formatters",
+        "//props/frontend/src/lib:run_filters",
         "//props/frontend/src/lib:schema",
-        "//props/frontend/src/lib:status",
         "//props/frontend/src/lib:toast",
         "//props/frontend/src/lib:types",
     ],
@@ -297,6 +316,7 @@ ts_library(
         ":FileViewer",
         ":GradingEdges",
         ":LLMRequestViewer",
+        ":RunStatusBadge",
         "//:node_modules/@tanstack/react-query",
         "//props/frontend:node_modules/@mantine/core",
         "//props/frontend:node_modules/@types/react",
@@ -307,7 +327,6 @@ ts_library(
         "//props/frontend/src/lib:client",
         "//props/frontend/src/lib:queryKeys",
         "//props/frontend/src/lib:schema",
-        "//props/frontend/src/lib:status",
         "//props/frontend/src/lib:toast",
     ],
 )
@@ -317,12 +336,9 @@ props_vitest_test(
     srcs = ["RunDetail.test.tsx"],
     deps = [
         ":RunDetail",
-        "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/vitest",
         "//props/frontend:node_modules/react-router",
         "//props/frontend/src/lib:client",
@@ -330,6 +346,7 @@ props_vitest_test(
         "//props/frontend/src/lib:schema",
         "//props/frontend/src/lib:toast",
         "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
     ],
 )
 

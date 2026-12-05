@@ -5,13 +5,37 @@ from __future__ import annotations
 from textwrap import dedent
 
 from cdk8s import ApiObjectMetadata, App, Chart
+from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 from python.runfiles import Runfiles
 
-from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import PrometheusRule, Rule, group
+from cluster.cdk8s.monitoring import alloy_endpoints
+from cluster.cdk8s.monitoring.namespace import NAMESPACE
+from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 
 NAME = "monitoring-rules"
 _PROMQL_DIR = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/monitoring"
-NAMESPACE = "monitoring"
+
+# TODO(https://github.com/agentydragon/ducktape/issues/17964): cover clients that
+# are first observed with <=30 minutes remaining and low-volume clients.
+_CLIENT_CERT_QUANTILE = (_PROMQL_DIR / "apiserver-client-certificate-quantile.promql").read_text().strip()
+_CLIENT_CERTIFICATE_EXPIRY = [
+    Rule.alert(
+        "KubeClientCertificateExpiration",
+        f"{_CLIENT_CERT_QUANTILE} < {threshold} "
+        'and on (job, cluster, instance) apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0',
+        for_="5m",
+        labels={"severity": severity},
+        summary="Client certificate is about to expire.",
+        description=(
+            f"The first percentile of API client certificate remaining lifetimes is below {duration}. "
+            "Observations with 30 minutes or less remaining are excluded."
+        ),
+        annotations={
+            "runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeclientcertificateexpiration"
+        },
+    )
+    for severity, threshold, duration in (("warning", 604800, "7 days"), ("critical", 86400, "24 hours"))
+]
 
 _CONTROL_PLANE_IO = [
     Rule.record(
@@ -133,38 +157,23 @@ _FLUX = [
     # services, exhausting ntfy's quota in the 2026-08-05 outage.
     # `unless` matches label sets, not values: require `== 1`. Unset suspend has no
     # series; explicit `suspend: false` yields 0 and must not suppress a broken service.
-    Rule.alert(
-        "FluxKustomizationNotReady",
-        (_PROMQL_DIR / "flux-kustomization-not-ready-warning.promql").read_text(),
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="Flux Kustomization {{ $labels.namespace }}/{{ $labels.name }} is not Ready",
-        description=(
-            "Flux Kustomization {{ $labels.namespace }}/{{ $labels.name }} has reported Ready={{ $labels.status }} "
-            "for more than 15 minutes."
-        ),
-    ),
-    Rule.alert(
-        "FluxHelmReleaseNotReady",
-        (_PROMQL_DIR / "flux-helm-release-not-ready-warning.promql").read_text(),
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="Flux HelmRelease {{ $labels.namespace }}/{{ $labels.name }} is not Ready",
-        description=(
-            "Flux HelmRelease {{ $labels.namespace }}/{{ $labels.name }} has reported Ready={{ $labels.status }} for "
-            "more than 15 minutes."
-        ),
-    ),
-    Rule.alert(
-        "FluxGitRepositoryNotReady",
-        (_PROMQL_DIR / "flux-git-repository-not-ready-warning.promql").read_text(),
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="Flux GitRepository {{ $labels.namespace }}/{{ $labels.name }} is not Ready",
-        description=(
-            "Flux GitRepository {{ $labels.namespace }}/{{ $labels.name }} has reported Ready={{ $labels.status }} "
-            "for more than 15 minutes."
-        ),
+    *(
+        Rule.alert(
+            f"Flux{kind}NotReady",
+            (
+                f'kube_customresource_flux_{kind.lower()}_ready{{status!="True"}} == 1\n'
+                f"unless on (namespace, name) (kube_customresource_flux_{kind.lower()}_suspended == 1)\n"
+            ),
+            for_="15m",
+            labels={"severity": "warning"},
+            summary=f"Flux {kind} " + "{{ $labels.namespace }}/{{ $labels.name }} is not Ready",
+            description=(
+                f"Flux {kind} "
+                "{{ $labels.namespace }}/{{ $labels.name }} has reported Ready={{ $labels.status }} "
+                "for more than 15 minutes."
+            ),
+        )
+        for kind in ("Kustomization", "HelmRelease", "GitRepository")
     ),
     Rule.alert(
         "FluxMainGitRepositoryArtifactLarge",
@@ -309,43 +318,23 @@ _MCP_AUTH = [
     )
 ]
 
-# Fork only the kube-prometheus-stack rules that need roaming exclusions; they are
-# disabled in `stack.py`. Node rules match chart 82.3.0; workload/kubelet rules match
-# 91.3.0. `kubernetes-system-kubelet` supplies `KubeNodeNotReady`/`KubeNodeUnreachable`;
-# `general.rules` supplies `TargetDown`. Re-diff these expressions on every chart bump.
-# Match the operational `node-role.kubernetes.io/roaming=true:NoSchedule` taint, not
-# host names: it marks nodes expected to disappear and covers any newly tainted laptop.
-# A global Alertmanager denylist would also silence failures on always-on nodes; the
-# region label and mesh roster describe location/membership, not this rule's key.
+# Source of the `RoamingNodeOffline` inhibition in `stack.py`: while the roaming node
+# controller marks a laptop out of service, every alert carrying its `node` label is
+# inhibited, so stock node and kubelet rules need no fork. The taint lands 5 minutes
+# after the kubelet goes silent, inside those rules' 15m `for`. A roaming node that is
+# online, or offline without the taint, alerts like any node.
 _ROAMING_NODE = [
     Rule.alert(
-        "KubeNodeNotReady",
-        (_PROMQL_DIR / "kube-node-not-ready-warning.promql").read_text(),
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="Node is not ready.",
-        description=(
-            "{{ $labels.node }} has been unready for more than 15 minutes. Roaming nodes are excluded, so this is a "
-            "node that was expected to stay up."
-        ),
-        annotations={"runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodenotready"},
-    ),
-    # Upstream already excludes nodes carrying a "this node is going away"
-    # taint (cluster-autoscaler, spot termination). Roaming laptops are the
-    # same category, so this adds one key to that existing regex rather than
-    # bolting on a second mechanism.
-    Rule.alert(
-        "KubeNodeUnreachable",
-        (_PROMQL_DIR / "kube-node-unreachable-warning.promql").read_text(),
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="Node is unreachable.",
-        description=(
-            "{{ $labels.node }} is unreachable and some workloads may be rescheduled. Roaming nodes are excluded, so "
-            "this is a node that was expected to stay up."
-        ),
-        annotations={"runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodeunreachable"},
-    ),
+        "RoamingNodeOffline",
+        dedent("""\
+            max by (node) (kube_node_spec_taint{job="kube-state-metrics",key="node.kubernetes.io/out-of-service"} == 1)
+            and on (node)
+            max by (node) (kube_node_spec_taint{job="kube-state-metrics",key="node-role.kubernetes.io/roaming"} == 1)
+        """).strip(),
+        labels={"severity": "none"},
+        summary="Roaming node {{ $labels.node }} is offline",
+        description="Inhibits alerts about {{ $labels.node }} while it is marked out of service.",
+    )
 ]
 
 # Physical disk attribution for the cluster-disk-usage dashboard: which component holds how many bytes on
@@ -501,15 +490,15 @@ _PIRAEUS = [
 _ROAMING_NODE_WORKLOAD = [
     Rule.alert(
         "AlloyNodeUnavailable",
-        dedent("""\
-            max by (node) (kube_node_status_condition{condition="Ready",status="true"} == 1)
+        dedent(f"""\
+            max by (node) (kube_node_status_condition{{condition="Ready",status="true"}} == 1)
             unless on (node)
             max by (node) (
-              kube_pod_info{namespace="monitoring",created_by_kind="DaemonSet",created_by_name="alloy-node"}
+              kube_pod_info{{namespace="{NAMESPACE}",created_by_kind="DaemonSet",created_by_name="{alloy_endpoints.NODE_NAME}"}}
               * on (namespace, pod) group_left
-                max by (namespace, pod) (kube_pod_status_ready{namespace="monitoring",condition="true"} == 1)
+                max by (namespace, pod) (kube_pod_status_ready{{namespace="{NAMESPACE}",condition="true"}} == 1)
               * on (namespace, pod) group_left
-                max by (namespace, pod) (up{namespace="monitoring",service="alloy-node"} == 1)
+                max by (namespace, pod) (up{{namespace="{NAMESPACE}",service="{alloy_endpoints.NODE_NAME}"}} == 1)
             )
         """).strip(),
         for_="10m",
@@ -522,9 +511,9 @@ _ROAMING_NODE_WORKLOAD = [
     ),
     Rule.alert(
         "AlloyNodeRolloutStalled",
-        dedent("""\
-            count(max by (node) (kube_node_status_condition{condition="Ready",status="true"} == 1))
-            > scalar(max(kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset="alloy-node"}))
+        dedent(f"""\
+            count(max by (node) (kube_node_status_condition{{condition="Ready",status="true"}} == 1))
+            > scalar(max(kube_daemonset_status_updated_number_scheduled{{namespace="{NAMESPACE}",daemonset="{alloy_endpoints.NODE_NAME}"}}))
         """).strip(),
         for_="15m",
         labels={"severity": "warning"},
@@ -534,41 +523,11 @@ _ROAMING_NODE_WORKLOAD = [
             "but an updated pod on an offline node can mask an outdated online pod; check revisions after upgrades."
         ),
     ),
-    # The stock rule has no node label. Join through kube_pod_info so a pod
-    # on a tainted roaming node disappears from the alert, while the same
-    # pod condition remains alertable on ordinary nodes.
-    Rule.alert(
-        "KubePodNotReady",
-        (_PROMQL_DIR / "kube-pod-not-ready-warning.promql").read_text().removesuffix("\n"),
-        for_="15m",
-        labels={"severity": "warning"},
-        description=(
-            "Pod {{ $labels.namespace }}/{{ $labels.pod }} has been in a non-ready state for longer than 15 minutes "
-            "on cluster {{ $labels.cluster }}."
-        ),
-        summary="Pod has been in a non-ready state for more than 15 minutes.",
-        annotations={"runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodnotready"},
-    ),
-    # The kubelet target already carries the node label, so the same taint
-    # exclusion used by KubeNodeNotReady applies directly here.
-    Rule.alert(
-        "KubeletInstanceUnreachable",
-        (_PROMQL_DIR / "kubelet-instance-unreachable-warning.promql").read_text(),
-        for_="15m",
-        labels={"severity": "warning"},
-        description="A Kubelet instance has been unreachable for more than 15 minutes.",
-        summary="Kubelet instance is unreachable.",
-        annotations={
-            "runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeletinstanceunreachable"
-        },
-    ),
-    # The `unless` filters targets only when `up` carries `node`; at the 2026-08-06
-    # check only kubelet did. Missing labels cannot match a real taint, so others pass.
-    # Apply it to both sides or roaming targets pad the denominator and dilute outages.
-    # Verified 2026-08-06: kubelet's down-ratio fell 22.2% -> 0%; node-exporter and
-    # seaweedfs-volume-peer still fired. At that check, the remaining causes were
-    # node-exporter's missing `node` label (requiring an instance -> IP -> node join)
-    # and a genuinely down SeaweedFS peer; re-check both before removing the denylist.
+    # Forked: the kubelet target follows the Node object, not a pod, so it stays down
+    # while a laptop is offline and the ratio has no `node` label to inhibit on. Targets
+    # without `node` (pods, which the taint evicts) pass the `unless`. Apply it to both
+    # sides or offline targets pad the denominator and dilute outages. Matches chart
+    # 91.3.0 `general.rules`; re-diff on chart bumps.
     Rule.alert(
         "TargetDown",
         (_PROMQL_DIR / "target-down-warning.promql").read_text(),
@@ -577,7 +536,7 @@ _ROAMING_NODE_WORKLOAD = [
         summary="One or more targets are unreachable.",
         description=(
             '{{ printf "%.4g" $value }}% of the {{ $labels.job }}/{{ $labels.service }} targets in '
-            "{{ $labels.namespace }} namespace are down. Roaming nodes are excluded from both sides of the ratio."
+            "{{ $labels.namespace }} namespace are down. Offline roaming nodes are excluded from both sides of the ratio."
         ),
         annotations={"runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/general/targetdown"},
     ),
@@ -586,61 +545,28 @@ _ROAMING_NODE_WORKLOAD = [
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    PrometheusRule(
-        chart,
-        "control-plane-io-alerts",
-        metadata=ApiObjectMetadata(name="control-plane-io-alerts", namespace=NAMESPACE),
-        groups=[group("control-plane-io", _CONTROL_PLANE_IO)],
-    )
-    PrometheusRule(
-        chart,
-        "disk-usage-rules",
-        metadata=ApiObjectMetadata(name="disk-usage-rules", namespace=NAMESPACE),
-        groups=[group("disk-usage", _DISK_USAGE), group("piraeus-storage", _PIRAEUS)],
-    )
-    PrometheusRule(
-        chart,
-        "external-secrets-alerts",
-        metadata=ApiObjectMetadata(name="external-secrets-alerts", namespace=NAMESPACE),
-        groups=[group("external-secrets", _EXTERNAL_SECRETS)],
-    )
-    PrometheusRule(
-        chart,
-        "flux-alerts",
-        metadata=ApiObjectMetadata(name="flux-alerts", namespace=NAMESPACE),
-        groups=[group("flux", _FLUX)],
-    )
-    PrometheusRule(
-        chart,
-        "github-quota-alerts",
-        metadata=ApiObjectMetadata(name="github-quota-alerts", namespace=NAMESPACE),
-        groups=[group("github-quota", _GITHUB_QUOTA)],
-    )
-    PrometheusRule(
-        chart,
-        "grocy-mcp-alerts",
-        metadata=ApiObjectMetadata(name="grocy-mcp-alerts", namespace=NAMESPACE),
-        groups=[group("grocy-mcp", _GROCY_MCP)],
-    )
-    PrometheusRule(
-        chart,
-        "io-pressure-alerts",
-        metadata=ApiObjectMetadata(name="io-pressure-alerts", namespace=NAMESPACE),
-        groups=[group("io-pressure", _IO_PRESSURE)],
-    )
-    PrometheusRule(
-        chart,
-        "mcp-auth-alerts",
-        metadata=ApiObjectMetadata(name="mcp-auth-alerts", namespace=NAMESPACE),
-        groups=[group("mcp-auth", _MCP_AUTH)],
-    )
-    PrometheusRule(
-        chart,
-        "roaming-node-alerts",
-        metadata=ApiObjectMetadata(name="roaming-node-alerts", namespace=NAMESPACE),
-        groups=[
-            group("roaming-node-alerts", _ROAMING_NODE),
-            group("roaming-node-workload-alerts", _ROAMING_NODE_WORKLOAD),
-        ],
-    )
+    for name, groups in (
+        ("client-certificate-expiry-alerts", [group("client-certificate-expiry", _CLIENT_CERTIFICATE_EXPIRY)]),
+        ("control-plane-io-alerts", [group("control-plane-io", _CONTROL_PLANE_IO)]),
+        ("disk-usage-rules", [group("disk-usage", _DISK_USAGE), group("piraeus-storage", _PIRAEUS)]),
+        ("external-secrets-alerts", [group("external-secrets", _EXTERNAL_SECRETS)]),
+        ("flux-alerts", [group("flux", _FLUX)]),
+        ("github-quota-alerts", [group("github-quota", _GITHUB_QUOTA)]),
+        ("grocy-mcp-alerts", [group("grocy-mcp", _GROCY_MCP)]),
+        ("io-pressure-alerts", [group("io-pressure", _IO_PRESSURE)]),
+        ("mcp-auth-alerts", [group("mcp-auth", _MCP_AUTH)]),
+        (
+            "roaming-node-alerts",
+            [
+                group("roaming-node-alerts", _ROAMING_NODE),
+                group("roaming-node-workload-alerts", _ROAMING_NODE_WORKLOAD),
+            ],
+        ),
+    ):
+        PrometheusRule(
+            chart,
+            name,
+            metadata=ApiObjectMetadata(name=name, namespace=NAMESPACE),
+            spec=PrometheusRuleSpec(groups=groups),
+        )
     return chart

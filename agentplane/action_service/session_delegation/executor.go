@@ -7,23 +7,24 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	sessionclient "github.com/agentydragon/ducktape/agentplane/action_service/internal/sessionclient"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_delegation/contract"
-	"github.com/agentydragon/ducktape/agentplane/action_service/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/worker"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/history_servicepb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/runner_gateway/dispatcher/session_dispatcherpb"
-	sessionclient "github.com/agentydragon/ducktape/agentplane/session_client"
-	workloadgrpc "github.com/agentydragon/ducktape/agentplane/workload_auth/grpc"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/grpc/codes"
@@ -36,7 +37,6 @@ import (
 // Actions' projected audience credentials plus that explicit, per-call delegation envelope.
 type Executor struct {
 	group       string
-	binding     catalog.SessionDelegationBinding
 	environment environmentpb.EnvironmentServiceClient
 	dispatcher  dispatcherpb.SessionDispatcherClient
 	history     historypb.HistoryServiceClient
@@ -45,16 +45,16 @@ type Executor struct {
 
 func NewExecutor(
 	group string,
-	binding catalog.SessionDelegationBinding,
 	environment environmentpb.EnvironmentServiceClient,
 	dispatcher dispatcherpb.SessionDispatcherClient,
 	history historypb.HistoryServiceClient,
+	patternBudget time.Duration,
 ) (*Executor, error) {
-	inputs, err := contract.NewInputs()
+	inputs, err := contract.NewInputs(patternBudget)
 	if err != nil {
 		return nil, err
 	}
-	return &Executor{group: group, binding: binding, environment: environment, dispatcher: dispatcher, history: history, inputs: inputs}, nil
+	return &Executor{group: group, environment: environment, dispatcher: dispatcher, history: history, inputs: inputs}, nil
 }
 
 // Actions are only the implemented, reviewed operations belonging to this ActionGroup.
@@ -97,8 +97,8 @@ func (e *Executor) attempt(ctx context.Context, request store.ExecutionRequest) 
 	}
 }
 
-// delegatedContext names the request's recorded caller, a ServiceAccount or an Identity incarnation, as
-// the effective caller of every backend call.
+// delegatedContext names the request's recorded Identity incarnation as the effective caller of every
+// backend call. Retained ServiceAccount Actions fail closed; they are never re-attributed to an Identity.
 func (e *Executor) delegatedContext(ctx context.Context, request store.ExecutionRequest) (context.Context, error) {
 	if request.RequestID == uuid.Nil || request.ExecutionID == uuid.Nil {
 		return nil, errors.New("the Action correlation identity is incomplete")
@@ -108,16 +108,7 @@ func (e *Executor) delegatedContext(ctx context.Context, request store.Execution
 	}}}
 	switch caller := request.Caller.(type) {
 	case store.ServiceAccountCaller:
-		if caller.UID == nil || strings.TrimSpace(*caller.UID) == "" {
-			return nil, errors.New("the admitted caller ServiceAccount UID was not recorded")
-		}
-		if caller.Account.Namespace == "" || caller.Account.Name == "" {
-			return nil, errors.New("the admitted caller identity is incomplete")
-		}
-		envelope.EffectiveCaller = &delegationpb.Delegation_Caller{Caller: &identitypb.ServiceAccountIdentity{
-			Account: &identitypb.ServiceAccount{Namespace: caller.Account.Namespace, Name: caller.Account.Name},
-			Uid:     *caller.UID,
-		}}
+		return nil, errors.New("the recorded ServiceAccount caller cannot be delegated; reattribute or replay is not allowed")
 	case store.IdentityCaller:
 		if caller.Identity.Name == "" || caller.Identity.UID == "" {
 			return nil, errors.New("the admitted caller Identity is incomplete")
@@ -132,10 +123,9 @@ func (e *Executor) delegatedContext(ctx context.Context, request store.Execution
 }
 
 func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest) (any, error) {
-	caller := request.Caller
 	switch request.Action.Name {
 	case contract.ActionListEnvironments:
-		args, err := e.inputs.ListEnvironments.Decode(request.Arguments)
+		args, err := e.inputs.ListEnvironments.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -149,11 +139,8 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoResult(response)
 	case contract.ActionResumeEnvironment:
-		args, err := e.inputs.ResumeEnvironment.Decode(request.Arguments)
+		args, err := e.inputs.ResumeEnvironment.Decode(ctx, request.Arguments)
 		if err != nil {
-			return nil, err
-		}
-		if err := validateTargetNamespace(caller, args.Target); err != nil {
 			return nil, err
 		}
 		response, err := e.environment.ResumeEnvironment(ctx, &environmentpb.ResumeEnvironmentRequest{
@@ -178,11 +165,8 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
 		}
 	case contract.ActionCreateSession:
-		args, err := e.inputs.CreateSession.Decode(request.Arguments)
+		args, err := e.inputs.CreateSession.Decode(ctx, request.Arguments)
 		if err != nil {
-			return nil, err
-		}
-		if err := validateTargetNamespace(caller, args.Target); err != nil {
 			return nil, err
 		}
 		harness, err := args.Spec.Harness.Proto()
@@ -192,9 +176,14 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		if !strings.HasPrefix(args.Spec.Cwd, "/") {
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "spec.cwd must be an absolute path")
 		}
+		identity, err := e.sandboxIdentity(ctx, request, args.Target)
+		if err != nil {
+			return nil, err
+		}
 		request := &dispatcherpb.CreateSessionRequest{
 			SessionId:   args.SessionID,
 			SetupScript: args.SetupScript,
+			Identity:    identity,
 			Spec: &sessionpb.SessionSpec{
 				Model:           args.Spec.Model,
 				Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID),
@@ -213,11 +202,8 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoEnvelope("session", response.GetSession())
 	case contract.ActionSubmitInput:
-		args, err := e.inputs.SubmitInput.Decode(request.Arguments)
+		args, err := e.inputs.SubmitInput.Decode(ctx, request.Arguments)
 		if err != nil {
-			return nil, err
-		}
-		if err := validateTargetNamespace(caller, args.Target); err != nil {
 			return nil, err
 		}
 		response, err := e.dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
@@ -228,7 +214,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoEnvelope("dispatch", response.GetDispatch())
 	case contract.ActionObserveInput:
-		args, err := e.inputs.ObserveInput.Decode(request.Arguments)
+		args, err := e.inputs.ObserveInput.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -243,12 +229,12 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			// Dispatcher lookup errors are source facts. History errors are captured separately inside
 			// ObserveInput's observation projection and return without entering this error path.
 			result.Dispatch.Kind = "partial"
-			result.Dispatch.Error = sanitizedSourceError(err)
+			result.Dispatch.Error = sessionclient.NewSourceError(err)
 			return result, nil
 		}
 		return result, nil
 	case contract.ActionReadTurns:
-		args, err := e.inputs.ReadTurns.Decode(request.Arguments)
+		args, err := e.inputs.ReadTurns.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -269,11 +255,11 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			}
 			// ReadTurns can return already projected turns alongside a context error. Its coverage
 			// error belongs to History, so attach it there and keep the partial page.
-			page.Error = sanitizedSourceError(err)
+			page.Error = sessionclient.NewSourceError(err)
 		}
 		return page, nil
 	case contract.ActionCancelInput:
-		args, err := e.inputs.CancelInput.Decode(request.Arguments)
+		args, err := e.inputs.CancelInput.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -297,11 +283,8 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoEnvelope("dispatch", cancelled.GetDispatch())
 	case contract.ActionInterruptTurn:
-		args, err := e.inputs.InterruptTurn.Decode(request.Arguments)
+		args, err := e.inputs.InterruptTurn.Decode(ctx, request.Arguments)
 		if err != nil {
-			return nil, err
-		}
-		if err := validateTargetNamespace(caller, args.Target); err != nil {
 			return nil, err
 		}
 		response, err := e.dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
@@ -317,11 +300,8 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 }
 
 func (e *Executor) getEnvironment(ctx context.Context, request store.ExecutionRequest) (any, error) {
-	args, err := e.inputs.GetEnvironment.Decode(request.Arguments)
+	args, err := e.inputs.GetEnvironment.Decode(ctx, request.Arguments)
 	if err != nil {
-		return nil, err
-	}
-	if err := validateTargetNamespace(request.Caller, args.Target); err != nil {
 		return nil, err
 	}
 	getRequest := &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
@@ -337,8 +317,32 @@ func (e *Executor) getEnvironment(ctx context.Context, request store.ExecutionRe
 	return protoResult(response)
 }
 
+// sandboxIdentity is the exact Identity the target Sandbox runs as, which a delegated Session runs as. The Environment
+// Service names it, as the effective caller sees the Sandbox, but not its UID, and this executor has no other
+// reader of another Identity's UID. A Sandbox acting as the effective caller itself is therefore the case it can
+// name, with the UID recorded at admission; any other Identity is refused. The Dispatcher checks the live incarnation.
+func (e *Executor) sandboxIdentity(ctx context.Context, request store.ExecutionRequest, target contract.TargetRef) (*identitypb.Identity, error) {
+	caller, ok := request.Caller.(store.IdentityCaller)
+	if !ok {
+		return nil, errors.New("the Action caller is not an Identity")
+	}
+	descriptor, err := e.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
+		Namespace: target.Namespace, Name: target.Name, Uid: target.UID,
+	}})
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact environment incarnation is no longer available")
+		}
+		return nil, readFailure("Environment Service", err)
+	}
+	if descriptor.IdentityName == nil || *descriptor.IdentityName != caller.Identity.Name {
+		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a Session may only be created on a Sandbox that acts as the calling Identity")
+	}
+	return &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID}, nil
+}
+
 func (e *Executor) getSession(ctx context.Context, request store.ExecutionRequest) (any, error) {
-	args, err := e.inputs.GetSession.Decode(request.Arguments)
+	args, err := e.inputs.GetSession.Decode(ctx, request.Arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -350,7 +354,7 @@ func (e *Executor) getSession(ctx context.Context, request store.ExecutionReques
 	if err != nil {
 		// GetSession may return facts read before the context ended. Keep those facts and report
 		// the aggregate interruption without misattributing it to either source.
-		return sessionSnapshotResult{SessionSnapshot: snapshot, ReadError: sanitizedSourceError(err)}, nil
+		return sessionSnapshotResult{SessionSnapshot: snapshot, ReadError: sessionclient.NewSourceError(err)}, nil
 	}
 	return sessionSnapshotResult{SessionSnapshot: snapshot}, nil
 }
@@ -358,16 +362,6 @@ func (e *Executor) getSession(ctx context.Context, request store.ExecutionReques
 type sessionSnapshotResult struct {
 	sessionclient.SessionSnapshot
 	ReadError *sessionclient.SourceError `json:"read_error,omitempty"`
-}
-
-// validateTargetNamespace keeps a ServiceAccount caller to its own namespace's environments. An
-// Identity has no namespace: the backend scopes it to what is recorded with its Identity.
-func validateTargetNamespace(caller store.Caller, target contract.TargetRef) error {
-	account, ok := caller.(store.ServiceAccountCaller)
-	if ok && target.Namespace != account.Account.Namespace {
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "target.namespace must match the authenticated caller namespace")
-	}
-	return nil
 }
 
 type refusal struct {
@@ -405,29 +399,6 @@ func protoEnvelope(field string, message proto.Message) (json.RawMessage, error)
 // readFailure is safe to return as a failed Action because reads do not mutate backend state.
 func readFailure(source string, err error) error {
 	return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "%s read failed: %s", source, status.Convert(err).Code())
-}
-
-func sanitizedSourceError(err error) *sessionclient.SourceError {
-	code := status.Code(err)
-	if code == codes.Unknown {
-		code = codes.Unavailable
-	}
-	message := "service unavailable"
-	switch code {
-	case codes.Canceled:
-		message = "read canceled"
-	case codes.DeadlineExceeded:
-		message = "read deadline expired"
-	case codes.NotFound:
-		message = "not found"
-	case codes.PermissionDenied, codes.Unauthenticated:
-		message = "permission denied"
-	case codes.InvalidArgument:
-		message = "invalid request"
-	case codes.DataLoss:
-		message = "retained history has a gap"
-	}
-	return &sessionclient.SourceError{Code: code.String(), Message: message}
 }
 
 // writeFailure distinguishes explicit backend refusals from transport/deadline errors whose mutation outcome is unknown.

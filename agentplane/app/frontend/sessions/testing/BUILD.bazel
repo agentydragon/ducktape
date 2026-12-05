@@ -1,0 +1,69 @@
+load("//devinfra/js:ts_library.bzl", "ts_library")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane/app:__subpackages__"],
+)
+
+TSCONFIG = "//agentplane/app/frontend:tsconfig"
+
+ts_library(
+    name = "model_catalog",
+    srcs = ["model_catalog.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app:app_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "electric_entity",
+    srcs = ["electric_entity.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/history_service/api/history:history_service_pb",
+    ],
+)
+
+ts_library(
+    name = "entity",
+    srcs = ["entity.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+ts_library(
+    name = "state",
+    srcs = ["state.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app:app_service_pb",
+        "//agentplane/app/frontend/sessions:client",
+        "//agentplane/app/frontend/sessions:thread_sync",
+        "//agentplane/harness_host:harness_host_pb",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:session_pb",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+    ],
+)
+
+filegroup(
+    name = "typed_lint_srcs",
+    srcs = [
+        "electric_entity.ts",
+        "entity.ts",
+        "model_catalog.ts",
+        "state.tsx",
+    ],
+    visibility = ["//agentplane/app/frontend:__pkg__"],
+)

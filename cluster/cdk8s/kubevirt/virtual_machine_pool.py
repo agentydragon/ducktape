@@ -59,12 +59,12 @@ def container_disk_pool_template(
     ports: Sequence[VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecDomainDevicesInterfacesPorts],
     disks: Mapping[str, VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecVolumes],
     data_volume_templates: Sequence[VirtualMachinePoolSpecVirtualMachineTemplateSpecDataVolumeTemplates] = (),
-    run_strategy: str = "Always",
     affinity: VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinity | None = None,
     tolerations: Sequence[VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecTolerations] | None = None,
     autoattach_graphics_device: bool | None = None,
     readiness_probe: VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecReadinessProbe | None = None,
     termination_grace_period_seconds: int | None = None,
+    image_pull_secret: str | None = None,
 ) -> VirtualMachinePoolSpecVirtualMachineTemplate:
     """The pool's VM template: each VM, and its pods, are labelled `labels` (the pool's selector must
     match them) and boot `image` as an ephemeral containerDisk under EFI without Secure Boot, reaching
@@ -76,7 +76,7 @@ def container_disk_pool_template(
     return VirtualMachinePoolSpecVirtualMachineTemplate(
         metadata={"labels": dict(labels)},
         spec=VirtualMachinePoolSpecVirtualMachineTemplateSpec(
-            run_strategy=run_strategy,
+            run_strategy="Always",
             data_volume_templates=list(data_volume_templates),
             template=VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplate(
                 metadata={"labels": dict(labels)},
@@ -118,7 +118,7 @@ def container_disk_pool_template(
                         VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecVolumes(
                             name=_ROOT_DISK,
                             container_disk=VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecVolumesContainerDisk(
-                                image=image, image_pull_policy="IfNotPresent"
+                                image=image, image_pull_policy="IfNotPresent", image_pull_secret=image_pull_secret
                             ),
                         ),
                         *disks.values(),

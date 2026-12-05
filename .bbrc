@@ -1,6 +1,6 @@
 # Defaults for bb remote, shared by bbr and GitHub Actions.
 # CI passes explicit resource and candidate-image overrides when needed.
-remote --container_image=docker://ghcr.io/agentydragon/buildbuddy-remote-runner@sha256:850d96c5bf659d417420eba7b919185a6a3e522808e7852991002ffdb9dda72d
+remote --container_image=docker://ghcr.io/agentydragon/buildbuddy-remote-runner@sha256:e4c9af0ba1e6c7e3f8fdfc56210aacc4e554a946a8c2f9a7307b7de7ac781904
 remote --runner_exec_properties=EstimatedFreeDiskBytes=100000000000
 remote --runner_exec_properties=EstimatedComputeUnits=8
 remote --runner_exec_properties=workload-isolation-type=firecracker
@@ -8,4 +8,7 @@ remote --runner_exec_properties=init-dockerd=true
 remote --runner_exec_properties=recycle-runner=true
 # Leave remote-snapshot-save-policy unset: aggressive saves overload BuildBuddy's snapshot infrastructure.
 remote --runner_exec_properties=snapshot-read-policy=newest
+# kvm-clock workaround: restored snapshots can leave vCPU TSCs disagreeing, so the clock steps backward
+# and aborts Node (pnpm) and Bazel. Remove once the upstream defect (buildbuddy-io/buildbuddy#13988) is
+# fixed and restored guests are validated; see devinfra/buildbuddy/debug/2026_10_30_publication_pnpm_abort.md#workaround
 remote "--runner_exec_properties=run-under=/bin/bash -c 'printf \"kvm-clock\\n\" | sudo -n tee /sys/devices/system/clocksource/clocksource0/current_clocksource >/dev/null && exec \"$@\"' --"

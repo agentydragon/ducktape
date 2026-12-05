@@ -1,0 +1,24 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+package(default_testonly = True)
+
+py_library(
+    name = "handlers",
+    srcs = ["handlers.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//skills/info_gathering/evals/agent_runtime:agent",
+        "//skills/info_gathering/evals/agent_runtime:events",
+        "//skills/info_gathering/evals/agent_runtime:handler",
+    ],
+)
+
+py_library(
+    name = "matchers",
+    srcs = ["matchers.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//skills/info_gathering/evals/agent_runtime:events",
+        "@pypi//pyhamcrest",
+    ],
+)

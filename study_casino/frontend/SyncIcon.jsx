@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { COLORS } from "./shared.jsx";
+import { COLORS } from "./shared/theme.js";
 import { casinoSync, useSyncRejection, useSyncStatus } from "./sync.js";
 
 function iconProps(status) {
@@ -97,7 +97,7 @@ export function SyncIcon() {
           data-testid={testid}
           title={title}
           aria-label={title}
-          onClick={() => casinoSync.syncOnce()}
+          onClick={() => casinoSync.fetchState()}
           style={iconStyle}
         >
           {glyph}

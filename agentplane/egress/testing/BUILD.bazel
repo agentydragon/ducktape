@@ -1,3 +1,5 @@
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
 load("//devinfra/python:defs.bzl", "py_library")
 
 package(
@@ -11,8 +13,9 @@ py_library(
     deps = [
         "//agentplane/egress:platform_routes",
         "//agentplane/egress:sidecar_config",
+        "//agentplane/testing:go_process",
+        "//devinfra/testing:undeclared_outputs",
         "//util:net",
-        "@pypi//aiohttp",
         "@pypi//pyyaml",
         "@rules_python//python/runfiles",
     ],
@@ -23,11 +26,25 @@ py_library(
     srcs = ["go_replica.py"],
     deps = [
         "//agentplane/egress:settings",
+        "//agentplane/identity/auth:listener",
         "//agentplane/testing:go_process",
-        "//agentplane/workload_auth:listener",
         "//util:db_url",
         "//util:net",
         "@pypi//grpcio",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "policy_service",
+    srcs = ["policy_service.py"],
+    deps = [
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/testing:certificate_crd",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//testing:postgres",
+        "//util:db_url",
+        "@pypi//pyyaml",
     ],
 )

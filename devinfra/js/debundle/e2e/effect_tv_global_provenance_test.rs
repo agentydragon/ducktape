@@ -8,10 +8,13 @@ use serde_json::Value;
 
 #[test]
 fn linkage_export_does_not_add_runtime_havoc_to_relocation() {
-    let fixture = run_fixture(FixtureOpts::new(
-        "const first = 1;\nexport { first };\nconst second = 2;\nconsole.log(first, second);\n",
-        vec![logical_module("second", &[Member::new("second")])],
-    ));
+    let fixture = run_fixture(
+        FixtureOpts::new(
+            "const first = 1;\nexport { first };\nconst second = 2;\nconsole.log(first, second);\n",
+            vec![logical_module("second", &[Member::new("second")])],
+        )
+        .with_import_order(&["second", "residual"]),
+    );
     assert_preserved_entry_output(&fixture, "1 2\n");
     let report = fixture.effect_translation_validation();
     assert!(report["swapped_pairs"].as_u64().unwrap() > 0, "{report}");
@@ -45,16 +48,11 @@ fn linkage_reexports_keep_dependency_evaluation_coverage_open() {
 #[test]
 fn composed_global_cells_keep_sites_dependencies_and_may_provenance() {
     let fixture = run_rejection_fixture_with_args(
-        composed_global_access_fixture(),
+        composed_global_access_fixture().with_import_order(&["inner", "outer"]),
         &["--effect-conflicts-jsonl"],
         1,
     );
-    let rows = read_jsonl(
-        &fixture
-            .report_root
-            .join(&fixture.chunk_id)
-            .join("effect_conflicts.jsonl"),
-    );
+    let rows = read_jsonl(&fixture.report_path("effect_conflicts.jsonl"));
     let pair = rows
         .iter()
         .find(|pair| pair["runs_first"]["unit"] == 7 && pair["runs_later"]["unit"] == 6)
@@ -125,16 +123,9 @@ fn composed_global_cells_keep_sites_dependencies_and_may_provenance() {
     let mut co_located = composed_global_access_fixture();
     co_located.logical_modules = vec![logical_module(
         "all",
-        &[
-            Member::new("mutate"),
-            Member::new("peek"),
-            Member::new("nested"),
-            Member::new("unused"),
-            Member::new("install"),
-            Member::new("first"),
-            Member::new("second"),
-            Member::new("tail"),
-        ],
+        &binding_members([
+            "mutate", "peek", "nested", "unused", "install", "first", "second", "tail",
+        ]),
     )];
     assert_preserved_entry_output(&run_fixture(co_located), "1 2 1\n");
 }
@@ -171,14 +162,7 @@ fn global_aliases_and_shadowed_receivers_keep_conservative_provenance() {
                 vec![
                     logical_module(
                         "outer",
-                        &[
-                            Member::new("alias"),
-                            Member::new("mutate"),
-                            Member::new("peek"),
-                            Member::new("shadow"),
-                            Member::new("first"),
-                            Member::new("tail"),
-                        ],
+                        &binding_members(["alias", "mutate", "peek", "shadow", "first", "tail"]),
                     ),
                     logical_module("inner", &[Member::new("second")]),
                 ],
@@ -188,12 +172,7 @@ fn global_aliases_and_shadowed_receivers_keep_conservative_provenance() {
             &["--effect-conflicts-jsonl"],
             1,
         );
-        let rows = read_jsonl(
-            &fixture
-                .report_root
-                .join(&fixture.chunk_id)
-                .join("effect_conflicts.jsonl"),
-        );
+        let rows = read_jsonl(&fixture.report_path("effect_conflicts.jsonl"));
         assert_eq!(
             rows.iter()
                 .flat_map(|row| row["cells"].as_array().unwrap())
@@ -218,15 +197,9 @@ fn global_aliases_and_shadowed_receivers_keep_conservative_provenance() {
                 &source,
                 vec![logical_module(
                     "all",
-                    &[
-                        Member::new("alias"),
-                        Member::new("mutate"),
-                        Member::new("peek"),
-                        Member::new("shadow"),
-                        Member::new("first"),
-                        Member::new("second"),
-                        Member::new("tail"),
-                    ],
+                    &binding_members([
+                        "alias", "mutate", "peek", "shadow", "first", "second", "tail",
+                    ]),
                 )],
             )
             .with_host_behavior(host()),
@@ -241,15 +214,10 @@ fn opaque_callback_accesses_retain_their_assumption_without_contaminating_other_
         "const tail = nested() + first;",
         "const tail = JSON.parse(\"[1]\").map(peek);",
     );
-    let mut opts = composed_global_access_fixture();
+    let mut opts = composed_global_access_fixture().with_import_order(&["inner", "outer"]);
     opts.source = &source;
     let fixture = run_rejection_fixture_with_args(opts, &["--effect-conflicts-jsonl"], 1);
-    let rows = read_jsonl(
-        &fixture
-            .report_root
-            .join(&fixture.chunk_id)
-            .join("effect_conflicts.jsonl"),
-    );
+    let rows = read_jsonl(&fixture.report_path("effect_conflicts.jsonl"));
     let cell = rows
         .iter()
         .flat_map(|row| row["cells"].as_array().unwrap())
@@ -307,16 +275,12 @@ fn default_export_value_evaluation_keeps_child_global_effects() {
                 logical_module("inner", &[Member::new("gap")]),
             ],
         )
+        .with_import_order(&["inner", "outer"])
         .with_unassigned_mode(unassigned_mode_inline()),
         &["--effect-conflicts-jsonl"],
         1,
     );
-    let rows = read_jsonl(
-        &fixture
-            .report_root
-            .join(&fixture.chunk_id)
-            .join("effect_conflicts.jsonl"),
-    );
+    let rows = read_jsonl(&fixture.report_path("effect_conflicts.jsonl"));
     assert!(
         rows.iter().any(|row| row["runs_first"]["unit"] == 5
             && row["cells"]
@@ -364,26 +328,17 @@ fn default_cell_provenance_is_bounded_but_full_stream_keeps_every_site() {
             vec![
                 logical_module(
                     "outer",
-                    &[
-                        Member::new("mutate"),
-                        Member::new("many"),
-                        Member::new("first"),
-                        Member::new("tail"),
-                    ],
+                    &binding_members(["mutate", "many", "first", "tail"]),
                 ),
                 logical_module("inner", &[Member::new("second")]),
             ],
         )
+        .with_import_order(&["inner", "outer"])
         .with_unassigned_mode(unassigned_mode_inline()),
         &["--effect-conflicts-jsonl"],
         1,
     );
-    let rows = read_jsonl(
-        &fixture
-            .report_root
-            .join(&fixture.chunk_id)
-            .join("effect_conflicts.jsonl"),
-    );
+    let rows = read_jsonl(&fixture.report_path("effect_conflicts.jsonl"));
     let report = fixture.effect_translation_validation();
     let find_write = |pairs: &[Value]| {
         pairs
@@ -428,12 +383,7 @@ fn a_pair_premise_does_not_hide_another_reader() {
             vec![
                 logical_module(
                     "a_writer",
-                    &[
-                        Member::new("state"),
-                        Member::new("peek"),
-                        Member::new("first"),
-                        Member::new("tail"),
-                    ],
+                    &binding_members(["state", "peek", "first", "tail"]),
                 ),
                 logical_module("b_reader", &[Member::new("second")]),
                 logical_module("c_reader", &[Member::new("third")]),
@@ -470,18 +420,12 @@ fn hoisted_functions_have_no_evaluation_write_but_function_expressions_do() {
     let fixture = run_fixture(FixtureOpts::new(
         "function hoisted() { return 1; }\nconst seen = hoisted();\nconst expr = () => 2;\nconsole.log(seen, expr());\nexport { hoisted, seen, expr };\n",
         vec![
-            logical_module("functions", &[Member::new("hoisted"), Member::new("expr")]),
+            logical_module("functions", &binding_members(["hoisted", "expr"])),
             logical_module("reader", &[Member::new("seen")]),
         ],
     ));
     assert_preserved_entry_output(&fixture, "1 2\n");
-    assert!(
-        !fixture
-            .report_root
-            .join(&fixture.chunk_id)
-            .join("effect_conflicts.jsonl")
-            .exists()
-    );
+    assert!(!fixture.report_path("effect_conflicts.jsonl").exists());
     let report = fixture.effect_translation_validation();
     assert_eq!(report["full_semantic_precision"], false, "{report:#}");
     assert!(
@@ -502,16 +446,11 @@ fn hoisted_functions_have_no_evaluation_write_but_function_expressions_do() {
 
 #[test]
 fn complete_execution_does_not_erase_missing_global_or_host_coverage() {
-    let fixture = run_fixture(FixtureOpts::new(
+    let fixture = run_fixture_with_graphs(FixtureOpts::new(
         "function write() { globalThis.marker = 1; }\nconst first = (write(), 1);\nconst second = globalThis.marker;\nconst tail = second;\nconsole.log(first, tail);\nexport { write, first, second, tail };\n",
         vec![logical_module(
             "all",
-            &[
-                Member::new("write"),
-                Member::new("first"),
-                Member::new("second"),
-                Member::new("tail"),
-            ],
+            &binding_members(["write", "first", "second", "tail"]),
         )],
     ));
     assert_preserved_entry_output(&fixture, "1 1\n");
@@ -592,19 +531,17 @@ fn complete_execution_does_not_erase_missing_global_or_host_coverage() {
         ),
     ] {
         let source = format!("const value = {initializer};\nconsole.log('control');\n");
-        let fixture = run_fixture(FixtureOpts::new(
+        let fixture = run_fixture_with_graphs(FixtureOpts::new(
             &source,
             vec![logical_module("all", &[Member::new("value")])],
         ));
         assert_preserved_entry_output(&fixture, "control\n");
         let report = fixture.effect_translation_validation();
-        for domain in ["global_properties", "general_heap", "host_effects"] {
-            assert_eq!(
-                report["coverage"]["unknown_coverage"][domain],
-                if covered { 1 } else { 2 },
-                "{initializer}: {report:#}"
-            );
-        }
+        assert_unknown_effect_coverage(
+            &report,
+            if covered { 1 } else { 2 },
+            format_args!("{initializer}"),
+        );
     }
     for (declaration, members, unknown) in [
         (
@@ -615,18 +552,13 @@ fn complete_execution_does_not_erase_missing_global_or_host_coverage() {
         ("export const value = 1;", vec![Member::new("value")], 1),
     ] {
         let source = format!("{declaration}\nconsole.log('control');\n");
-        let fixture = run_fixture(FixtureOpts::new(
+        let fixture = run_fixture_with_graphs(FixtureOpts::new(
             &source,
             vec![logical_module("all", &members)],
         ));
         assert_preserved_entry_output(&fixture, "control\n");
         let report = fixture.effect_translation_validation();
-        for domain in ["global_properties", "general_heap", "host_effects"] {
-            assert_eq!(
-                report["coverage"]["unknown_coverage"][domain], unknown,
-                "{declaration}: {report:#}"
-            );
-        }
+        assert_unknown_effect_coverage(&report, unknown, format_args!("{declaration}"));
     }
 }
 
@@ -636,10 +568,7 @@ fn no_swap_and_closed_empty_crossing_have_explicit_effect_decisions() {
         "const written = (globalThis.marker = 1);\n\
 const read = globalThis.marker;\n\
 console.log(written, read);\n",
-        vec![logical_module(
-            "all",
-            &[Member::new("written"), Member::new("read")],
-        )],
+        vec![logical_module("all", &binding_members(["written", "read"]))],
     ));
     let no_swap_report = no_swap.effect_translation_validation();
     assert_eq!(no_swap_report["swapped_pairs"], 0, "{no_swap_report:#}");
@@ -658,13 +587,9 @@ console.log(written, read);\n",
     let empty_report = empty_crossing.effect_translation_validation();
     assert_eq!(empty_report["swapped_pairs"], 1, "{empty_report:#}");
     assert_eq!(empty_report["counts"]["pairs"], 0, "{empty_report:#}");
-    assert_eq!(
-        empty_report["decision"]["status"], "accepted",
-        "{empty_report:#}"
-    );
-    assert_eq!(
-        empty_report["decision"]["scope"], "statement_order_commutation",
-        "the no-evaluation function declaration crosses an open console call: {empty_report:#}"
+    assert_commutation_accepted(
+        &empty_report,
+        "the no-evaluation function declaration crosses an open console call",
     );
     assert_eq!(
         empty_report["relocation_dependencies"],

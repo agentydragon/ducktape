@@ -4,8 +4,31 @@
 //! tree by reading files and re-running them under `node`.
 
 mod ast_assertions;
+mod case_commands;
+mod failure_workspace;
 mod fixture_spec;
+pub use case_commands::{
+    RecordedCommand, debundle_fixture_output, fixture_output, recorded_commands, replay_command,
+};
+pub use failure_workspace::CaseWorkspace;
+pub mod process;
+mod runtime;
 pub mod saved_analysis;
+mod serialized;
+pub mod source_record_namespace;
+mod tree_assertions;
+mod unescaped_local_callable;
+mod workspace;
+
+pub use serialized::{run_serialized_fixture, run_serialized_rejection_fixture};
+pub use tree_assertions::{assert_same_tree, read_tree};
+pub use unescaped_local_callable::{
+    assert_unescaped_local_callable_split, unescaped_local_callable_modules,
+};
+pub use workspace::{
+    TreeFixture, TreeRun, TreeWorkspace, run_tree_fixture, run_tree_graph_fixture, tree_spec_args,
+    write_tree_fixture,
+};
 
 pub use ast_assertions::{
     VariableDeclarationKind, VariableInitializerKind, assert_export_named_specifiers,
@@ -14,14 +37,24 @@ pub use ast_assertions::{
 use fixture_spec::build_spec;
 pub use fixture_spec::{
     BindingGroup, ChunkExportPurityBuilder, FixtureOpts, LogicalModuleEntry, Member,
-    anonymous_source_unit, commuting_pair, composed_global_access_fixture, declared_source_unit,
-    logical_module, logical_module_with_anon, logical_module_with_anon_alpha,
-    logical_module_with_anon_comment, logical_module_with_binding_groups,
-    logical_module_with_comment, member_source_unit, mixed_selector_failure_fixture,
+    OPAQUE_TRACE_CYCLE_INSTALL, OPAQUE_TRACE_CYCLE_OUTPUT, OPAQUE_TRACE_CYCLE_SOURCE,
+    anonymous_source_unit, binding_members, bundled_vendor_mark, commuting_pair,
+    composed_global_access_fixture, declared_source_unit, import_priority_fixture, logical_module,
+    logical_module_with_anon, logical_module_with_anon_alpha, logical_module_with_anon_comment,
+    logical_module_with_binding_groups, logical_module_with_comment, member_source_unit,
+    mixed_selector_failure_fixture, native_operation_input, opaque_trace_cycle_fixture,
     source_match_module_yaml, source_match_selector, source_sha256, unassigned_mode_catchall_file,
     unassigned_mode_coarse_atomic_groups, unassigned_mode_inline, unassigned_mode_per_atomic_group,
 };
-pub use fixture_spec::{ChunkRenameEntry, chunk_rename, chunk_rename_with_purity, chunk_renames};
+pub use fixture_spec::{
+    ChunkRenameEntry, chunk_rename, chunk_rename_with_pure_members, chunk_renames,
+};
+pub use runtime::{
+    assert_all_emitted_js_checks, assert_compiled_bun_entry_output, assert_entry_output,
+    assert_generated_module_after_entry_script, assert_module_exports, assert_node_error,
+    assert_node_output, assert_preserved_entry_error, assert_preserved_entry_output,
+    assert_preserved_entry_output_with_bun, list_module_exports, node_module_evaluation_order,
+};
 
 use output_layout::{APP_DIR, GATE_REJECTED_MARKER};
 use runfiles::{Runfiles, rlocation};
@@ -29,36 +62,31 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+pub use spec::annotations::SourceMatchClaim;
+pub use spec::input_contracts::{
+    ArgumentInputContract, CapturedValueContract, CommutingStatementsContract,
+    ImportedPrimitiveArrayLifetimeContract, ImportedPrimitiveArrayOperandContract,
+    ImportedPrimitiveArraySpreadInputContract, InitializerCallEffectInputContract,
+    NativeCallIdentityInputContract, NativeOperationInputContract,
+    NoAccessorInstallCallableContract, SourceUnitSelector, ValueInputContract,
+};
+pub use spec::vendor_marks::{VendorLevel, VendorMark};
 /// Re-exported so test files can reference the spec enums behind
 /// `Member::with_purity` / `Member::with_effect` without a direct `spec` dep.
 pub use spec::{
-    ArgumentInputContract, BunModule, CapturedValueContract, CapturedValueKind, ChunkExportPurity,
-    CommutingStatementsContract, EmbeddedLoader, HostBehavior,
-    ImportedPrimitiveArrayLifetimeContract, ImportedPrimitiveArrayOperandContract,
-    ImportedPrimitiveArraySpreadInputContract, InitializerCallEffectInputContract,
+    BunModule, CapturedValueKind, ChunkExportPurity, EmbeddedLoader, HostBehavior,
     InitializerPurity, LoaderResultForEvaluatingModule, MemberEffect, MemberPurity,
-    NativeCallIdentityInputContract, NativeCallIdentityKind, NativeOperationInputContract,
-    NativeOperationKind, NoAccessorInstallCallableContract, NodeBuiltinModule,
-    NonLiteralLoaderCalls, PredefinedGlobals, ProcessPrototypeChainAccessors, ProgramPremises,
-    ReentryFreeOperation, ResolvedMemberSelector, SourceMatchClaim, SourceUnitSelector,
-    SynchronousLoadDrainsMicrotasks, SynchronousLoadRunsAppCallbacks, SynchronousModuleLoader,
-    ValueInputContract, VendorLevel, VendorMark,
+    NativeCallIdentityKind, NativeOperationKind, NodeBuiltinModule, NonLiteralLoaderCalls,
+    PredefinedGlobals, ProcessPrototypeChainAccessors, ProgramPremises, ReentryFreeOperation,
+    ResolvedMemberSelector, SynchronousLoadDrainsMicrotasks, SynchronousLoadRunsAppCallbacks,
+    SynchronousModuleLoader,
 };
 
 use artifact::paths::path_from_module_path;
-use std::collections::BTreeSet;
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use tempfile::TempDir;
-
-const NODE_RLOCATION: &str = "nodejs_linux_amd64/bin/node";
-
-static MODULE_EXPORT_PROBE_COUNTER: AtomicUsize = AtomicUsize::new(0);
-static GENERATED_MODULE_SCRIPT_COUNTER: AtomicUsize = AtomicUsize::new(0);
-static FAILED_FIXTURE_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 pub struct Fixture {
     pub chunk_id: String,
@@ -71,9 +99,9 @@ pub struct Fixture {
     /// The `emit_browser_harness` output root; `Some` only for
     /// [`FixtureOpts::with_browser_harness`].
     pub harness_root: Option<PathBuf>,
-    source_path: PathBuf,
+    pub source_path: PathBuf,
     // Held to keep the tempdir alive for the duration of assertions.
-    _root: TempDir,
+    _root: CaseWorkspace,
 }
 
 pub struct RejectedFixture {
@@ -91,33 +119,57 @@ pub struct RejectedFixture {
     /// [`FixtureOpts::with_browser_harness`].
     pub harness_root: Option<PathBuf>,
     // Held to keep the tempdir alive for the duration of assertions.
-    _root: TempDir,
+    _root: CaseWorkspace,
+}
+
+/// One report beside a run's chunk directory: the report root, the chunk, and
+/// the file name. Every fixture kind answers for its own chunk.
+fn chunk_report(report_root: &Path, chunk: &str, filename: &str) -> PathBuf {
+    report_root.join(chunk).join(filename)
 }
 
 impl Fixture {
+    /// The per-chunk report file `filename`, beside the run's gate evidence.
+    pub fn report_path(&self, filename: &str) -> PathBuf {
+        chunk_report(&self.report_root, &self.chunk_id, filename)
+    }
+
     /// `translation_validation.json`: translation validation beside the gate's verdict.
     pub fn translation_validation(&self) -> Value {
-        read_json(
-            &self
-                .report_root
-                .join(&self.chunk_id)
-                .join("translation_validation.json"),
-        )
+        read_json(&self.report_path("translation_validation.json"))
     }
 
     pub fn effect_translation_validation(&self) -> Value {
-        read_json(
-            &self
-                .report_root
-                .join(&self.chunk_id)
-                .join("effect_translation_validation.json"),
-        )
+        read_json(&self.report_path("effect_translation_validation.json"))
     }
 
     /// `global_resolution.json`: the report-only check that every source
     /// global of each emitted chunk is still unbound in the final output.
     pub fn global_resolution(&self) -> Value {
         read_json(&self.report_root.join("global_resolution.json"))
+    }
+}
+
+/// Assert the shared unknown count across all non-lexical effect domains.
+pub fn assert_unknown_effect_coverage(
+    report: &Value,
+    expected: u64,
+    context: impl std::fmt::Display,
+) {
+    let unknown = &report["coverage"]["unknown_coverage"];
+    let context = context.to_string();
+    for domain in ["global_properties", "general_heap", "host_effects"] {
+        if context.is_empty() {
+            assert_eq!(
+                unknown[domain], expected,
+                "unknown effect domain {domain}: {report:#}"
+            );
+        } else {
+            assert_eq!(
+                unknown[domain], expected,
+                "{context}; effect domain {domain}: {report:#}"
+            );
+        }
     }
 }
 
@@ -158,7 +210,7 @@ impl RejectedFixture {
     /// The per-chunk gate evidence report (`cycles.json` or
     /// `atomic_group_conflicts.json`).
     pub fn report_path(&self, filename: &str) -> PathBuf {
-        self.report_root.join(&self.chunk_id).join(filename)
+        chunk_report(&self.report_root, &self.chunk_id, filename)
     }
 
     /// `cycles.json`: one entry per blocking SCC, with its `modules` and `cut`.
@@ -200,7 +252,7 @@ pub struct DryRunFixture {
     pub stderr: String,
     pub report_root: PathBuf,
     // Held to keep the tempdir alive for the duration of assertions.
-    _root: TempDir,
+    _root: CaseWorkspace,
 }
 
 pub fn run_fixture(opts: FixtureOpts<'_>) -> Fixture {
@@ -208,18 +260,31 @@ pub fn run_fixture(opts: FixtureOpts<'_>) -> Fixture {
 }
 
 pub fn run_fixture_with_args(opts: FixtureOpts<'_>, extra_args: &[&str]) -> Fixture {
-    run_fixture_with_options(opts, extra_args, true)
+    run_fixture_with_options(opts, extra_args, false)
 }
 
-/// Run a fixture without `--graphs`, for CLI options that conflict with full
-/// graph export.
-pub fn run_fixture_without_graphs_with_args(opts: FixtureOpts<'_>, extra_args: &[&str]) -> Fixture {
-    run_fixture_with_options(opts, extra_args, false)
+/// Run a fixture and export its dependency and program graphs for graph-backed
+/// assertions or follow-up CLI queries.
+pub fn run_fixture_with_graphs(opts: FixtureOpts<'_>) -> Fixture {
+    run_fixture_with_graphs_and_args(opts, &[])
+}
+
+pub fn run_fixture_with_graphs_and_args(opts: FixtureOpts<'_>, extra_args: &[&str]) -> Fixture {
+    run_fixture_with_options(opts, extra_args, true)
 }
 
 fn run_fixture_with_options(opts: FixtureOpts<'_>, extra_args: &[&str], graphs: bool) -> Fixture {
     let setup = prepare_fixture(&opts);
+    run_prepared_fixture(setup, opts.chunk_id, extra_args, graphs, opts.extra_files)
+}
 
+fn run_prepared_fixture(
+    setup: PreparedFixture,
+    chunk_id: &str,
+    extra_args: &[&str],
+    graphs: bool,
+    extra_files: &[(&str, &str)],
+) -> Fixture {
     let mut args = Vec::new();
     if graphs {
         args.push("--graphs");
@@ -227,10 +292,7 @@ fn run_fixture_with_options(opts: FixtureOpts<'_>, extra_args: &[&str], graphs: 
     args.extend_from_slice(extra_args);
     let result = spawn_transform_with_args(&setup.spec_path, &args);
     let app_root = setup.out_root.join(APP_DIR);
-    mirror_runtime_extra_files(&app_root, opts.extra_files, result.status.success());
-    if !result.status.success() {
-        preserve_failed_fixture_reports(&setup, opts.chunk_id);
-    }
+    mirror_runtime_extra_files(&app_root, extra_files, result.status.success());
     assert!(
         result.status.success(),
         "debundler exited {:?}\nstdout:\n{}\nstderr:\n{}",
@@ -240,79 +302,26 @@ fn run_fixture_with_options(opts: FixtureOpts<'_>, extra_args: &[&str], graphs: 
     );
 
     let entry_path = app_root
-        .join(path_from_module_path(opts.chunk_id))
+        .join(path_from_module_path(chunk_id))
         .join("entry.js");
-    audit_node_parity(
+    runtime::audit_node_parity(
         "accepted",
-        &setup.snapshot_root.join(format!("{}.js", opts.chunk_id)),
+        &setup.snapshot_root.join(format!("{chunk_id}.js")),
         &entry_path,
         &setup
             .report_root
-            .join(opts.chunk_id)
+            .join(chunk_id)
             .join("effect_translation_validation.json"),
     );
     Fixture {
-        chunk_id: opts.chunk_id.to_string(),
+        chunk_id: chunk_id.to_string(),
         entry_path,
         out_root: app_root,
         report_root: setup.report_root,
         stderr: result.stderr,
         harness_root: setup.browser_harness.map(|harness| harness.out_dir),
-        source_path: setup.snapshot_root.join(format!("{}.js", opts.chunk_id)),
+        source_path: setup.snapshot_root.join(format!("{chunk_id}.js")),
         _root: setup.root,
-    }
-}
-
-/// Preserve reports and any emitted app before an unexpected exit drops its tempdir.
-/// Earlier pipeline failures can legitimately precede individual reports.
-fn preserve_failed_fixture_reports(setup: &PreparedFixture, chunk_id: &str) {
-    let output = PathBuf::from(
-        std::env::var_os("TEST_UNDECLARED_OUTPUTS_DIR")
-            .expect("Bazel undeclared outputs directory is set"),
-    )
-    .join("failed-fixtures")
-    .join(format!(
-        "{}{}",
-        current_test_prefix(),
-        FAILED_FIXTURE_COUNTER.fetch_add(1, Ordering::Relaxed),
-    ));
-    fs::create_dir_all(&output).expect("create failed fixture report directory");
-    fs::copy(&setup.spec_path, output.join("transform_spec.yaml"))
-        .expect("preserve failed fixture spec");
-    for name in [
-        "candidate_relocation_assessment.json",
-        "effect_translation_validation.json",
-        "dependency_graph.json.gz",
-    ] {
-        let source = setup.report_root.join(chunk_id).join(name);
-        if source.exists() {
-            fs::copy(&source, output.join(name)).unwrap_or_else(|error| {
-                panic!(
-                    "preserve failed fixture report {}: {error}",
-                    source.display()
-                )
-            });
-        }
-    }
-
-    let program_graph = setup.report_root.join("program_graph.json.gz");
-    if program_graph.exists() {
-        fs::copy(&program_graph, output.join("program_graph.json.gz")).unwrap_or_else(|error| {
-            panic!(
-                "preserve failed fixture report {}: {error}",
-                program_graph.display()
-            )
-        });
-    }
-
-    let app_root = setup.out_root.join(APP_DIR);
-    if app_root.is_dir() {
-        copy_generated_tree(&app_root, &output.join(APP_DIR)).unwrap_or_else(|error| {
-            panic!(
-                "preserve failed fixture emitted tree {}: {error}",
-                app_root.display()
-            )
-        });
     }
 }
 
@@ -332,42 +341,29 @@ fn mirror_runtime_extra_files(
     }
 }
 
-/// Copy the generated app while retaining module paths, package metadata, and assets.
-fn copy_generated_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(destination)?;
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let source_path = entry.path();
-        let destination_path = destination.join(entry.file_name());
-        if source_path.is_dir() {
-            copy_generated_tree(&source_path, &destination_path)?;
-        } else {
-            fs::copy(&source_path, &destination_path)?;
-        }
-    }
-    Ok(())
-}
-
 /// What the authoritative gate decided for a fixture, and how its source and
 /// the entry emitted for that spec run under Node.
 pub struct GateOutcome {
     pub accepted: bool,
     pub source: CommandResult,
     pub emitted: CommandResult,
+    /// The generated app tree, retained for output-contract assertions.
+    pub out_root: PathBuf,
     /// The entry chunk's `candidate_relocation_assessment.json`.
     pub assessment: Value,
+    // Keep the generated tree alive for callers inspecting `out_root`.
+    _root: CaseWorkspace,
 }
 
-/// `debundle run --emit-on-rejection` over a spec the gate may accept or
+/// `debundle-run --emit-on-rejection` over a spec the gate may accept or
 /// refuse: any exit other than acceptance or the gate-only rejection panics.
 pub fn run_fixture_to_gate_outcome(opts: FixtureOpts<'_>) -> GateOutcome {
     let setup = prepare_fixture(&opts);
-    let result = spawn_transform_with_args(&setup.spec_path, &["--graphs", "--emit-on-rejection"]);
+    let result = spawn_transform_with_args(&setup.spec_path, &["--emit-on-rejection"]);
     let accepted = match result.status.code() {
         Some(0) => true,
         Some(3) => false,
         code => {
-            preserve_failed_fixture_reports(&setup, opts.chunk_id);
             panic!(
                 "debundler exited {code:?}\nstdout:\n{}\nstderr:\n{}",
                 result.stdout, result.stderr
@@ -378,72 +374,103 @@ pub fn run_fixture_to_gate_outcome(opts: FixtureOpts<'_>) -> GateOutcome {
     mirror_runtime_extra_files(&app_root, opts.extra_files, true);
     GateOutcome {
         accepted,
-        source: run_node_script(&setup.snapshot_root.join(format!("{}.js", opts.chunk_id))),
-        emitted: run_node_script(
+        source: runtime::run_node_script(
+            &setup.snapshot_root.join(format!("{}.js", opts.chunk_id)),
+        ),
+        emitted: runtime::run_node_script(
             &app_root
                 .join(path_from_module_path(opts.chunk_id))
                 .join("entry.js"),
         ),
+        out_root: app_root.clone(),
         assessment: read_json(
             &setup
                 .report_root
                 .join(opts.chunk_id)
                 .join("candidate_relocation_assessment.json"),
         ),
+        _root: setup.root,
     }
 }
 
 /// Runs `opts` and asserts the realizability gate rejected it: returns the blocking SCC of
 /// `cycles.json` whose modules include every one of `modules`.
 pub fn expect_cycle_rejection(opts: FixtureOpts<'_>, modules: &[&str]) -> Value {
-    let cycles = run_rejection_fixture(opts).cycles();
-    cycles
-        .iter()
-        .find(|scc| {
-            let members = scc["modules"].as_array().expect("SCC modules");
-            modules.iter().all(|module| {
-                members
-                    .iter()
-                    .any(|member| member.as_str() == Some(*module))
-            })
-        })
-        .cloned()
-        .unwrap_or_else(|| panic!("no blocking SCC contains {modules:?}: {cycles:#?}"))
+    run_rejection_fixture(opts).assert_cycle(modules, false)
 }
 
 /// [`expect_cycle_rejection`] for a cycle whose cut has a side-effect ordering (`sequenced`) edge.
 pub fn expect_sequenced_cycle_rejection(opts: FixtureOpts<'_>, modules: &[&str]) {
-    let scc = expect_cycle_rejection(opts, modules);
-    assert!(
-        scc["cut"]
-            .as_array()
-            .expect("SCC cut")
-            .iter()
-            .any(|edge| edge["kind"] == "sequenced"),
-        "no sequenced edge in the cut: {scc:#}"
-    );
+    run_rejection_fixture(opts).assert_cycle(modules, true);
 }
 
 /// Runs `opts` and asserts the atomic-group check rejected it: some conflict of
 /// `atomic_group_conflicts.json` has claims in every one of `modules` and every one of `causes`.
 pub fn expect_atomic_conflict_rejection(opts: FixtureOpts<'_>, modules: &[&str], causes: &[&str]) {
-    let conflicts = run_rejection_fixture(opts).atomic_group_conflicts();
-    assert!(
-        conflicts.iter().any(|conflict| {
-            let claims = conflict["claims"].as_array().expect("conflict claims");
-            let conflict_causes = conflict["causes"].as_array().expect("conflict causes");
-            modules.iter().all(|module| {
-                claims
-                    .iter()
-                    .any(|claim| claim["module"].as_str() == Some(*module))
-            }) && causes.iter().all(|cause| {
-                conflict_causes
-                    .iter()
-                    .any(|candidate| candidate.as_str() == Some(*cause))
+    run_rejection_fixture(opts).assert_atomic_conflict(modules, causes);
+}
+
+impl RejectedFixture {
+    /// Find the blocking SCC containing all requested modules, optionally requiring a sequenced cut.
+    pub fn assert_cycle(&self, modules: &[&str], sequenced: bool) -> Value {
+        let cycles = self.cycles();
+        let scc = cycles
+            .iter()
+            .find(|scc| {
+                let members = scc["modules"].as_array().expect("SCC modules");
+                modules.iter().all(|module| {
+                    members
+                        .iter()
+                        .any(|member| member.as_str() == Some(*module))
+                })
             })
-        }),
-        "no atomic-group conflict claimed by {modules:?} with causes {causes:?}: {conflicts:#?}"
-    );
+            .cloned()
+            .unwrap_or_else(|| panic!("no blocking SCC contains {modules:?}: {cycles:#?}"));
+        if sequenced {
+            assert!(
+                scc["cut"]
+                    .as_array()
+                    .expect("SCC cut")
+                    .iter()
+                    .any(|edge| edge["kind"] == "sequenced"),
+                "no sequenced edge in the cut: {scc:#}"
+            );
+        }
+        scc
+    }
+
+    pub fn assert_stderr_contains_all(&self, tokens: &[&str]) {
+        let missing: Vec<_> = tokens
+            .iter()
+            .copied()
+            .filter(|token| !self.stderr.contains(token))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "stderr missing {missing:?}\nstderr:\n{}",
+            self.stderr
+        );
+    }
+
+    pub fn assert_atomic_conflict(&self, modules: &[&str], causes: &[&str]) {
+        let conflicts = self.atomic_group_conflicts();
+        assert!(
+            conflicts.iter().any(|conflict| {
+                let claims = conflict["claims"].as_array().expect("conflict claims");
+                let conflict_causes = conflict["causes"].as_array().expect("conflict causes");
+                modules.iter().all(|module| {
+                    claims
+                        .iter()
+                        .any(|claim| claim["module"].as_str() == Some(*module))
+                }) && causes.iter().all(|cause| {
+                    conflict_causes
+                        .iter()
+                        .any(|candidate| candidate.as_str() == Some(*cause))
+                })
+            }),
+            "no atomic-group conflict claimed by {modules:?} with causes {causes:?}: {conflicts:#?}"
+        );
+    }
 }
 
 /// Runs `opts` and asserts the selector pass rejected it: returns the outcome of `kind` placed
@@ -457,29 +484,23 @@ pub fn expect_selector_outcome(opts: FixtureOpts<'_>, kind: &str, logical_module
 /// paths or code tokens, matched case-sensitively. For a rejection with no report under the
 /// report root, or a rendering whose identifiers are under test; otherwise assert on the report.
 pub fn expect_rejection_containing_all(opts: FixtureOpts<'_>, tokens: &[&str]) {
-    let rejected = run_rejection_fixture(opts);
-    let missing: Vec<&str> = tokens
-        .iter()
-        .copied()
-        .filter(|token| !rejected.stderr.contains(token))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "stderr missing {missing:?}\nstderr:\n{}",
-        rejected.stderr,
-    );
+    run_rejection_fixture(opts).assert_stderr_contains_all(tokens);
 }
 
 pub fn run_rejection_fixture(opts: FixtureOpts<'_>) -> RejectedFixture {
     run_rejection_fixture_with_args(opts, &[], 1)
 }
 
-/// Like [`run_rejection_fixture`] but with `debundle run --emit-on-rejection`,
+/// Like [`run_rejection_fixture`] but with `debundle-run --emit-on-rejection`,
 /// for a spec whose only failure is the gate's rejection: the run exits with
 /// the gate-rejected status, and the logical-module tree is written under
 /// [`RejectedFixture::app_root`] marked unrunnable.
 pub fn run_emit_on_rejection_fixture(opts: FixtureOpts<'_>) -> RejectedFixture {
     run_rejection_fixture_with_args(opts, &["--emit-on-rejection"], 3)
+}
+
+pub fn run_emit_on_rejection_fixture_with_graphs(opts: FixtureOpts<'_>) -> RejectedFixture {
+    run_rejection_fixture_with_graphs_and_args(opts, &["--emit-on-rejection"], 3)
 }
 
 /// The xfail form of a positive the gate still refuses: the split is valid
@@ -497,7 +518,7 @@ pub fn assert_pending_split_preserves_output(
         opts,
         &["--emit-on-rejection"],
         3,
-        true,
+        false,
         "capability landed: convert this pending split to a positive",
     );
     assert_node_output(&rejected.entry_path(), expected_stdout, "");
@@ -507,7 +528,7 @@ pub fn assert_pending_split_preserves_output(
     assessment
 }
 
-/// `debundle run --emit-on-rejection` over a spec that fails for more than
+/// `debundle-run --emit-on-rejection` over a spec that fails for more than
 /// the gate's rejection: the run exits 1 like any other refusal.
 pub fn run_emit_on_rejection_failure_fixture(opts: FixtureOpts<'_>) -> RejectedFixture {
     run_rejection_fixture_with_args(opts, &["--emit-on-rejection"], 1)
@@ -537,13 +558,13 @@ pub fn assert_gate_rejected_banner(entry_path: &Path, evidence_report: &Path) {
     );
 }
 
-/// Like [`run_rejection_fixture`] but with `debundle run --dry-run`.
-/// Dry-run skips all emitted-JS and accept-path report writes but
-/// still materializes rejection evidence (`dependency_graph.json.gz` +
-/// `cycles.json` / `atomic_group_conflicts.json`) under the standard
-/// per-chunk report layout.
+/// Like [`run_rejection_fixture`] but with `debundle-run --dry-run`.
 pub fn run_dry_run_rejection_fixture(opts: FixtureOpts<'_>) -> RejectedFixture {
     run_rejection_fixture_with_args(opts, &["--dry-run"], 1)
+}
+
+pub fn run_dry_run_rejection_fixture_with_graphs(opts: FixtureOpts<'_>) -> RejectedFixture {
+    run_rejection_fixture_with_graphs_and_args(opts, &["--dry-run"], 1)
 }
 
 /// Like [`run_dry_run_rejection_fixture`] but opts out of the default
@@ -588,7 +609,7 @@ pub fn assert_fail_fast_stops_at_first_outcome<'a>(
     line.clone()
 }
 
-/// Run `debundle run --dry-run` over `opts` and assert it succeeds. The report
+/// Run `debundle-run --dry-run` over `opts` and assert it succeeds. The report
 /// root holds whatever the pass still writes on success, such as selector
 /// warnings in `selector_diagnostics.json`.
 pub fn run_dry_run_fixture(opts: FixtureOpts<'_>) -> DryRunFixture {
@@ -619,14 +640,18 @@ pub fn run_rejection_fixture_with_args(
         opts,
         extra_args,
         exit_code,
-        true,
+        false,
         "expected spec to be rejected",
     )
 }
 
-/// Run a rejected fixture without `--graphs`, for CLI options that conflict
-/// with full graph export.
-pub fn run_rejection_fixture_without_graphs_with_args(
+/// Run a rejected fixture and export its dependency and program graphs for
+/// graph-backed assertions or follow-up CLI queries.
+pub fn run_rejection_fixture_with_graphs(opts: FixtureOpts<'_>) -> RejectedFixture {
+    run_rejection_fixture_with_graphs_and_args(opts, &[], 1)
+}
+
+pub fn run_rejection_fixture_with_graphs_and_args(
     opts: FixtureOpts<'_>,
     extra_args: &[&str],
     exit_code: i32,
@@ -635,7 +660,7 @@ pub fn run_rejection_fixture_without_graphs_with_args(
         opts,
         extra_args,
         exit_code,
-        false,
+        true,
         "expected spec to be rejected",
     )
 }
@@ -648,7 +673,26 @@ fn run_rejection_fixture_with_options(
     unexpected_status: &str,
 ) -> RejectedFixture {
     let setup = prepare_fixture(&opts);
+    run_prepared_rejection_fixture(
+        setup,
+        opts.chunk_id,
+        extra_args,
+        exit_code,
+        graphs,
+        unexpected_status,
+        opts.extra_files,
+    )
+}
 
+fn run_prepared_rejection_fixture(
+    setup: PreparedFixture,
+    chunk_id: &str,
+    extra_args: &[&str],
+    exit_code: i32,
+    graphs: bool,
+    unexpected_status: &str,
+    extra_files: &[(&str, &str)],
+) -> RejectedFixture {
     let mut args = Vec::new();
     if graphs {
         args.push("--graphs");
@@ -657,12 +701,9 @@ fn run_rejection_fixture_with_options(
     let result = spawn_transform_with_args(&setup.spec_path, &args);
     mirror_runtime_extra_files(
         &setup.out_root.join(APP_DIR),
-        opts.extra_files,
+        extra_files,
         result.status.success(),
     );
-    if result.status.code() != Some(exit_code) {
-        preserve_failed_fixture_reports(&setup, opts.chunk_id);
-    }
     assert_eq!(
         result.status.code(),
         Some(exit_code),
@@ -670,9 +711,9 @@ fn run_rejection_fixture_with_options(
         result.stdout,
         result.stderr,
     );
-    audit_rejected_node_parity(&setup, &args, opts.chunk_id);
+    runtime::audit_rejected_node_parity(&setup, &args, chunk_id);
     RejectedFixture {
-        chunk_id: opts.chunk_id.to_string(),
+        chunk_id: chunk_id.to_string(),
         stderr: result.stderr,
         report_root: setup.report_root,
         modules_root: setup.modules_root,
@@ -684,16 +725,22 @@ fn run_rejection_fixture_with_options(
 }
 
 /// A written transform spec ready to feed to a `debundle` subcommand other
-/// than `run` (e.g. `spec validate`). The held [`TempDir`] keeps the spec,
+/// than `run` (e.g. `spec validate`). The held [`CaseWorkspace`] keeps the spec,
 /// source snapshot, and js-list alive for the duration of the test.
 pub struct ValidateFixture {
     pub spec_path: PathBuf,
-    _root: TempDir,
+    _root: CaseWorkspace,
 }
 
 /// Materialize `opts` into an on-disk transform spec without running the
 /// pipeline. Lets a CLI test point `debundle spec validate --spec <path>` at
 /// exactly the same fixture shape the keep-going materialize tests build.
+impl ValidateFixture {
+    pub fn workspace(&self) -> CaseWorkspace {
+        self._root.clone()
+    }
+}
+
 pub fn write_validate_fixture_spec(opts: FixtureOpts<'_>) -> ValidateFixture {
     let setup = prepare_fixture(&opts);
     ValidateFixture {
@@ -727,14 +774,16 @@ pub fn outcomes(report: &Value) -> &[Value] {
 /// return its captured stdio + exit status.
 pub fn run_spec_validate(spec_path: &Path, extra_args: &[&str]) -> CommandResult {
     let bin = debundler_path();
-    command_result(
-        Command::new(&bin)
-            .args(["spec", "validate", "--spec"])
-            .arg(spec_path)
-            .arg("--report-only")
-            .args(extra_args)
-            .output()
-            .unwrap_or_else(|e| panic!("spawn debundler {}: {e}", bin.display())),
+    CommandResult::from(
+        case_commands::debundle_fixture_output(
+            Command::new(&bin)
+                .args(["spec", "validate", "--spec"])
+                .arg(spec_path)
+                .arg("--report-only")
+                .args(extra_args),
+            spec_path,
+        )
+        .unwrap_or_else(|e| panic!("{e}")),
     )
 }
 
@@ -742,14 +791,16 @@ pub fn run_spec_validate(spec_path: &Path, extra_args: &[&str]) -> CommandResult
 /// its report; panics on a non-zero exit.
 pub fn spec_lint_json(spec_path: &Path, extra_args: &[&str]) -> Value {
     let bin = debundler_path();
-    let out = command_result(
-        Command::new(&bin)
-            .args(["spec", "lint", "--spec"])
-            .arg(spec_path)
-            .args(["--format", "json"])
-            .args(extra_args)
-            .output()
-            .unwrap_or_else(|e| panic!("spawn debundler {}: {e}", bin.display())),
+    let out = CommandResult::from(
+        case_commands::debundle_fixture_output(
+            Command::new(&bin)
+                .args(["spec", "lint", "--spec"])
+                .arg(spec_path)
+                .args(["--format", "json"])
+                .args(extra_args),
+            spec_path,
+        )
+        .unwrap_or_else(|e| panic!("{e}")),
     );
     assert!(
         out.status.success(),
@@ -758,234 +809,6 @@ pub fn spec_lint_json(spec_path: &Path, extra_args: &[&str]) -> Value {
     );
     serde_json::from_str(&out.stdout)
         .unwrap_or_else(|err| panic!("parse spec lint json: {err}\nstdout:\n{}", out.stdout))
-}
-
-pub fn assert_entry_output(fixture: &Fixture, expected_stdout: &str) {
-    assert_node_output(&fixture.entry_path, expected_stdout, "");
-}
-
-/// Compare the original chunk and its emitted entry under the same Node runtime.
-pub fn assert_preserved_entry_output(fixture: &Fixture, expected_stdout: &str) {
-    assert_node_output(&fixture.source_path, expected_stdout, "");
-    assert_entry_output(fixture, expected_stdout);
-}
-
-/// Assert that the original and emitted entry both fail with the same runtime
-/// error class and stdout. This covers top-level initialization failures, whose
-/// modules cannot be imported inside a catch block by the generated-module
-/// probe helper.
-pub fn assert_preserved_entry_error(fixture: &Fixture, expected_error: &str) {
-    let original = run_node_script(&fixture.source_path);
-    let emitted = run_node_script(&fixture.entry_path);
-    for (path, result) in [
-        (&fixture.source_path, &original),
-        (&fixture.entry_path, &emitted),
-    ] {
-        assert!(
-            !result.status.success(),
-            "node {} unexpectedly succeeded\nstdout:\n{}\nstderr:\n{}",
-            path.display(),
-            result.stdout,
-            result.stderr,
-        );
-        assert!(
-            result.stderr.contains(expected_error),
-            "node {} stderr did not contain {expected_error:?}:\n{}",
-            path.display(),
-            result.stderr,
-        );
-    }
-    assert_eq!(original.status.code(), emitted.status.code());
-    assert_eq!(original.stdout, emitted.stdout);
-}
-
-/// Compare both files under the pinned Bun release supplied in this test's
-/// runfiles. Node execution alone cannot validate a Bun-specific host premise.
-pub fn assert_preserved_entry_output_with_bun(fixture: &Fixture, expected_stdout: &str) {
-    let bun = bun_1_3_10_path();
-    for path in [&fixture.source_path, &fixture.entry_path] {
-        let output = Command::new(&bun)
-            .arg(path)
-            .output()
-            .unwrap_or_else(|err| panic!("spawn Bun {}: {err}", bun.display()));
-        assert!(
-            output.status.success(),
-            "Bun {} exited {:?}: {}",
-            path.display(),
-            output.status.code(),
-            String::from_utf8_lossy(&output.stderr),
-        );
-        assert_eq!(String::from_utf8_lossy(&output.stdout), expected_stdout);
-        assert!(
-            output.stderr.is_empty(),
-            "Bun stderr: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-}
-
-/// Exercise Bun's standalone embedding path for one runtime-premise probe.
-/// This tests the public release binary, not any third-party embedded artifact.
-pub fn assert_compiled_bun_entry_output(fixture: &Fixture, expected_stdout: &str) {
-    let bun = bun_1_3_10_path();
-    let dir = TempDir::with_prefix("debundle-bun-standalone-").expect("compile tempdir");
-    let executable = dir.path().join("probe");
-    let compile = Command::new(&bun)
-        .arg("build")
-        .arg("--compile")
-        .arg(&fixture.source_path)
-        .arg("--outfile")
-        .arg(&executable)
-        .output()
-        .unwrap_or_else(|err| panic!("spawn Bun compiler {}: {err}", bun.display()));
-    assert!(
-        compile.status.success(),
-        "Bun compile failed: {}",
-        String::from_utf8_lossy(&compile.stderr)
-    );
-    let output = Command::new(&executable)
-        .output()
-        .unwrap_or_else(|err| panic!("spawn compiled Bun {}: {err}", executable.display()));
-    assert!(
-        output.status.success(),
-        "compiled Bun exited {:?}: {}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), expected_stdout);
-    assert!(
-        output.stderr.is_empty(),
-        "compiled Bun stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-fn bun_1_3_10_path() -> PathBuf {
-    let relative = std::env::var("DEBUNDLE_TEST_BUN").expect("DEBUNDLE_TEST_BUN runfile label");
-    let runfiles = Runfiles::create().expect("create runfiles");
-    let bun = rlocation!(runfiles, relative.as_str())
-        .unwrap_or_else(|| panic!("resolve Bun runfile: {relative}"));
-    let version = Command::new(&bun)
-        .arg("--version")
-        .output()
-        .unwrap_or_else(|err| panic!("spawn Bun version {}: {err}", bun.display()));
-    assert!(version.status.success(), "Bun version check failed");
-    assert_eq!(String::from_utf8_lossy(&version.stdout).trim(), "1.3.10");
-    bun
-}
-
-/// Run `node --check` against every emitted JavaScript file in a fixture.
-pub fn assert_all_emitted_js_checks(fixture: &Fixture) {
-    fn visit(dir: &Path, files: &mut Vec<PathBuf>) {
-        for entry in fs::read_dir(dir).unwrap_or_else(|err| panic!("read {}: {err}", dir.display()))
-        {
-            let entry = entry.expect("read directory entry");
-            let path = entry.path();
-            if path.is_dir() {
-                visit(&path, files);
-            } else if path.extension().is_some_and(|extension| extension == "js") {
-                files.push(path);
-            }
-        }
-    }
-    let mut files = Vec::new();
-    visit(&fixture.out_root, &mut files);
-    files.sort();
-    let node = node_path();
-    for file in files {
-        let output = Command::new(&node)
-            .arg("--check")
-            .arg(&file)
-            .output()
-            .unwrap_or_else(|err| panic!("spawn node --check {}: {err}", file.display()));
-        assert!(
-            output.status.success(),
-            "node --check failed for {}\nstdout:\n{}\nstderr:\n{}",
-            file.display(),
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr),
-        );
-    }
-}
-
-pub fn list_module_exports(out_root: &Path, module_path: &str) -> Vec<String> {
-    let counter = MODULE_EXPORT_PROBE_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let probe_path = out_root.join(format!("__probe_module_exports_{counter}.mjs"));
-    let probe = format!(
-        "const mod = await import({});\nprocess.stdout.write(JSON.stringify(Object.keys(mod)));\n",
-        serde_json::to_string(&format!("./{module_path}")).unwrap(),
-    );
-    fs::write(&probe_path, probe).unwrap();
-    let result = run_node_script(&probe_path);
-    assert!(
-        result.status.success(),
-        "probing {} exited {:?}\nstderr:\n{}",
-        module_path,
-        result.status.code(),
-        result.stderr,
-    );
-    serde_json::from_str(&result.stdout).expect("probe must emit JSON array")
-}
-
-pub fn assert_module_exports(
-    out_root: &Path,
-    module_path: &str,
-    includes: &[&str],
-    excludes: &[&str],
-) {
-    let exported: BTreeSet<String> = list_module_exports(out_root, module_path)
-        .into_iter()
-        .collect();
-    let summary = if exported.is_empty() {
-        "<none>".to_string()
-    } else {
-        exported.iter().cloned().collect::<Vec<_>>().join(", ")
-    };
-    for name in includes {
-        assert!(
-            exported.contains(*name),
-            "expected {module_path} to export {name}; actual exports: {summary}",
-        );
-    }
-    for name in excludes {
-        assert!(
-            !exported.contains(*name),
-            "expected {module_path} to not export {name}; actual exports: {summary}",
-        );
-    }
-}
-
-/// Every file below `left` and `right` has the same bytes: two runs emitted
-/// the same tree.
-pub fn assert_same_tree(left: &Path, right: &Path) {
-    fn files(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
-        let mut out = std::collections::BTreeMap::new();
-        let mut pending = vec![root.to_path_buf()];
-        while let Some(dir) = pending.pop() {
-            for entry in
-                fs::read_dir(&dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
-            {
-                let path = entry.expect("directory entry").path();
-                if path.is_dir() {
-                    pending.push(path);
-                } else {
-                    let bytes =
-                        fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-                    out.insert(path.strip_prefix(root).unwrap().to_path_buf(), bytes);
-                }
-            }
-        }
-        out
-    }
-    let (left, right) = (files(left), files(right));
-    assert_eq!(
-        left.keys().collect::<Vec<_>>(),
-        right.keys().collect::<Vec<_>>(),
-        "emitted file sets differ"
-    );
-    for (file, bytes) in &left {
-        assert!(right[file] == *bytes, "{} differs", file.display());
-    }
 }
 
 pub fn assert_same_module_bytes(left: &Fixture, right: &Fixture, module_path: &str) {
@@ -1058,23 +881,6 @@ pub fn assert_line_directly_above(
     );
 }
 
-pub fn assert_pure_cycle_break(
-    source: &str,
-    logical_modules: Vec<LogicalModuleEntry>,
-    module_path: &str,
-    contains: &[&str],
-    does_not_contain: &[&str],
-    expected_stdout: &str,
-) -> Fixture {
-    assert_pure_cycle_break_with_opts(
-        FixtureOpts::new(source, logical_modules),
-        module_path,
-        contains,
-        does_not_contain,
-        expected_stdout,
-    )
-}
-
 pub fn assert_pure_cycle_break_with_opts(
     opts: FixtureOpts<'_>,
     module_path: &str,
@@ -1083,6 +889,24 @@ pub fn assert_pure_cycle_break_with_opts(
     expected_stdout: &str,
 ) -> Fixture {
     let fixture = run_fixture(opts);
+    assert_module_source(
+        &fixture.out_root,
+        &format!("{}/modules/{module_path}.js", fixture.chunk_id),
+        contains,
+        does_not_contain,
+    );
+    assert_entry_output(&fixture, expected_stdout);
+    fixture
+}
+
+pub fn assert_pure_cycle_break_with_graphs_and_opts(
+    opts: FixtureOpts<'_>,
+    module_path: &str,
+    contains: &[&str],
+    does_not_contain: &[&str],
+    expected_stdout: &str,
+) -> Fixture {
+    let fixture = run_fixture_with_graphs(opts);
     assert_module_source(
         &fixture.out_root,
         &format!("{}/modules/{module_path}.js", fixture.chunk_id),
@@ -1112,110 +936,9 @@ pub fn assert_file_ends_with_single_newline(out_root: &Path, module_path: &str) 
     );
 }
 
-fn assert_generated_module_script(out_root: &Path, source: &str, expected_stdout: &str) {
-    let counter = GENERATED_MODULE_SCRIPT_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let assertion_path = out_root.join(format!("assert_generated_module_{counter}.mjs"));
-    fs::write(&assertion_path, source).unwrap();
-    assert_node_output(&assertion_path, expected_stdout, "");
-}
-
-pub fn assert_generated_module_after_entry_script(
-    fixture: &Fixture,
-    source: &str,
-    expected_stdout: &str,
-) {
-    let entry_specifier = format!("./{}/entry.js", fixture.chunk_id);
-    // Silences the entry's own console.log (the entry already executes its
-    // top-level effect) before running the caller-supplied probe script.
-    let wrapped = format!(
-        "const __log = console.log;\n\
-         console.log = () => {{}};\n\
-         await import({});\n\
-         console.log = __log;\n\
-         {source}",
-        serde_json::to_string(&entry_specifier).unwrap(),
-    );
-    assert_generated_module_script(&fixture.out_root, &wrapped, expected_stdout);
-}
-
-/// Append a marker print to each listed emitted module file, run the
-/// entry under Node, and return the order in which the instrumented
-/// module bodies finished evaluating — the observable ECMA-262
-/// Phase-2 evaluation post-order (docs/design.md "Lemma 1").
-///
-/// `modules` are logical-module paths under the chunk's `modules/`
-/// directory; the special name `"entry"` resolves to the chunk's
-/// `entry.js` — the ESM DFS root, which hosts residual's unclaimed
-/// anonymous statements and corresponds to the gate simulator's
-/// residual node. The instrumentation happens after the debundler
-/// has run, so it perturbs neither the analyzed graph nor the
-/// realizability verdict — but it does mutate the emitted files, so
-/// run `assert_entry_output`-style checks before calling this.
-pub fn node_module_evaluation_order(fixture: &Fixture, modules: &[&str]) -> Vec<String> {
-    const MARKER: &str = "__module_eval__:";
-    for label in modules {
-        let rel_path = if *label == "entry" {
-            format!("{}/entry.js", fixture.chunk_id)
-        } else {
-            format!("{}/modules/{label}.js", fixture.chunk_id)
-        };
-        let path = fixture.out_root.join(&rel_path);
-        let mut code = fs::read_to_string(&path)
-            .unwrap_or_else(|err| panic!("read emitted module {rel_path}: {err}"));
-        code.push_str(&format!("\nconsole.log(\"{MARKER}{label}\");\n"));
-        fs::write(&path, code).unwrap();
-    }
-    let result = run_node_script(&fixture.entry_path);
-    assert!(
-        result.status.success(),
-        "node {} exited {:?}\nstdout:\n{}\nstderr:\n{}",
-        fixture.entry_path.display(),
-        result.status.code(),
-        result.stdout,
-        result.stderr,
-    );
-    result
-        .stdout
-        .lines()
-        .filter_map(|line| line.strip_prefix(MARKER))
-        .map(str::to_string)
-        .collect()
-}
-
-pub fn assert_node_output(path: &Path, expected_stdout: &str, expected_stderr: &str) {
-    let result = run_node_script(path);
-    assert!(
-        result.status.success(),
-        "node {} exited {:?}\nstdout:\n{}\nstderr:\n{}",
-        path.display(),
-        result.status.code(),
-        result.stdout,
-        result.stderr,
-    );
-    assert_eq!(result.stdout, expected_stdout, "stdout mismatch");
-    assert_eq!(result.stderr, expected_stderr, "stderr mismatch");
-}
-
-pub fn assert_node_error(path: &Path, expected_error: &str) {
-    let result = run_node_script(path);
-    assert!(
-        !result.status.success(),
-        "node {} unexpectedly succeeded\nstdout:\n{}\nstderr:\n{}",
-        path.display(),
-        result.stdout,
-        result.stderr,
-    );
-    assert!(
-        result.stderr.contains(expected_error),
-        "node {} stderr did not contain {expected_error:?}:\n{}",
-        path.display(),
-        result.stderr,
-    );
-}
-
 /// Real source files plus a serialized spec, ready for any CLI execution mode.
 struct PreparedFixture {
-    root: TempDir,
+    root: CaseWorkspace,
     spec_path: PathBuf,
     out_root: PathBuf,
     report_root: PathBuf,
@@ -1232,19 +955,8 @@ pub(crate) struct BrowserHarnessFixture {
     pub(crate) out_dir: PathBuf,
 }
 
-#[derive(Serialize)]
-struct AssetSummaryFixture<'a> {
-    #[serde(rename = "entryPoints")]
-    entry_points: AssetSummaryEntryPoints<'a>,
-}
-
-#[derive(Serialize)]
-struct AssetSummaryEntryPoints<'a> {
-    html: &'a str,
-}
-
 fn prepare_fixture(opts: &FixtureOpts<'_>) -> PreparedFixture {
-    let root = TempDir::with_prefix(current_test_prefix()).expect("create tempdir");
+    let root = CaseWorkspace::default();
     let extracted_root = root.path().join("extracted");
     let out_root = root.path().join("out");
     let report_root = out_root.join("reports").join("tree");
@@ -1266,10 +978,7 @@ fn prepare_fixture(opts: &FixtureOpts<'_>) -> PreparedFixture {
         let asset_summary_path = extracted_root.join("asset-summary.json");
         write_text_file(
             &asset_summary_path,
-            &serde_json::to_string(&AssetSummaryFixture {
-                entry_points: AssetSummaryEntryPoints { html: "index.html" },
-            })
-            .unwrap(),
+            r#"{"entryPoints":{"html":"index.html"}}"#,
         );
         BrowserHarnessFixture {
             asset_summary_path,
@@ -1394,10 +1103,23 @@ pub fn parse_stdout_json(out: &std::process::Output) -> Value {
 
 /// Run `debundle <args>` and return its raw output.
 pub fn run_debundle(args: &[&str]) -> std::process::Output {
-    Command::new(debundler_path())
-        .args(args)
-        .output()
-        .expect("spawn debundle")
+    debundle_tool_output(&debundler_path(), args)
+}
+
+/// Run `debundle-run <args>` and return its raw output.
+pub fn run_materializer(args: &[&str]) -> std::process::Output {
+    debundle_tool_output(&runner_path(), args)
+}
+
+fn debundle_tool_output(binary: &Path, args: &[&str]) -> std::process::Output {
+    let mut command = Command::new(binary);
+    command.args(args);
+    let hint = case_commands::command_hint(&command);
+    if !hint.as_os_str().is_empty() {
+        command.current_dir(&hint);
+    }
+    case_commands::debundle_fixture_output(&mut command, &hint)
+        .unwrap_or_else(|err| panic!("{err}"))
 }
 
 /// Run `debundle spec synthesize-selectors --modules <dir> [extra...]`, asserting
@@ -1423,7 +1145,7 @@ pub fn run_synthesize_selectors(modules: &Path, extra: &[&str]) -> std::process:
 pub fn write_yaml_file<T: Serialize + ?Sized>(path: &Path, value: &T) {
     // `serde_json` is built with `arbitrary_precision` workspace-wide (feature
     // unification), which makes `serde_yaml` emit a `serde_json::Value::Number`
-    // as a map — so a spec carrying a number (e.g. `passed_to_call.arg_index`)
+    // as a map — so a spec carrying a number (e.g. `no_reentry_call.callback_arguments`)
     // round-trips as garbage. Serialize to JSON first (serde_json serializes its
     // own arbitrary-precision numbers correctly), then re-emit as YAML. JSON is a
     // YAML subset, so the debundler's serde_yaml reader parses it unchanged.
@@ -1446,7 +1168,8 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> T {
 }
 
 pub fn read_gzip_json<T: DeserializeOwned>(path: &Path) -> T {
-    read_gzip_json_with_stderr(path, None)
+    report_io::read_json_gzip(path)
+        .unwrap_or_else(|err| panic!("parse gzip JSON report {}: {err}", path.display()))
 }
 
 fn read_json_with_stderr<T: DeserializeOwned>(path: &Path, stderr: Option<&str>) -> T {
@@ -1457,20 +1180,20 @@ fn read_json_with_stderr<T: DeserializeOwned>(path: &Path, stderr: Option<&str>)
         .unwrap_or_else(|err| panic!("parse JSON report {}: {err}{context}", path.display()))
 }
 
-fn read_gzip_json_with_stderr<T: DeserializeOwned>(path: &Path, stderr: Option<&str>) -> T {
-    let context = stderr
-        .map(|stderr| format!("\ndebundler stderr:\n{stderr}"))
-        .unwrap_or_default();
-    report_io::read_json_gzip(path)
-        .unwrap_or_else(|err| panic!("parse gzip JSON report {}: {err}{context}", path.display()))
-}
-
 pub fn debundler_path() -> PathBuf {
     tool_path("DEBUNDLE_TEST_DEBUNDLER")
 }
 
+pub fn runner_path() -> PathBuf {
+    tool_path("DEBUNDLE_TEST_RUNNER")
+}
+
 pub fn analyzer_path() -> PathBuf {
     tool_path("DEBUNDLE_TEST_ANALYZER")
+}
+
+pub fn resolver_path() -> PathBuf {
+    tool_path("DEBUNDLE_TEST_RESOLVER")
 }
 
 pub fn projector_path() -> PathBuf {
@@ -1484,34 +1207,46 @@ fn tool_path(variable: &str) -> PathBuf {
         .unwrap_or_else(|| panic!("could not resolve tool runfile: {relative}"))
 }
 
-/// `debundle` as a release download runs it: a copy of the binary alone in an
-/// otherwise empty directory, spawned with an empty environment (no runfiles).
+/// A release binary installed in an empty directory, invoked without Bazel runfiles.
 pub struct StandaloneDebundle {
-    dir: TempDir,
+    _dir: TempDir,
+    bin: PathBuf,
 }
 
 impl StandaloneDebundle {
-    pub fn install() -> Self {
+    pub fn install_cli() -> Self {
         let dir = TempDir::with_prefix(current_test_prefix()).expect("create install dir");
-        fs::copy(debundler_path(), dir.path().join("debundle")).expect("copy debundle binary");
-        Self { dir }
+        let cli = dir.path().join("debundle");
+        fs::copy(debundler_path(), &cli).expect("install debundle");
+        fs::copy(runner_path(), dir.path().join("debundle-run"))
+            .expect("install paired debundle-run");
+        Self {
+            _dir: dir,
+            bin: cli,
+        }
+    }
+
+    pub fn install_runner() -> Self {
+        let dir = TempDir::with_prefix(current_test_prefix()).expect("create install dir");
+        let runner = dir.path().join("debundle-run");
+        fs::copy(runner_path(), &runner).expect("install debundle-run");
+        Self {
+            _dir: dir,
+            bin: runner,
+        }
     }
 
     pub fn run(&self, args: &[&str]) -> CommandResult {
-        let bin = self.dir.path().join("debundle");
-        let output = Command::new(&bin)
-            .args(args)
-            .env_clear()
-            .output()
-            .unwrap_or_else(|e| panic!("spawn debundle {}: {e}", bin.display()));
-        command_result(output)
+        let mut command = Command::new(&self.bin);
+        command.args(args).env_clear();
+        let hint = case_commands::command_hint(&command);
+        if !hint.as_os_str().is_empty() {
+            command.current_dir(&hint);
+        }
+        let output = case_commands::isolated_debundle_output(&mut command, &hint)
+            .unwrap_or_else(|e| panic!("{e}"));
+        CommandResult::from(output)
     }
-}
-
-fn node_path() -> PathBuf {
-    let r = Runfiles::create().expect("create runfiles");
-    rlocation!(r, NODE_RLOCATION)
-        .unwrap_or_else(|| panic!("could not resolve node runfile: {NODE_RLOCATION}"))
 }
 
 pub struct CommandResult {
@@ -1520,16 +1255,13 @@ pub struct CommandResult {
     pub status: std::process::ExitStatus,
 }
 
-fn command_result(output: std::process::Output) -> CommandResult {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        !stderr.contains("purity-completion-disagreement"),
-        "classifier-pure completion regression is an e2e bug: {stderr}"
-    );
-    CommandResult {
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        status: output.status,
+impl From<std::process::Output> for CommandResult {
+    fn from(output: std::process::Output) -> Self {
+        Self {
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            status: output.status,
+        }
     }
 }
 
@@ -1540,31 +1272,52 @@ pub fn run_source_only_validate(
     source_file: &Path,
     extra_args: &[&str],
 ) -> CommandResult {
-    let bin = debundler_path();
-    let output = Command::new(&bin)
-        .args(["spec", "validate", "--modules"])
-        .arg(modules_root)
-        .arg("--source-file")
-        .arg(source_file)
-        .arg("--report-only")
-        .args(extra_args)
-        .output()
-        .unwrap_or_else(|e| panic!("spawn debundler {}: {e}", bin.display()));
-    command_result(output)
+    CommandResult::from(source_only_validate_output(
+        modules_root,
+        source_file,
+        extra_args,
+    ))
+}
+
+/// Run the source-only preflight and parse its JSON report after a successful exit.
+pub fn run_source_only_validate_json(modules_root: &Path, source_file: &Path) -> Value {
+    let output = source_only_validate_output(modules_root, source_file, &["--format", "json"]);
+    process::assert_success(&output);
+    parse_stdout_json(&output)
+}
+
+fn source_only_validate_output(
+    modules_root: &Path,
+    source_file: &Path,
+    extra_args: &[&str],
+) -> std::process::Output {
+    debundle_fixture_output(
+        Command::new(debundler_path())
+            .args(["spec", "validate", "--modules"])
+            .arg(modules_root)
+            .arg("--source-file")
+            .arg(source_file)
+            .arg("--report-only")
+            .args(extra_args),
+        source_file,
+    )
+    .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// `debundle spec match-selector --source-file <source_file> --match <selector>
 /// --format json`, parsed; panics on a non-zero exit.
 pub fn run_match_selector(source_file: &Path, selector: &str, extra_args: &[&str]) -> Value {
     let bin = debundler_path();
-    let result = command_result(
-        Command::new(&bin)
-            .args(["spec", "match-selector", "--source-file"])
-            .arg(source_file)
-            .args(["--match", selector, "--format", "json"])
-            .args(extra_args)
-            .output()
-            .unwrap_or_else(|e| panic!("spawn debundler {}: {e}", bin.display())),
+    let result = CommandResult::from(
+        debundle_fixture_output(
+            Command::new(&bin)
+                .args(["spec", "match-selector", "--source-file"])
+                .arg(source_file)
+                .args(["--match", selector, "--format", "json"])
+                .args(extra_args),
+            source_file,
+        )
+        .unwrap_or_else(|e| panic!("{e}")),
     );
     assert!(
         result.status.success(),
@@ -1582,7 +1335,7 @@ pub fn run_match_selector(source_file: &Path, selector: &str, extra_args: &[&str
 }
 
 /// The `outcomes` of the `static/app` chunk's `selector_diagnostics.json`
-/// under a `debundle run --dry-run` report root.
+/// under a `debundle-run --dry-run` report root.
 pub fn read_selector_outcomes(report_root: &Path) -> Vec<Value> {
     read_chunk_selector_outcomes(report_root, "static/app")
 }
@@ -1596,7 +1349,7 @@ pub fn read_chunk_selector_outcomes(report_root: &Path, chunk: &str) -> Vec<Valu
         .clone()
 }
 
-/// The outcome lines of a `debundle run` stderr report, each from its `[kind]` tag on.
+/// The outcome lines of a `debundle-run` stderr report, each from its `[kind]` tag on.
 pub fn reported_outcome_lines(stderr: &str) -> Vec<String> {
     stderr
         .lines()
@@ -1669,19 +1422,21 @@ pub fn find_outcome<'a>(outcomes: &'a [Value], kind: &str, export_name: &str) ->
 }
 
 fn spawn_transform_with_args(spec_path: &Path, extra_args: &[&str]) -> CommandResult {
-    let bin = debundler_path();
-    command_result(
-        Command::new(&bin)
-            .arg("run")
-            .arg("--spec")
-            .arg(spec_path)
-            .args(extra_args)
-            .output()
-            .unwrap_or_else(|e| panic!("spawn debundler {}: {e}", bin.display())),
+    let bin = runner_path();
+    CommandResult::from(
+        case_commands::debundle_fixture_output(
+            Command::new(&bin)
+                .current_dir(spec_path.parent().expect("fixture spec parent"))
+                .arg("--spec")
+                .arg(spec_path)
+                .args(extra_args),
+            spec_path,
+        )
+        .unwrap_or_else(|e| panic!("spawn debundler {}: {e}", bin.display())),
     )
 }
 
-/// Run `debundle run --spec <path> [--package-root <name>=<dir> ...]` and return its
+/// Run `debundle-run --spec <path> [--package-root <name>=<dir> ...]` and return its
 /// captured stdio + exit status. Used by tests that exercise pipeline stages
 /// outside the logical-modules harness in [`run_fixture`].
 pub fn run_debundler(spec_path: &Path, package_roots: &[(&str, &Path)]) -> CommandResult {
@@ -1693,217 +1448,21 @@ pub fn run_debundler_with_args(
     package_roots: &[(&str, &Path)],
     extra_args: &[&str],
 ) -> CommandResult {
-    let bin = debundler_path();
+    let bin = runner_path();
     let mut command = Command::new(&bin);
-    command.arg("run").arg("--spec").arg(spec_path);
+    command.arg("--spec").arg(spec_path);
     command.args(extra_args);
     for (name, dir) in package_roots {
         command
             .arg("--package-root")
             .arg(format!("{name}={}", dir.display()));
     }
-    command_result(
-        command
-            .output()
+    let hint = case_commands::command_hint(&command);
+    if !hint.as_os_str().is_empty() {
+        command.current_dir(&hint);
+    }
+    CommandResult::from(
+        case_commands::debundle_fixture_output(&mut command, spec_path)
             .unwrap_or_else(|e| panic!("spawn debundler {}: {e}", bin.display())),
     )
-}
-
-/// A tree-authored spec over several chunks: `chunks` are `(chunk id,
-/// source)`, `module_roots` are `(tree root, chunk id)`, and `modules` are
-/// `(path below the modules root, module YAML)`. Every chunk is inlined into
-/// its entry when unassigned; the first chunk is `main_chunk_id`.
-pub struct TreeFixture<'a> {
-    pub chunks: &'a [(&'a str, &'a str)],
-    pub module_roots: &'a [(&'a str, &'a str)],
-    pub modules: &'a [(&'a str, &'a str)],
-}
-
-pub struct TreeRun {
-    _root: TempDir,
-    pub out_root: PathBuf,
-    pub report_root: PathBuf,
-    pub result: CommandResult,
-}
-
-impl TreeRun {
-    pub fn root(&self) -> &Path {
-        self._root.path()
-    }
-}
-
-/// The `--tree-{config,modules,vendor-marks,source-root}` arguments for the
-/// tree-fixture layout [`run_tree_fixture`] writes under `root`.
-pub fn tree_spec_args(root: &Path) -> [OsString; 8] {
-    [
-        "--tree-config".into(),
-        root.join("spec_config.yaml").into(),
-        "--tree-modules".into(),
-        root.join("modules").into(),
-        "--tree-vendor-marks".into(),
-        root.join("vendor_marks.yaml").into(),
-        "--tree-source-root".into(),
-        root.into(),
-    ]
-}
-
-/// Writes `fixture` and runs `debundle run` on it in tree form with
-/// `extra_args`, writing the JS tree.
-/// A tree fixture for tests whose queries require full graph reports.
-pub fn run_tree_graph_fixture(fixture: &TreeFixture<'_>, extra_args: &[&str]) -> TreeRun {
-    let args = std::iter::once("--graphs")
-        .chain(extra_args.iter().copied())
-        .collect::<Vec<_>>();
-    run_tree_fixture(fixture, &args)
-}
-
-pub fn run_tree_fixture(fixture: &TreeFixture<'_>, extra_args: &[&str]) -> TreeRun {
-    let root = TempDir::with_prefix(current_test_prefix()).expect("create tempdir");
-    let snapshot = root.path().join("snapshot");
-    let modules = root.path().join("modules");
-    fs::create_dir_all(&modules).expect("create modules root");
-    let out_root = root.path().join("out");
-    let mut js_list = String::new();
-    let mut unassigned_mode = String::new();
-    for (chunk, source) in fixture.chunks {
-        write_text_file(&snapshot.join(format!("{chunk}.js")), source);
-        js_list.push_str(&format!("{chunk}.js\n"));
-        unassigned_mode.push_str(&format!("  {chunk}: {{ kind: inline_in_entry }}\n"));
-    }
-    write_text_file(&root.path().join("js-files.txt"), &js_list);
-    let module_roots = if fixture.module_roots.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "module_roots:\n{}",
-            fixture
-                .module_roots
-                .iter()
-                .map(|(tree, chunk)| format!("  {tree}: {chunk}\n"))
-                .collect::<String>()
-        )
-    };
-    for (tree, _) in fixture.module_roots {
-        fs::create_dir_all(modules.join(tree)).expect("create chunk module root");
-    }
-    for (path, body) in fixture.modules {
-        write_text_file(&modules.join(path), body);
-    }
-    let config = root.path().join("spec_config.yaml");
-    write_text_file(
-        &config,
-        &format!(
-            "main_chunk_id: {}\n{module_roots}inputs:\n  root: snapshot\n  \
-             js_list_path: js-files.txt\nwrite_js_tree: true\nunassigned_mode:\n{unassigned_mode}",
-            fixture.chunks[0].0,
-        ),
-    );
-    let vendor_marks = root.path().join("vendor_marks.yaml");
-    write_text_file(&vendor_marks, "vendor_marks: []\n");
-    let bin = debundler_path();
-    let output = Command::new(&bin)
-        .arg("run")
-        .args(tree_spec_args(root.path()))
-        .arg("--out-root")
-        .arg(&out_root)
-        .args(extra_args)
-        .output()
-        .unwrap_or_else(|e| panic!("spawn debundler {}: {e}", bin.display()));
-    TreeRun {
-        report_root: out_root.join("reports").join("tree"),
-        out_root,
-        result: command_result(output),
-        _root: root,
-    }
-}
-
-fn run_node_script(path: &Path) -> CommandResult {
-    let node = node_path();
-    command_result(
-        Command::new(&node)
-            .arg(path)
-            .output()
-            .unwrap_or_else(|e| panic!("spawn node {}: {e}", node.display())),
-    )
-}
-
-/// With `DEBUNDLE_TV_AUDIT` (the L4c discrepancy audit, beside the CLI's
-/// `debundle_tv_audit/` records), write whether the source and the emitted
-/// entry behave the same under Node, with the effect verdict of the run that
-/// emitted it, to `$TEST_UNDECLARED_OUTPUTS_DIR/debundle_node_parity/`.
-fn audit_node_parity(kind: &str, source: &Path, entry: &Path, effect_report: &Path) {
-    let Some(dir) = std::env::var_os("DEBUNDLE_TV_AUDIT")
-        .and_then(|_| std::env::var_os("TEST_UNDECLARED_OUTPUTS_DIR"))
-    else {
-        return;
-    };
-    static SEQUENCE: AtomicUsize = AtomicUsize::new(0);
-    let dir = PathBuf::from(dir).join("debundle_node_parity");
-    let run = |path: &Path| {
-        let result = run_node_script(path);
-        serde_json::json!({
-            "code": result.status.code(),
-            "stdout": result.stdout,
-            "error": result.stderr.lines().find(|line| line.contains("Error")),
-        })
-    };
-    let effect = fs::read_to_string(effect_report).ok().map(|text| {
-        let report: Value = serde_json::from_str(&text).expect("effect report JSON");
-        serde_json::json!({
-            "legacy_gate_accepts": report["legacy_gate_accepts"],
-            "status": report["decision"]["status"],
-            "swapped_pairs": report["swapped_pairs"],
-            "emitted_order": report["emitted_order"],
-        })
-    });
-    let record = serde_json::json!({
-        "test": current_test_prefix(),
-        "kind": kind,
-        "source": run(source),
-        "emitted": entry.exists().then(|| run(entry)),
-        "effect": effect,
-    });
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(
-        dir.join(format!(
-            "{}-{}.json",
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        )),
-        record.to_string(),
-    )
-    .unwrap();
-}
-
-/// `audit_node_parity` for a refused fixture: rerun it with
-/// `--emit-on-rejection` into a sibling output root, restoring the refused
-/// run's reports for the caller's assertions.
-fn audit_rejected_node_parity(setup: &PreparedFixture, args: &[&str], chunk_id: &str) {
-    if std::env::var_os("DEBUNDLE_TV_AUDIT").is_none() || args.contains(&"--emit-on-rejection") {
-        return;
-    }
-    let refused = setup.out_root.with_extension("refused");
-    let emitted = setup.out_root.with_extension("emitted");
-    fs::rename(&setup.out_root, &refused).unwrap();
-    let rerun =
-        spawn_transform_with_args(&setup.spec_path, &[args, &["--emit-on-rejection"]].concat());
-    if setup.out_root.exists() {
-        fs::rename(&setup.out_root, &emitted).unwrap();
-    }
-    fs::rename(&refused, &setup.out_root).unwrap();
-    // Only a gate-only refusal (exit 3) lowers a runnable-shaped tree.
-    if rerun.status.code() == Some(3) {
-        audit_node_parity(
-            "rejected",
-            &setup.snapshot_root.join(format!("{chunk_id}.js")),
-            &emitted
-                .join(APP_DIR)
-                .join(path_from_module_path(chunk_id))
-                .join("entry.js"),
-            &emitted
-                .join(setup.report_root.strip_prefix(&setup.out_root).unwrap())
-                .join(chunk_id)
-                .join("effect_translation_validation.json"),
-        );
-    }
 }

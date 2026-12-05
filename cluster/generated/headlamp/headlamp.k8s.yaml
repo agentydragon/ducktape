@@ -1,6 +1,8 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "*", "controlledValues": "RequestsOnly"}]}'
   labels:
     goldilocks.fairwinds.com/vpa-update-mode: auto
   name: headlamp
@@ -28,7 +30,7 @@ spec:
         kind: HelmRepository
         name: headlamp
         namespace: headlamp
-      version: 0.45.0
+      version: 0.46.0
   install:
     remediation:
       retries: 3

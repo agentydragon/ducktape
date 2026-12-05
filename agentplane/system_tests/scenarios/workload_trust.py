@@ -3,7 +3,7 @@
 A Certificate anyone may request from `cluster-internal-ca`, naming a live Sandbox's exact Runtime
 URI, its WorkloadCredential's, with client auth, must not authenticate to the egress proxy's forward
 listener; one naming the Runner Gateway must not authenticate to a runner's control listener; one
-naming a runner, served at that runner's address, must not authenticate to the Gateway dialing it.
+naming a runner, served at that runner's address, must not authenticate to the Environments proxy dialing it.
 The real credential, presented the same way, is the positive anchor: it shows the probe reaches the
 verifier and that only the issuer differs.
 """
@@ -22,22 +22,22 @@ from enum import StrEnum
 from pathlib import Path
 from uuid import uuid4
 
-import yaml
-
 from agentplane.crd_group import GROUP
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.sandbox_resource import SANDBOX_API_VERSION
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.port_forward import PortForward, async_port_forward
+from agentplane.system_tests.driver.dispatcher_transport import forward
+from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, scenario_identity
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE
+from agentplane.system_tests.driver.sandbox_object import create_sandbox_object
 from agentplane.system_tests.driver.tls import service_root_certificates
 
 # cluster/cdk8s/agentplane/egress.py: `proxy()` and its listener port.
 _PROXY_SERVICE = "service/egress"
 _PROXY_PORT = 8888
-# cluster/cdk8s/agentplane/runner_gateway.py `GATEWAY_TLS_SECRET`, and the runner's control port.
-_GATEWAY_SECRET = "agentplane-runner-gateway-tls"
-_GATEWAY_URI = "spiffe://agentplane/runner-gateway"
+# cluster/cdk8s/agentplane/sandbox_controller.py issues the proxy's Runtime client credential.
+_RUNTIME_PROXY_SECRET = "environments-runtime-proxy-client-workload-tls"
+_RUNTIME_PROXY_URI = "spiffe://agentplane/runtime-proxy"
 _RUNNER_CONTROL_PORT = 9090
 _HTTP2_PREFACE = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
 # An empty SETTINGS frame: length 0, type 0x4, no flags, stream 0.
@@ -134,17 +134,10 @@ async def a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(
     own = await _secret_pem(cluster, cluster.namespace, credential)
 
     roots = await service_root_certificates(cluster)
-    forward = PortForward(
-        cluster.command("port-forward"),
-        resource=_PROXY_SERVICE,
-        local_address="127.0.0.1",
-        local_port=None,
-        remote_port=_PROXY_PORT,
-    )
     # The k3s fixture adds this DNS name to the proxy's SVID for Python clients.
     server_name = f"egress-admin.{cluster.namespace}.svc.cluster.local"
     authority = f"llm-ingress.{cluster.namespace}.svc.cluster.local:8080"
-    async with async_port_forward(forward) as target:
+    async with forward(cluster, _PROXY_SERVICE, remote_port=_PROXY_PORT) as target:
 
         async def answers(certificate: tuple[bytes, bytes]) -> bool:
             return await _answers_connect(
@@ -205,32 +198,25 @@ class RunnerControlRoute(StrEnum):
 async def _runner_control_target(cluster: Cluster, pod: str, route: RunnerControlRoute) -> AsyncIterator[str]:
     match route:
         case RunnerControlRoute.PORT_FORWARD:
-            forward = PortForward(
-                cluster.command("port-forward"),
-                resource=f"pod/{pod}",
-                local_address="127.0.0.1",
-                local_port=None,
-                remote_port=_RUNNER_CONTROL_PORT,
-            )
-            async with async_port_forward(forward) as target:
+            async with forward(cluster, f"pod/{pod}", remote_port=_RUNNER_CONTROL_PORT) as target:
                 yield target
         case RunnerControlRoute.POD_IP:
             address = (await _object(cluster, "pod", pod))["status"]["podIP"]
             yield f"{address}:{_RUNNER_CONTROL_PORT}"
 
 
-async def a_cluster_ca_leaf_naming_the_gateway_is_refused_by_the_runner(
+async def a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_runner(
     cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor, *, route: RunnerControlRoute
 ) -> None:
-    impostor = await _cluster_ca_leaf(cluster, _GATEWAY_URI)
-    gateway = await _secret_pem(cluster, cluster.namespace, _GATEWAY_SECRET)
+    impostor = await _cluster_ca_leaf(cluster, _RUNTIME_PROXY_URI)
+    proxy = await _secret_pem(cluster, cluster.namespace, _RUNTIME_PROXY_SECRET)
     roots = await service_root_certificates(cluster)
     async with _runner_control_target(cluster, view.kubernetes_diagnostics.pod.name, route) as target:
-        assert await _answers_http2(target, roots=roots, certificate=gateway), "the Gateway's own SVID was refused"
+        assert await _answers_http2(target, roots=roots, certificate=proxy), "the proxy's own SVID was refused"
         assert not await _answers_http2(target, roots=roots, certificate=impostor), (
-            f"a cluster-internal-ca leaf naming {_GATEWAY_URI} authenticated to a runner's control listener"
+            f"a cluster-internal-ca leaf naming {_RUNTIME_PROXY_URI} authenticated to a runner's control listener"
         )
-    # The Gateway's own connection still holds: a Sandbox is Ready only while its runner is connected.
+    # The Controller's independent Runtime observation still reports the Sandbox Ready.
     await cluster.kubectl(
         "wait",
         f"sandbox.agentplane.allegedly.works/{view.target.name}",
@@ -267,26 +253,26 @@ async def _put_tls_secret(cluster: Cluster, name: str, crt: bytes, key: bytes) -
     )
 
 
-async def _gateway_handshake_failures(cluster: Cluster, sandbox: str) -> list[str]:
-    """The errors of the Gateway's failed attempts to observe `sandbox`'s runner."""
+async def _proxy_handshake_failures(cluster: Cluster, sandbox: str) -> list[str]:
+    """The errors of the Environments proxy's failed attempts to observe `sandbox`'s runner."""
     logs = await cluster.kubectl(
-        "logs", "-l", "app.kubernetes.io/name=runner-gateway", "--tail=-1", "--since=10m", "--prefix=false"
+        "logs", "-l", "app.kubernetes.io/name=environments", "--tail=-1", "--since=10m", "--prefix=false"
     )
     failures = []
     for line in logs.splitlines():
         with contextlib.suppress(json.JSONDecodeError):
             record = json.loads(line)
-            if record.get("msg") == "runner observer reconnecting" and record.get("sandbox") == sandbox:
+            if record.get("msg") == "Environment Runtime observer reconnecting" and record.get("sandbox") == sandbox:
                 failures.append(record["error"])
     return failures
 
 
-async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_the_gateway(
+async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
     cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
 ) -> None:
     """A Sandbox whose own Runtime serves a `cluster-internal-ca` leaf naming its runner URI: the
-    Gateway dials it at the runner's Pod address and fails the TLS handshake, and the Sandbox is not
-    Ready. Swapping the same file to the Sandbox's own credential makes it Ready, so the Gateway was
+    Environments dials it at the runner's Pod address and fails the TLS handshake, and the Sandbox is not
+    Ready. Swapping the same file to the Sandbox's own credential makes it Ready, so Environments was
     dialing that address and only the issuer differed. The real runner `view` stays connected."""
     name = f"systest-impostor-{uuid4().hex[:8]}"
     base = await _object(cluster, f"sandboxtemplates.{GROUP}", POD_TEMPLATE)
@@ -308,10 +294,8 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_the_gateway(
     ]
     # Kubelet holds the Pod until the Secret exists, which needs the URI the controller allocates.
     pod["volumes"].append({"name": "impostor-leaf", "secret": {"secretName": name}})
-    gateway_settings = yaml.safe_load(
-        (await _object(cluster, "configmap", "runner-gateway-settings"))["data"]["settings.yaml"]
-    )
     async with contextlib.AsyncExitStack() as cleanup:
+        identity = await cleanup.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
         await cluster.kubectl(
             "create",
             "-f",
@@ -336,21 +320,7 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_the_gateway(
             },
         )
         cleanup.push_async_callback(cluster.kubectl, "delete", f"sandboxtemplates.{GROUP}", name, "--wait=false")
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": SANDBOX_API_VERSION,
-                "kind": "Sandbox",
-                "metadata": {"name": name, "namespace": cluster.namespace},
-                "spec": {
-                    "template": name,
-                    "running": True,
-                    "policySets": gateway_settings["environment_default_policy_sets"],
-                },
-            },
-        )
+        await create_sandbox_object(cluster, name, template=name, identity=identity["name"], running=True)
         cleanup.push_async_callback(cluster.kubectl, "delete", "secret", name, "--wait=false")
         cleanup.push_async_callback(cluster.kubectl, "delete", f"sandboxes.{GROUP}", name, "--timeout=300s")
         # The Sandbox's WorkloadCredential, once issued, names the Runtime's URI and its own key pair's Secret.
@@ -364,10 +334,13 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_the_gateway(
         uri, own_secret = status["uri"], status["secretName"]
         impostor = await _cluster_ca_leaf(cluster, uri, ("digital signature", "server auth", "client auth"))
         await _put_tls_secret(cluster, name, *impostor)
+        # Restore a trusted leaf before deletion even when a trust assertion fails.
+        own = await _secret_pem(cluster, cluster.namespace, own_secret)
+        cleanup.push_async_callback(_put_tls_secret, cluster, name, *own)
 
         async with asyncio.timeout(READY_SECONDS):
             while True:
-                failures = await _gateway_handshake_failures(cluster, name)
+                failures = await _proxy_handshake_failures(cluster, name)
                 if any("authentication handshake failed" in error for error in failures):
                     break
                 await asyncio.sleep(2)
@@ -375,9 +348,9 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_the_gateway(
         ready = {c["type"]: c["status"] for c in sandbox["status"].get("conditions", [])}.get("Ready")
         assert ready != "True", f"a Sandbox serving a cluster-internal-ca leaf naming {uri} is Ready"
 
-        await _put_tls_secret(cluster, name, *await _secret_pem(cluster, cluster.namespace, own_secret))
+        await _put_tls_secret(cluster, name, *own)
         await cluster.kubectl("wait", f"sandboxes.{GROUP}/{name}", "--for=condition=Ready=True", "--timeout=300s")
-    # The Gateway's real runner connection still holds: a Sandbox is Ready only while its runner is connected.
+    # The Controller's independent observer still sees the healthy Runtime.
     await cluster.kubectl(
         "wait",
         f"sandbox.agentplane.allegedly.works/{view.target.name}",

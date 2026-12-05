@@ -44,11 +44,23 @@ def test_sync_push_rejects_stale_source_and_noop_does_not_commit(
         git(writer, "push", "origin", "devel")
     remote_before = git(origin, "rev-parse", "devel")
     (runner / "nix/artifact-pins.json").write_text("selected for checked-out source\n")
-    workflow = yaml.safe_load(
-        (Runfiles.CreateOrRaise().root() / "ducktape/.github/workflows/sync-pins.yml").read_text()
-    )
-    script = workflow["jobs"]["sync"]["steps"][-1]["run"].replace("${{ steps.sync.outputs.updated }}", "example")
-    env = os.environ | {"APP_TOKEN": "test", "APP_SLUG": "test", "APP_USER_ID": "1", "GITHUB_REPOSITORY": "test/repo"}
+    workspace = Runfiles.CreateOrRaise().root() / "ducktape"
+    workflow = yaml.safe_load((workspace / ".github/workflows/sync-pins.yml").read_text())
+    step = workflow["jobs"]["sync"]["steps"][-1]
+    assert step["uses"] == "./.github/actions/commit-and-push-as-app"
+    action = yaml.safe_load((workspace / step["uses"] / "action.yml").read_text())
+    script = action["runs"]["steps"][0]["run"]
+    inputs = step["with"]
+    env = os.environ | {
+        "APP_TOKEN": "test",
+        "APP_SLUG": "test",
+        "APP_USER_ID": "1",
+        "GITHUB_REPOSITORY": "test/repo",
+        "PATHS": inputs["paths"],
+        "MESSAGE": inputs["message"].replace("${{ steps.sync.outputs.updated }}", "example"),
+        "BRANCH": inputs["branch"],
+        "REBASE_BEFORE_PUSH": inputs["rebase"],
+    }
     result = subprocess.run(
         ["bash", "-e", "-c", script], cwd=runner, env=env, capture_output=True, text=True, check=False
     )
@@ -66,7 +78,7 @@ def test_sync_push_rejects_stale_source_and_noop_does_not_commit(
         )
         assert result.returncode == 0, result.stderr
         assert git(runner, "rev-parse", "HEAD") == promoted
-        assert "No pin changes" in result.stdout
+        assert "Nothing changed" in result.stdout
 
 
 if __name__ == "__main__":

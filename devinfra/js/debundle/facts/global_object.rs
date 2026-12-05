@@ -1,5 +1,6 @@
+use super::statement_facts::{DataflowOpacityCause, StatementFacts, StructuralStatementFacts};
 use super::*;
-use crate::inference::{FactContext, IterativeInference, IterativeRules};
+use inference::{FactContext, IterativeInference, IterativeRules};
 
 /// Identifier names that, when not shadowed by a chunk-top-level
 /// declaration or import, evaluate to the global object in the
@@ -13,14 +14,12 @@ const GLOBAL_OBJECT_ALIASES: [&str; 5] = ["globalThis", "window", "self", "frame
 /// top-level statement are not detected; treating such an access as
 /// global only over-approximates the cell sets (extra `Sequenced`
 /// edges), which is sound.
-pub(crate) fn unshadowed_global_object_aliases(
-    body: &[TopLevelItemView<'_>],
-) -> BTreeSet<&'static str> {
+pub fn unshadowed_global_object_aliases(body: &[TopLevelItemView<'_>]) -> BTreeSet<&'static str> {
     unshadowed_global_names(body, &GLOBAL_OBJECT_ALIASES)
 }
 
 /// The subset of `names` no chunk-top-level declaration or import shadows.
-pub(crate) fn unshadowed_global_names(
+pub fn unshadowed_global_names(
     body: &[TopLevelItemView<'_>],
     names: &[&'static str],
 ) -> BTreeSet<&'static str> {
@@ -32,12 +31,7 @@ pub(crate) fn unshadowed_global_names(
         }
         if let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) = item {
             for spec in &import.specifiers {
-                let local = match spec {
-                    ImportSpecifier::Named(named) => named.local.sym.as_ref(),
-                    ImportSpecifier::Default(default) => default.local.sym.as_ref(),
-                    ImportSpecifier::Namespace(namespace) => namespace.local.sym.as_ref(),
-                };
-                declared.insert(local.to_string());
+                declared.insert(spec.local().sym.to_string());
             }
         }
     }
@@ -81,6 +75,7 @@ pub(crate) fn apply_global_escape_taint(
         type Fact = ();
         type Rule = usize;
 
+        type MergeScratch = ();
         fn evaluate(&self, index: &usize, context: &mut impl FactContext<Self::Key, Self::Fact>) {
             let facts = &self.0[*index];
             let escaped = context.read(Key::Statement(*index)).is_some()
@@ -161,7 +156,7 @@ impl Visit for GlobalObjectEscapeFinder<'_> {
 /// statement's summary is complete for them; any other use (a value position,
 /// a write, a dynamic key) keeps the havoc. Bodies that run later reach the
 /// global object through their own callers' opaque-call havoc.
-pub(crate) fn resolve_global_alias_escape(
+pub fn resolve_global_alias_escape(
     item: &ModuleItem,
     global_object_names: &BTreeSet<&'static str>,
     aliases: &BTreeSet<Id>,
@@ -172,8 +167,7 @@ pub(crate) fn resolve_global_alias_escape(
         aliases,
         reads: BTreeSet::new(),
         escaped: false,
-        lazy_depth: 0,
-        past_await: false,
+        position: LazyPosition::default(),
     };
     item.visit_with(&mut uses);
     if !uses.escaped {
@@ -191,17 +185,12 @@ struct GlobalAliasUses<'a> {
     aliases: &'a BTreeSet<Id>,
     reads: BTreeSet<String>,
     escaped: bool,
-    lazy_depth: u32,
-    past_await: bool,
+    position: LazyPosition,
 }
 
 impl LazyBoundary for GlobalAliasUses<'_> {
-    fn lazy_depth_mut(&mut self) -> &mut u32 {
-        &mut self.lazy_depth
-    }
-
-    fn past_await_mut(&mut self) -> &mut bool {
-        &mut self.past_await
+    fn position(&mut self) -> &mut LazyPosition {
+        &mut self.position
     }
 }
 
@@ -219,7 +208,7 @@ impl GlobalAliasUses<'_> {
 
 impl Visit for GlobalAliasUses<'_> {
     fn visit_ident(&mut self, ident: &Ident) {
-        if self.lazy_depth == 0
+        if self.position.depth == 0
             && (self.aliases.contains(&ident.to_id())
                 || self.global_object_names.contains(ident.sym.as_ref()))
         {
@@ -228,13 +217,13 @@ impl Visit for GlobalAliasUses<'_> {
     }
 
     fn visit_member_expr(&mut self, member: &MemberExpr) {
-        if self.lazy_depth == 0 && self.is_global_name(&member.obj) {
+        if self.position.depth == 0 && self.is_global_name(&member.obj) {
             if let MemberProp::Computed(key) = &member.prop {
                 key.visit_with(self);
             }
             return;
         }
-        if self.lazy_depth == 0 && self.is_alias(&member.obj) {
+        if self.position.depth == 0 && self.is_alias(&member.obj) {
             match &member.prop {
                 MemberProp::Ident(key) => {
                     self.reads.insert(key.sym.to_string());
@@ -257,7 +246,7 @@ impl Visit for GlobalAliasUses<'_> {
 
     fn visit_assign_expr(&mut self, assign: &AssignExpr) {
         // A write through an alias stays opaque.
-        if self.lazy_depth == 0
+        if self.position.depth == 0
             && let Some(binding_targets::SimpleWriteTarget::Member(member)) =
                 binding_targets::simple_write_target(&assign.left)
             && self.is_alias(&member.obj)
@@ -268,9 +257,9 @@ impl Visit for GlobalAliasUses<'_> {
     }
 
     fn visit_update_expr(&mut self, update: &UpdateExpr) {
-        if self.lazy_depth == 0
+        if self.position.depth == 0
             && let Some(binding_targets::SimpleWriteTarget::Member(member)) =
-                binding_targets::simple_update_target(&update.arg)
+                binding_targets::simple_write_target_expr(&update.arg)
             && self.is_alias(&member.obj)
         {
             self.escaped = true;
@@ -279,7 +268,7 @@ impl Visit for GlobalAliasUses<'_> {
     }
 
     fn visit_unary_expr(&mut self, unary: &UnaryExpr) {
-        if self.lazy_depth == 0
+        if self.position.depth == 0
             && unary.op == UnaryOp::Delete
             && let Expr::Member(member) = unary.arg.unwrap_parens()
             && self.is_alias(&member.obj)
@@ -289,25 +278,7 @@ impl Visit for GlobalAliasUses<'_> {
         unary.visit_children_with(self);
     }
 
-    fn visit_function(&mut self, node: &Function) {
-        lazy_visit_function(self, node);
-    }
-
-    fn visit_arrow_expr(&mut self, node: &ArrowExpr) {
-        lazy_visit_arrow_expr(self, node);
-    }
-
-    fn visit_method_prop(&mut self, node: &MethodProp) {
-        lazy_visit_method_prop(self, node);
-    }
-
-    fn visit_getter_prop(&mut self, node: &GetterProp) {
-        lazy_visit_getter_prop(self, node);
-    }
-
-    fn visit_setter_prop(&mut self, node: &SetterProp) {
-        lazy_visit_setter_prop(self, node);
-    }
+    impl_lazy_callable_visits!();
 
     fn visit_class_member(&mut self, member: &ClassMember) {
         lazy_visit_class_member(self, member);

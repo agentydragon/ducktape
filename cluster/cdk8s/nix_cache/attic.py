@@ -13,20 +13,18 @@ from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ClusterRole, ClusterRolePolicyRule, ServiceAccount, k8s
-from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecPostgresql
-from cnpg_database_crds.io.cnpg.postgresql import DatabaseSpecCluster, DatabaseSpecDatabaseReclaimPolicy
+from cnpg_cluster_crds.io.cnpg.postgresql import Cluster, ClusterSpecPostgresql
 from constructs import Construct
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
     ExternalSecretSpecTargetDeletionPolicy,
     ExternalSecretSpecTargetTemplate,
-    ExternalSecretSpecTargetTemplateEngineVersion,
 )
 
-from cluster.cdk8s import api_resource, external_creds, namespaces, node_scheduling
+from cluster.cdk8s import api_resource, external_creds, namespaces, node_scheduling, piraeus_storage, public_web_pki
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.config_format import yaml_config
-from cluster.cdk8s.external_secrets.kubernetes_store import secret_store
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.forgejo_registry import pull_credentials
 from cluster.cdk8s.gateway import https_route
@@ -34,10 +32,11 @@ from cluster.cdk8s.github_secrets_sync import workspace
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.nix_cache import ci_token
-from cluster.cdk8s.providers.cnpg.database import Database
-from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
+from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.volume_claim import volume_claim
+from cluster.cdk8s.vpa_policy import VPA_RESOURCE_POLICY_ANNOTATION, ContainerPolicy, resource_policy_annotation
 from cluster.rotators.attic_jwt_rotation.config import (
     Config,
     KubernetesDestination,
@@ -64,7 +63,7 @@ _ROTATOR_IMAGE = "git.allegedly.works/ducktape-ci/attic-jwt-rotation:unset"
 _ROTATORS_CONFIG_MAP = "attic-rotators-config"
 _NEXT = "attic-next"
 _NEXT_CONFIG_MAP = "attic-local-config"
-_NEXT_DATABASE_SECRET = "attic-local-database"
+_CACHE_DATABASE = "attic_local"
 _NEXT_STORAGE = "attic-local-storage"
 _NEXT_LABELS = {"app.kubernetes.io/name": _NEXT}
 
@@ -146,21 +145,19 @@ NEXT_CONFIG_MAP = ConfigMapArgs(name=_NEXT_CONFIG_MAP, namespace=NAMESPACE, file
 
 
 ROTATORS_CONFIG_MAP = ConfigMapArgs(
-    name=_ROTATORS_CONFIG_MAP,
-    namespace=NAMESPACE,
-    data={"rotators.yaml": yaml_config(ROTATOR_CONFIG.model_dump(mode="json"))},
+    name=_ROTATORS_CONFIG_MAP, namespace=NAMESPACE, data={"rotators.yaml": yaml_config(ROTATOR_CONFIG)}
 )
 
 
-def _database(scope: Construct) -> None:
-    cluster.cluster(
+def _database(scope: Construct) -> Cluster:
+    return cluster.cluster(
         scope,
         "db",
         ref=DATABASE,
         image_name=None,
         profile=cluster.OVH_PIRAEUS_SSD,
         # Leave room for the old and replacement cache databases to coexist during migration.
-        size="16Gi",
+        size="24Gi",
         resize_in_use_volumes=True,
         instances=2,
         initdb=cluster.same_owner_initdb("attic"),
@@ -178,7 +175,7 @@ def _service(scope: Construct) -> None:
         scope,
         "service",
         metadata=k8s.ObjectMeta(name=SERVICE.name, namespace=NAMESPACE),
-        spec=k8s.ServiceSpec(type="ClusterIP", ports=[SERVICE.port.k8s_service_port()], selector=SERVICE.pods.selector),
+        spec=k8s.ServiceSpec(type="ClusterIP", ports=[SERVICE.k8s_service_port()], selector=SERVICE.pods.selector),
     )
     https_route(
         scope,
@@ -191,71 +188,40 @@ def _service(scope: Construct) -> None:
     )
 
 
-def _local_server(scope: Construct) -> None:
-    Database(
+def _local_server(scope: Construct, postgres: Cluster) -> None:
+    cluster.Database(
         scope,
         "local-database",
-        metadata=ApiObjectMetadata(name=_NEXT_DATABASE_SECRET, namespace=NAMESPACE),
-        cluster=DatabaseSpecCluster(name=DATABASE.name),
-        name="attic_local",
+        metadata=ApiObjectMetadata(name="attic-local-database", namespace=NAMESPACE),
+        cluster=postgres,
+        name=_CACHE_DATABASE,
         owner="attic",
-        database_reclaim_policy=DatabaseSpecDatabaseReclaimPolicy.RETAIN,
     )
-    reader = k8s.KubeServiceAccount(
-        scope, "local-db-reader", metadata=k8s.ObjectMeta(name="attic-local-db-reader", namespace=NAMESPACE)
-    )
-    k8s.KubeRole(
-        scope,
-        "local-db-reader-role",
-        metadata=k8s.ObjectMeta(name="attic-local-db-reader", namespace=NAMESPACE),
-        rules=[
-            k8s.PolicyRule(
-                api_groups=[""], resources=["secrets"], resource_names=[DATABASE.app_secret.name], verbs=["get"]
-            )
-        ],
-    )
-    k8s.KubeRoleBinding(
-        scope,
-        "local-db-reader-binding",
-        metadata=k8s.ObjectMeta(name="attic-local-db-reader", namespace=NAMESPACE),
-        role_ref=k8s.RoleRef(api_group="rbac.authorization.k8s.io", kind="Role", name="attic-local-db-reader"),
-        subjects=[k8s.Subject(kind="ServiceAccount", name="attic-local-db-reader", namespace=NAMESPACE)],
-    )
-    secret_store(
-        scope,
-        "local-db-store",
-        metadata=ApiObjectMetadata(name=_NEXT_DATABASE_SECRET, namespace=NAMESPACE),
-        reader=reader,
-    )
-    ExternalSecret(
-        scope,
-        "local-db-secret",
-        metadata=ApiObjectMetadata(name=_NEXT_DATABASE_SECRET, namespace=NAMESPACE),
-        refresh_interval="1h",
-        secret_store_ref=SecretStoreRef.namespaced(_NEXT_DATABASE_SECRET),
-        data=[remote_data(DATABASE.app_secret.name, "uri")],
-        creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
-        template=ExternalSecretSpecTargetTemplate(
-            engine_version=ExternalSecretSpecTargetTemplateEngineVersion.V2,
-            data={
-                "uri": '{{ if hasSuffix "/attic" .uri }}{{ trimSuffix "/attic" .uri }}/attic_local{{ else }}{{ fail "unexpected Attic database URI" }}{{ end }}'
-            },
-        ),
-    )
-    k8s.KubePersistentVolumeClaim(
+    volume_claim(
         scope,
         "local-storage",
-        metadata=k8s.ObjectMeta(name=_NEXT_STORAGE, namespace=NAMESPACE),
-        spec=k8s.PersistentVolumeClaimSpec(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="piraeus-hdd-2",
-            resources=k8s.VolumeResourceRequirements(requests={"storage": k8s.Quantity.from_string("100Gi")}),
-        ),
+        name=_NEXT_STORAGE,
+        namespace=NAMESPACE,
+        storage_class=piraeus_storage.HDD_REPLICATED,
+        size="100Gi",
     )
     k8s.KubeDeployment(
         scope,
         "candidate-deployment",
-        metadata=k8s.ObjectMeta(name=_NEXT, namespace=NAMESPACE),
+        metadata=k8s.ObjectMeta(
+            name=_NEXT,
+            namespace=NAMESPACE,
+            annotations={
+                # GC can inflate VPA's recommendation beyond every eligible HDD node's
+                # free reservation, leaving the single-replica cache unschedulable.
+                # Keep the existing memory reservation while VPA continues sizing CPU.
+                VPA_RESOURCE_POLICY_ANNOTATION: resource_policy_annotation(
+                    ContainerPolicy.cpu_and_memory_requests_only(
+                        "attic", memory_floor="1280Mi", memory_ceiling="1280Mi"
+                    )
+                )
+            },
+        ),
         spec=k8s.DeploymentSpec(
             replicas=1,
             strategy=k8s.DeploymentStrategy(type="Recreate"),
@@ -286,22 +252,19 @@ def _local_server(scope: Construct) -> None:
                                 # errors from every target while exposing the startup GC phases.
                                 # Do not enable tower_http::trace: it logs full request URIs.
                                 k8s.EnvVar(name="RUST_LOG", value="error,attic_server::gc=info"),
-                                SecretRef(namespace=NAMESPACE, name=_NEXT_DATABASE_SECRET)
-                                .key("uri")
-                                .env_var("ATTIC_SERVER_DATABASE_URL"),
+                                k8s.EnvVar(
+                                    name="ATTIC_SERVER_DATABASE_URL",
+                                    value=f"postgresql://{DATABASE.rw.authority}/{_CACHE_DATABASE}",
+                                ),
+                                DATABASE.app_secret.key("username").env_var("PGUSER"),
+                                DATABASE.app_secret.key("password").env_var("PGPASSWORD"),
                                 SecretRef(namespace=NAMESPACE, name="attic-jwt-token")
                                 .key("jwt-token")
                                 .env_var("ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64"),
                             ],
                             args=["-f", "/config/server.toml", "--mode", "monolithic"],
-                            ports=[SERVICE.port.k8s_container_port()],
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("50m"),
-                                    "memory": k8s.Quantity.from_string("1280Mi"),
-                                },
-                                limits={"memory": k8s.Quantity.from_string("4Gi")},
-                            ),
+                            ports=[SERVICE.k8s_container_port()],
+                            resources=container_resources(cpu="50m", memory="1280Mi", memory_limit="8Gi"),
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path="/config", read_only=True),
                                 k8s.VolumeMount(name="tmp", mount_path="/tmp"),
@@ -337,7 +300,7 @@ def _local_server(scope: Construct) -> None:
         scope,
         "candidate-service",
         metadata=k8s.ObjectMeta(name=_NEXT, namespace=NAMESPACE),
-        spec=k8s.ServiceSpec(type="ClusterIP", ports=[SERVICE.port.k8s_service_port()], selector=_NEXT_LABELS),
+        spec=k8s.ServiceSpec(type="ClusterIP", ports=[SERVICE.k8s_service_port()], selector=_NEXT_LABELS),
     )
     k8s.KubeJob(
         scope,
@@ -376,26 +339,23 @@ def _local_server(scope: Construct) -> None:
                             security_context=k8s.SecurityContext(
                                 allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
                             ),
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("100m"),
-                                    "memory": k8s.Quantity.from_string("128Mi"),
-                                },
-                                limits={"memory": k8s.Quantity.from_string("256Mi")},
-                            ),
+                            resources=container_resources(cpu="100m", memory="128Mi", memory_limit="256Mi"),
+                            env=[public_web_pki.SSL_CERT_FILE],
                             volume_mounts=[
-                                k8s.VolumeMount(name="cache-keys", mount_path="/secrets/cache-keys", read_only=True)
+                                k8s.VolumeMount(name="cache-keys", mount_path="/secrets/cache-keys", read_only=True),
+                                public_web_pki.VOLUME_MOUNT,
                             ],
                         )
                     ],
                     volumes=[
+                        public_web_pki.VOLUME,
                         k8s.Volume(
                             name="cache-keys",
                             secret=k8s.SecretVolumeSource(
                                 secret_name="attic-cache-keys",
                                 items=[k8s.KeyToPath(key=name, path=name) for name in ("main", "gaffer", "public")],
                             ),
-                        )
+                        ),
                     ],
                 )
             ),
@@ -406,36 +366,19 @@ def _local_server(scope: Construct) -> None:
 def _rotation(scope: Construct) -> None:
     # Flux owns the Secret's identity; only the rotator owns its data. Omitting
     # data and using Merge preserve rotator-owned fields on Flux reconciles.
-    k8s.KubeSecret(
-        scope,
-        "ci-writer-token",
-        metadata=k8s.ObjectMeta(
-            name=ci_token.WRITER.name,
-            namespace=ci_token.WRITER.namespace,
-            annotations={"kustomize.toolkit.fluxcd.io/ssa": "Merge"},
-        ),
-        type="Opaque",
-    )
-    k8s.KubeSecret(
-        scope,
-        "ci-reader-token",
-        metadata=k8s.ObjectMeta(
-            name=ci_token.READER.name,
-            namespace=ci_token.READER.namespace,
-            annotations={"kustomize.toolkit.fluxcd.io/ssa": "Merge"},
-        ),
-        type="Opaque",
-    )
-    k8s.KubeSecret(
-        scope,
-        "gaffer-ci-writer-token",
-        metadata=k8s.ObjectMeta(
-            name=ci_token.GAFFER_WRITER.name,
-            namespace=ci_token.GAFFER_WRITER.namespace,
-            annotations={"kustomize.toolkit.fluxcd.io/ssa": "Merge"},
-        ),
-        type="Opaque",
-    )
+    for construct_id, token in (
+        ("ci-writer-token", ci_token.WRITER),
+        ("ci-reader-token", ci_token.READER),
+        ("gaffer-ci-writer-token", ci_token.GAFFER_WRITER),
+    ):
+        k8s.KubeSecret(
+            scope,
+            construct_id,
+            metadata=k8s.ObjectMeta(
+                name=token.name, namespace=token.namespace, annotations={"kustomize.toolkit.fluxcd.io/ssa": "Merge"}
+            ),
+            type="Opaque",
+        )
     notification_role = ClusterRole(
         scope,
         "ci-token-notification",
@@ -543,10 +486,11 @@ def _rotation(scope: Construct) -> None:
                             automount_service_account_token=True,
                             restart_policy="OnFailure",
                             volumes=[
+                                public_web_pki.VOLUME,
                                 k8s.Volume(
                                     name="rotators-config",
                                     config_map=k8s.ConfigMapVolumeSource(name=_ROTATORS_CONFIG_MAP),
-                                )
+                                ),
                             ],
                             security_context=k8s.PodSecurityContext(
                                 run_as_non_root=True,
@@ -558,20 +502,15 @@ def _rotation(scope: Construct) -> None:
                                     name="rotate",
                                     image=_ROTATOR_IMAGE,
                                     args=["rotate", "--config", "/config/rotators.yaml"],
-                                    env=[_GITHUB_PAT.key("token").env_var("GIT_TOKEN")],
+                                    env=[_GITHUB_PAT.key("token").env_var("GIT_TOKEN"), public_web_pki.SSL_CERT_FILE],
                                     security_context=k8s.SecurityContext(
                                         allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
                                     ),
                                     volume_mounts=[
-                                        k8s.VolumeMount(name="rotators-config", mount_path="/config", read_only=True)
+                                        k8s.VolumeMount(name="rotators-config", mount_path="/config", read_only=True),
+                                        public_web_pki.VOLUME_MOUNT,
                                     ],
-                                    resources=k8s.ResourceRequirements(
-                                        requests={
-                                            "cpu": k8s.Quantity.from_string("100m"),
-                                            "memory": k8s.Quantity.from_string("256Mi"),
-                                        },
-                                        limits={"memory": k8s.Quantity.from_string("512Mi")},
-                                    ),
+                                    resources=container_resources(cpu="100m", memory="256Mi", memory_limit="512Mi"),
                                 )
                             ],
                         )
@@ -586,8 +525,8 @@ def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
     pull_credentials.forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
-    _database(chart)
+    postgres = _database(chart)
     _service(chart)
     _rotation(chart)
-    _local_server(chart)
+    _local_server(chart, postgres)
     return chart

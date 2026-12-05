@@ -1,7 +1,7 @@
 # Agentplane service boundaries
 
 The integration app is a user-facing composition layer, not a backend dependency. The former
-Sandbox Service is not deployed: the Runner Gateway's `EnvironmentService` accepts authenticated
+Sandbox Service is not deployed: the Sandbox Controller's `EnvironmentService` accepts authenticated
 management requests from the app and Action Service and writes Sandbox desired state to Kubernetes.
 The Sandbox Controller reconciles resources and owns
 `Sandbox.status`.
@@ -13,22 +13,20 @@ and shared infrastructure, never services to the app.
 
 ```mermaid
 flowchart LR
-    App[Integration app] -->|authenticated management facade| Gateway[Runner Gateway]
-    Gateway --> Kubernetes[Kubernetes API: Sandbox spec]
+    App[Integration app] -->|authenticated management facade| Controller[Sandbox Controller + EnvironmentService]
+    Controller --> Kubernetes[Kubernetes API: Sandbox spec]
     App -->|generated PolicyService facade| Policy[Policy Controller]
     Policy --> Kubernetes
-    App -->|health probe| Gateway
+    App -->|health probe| Gateway[Runner Gateway]
     App -->|UID/owner-fenced live inventory and status| Proxy[Per-Sandbox Runner Proxy]
     App -->|Session creation and durable commands| Dispatcher[Session Dispatcher]
     Dispatcher -->|delivery through runner proxy| Gateway
     App --> History[History Service]
     App --> Notifications[Notification service]
     App --> Actions[Action Service]
-    Notifications --> Kubernetes
     Notifications --> Gateway
     Notifications --> History
     Notifications --> Actions
-    Controller[Sandbox Controller] --> Kubernetes
     Controller --> Gateway
     Gateway --> Runners[Runners]
     Proxy --> Runners
@@ -91,8 +89,8 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
   inventory and process/Session diagnostics. Manual resume is a Sandbox lifecycle request through
   Kubernetes; the Runner owns native-state recovery after startup. It owns harness startup and
   reconciliation after command admission. The app reads Session history from the History Service and
-  owns the app-specific Thread metadata. See the [Runner Gateway](../runner_gateway/README.md) and
-  [Session Dispatcher](../runner_gateway/dispatcher/README.md) contracts.
+  owns the app-specific Thread metadata. See the [Runner Gateway](../session_dispatcher/README.md) and
+  [Session Dispatcher](../session_dispatcher/dispatcher/README.md) contracts.
 - **Sandbox Controller:** reconciles requested Sandbox state into ServiceAccounts, Pods or VMs,
   state volumes and controller-owned grants. It owns `Sandbox.status`, including quiescing facts,
   and asks the Runner Gateway to seal Sessions before stopping or deleting a runner.
@@ -101,9 +99,10 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
 - **Runner Gateway:** runner control stream, verified destination bindings, the per-Sandbox Runner
   Proxy and `EnvironmentService` RPCs. The service owns Sandbox create, templates and mutations;
   it returns existing-target facts only after exact ServiceAccount UID and Sandbox-owner checks,
-  and delegates explicit resume to the lifecycle
-  manager. Dispatcher automatic delivery wake is assessed and requested through the shared lifecycle
-  manager under the current caller identity, `wakeOnSend` and `wake_callers` policy.
+  and delegates explicit resume to the lifecycle manager. Dispatcher automatic delivery wake is
+  assessed and requested through the shared lifecycle manager. `wakeOnSend` gates each attempt;
+  ordinary rows use the retained caller's policy, while Action-attributed rows use the verified
+  service actor's configured broker grant.
   The service does not grant target access. The Gateway does not own Session records
   or command admission.
   The app and Dispatcher use the proxy for live Runner RPCs; the Dispatcher owns sender-facing durable
@@ -119,7 +118,7 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
 - **Action Service:** Action authorization and Decisions, execution lifecycle, and canonical Action
   history.
 
-`app/go/threads/` owns only the app's Thread metadata and its browser-facing API. The browser combines
+`app/internal/threads/` owns only the app's Thread metadata and its browser-facing API. The browser combines
 that metadata with History Service summaries; it does not own Sandbox reconciliation or connect
 directly to runners. Thread identities do not travel in Runner control-stream metadata.
 
@@ -130,8 +129,12 @@ directly to runners. Thread identities do not travel in Runner control-stream me
 - **One Thread projection:** the History Service fold. No other service derives Thread state from Session
   events, Electric serves only that fold, and the `app` database holds no raw Events or fold tables. Any fold
   table can be dropped and rebuilt from the raw log.
-- **One database per service**, named for it, with its own role. No service reads another's database;
-  Electric's logical replication of the history fold is the one exception.
+- **One role per service, and a schema or database of its own.** No service reads another's tables;
+  Electric's logical replication of the history fold is the one exception. **Deviation:** services that
+  need foreign keys or multi-record transactions across their records may share one database, each in its
+  own schema with its own role; the owner of a referenced table grants only `REFERENCES` on the key (decision
+  and order: `RECORD_COLOCATION_DESIGN` in [the task DAG](../plans/task_dag.md)). Only the referencing
+  direction crosses a schema.
 - **The Runner Gateway owns Environment management.** It holds the control stream and serves each
   runner's own `Runner` service at its Sandbox's control address; its `EnvironmentService` creates
   and changes Sandbox objects, while the Dispatcher owns Session records.

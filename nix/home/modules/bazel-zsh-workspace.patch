@@ -1,0 +1,15 @@
+--- a/plugins/bazel/_bazel
++++ b/plugins/bazel/_bazel
+@@ -177,6 +177,12 @@
+   local workspace pfx
+   typeset -a package_roots paths final_paths
+   workspace=$PWD
++  if [[ "${(e)PREFIX}" == //* ]]; then
++    while [[ $workspace != / && ! -f $workspace/MODULE.bazel && ! -f $workspace/WORKSPACE && ! -f $workspace/WORKSPACE.bazel ]]; do
++      workspace=${workspace:h}
++    done
++    [[ $workspace != / ]] || workspace=$PWD
++  fi
+   package_roots=(${(ps.:.)BAZEL_COMPLETION_PACKAGE_PATH})
+   package_roots=(${^package_roots//\%workspace\%/$workspace})
+   if [[ "${(e)PREFIX}" == //* ]]; then

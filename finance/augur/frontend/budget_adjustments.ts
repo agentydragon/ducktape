@@ -1,7 +1,7 @@
 // Per-bucket "planning adjustments" overlaid on the historical budget snapshot, persisted in the
 // URL so a tweaked view (rent hidden, health insurance set to a known going-forward figure) is
 // bookmarkable. Pure + DOM-free so the encoding and the adjusted-total math are unit-testable;
-// budget.tsx owns reading/writing window.location.
+// budget/workspace.tsx owns reading/writing window.location.
 
 import Decimal from "decimal.js";
 import type { fetchBudgetSummaryCsv } from "./client";
@@ -18,7 +18,7 @@ export type Adjustment = { kind: "hidden" } | { kind: "override"; monthly: Decim
 // bucketId -> adjustment. Buckets in their default "actual" state are simply absent.
 export type Adjustments = Map<string, Adjustment>;
 
-export interface AdjustableRow {
+interface AdjustableRow {
   bucketId: string;
   kind: string;
   windowAvg: Decimal;

@@ -20,12 +20,7 @@ func targetCmd() *cobra.Command {
 		Use:   "target <invocation-id>",
 		Short: "List targets in an invocation (default), or use subcommands",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-			defer c.close()
+		RunE: withClient(func(c *client, args []string) error {
 			ids, err := resolveInvocationIDs(c, args[0])
 			if err != nil {
 				return err
@@ -59,7 +54,7 @@ func targetCmd() *cobra.Command {
 			}
 			t.flush()
 			return nil
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&label, "label", "", "Filter to specific target label")
 	cmd.Flags().StringVar(&filter, "filter", "", "Substring filter on target labels")
@@ -79,12 +74,8 @@ func targetHistorySubCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "history",
 		Short: "Show pass/fail/flake history for targets",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-			defer c.close()
+		RunE: withClient(func(c *client, _ []string) error {
+			var err error
 			if repo == "" {
 				repo, err = detectRepoURL()
 				if err != nil {
@@ -124,16 +115,12 @@ func targetHistorySubCmd() *cobra.Command {
 				for _, s := range th.GetTargetStatus() {
 					started := s.GetTiming().GetStartTime().AsTime().Format("2006-01-02 15:04")
 					dur := fmtDurationUsec(s.GetTiming().GetDuration().AsDuration().Microseconds())
-					sha := s.GetCommitSha()
-					if len(sha) > 8 {
-						sha = sha[:8]
-					}
-					t.row(s.GetStatus().String(), dur, started, sha, s.GetInvocationId())
+					t.row(s.GetStatus().String(), dur, started, shortSHA(s.GetCommitSha()), s.GetInvocationId())
 				}
 				t.flush()
 			}
 			return nil
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&repo, "repo", "", "Repository URL (default: auto-detect from git)")
 	cmd.Flags().StringVar(&label, "label", "", "Filter to specific target label")
@@ -420,7 +407,7 @@ func targetLogSubCmd() *cobra.Command {
 
 Uses the BES (Build Event Stream) artifacts to find and download the test.log
 for the given target. The second argument is matched as a substring against
-"label/name" (e.g., "test_handler" matches "//agent_core:test_handler/test.log").
+"label/name" (e.g., "test_message_processing" matches "//skills/info_gathering/evals/agent_runtime:test_message_processing/test.log").
 
 A target that is sharded, runs more than once or is retried has one log per shard, run and
 attempt, so several can match. When they do, the logs of the results that did not pass are
@@ -429,18 +416,13 @@ others exist, and how to read them, is listed on stderr. Pick results yourself w
 (numbered from 1, as in shard_N_of_M) and --failed, or print every match with --all.
 
 Examples:
-  bbapi target log <invocation-id> test_handler
-  bbapi target log <invocation-id> //agent_core:test_handler
-  bbapi target log <invocation-id> test_handler --artifact test.xml
+  bbapi target log <invocation-id> test_message_processing
+  bbapi target log <invocation-id> //skills/info_gathering/evals/agent_runtime:test_message_processing
+  bbapi target log <invocation-id> test_message_processing --artifact test.xml
   bbapi target log <invocation-id> visual --shard 4     # one shard of a sharded test
   bbapi target log <invocation-id> visual --all         # every shard, with headers`,
 		Args: cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, args []string) error {
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-			defer c.close()
+		RunE: withClient(func(c *client, args []string) error {
 			artifacts, err := listArtifactsResolved(c, args[0])
 			if err != nil {
 				return err
@@ -519,7 +501,7 @@ Examples:
 				}
 			}
 			return nil
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&artifactName, "artifact", "test.log", "Artifact name to download (default: test.log)")
 	cmd.Flags().BoolVar(&all, "all", false, "print every matching log, each under a header, instead of the failing ones")

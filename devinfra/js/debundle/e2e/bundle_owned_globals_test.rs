@@ -146,7 +146,7 @@ fn a_slot_holding_the_global_object_can_replace_map() {
         &["values/native", "values/later"],
         &[],
     );
-    let fixture = run_fixture(FixtureOpts::new(&source, vec![]));
+    let fixture = run_fixture(FixtureOpts::new(&source, vec![]).with_import_order(&["residual"]));
     assert_preserved_entry_output(&fixture, "ReferenceError 42\n");
 }
 
@@ -169,6 +169,43 @@ fn a_store_in_another_chunk_keeps_the_slot_unknown() {
     )];
     let fixture =
         run_fixture(opts(&source, &["root", "install"], &[], true).with_extra_chunks(&clean));
+    assert_preserved_entry_output(&fixture, "0 42\n");
+}
+
+#[test]
+fn a_peer_global_invalidation_cascades_through_a_bundle_owned_alias() {
+    let bundle = "import './registry.js';\nconst root = globalThis;\nroot.aliasRegistry = root.registry;\nfunction install(name, value) { root.aliasRegistry[name] = value; }\ninstall('Map', function Map() { try { globalThis.saved(); return { size: 'ready' }; } catch (error) { return { size: error.name }; } });";
+    let source = source(bundle);
+    let clean = [("static/registry", "globalThis.registry = {};\n")];
+    let fixture =
+        run_fixture(opts(&source, &["root", "install"], &[], true).with_extra_chunks(&clean));
+    assert_preserved_entry_output(&fixture, "0 42\n");
+    assert_all_emitted_js_checks(&fixture);
+
+    let poisoned = [("static/registry", "globalThis.registry = globalThis;\n")];
+    expect_atomic_conflict_rejection(
+        opts(&source, &["root", "install"], &[], true).with_extra_chunks(&poisoned),
+        &["values/native", "values/later"],
+        &[],
+    );
+    let fixture = run_fixture(
+        FixtureOpts::new(&source, vec![])
+            .with_import_order(&["residual"])
+            .with_extra_chunks(&poisoned),
+    );
+    assert_preserved_entry_output(&fixture, "ReferenceError 42\n");
+}
+
+#[test]
+fn a_global_for_write_invalidates_symbol_for_bundle_global_evidence() {
+    let bundle = "const root = globalThis;\nconst key = Symbol.for('bundle-registry');\nroot[key] = {};\nroot.for = 1;\nfunction install(name, value) { root[key][name] = value; }";
+    let source = source(bundle);
+    expect_atomic_conflict_rejection(
+        opts(&source, &["root", "key", "install"], &[], true),
+        &["values/native", "values/later"],
+        &[],
+    );
+    let fixture = run_fixture(FixtureOpts::new(&source, vec![]).with_import_order(&["residual"]));
     assert_preserved_entry_output(&fixture, "0 42\n");
 }
 
@@ -197,7 +234,7 @@ fn a_premise_on_the_calling_function_keeps_the_slot() {
         "function call(method, key, value) { const run = () => root[method](key, value); run(); }";
     for declaration in [DIRECT, NESTED] {
         let source = source(&ACCESSOR_CALL.replace(DIRECT, declaration));
-        let fixture = run_fixture(accessor_opts(
+        let fixture = run_fixture_with_graphs(accessor_opts(
             &source,
             no_accessor_install(declaration, "call"),
         ));

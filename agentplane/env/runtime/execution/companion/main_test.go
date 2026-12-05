@@ -1,10 +1,13 @@
-package executor
+package companion
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control"
 	controlpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control/controlpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"google.golang.org/grpc/codes"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
@@ -30,14 +34,10 @@ func TestCompanionRefusesUnavailableCodexAndKeepsServing(t *testing.T) {
 	}
 	served := make(chan error, 1)
 	go func() {
-		served <- serve(
-			ctx,
-			socket,
-			filepath.Join(dir, "absent-codex"),
-			"ws://127.0.0.1:4501",
-			"127.0.0.1:0",
-			supervisor,
-		)
+		served <- serve(ctx, Config{
+			Socket: socket, CodexBinary: filepath.Join(dir, "absent-codex"),
+			Listen: "ws://127.0.0.1:4501", HealthListen: "127.0.0.1:0",
+		}, supervisor)
 	}()
 	waitForSocket(t, socket)
 	info, err := os.Stat(socket)
@@ -74,7 +74,7 @@ func TestCompanionRefusesUnavailableCodexAndKeepsServing(t *testing.T) {
 
 	for attempt := 1; attempt <= 2; attempt++ {
 		stream, err := client.Claim(ctx, &controlpb.ClaimRequest{
-			Environment: map[string]string{"PATH": "/usr/bin"},
+			Environment: map[string]string{"PATH": "/usr/bin"}, Implementation: "codex",
 		})
 		if err != nil {
 			t.Fatalf("claim %d: %v", attempt, err)
@@ -148,7 +148,12 @@ func TestClaimStreamOwnsExecutorUntilCanceledOrFenced(t *testing.T) {
 		t.Fatal(err)
 	}
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, socket, binary, "ws://127.0.0.1:4501", "127.0.0.1:0", supervisor) }()
+	go func() {
+		served <- serve(ctx, Config{
+			Socket: socket, Binary: binary, CodexBinary: binary,
+			Listen: "ws://127.0.0.1:4501", HealthListen: "127.0.0.1:0",
+		}, supervisor)
+	}()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -194,15 +199,7 @@ func TestClaimStreamOwnsExecutorUntilCanceledOrFenced(t *testing.T) {
 			if err != nil || claim.GetGeneration() == "" {
 				t.Fatalf("claim = %+v, %v", claim, err)
 			}
-			for deadline := time.Now().Add(5 * time.Second); ; {
-				if _, err := os.Stat(ready); err == nil {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("executor did not start")
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
+			eventually.PathExists(t, ready, 10*time.Millisecond, 5*time.Second)
 			// A stale fence must not target this successor.
 			if previous != "" {
 				if _, err := inspector.Fence(ctx, &controlpb.FenceRequest{Generation: previous}); err != nil {
@@ -245,43 +242,114 @@ func waitForControl(t *testing.T, client controlpb.CompanionControlClient) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	for {
-		if response, err := client.Inspect(ctx, &controlpb.InspectRequest{}); err == nil && response.GetGeneration() != "" {
-			return
-		}
-		if ctx.Err() != nil {
-			t.Fatalf("companion gRPC service did not become ready: %v", ctx.Err())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
+		response, err := client.Inspect(ctx, &controlpb.InspectRequest{})
+		return err == nil && response.GetGeneration() != "", fmt.Sprintf("companion gRPC service did not become ready: %v", err)
+	})
 }
 
 func waitForIdle(t *testing.T, client controlpb.CompanionControlClient, previous string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	for {
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
 		current, err := client.Inspect(ctx, &controlpb.InspectRequest{})
-		if err == nil && !current.GetOwned() && current.GetGeneration() != "" && current.GetGeneration() != previous {
-			return
-		}
-		if ctx.Err() != nil {
-			t.Fatalf("generation %s was not fenced: %v", previous, ctx.Err())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		idle := err == nil && !current.GetOwned() && current.GetGeneration() != "" && current.GetGeneration() != previous
+		return idle, fmt.Sprintf("generation %s was not fenced: inspect = %+v, %v", previous, current, err)
+	})
 }
 
 func waitForSocket(t *testing.T, path string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, err := os.Stat(path); err == nil {
-			return
+	eventually.PathExists(t, path, 10*time.Millisecond, 10*time.Second)
+}
+
+func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend(t *testing.T) {
+	dir := t.TempDir()
+	socket := filepath.Join(dir, "control.sock")
+	binary := filepath.Join(dir, "fake-native")
+	args, held, ready, exit := filepath.Join(dir, "args"), filepath.Join(dir, "held"), filepath.Join(dir, "ready"), filepath.Join(dir, "exit")
+	script := "#!/bin/sh\necho \"$@\" > \"$ARGS_FILE\"\n[ -S /dev/fd/3 ] && : > \"$HELD_FILE\"\n: > \"$READY_FILE\"\n" +
+		"while [ ! -e \"$EXIT_FILE\" ]; do sleep 0.05; done\n"
+	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	supervisor, err := supervision.NewPID1Supervisor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() {
+		served <- serve(ctx, Config{
+			Socket: socket, Binary: binary, CodexBinary: binary,
+			Listen: "ws://127.0.0.1:0", HealthListen: "127.0.0.1:0",
+		}, supervisor)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-served:
+			if err != nil {
+				t.Errorf("companion after cancellation: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("companion did not stop")
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no companion socket at %s", path)
-		}
-		time.Sleep(10 * time.Millisecond)
+	})
+	waitForSocket(t, socket)
+	connection, err := control.Dial(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	client := controlpb.NewCompanionControlClient(connection)
+	waitForControl(t, client)
+
+	// The companion reports the ports it chose, and keeps the executor's before any backend runs: nothing else
+	// can bind it in between.
+	before, err := client.Inspect(ctx, &controlpb.InspectRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executorURL, err := url.Parse(before.GetListenUrl())
+	if err != nil || executorURL.Scheme != "ws" || executorURL.Hostname() != "127.0.0.1" || executorURL.Port() == "" || executorURL.Port() == "0" {
+		t.Fatalf("executor URL %q (%v), want ws://127.0.0.1 with the chosen port", before.GetListenUrl(), err)
+	}
+	if _, port, err := net.SplitHostPort(before.GetHealthAddress()); err != nil || port == "" || port == "0" {
+		t.Fatalf("health address %q (%v), want the chosen port", before.GetHealthAddress(), err)
+	}
+	if other, err := net.Listen("tcp", executorURL.Host); err == nil {
+		other.Close()
+		t.Fatalf("another process bound the executor port %s while no backend ran", executorURL.Host)
+	}
+
+	// Only the native backend inherits it, as descriptor 3.
+	codexClaim, err := client.Claim(ctx, &controlpb.ClaimRequest{Implementation: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := codexClaim.Recv(); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("codex claim on an ephemeral port returned %v, want InvalidArgument", err)
+	}
+	stream, err := client.Claim(ctx, &controlpb.ClaimRequest{
+		Environment: map[string]string{"PATH": "/usr/bin:/bin", "ARGS_FILE": args, "HELD_FILE": held, "READY_FILE": ready, "EXIT_FILE": exit},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim, err := stream.Recv(); err != nil || claim.GetGeneration() == "" {
+		t.Fatalf("claim = %+v, %v", claim, err)
+	}
+	eventually.PathExists(t, ready, 10*time.Millisecond, 5*time.Second)
+	if got, err := os.ReadFile(args); err != nil || strings.TrimSpace(string(got)) != "serve --listen fd:3" {
+		t.Fatalf("backend arguments %q (%v), want serve --listen fd:3", got, err)
+	}
+	if _, err := os.Stat(held); err != nil {
+		t.Fatalf("backend did not inherit a socket as descriptor 3: %v", err)
+	}
+	after, err := client.Inspect(ctx, &controlpb.InspectRequest{})
+	if err != nil || after.GetListenUrl() != before.GetListenUrl() {
+		t.Fatalf("executor URL after the claim = %q (%v), want %q", after.GetListenUrl(), err, before.GetListenUrl())
 	}
 }

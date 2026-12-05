@@ -1,16 +1,18 @@
-package main
+package cli
 
 import (
+	"context"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/docs"
-	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/egress_rulespb"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
 func (a *app) egressCommand() *cobra.Command {
-	return group("egress", "Read this account's effective egress rules",
+	return invocation.Group("egress", "Read this account's effective egress rules",
 		"Calls the Egress rules API (AGENTPLANE_EGRESS_GRPC_URL, AGENTPLANE_EGRESS_GRPC_CREDENTIAL).",
 		&cobra.Command{
 			Use:   "guide [credentials]",
@@ -20,7 +22,7 @@ func (a *app) egressCommand() *cobra.Command {
 				name := "agents/llms.txt"
 				if len(args) == 1 {
 					if args[0] != "credentials" {
-						return usageFailure("unknown egress guide %q", args[0])
+						return invocation.UsageFailure("unknown egress guide %q", args[0])
 					}
 					name = "agents/credentials.md"
 				}
@@ -28,7 +30,7 @@ func (a *app) egressCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				_, err = fmt.Fprint(a.stdout, string(content))
+				_, err = fmt.Fprint(a.Stdout(), string(content))
 				return err
 			},
 		},
@@ -40,23 +42,12 @@ egress policies allow. A rule with a credential also says where to send its plac
 do yourself: the proxy swaps in the real value only where the placeholder is presented. Select a rule from
 the output, for example with jq; the proxy alone decides what matches a call.`,
 			Args: cobra.NoArgs,
-			RunE: func(_ *cobra.Command, _ []string) error {
-				connection, err := a.connectGRPC("EGRESS_GRPC")
+			RunE: invocation.GRPCCommand(a.Invocation, "EGRESS_GRPC", egressrulespb.NewEgressRulesClient, func(ctx context.Context, client egressrulespb.EgressRulesClient, _ []string) error {
+				response, err := client.GetRules(ctx, &egressrulespb.GetRulesRequest{})
 				if err != nil {
-					return err
+					return invocation.GRPCFailure(ctx, err)
 				}
-				defer connection.Close()
-				ctx, cancel := a.deadline()
-				defer cancel()
-				response, err := egressrulespb.NewEgressRulesClient(connection).GetRules(ctx, &egressrulespb.GetRulesRequest{})
-				if err != nil {
-					return grpcFailure(ctx, err)
-				}
-				body, err := (protojson.MarshalOptions{EmitUnpopulated: true}).Marshal(response)
-				if err != nil {
-					return invalidResponse("%v", err)
-				}
-				return a.showOne(body, rulesText)
-			},
+				return invocation.ShowProto(a.Invocation, []*egressrulespb.GetRulesResponse{response}, rulesText, protojson.MarshalOptions{EmitUnpopulated: true})
+			}),
 		})
 }

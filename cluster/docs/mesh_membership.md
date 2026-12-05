@@ -28,13 +28,10 @@ Pydantic schema and validation: `cluster/scripts/nebula_mesh.py`, exercised by
 
 ## Roaming k8s nodes
 
-A `role: "laptop"` entry is also a roaming Kubernetes node, and its count sets
-the floor for `maxUnavailable` on every DaemonSet that schedules there — an
-offline node's pod holds the unavailable budget forever, deadlocking the rollout
-while Helm and Flux report success.
-`//cluster/cdk8s/monitoring:test_roaming_daemonset_capacity` derives the count from
-this roster and fails with the files to fix; the incident is in
-<lessons_learned/2026_07_31_promtail_daemonset_roaming_deadlock.md>.
+A `role: "laptop"` entry is also a roaming Kubernetes node. Its NixOS host config
+taints it `node-role.kubernetes.io/roaming=true:NoSchedule`, which is what the
+[roaming node controller](../roaming_node_controller/README.md) keys on to mark it
+out of service while offline.
 
 ## Schema cheatsheet
 
@@ -43,8 +40,7 @@ this roster and fails with the files to fix; the incident is in
   "nebula_ip":    "10.42.0.N",          // required, IPv4 in 10.42.0.0/16, unique
   "endpoint":     "<ip-or-host>:4242",  // required if lighthouse=true; omit for behind-NAT
   "role":         "control-plane" | "worker" | "laptop" | "non-k8s",
-  "lighthouse":   true | false,         // default false
-  "relay":        true | false,         // default false
+  "lighthouse":   true | false,         // default false; lighthouses also serve as relays
   "managed_by":   "tofu-ovh" | "tofu-proxmox" | "tofu-home" | "nixos" | "ansible" | "mobile",
   "cert_groups":  [...],                // optional; embedded in the Nebula cert
   "destination_mtu": 1100               // optional; MTU all peers use when sending to this host
@@ -72,7 +68,7 @@ any TF apply.
 
 1. Order/activate the OVH server out-of-band — see <kimsufi_provisioning.md>.
 2. Edit `nebula-mesh.json`: add the host with `nebula_ip`, `endpoint`, role,
-   `lighthouse: true`, `relay: true`, `managed_by: "tofu-ovh"`,
+   `lighthouse: true`, `managed_by: "tofu-ovh"`,
    `cert_groups: ["lighthouse"]`.
 3. Add the host's provisioning facts (OVH service, disks, zone, storage tier)
    under the same name in `local.kimsufi_server_provisioning` in
@@ -95,8 +91,7 @@ For nodes not provisioned by TF: `wyrm2`/`rugged`/`iguana` (`nixos`), `atlas`
 (`mobile`).
 
 1. Generate the cert under `secrets/nebula/<host>.crt` /
-   `secrets/nebula/<host>.sops.key` — see <secrets.md> "Nebula Certs for
-   Non-Talos Nodes".
+   `secrets/nebula/<host>.sops.key` — see <secrets.md> "Generating a new cert".
 2. Edit `nebula-mesh.json`: add the host with `nebula_ip` (matching the cert),
    role, `managed_by: "nixos"` / `"ansible"` / `"mobile"`. No endpoint, no
    lighthouse (unless you really mean to serve as one).
@@ -130,8 +125,7 @@ are neither lighthouses nor relays.
 1. Cordon + drain in k8s (existing flow).
 2. Edit `nebula-mesh.json`: delete the host entry.
 3. Remove the matching inventory entry from `local.kimsufi_server_provisioning`
-   (or the legacy `local.kimsufi_cp_servers`) in
-   `cluster/terraform/main/ovh-nodes.tf`, and
+   in `cluster/terraform/main/ovh-nodes.tf`, and
    `bb run //cluster/cdk8s:generate_manifests`.
 4. `bazel run //cluster:bootstrap`. TF destroys the underlying resource and
    refreshes remaining Talos node configs.
@@ -172,8 +166,8 @@ OVH reallocates a Kimsufi IP:
 
 ## Control-plane add or remove
 
-CP membership is the host's `role` in `nebula-mesh.json` (leave `lighthouse`,
-`relay` and `cert_groups` alone). The Talos machine type in `ovh-nodes.tf`, the
+CP membership is the host's `role` in `nebula-mesh.json` (leave `lighthouse`
+and `cert_groups` alone). The Talos machine type in `ovh-nodes.tf`, the
 etcd metrics scrape EndpointSlice in
 `cluster/generated/platform-monitoring/platform-monitoring.k8s.yaml` (without it
 `ControlPlaneLeasePutLatency` alerts point nowhere) and the `api.allegedly.works`

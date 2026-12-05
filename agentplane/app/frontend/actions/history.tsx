@@ -17,15 +17,15 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
-import { durationLabel } from "../format_time";
-import { IconArrowRight } from "../icons";
-import { RawSwitch } from "../raw_switch";
-import { TimeAgo } from "../time_ago";
-import { displayableError } from "../client";
+import { durationLabel } from "../ui/format_time";
+import { IconArrowRight } from "../ui/icons";
+import { RawSwitch } from "../ui/raw_switch";
+import { TimeAgo } from "../ui/time_ago";
+import { displayableError } from "../transport/client";
 import { ClampedBlock, lineCount, TEXT_MAX_HEIGHT_REM } from "../../../../util/frontend/clamped_block";
-import { JsonBlock } from "../text_block";
-import { useOptionalStreamStatus } from "../stream_status";
-import type { StreamConnection } from "../stream_reader";
+import { JsonBlock } from "../ui/text_block";
+import { useOptionalStreamStatus } from "../transport/stream_status";
+import type { StreamConnection } from "../transport/stream_reader";
 import { ActionCall } from "./call";
 import { CallToolResultView, parseCallToolResult, type CallToolResult } from "./call_tool_result";
 import {
@@ -34,23 +34,16 @@ import {
   Verdict,
   type ActionRequest,
   type Decision,
-} from "../../../action_service/action_service_pb";
+} from "../../../action_service/api/contracts/action_service_pb";
 import {
   actionArguments,
   actionIdentity,
   executionError as projectExecutionError,
   executionResult,
-  timestampText,
 } from "./presentation";
+import { timestampText } from "../transport/response_fields";
 import { actionHistory, followActionRequests, getAction } from "./client";
-import {
-  renderActionCall,
-  renderActionOutcome,
-  renderActionLabel,
-  renderDetailsArguments,
-  renderDetailsResult,
-  renderNativeDetailsResult,
-} from "./rendering/index";
+import { useActionRendering } from "./rendering/dispatch";
 import { actionGroupsQuery, stateLabel } from "./requests";
 
 /** The stored result: its pretty rendering unless it has none or the action is switched to Raw, and
@@ -137,6 +130,7 @@ export function ActionHistoryCard({
   mcp: boolean;
   compact?: boolean;
 }): JSX.Element {
+  const rendering = useActionRendering();
   const location = useLocation();
   const decision = request.decision;
   const decisionNote = decision?.decider.case === "operator" ? decision.decider.value.decisionNote : undefined;
@@ -152,12 +146,12 @@ export function ActionHistoryCard({
   const prettyResult = mcp
     ? call === null
       ? undefined
-      : renderDetailsResult(action, call)
+      : rendering.renderDetailsResult(action, call, { requestId: request.id, arguments: args })
     : hasResult
-      ? renderNativeDetailsResult(action, result)
+      ? rendering.renderNativeDetailsResult(action, result)
       : undefined;
-  const combinedCall = renderActionCall(action, args, call ?? undefined);
-  const actionOutcome = call === null ? undefined : renderActionOutcome(action, call);
+  const combinedCall = rendering.renderActionCall(action, args, call ?? undefined, request.id);
+  const actionOutcome = call === null ? undefined : rendering.renderActionOutcome(action, call);
   const toolError = request.state === ActionState.SUCCEEDED && call?.isError === true;
   const decisionLabel =
     decision === undefined
@@ -214,9 +208,9 @@ export function ActionHistoryCard({
   const pretty =
     call !== null ||
     prettyResult !== undefined ||
-    renderDetailsArguments(action, args) !== undefined ||
+    rendering.renderDetailsArguments(action, args) !== undefined ||
     combinedCall !== undefined;
-  const actionLabel = renderActionLabel(action, args);
+  const actionLabel = rendering.renderActionLabel(action, args, request.id);
   const receipt = (
     <Stack className="agentplane-action-operation-host" data-operation-density="detail" gap="sm">
       <ActionCall
@@ -283,9 +277,11 @@ export function ActionHistoryCard({
                 </Tooltip>
               </Group>
             </Group>
-            <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-              {request.title}
-            </Text>
+            {rendering.shouldRenderRequestTitle(action, args, request.title, actionLabel) && (
+              <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+                {request.title}
+              </Text>
+            )}
             {timestamp}
           </Stack>
           <Disclosure summary="Receipt details" open={receiptOpen} onOpenChange={setReceiptOpen} keepMounted>
@@ -381,8 +377,9 @@ function ActionHistoryRequests({
     }
     const stop = followActionRequests({
       onOpen: () => undefined,
-      onFrame: (frame) => {
-        if (frame.kind === "snapshot_complete" || frame.kind === "upsert") void refresh();
+      onFrame: (message) => {
+        const frame = message.frame;
+        if (frame.case === "snapshotComplete" || frame.case === "upsert") void refresh();
       },
       onConnection: setConnection,
     });
@@ -477,7 +474,7 @@ function ActionHistoryRequests({
   );
 }
 
-export function ActionHistory({ embedded = false }: { embedded?: boolean }): JSX.Element {
+export function ActionHistory(): JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
   const filter = searchParams.get("history_filter") === "all" ? "all" : "not-auto-allowed";
   function setFilter(value: string): void {
@@ -490,16 +487,9 @@ export function ActionHistory({ embedded = false }: { embedded?: boolean }): JSX
   }
   return (
     <Stack>
-      {embedded && (
-        <Text fw={700} size="lg">
-          History
-        </Text>
-      )}
-      {!embedded && (
-        <Text c="dimmed" size="sm">
-          Denied and terminal ActionRequests, kept as durable receipts.
-        </Text>
-      )}
+      <Text fw={700} size="lg">
+        History
+      </Text>
       <SegmentedControl
         aria-label="Action history filter"
         value={filter}

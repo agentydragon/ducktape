@@ -3,7 +3,8 @@ package wakeups
 import (
 	"context"
 	"database/sql"
-	"net/url"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,13 +24,7 @@ func openDB(t *testing.T) *sql.DB {
 // listen returns a hub whose LISTEN connection is called `name` in pg_stat_activity.
 func listen(t *testing.T, name string, channels ...string) *Hub {
 	t.Helper()
-	target, err := url.Parse(integrationDatabase.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	query := target.Query()
-	query.Set("application_name", name)
-	target.RawQuery = query.Encode()
+	target := postgres.URLWithApplicationName(t, integrationDatabase.URL, name)
 	hub, err := Listen(t.Context(), target.String(), channels...)
 	if err != nil {
 		t.Fatal(err)
@@ -107,11 +102,17 @@ func TestABurstOfNotificationsLeavesOneWakeup(t *testing.T) {
 }
 
 func TestAnEndedSubscriptionIsNotWoken(t *testing.T) {
-	db, hub := openDB(t), listen(t, "test-wakeups-unsubscribe", "test_wakeups_end")
-	ended, unsubscribe := subscribe(t, hub, "test_wakeups_end")
+	db, hub := openDB(t), listen(t, "test-wakeups-unsubscribe", "test_wakeups_end", "test_wakeups_barrier")
+	channels := []string{"test_wakeups_end"}
+	ended, unsubscribe := subscribe(t, hub, channels...)
+	// The caller may reuse the slice after subscribing.
+	channels[0] = "another_channel"
 	kept, _ := subscribe(t, hub, "test_wakeups_end")
+	barrier, _ := subscribe(t, hub, "test_wakeups_barrier")
 	unsubscribe()
 	notify(t, db, "test_wakeups_end")
+	notify(t, db, "test_wakeups_barrier")
+	awaitWakeup(t, barrier)
 	awaitWakeup(t, kept)
 	assertQuiet(t, ended)
 }
@@ -124,11 +125,24 @@ func TestSubscribingToAChannelNobodyListensToIsRefused(t *testing.T) {
 }
 
 func TestDisconnectWakesSubscribersWithTheDisconnectedState(t *testing.T) {
-	hub := &Hub{subscribers: map[string]map[chan struct{}]struct{}{"updates": {}}}
+	hub := newHub("updates")
 	onUpdates, _ := subscribe(t, hub, "updates")
+	onKey, stopKey, err := hub.SubscribeKey("updates", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stopKey()
+	stopPayloads, err := hub.SubscribePayload("updates", func(key string) {
+		t.Errorf("disconnect delivered payload %q", key)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stopPayloads()
 	hub.connected.Store(true)
 	hub.observeConnectionEvent(pq.ListenerEventDisconnected)
 	awaitWakeup(t, onUpdates)
+	awaitWakeup(t, onKey)
 	if hub.Connected() {
 		t.Fatal("disconnect wakeup must expose the disconnected state")
 	}
@@ -214,4 +228,50 @@ func TestKeyedSubscribersReceiveOnlyTheirCommittedKeys(t *testing.T) {
 	}
 	awaitWakeup(t, b)
 	assertQuiet(t, a)
+}
+
+func TestPayloadSubscriptionHandsOffEveryDistinctCommittedKey(t *testing.T) {
+	db, hub := openDB(t), listen(t, "test-payload-handoff", "test_payloads")
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	done := make(chan struct{})
+	stop, err := hub.SubscribePayload("test_payloads", func(key string) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen[key] = true
+		if key == "test-barrier" {
+			close(done)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 100 {
+		if _, err := tx.ExecContext(t.Context(), "SELECT pg_notify('test_payloads',$1)", fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tx.ExecContext(t.Context(), "SELECT pg_notify('test_payloads','test-barrier')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(awaitBound):
+		t.Fatal("payloads did not arrive")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for i := range 100 {
+		if !seen[fmt.Sprint(i)] {
+			t.Fatalf("lost key %d", i)
+		}
+	}
 }

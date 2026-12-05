@@ -14,29 +14,49 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use analysis::AnalysisAssumptions;
-pub use analysis::analysis_inputs::{
-    AnalysisImportedPrimitiveArrayOperand, AnalysisImportedPrimitiveArraySpreadInput,
-};
-use analysis::analysis_inputs::{NativeOperationSelectorProvenance, SourceDeclaration};
-use analysis::{GraphOptions, LocalEffectPolicy};
+use analysis_vocabulary::inputs::AnalysisAssumptions;
+use analysis_vocabulary::inputs::AnalysisImportedPrimitiveArraySpreadInput;
+use analysis_vocabulary::inputs::LocalEffectPolicy;
+use analysis_vocabulary::inputs::{NativeOperationSelectorProvenance, SourceDeclaration};
 use anyhow::{Context, Result, ensure};
-use artifact::{ArtifactIndexes, ChunkBundle};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use source_identity::ChunkId;
-use spec::{
-    AdmissionOverrides, ArgumentInputContract, BuiltinGlobalRoot, ChunkExportPurity,
-    CommutingStatementsContract, DependencyGraphOptions, HostBehavior,
-    InitializerCallEffectInputContract, IntrinsicsNeverWritten, LoadJsChunksArgs,
-    NativeCallIdentityInputContract, NativeOperationInputContract, NativeOperationKind,
-    NoAccessorInstallCallableContract, ProgramPremises, TransformSpec, ValueInputContract,
-    VendorLevel, VendorMark,
+use graph::GraphOptions;
+use prost::Message;
+use serde::{Deserialize, Serialize};
+
+use spec::input_contracts::{
+    ArgumentInputContract, CommutingStatementsContract, InitializerCallEffectInputContract,
+    NativeCallIdentityInputContract, NativeOperationInputContract,
+    NoAccessorInstallCallableContract, ValueInputContract,
 };
+use spec::vendor_marks::{VendorLevel, VendorMark};
+use spec::{
+    AdmissionOverrides, BuiltinGlobalRoot, ChunkExportPurity, DependencyGraphOptions, HostBehavior,
+    IntrinsicsNeverWritten, LoadJsChunksArgs, NativeOperationKind, ProgramPremises, TransformSpec,
+};
+
+#[path = "analysis_projection_wire.rs"]
+mod wire;
+
+/// The projection may store declared binding names, but not inputs resolved
+/// against a particular SWC hygiene context.
+fn validate_declared_assumptions(assumptions: &AnalysisAssumptions) -> Result<()> {
+    ensure!(
+        assumptions.captured_value_inputs.is_empty()
+            && assumptions.native_operation_inputs.is_empty()
+            && assumptions.initializer_call_effect_inputs.is_empty()
+            && assumptions
+                .imported_primitive_array_spread_inputs
+                .is_empty()
+            && assumptions.argument_inputs.is_empty(),
+        "declared assumptions carry source-resolved inputs"
+    );
+    Ok(())
+}
 
 /// Native premises after resolving layout-relative references at the selector boundary.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnalysisNativeOperationInput {
-    pub declaration: analysis::analysis_inputs::SourceDeclaration,
+    pub declaration: analysis_vocabulary::inputs::SourceDeclaration,
     pub selector: NativeOperationSelectorProvenance,
     pub operation: NativeOperationKind,
     pub audited_source_sha256: String,
@@ -102,26 +122,23 @@ pub struct ProjectedChunkOptions {
     pub graph: ChunkGraphInputs,
     pub native_operation_inputs: Vec<NativeOperationInputContract>,
     pub imported_primitive_array_spread_inputs:
-        Vec<spec::ImportedPrimitiveArraySpreadInputContract>,
+        Vec<spec::input_contracts::ImportedPrimitiveArraySpreadInputContract>,
 }
 
 /// Split the mixed YAML authoring type into the inputs read by each stage.
 /// Every field is named here so adding an option requires an explicit owner.
 pub fn project_chunk_options(
     options: &BTreeMap<String, DependencyGraphOptions>,
-) -> Result<BTreeMap<String, ProjectedChunkOptions>> {
+) -> BTreeMap<String, ProjectedChunkOptions> {
     options
         .iter()
         .map(|(chunk, authored)| {
-            // Graph report evidence retains the authored rationale. Analysis
-            // identities strip notes from the source contracts below.
-            let commuting_statements = authored.commuting_statements.clone();
             let DependencyGraphOptions {
                 value_inputs,
                 native_operation_inputs,
                 initializer_call_effect_inputs,
                 imported_primitive_array_spread_inputs,
-                commuting_statements: _,
+                commuting_statements,
                 native_call_identity_inputs,
                 argument_inputs,
                 no_accessor_install_callables,
@@ -131,8 +148,14 @@ pub fn project_chunk_options(
                 trusted_dataflow_summaries,
                 admission_overrides,
                 local_property_effects,
-            } = without_notes(authored)?;
-            Ok((
+            } = authored.clone();
+            let graph = ChunkGraphInputs {
+                options: GraphOptions {
+                    dataflow_aware_s_chain,
+                },
+                commuting_statements,
+            };
+            (
                 chunk.clone(),
                 ProjectedChunkOptions {
                     analysis: ChunkAnalysisInputs {
@@ -145,68 +168,245 @@ pub fn project_chunk_options(
                             LocalEffectPolicy::KnownEffectsOnly
                         },
                         admission_overrides,
-                        value_inputs,
-                        native_call_identity_inputs,
-                        initializer_call_effect_inputs,
-                        argument_inputs,
-                        no_accessor_install_callables,
+                        value_inputs: value_inputs.into_iter().map(project_value_input).collect(),
+                        native_call_identity_inputs: native_call_identity_inputs
+                            .into_iter()
+                            .map(project_native_call_identity_input)
+                            .collect(),
+                        initializer_call_effect_inputs: initializer_call_effect_inputs
+                            .into_iter()
+                            .map(project_initializer_call_effect_input)
+                            .collect(),
+                        argument_inputs: argument_inputs
+                            .into_iter()
+                            .map(project_argument_input)
+                            .collect(),
+                        no_accessor_install_callables: no_accessor_install_callables
+                            .into_iter()
+                            .map(project_no_accessor_install_callable)
+                            .collect(),
                     },
-                    graph: ChunkGraphInputs {
-                        options: GraphOptions {
-                            dataflow_aware_s_chain,
-                        },
-                        commuting_statements,
-                    },
-                    native_operation_inputs,
-                    imported_primitive_array_spread_inputs,
+                    graph,
+                    native_operation_inputs: native_operation_inputs
+                        .into_iter()
+                        .map(project_native_operation_input)
+                        .collect(),
+                    imported_primitive_array_spread_inputs: imported_primitive_array_spread_inputs
+                        .into_iter()
+                        .map(project_imported_primitive_array_spread_input)
+                        .collect(),
                 },
-            ))
+            )
         })
         .collect()
 }
 
-/// Static-request provider closure shared by frontend premise resolution and
-/// staged analysis. Canonical requests include export-from dependencies, even
-/// in modules with no import declarations. Including a request here grants no
-/// availability proof; unsupported request modes retain their later refusals.
-pub fn selected_static_import_closure(
-    artifact: &ChunkBundle,
-    indexes: &ArtifactIndexes,
-    selected_chunk_ids: &[String],
-) -> Result<BTreeSet<ChunkId>> {
-    let mut closure = BTreeSet::new();
-    let mut pending = Vec::new();
-    for chunk_id in selected_chunk_ids {
-        let interned = artifact
-            .chunk_table
-            .get(chunk_id)
-            .with_context(|| format!("materialize_logical_modules unknown chunk: {chunk_id}"))?;
-        if closure.insert(interned) {
-            pending.push(interned);
+fn project_value_input(input: ValueInputContract) -> ValueInputContract {
+    let ValueInputContract {
+        source_match,
+        value,
+        audited_source_sha256,
+        expected_export,
+        note: _,
+    } = input;
+    ValueInputContract {
+        source_match: source_match.without_author_note(),
+        value,
+        audited_source_sha256,
+        expected_export,
+        note: None,
+    }
+}
+
+fn project_native_operation_input(
+    input: NativeOperationInputContract,
+) -> NativeOperationInputContract {
+    let NativeOperationInputContract {
+        selector,
+        operation,
+        audited_source_sha256,
+        note: _,
+    } = input;
+    NativeOperationInputContract {
+        selector: project_source_unit_selector(selector),
+        operation,
+        audited_source_sha256,
+        note: None,
+    }
+}
+
+fn project_source_unit_selector(
+    selector: spec::input_contracts::SourceUnitSelector,
+) -> spec::input_contracts::SourceUnitSelector {
+    match selector {
+        spec::input_contracts::SourceUnitSelector::SourceMatch(source_match) => {
+            spec::input_contracts::SourceUnitSelector::SourceMatch(
+                source_match.without_author_note(),
+            )
+        }
+        spec::input_contracts::SourceUnitSelector::ResolvedMember(member) => {
+            spec::input_contracts::SourceUnitSelector::ResolvedMember(member)
         }
     }
+}
 
-    while let Some(chunk_id) = pending.pop() {
-        let Some(chunk_artifact) = artifact.find_chunk(chunk_id) else {
-            continue;
-        };
-        let entry_file = &chunk_artifact.analysis.entry_file;
-        for request in &chunk_artifact.analysis.runtime_facts.static_requests {
-            let Some(target) = indexes.resolve_runtime_import_reference(
-                &request.specifier,
-                chunk_id,
-                entry_file,
-                &artifact.chunk_table,
-            ) else {
-                continue;
-            };
-            if closure.insert(target.target_chunk_id) {
-                pending.push(target.target_chunk_id);
-            }
-        }
+fn project_initializer_call_effect_input(
+    input: InitializerCallEffectInputContract,
+) -> InitializerCallEffectInputContract {
+    let InitializerCallEffectInputContract {
+        resolved_member,
+        audited_source_sha256,
+        provider_chunk,
+        provider_export,
+        audited_provider_sha256,
+        returns_opaque_function_from_const_primitive,
+        effective_replacement,
+        note: _,
+    } = input;
+    InitializerCallEffectInputContract {
+        resolved_member,
+        audited_source_sha256,
+        provider_chunk,
+        provider_export,
+        audited_provider_sha256,
+        returns_opaque_function_from_const_primitive,
+        effective_replacement,
+        note: None,
     }
+}
 
-    Ok(closure)
+fn project_imported_primitive_array_spread_input(
+    input: spec::input_contracts::ImportedPrimitiveArraySpreadInputContract,
+) -> spec::input_contracts::ImportedPrimitiveArraySpreadInputContract {
+    let spec::input_contracts::ImportedPrimitiveArraySpreadInputContract {
+        source_match,
+        operands,
+        audited_source_sha256,
+        lifetime,
+        note: _,
+    } = input;
+    spec::input_contracts::ImportedPrimitiveArraySpreadInputContract {
+        source_match: source_match.without_author_note(),
+        operands: operands
+            .into_iter()
+            .map(|operand| {
+                let spec::input_contracts::ImportedPrimitiveArrayOperandContract {
+                    selector_local,
+                    provider_chunk,
+                    provider_source_match,
+                    audited_provider_source_sha256,
+                } = operand;
+                spec::input_contracts::ImportedPrimitiveArrayOperandContract {
+                    selector_local,
+                    provider_chunk,
+                    provider_source_match: provider_source_match.without_author_note(),
+                    audited_provider_source_sha256,
+                }
+            })
+            .collect(),
+        audited_source_sha256,
+        lifetime,
+        note: None,
+    }
+}
+
+fn project_native_call_identity_input(
+    input: NativeCallIdentityInputContract,
+) -> NativeCallIdentityInputContract {
+    let NativeCallIdentityInputContract {
+        source_match,
+        callee,
+        audited_source_sha256,
+        note: _,
+    } = input;
+    NativeCallIdentityInputContract {
+        source_match: source_match.without_author_note(),
+        callee,
+        audited_source_sha256,
+        note: None,
+    }
+}
+
+fn project_argument_input(input: ArgumentInputContract) -> ArgumentInputContract {
+    let ArgumentInputContract {
+        source_match,
+        parameter_index,
+        exact_arity,
+        audited_source_sha256,
+        note: _,
+    } = input;
+    ArgumentInputContract {
+        source_match: source_match.without_author_note(),
+        parameter_index,
+        exact_arity,
+        audited_source_sha256,
+        note: None,
+    }
+}
+
+fn project_no_accessor_install_callable(
+    input: NoAccessorInstallCallableContract,
+) -> NoAccessorInstallCallableContract {
+    let NoAccessorInstallCallableContract {
+        source_match,
+        note: _,
+    } = input;
+    NoAccessorInstallCallableContract {
+        source_match: source_match.without_author_note(),
+        note: None,
+    }
+}
+
+fn project_host_behavior(host: &HostBehavior) -> HostBehavior {
+    let HostBehavior {
+        synchronous_module_loader,
+        loader_result_for_evaluating_module,
+        synchronous_load_runs_app_callbacks,
+        synchronous_load_drains_microtasks,
+        reentry_free_builtin_modules,
+        reentry_free_bun_modules,
+        reentry_free_embedded_loaders,
+        reentry_free_operations,
+        predefined_globals,
+        note: _,
+    } = host;
+    HostBehavior {
+        synchronous_module_loader: *synchronous_module_loader,
+        loader_result_for_evaluating_module: *loader_result_for_evaluating_module,
+        synchronous_load_runs_app_callbacks: *synchronous_load_runs_app_callbacks,
+        synchronous_load_drains_microtasks: *synchronous_load_drains_microtasks,
+        reentry_free_builtin_modules: reentry_free_builtin_modules.clone(),
+        reentry_free_bun_modules: reentry_free_bun_modules.clone(),
+        reentry_free_embedded_loaders: reentry_free_embedded_loaders.clone(),
+        reentry_free_operations: reentry_free_operations.clone(),
+        predefined_globals: *predefined_globals,
+        note: None,
+    }
+}
+
+fn project_program_premises(premises: &ProgramPremises) -> ProgramPremises {
+    let ProgramPremises {
+        process_prototype_chain_accessors,
+        non_literal_loader_calls,
+        intrinsics_never_written,
+        note: _,
+    } = premises;
+    ProgramPremises {
+        process_prototype_chain_accessors: *process_prototype_chain_accessors,
+        non_literal_loader_calls: *non_literal_loader_calls,
+        intrinsics_never_written: intrinsics_never_written
+            .as_ref()
+            .map(project_intrinsics_never_written),
+        note: None,
+    }
+}
+
+fn project_intrinsics_never_written(premises: &IntrinsicsNeverWritten) -> IntrinsicsNeverWritten {
+    let IntrinsicsNeverWritten { families, note: _ } = premises;
+    IntrinsicsNeverWritten {
+        families: families.clone(),
+        note: None,
+    }
 }
 
 pub struct AnalysisProjection<'a> {
@@ -295,13 +495,15 @@ impl AnalysisSpec {
             path.strip_prefix(source_root)
                 .map_or_else(|_| path.to_path_buf(), Path::to_path_buf)
         };
-        let mut vendor = without_notes(&spec.vendor)?;
+        // Vendor markings are all semantic data. Preserve arbitrary chunk,
+        // package, and symbol keys literally named "note".
+        let mut vendor = spec.vendor.clone();
         for mark in vendor.values_mut() {
             if let VendorLevel::BundledPartialSwap(swap) = &mut mark.level {
                 swap.bundle.path = relative(&swap.bundle.path);
             }
         }
-        let projected_options = project_chunk_options(&spec.chunk_analysis_options)?;
+        let projected_options = project_chunk_options(&spec.chunk_analysis_options);
         // Graph-only and empty authored entries have no source-analysis identity.
         let chunk_analysis_inputs = projected_options
             .into_iter()
@@ -314,10 +516,11 @@ impl AnalysisSpec {
                 js_list_path: relative(&spec.inputs.js_list_path),
                 embedded_loaders_path: spec.inputs.embedded_loaders_path.as_deref().map(relative),
             },
-            host_behavior: without_notes(&spec.host_behavior)?,
-            program_premises: without_notes(&spec.program_premises)?,
+            host_behavior: project_host_behavior(&spec.host_behavior),
+            program_premises: project_program_premises(&spec.program_premises),
             vendor,
-            chunk_export_purity: without_notes(&spec.chunk_export_purity)?,
+            // Purity maps are all semantic data, including export keys named "note".
+            chunk_export_purity: spec.chunk_export_purity.clone(),
             chunk_analysis_inputs,
             analysed_chunks: spec.materialize_chunk_ids().into_iter().collect(),
             entry_file: spec.materialize_logical_modules.file.clone(),
@@ -364,18 +567,9 @@ impl AnalysisSpec {
     ) -> Result<Self> {
         // The canonical encoding carries no hygiene contexts: declared
         // assumptions are binding names, never `Id`s resolved by S2.
-        ensure!(
-            declared_assumptions.values().all(|assumptions| {
-                assumptions.captured_value_inputs.is_empty()
-                    && assumptions.native_operation_inputs.is_empty()
-                    && assumptions.initializer_call_effect_inputs.is_empty()
-                    && assumptions
-                        .imported_primitive_array_spread_inputs
-                        .is_empty()
-                    && assumptions.argument_inputs.is_empty()
-            }),
-            "declared assumptions carry source-resolved inputs"
-        );
+        for assumptions in declared_assumptions.values() {
+            validate_declared_assumptions(assumptions)?;
+        }
         self.declared_assumptions = declared_assumptions;
         self.source_sites = source_sites;
         self.native_operation_inputs = native_operation_inputs;
@@ -397,114 +591,90 @@ impl AnalysisSpec {
         }
     }
 
-    /// Canonical bytes: named MessagePack over ordered maps.
+    /// Canonical Protobuf bytes over ordered maps and sets.
     pub fn encode(&self) -> Result<Vec<u8>> {
-        Ok(rmp_serde::to_vec_named(self)?)
+        Ok(self.to_proto()?.encode_to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        rmp_serde::from_slice(bytes).context("decode analysis projection")
+        let value =
+            analysis_projection_wire_proto::debundle::analysis_projection::AnalysisSpec::decode(
+                bytes,
+            )
+            .context("decode analysis projection protobuf")?;
+        Self::from_proto(value)
+    }
+
+    fn to_proto(
+        &self,
+    ) -> Result<analysis_projection_wire_proto::debundle::analysis_projection::AnalysisSpec> {
+        wire::encode_projection(self)
+    }
+
+    fn from_proto(
+        value: analysis_projection_wire_proto::debundle::analysis_projection::AnalysisSpec,
+    ) -> Result<Self> {
+        wire::decode_projection(value).context("decode analysis projection")
     }
 
     /// The fields, and per-chunk entries, in which `self` and `other` differ.
     pub fn differences(&self, other: &Self) -> Result<Vec<String>> {
-        let mut differing = Vec::new();
-        let mut field = |name: &str, a: Vec<u8>, b: Vec<u8>| {
-            if a != b {
-                differing.push(name.to_owned());
-            }
-        };
-        field(
-            "inputs",
-            rmp_serde::to_vec_named(&self.inputs)?,
-            rmp_serde::to_vec_named(&other.inputs)?,
-        );
-        field(
-            "host_behavior",
-            rmp_serde::to_vec_named(&self.host_behavior)?,
-            rmp_serde::to_vec_named(&other.host_behavior)?,
-        );
-        field(
-            "program_premises",
-            rmp_serde::to_vec_named(&self.program_premises)?,
-            rmp_serde::to_vec_named(&other.program_premises)?,
-        );
-        field(
-            "analysed_chunks",
-            rmp_serde::to_vec_named(&self.analysed_chunks)?,
-            rmp_serde::to_vec_named(&other.analysed_chunks)?,
-        );
-        field(
-            "entry_file",
-            rmp_serde::to_vec_named(&self.entry_file)?,
-            rmp_serde::to_vec_named(&other.entry_file)?,
-        );
-        field(
-            "prune_other_chunks",
-            rmp_serde::to_vec_named(&self.prune_other_chunks)?,
-            rmp_serde::to_vec_named(&other.prune_other_chunks)?,
-        );
-        field(
-            "native_operation_inputs",
-            rmp_serde::to_vec_named(&self.native_operation_inputs)?,
-            rmp_serde::to_vec_named(&other.native_operation_inputs)?,
-        );
-        field(
-            "source_sites",
-            rmp_serde::to_vec_named(&self.source_sites)?,
-            rmp_serde::to_vec_named(&other.source_sites)?,
-        );
-        differing.extend(keyed_differences("vendor", &self.vendor, &other.vendor)?);
+        let left = self.to_proto()?;
+        let right = other.to_proto()?;
+        let mut differing: Vec<String> = [
+            ("inputs", left.inputs != right.inputs),
+            ("host_behavior", left.host_behavior != right.host_behavior),
+            (
+                "program_premises",
+                left.program_premises != right.program_premises,
+            ),
+            (
+                "analysed_chunks",
+                left.analysed_chunks != right.analysed_chunks,
+            ),
+            ("entry_file", left.entry_file != right.entry_file),
+            (
+                "prune_other_chunks",
+                left.prune_other_chunks != right.prune_other_chunks,
+            ),
+            (
+                "native_operation_inputs",
+                left.native_operation_inputs != right.native_operation_inputs,
+            ),
+            ("source_sites", left.source_sites != right.source_sites),
+        ]
+        .into_iter()
+        .filter(|(_, differs)| *differs)
+        .map(|(name, _)| name.to_owned())
+        .collect();
+        differing.extend(keyed_differences("vendor", &left.vendor, &right.vendor));
         differing.extend(keyed_differences(
             "chunk_export_purity",
-            &self.chunk_export_purity,
-            &other.chunk_export_purity,
-        )?);
+            &left.chunk_export_purity,
+            &right.chunk_export_purity,
+        ));
         differing.extend(keyed_differences(
             "chunk_analysis_inputs",
-            &self.chunk_analysis_inputs,
-            &other.chunk_analysis_inputs,
-        )?);
+            &left.chunk_analysis_inputs,
+            &right.chunk_analysis_inputs,
+        ));
         differing.extend(keyed_differences(
             "declared assumptions",
-            &self.declared_assumptions,
-            &other.declared_assumptions,
-        )?);
+            &left.declared_assumptions,
+            &right.declared_assumptions,
+        ));
         Ok(differing)
     }
 }
 
-fn keyed_differences<T: Serialize>(
+fn keyed_differences<T: PartialEq>(
     field: &str,
     a: &BTreeMap<String, T>,
     b: &BTreeMap<String, T>,
-) -> Result<Vec<String>> {
+) -> Vec<String> {
     let keys: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
-    let mut differing = Vec::new();
-    for key in keys {
-        let left = a.get(key).map(rmp_serde::to_vec_named).transpose()?;
-        let right = b.get(key).map(rmp_serde::to_vec_named).transpose()?;
-        if left != right {
-            differing.push(format!("{field}.{key}"));
-        }
-    }
-    Ok(differing)
-}
-
-/// `value` with every `note` key removed. A `note` is author rationale that
-/// no engine stage reads.
-fn without_notes<T: Serialize + DeserializeOwned>(value: &T) -> Result<T> {
-    fn strip(value: &mut serde_json::Value) {
-        match value {
-            serde_json::Value::Object(map) => {
-                map.remove("note");
-                map.values_mut().for_each(strip);
-            }
-            serde_json::Value::Array(items) => items.iter_mut().for_each(strip),
-            _ => {}
-        }
-    }
-    let mut json = serde_json::to_value(value)?;
-    strip(&mut json);
-    Ok(serde_json::from_value(json)?)
+    keys.into_iter()
+        .filter(|key| a.get(*key) != b.get(*key))
+        .map(|key| format!("{field}.{key}"))
+        .collect()
 }

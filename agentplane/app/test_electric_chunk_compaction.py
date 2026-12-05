@@ -42,18 +42,18 @@ from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import BrowserProxy, SandboxesAccess, app_process
 from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.history_service import history_service_pb2
+from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.fold.models import ThreadPayloadChunk
 from agentplane.history_service.testing.electric_service import electric_service
 from agentplane.history_service.testing.history import History
 from agentplane.proto import event_pb2
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
-from util.testing.asgi import serve_app_in_loop
+from testing.asgi import serve_app_in_loop
 
 # gazelle:include_dep @pypi//protobuf
 
-# gazelle:include_dep //agentplane/app:integration_fixtures
-pytest_plugins = ("agentplane.app.integration_fixtures",)
+# gazelle:include_dep //agentplane/app/testing:integration_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 Row = dict[str, Any]
 Message = dict[str, Any]
@@ -209,7 +209,7 @@ async def _followed_body(
             serve_app_in_loop(BrowserProxy(electric, history_client, None)) as upstream,
             app_process(
                 db_url,
-                history_client,
+                history.service,
                 sandboxes=SandboxesAccess(namespace.kubeconfig, namespace.name),
                 gateway=None,
                 electric_url=upstream,
@@ -218,7 +218,7 @@ async def _followed_body(
                 base_url=app.url, cookies=app.cookies, headers={"Origin": app.url}, timeout=35
             ) as browser,
         ):
-            await ThreadHTTP(browser).wait(thread)
+            await ThreadHTTP(browser).wait_for_history(thread)
             proxy = _Shape(
                 browser, f"/threads/{thread}/sync/chunks/text", {"projection_epoch": summary.projection_epoch}
             )

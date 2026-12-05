@@ -1,17 +1,17 @@
 //! Compile spec claims into request types and resolve those requests against source chunks.
 
-use analysis::facts::StructuralChunkSourceFacts;
-use analysis::{AnalysisAssumptions, KnownEffect};
 use anyhow::{Result, bail};
-use selector_outcome::SelectorKind;
+use selector_outcome::{
+    BindingClaimant, ClaimOperation, ClaimValidationError, DuplicateBinding, SelectorKind,
+};
 use selector_resolve::{
-    AnonymousStatement, Chunk, Member, MemberSelector, Projection, Resolution, SpecModule,
+    AnonymousStatement, Chunk, Elimination, FrozenImportAnchor, Member, MemberSelector,
+    PlacementAnchors, Projection, Resolution, SpecModule,
 };
 use source_match::ParsedSourceMatchSelector;
-use spec::{
-    InitializerBindingEffects, InitializerPurity, LogicalModule, MemberEffect, MemberPurity,
-    UnassignedMode,
-};
+use source_unit_census::SourceUnit;
+use spec::annotations::BindingAnnotation;
+use spec::{LogicalModule, UnassignedMode};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone)]
@@ -36,7 +36,7 @@ pub struct LogicalRequest {
 pub struct AnonymousStatementRequest {
     pub parsed_selector: source_match::ParsedSourceMatchSelector,
     /// Optional timing premise for this exact selected anonymous call.
-    pub no_reentry_call: Option<spec::NoReentryCall>,
+    pub no_reentry_call: Option<spec::annotations::NoReentryCall>,
     /// Optional `comment:` text from the anonymous statement spec
     /// entry. `note:` is not emitted; it remains YAML scratch
     /// metadata.
@@ -53,44 +53,8 @@ pub struct MemberRequest {
     /// How the member names its declaration. Every selector but an import
     /// specifier name pin resolves through the global selector solver.
     pub selector: MemberSelector,
-    /// Spec-level purity annotation. `Pure` asserts that calls to the
-    /// bound function have no observable side effects — the validator
-    /// trusts the annotation and drops S edges for `<binding>(...)`
-    /// call sites. `Default` means "not annotated, fall back to
-    /// inferred classification". An author-trust contract; see
-    /// <docs/purity_soundness.md> "Declared purity" and docs/design.md A9.
-    pub purity: MemberPurity,
-    /// Trust annotation for this binding's variable initializer only; it does
-    /// not affect later uses of the resulting value.
-    pub initializer_purity: InitializerPurity,
-    /// Lexical-effect contract for this binding's variable initializer only.
-    /// It does not constrain heap, global, host, or future callback effects.
-    pub initializer_binding_effects: Option<InitializerBindingEffects>,
-    /// Author prototype premises for the source-checked local factory proof.
-    pub retained_record_factory: bool,
-    /// Spec-level local-effect annotation. `TypescriptDecorateHelper`
-    /// asserts that recognized calls to the bound helper mutate only
-    /// their target class/prototype, so the analyzer can model a local
-    /// effect edge instead of a global side-effect-order edge.
-    pub effect: MemberEffect,
-    /// Property names on the bound value whose member calls
-    /// (`<binding>.<prop>(args)` / `<binding>?.<prop>(args)`) the author
-    /// asserts have no observable side effects beyond evaluating their
-    /// arguments. Same author-trust contract as `purity: pure` — see
-    /// <docs/purity_soundness.md> "Declared purity". Empty when the spec doesn't carry a
-    /// `pure_members` entry for this member.
-    pub pure_members: Vec<String>,
-    /// Property names on the bound value whose calls do not
-    /// synchronously invoke callback arguments. The call may still be
-    /// impure; this only narrows callback-body at-init promotion.
-    pub no_sync_callback_members: Vec<String>,
-    /// Per-binding human-readable comment from `annotations:`. Emitted as a
-    /// `// ...` block above the binding's owner statement in the generated
-    /// module body.
-    pub comment: Option<String>,
-    /// YAML-only note carried through request expansion for conflict checks
-    /// and diagnostics. It never emits into generated JS.
-    pub note: Option<String>,
+    /// Module annotation selected by this claim's readable export name.
+    pub annotation: BindingAnnotation,
     /// Short spec-facing description of how this member claim was authored.
     /// Used only in diagnostics after source-match selectors have resolved to
     /// concrete source bindings.
@@ -105,64 +69,6 @@ impl MemberRequest {
     /// duplicate diagnostics, but ownership is read back from the solver.
     pub fn resolves_after_chunk_analysis(&self) -> bool {
         !self.selector.is_import_specifier()
-    }
-
-    pub fn has_semantic_annotations(&self) -> bool {
-        self.purity != MemberPurity::Default
-            || self.initializer_purity != InitializerPurity::Default
-            || self.initializer_binding_effects.is_some()
-            || self.retained_record_factory
-            || self.effect != MemberEffect::Default
-            || !self.pure_members.is_empty()
-            || !self.no_sync_callback_members.is_empty()
-    }
-
-    /// Extend `assumptions` with this member's spec-level trust assertions
-    /// (purity, pure_members, effect). Spec annotations carried on any
-    /// member form (logical-module member, chunk_renames member)
-    /// propagate the same way — they are semantic trust assertions,
-    /// not ownership claims; binding patches routed through
-    /// chunk_renames still do not force proposer grouping.
-    pub fn collect_assumptions_for_binding(
-        &self,
-        assumptions: &mut AnalysisAssumptions,
-        binding: &str,
-    ) {
-        if self.retained_record_factory {
-            assumptions
-                .retained_record_factories
-                .insert(binding.to_string());
-        }
-        if self.initializer_purity == InitializerPurity::Pure {
-            assumptions
-                .declared_pure_initializers
-                .insert(binding.to_string());
-        }
-        if self.purity == MemberPurity::Pure {
-            assumptions.declared_pure.insert(binding.to_string());
-        }
-        if self.purity == MemberPurity::PureNew {
-            assumptions.declared_pure_new.insert(binding.to_string());
-        }
-        if !self.pure_members.is_empty() {
-            assumptions
-                .declared_pure_members
-                .entry(binding.to_string())
-                .or_default()
-                .extend(self.pure_members.iter().cloned());
-        }
-        if !self.no_sync_callback_members.is_empty() {
-            assumptions
-                .no_sync_callback_members
-                .entry(binding.to_string())
-                .or_default()
-                .extend(self.no_sync_callback_members.iter().cloned());
-        }
-        if let Some(effect) = known_effect_from_member_effect(self.effect) {
-            assumptions
-                .known_effects
-                .insert(binding.to_string(), effect);
-        }
     }
 }
 
@@ -185,8 +91,8 @@ pub fn logical_requests_for_chunk(
                 &module.annotations,
                 &id,
             )?;
-            reject_duplicate_export_names("logical_module", &id, &members)?;
-            reject_duplicate_member_bindings("logical_module", &id, &members)?;
+            reject_duplicate_export_names(ClaimOperation::LogicalModule, &id, &members)?;
+            reject_duplicate_member_bindings(ClaimOperation::LogicalModule, &id, &members)?;
             let anonymous_statements = module
                 .anonymous_statements
                 .iter()
@@ -239,9 +145,9 @@ pub fn logical_requests_for_chunk(
 }
 
 pub fn build_members(
-    members: &[spec::Member],
-    source_matches: &[spec::SourceMatchClaim],
-    annotations: &BTreeMap<String, spec::BindingAnnotation>,
+    members: &[spec::member_selectors::Member],
+    source_matches: &[spec::annotations::SourceMatchClaim],
+    annotations: &BTreeMap<String, spec::annotations::BindingAnnotation>,
     request_id: &str,
 ) -> Result<Vec<MemberRequest>> {
     let mut requests = members
@@ -250,23 +156,25 @@ pub fn build_members(
             let selected = m.selector.validate()?;
             let origin = SelectorKind::from(&selected).origin(None);
             let binding = match &selected {
-                spec::MemberSelectorSpec::Binding(binding) => binding.name.clone(),
+                spec::member_selectors::MemberSelectorSpec::Binding(binding) => {
+                    binding.name.clone()
+                }
                 _ => String::new(),
             };
             let export_name = match &selected {
-                spec::MemberSelectorSpec::Binding(binding) => {
+                spec::member_selectors::MemberSelectorSpec::Binding(binding) => {
                     m.name.clone().unwrap_or_else(|| binding.name.clone())
                 }
                 // A solver-resolved member's public export name can't default to a
                 // binding name — the binding isn't known until the selector resolves
                 // — so `name:` is required.
-                _ => m.name.clone().ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "logical_module {request_id}: {origin} requires `name:` because the \
-                         public export name cannot default to a binding name until the \
-                         selector is resolved"
-                    )
-                })?,
+                _ => m
+                    .name
+                    .clone()
+                    .ok_or_else(|| ClaimValidationError::MissingExportName {
+                        logical_module: request_id.to_string(),
+                        selector_kind: SelectorKind::from(&selected),
+                    })?,
             };
             let claim_origin = format!("{origin} as `{export_name}`");
             let selector = MemberSelector::Authored(selected);
@@ -275,15 +183,7 @@ pub fn build_members(
                 export_name,
                 explicit_export_name: m.name.is_some(),
                 selector,
-                purity: MemberPurity::Default,
-                initializer_purity: InitializerPurity::Default,
-                initializer_binding_effects: None,
-                retained_record_factory: false,
-                effect: MemberEffect::Default,
-                pure_members: Vec::new(),
-                no_sync_callback_members: Vec::new(),
-                comment: None,
-                note: None,
+                annotation: BindingAnnotation::default(),
                 claim_origin,
             })
         })
@@ -299,21 +199,12 @@ pub fn build_members(
                 Some(target) => format!("source_matches[].bindings[`{target}`]"),
                 None => "source_matches[]".to_string(),
             };
-            let selector = member_from_source_match(export_name.clone(), parsed_selector).selector;
             requests.push(MemberRequest {
                 binding: String::new(),
                 export_name,
                 explicit_export_name: true,
-                selector,
-                purity: MemberPurity::Default,
-                initializer_purity: InitializerPurity::Default,
-                initializer_binding_effects: None,
-                retained_record_factory: false,
-                effect: MemberEffect::Default,
-                pure_members: Vec::new(),
-                no_sync_callback_members: Vec::new(),
-                comment: None,
-                note: None,
+                selector: MemberSelector::SourceMatch(parsed_selector),
+                annotation: BindingAnnotation::default(),
                 claim_origin,
             });
         }
@@ -326,7 +217,7 @@ pub fn build_members(
 fn apply_binding_annotations(
     request_id: &str,
     requests: &mut [MemberRequest],
-    annotations: &BTreeMap<String, spec::BindingAnnotation>,
+    annotations: &BTreeMap<String, spec::annotations::BindingAnnotation>,
 ) -> Result<()> {
     let mut by_export_name = BTreeMap::<String, Vec<usize>>::new();
     for (idx, request) in requests.iter().enumerate() {
@@ -338,131 +229,30 @@ fn apply_binding_annotations(
 
     for (export_name, annotation) in annotations {
         let Some(indices) = by_export_name.get(export_name) else {
-            bail!(
-                "logical_module {request_id}: annotations key `{export_name}` does not match \
-                 any member name or source_matches[].bindings name"
-            );
+            return Err(ClaimValidationError::UnknownAnnotation {
+                logical_module: request_id.to_string(),
+                export_name: export_name.clone(),
+            }
+            .into());
         };
         if indices.len() != 1 {
-            bail!(
-                "logical_module {request_id}: annotations key `{export_name}` is ambiguous \
-                 because that readable binding name is claimed {} times",
-                indices.len()
-            );
+            return Err(ClaimValidationError::AmbiguousAnnotation {
+                logical_module: request_id.to_string(),
+                export_name: export_name.clone(),
+                count: indices.len(),
+            }
+            .into());
         }
-        merge_binding_annotation(
-            request_id,
-            export_name,
-            &mut requests[indices[0]],
-            annotation,
-        )?;
+        requests[indices[0]].annotation = annotation.clone();
     }
     Ok(())
-}
-
-fn merge_binding_annotation(
-    request_id: &str,
-    export_name: &str,
-    request: &mut MemberRequest,
-    annotation: &spec::BindingAnnotation,
-) -> Result<()> {
-    if annotation.purity != MemberPurity::Default {
-        if request.purity != MemberPurity::Default && request.purity != annotation.purity {
-            bail_annotation_conflict(request_id, export_name, "purity")?;
-        }
-        request.purity = annotation.purity;
-    }
-
-    request.retained_record_factory |= annotation.retained_record_factory;
-
-    if annotation.initializer_purity != InitializerPurity::Default {
-        if request.initializer_purity != InitializerPurity::Default
-            && request.initializer_purity != annotation.initializer_purity
-        {
-            bail_annotation_conflict(request_id, export_name, "initializer_purity")?;
-        }
-        request.initializer_purity = annotation.initializer_purity;
-    }
-
-    if let Some(effects) = annotation.initializer_binding_effects {
-        if request
-            .initializer_binding_effects
-            .is_some_and(|existing| existing != effects)
-        {
-            bail_annotation_conflict(request_id, export_name, "initializer_binding_effects")?;
-        }
-        request.initializer_binding_effects = Some(effects);
-    }
-
-    if annotation.effect != MemberEffect::Default {
-        if request.effect != MemberEffect::Default && request.effect != annotation.effect {
-            bail_annotation_conflict(request_id, export_name, "effect")?;
-        }
-        request.effect = annotation.effect;
-    }
-
-    if !annotation.pure_members.is_empty() {
-        if !request.pure_members.is_empty() && request.pure_members != annotation.pure_members {
-            bail_annotation_conflict(request_id, export_name, "pure_members")?;
-        }
-        request.pure_members = annotation.pure_members.clone();
-    }
-
-    if !annotation.no_sync_callback_members.is_empty() {
-        if !request.no_sync_callback_members.is_empty()
-            && request.no_sync_callback_members != annotation.no_sync_callback_members
-        {
-            bail_annotation_conflict(request_id, export_name, "no_sync_callback_members")?;
-        }
-        request.no_sync_callback_members = annotation.no_sync_callback_members.clone();
-    }
-
-    if let Some(comment) = &annotation.comment {
-        if let Some(existing) = &request.comment
-            && existing != comment
-        {
-            bail_annotation_conflict(request_id, export_name, "comment")?;
-        }
-        request.comment = Some(comment.clone());
-    }
-
-    if let Some(note) = &annotation.note {
-        if let Some(existing) = &request.note
-            && existing != note
-        {
-            bail_annotation_conflict(request_id, export_name, "note")?;
-        }
-        request.note = Some(note.clone());
-    }
-
-    Ok(())
-}
-
-fn bail_annotation_conflict(request_id: &str, export_name: &str, field: &str) -> Result<()> {
-    bail!(
-        "logical_module {request_id}: annotations.{export_name}.{field} conflicts with \
-         metadata already declared on the member"
-    )
-}
-
-pub fn known_effect_from_member_effect(effect: MemberEffect) -> Option<KnownEffect> {
-    match effect {
-        MemberEffect::Default => None,
-        MemberEffect::TypescriptDecorateHelper => Some(KnownEffect::TypescriptDecorateHelper),
-        MemberEffect::TypescriptMetadataDecorateHelper => {
-            Some(KnownEffect::TypescriptMetadataDecorateHelper)
-        }
-        MemberEffect::TypescriptMetadataDecorateHelperWithMemberDecorators => {
-            Some(KnownEffect::TypescriptMetadataDecorateHelperWithMemberDecorators)
-        }
-        MemberEffect::TypescriptMetadataDecorateHelperThreeArgs => {
-            Some(KnownEffect::TypescriptMetadataDecorateHelperThreeArgs)
-        }
-    }
 }
 
 /// Convert one parsed selector into the selector engine's module member.
-pub fn member_from_spec(export_name: String, selector: spec::MemberSelectorSpec) -> Member {
+pub fn member_from_spec(
+    export_name: String,
+    selector: spec::member_selectors::MemberSelectorSpec,
+) -> Member {
     member_from_selector(export_name, MemberSelector::Authored(selector))
 }
 
@@ -487,9 +277,14 @@ pub fn member_from_source_match(
 pub fn parse_anonymous_selector(
     request_id: &str,
     description: impl Into<String>,
-    selector: &spec::AnonymousStatementSelector,
+    selector: &spec::annotations::AnonymousStatementSelector,
 ) -> Result<ParsedSourceMatchSelector> {
-    ParsedSourceMatchSelector::parse(request_id, description.into(), selector, "source_match")
+    Ok(ParsedSourceMatchSelector::parse(
+        request_id,
+        description.into(),
+        selector,
+        source_match::SelectorField::SourceMatch,
+    )?)
 }
 
 /// Build a selector-engine anonymous statement from its authored index.
@@ -520,24 +315,25 @@ pub struct ProjectedChunk<'a> {
     modules: Vec<SpecModule>,
     projection: Projection,
     resolved_members: Vec<Vec<usize>>,
+    placement_import_anchors: Option<Vec<FrozenImportAnchor>>,
 }
 
-/// The selector result, source structure, and request indices lowering needs
+/// The selector result, source-unit census, and request indices lowering needs
 /// to apply the resolved ownership claims.
-pub struct ResolvedChunk<'a> {
+pub struct ResolvedChunk {
     pub resolution: Resolution,
     pub resolved_members: Vec<Vec<usize>>,
-    pub structural_analysis: StructuralChunkSourceFacts<'a>,
+    pub census: Vec<SourceUnit>,
+    pub placement_anchors: Option<PlacementAnchors>,
 }
 
-/// Compile requests into selector-engine modules and project them against one
-/// source chunk. `resolved_members` identifies which request members are
-/// eligible after lowering has accounted for duplicate and unmatched pins.
-pub fn project_chunk<'a>(
-    chunk: Chunk<'a>,
+/// Compile the exact eligible request-member layout used by the canonical
+/// resolver. Ownership layers share this mapping instead of rebuilding member
+/// or grouped-selector identities in their callers.
+pub fn selector_modules_for_requests(
     requests: &[LogicalRequest],
-    resolved_members: Vec<Vec<usize>>,
-) -> Result<ProjectedChunk<'a>> {
+    resolved_members: &[Vec<usize>],
+) -> Result<Vec<SpecModule>> {
     if requests.len() != resolved_members.len() {
         bail!(
             "selector request/module count mismatch: {} requests, {} member-index lists",
@@ -545,9 +341,9 @@ pub fn project_chunk<'a>(
             resolved_members.len()
         );
     }
-    let modules = requests
+    requests
         .iter()
-        .zip(&resolved_members)
+        .zip(resolved_members)
         .map(|(request, member_indices)| {
             let members = member_indices
                 .iter()
@@ -579,13 +375,42 @@ pub fn project_chunk<'a>(
                 anonymous_statements,
             ))
         })
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Result<Vec<_>>>()
+}
+
+/// Compile requests into selector-engine modules and project them against one
+/// source chunk. `resolved_members` identifies which request members are
+/// eligible after lowering has accounted for duplicate and unmatched pins.
+pub fn project_chunk<'a>(
+    chunk: Chunk<'a>,
+    requests: &[LogicalRequest],
+    resolved_members: Vec<Vec<usize>>,
+    freeze_for_placement: bool,
+) -> Result<ProjectedChunk<'a>> {
+    let modules = selector_modules_for_requests(requests, &resolved_members)?;
     let projection = chunk.project(&modules)?;
+    let placement_import_anchors = freeze_for_placement.then(|| {
+        requests
+            .iter()
+            .flat_map(|request| {
+                request
+                    .members
+                    .iter()
+                    .filter(|member| member.selector.is_import_specifier())
+                    .map(|member| FrozenImportAnchor {
+                        logical_module: request.target_path.clone(),
+                        export_name: member.export_name.clone(),
+                        imported_binding: member.binding.clone(),
+                    })
+            })
+            .collect()
+    });
     Ok(ProjectedChunk {
         chunk,
         modules,
         projection,
         resolved_members,
+        placement_import_anchors,
     })
 }
 
@@ -593,22 +418,26 @@ pub fn project_chunk<'a>(
 /// the same order as the input.
 pub fn solve_projected_chunks<'a>(
     chunks: Vec<ProjectedChunk<'a>>,
-) -> Result<Vec<ResolvedChunk<'a>>> {
+    elimination: Elimination,
+) -> Result<Vec<ResolvedChunk>> {
     let mut source_chunks = Vec::with_capacity(chunks.len());
     let mut modules = Vec::with_capacity(chunks.len());
     let mut projections = Vec::with_capacity(chunks.len());
     let mut resolved_members = Vec::with_capacity(chunks.len());
+    let mut placement_import_anchors = Vec::with_capacity(chunks.len());
     for ProjectedChunk {
         chunk,
         modules: chunk_modules,
         projection,
         resolved_members: member_indices,
+        placement_import_anchors: import_anchors,
     } in chunks
     {
         source_chunks.push(chunk);
         modules.push(chunk_modules);
         projections.push(projection);
         resolved_members.push(member_indices);
+        placement_import_anchors.push(import_anchors);
     }
     let resolutions = selector_resolve::solve(
         source_chunks
@@ -617,58 +446,93 @@ pub fn solve_projected_chunks<'a>(
             .zip(projections)
             .map(|((chunk, modules), projection)| (chunk, modules.as_slice(), projection))
             .collect(),
+        elimination,
     )?;
-    Ok(resolutions
+    resolutions
         .into_iter()
         .zip(resolved_members)
         .zip(source_chunks)
-        .map(|((resolution, resolved_members), chunk)| ResolvedChunk {
-            resolution,
-            resolved_members,
-            structural_analysis: chunk.into_structural(),
-        })
-        .collect())
+        .zip(modules)
+        .zip(placement_import_anchors)
+        .map(
+            |((((resolution, resolved_members), chunk), modules), import_anchors)| {
+                let placement_anchors = import_anchors
+                    .map(|imports| -> Result<PlacementAnchors> {
+                        let mut anchors = chunk.freeze_placement_anchors(&modules, &resolution)?;
+                        chunk.add_frozen_import_anchors(&mut anchors, &imports)?;
+                        Ok(anchors)
+                    })
+                    .transpose()?;
+                Ok(ResolvedChunk {
+                    resolution,
+                    resolved_members,
+                    census: chunk.into_census(),
+                    placement_anchors,
+                })
+            },
+        )
+        .collect::<Result<Vec<_>>>()
 }
 
 /// Resolve a single set of compiled modules through the shared exact solver.
-pub fn resolve_chunk(chunk: &Chunk<'_>, modules: &[SpecModule]) -> Result<Resolution> {
-    let mut resolutions = resolve_chunks(&[(chunk, modules)])?;
+pub fn resolve_chunk(
+    chunk: &Chunk<'_>,
+    modules: &[SpecModule],
+    elimination: Elimination,
+) -> Result<Resolution> {
+    let mut resolutions = resolve_chunks(&[(chunk, modules)], elimination)?;
     Ok(resolutions.remove(0))
 }
 
 /// Resolve the same compiled modules against multiple source chunks together.
-pub fn resolve_chunks(chunks: &[(&Chunk<'_>, &[SpecModule])]) -> Result<Vec<Resolution>> {
-    selector_resolve::resolve(chunks)
+pub fn resolve_chunks(
+    chunks: &[(&Chunk<'_>, &[SpecModule])],
+    elimination: Elimination,
+) -> Result<Vec<Resolution>> {
+    selector_resolve::resolve(chunks, elimination)
 }
 
 /// Validate request construction and duplicate claims for one authored module.
 pub fn validate_logical_module_claims(
     id: &str,
-    members: &[spec::Member],
-    source_matches: &[spec::SourceMatchClaim],
-    annotations: &BTreeMap<String, spec::BindingAnnotation>,
+    members: &[spec::member_selectors::Member],
+    source_matches: &[spec::annotations::SourceMatchClaim],
+    annotations: &BTreeMap<String, spec::annotations::BindingAnnotation>,
 ) -> Result<()> {
     let members = build_members(members, source_matches, annotations, id)?;
-    reject_duplicate_export_names("logical_module", id, &members)?;
-    reject_duplicate_member_bindings("logical_module", id, &members)?;
+    reject_duplicate_export_names(ClaimOperation::LogicalModule, id, &members)?;
+    reject_duplicate_member_bindings(ClaimOperation::LogicalModule, id, &members)?;
     Ok(())
 }
 
 /// Reject repeated exported names in one logical-module request.
 pub fn reject_duplicate_export_names(
-    operation: &str,
+    operation: ClaimOperation,
     id: &str,
     members: &[MemberRequest],
 ) -> Result<()> {
-    reject_duplicate_field(operation, id, "exported logical names", members, |member| {
-        &member.export_name
-    })
+    let mut seen = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    for member in members {
+        if !seen.insert(&member.export_name) {
+            names.insert(member.export_name.clone());
+        }
+    }
+    if names.is_empty() {
+        return Ok(());
+    }
+    Err(ClaimValidationError::DuplicateExports {
+        operation,
+        id: id.to_string(),
+        names: names.into_iter().collect(),
+    }
+    .into())
 }
 
 /// Reject duplicate source-binding claims whose binding spelling is known
 /// before selector resolution.
 pub fn reject_duplicate_member_bindings(
-    operation: &str,
+    operation: ClaimOperation,
     id: &str,
     members: &[MemberRequest],
 ) -> Result<()> {
@@ -689,42 +553,22 @@ pub fn reject_duplicate_member_bindings(
     if duplicates.is_empty() {
         return Ok(());
     }
-    let mut report = format!("{operation} {id} has duplicate source binding claims:");
-    for (binding, members) in duplicates {
-        report.push_str(&format!(
-            "\n- source binding `{binding}` claimed {} times:",
-            members.len()
-        ));
-        for member in members {
-            report.push_str(&format!(
-                "\n  - export `{}` ({})",
-                member.export_name, member.claim_origin
-            ));
-        }
+    Err(ClaimValidationError::DuplicateBindings {
+        operation,
+        id: id.to_string(),
+        claims: duplicates
+            .into_iter()
+            .map(|(binding, members)| DuplicateBinding {
+                binding,
+                claimants: members
+                    .iter()
+                    .map(|member| BindingClaimant {
+                        export_name: member.export_name.clone(),
+                        claim_origin: member.claim_origin.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
     }
-    bail!("{report}");
-}
-
-fn reject_duplicate_field(
-    operation: &str,
-    id: &str,
-    label: &str,
-    members: &[MemberRequest],
-    extract: impl Fn(&MemberRequest) -> &str,
-) -> Result<()> {
-    let mut seen = BTreeSet::new();
-    let mut duplicates = BTreeSet::new();
-    for member in members {
-        let value = extract(member);
-        if !seen.insert(value.to_string()) {
-            duplicates.insert(value.to_string());
-        }
-    }
-    if !duplicates.is_empty() {
-        bail!(
-            "{operation} {id} has duplicate {label}: {}",
-            duplicates.into_iter().collect::<Vec<_>>().join(", ")
-        );
-    }
-    Ok(())
+    .into())
 }

@@ -2,8 +2,8 @@
 //! a provider export whose body only allocates is no unknown callee at the
 //! importer; anything that can run other code stays conservative.
 
-use analysis::analysis_provenance::InferenceRule;
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use analysis_vocabulary::provenance::InferenceRule;
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_binding};
 use debundle_e2e_support::*;
 
 const BOX: &str = "export class Box {\n  #callback;\n  #cache = new WeakMap();\n  constructor(callback, label) { this.#callback = callback; }\n  invoke() { return this.#callback(); }\n}\n";
@@ -25,7 +25,7 @@ fn reject(source: &str, provider: &str) {
 
 #[test]
 fn derived_constructor_retains_its_callback_until_instance_use() {
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             "import { Box } from './peer.js';\nconst wrapped = new Box(() => later, 'label');\nconst later = 42;\nconsole.log(wrapped.invoke());\n",
             modules(),
@@ -42,15 +42,7 @@ fn derived_constructor_retains_its_callback_until_instance_use() {
         serde_json::json!(["weak_map"])
     );
     let graph = fixture.dependency_graph();
-    let wrapped = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "wrapped")
-        })
-        .expect("wrapped owner");
+    let wrapped = node_declaring(&graph, "wrapped");
     let execution = wrapped
         .synchronous_execution
         .as_ref()
@@ -72,7 +64,7 @@ fn class_fields_keep_typed_empty_keyed_collection_constructions() {
         FixtureOpts::new(
             "import { Collections } from './peer.js';\nconst collections = new Collections();\nconsole.log(collections instanceof Collections);\n",
             vec![],
-        )
+        ).with_import_order(&["residual"])
         .with_extra_chunks(&[(
             "static/peer",
             "export class Collections { #map = new Map(); #set = new Set(); #weakMap = new WeakMap(); #weakSet = new WeakSet(); }\n",
@@ -90,11 +82,11 @@ fn class_fields_keep_typed_empty_keyed_collection_constructions() {
 
 #[test]
 fn callable_factories_use_shared_empty_keyed_collection_transfers() {
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             "import { makeCache, makeRecord } from './peer.js';\nfunction localCache() { return new Map(); }\nconst cache = makeCache();\nconst record = makeRecord();\nconsole.log(cache instanceof Map, cache.size, record.nested.cache instanceof Map, record.nested.cache.size, localCache().size);\n",
             vec![],
-        )
+        ).with_import_order(&["residual"])
         .with_extra_chunks(&[(
             "static/peer",
             "export function makeCache() { const cache = new Map(); return cache; }\nexport function makeRecord() { const cache = new Map(); return { nested: { cache } }; }\n",
@@ -134,7 +126,7 @@ fn regexp_literal_factories_return_fresh_allocations_without_protocol_shape() {
              const nestedPattern = record.nested.pattern;\n\
              console.log(first !== second, first.test('a'), first.lastIndex, second.lastIndex, first.test('a'), first.lastIndex, local.test('b'), local.lastIndex, nestedPattern.test('c'), nestedPattern.lastIndex);\n",
             vec![],
-        )
+        ).with_import_order(&["residual"])
         .with_extra_chunks(&[(
             "static/peer",
             "const RegExp = () => { throw new Error('mutable RegExp binding called'); };\n\
@@ -174,7 +166,7 @@ fn regexp_literal_summary_keeps_global_binding_and_prototype_behavior_live() {
              globalThis.RegExp = originalRegExp;\n\
              console.log(pattern.test('x'), String(pattern), Object.getPrototypeOf(pattern) === originalRegExp.prototype, constructed instanceof originalRegExp, globalThis.getterCalls, globalThis.coercionCalls, globalThis.constructorCalls);\n",
             vec![],
-        )
+        ).with_import_order(&["residual"])
         .with_extra_chunks(&[(
             "static/peer",
             "export function literal() { return /x/g; }\n\
@@ -207,6 +199,7 @@ fn regexp_literal_does_not_bypass_unmigrated_method_record_metadata() {
              console.log(first !== second, first.test('x'), first.lastIndex, second.lastIndex);\n",
             vec![],
         )
+        .with_import_order(&["residual"])
         .with_extra_chunks(&[(
             "static/peer",
             "export function mixed() { return { pattern() { return /x/g; } }; }\n",
@@ -257,66 +250,92 @@ fn callable_native_constructor_refusals_keep_node_behavior() {
 }
 
 #[test]
-fn class_constructor_does_not_treat_a_getter_as_a_data_field() {
-    let fixture = run_fixture(
-        FixtureOpts::new(
+fn class_constructors_outside_the_former_evaluator_get_no_summary() {
+    for (name, source, provider, expected, reason) in [
+        (
+            "GetterReader",
             "import { GetterReader } from './peer.js';\nglobalThis.getterCalls = 0;\nconst reader = new GetterReader();\nconsole.log(globalThis.getterCalls, reader.invoke());\n",
-            vec![],
-        )
-        .with_extra_chunks(&[(
-            "static/peer",
             "export class GetterReader { #read; constructor() { const record = { get value() { globalThis.getterCalls++; return () => 42; } }; this.#read = record.value; } invoke() { return this.#read(); } }\n",
-        )]),
-    );
-    assert_preserved_entry_output(&fixture, "1 42\n");
-    let report: serde_json::Value = read_json(&fixture.report_root.join("static/app/modules.json"));
-    assert!(
-        report["imported_callables"]["GetterReader"]["foreign_call"].is_null(),
-        "an accessor read is not a data-field read"
-    );
-}
-
-#[test]
-fn a_constructor_returning_this_keeps_the_legacy_admission_boundary() {
-    let fixture = run_fixture(
-        FixtureOpts::new(
+            "1 42\n",
+            "an accessor read is not a data-field read",
+        ),
+        (
+            "SelfReturning",
             "import { SelfReturning } from './peer.js';\nconst value = new SelfReturning();\nconsole.log(value instanceof SelfReturning);\n",
-            vec![],
-        )
-        .with_extra_chunks(&[(
-            "static/peer",
             "export class SelfReturning { constructor() { return this; } }\n",
-        )]),
-    );
-    assert_preserved_entry_output(&fixture, "true\n");
-    let report: serde_json::Value = read_json(&fixture.report_root.join("static/app/modules.json"));
-    assert!(
-        report["imported_callables"]["SelfReturning"]["foreign_call"].is_null(),
-        "the former class evaluator rejected object-valued constructor returns"
-    );
+            "true\n",
+            "the former class evaluator rejected object-valued constructor returns",
+        ),
+    ] {
+        println!("case: {name}");
+        let fixture = run_fixture(
+            FixtureOpts::new(source, vec![])
+                .with_import_order(&["residual"])
+                .with_extra_chunks(&[("static/peer", provider)]),
+        );
+        assert_preserved_entry_output(&fixture, expected);
+        let report: serde_json::Value =
+            read_json(&fixture.report_root.join("static/app/modules.json"));
+        assert!(
+            report["imported_callables"][name]["foreign_call"].is_null(),
+            "{reason}"
+        );
+    }
 }
 
 #[test]
-fn a_public_field_write_keeps_the_constructor_unknown() {
-    reject(
-        "import { Box } from './peer.js';\nconst wrapped = new Box(() => later);\nconst later = 42;\nconsole.log(wrapped.invoke());\n",
-        "export class Box { constructor(callback) { this.callback = callback; } invoke() { return this.callback(); } }\n",
-    );
+fn providers_that_may_run_retained_code_stay_unknown() {
+    for (label, source, provider) in [
+        (
+            "public field write keeps the constructor unknown",
+            "import { Box } from './peer.js';\nconst wrapped = new Box(() => later);\nconst later = 42;\nconsole.log(wrapped.invoke());\n",
+            "export class Box { constructor(callback) { this.callback = callback; } invoke() { return this.callback(); } }\n",
+        ),
+        (
+            // The value model has no foreign object identity, so `.describe` is an
+            // unknown member call that may run the retained callback.
+            "method on the summarized result",
+            "import { object } from './peer.js';\nconst wrapped = object({ read: () => later }).describe('note');\nconst later = 42;\nconsole.log(wrapped.shape.read());\n",
+            "export function object(shape) { return { shape, describe(text) { return this; } }; }\n",
+        ),
+        (
+            "provider that may invoke its callback",
+            "import { untracked } from './peer.js';\nconst wrapped = untracked(() => later, false);\nconst later = 42;\nconsole.log(wrapped, later);\n",
+            "export function untracked(callback, run) { if (run) callback(); return 0; }\n",
+        ),
+        (
+            // An importer can replace `registry.lazy` before the call.
+            "provider reading exported state",
+            "import { lazy } from './peer.js';\nconst wrapped = lazy(() => later);\nconst later = 42;\nconsole.log(wrapped());\n",
+            "export const registry = { lazy(e) { return () => e(); } };\nexport function lazy(e) { return registry.lazy(e); }\n",
+        ),
+    ] {
+        println!("case: {label}");
+        reject(source, provider);
+    }
 }
 
 #[test]
-fn builder_entry_defers_the_callbacks_in_its_input() {
-    let fixture = run_fixture(
-        FixtureOpts::new(
+fn passive_providers_defer_the_callbacks_in_their_input() {
+    for (label, source, provider) in [
+        (
+            "builder entry",
             "import { object } from './peer.js';\nconst wrapped = object({ read: () => later }, 'note');\nconst later = 42;\nconsole.log(wrapped.shape.read());\n",
-            modules(),
-        )
-        .with_extra_chunks(&[(
-            "static/peer",
             "export function object(shape, description) { const kind = 'object'; return { kind, shape }; }\n",
-        )]),
-    );
-    assert_preserved_entry_output(&fixture, "42\n");
+        ),
+        (
+            // Identity returns its argument and drops the other.
+            "identity",
+            "import { keep } from './peer.js';\nconst wrapped = keep({ read: () => later }, () => later);\nconst later = 42;\nconsole.log(wrapped.read());\n",
+            "export function keep(value, reset) { return value; }\n",
+        ),
+    ] {
+        println!("case: {label}");
+        let fixture = run_fixture(
+            FixtureOpts::new(source, modules()).with_extra_chunks(&[("static/peer", provider)]),
+        );
+        assert_preserved_entry_output(&fixture, "42\n");
+    }
 }
 
 #[test]
@@ -396,7 +415,9 @@ fn returned_closure_can_resolve_provider_module_bindings_without_callback_eviden
                       return () => moduleCheck(callback()) ? 'ok' : 'no';\n\
                     }\n";
     let fixture = run_fixture(
-        FixtureOpts::new(source, vec![]).with_extra_chunks(&[("static/peer", provider)]),
+        FixtureOpts::new(source, vec![])
+            .with_import_order(&["residual"])
+            .with_extra_chunks(&[("static/peer", provider)]),
     );
     assert_preserved_entry_output(&fixture, "42 ok\n");
 
@@ -422,98 +443,79 @@ fn returned_closure_can_resolve_provider_module_bindings_without_callback_eviden
 }
 
 #[test]
-fn returned_closure_can_read_a_destructured_catch_binding() {
-    let source = "import { make } from './peer.js';\n\
-                  const wrapped = make(42, () => { throw Error('unused callback'); });\n\
-                  console.log(wrapped(42), wrapped(false));\n";
-    let provider = "export function make(value, unused) {\n\
-                     return (input) => {\n\
-                       try { throw { observed: input }; }\n\
-                       catch ({ observed }) { return observed === value; }\n\
-                     };\n\
-                   }\n";
-    let fixture = run_fixture(
-        FixtureOpts::new(source, vec![]).with_extra_chunks(&[("static/peer", provider)]),
-    );
-    assert_preserved_entry_output(&fixture, "true false\n");
-
-    let report: serde_json::Value = read_json(&fixture.report_root.join("static/app/modules.json"));
-    let callable = &report["imported_callables"]["make"];
-    assert_eq!(
-        callable["foreign_call"]["returns"],
-        serde_json::json!([{"kind": "fresh_allocation"}])
-    );
-    assert_eq!(
-        callable["foreign_call"]["retained_arguments"],
-        serde_json::json!([0, 1]),
-        "the returned closure conservatively retains every formal"
-    );
-    assert_eq!(
-        callable["callback_factory_evidence"],
-        serde_json::json!([]),
-        "a catch-local read does not establish callback factory behavior"
-    );
-}
-
-#[test]
-fn returned_closure_destructuring_locals_stay_deferred() {
-    let source = "import { make } from './peer.js';\n\
-                  let reads = 0;\n\
-                  const input = { get value() { reads++; return 42; } };\n\
-                  const wrapped = make();\n\
-                  console.log(reads, wrapped(input), reads);\n";
-    let provider = "export function make() {\n\
-                     return (input) => {\n\
-                       const { value } = input;\n\
-                       return value;\n\
-                     };\n\
-                   }\n";
-    let fixture = run_fixture(
-        FixtureOpts::new(source, vec![]).with_extra_chunks(&[("static/peer", provider)]),
-    );
-    assert_preserved_entry_output(&fixture, "0 42 1\n");
-
-    let report: serde_json::Value = read_json(&fixture.report_root.join("static/app/modules.json"));
-    let callable = &report["imported_callables"]["make"];
-    assert_eq!(
-        callable["foreign_call"]["returns"],
-        serde_json::json!([{"kind": "fresh_allocation"}])
-    );
-    assert_eq!(
-        callable["foreign_call"]["retained_arguments"],
-        serde_json::json!([])
-    );
-    assert_eq!(callable["callback_factory_evidence"], serde_json::json!([]));
-}
-
-#[test]
-fn returned_closure_nested_patterns_keep_formals_and_callback_policy() {
-    let source = "import { make } from './peer.js';\n\
-                  const wrapped = make(() => 42, () => { throw Error('unused'); });\n\
-                  console.log(...wrapped({ nested: {}, items: [7, 8] }));\n";
-    let provider = "export function make(callback, unused) {\n\
-                     const wrapped = (input) => {\n\
-                       const { nested: { value = callback() }, ...rest } = input;\n\
-                       const [head, ...tail] = rest.items;\n\
-                       return [value, head, tail.length];\n\
-                     };\n\
-                     return wrapped;\n\
-                   }\n";
-    let fixture = run_fixture(
-        FixtureOpts::new(source, vec![]).with_extra_chunks(&[("static/peer", provider)]),
-    );
-    assert_preserved_entry_output(&fixture, "42 7 1\n");
-    let report: serde_json::Value = read_json(&fixture.report_root.join("static/app/modules.json"));
-    let callable = &report["imported_callables"]["make"];
-    assert_eq!(
-        callable["foreign_call"]["returns"],
-        serde_json::json!([{"kind": "fresh_allocation"}])
-    );
-    assert_eq!(
-        callable["foreign_call"]["retained_arguments"],
-        serde_json::json!([0, 1])
-    );
-    assert_eq!(callable["callback_factory_evidence"], serde_json::json!([]));
+fn returned_closure_bindings_keep_formals_without_callback_evidence() {
+    for (label, source, provider, expected, retained) in [
+        (
+            // The closure reads a destructured catch binding; a catch-local read
+            // does not establish callback factory behavior.
+            "destructured catch binding",
+            "import { make } from './peer.js';\n\
+             const wrapped = make(42, () => { throw Error('unused callback'); });\n\
+             console.log(wrapped(42), wrapped(false));\n",
+            "export function make(value, unused) {\n\
+               return (input) => {\n\
+                 try { throw { observed: input }; }\n\
+                 catch ({ observed }) { return observed === value; }\n\
+               };\n\
+             }\n",
+            "true false\n",
+            vec![0, 1],
+        ),
+        (
+            // Destructuring locals stay deferred until the closure runs.
+            "destructuring locals",
+            "import { make } from './peer.js';\n\
+             let reads = 0;\n\
+             const input = { get value() { reads++; return 42; } };\n\
+             const wrapped = make();\n\
+             console.log(reads, wrapped(input), reads);\n",
+            "export function make() {\n\
+               return (input) => {\n\
+                 const { value } = input;\n\
+                 return value;\n\
+               };\n\
+             }\n",
+            "0 42 1\n",
+            vec![],
+        ),
+        (
+            "nested patterns",
+            "import { make } from './peer.js';\n\
+             const wrapped = make(() => 42, () => { throw Error('unused'); });\n\
+             console.log(...wrapped({ nested: {}, items: [7, 8] }));\n",
+            "export function make(callback, unused) {\n\
+               const wrapped = (input) => {\n\
+                 const { nested: { value = callback() }, ...rest } = input;\n\
+                 const [head, ...tail] = rest.items;\n\
+                 return [value, head, tail.length];\n\
+               };\n\
+               return wrapped;\n\
+             }\n",
+            "42 7 1\n",
+            vec![0, 1],
+        ),
+    ] {
+        println!("case: {label}");
+        let fixture = run_fixture(
+            FixtureOpts::new(source, vec![])
+                .with_import_order(&["residual"])
+                .with_extra_chunks(&[("static/peer", provider)]),
+        );
+        assert_preserved_entry_output(&fixture, expected);
+        let report: serde_json::Value =
+            read_json(&fixture.report_root.join("static/app/modules.json"));
+        let callable = &report["imported_callables"]["make"];
+        assert_eq!(
+            callable["foreign_call"]["returns"],
+            serde_json::json!([{"kind": "fresh_allocation"}])
+        );
+        assert_eq!(
+            callable["foreign_call"]["retained_arguments"],
+            serde_json::json!(retained),
+            "the returned closure conservatively retains every formal it can read"
+        );
+        assert_eq!(callable["callback_factory_evidence"], serde_json::json!([]));
+    }
 }
 
 #[test]
@@ -534,7 +536,9 @@ fn destructuring_in_factory_or_class_closure_keeps_existing_refusals() {
                      invoke(input) { return this.#callback(input); }\n\
                    }\n";
     let fixture = run_fixture(
-        FixtureOpts::new(source, vec![]).with_extra_chunks(&[("static/peer", provider)]),
+        FixtureOpts::new(source, vec![])
+            .with_import_order(&["residual"])
+            .with_extra_chunks(&[("static/peer", provider)]),
     );
     assert_preserved_entry_output(&fixture, "42 7\n");
     let report: serde_json::Value = read_json(&fixture.report_root.join("static/app/modules.json"));
@@ -545,42 +549,49 @@ fn destructuring_in_factory_or_class_closure_keeps_existing_refusals() {
 
 #[test]
 fn strict_expression_returns_preserve_runtime_values_and_retained_arguments() {
-    for (returned, use_result, expected, retained) in [
+    for (returned, use_result, expected, retained, import_order) in [
         (
             "{ type: input, compare: compare === void 0 ? null : compare }",
             "console.log(make(() => 42).compare === null); const value = make(() => 42, () => 7); console.log(value.type(), value.compare());",
             "true\n42 7\n",
             vec![0, 1],
+            &["residual"][..],
         ),
         (
             "{ chosen: input ? null : compare }",
             "console.log(make(false, () => 42).chosen()); console.log(make(true, () => 7).chosen);",
             "42\nnull\n",
             vec![1],
+            &[][..],
         ),
         (
             "{ value: input === compare }",
             "const value = { get hidden() { throw Error('getter'); }, [Symbol.toPrimitive]() { throw Error('coercion'); } }; console.log(make(value, value).value, make(value, {}).value);",
             "true false\n",
             vec![],
+            &["residual"][..],
         ),
         (
             "input !== compare",
             "const value = { [Symbol.toPrimitive]() { throw Error('coercion'); } }; console.log(make(value, value), make(value, {}));",
             "false true\n",
             vec![],
+            &["residual"][..],
         ),
         (
             "void input",
             "let calls = 0; console.log(make(() => ++calls) === undefined, calls);",
             "true 0\n",
             vec![],
+            &["residual"][..],
         ),
     ] {
         let source = format!("import {{ make }} from './peer.js';\n{use_result}\n");
         let provider = format!("export function make(input, compare) {{ return {returned}; }}\n");
-        let fixture = run_fixture(
-            FixtureOpts::new(&source, vec![]).with_extra_chunks(&[("static/peer", &provider)]),
+        let fixture = run_fixture_with_graphs(
+            FixtureOpts::new(&source, vec![])
+                .with_import_order(import_order)
+                .with_extra_chunks(&[("static/peer", &provider)]),
         );
         assert_preserved_entry_output(&fixture, expected);
         let report: serde_json::Value =
@@ -656,7 +667,9 @@ fn strict_expression_children_keep_observable_effects_and_throws() {
         );
         let provider = format!("export function make(input) {{ return {returned}; }}\n");
         let fixture = run_fixture(
-            FixtureOpts::new(&source, vec![]).with_extra_chunks(&[("static/peer", &provider)]),
+            FixtureOpts::new(&source, vec![])
+                .with_import_order(&["residual"])
+                .with_extra_chunks(&[("static/peer", &provider)]),
         );
         assert_preserved_entry_output(&fixture, expected);
         let report: serde_json::Value =
@@ -743,7 +756,7 @@ const later = 42;
 console.log(observed);
 "#
     );
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(&source, vec![])
             .with_extra_chunks(&[("static/peer", provider.as_str())])
             .with_unassigned_mode(unassigned_mode_inline()),
@@ -761,75 +774,62 @@ console.log(observed);
 }
 
 #[test]
-fn returned_result_preserves_live_input_aliases() {
-    assert_live_retained_input(
-        "const input = {}; const alias = input;",
-        "alias.read = read;",
-        "box.value.read()",
-    );
-}
-
-#[test]
-fn returned_result_preserves_cyclic_input_reach() {
-    assert_live_retained_input(
-        "const input = {}; input.self = input;",
-        "input.self.read = read;",
-        "box.value.self.read()",
-    );
-}
-
-#[test]
-fn returned_result_keeps_array_insertion_conservative() {
-    assert_live_retained_input("const input = [];", "input.push(read);", "box.value[0]()");
-}
-
-#[test]
-fn returned_result_keeps_map_key_insertion_conservative() {
-    assert_live_retained_input(
-        "const input = new Map();",
-        "input.set(read, 1);",
-        "[...box.value.keys()][0]()",
-    );
-}
-
-#[test]
-fn returned_result_keeps_map_value_insertion_conservative() {
-    assert_live_retained_input(
-        "const input = new Map();",
-        "input.set('read', read);",
-        "box.value.get('read')()",
-    );
-}
-
-#[test]
-fn returned_result_keeps_set_insertion_conservative() {
-    assert_live_retained_input(
-        "const input = new Set();",
-        "input.add(read);",
-        "[...box.value][0]()",
-    );
+fn returned_result_keeps_live_retained_inputs_conservative() {
+    for (label, setup, mutation, use_result) in [
+        (
+            "input aliases",
+            "const input = {}; const alias = input;",
+            "alias.read = read;",
+            "box.value.read()",
+        ),
+        (
+            "cyclic input reach",
+            "const input = {}; input.self = input;",
+            "input.self.read = read;",
+            "box.value.self.read()",
+        ),
+        (
+            "array insertion",
+            "const input = [];",
+            "input.push(read);",
+            "box.value[0]()",
+        ),
+        (
+            "map key insertion",
+            "const input = new Map();",
+            "input.set(read, 1);",
+            "[...box.value.keys()][0]()",
+        ),
+        (
+            "map value insertion",
+            "const input = new Map();",
+            "input.set('read', read);",
+            "box.value.get('read')()",
+        ),
+        (
+            "set insertion",
+            "const input = new Set();",
+            "input.add(read);",
+            "[...box.value][0]()",
+        ),
+    ] {
+        println!("case: {label}");
+        assert_live_retained_input(setup, mutation, use_result);
+    }
 }
 
 #[test]
 fn equal_retained_inputs_do_not_prove_result_identity_or_shape() {
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             "import { wrap } from './peer.js';\nconst input = {};\nconst first = wrap(input);\nconst second = wrap(input);\nconst selected = first.value;\nconsole.log(first === second, selected === second.value);\n",
             vec![],
-        )
+        ).with_import_order(&["residual"])
         .with_extra_chunks(&[("static/peer", "export function wrap(value) { return { value }; }\n")]),
     );
     assert_preserved_entry_output(&fixture, "false true\n");
     let graph = fixture.dependency_graph();
-    let selected = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "selected")
-        })
-        .expect("selected owner");
+    let selected = node_declaring(&graph, "selected");
     assert!(
         !selected
             .synchronous_execution
@@ -868,11 +868,7 @@ console.log(wrapped.value);
             vec![
                 logical_module(
                     "callbacks/wrapped",
-                    &[
-                        Member::new("input"),
-                        Member::new("intermediate"),
-                        Member::new("wrapped"),
-                    ],
+                    &binding_members(["input", "intermediate", "wrapped"]),
                 ),
                 logical_module("values/later", &[Member::new("later")]),
             ],
@@ -885,71 +881,37 @@ console.log(wrapped.value);
 }
 
 #[test]
-fn a_method_on_the_summarized_result_stays_unknown() {
-    // The value model has no foreign object identity, so `.describe` is an
-    // unknown member call that may run the retained callback.
-    reject(
-        "import { object } from './peer.js';\nconst wrapped = object({ read: () => later }).describe('note');\nconst later = 42;\nconsole.log(wrapped.shape.read());\n",
-        "export function object(shape) { return { shape, describe(text) { return this; } }; }\n",
-    );
-}
-
-#[test]
-fn identity_returns_its_argument_and_drops_the_other() {
-    let fixture = run_fixture(
-        FixtureOpts::new(
-            "import { keep } from './peer.js';\nconst wrapped = keep({ read: () => later }, () => later);\nconst later = 42;\nconsole.log(wrapped.read());\n",
-            modules(),
-        )
-        .with_extra_chunks(&[(
-            "static/peer",
-            "export function keep(value, reset) { return value; }\n",
-        )]),
-    );
-    assert_preserved_entry_output(&fixture, "42\n");
-}
-
-#[test]
-fn a_provider_that_may_invoke_its_callback_stays_unknown() {
-    reject(
-        "import { untracked } from './peer.js';\nconst wrapped = untracked(() => later, false);\nconst later = 42;\nconsole.log(wrapped, later);\n",
-        "export function untracked(callback, run) { if (run) callback(); return 0; }\n",
-    );
-}
-
-#[test]
-fn a_provider_reading_exported_state_stays_unknown() {
-    // An importer can replace `registry.lazy` before the call.
-    reject(
-        "import { lazy } from './peer.js';\nconst wrapped = lazy(() => later);\nconst later = 42;\nconsole.log(wrapped());\n",
-        "export const registry = { lazy(e) { return () => e(); } };\nexport function lazy(e) { return registry.lazy(e); }\n",
-    );
-}
-
-#[test]
 fn a_vendor_marked_provider_keeps_its_summary() {
-    let vendor_marks = [(
-        "static/peer.js",
-        VendorMark {
-            identity: "replaced-provider".into(),
-            role: Default::default(),
-            level: VendorLevel::Suppress,
-        },
-    )];
-    let fixture = run_fixture(
+    let bundle_root = CaseWorkspace::default();
+    let bundle_path = bundle_root.path().join("replacement.mjs");
+    write_text_file(
+        &bundle_root.path().join("package.json"),
+        r#"{"name":"fixture-provider","version":"1.0.0"}"#,
+    );
+    write_text_file(
+        &bundle_path,
+        &format!("{BOX}\nexport const replacement = {{ Box }};\n"),
+    );
+    let vendor_marks = [("static/peer.js", bundled_vendor_mark(bundle_path, &["Box"]))];
+    let fixture = run_fixture_with_args(
         FixtureOpts::new(
             "import { Box } from './peer.js';\nconst wrapped = new Box(() => later);\nconst later = 42;\nconsole.log(wrapped.invoke());\n",
             modules(),
         )
         .with_extra_chunks(&[("static/peer", BOX)])
         .with_vendor_marks(&vendor_marks),
+        &["--package-root", &format!("fixture-provider={}", bundle_root.path().display())],
     );
     assert_preserved_entry_output(&fixture, "42\n");
 }
 
 #[test]
-fn initializer_call_and_record_summary_requires_an_isolated_provider() {
-    for (prefix, available) in [("", true), ("const unrelated = 0;\n", false)] {
+fn initializer_call_and_record_summary_requires_a_passive_provider() {
+    for (prefix, available) in [
+        ("", true),
+        ("const unrelated = 0;\n", true),
+        ("globalThis.ready = true;\n", false),
+    ] {
         let provider = format!(
             "{prefix}export const make = function () {{ const state = new Map(); return {{ get size() {{ return state.size; }} }}; }};\n"
         );
@@ -957,7 +919,7 @@ fn initializer_call_and_record_summary_requires_an_isolated_provider() {
             FixtureOpts::new(
                 "import { make } from './peer.js';\nconst queue = make();\nconsole.log(queue.size);\n",
                 vec![],
-            )
+            ).with_import_order(&["residual"])
             .with_extra_chunks(&[("static/peer", &provider)]),
         );
         assert_preserved_entry_output(&fixture, "0\n");
@@ -975,7 +937,7 @@ fn initializer_call_and_record_summary_requires_an_isolated_provider() {
 
 #[test]
 fn deferred_descriptor_creation_migration_controls() {
-    for (provider, entry, expected, retained, native, members) in [
+    for (provider, entry, expected, retained, native, members, import_order) in [
         (
             "export function make() { let stored = 0; return { get value() { globalThis.events.push('get'); return stored; }, set value(next) { globalThis.events.push('set'); stored = next; }, run() { return this.value; }, tag: 'record' }; }",
             "globalThis.events = []; const record = make(); const descriptor = Object.getOwnPropertyDescriptor(record, 'value'); console.log(events.length, typeof descriptor.get, typeof descriptor.set, Object.hasOwn(descriptor, 'value')); record.value = 7; console.log(record.run(), events.join(','));",
@@ -983,6 +945,7 @@ fn deferred_descriptor_creation_migration_controls() {
             vec![],
             vec![],
             vec![],
+            &["residual"][..],
         ),
         (
             "export function make() { const state = new Map(); return { put(key, value) { state.set(key, value); }, get size() { return state.size; }, async settle() { return Promise.all([...state.values()]); }, *values() { yield* state.values(); } }; }",
@@ -991,6 +954,7 @@ fn deferred_descriptor_creation_migration_controls() {
             vec![],
             vec!["map"],
             vec!["put", "size", "settle", "values"],
+            &["residual"][..],
         ),
         (
             "export function make() { return { read() { return super.value + this.offset; } }; }",
@@ -999,6 +963,7 @@ fn deferred_descriptor_creation_migration_controls() {
             vec![],
             vec![],
             vec!["read"],
+            &["residual"][..],
         ),
         (
             "export function make(callback, unused) { return [, callback, () => callback(), { run() { return callback(); } }]; }",
@@ -1007,6 +972,7 @@ fn deferred_descriptor_creation_migration_controls() {
             vec![0, 1],
             vec![],
             vec![],
+            &["residual"][..],
         ),
         (
             "export function make(callback, unused) { const label = ``; var repeated = 1; var repeated; return function recur(count) { return count ? recur(count - 1) : callback() + label.length + repeated; }; const unreachable = 9; }",
@@ -1015,6 +981,7 @@ fn deferred_descriptor_creation_migration_controls() {
             vec![0, 1],
             vec![],
             vec![],
+            &[][..],
         ),
         (
             "export function make(callback, unused) { return { run() { return callback(); }, run: 7, get value() { return callback(); }, set value(next) {}, get value() { return 42; } }; }",
@@ -1023,11 +990,14 @@ fn deferred_descriptor_creation_migration_controls() {
             vec![0, 1],
             vec![],
             vec![],
+            &["residual"][..],
         ),
     ] {
         let source = format!("import {{ make }} from './peer.js';\n{entry}\n");
         let fixture = run_fixture(
-            FixtureOpts::new(&source, vec![]).with_extra_chunks(&[("static/peer", provider)]),
+            FixtureOpts::new(&source, vec![])
+                .with_import_order(import_order)
+                .with_extra_chunks(&[("static/peer", provider)]),
         );
         assert_preserved_entry_output(&fixture, expected);
         let report: serde_json::Value =
@@ -1107,7 +1077,7 @@ fn repeated_sparse_factory_keeps_holes_and_old_alias_contents() {
     let fixture = run_fixture(FixtureOpts::new(
         "function make(value) { return [, value]; } const early = make(1); early[0] = 7; const late = make(2); const values = new Set(late); console.log(early[0], Object.hasOwn(late, 0), values.has(undefined), [...late].join(','));",
         vec![],
-    ));
+    ).with_import_order(&["residual"]));
     assert_preserved_entry_output(&fixture, "7 false true ,2\n");
 }
 
@@ -1148,6 +1118,7 @@ fn hoisted_function_values_do_not_reuse_parameter_or_undefined_values() {
                 "import { make } from './peer.js'; console.log(typeof make(42));",
                 vec![],
             )
+            .with_import_order(&[])
             .with_extra_chunks(&[("static/peer", provider)]),
         );
         assert_preserved_entry_output(&fixture, "function\n");
@@ -1163,6 +1134,7 @@ fn hoisted_function_values_do_not_reuse_parameter_or_undefined_values() {
             "import { make } from './peer.js'; console.log(make(42));",
             vec![],
         )
+        .with_import_order(&[])
         .with_extra_chunks(&[(
             "static/peer",
             "export function make(value) { var local = value; return local; function local() {} }",
@@ -1179,7 +1151,7 @@ fn hoisted_function_values_do_not_reuse_parameter_or_undefined_values() {
         FixtureOpts::new(
             "import { make } from './peer.js'; const earlier = make(41); const later = make(42); console.log(earlier(), later());",
             vec![],
-        )
+        ).with_import_order(&["residual"])
         .with_extra_chunks(&[(
             "static/peer",
             "export function make(value) { var local = value; return () => local; function local() {} }",

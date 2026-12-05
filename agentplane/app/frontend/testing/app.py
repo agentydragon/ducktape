@@ -14,6 +14,9 @@ RUNNING_THREAD = "5f1c4a2e-0000-4000-8000-000000000002"
 UNNAMED_THREAD = "5f1c4a2e-0000-4000-8000-000000000000"
 SUSPENDED_THREAD = "5f1c4a2e-0000-4000-8000-000000000004"
 DELETED_SANDBOX_THREAD = "5f1c4a2e-0000-4000-8000-000000000005"
+CODEX_ACTIVITY_HISTORY_IDLE_THREAD = "5f1c4a2e-0000-4000-8000-000000000010"
+CODEX_ACTIVITY_HISTORY_RUNNING_THREAD = "5f1c4a2e-0000-4000-8000-000000000011"
+CODEX_ACTIVITY_RESTARTING_THREAD = "5f1c4a2e-0000-4000-8000-000000000012"
 # The harness's Connection still bound to a ServiceAccount (`sampleConnection()`).
 BOUND_CONNECTION = "10000000-0000-4000-8000-000000000001"
 
@@ -31,6 +34,8 @@ class Flag(StrEnum):
     ENTITY_SEGMENTS_WITHHELD = "entitySegmentsWithheld"
     THREAD_SCOPE_UNAVAILABLE = "threadScopeUnavailable"
     COMMAND_ADMISSION_TIMED_OUT = "commandAdmissionTimedOut"
+    COMMAND_SUBMISSION_REFUSED = "commandSubmissionRefused"
+    DISPATCH_WATCH_UNAVAILABLE = "dispatchWatchUnavailable"
     PENDING_ACTIONS = "pendingActions"
     # Two opted-in reads ahead of PENDING_ACTIONS: a queue that overflows the attention strip even
     # after one decision.
@@ -44,6 +49,7 @@ class Flag(StrEnum):
     NOTIFICATION_EXTRA_ENTRY = "notificationExtraEntry"
     PUSH_BROWSER_ADDED = "pushBrowserAdded"
     CONNECTION_RENAMED = "connectionRenamed"
+    UNKNOWN_MCP_STATUS = "unknownMcpStatus"
     MCP_LINKAGE_CHANGED = "mcpLinkageChanged"
     MCP_HEALTH_CHANGED = "mcpHealthChanged"
     IDENTITY_WATCH_UNAVAILABLE = "identityWatchUnavailable"
@@ -58,6 +64,7 @@ class Scene(StrEnum):
     LONG_PENDING_ACTION = "longPendingAction"
     HIDDEN_CODEPOINTS = "hiddenCodepoints"
     DORMANT_SESSION = "dormantSession"
+    DISPATCHER_ACTIVITY_HOST = "dispatcherActivityHost"
     INTERLEAVED_EVENTS = "interleavedEvents"
     SHORT_THREAD_SWITCH_HISTORY = "shortThreadSwitchHistory"
     LIFECYCLE_GROUP = "lifecycleGroup"
@@ -67,6 +74,7 @@ class Scene(StrEnum):
     AUTOSUSPEND_BUSY = "autosuspendBusy"
     AUTOSUSPEND_STARTING = "autosuspendStarting"
     SHELL_CALLS = "shellCalls"
+    WRAPPED_OUTPUT_HISTORY = "wrappedOutputHistory"
     COLLAPSIBLE_COMMAND_HISTORY = "collapsibleCommandHistory"
     MID_THREAD_COMMAND_HISTORY = "midThreadCommandHistory"
     MARKDOWN_CODE_FENCE = "markdownCodeFence"
@@ -76,6 +84,10 @@ class Scene(StrEnum):
     PENDING_COMMANDS = "pendingCommands"
     PENDING_INPUT_ECHO = "pendingInputEcho"
     COMMAND_OUTCOMES = "commandOutcomes"
+    DISPATCH_WORKSET = "dispatchWorkset"
+    OUTSTANDING_COMMAND_CONVERSATION = "outstandingCommandConversation"
+    VERSIONED_DISPATCH_WORKSET = "versionedDispatchWorkset"
+    SAVED_DELIVERY_ISSUE_OUTSIDE_WORKSET = "savedDeliveryIssueOutsideWorkset"
     REMEMBER_PENDING_INPUT = "rememberPendingInput"
     REMEMBER_INPUT_ECHO = "rememberInputEcho"
     REMEMBER_SETTLED_COMMANDS = "rememberSettledCommands"
@@ -87,12 +99,29 @@ class AgentplaneFixture:
     def __init__(self, page: Page) -> None:
         self.page = page
 
+    async def add_session(self, session: dict[str, object]) -> None:
+        await self.page.evaluate("session => window.agentplaneVisual.addSession(session)", session)
+
+    async def set_dispatcher_activity(self, session_id: str, activity: dict[str, object]) -> None:
+        await self.page.evaluate(
+            "([sessionId, activity]) => window.agentplaneVisual.setDispatcherActivity(sessionId, activity)",
+            [session_id, activity],
+        )
+
     async def mount_app(self, route: str) -> None:
         await self.page.evaluate("route => window.agentplaneVisual.mountApp(route)", route)
         await expect(self.page.locator("#app > *").first).to_be_attached()
 
     async def as_vm_sandbox(self, name: str) -> None:
         await self.page.evaluate("name => window.agentplaneVisual.asVmSandbox(name)", name)
+
+    async def set_running_sandbox_conditions(self, name: str) -> None:
+        await self.page.evaluate("name => window.agentplaneVisual.setRunningSandboxConditions(name)", name)
+
+    async def set_sandbox_preset(self, sandbox: str, preset: str) -> None:
+        await self.page.evaluate(
+            "([sandbox, preset]) => window.agentplaneVisual.setSandboxPreset(sandbox, preset)", [sandbox, preset]
+        )
 
     async def bind_sandbox_identity(self, sandbox: str, identity: str) -> None:
         await self.page.evaluate(
@@ -102,6 +131,23 @@ class AgentplaneFixture:
 
     async def environment_identity(self, name: str | None) -> None:
         await self.page.evaluate("name => window.agentplaneVisual.environmentIdentity(name)", name)
+
+    async def set_thread_archived(self, thread_id: str, archived: bool) -> None:
+        await self.page.evaluate(
+            "([threadId, archived]) => window.agentplaneVisual.setThreadArchived(threadId, archived)",
+            [thread_id, archived],
+        )
+
+    async def set_required_environment(self, thread_id: str, deleted: bool) -> None:
+        await self.page.evaluate(
+            "([threadId, deleted]) => window.agentplaneVisual.setRequiredEnvironment(threadId, deleted)",
+            [thread_id, deleted],
+        )
+
+    async def set_mailbox_status(self, session_id: str, status: dict[str, object]) -> None:
+        await self.page.evaluate(
+            "([sessionId, status]) => window.agentplaneVisual.setMailboxStatus(sessionId, status)", [session_id, status]
+        )
 
     async def name_thread(self, thread_id: str, name: str) -> None:
         await self.page.evaluate("([id, name]) => window.agentplaneVisual.nameThread(id, name)", [thread_id, name])
@@ -143,6 +189,13 @@ class AgentplaneFixture:
         )
         await expect(self.page.locator("#app > *").first).to_be_attached()
 
+    async def mount_action_presentations(self, *, sidebar_width: int, detail_width: int, mcp: bool) -> None:
+        await self.page.evaluate(
+            "([sidebar, detail, mcp]) => window.agentplaneVisual.mountActionPresentations(sidebar, detail, mcp)",
+            [sidebar_width, detail_width, mcp],
+        )
+        await expect(self.page.locator("[data-action-visual=sidebar]")).to_be_attached()
+
     async def mount_operation_presentation(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.mountOperationPresentation()")
         await expect(self.page.locator("#operation-presentation-surface")).to_be_attached()
@@ -172,10 +225,12 @@ class AgentplaneFixture:
     async def consecutive_reasoning_history(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.consecutiveReasoningHistory()")
 
-    async def show_action_preview(self, group: str, name: str, arguments: dict[str, object]) -> None:
+    async def show_action_preview(
+        self, group: str, name: str, arguments: dict[str, object], summaries: dict[str, object] | None = None
+    ) -> None:
         await self.page.evaluate(
-            "([action, args]) => window.agentplaneVisual.showActionPreview(action, args)",
-            [{"group": group, "name": name}, arguments],
+            "([action, args, summaries]) => window.agentplaneVisual.showActionPreview(action, args, summaries)",
+            [{"group": group, "name": name}, arguments, summaries],
         )
 
     async def show_action_result(self, name: str, arguments: dict[str, object], result: dict[str, object]) -> None:
@@ -208,9 +263,6 @@ class AgentplaneFixture:
     async def build(self, scene: Scene) -> None:
         await self.page.evaluate("scene => window.agentplaneVisual[scene]()", scene)
 
-    async def build_history_profile(self, row_count: int) -> None:
-        await self.page.evaluate("rowCount => window.agentplaneVisual.historyProfile(rowCount)", row_count)
-
     async def remember_history_row_height(self, thread_id: str, width: int, key: str, height: float) -> None:
         await self.page.evaluate(
             "([threadId, width, key, height]) => window.agentplaneVisual.rememberHistoryRowHeight(threadId, width, key, height)",
@@ -226,5 +278,5 @@ class AgentplaneFixture:
     async def remember_short_refused_wake(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.rememberShortRefusedWake()")
 
-    async def remember_failed_dispatch(self) -> None:
-        await self.page.evaluate("() => window.agentplaneVisual.rememberFailedDispatch()")
+    async def remember_failed_and_unknown_dispatches(self) -> None:
+        await self.page.evaluate("() => window.agentplaneVisual.rememberFailedAndUnknownDispatches()")

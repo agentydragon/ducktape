@@ -1,7 +1,156 @@
+use std::collections::HashSet;
+use std::ops::ControlFlow;
+
 use swc_atoms::Atom;
 use swc_ecma_ast::*;
 use swc_ecma_utils::find_pat_ids;
 use swc_ecma_visit::{Visit, VisitWith};
+
+/// Lowering needs local export references; import trimming conservatively
+/// retains every identifier in an export directive, including public names.
+#[derive(Clone, Copy)]
+pub enum ExportReferences {
+    LocalBindings,
+    AllNames,
+}
+
+/// Walk reads and assignment targets while filtering parameter-shadowed names.
+/// The sink retains hygiene-aware IDs or projects their symbols, and can stop
+/// the walk once its candidate set is complete.
+pub struct ReferenceCollector<F> {
+    exports: ExportReferences,
+    on_reference: F,
+    shadowed_scopes: Vec<HashSet<Atom>>,
+    complete: bool,
+}
+
+impl<F: FnMut(&Id) -> ControlFlow<()>> ReferenceCollector<F> {
+    pub fn new(exports: ExportReferences, on_reference: F) -> Self {
+        Self {
+            exports,
+            on_reference,
+            shadowed_scopes: Vec::new(),
+            complete: false,
+        }
+    }
+
+    pub fn is_complete(&self) -> bool {
+        self.complete
+    }
+
+    fn record(&mut self, id: &Id) {
+        if !self.complete
+            && !self
+                .shadowed_scopes
+                .iter()
+                .rev()
+                .any(|scope| scope.contains(&id.0))
+        {
+            self.complete = (self.on_reference)(id).is_break();
+        }
+    }
+}
+
+impl<F: FnMut(&Id) -> ControlFlow<()>> Visit for ReferenceCollector<F> {
+    fn visit_ident(&mut self, node: &Ident) {
+        self.record(&node.to_id());
+    }
+
+    fn visit_binding_ident(&mut self, _node: &BindingIdent) {}
+
+    fn visit_assign_expr(&mut self, node: &AssignExpr) {
+        record_assign_target(&node.left, self);
+        node.visit_children_with(self);
+    }
+
+    fn visit_for_head(&mut self, node: &ForHead) {
+        if let ForHead::Pat(pattern) = node {
+            record_pat_write(pattern, self);
+        }
+        node.visit_children_with(self);
+    }
+
+    fn visit_import_decl(&mut self, _node: &ImportDecl) {}
+
+    fn visit_named_export(&mut self, node: &NamedExport) {
+        match self.exports {
+            ExportReferences::AllNames => node.visit_children_with(self),
+            ExportReferences::LocalBindings if node.src.is_none() => {
+                for specifier in &node.specifiers {
+                    if let ExportSpecifier::Named(named) = specifier
+                        && let ModuleExportName::Ident(original) = &named.orig
+                    {
+                        original.visit_with(self);
+                    }
+                }
+            }
+            ExportReferences::LocalBindings => {}
+        }
+    }
+
+    fn visit_export_all(&mut self, node: &ExportAll) {
+        if let ExportReferences::AllNames = self.exports {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_function(&mut self, node: &Function) {
+        if self.complete {
+            return;
+        }
+        self.shadowed_scopes.push(
+            node.params
+                .iter()
+                .flat_map(|param| binding_names(&param.pat))
+                .map(|(sym, _)| sym)
+                .collect(),
+        );
+        node.visit_children_with(self);
+        self.shadowed_scopes.pop();
+    }
+
+    fn visit_arrow_expr(&mut self, node: &ArrowExpr) {
+        if self.complete {
+            return;
+        }
+        self.shadowed_scopes.push(
+            node.params
+                .iter()
+                .flat_map(binding_names)
+                .map(|(sym, _)| sym)
+                .collect(),
+        );
+        node.visit_children_with(self);
+        self.shadowed_scopes.pop();
+    }
+
+    fn visit_member_expr(&mut self, node: &MemberExpr) {
+        node.obj.visit_with(self);
+        if !self.complete
+            && let MemberProp::Computed(computed) = &node.prop
+        {
+            computed.expr.visit_with(self);
+        }
+    }
+
+    fn visit_prop_name(&mut self, node: &PropName) {
+        if !self.complete
+            && let PropName::Computed(computed) = node
+        {
+            computed.expr.visit_with(self);
+        }
+    }
+
+    fn visit_jsx_element_name(&mut self, _node: &JSXElementName) {}
+
+    fn visit_jsx_attr_name(&mut self, _node: &JSXAttrName) {}
+}
+
+impl<F: FnMut(&Id) -> ControlFlow<()>> TargetAccessRecorder for ReferenceCollector<F> {
+    fn record_binding_write(&mut self, id: &Id) {
+        self.record(id);
+    }
+}
 
 /// The simple runtime shape of an assignment or update target after erasing
 /// TypeScript-only wrappers. This is syntax evidence only; it does not imply
@@ -36,12 +185,6 @@ pub fn simple_assign_target(target: &SimpleAssignTarget) -> Option<SimpleWriteTa
     }
 }
 
-/// Return a simple binding or member update target, normalizing only
-/// parentheses and TypeScript wrappers that erase at runtime.
-pub fn simple_update_target(target: &Expr) -> Option<SimpleWriteTarget<'_>> {
-    simple_write_target_expr(target)
-}
-
 /// Strip syntax that does not change the runtime target expression.
 pub fn transparent_target_expr(expression: &Expr) -> &Expr {
     match expression {
@@ -55,7 +198,9 @@ pub fn transparent_target_expr(expression: &Expr) -> &Expr {
     }
 }
 
-fn simple_write_target_expr(target: &Expr) -> Option<SimpleWriteTarget<'_>> {
+/// Return a simple binding or member target from an expression, normalizing
+/// only parentheses and TypeScript wrappers that erase at runtime.
+pub fn simple_write_target_expr(target: &Expr) -> Option<SimpleWriteTarget<'_>> {
     match transparent_target_expr(target) {
         Expr::Ident(binding) => Some(SimpleWriteTarget::Binding(binding.to_id())),
         Expr::Member(member) => Some(SimpleWriteTarget::Member(member)),
@@ -196,11 +341,7 @@ pub fn top_level_binding_name_strings(item: &ModuleItem) -> Vec<String> {
         ModuleItem::ModuleDecl(ModuleDecl::Import(import)) => import
             .specifiers
             .iter()
-            .map(|specifier| match specifier {
-                ImportSpecifier::Default(default) => default.local.sym.to_string(),
-                ImportSpecifier::Namespace(namespace) => namespace.local.sym.to_string(),
-                ImportSpecifier::Named(named) => named.local.sym.to_string(),
-            })
+            .map(|specifier| specifier.local().sym.to_string())
             .collect(),
         _ => Vec::new(),
     }
@@ -210,6 +351,22 @@ pub fn top_level_binding_name_strings(item: &ModuleItem) -> Vec<String> {
 /// `Ident.atom` or a `Str.value`).
 pub fn module_export_name(name: &ModuleExportName) -> String {
     name.atom().to_string()
+}
+
+/// Name an export specifier publishes: its alias, else its original name
+/// (`export { a as b }` publishes `b`, `export { a }` publishes `a`).
+pub fn public_export_name(specifier: &ExportNamedSpecifier) -> String {
+    module_export_name(specifier.exported.as_ref().unwrap_or(&specifier.orig))
+}
+
+/// Name an import specifier requests from its source module: its original
+/// name, else its local name (`import { a as b }` requests `a`).
+pub fn imported_export_name(specifier: &ImportNamedSpecifier) -> String {
+    specifier
+        .imported
+        .as_ref()
+        .map(module_export_name)
+        .unwrap_or_else(|| specifier.local.sym.to_string())
 }
 
 pub fn record_assign_target(target: &AssignTarget, recorder: &mut impl TargetAccessRecorder) {

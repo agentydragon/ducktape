@@ -4,7 +4,7 @@
 //! this verdict is reported beside it.
 //!
 //! The emitted order is the exact ESM loader model over the emitter's own
-//! import lists and `EsmImportOrder`, cyclic or not: module bodies in DFS
+//! concrete `EsmImportSchedule`, cyclic or not: module bodies in DFS
 //! post-order from the entry, each body in source order. A sweep in that
 //! order finds every swapped statement pair that conflicts without
 //! enumerating pairs.
@@ -24,15 +24,14 @@ use rustc_hash::FxHashMap;
 use serde::Serialize;
 use source_identity::SourceUnitOrdinal;
 
-use analysis::DependencyGraph;
-use analysis::graph::{DependencyEdgeId, chunk_constraining_module_edges};
 use analysis::ids::ModuleId;
-use analysis::module_assignment::ModuleAssignment;
+use graph::DependencyEdgeId;
+use graph::DependencyGraph;
+use graph::module_assignment::ModuleAssignment;
 use source_identity::SourceUnitId;
 use spec::ModulePath;
 
-use super::esm_simulator::simulate_esm_post_order;
-use crate::esm_import_order::EsmImportOrder;
+use esm_schedule::EsmImportSchedule;
 
 /// One swapped pair the sweep found conflicting: `runs_first` follows
 /// `runs_later` in the source, and the emit runs it first.
@@ -280,19 +279,12 @@ pub(crate) struct CandidateEmittedOrder {
 }
 
 impl CandidateEmittedOrder {
-    pub(crate) fn from_assignment(
+    pub(crate) fn from_schedule(
         dependency_graph: &DependencyGraph,
         assignment: &ModuleAssignment,
-        emitted_modules: &BTreeSet<ModuleId>,
-        import_order: &EsmImportOrder,
+        schedule: &EsmImportSchedule,
     ) -> Self {
-        let canonical = chunk_constraining_module_edges(dependency_graph, assignment);
-        let post_order = simulate_esm_post_order(
-            assignment.entry_destination().module_id(),
-            &canonical.i_successors,
-            emitted_modules,
-            import_order,
-        );
+        let post_order = schedule.post_order();
         let module_position = |unit: SourceUnitId| {
             let module = assignment.of(unit);
             *post_order
@@ -503,7 +495,7 @@ impl TranslationValidationReport {
             placement_splits: keys(verdict.counts.placement_splits, &verdict.placement_splits),
             example_limit: EXAMPLE_LIMIT,
             full_detail_export_available: true,
-            full_detail_export_command: "debundle run --full-report translation-validation",
+            full_detail_export_command: "debundle-run --full-report translation_validation",
         }
     }
 }

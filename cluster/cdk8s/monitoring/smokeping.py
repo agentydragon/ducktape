@@ -13,24 +13,26 @@ from textwrap import dedent
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import k8s
 from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
+    PodMonitor,
+    PodMonitorSpec,
     PodMonitorSpecPodMetricsEndpoints,
     PodMonitorSpecPodMetricsEndpointsMetricRelabelings,
     PodMonitorSpecPodMetricsEndpointsRelabelings,
     PodMonitorSpecSelector,
 )
+from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
 from cluster.cdk8s import pod_policy
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.home_lan import HOME_LAN
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.node_scheduling import Placement
-from cluster.cdk8s.providers.prometheus_operator.pod_monitor import PodMonitor
-from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import PrometheusRule, Rule, group
+from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.service_ref import Port
 from cluster.scripts.nebula_mesh import Mesh
 
 NAME = "smokeping"
-NAMESPACE = "monitoring"
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/{NAME}"
 _SOURCES = ("optiplex", "wyrm2")
 _JOB = f"{NAMESPACE}/{NAME}"
@@ -99,15 +101,8 @@ def _deployment(chart: Chart, source: str, addresses: list[str]) -> k8s.KubeDepl
                             liveness_probe=tcp,
                             readiness_probe=tcp,
                             security_context=k8s.SecurityContext(read_only_root_filesystem=True),
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("10m"),
-                                    "memory": k8s.Quantity.from_string("32Mi"),
-                                },
-                                limits={
-                                    "cpu": k8s.Quantity.from_string("100m"),
-                                    "memory": k8s.Quantity.from_string("64Mi"),
-                                },
+                            resources=container_resources(
+                                cpu="10m", memory="32Mi", cpu_limit="100m", memory_limit="64Mi"
                             ),
                         )
                     ],
@@ -137,68 +132,63 @@ def chart(app: App, mesh: Mesh) -> Chart:
         chart,
         "pod-monitor",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
-        selector=PodMonitorSpecSelector(match_labels={"app.kubernetes.io/part-of": NAME}),
-        pod_metrics_endpoints=[
-            PodMonitorSpecPodMetricsEndpoints(
-                port=_HTTP.name,
-                path="/metrics",
-                interval="30s",
-                scrape_timeout="10s",
-                relabelings=[
-                    PodMonitorSpecPodMetricsEndpointsRelabelings(
-                        source_labels=["__meta_kubernetes_pod_node_name"], target_label="source_node"
-                    )
-                ],
-                metric_relabelings=[
-                    PodMonitorSpecPodMetricsEndpointsMetricRelabelings(
-                        source_labels=["ip"], regex=address.replace(".", r"\."), target_label="target", replacement=name
-                    )
-                    for name, address in targets.items()
-                ],
-            )
-        ],
+        spec=PodMonitorSpec(
+            selector=PodMonitorSpecSelector(match_labels={"app.kubernetes.io/part-of": NAME}),
+            pod_metrics_endpoints=[
+                PodMonitorSpecPodMetricsEndpoints(
+                    port=_HTTP.name,
+                    path="/metrics",
+                    interval="30s",
+                    scrape_timeout="10s",
+                    relabelings=[
+                        PodMonitorSpecPodMetricsEndpointsRelabelings(
+                            source_labels=["__meta_kubernetes_pod_node_name"], target_label="source_node"
+                        )
+                    ],
+                    metric_relabelings=[
+                        PodMonitorSpecPodMetricsEndpointsMetricRelabelings(
+                            source_labels=["ip"],
+                            regex=address.replace(".", r"\."),
+                            target_label="target",
+                            replacement=name,
+                        )
+                        for name, address in targets.items()
+                    ],
+                )
+            ],
+        ),
     )
     PrometheusRule(
         chart,
         "prometheus-rule",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
-        groups=[
-            group(
-                NAME,
-                [
-                    Rule.alert(
-                        "HomeGatewayUplinkLoss",
-                        dedent(
-                            f"""\
+        spec=PrometheusRuleSpec(
+            groups=[
+                group(
+                    NAME,
+                    [
+                        Rule.alert(
+                            "HomeGatewayUplinkLoss",
+                            dedent(
+                                f"""\
                             {_loss(_GATEWAY)} > 0.03
                             and on (source_node)
                             {_loss(_SWITCH)} < 0.005
                             """
-                        ),
-                        for_="15m",
-                        labels={"severity": "warning"},
-                        summary="Packet loss from the home LAN to the AT&T gateway, none to the switch",
-                        description=(
-                            "{{ $labels.source_node }} has lost {{ $value | humanizePercentage }} of pings to the AT&T gateway "
-                            f"({HOME_LAN.gateway}) for 15 minutes while pings to the switch ({HOME_LAN.switch}) "
-                            "are clean: the switch-to-gateway uplink (CRS310 ether1) is likely back in the 2.5G "
-                            "loss state. See debug/home_network_connectivity/2026_10_gateway_uplink_loss.md."
-                        ),
-                    )
-                ],
-            )
-        ],
+                            ),
+                            for_="15m",
+                            labels={"severity": "warning"},
+                            summary="Packet loss from the home LAN to the AT&T gateway, none to the switch",
+                            description=(
+                                "{{ $labels.source_node }} has lost {{ $value | humanizePercentage }} of pings to the AT&T gateway "
+                                f"({HOME_LAN.gateway}) for 15 minutes while pings to the switch ({HOME_LAN.switch}) "
+                                "are clean: the switch-to-gateway uplink (CRS310 ether1) is likely back in the 2.5G "
+                                "loss state. See debug/home_network_connectivity/2026_10_gateway_uplink_loss.md."
+                            ),
+                        )
+                    ],
+                )
+            ]
+        ),
     )
     return chart
-
-
-def smokeping(flux_chart: Chart, directory: RenderedDirectory, monitoring_crds: Kustomization) -> Kustomization:
-    return flux_kustomization(
-        flux_chart,
-        f"{NAMESPACE}-{NAME}",
-        directory,
-        timeout="5m",
-        # the PodMonitor and PrometheusRule CRDs
-        depends_on=[flux_kustomization_depends_on(monitoring_crds)],
-        description="ICMP loss and RTT from optiplex and wyrm2 to home LAN and OVH targets.",
-    )

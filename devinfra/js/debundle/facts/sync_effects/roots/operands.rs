@@ -2,34 +2,38 @@
 //! selected ordered initializer an owner executes with. Preparatory
 //! classifier proofs that read the prefix run here, before the body.
 
-use super::super::execution_index::{
-    Call, CallKind, ExecutionIndex, object_own_data_read_property,
-};
 use super::super::interpreter::{
     CheckedLocalConstructorFactory, Executor, Outcome, ValidatedMetadataDecoration, unknown,
 };
-use super::super::local_operations::{LocalBody, RootStore};
 use super::super::native::array_iteration::{admitted_callback, supported_row};
-use super::super::noninvoking_initialization::{InitializationSourceIdentity, OriginalInitializer};
-use super::super::own_data_transfer::resolve_writable_slot;
-use super::super::value_model::{AbstractValue, CallSite, Context, MemberKey, ValueExpr, Values};
-use crate::execution_evidence::ConstructionRejection;
-use crate::facts::OwnerInitializationCoverageRefusalReason;
-use crate::facts::abstract_domain::value::{Kind, Value};
-use crate::facts::local_effect_targets::MetadataDecorateCall;
-use crate::facts::statement_facts::{SettledElements, StatementFacts, StatementKind};
-use crate::reports::schema::{LocalRecordFactoryRejection, RecordFactoryRejectionReason};
+use analysis::facts::initialization_effects::OwnerInitializationCoverageRefusalReason;
+use analysis::facts::local_effect_targets::MetadataDecorateCall;
+use analysis::facts::statement_facts::StatementFacts;
+use analysis_vocabulary::execution_evidence::ConstructionRejection;
+use analysis_vocabulary::report_schema::{
+    LocalRecordFactoryRejection, RecordFactoryRejectionReason,
+};
+use analysis_vocabulary::value::{Kind, Value};
+use execution_index::intrinsic_roots::object_own_data_read_property;
+use execution_index::noninvoking_initialization::{
+    InitializationSourceIdentity, OriginalInitializer,
+};
+use execution_index::{Call, CallKind, ExecutionIndex};
+use js_ast::StatementKind;
 use source_identity::SourceUnitOrdinal;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::sync::Arc;
 use swc_common::Span;
 use swc_ecma_ast::*;
+use value_model::local_operations::{LocalBody, RootStore};
+use value_model::own_data_transfer::resolve_writable_slot;
+use value_model::{AbstractValue, CallSite, Context, MemberKey, ValueExpr, Values};
 
 pub(super) struct RootOperands<'source> {
     pub(super) owner: SourceUnitOrdinal,
     pub(super) fact: &'source StatementFacts,
-    pub(super) settled_array_elements: BTreeMap<Id, SettledElements>,
     pub(super) global_object_aliases: Option<BTreeSet<Id>>,
-    pub(super) calls: &'source Vec<Call>,
+    pub(super) calls: &'source Vec<Arc<Call>>,
     pub(super) assignments: &'source Vec<(Id, ValueExpr)>,
     pub(super) initializer_source: Option<&'source OriginalInitializer>,
     pub(super) initialization_coverage_refusal: Option<OwnerInitializationCoverageRefusalReason>,
@@ -72,7 +76,6 @@ pub(super) fn prepare<'source>(
     let inputs = executor.inputs;
     let index = inputs.index;
     let fact = &inputs.facts[owner.0];
-    let settled_array_elements = executor.settled_array_elements(fact);
     let global_object_aliases = executor.global_object_aliases(fact);
     let calls = &index.top_calls[owner.0];
     let assignments = &index.top_assignments[owner.0];
@@ -309,7 +312,13 @@ pub(super) fn prepare<'source>(
         let [(binding, _)] = assignments.as_slice() else {
             return None;
         };
-        let (callee, span) = body.single_identifier_call_with_function_argument_initializer()?;
+        let (callee, span, const_primitive_result) = body
+            .single_identifier_call_with_function_argument_initializer()
+            .map(|(callee, span)| (callee, span, false))
+            .or_else(|| {
+                body.single_identifier_call_with_binding_argument_initializer()
+                    .map(|(callee, span)| (callee, span, true))
+            })?;
         let source = index.initialization_source_identities.get(&owner)?;
         if !source.matches(owner, binding, body.root_span()?) {
             return None;
@@ -325,7 +334,11 @@ pub(super) fn prepare<'source>(
         {
             return None;
         }
-        inputs.initializer_call_effect_input(owner, binding, callee, span)
+        inputs
+            .initializer_call_effect_input(owner, binding, callee, span)
+            .filter(|input| {
+                input.returns_opaque_function_from_const_primitive == const_primitive_result
+            })
     });
     let native_root_calls = executor.ordered_root_calls_are_native(calls);
     let root_array_iteration = root_array_iteration(executor, calls);
@@ -361,7 +374,7 @@ pub(super) fn prepare<'source>(
         let mut calls = calls
             .iter()
             .filter(|call| matches!(call.kind, CallKind::Call | CallKind::New));
-        calls.clone().any(summarized)
+        calls.clone().any(|call| summarized(call.as_ref()))
             && calls.all(|call| {
                 call.kind == CallKind::Call
                     && (summarized(call) || executor.ordered_root_call_is_local(call))
@@ -572,7 +585,6 @@ pub(super) fn prepare<'source>(
     RootOperands {
         owner,
         fact,
-        settled_array_elements,
         global_object_aliases,
         calls,
         assignments,
@@ -595,15 +607,10 @@ pub(super) fn prepare<'source>(
     }
 }
 
-/// Whether the root's one invocation is worth attempting as an
-/// `Array.prototype` iteration row (`native/array_iteration.rs`): a supported
-/// row over a module binding holding one dense literal array, with a local
-/// callback that has no live captures. A cheap filter with no side effects:
-/// the attempt runs through `body::execute`, which keeps the kernel
-/// execution only if it seals the owner and otherwise rewinds to the flat
-/// lane (`plans/kernel_design.md` § Root admission). The row itself proves
-/// the method, the receiver and every callback.
-fn root_array_iteration(executor: &Executor<'_, '_>, calls: &[Call]) -> bool {
+/// Cheap admission filter for the attempted iteration lane. The row proves the
+/// method, receiver and callbacks. If the owner fails to seal, `body::execute`
+/// rewinds the attempt and runs the flat lane.
+fn root_array_iteration(executor: &Executor<'_, '_>, calls: &[Arc<Call>]) -> bool {
     let invocations: Vec<_> = calls
         .iter()
         .filter(|call| {
@@ -678,7 +685,7 @@ impl Executor<'_, '_> {
     /// retain their established whole-owner path. This chooses a source
     /// family before execution; the ordered call transfer still checks each
     /// actual target and never retries a failed invocation.
-    fn ordered_root_calls_are_local(&self, calls: &[Call]) -> bool {
+    fn ordered_root_calls_are_local(&self, calls: &[Arc<Call>]) -> bool {
         calls
             .iter()
             .filter(|call| call.kind == CallKind::Call)
@@ -733,7 +740,7 @@ impl Executor<'_, '_> {
     /// Why a root statement may not store to this top-level binding at the
     /// current prefix, decided before anything is recorded. `None` admits the
     /// store: `SetMutableBinding` then has no global, heap or host effect.
-    pub(in crate::facts::sync_effects) fn module_binding_store_refusal(
+    pub(crate) fn module_binding_store_refusal(
         &self,
         binding: &Id,
     ) -> Option<OwnerInitializationCoverageRefusalReason> {

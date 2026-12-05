@@ -61,25 +61,18 @@ ranked menu rather than an automatic accept list.
 ## Relational selectors
 
 `source_matches[]` pins an entity by its own AST shape. When that shape is not
-distinctive — and for shapeless delegators, empty subclasses, registry targets
-and bundler-helper copies it never is — pin the entity by an invariant
-**relation** instead. These live under `members[].selector` and are one-of with
+distinctive — and for empty subclasses and bundler-helper copies it never is —
+pin the entity by an invariant **relation** instead. A shapeless delegator is a
+template with `AST_CONTAINS_BINDING(Anchor)` (§ Syntactic holes). These live under `members[].selector` and are one-of with
 `binding`; each names another spec member by its readable `name:`, written
 `@Name` in prose. They match through facts derived from the chunk, not through
 templates (<../SPEC.md> § Matching), in the same joint program as every other
-selector. An anchor names a member anywhere in the chunk, except that
-`intrinsic_alias`'s `referenced_by` names a member of the entity's own module:
-esbuild emits a byte-identical helper per module, so the helpers' readable names
-repeat across modules.
+selector. An anchor names a member anywhere in the chunk.
 
-| Selector              | Pins the entity that…                                       | Required fields               |
-| --------------------- | ----------------------------------------------------------- | ----------------------------- |
-| `cross_ref`           | references, or aliases, `@Anchor`                           | `references` **or** `aliases` |
-| `reads_member`        | reads `.member` (optionally off `@object`)                  | `member`                      |
-| `member_of_module`    | consumes `<module>.<member>` at a use site                  | `module`, `member`            |
-| `passed_to_call`      | is passed as an argument to `.callee_member`                | `callee_member`               |
-| `makes_decorate_call` | is the callee decorating `@class`                           | `class`                       |
-| `intrinsic_alias`     | aliases `Object.<property>` and is read by `@referenced_by` | `property`, `referenced_by`   |
+| Selector              | Pins the entity that…                      | Required fields |
+| --------------------- | ------------------------------------------ | --------------- |
+| `reads_member`        | reads `.member` (optionally off `@object`) | `member`        |
+| `makes_decorate_call` | is the callee decorating `@class`          | `class`         |
 
 Each takes an optional `kind:` (`function_declaration`, `class_declaration`,
 `variable_declarator`, …) to disambiguate when several source units stand in the
@@ -87,26 +80,17 @@ relation.
 
 ```yaml
 members:
-  # A shapeless delegator: `function T(x){ return Anchor(x) }`.
-  - name: isTranscriptionProvider
-    selector:
-      cross_ref:
-        references: transcriptionRegistry
-        kind: function_declaration
-
-  # A registry target whose only identity is an external registration call.
+  # An empty subclass whose only identity is its superclass read.
   - name: DocumentAccessor
     selector:
-      passed_to_call:
-        callee_member: register
-        object: accessorRegistry
+      reads_member:
+        member: DocumentBase
         kind: class_declaration
 ```
 
 Why these and not a neighbour-borrowed `source_match`: the fields are things a
-bundler does not rewrite — property names, import specifiers, export names,
-intrinsic method names — while adjacency to an unrelated declaration is exactly
-what a rebuild destroys.
+bundler does not rewrite — property names, intrinsic method names — while
+adjacency to an unrelated declaration is exactly what a rebuild destroys.
 
 What the relational language cannot express yet: negation, counting/uniqueness,
 transitive reachability, a relational selector kind combined with a shape in
@@ -704,6 +688,37 @@ It matches an expression whose AST contains a string literal node with exactly
 that decoded value, at any depth. It does not match a substring of a longer
 literal or search JavaScript source text. As with other selectors, require a
 unique resolved binding before relying on it.
+
+For an entity whose only identity is what it uses — a shapeless delegator, a
+wrapper around another pinned entity — use `AST_CONTAINS_BINDING(Anchor)`,
+where `Anchor` is another spec entity's readable name:
+
+```yaml
+source_matches:
+  - match: |
+      function isTranscriptionProvider(ANYTHING) {
+        AST_CONTAINS_BINDING(transcriptionRegistry);
+      }
+    bindings: [isTranscriptionProvider]
+```
+
+- In expression position it matches an expression whose AST references the
+  anchor's chunk binding at any depth.
+- As a statement of a block or `case` body it absorbs a run of statements like
+  `STMT_LIST;`, and the whole statement list must reference the binding.
+  Elsewhere, a statement form matches one statement.
+- A reference is an identifier read or written with the binding's spelling,
+  the identity a template reference uses (§ Naming other entities).
+  Declarations, function and class names, and property names do not count.
+- The anchor binds like a free reference to that entity, so it must agree with
+  the template's other uses of the same name.
+
+The anchor must have a binding before the joint solve: a name pin, or a
+`source_match` entity whose rows already agree on one binding (possibly through
+another `AST_CONTAINS_BINDING` entity whose own anchors settle). The resolver
+matches the template only then. An anchor that never settles makes the
+selector `invalid`. `match-selector` cannot resolve an anchor on its own and
+reports the template as unsupported.
 
 Variable-length **list holes** absorb a contiguous run rather than a single
 node. Their optional suffixes are labels for readability; they do not bind the

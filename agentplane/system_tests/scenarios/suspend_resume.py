@@ -5,35 +5,43 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
+import shlex
 import subprocess
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from typing import Any
 from uuid import UUID, uuid4
 
 from google.protobuf.json_format import MessageToDict
-from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.app.testing.client import Client
-from agentplane.crd_group import GROUP
-from agentplane.env.runtime.harness import Harness
+from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.environments.v1 import environment_service_pb2
+from agentplane.harness_host import harness_host_pb2
 from agentplane.native.codex.testing import responses_sse
 from agentplane.proto import event_log_pb2, event_pb2, identity_pb2, session_pb2
-from agentplane.runner_gateway.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.session_dispatcher.client import SandboxControlClient
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.agent import (
     TURN_SECONDS,
     WORKING_DIRECTORY,
     Agent,
     Turn,
     environment_runtime_startup_retries,
+    history_through_turn,
 )
+from agentplane.system_tests.driver.app_sandbox import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.dispatcher_transport import TOKEN_AUDIENCE, forward
 from agentplane.system_tests.driver.executor import Executor
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes, wait_until_running
+from agentplane.system_tests.driver.identity import sandbox_identity
+from agentplane.system_tests.driver.offered_models import models_offered_for
+from agentplane.system_tests.driver.policy_objects import PolicyObjects
+from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.driver.tls import service_root_certificates
+from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import Text
@@ -72,19 +80,15 @@ def _storage_volumes(cluster: Cluster, sandbox_uid: str) -> dict[str, tuple[str,
     return {claim["metadata"]["name"]: (claim["metadata"]["uid"], claim["spec"]["volumeName"]) for claim in claims}
 
 
-async def _history(client: Client, thread_id: UUID, *, completed_turns: int | None) -> list[event_log_pb2.EventEntry]:
-    entries = []
-    turns = 0
+async def _committed_history(client: Client, thread_id: UUID) -> list[event_log_pb2.EventEntry]:
+    watermark = (await client.session_summary(thread_id)).committed_cursor
+    reader = SessionEventReader(client, thread_id)
     async with asyncio.timeout(TURN_SECONDS):
-        async for entry in client.events(thread_id, after=0, read_seconds=TURN_SECONDS):
-            entries.append(entry)
-            if entry.event.HasField("turn_completed"):
-                turns += 1
-                if turns == completed_turns:
-                    break
-    if completed_turns is not None:
-        assert turns == completed_turns, f"history ended after {turns} completed turns"
-    return entries
+        while reader.cursor < watermark:
+            await reader.read_page()
+            if reader.cursor < watermark:
+                await reader.wait_for_next_page()
+    return [entry for entry in reader.entries if entry.cursor <= watermark]
 
 
 def _assert_prefix(before: list[event_log_pb2.EventEntry], after: list[event_log_pb2.EventEntry]) -> None:
@@ -130,6 +134,9 @@ async def _wait_until_idle_suspended_without_pod(
             assert view.observed_state.suspended_by == "Idle", (
                 f"{target.name} stopped for {view.observed_state.suspended_by}, not idleness"
             )
+            assert view.observed_state.stop_stage == "Stopped", (
+                f"{target.name} is still stopping at {view.observed_state.stop_stage!r}"
+            )
             assert not view.kubernetes_diagnostics.HasField("pod"), (
                 f"{target.name} still has its old Pod: {view.kubernetes_diagnostics.pod}"
             )
@@ -137,75 +144,87 @@ async def _wait_until_idle_suspended_without_pod(
     raise AssertionError("unreachable")
 
 
-async def _run_cli(environment: dict[str, str], *arguments: str) -> dict[str, object]:
-    binary = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/cli/agentplane_/agentplane"
-    process = await asyncio.create_subprocess_exec(
-        binary, "--json", *arguments, env=environment, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-    )
-    try:
-        async with asyncio.timeout(45):
-            stdout, stderr = await process.communicate()
-    except BaseException:
-        if process.returncode is None:
-            process.kill()
-        await process.wait()
-        raise
-    if process.returncode != 0:
-        raise AssertionError(f"agentplane {' '.join(arguments[:2])} failed: {stderr.decode().strip()}")
-    try:
-        result = json.loads(stdout)
-    except json.JSONDecodeError as error:
-        raise AssertionError(f"agentplane {' '.join(arguments[:2])} returned invalid JSON: {stdout!r}") from error
-    assert isinstance(result, dict), f"agentplane {' '.join(arguments[:2])} returned {type(result).__name__}"
-    return result
+@asynccontextmanager
+async def _environment_grant(
+    cluster: Cluster, *, name: str, target: identity_pb2.EnvironmentTarget, identity_name: str, operation: str
+) -> AsyncIterator[None]:
+    """Grant one operation on the fixture's exact Environment to its bound Identity."""
+    rules = [
+        {
+            "type": "environment",
+            "operations": [operation],
+            "environments": [{"sandbox": {"name": target.name, "uid": target.uid}, "boundIdentity": {"self": True}}],
+        }
+    ]
+    async with PolicyObjects(cluster=cluster) as policies:
+        await policies.create_set(name, rules)
+        binding = await policies.create_identity_binding(name, identity_name=identity_name, policy_sets=[name])
+        await policies.wait_ready(binding, "EnvironmentReady")
+        yield
 
 
-async def agent_resumes_an_idle_suspended_pod_with_its_execution_account(
+async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
     sandbox: Sandboxes,
     scripted: ScriptedUpstream,
 ) -> None:
-    """An authenticated ordinary-account RPC resumes an idle Pod before a fresh command is sent."""
+    """An explicit grant controls Identity resume; an operator later resumes without replaying work."""
     view = await sandbox(
         f"systest-explicit-resume-{uuid4().hex[:8]}", template=POD_TEMPLATE, idle_suspend_after_seconds=60
     )
     assert view.kubernetes_diagnostics.HasField("pod")
-    assert view.HasField("execution_account")
+    assert view.identity_name
+    assert not view.HasField("execution_account")
     old_pod = view.kubernetes_diagnostics.pod
     target = view.target
-    account = view.execution_account
-    assert account.account.namespace == target.namespace
-
-    # The app API intentionally does not expose lifecycle policy edits. Set the opt-in only on this
-    # test-owned Sandbox, fencing the JSON Patch by the immutable Sandbox UID.
-    await cluster.kubectl(
-        "patch",
-        f"sandboxes.{GROUP}",
-        target.name,
-        "--type=json",
-        "-p",
-        json.dumps(
-            [
-                {"op": "test", "path": "/metadata/uid", "value": target.uid},
-                {"op": "add", "path": "/spec/resumePolicy", "value": {"allowOwnServiceAccount": True}},
-            ]
-        ),
-    )
 
     harness = session_pb2.HARNESS_CODEX
-    model_name = (await client.models()).harnesses[Harness.CODEX][0]
+    model_name = (await models_offered_for(client, [harness]))[harness]
     agent = await Agent.create(
         client,
         dispatcher,
         sandbox=target.name,
         sandbox_uid=target.uid,
+        identity_name=view.identity_name,
         harness=harness,
         model=model_name,
         cwd=WORKING_DIRECTORY,
     )
     model = scripted.model(old_pod.name, harness)
+    # A token is a generation precondition, not authority. Even the operator's current token
+    # cannot give this authenticated Identity permission to control the Environment lifecycle.
+    assert view.actions.resume_token
+    resume_command = shlex.join(
+        [
+            CLI,
+            "--json",
+            "environments",
+            "resume",
+            target.namespace,
+            target.name,
+            target.uid,
+            "--resume-token",
+            view.actions.resume_token,
+        ]
+    )
+    denied_turn = await model.run_shell(agent.run, resume_command + " || true")
+    denied_output = "\n".join(denied_turn.tool_outputs)
+    start = denied_output.find("{")
+    assert start >= 0, denied_turn.transcript
+    denied, _ = json.JSONDecoder().raw_decode(denied_output[start:])
+    assert denied["error"]["code"] == "PERMISSION_DENIED", denied_turn.transcript
+    async with _environment_grant(
+        cluster, name=f"{target.name}-resume", target=target, identity_name=view.identity_name, operation="resume"
+    ):
+        granted_turn = await model.run_shell(agent.run, resume_command)
+        granted_output = "\n".join(granted_turn.tool_outputs)
+        granted_start = granted_output.find("{")
+        assert granted_start >= 0, granted_turn.transcript
+        granted, _ = json.JSONDecoder().raw_decode(granted_output[granted_start:])
+        assert granted["outcome"] == "RESUME_OUTCOME_ALREADY_RUNNING", granted_turn.transcript
+        assert granted["eligibility"]["reason"] == "RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT", granted
     failed_prompt = "Reply with exactly MODEL_HTTP_ERROR."
     failed_task = asyncio.create_task(agent.run(failed_prompt))
     for _ in range(3):
@@ -220,8 +239,8 @@ async def agent_resumes_an_idle_suspended_pod_with_its_execution_account(
     else:
         raise AssertionError("the scripted upstream errors did not fail the original command")
 
-    failed_history = await _history(client, agent.thread_id, completed_turns=1)
-    (failed_entry,) = [entry for entry in failed_history if entry.event.HasField("command_admitted")]
+    failed_history = await history_through_turn(client, agent.thread_id, completed_turns=3)
+    failed_entry = [entry for entry in failed_history if entry.event.HasField("command_admitted")][-1]
     failed_command_id = failed_entry.event.command_admitted.command.command_id
     (failed_turn_entry,) = [
         entry
@@ -233,56 +252,10 @@ async def agent_resumes_an_idle_suspended_pod_with_its_execution_account(
         suspended = await _wait_until_idle_suspended_without_pod(client, target)
     assert suspended.target.uid == target.uid
 
-    service_account = json.loads(
-        await cluster.kubectl(
-            "get", "serviceaccounts", account.account.name, "-n", account.account.namespace, "-o", "json"
-        )
-    )
-    account_meta = service_account["metadata"]
-    assert account_meta["namespace"] == account.account.namespace
-    assert account_meta["uid"] == account.uid
-    token = await cluster.kubectl(
-        "create",
-        "token",
-        account.account.name,
-        "-n",
-        account.account.namespace,
-        f"--audience={TOKEN_AUDIENCE}",
-        "--duration=600s",
-    )
-
-    async with forward(cluster) as forwarded_target:
-        environment = os.environ.copy()
-        ca_file = undeclared_outputs_dir() / "gateway-ca.pem"
-        ca_file.write_bytes(await service_root_certificates(cluster))
-        environment["SSL_CERT_FILE"] = str(ca_file)
-        environment["AGENTPLANE_SESSIONS_URL"] = f"https://{forwarded_target}"
-        environment["AGENTPLANE_SESSIONS_CREDENTIAL"] = token
-        descriptor = await _run_cli(environment, "environments", "get", target.namespace, target.name, target.uid)
-        actions = descriptor["actions"]
-        assert isinstance(actions, dict), descriptor
-        eligibility = actions["resume_eligibility"]
-        assert isinstance(eligibility, dict), descriptor
-        assert eligibility["state"] == "RESUME_ELIGIBILITY_STATE_AVAILABLE", descriptor
-        assert descriptor["execution_account"] == MessageToDict(account, preserving_proto_field_name=True), descriptor
-        resume_token = actions["resume_token"]
-        assert isinstance(resume_token, str)
-        assert resume_token
-
-        response = await _run_cli(
-            environment,
-            "environments",
-            "resume",
-            target.namespace,
-            target.name,
-            target.uid,
-            "--resume-token",
-            resume_token,
-        )
-    assert response["outcome"] == "RESUME_OUTCOME_REQUESTED", response
-    resumed_target = response["target"]
-    assert isinstance(resumed_target, dict), response
-    assert resumed_target["uid"] == target.uid, response
+    resume = await client.resume_sandbox(target)
+    assert resume.outcome == environment_service_pb2.RESUME_OUTCOME_REQUESTED, resume
+    assert resume.HasField("wake_generation"), resume
+    assert resume.wake_generation == suspended.actions.wake_generation + 1, (suspended, resume)
 
     resumed = await wait_until_running(client, target)
     assert resumed.kubernetes_diagnostics.HasField("pod")
@@ -290,21 +263,23 @@ async def agent_resumes_an_idle_suspended_pod_with_its_execution_account(
     assert resumed.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
 
     resumed_model = scripted.model(resumed.kubernetes_diagnostics.pod.name, harness)
-    fresh_turn = await agent.run_shell(resumed_model, "printf 'EXPLICIT_RESUME_EXEC_OK\\n'")
+    fresh_turn = await resumed_model.run_shell(agent.run, "printf 'EXPLICIT_RESUME_EXEC_OK\\n'")
     assert fresh_turn.input_confirmed
     assert fresh_turn.resumed
     assert any("EXPLICIT_RESUME_EXEC_OK" in output for output in fresh_turn.tool_outputs), fresh_turn.transcript
 
-    resumed_history = await _history(client, agent.thread_id, completed_turns=2)
+    resumed_history = await history_through_turn(client, agent.thread_id, completed_turns=4)
     _assert_prefix(failed_history, resumed_history)
     admitted = [
         entry.event.command_admitted.command.command_id
         for entry in resumed_history
         if entry.event.HasField("command_admitted")
     ]
-    assert len(admitted) == 2, f"expected one failed command and one fresh command, got {admitted}"
-    assert admitted[0] == failed_command_id
-    fresh_turn_command_id = admitted[1]
+    assert len(admitted) == 4, (
+        f"expected denied and granted lifecycle probes, failed command and fresh command, got {admitted}"
+    )
+    assert admitted[2] == failed_command_id
+    fresh_turn_command_id = admitted[3]
     assert fresh_turn_command_id != failed_command_id
     (retained_failed_turn,) = [
         entry
@@ -317,16 +292,108 @@ async def agent_resumes_an_idle_suspended_pod_with_its_execution_account(
         json.dumps(
             {
                 "sandbox": MessageToDict(target, preserving_proto_field_name=True),
-                "execution_account": MessageToDict(account, preserving_proto_field_name=True),
+                "identity_name": view.identity_name,
+                "identity_resume_denial": denied["error"],
+                "explicit_identity_grant": granted,
                 "old_pod_uid": old_pod.uid,
                 "new_pod_uid": resumed.kubernetes_diagnostics.pod.uid,
-                "resume_outcome": response["outcome"],
+                "resumed_by": "operator",
                 "failed_command_id": failed_command_id,
                 "failed_turn_id": failed_turn_entry.event.turn_completed.turn_id,
                 "fresh_command_id": fresh_turn_command_id,
                 "fresh_exec_output": [
                     output for output in fresh_turn.tool_outputs if "EXPLICIT_RESUME_EXEC_OK" in output
                 ],
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+
+
+async def an_identity_creates_a_native_session_only_with_an_explicit_binding_grant(
+    cluster: Cluster,
+    client: Client,
+    dispatcher: SessionDispatcherClient,
+    sandbox: Sandboxes,
+    scripted: ScriptedUpstream,
+) -> None:
+    """Workload SVID admission requires a grant and retains the exact creation receipt."""
+    view = await sandbox(f"systest-bind-session-{uuid4().hex[:8]}", template=POD_TEMPLATE)
+    assert view.identity_name
+    assert view.kubernetes_diagnostics.HasField("pod")
+    target = view.target
+    harness = session_pb2.HARNESS_CODEX
+    model_name = (await models_offered_for(client, [harness]))[harness]
+    agent = await Agent.create(
+        client,
+        dispatcher,
+        sandbox=target.name,
+        sandbox_uid=target.uid,
+        identity_name=view.identity_name,
+        harness=harness,
+        model=model_name,
+        cwd=WORKING_DIRECTORY,
+    )
+    model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
+    session_id = str(uuid4())
+    spec = environment_session_spec(target.name, target.uid, harness=harness, model=model_name, cwd=WORKING_DIRECTORY)
+    identity = await sandbox_identity(cluster, view)
+    command = shlex.join(
+        [
+            CLI,
+            "--json",
+            "session-dispatcher",
+            "create",
+            session_id,
+            "--sandbox",
+            target.name,
+            "--sandbox-uid",
+            target.uid,
+            "--identity",
+            identity.name,
+            "--identity-uid",
+            identity.uid,
+            "--spec",
+            json.dumps(MessageToDict(spec)),
+        ]
+    )
+
+    async def create() -> dict[str, Any]:
+        turn = await model.run_shell(agent.run, command + " || true")
+        output = "\n".join(turn.tool_outputs)
+        start = output.find("{")
+        assert start >= 0, turn.transcript
+        result, _ = json.JSONDecoder().raw_decode(output[start:])
+        assert isinstance(result, dict), turn.transcript
+        return result
+
+    denied = await create()
+    assert denied["error"]["code"] == "PERMISSION_DENIED", denied
+    async with _environment_grant(
+        cluster, name=f"{target.name}-bind", target=target, identity_name=view.identity_name, operation="bind_session"
+    ):
+        created = await create()
+        assert "error" not in created, created
+        # Read with the privileged fixture, independently checking the actual persisted principal.
+        retained = await dispatcher.get_session(session_id)
+        assert retained.identity.name == view.identity_name, retained
+        assert retained.identity.uid, retained
+        assert retained.placement == spec.placement, retained
+        assert created["sessionId"] == session_id, created
+        assert created["identity"] == MessageToDict(retained.identity), created
+    recovered = await create()
+    assert "error" not in recovered, recovered
+    assert recovered["sessionId"] == session_id, recovered
+    assert recovered["identity"] == created["identity"], (created, recovered)
+    assert recovered["createdAt"] == created["createdAt"], (created, recovered)
+    (undeclared_outputs_dir() / "identity-bind-session.json").write_text(
+        json.dumps(
+            {
+                "target": MessageToDict(target, preserving_proto_field_name=True),
+                "denied_without_grant": denied,
+                "created": created,
+                "recovered_after_grant_removal": recovered,
             },
             indent=2,
         )
@@ -344,6 +411,7 @@ class _ResumeRun:
     cluster: Cluster
     client: Client
     dispatcher: SessionDispatcherClient
+    control: SandboxControlClient
     view: environment_service_pb2.EnvironmentDescriptor
     template: str
     original_incarnation: str
@@ -351,7 +419,6 @@ class _ResumeRun:
     agents: dict[session_pb2.Harness, Agent] = field(default_factory=dict)
     seeded_history: dict[session_pb2.Harness, list[event_log_pb2.EventEntry]] = field(default_factory=dict)
     suspended_history: dict[session_pb2.Harness, list[event_log_pb2.EventEntry]] = field(default_factory=dict)
-    native_session_ids: dict[str, str] = field(default_factory=dict)
     initial_boot_id: str | None = None
     resumed_incarnation: str | None = None
     sessions: list[dict[str, object]] = field(default_factory=list)
@@ -360,7 +427,14 @@ class _ResumeRun:
 
     @classmethod
     async def start(
-        cls, cluster: Cluster, client: Client, dispatcher: SessionDispatcherClient, sandbox: Sandboxes, *, template: str
+        cls,
+        cluster: Cluster,
+        client: Client,
+        dispatcher: SessionDispatcherClient,
+        control: SandboxControlClient,
+        sandbox: Sandboxes,
+        *,
+        template: str,
     ) -> _ResumeRun:
         view = await sandbox(f"systest-resume-{template}-{uuid4().hex[:8]}", template=template)
         assert view.kubernetes_diagnostics.HasField("pod")
@@ -368,6 +442,7 @@ class _ResumeRun:
             cluster=cluster,
             client=client,
             dispatcher=dispatcher,
+            control=control,
             view=view,
             template=template,
             original_incarnation=view.kubernetes_diagnostics.pod.uid,
@@ -384,23 +459,33 @@ class _ResumeRun:
 
     async def create(self, harness: session_pb2.Harness, *, cwd: str, instructions: str = "") -> Agent:
         """A Thread on the first model the deployment offers `harness`, with no native process yet."""
-        harness_name = session_pb2.Harness.Name(harness)
-        offered = (await self.client.models()).harnesses[Harness(harness_name)]
-        assert offered, f"the deployment offers no model for {harness_name}"
         agent = await Agent.create(
             self.client,
             self.dispatcher,
             sandbox=self.view.target.name,
             sandbox_uid=self.view.target.uid,
+            identity_name=self.view.identity_name,
             harness=harness,
-            model=offered[0],
+            model=(await models_offered_for(self.client, [harness]))[harness],
             cwd=cwd,
             instructions=instructions,
         )
-        snapshot = await self.client.runner_status(self.view.target.name, self.view.target.uid)
+        snapshot = await self.client.runtime_diagnostics(self.view.target)
         self.initial_boot_id = snapshot.environment_runtime_boot_id
-        reserved = next(row for row in snapshot.sessions if row.session_id == str(agent.thread_id))
-        assert not reserved.HasField("process_id"), "CreateSession unexpectedly started a native harness"
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
+        ):
+            with attempt:
+                reserved = next(
+                    (row for row in await self._host_sessions() if row.session_id == str(agent.thread_id)), None
+                )
+                assert reserved is not None, "Dispatcher accepted a Session before the Runtime reserved it"
+                assert reserved.WhichOneof("host") == "environment_hosted"
+                assert reserved.environment_hosted.harness.state != harness_host_pb2.HarnessAttachment.STATE_ATTACHED
+                diagnostics = await self.client.runtime_diagnostics(self.view.target)
+                assert not any(
+                    str(agent.thread_id) in process.assigned_session_ids for process in diagnostics.processes
+                ), "CreateSession unexpectedly started a native harness"
         self.agents[harness] = agent
         return agent
 
@@ -408,17 +493,13 @@ class _ResumeRun:
         """Check the seed turn and the native session it started."""
         assert seed.input_confirmed, f"{session_pb2.Harness.Name(harness)} did not confirm the seed input"
         agent = self.agents[harness]
-        self.seeded_history[harness] = await _history(self.client, agent.thread_id, completed_turns=1)
-        snapshot = await self.client.runner_status(self.view.target.name, self.view.target.uid)
-        ready = next(row for row in snapshot.sessions if row.session_id == str(agent.thread_id))
-        assert ready.execution_state == session_pb2.SESSION_EXECUTION_STATE_READY
-        assert ready.HasField("process_id")
-        assert ready.HasField("native_session_id")
-        assert any(
-            process.process_id == ready.process_id and ready.session_id in process.assigned_session_ids
-            for process in snapshot.processes
-        )
-        self.native_session_ids[ready.session_id] = ready.native_session_id
+        self.seeded_history[harness] = await history_through_turn(self.client, agent.thread_id, completed_turns=1)
+        snapshot = await self.client.runtime_diagnostics(self.view.target)
+        ready = next(row for row in await self._host_sessions() if row.session_id == str(agent.thread_id))
+        assert ready.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
+        assert not ready.active_turn_id
+        assert not ready.pending_commands
+        assert any(ready.session_id in process.assigned_session_ids for process in snapshot.processes)
 
     async def suspend_and_resume(self) -> None:
         """Suspend until the old Pod is gone, resume, and check what the new runner holds."""
@@ -431,7 +512,7 @@ class _ResumeRun:
             await _wait_until_suspended_without_pod(self.client, self.view.target)
             assert _storage_volumes(self.cluster, self.view.target.uid) == self.storage_volumes
             for harness, agent in self.agents.items():
-                self.suspended_history[harness] = await _history(self.client, agent.thread_id, completed_turns=None)
+                self.suspended_history[harness] = await _committed_history(self.client, agent.thread_id)
                 _assert_prefix(self.seeded_history[harness], self.suspended_history[harness])
                 # Dispatcher returns its durable receipt without contacting the suspended runner.
                 (seed,) = [entry for entry in self.seeded_history[harness] if entry.event.HasField("command_admitted")]
@@ -460,16 +541,30 @@ class _ResumeRun:
             self.checks.append("same_sandbox_new_incarnation_same_volumes")
             async for attempt in environment_runtime_startup_retries():
                 with attempt:
-                    snapshot = await self.client.runner_status(self.view.target.name, self.view.target.uid)
+                    snapshot = await self.client.runtime_diagnostics(self.view.target)
             assert snapshot.environment_runtime_boot_id != self.initial_boot_id
-            assert {row.session_id for row in snapshot.sessions} == set(self.native_session_ids)
-            for row in snapshot.sessions:
-                if row.session_id in self.native_session_ids:
-                    assert row.execution_state == session_pb2.SESSION_EXECUTION_STATE_DORMANT
-                    assert not row.HasField("process_id")
-                    assert row.native_session_id == self.native_session_ids[row.session_id]
+            sessions = await self._host_sessions()
+            assert {row.session_id for row in sessions} == {str(agent.thread_id) for agent in self.agents.values()}
+            assert all(
+                row.WhichOneof("host") == "environment_hosted"
+                and row.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
+                and not row.active_turn_id
+                and not row.pending_commands
+                for row in sessions
+            )
+            assert not snapshot.processes
             self.checks.append("new_runner_retains_dormant_sessions_without_native_processes")
             self.save()
+
+    async def _host_sessions(self) -> list[harness_host_pb2.Session]:
+        assert self.view.kubernetes_diagnostics.HasField("pod")
+        destination = identity_pb2.SandboxDestination(
+            owner=identity_pb2.ServiceAccount(namespace=self.view.target.namespace, name=self.view.target.name),
+            target=self.view.target,
+        )
+        return await self.control.runner(destination).list_sessions(
+            expected_incarnation_uid=self.view.kubernetes_diagnostics.pod.uid
+        )
 
     async def continued(self, harness: session_pb2.Harness, turn: Turn) -> None:
         """Check the first turn after the resume: the native session resumed and the journal continued."""
@@ -477,7 +572,7 @@ class _ResumeRun:
         assert turn.resumed, f"{harness_name} did not report native session resume"
         assert turn.input_confirmed, f"{harness_name} did not confirm the resumed input"
         agent = self.agents[harness]
-        history = await _history(self.client, agent.thread_id, completed_turns=2)
+        history = await history_through_turn(self.client, agent.thread_id, completed_turns=2)
         before = self.suspended_history[harness]
         _assert_prefix(before, history)
         # History may settle streamed deltas; retained entries must still be ordered and unique.
@@ -528,13 +623,14 @@ async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
+    control: SandboxControlClient,
     sandbox: Sandboxes,
     scripted: ScriptedUpstream,
     executor: Executor,
 ) -> None:
     """One replacement of the Sandbox's Pod, or of a VM's launcher, exercises both native stores."""
     template, cwd = executor.template, executor.cwd
-    run = await _ResumeRun.start(cluster, client, dispatcher, sandbox, template=template)
+    run = await _ResumeRun.start(cluster, client, dispatcher, control, sandbox, template=template)
     markers = {harness: _marker(harness) for harness in (session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX)}
     models = {harness: scripted.model(run.pod_name, harness) for harness in markers}
     for harness, marker in markers.items():
@@ -566,11 +662,12 @@ async def codex_standing_instructions_after_suspend_and_compact(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
+    control: SandboxControlClient,
     sandbox: Sandboxes,
     scripted: ScriptedUpstream,
 ) -> None:
     standing = "SESSION_STANDING_ORDER: consult Agentplane before declaring access unavailable."
-    run = await _ResumeRun.start(cluster, client, dispatcher, sandbox, template=POD_TEMPLATE)
+    run = await _ResumeRun.start(cluster, client, dispatcher, control, sandbox, template=POD_TEMPLATE)
     agent = await run.create(session_pb2.HARNESS_CODEX, cwd=WORKING_DIRECTORY, instructions=standing)
     model = scripted.model(run.pod_name, session_pb2.HARNESS_CODEX)
     assert isinstance(model, CodexModel)

@@ -1,59 +1,32 @@
-//! Single source of truth for the validity predicate
-//! (docs/design.md "Valid peels and atomic modules"). The validator and any
-//! hypothetical-move planner checks reach the verdict through this module —
-//! see "Realizability primitive" in `docs/design.md`.
+//! Canonical assignment constraints and verification of supplied ESM schedules.
 //!
-//! Scope: clauses 2 (no cross-destination rebinding writes) and 3 (the
-//! two-pass gate: Pass 1, no multi-module SCC in the constraining-edge
-//! subgraph of the quotient; Pass 2, no TDZ proved by the ESM evaluation
-//! simulator in any I-graph SCC that carries a constraining edge). Clause 1
-//! (importability) is policy that lives in
-//! `materialize_logical_modules` per "Emit-side responsibilities":
-//! entry bindings are importable by construction via the
-//! auto-grown export pass. Callers that need a private-read blocker
-//! (the proposer's `BlockedResidualDependency`) layer it on top of the
-//! verdict; it is not part of the realizability primitive.
+//! Production callers project an exact owner map once, then verify its declared
+//! priority or inspect those constraints for the proved residual constructor.
+//! The gate checks constraining finish order and cross-owner rebindings. Atom
+//! integrity and selector realization remain separate obligations at the shared
+//! assignment/writer boundary.
 //!
-//! Two access shapes:
-//!
-//! - `check_realizability(dependency_graph, assignment) -> Verdict`: pure
-//!   function, from-scratch. The correctness reference and the cold-
-//!   start path. `O(N + M)` per call.
-//! - `RealizabilityIndex`: a stateful index that owns a working
-//!   `ModuleAssignment`; `apply` commits a `ModuleAssignmentDelta` to it and
-//!   `verdict()` reads the current state. A non-mutating overlay query
-//!   answers hypothetical source unit moves for planner checks without
-//!   applying them.
-//!
-//! SourceUnit-graph edges are fixed, so `apply` only updates quotient
-//! edge buckets incident to moved source units. Full verdicts run SCC over
-//! the maintained quotient; candidate verdicts use localized
-//! reachability around the hypothetical destination.
+//! The general schedule derivation (`schedule_from_canonical`) is compiled only
+//! for bounded test oracles; it has no polynomial complexity guarantee.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::OnceLock;
+use std::collections::BTreeSet;
 
 use petgraph::algo::tarjan_scc;
 use petgraph::graphmap::DiGraphMap;
 use rustc_hash::FxHashMap;
 
-use analysis::graph::{
+use analysis::ids::ModuleId;
+use graph::module_assignment::ModuleAssignment;
+use graph::report::SccCore;
+use graph::{
     ChunkConstrainingEdgeSet, DependencyEdgeId, DependencyGraph, chunk_constraining_module_edges,
 };
-use analysis::ids::ModuleId;
-use analysis::module_assignment::ModuleAssignment;
-use analysis::reports::SccCore;
-use source_identity::SourceUnitId;
 
-mod condensation_order;
-#[cfg(test)]
-mod condensation_order_proptest;
 mod effect_translation_validation;
+#[cfg(test)]
 mod esm_simulator;
-mod incremental_quotient;
 mod translation_validation;
 
-use crate::esm_import_order::EsmImportOrder;
 pub use effect_translation_validation::{
     EffectConflictCell, EffectConflictDiagnosticRow, EffectConflictDisposition, EffectConflictRow,
     EffectCoverageReport, EffectOpacity, EffectRelocationAcceptanceScope,
@@ -64,9 +37,11 @@ pub use effect_translation_validation::{
 pub(crate) use effect_translation_validation::{
     EffectTranslationValidationInputs, effect_translation_assess,
 };
-use esm_simulator::{EsmEvaluationSimulator, simulate_esm_post_order};
-use incremental_quotient::{IncrementalQuotient, QuotientOverlay};
-pub use incremental_quotient::{LadderDecision, ModuleAssignmentDelta};
+#[cfg(test)]
+use esm_schedule::EsmImportOrder;
+use esm_schedule::{EsmImportSchedule, ImportScheduleError};
+#[cfg(test)]
+use esm_simulator::EsmEvaluationSimulator;
 pub(crate) use translation_validation::CandidateEmittedOrder;
 pub use translation_validation::{
     TranslationValidationEvidenceReport, TranslationValidationReport, TranslationValidationResult,
@@ -93,8 +68,8 @@ pub use translation_validation::{
 ///   binding pair) lifts the violation.
 ///
 /// [`SccCore`] documents the rendered/wire projections of the same
-/// shape ([`crate::validation::CycleReport`],
-/// [`analysis::reports::schema::QuotientSccReport`]).
+/// shape ([`crate::validation::report::CycleReport`],
+/// [`graph::report::QuotientSccReport`]).
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct SccDiagnosis {
     pub core: SccCore,
@@ -153,7 +128,7 @@ impl RealizabilityVerdict {
 /// Entry imports every emitted module and evaluates last. A constraining edge
 /// into entry is therefore a TDZ/order violation even if the source I-graph has
 /// no return edge. Diagnose that two-node runtime cycle directly, without
-/// inflating the maintained I-condensation with universal entry fan-out.
+/// adding universal entry fan-out to the I-graph.
 fn reject_entry_dependency(
     verdict: &mut RealizabilityVerdict,
     from: ModuleId,
@@ -177,14 +152,124 @@ fn reject_entry_dependency(
     });
 }
 
-/// Pure-function form. Builds the canonical constraining edge set,
-/// runs Tarjan, surfaces multi-module SCCs and cross-rebinds. The
-/// correctness reference for the `RealizabilityIndex`'s incremental
-/// backing.
+/// Pure-function form for tests: projects the assignment and checks it under
+/// the derived import schedule.
+#[cfg(test)]
 pub fn check_realizability(
     dependency_graph: &DependencyGraph,
     assignment: &ModuleAssignment,
 ) -> RealizabilityVerdict {
+    let (canonical, cross_rebinds) = canonical_assignment_constraints(dependency_graph, assignment);
+    verdict_from_canonical(
+        canonical,
+        cross_rebinds,
+        assignment.entry_destination().module_id(),
+    )
+}
+
+/// Validate the exact schedule retained for this assignment. Malformed target
+/// sets are errors, not a way to omit imports from the ESM traversal.
+pub fn check_realizability_with_schedule(
+    dependency_graph: &DependencyGraph,
+    assignment: &ModuleAssignment,
+    schedule: &EsmImportSchedule,
+) -> Result<RealizabilityVerdict, ImportScheduleError> {
+    let AssignmentConstraints {
+        canonical,
+        cross_rebinds,
+    } = project_assignment_constraints(dependency_graph, assignment);
+    let entry = assignment.entry_destination().module_id();
+    let nodes = schedule.modules();
+    if assignment
+        .iter()
+        .any(|(_, module)| !nodes.contains(&module))
+    {
+        return Err(ImportScheduleError::ModuleUniverse);
+    }
+    schedule.check_targets(entry, &canonical.i_successors, &nodes)?;
+    Ok(verdict_from_canonical_scheduled(
+        canonical,
+        cross_rebinds,
+        entry,
+        schedule,
+    ))
+}
+
+/// Verify the supplied shared priority with one canonical source projection.
+/// A failed ordering is returned as its concrete verdict; no alternatives are
+/// tried and no schedule-existence claim is inferred from that failure.
+pub fn check_realizability_with_priority(
+    dependency_graph: &DependencyGraph,
+    assignment: &ModuleAssignment,
+    nodes: &BTreeSet<ModuleId>,
+    priority: &[ModuleId],
+) -> Result<(RealizabilityVerdict, EsmImportSchedule), ImportScheduleError> {
+    if assignment
+        .iter()
+        .any(|(_, module)| !nodes.contains(&module))
+    {
+        return Err(ImportScheduleError::ModuleUniverse);
+    }
+    let entry = assignment.entry_destination().module_id();
+    let AssignmentConstraints {
+        canonical,
+        cross_rebinds,
+    } = project_assignment_constraints(dependency_graph, assignment);
+    let schedule =
+        EsmImportSchedule::from_priority(entry, &canonical.i_successors, nodes, priority)?;
+    let verdict = verdict_from_canonical_scheduled(canonical, cross_rebinds, entry, &schedule);
+    Ok((verdict, schedule))
+}
+
+/// Retain the accepted schedule from the same canonical projection and search.
+/// The explicit universe includes empty emitted owners, which have no edges.
+#[cfg(test)]
+pub fn check_realizability_retaining_schedule(
+    dependency_graph: &DependencyGraph,
+    assignment: &ModuleAssignment,
+    nodes: &BTreeSet<ModuleId>,
+) -> Result<(RealizabilityVerdict, EsmImportSchedule), ImportScheduleError> {
+    let entry = assignment.entry_destination().module_id();
+    if !nodes.contains(&entry)
+        || assignment
+            .iter()
+            .any(|(_, module)| !nodes.contains(&module))
+    {
+        return Err(ImportScheduleError::ModuleUniverse);
+    }
+    let (canonical, cross_rebinds) = canonical_assignment_constraints(dependency_graph, assignment);
+    let schedule = schedule_from_canonical(&canonical, entry, nodes);
+    let verdict = verdict_from_canonical_scheduled(canonical, cross_rebinds, entry, &schedule);
+    Ok((verdict, schedule))
+}
+
+/// Canonical assignment constraints shared by the gate and placement callers.
+/// The import graph includes lazy imports; `canonical.edges` contains only
+/// imports that constrain initialization order. Cross-destination rebinds stay
+/// separate because they are a distinct gate clause and never become imports.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct AssignmentConstraints {
+    pub canonical: ChunkConstrainingEdgeSet,
+    pub cross_rebinds: Vec<CrossRebindEdge>,
+}
+
+/// Project one exact source-unit assignment into the canonical gate graph and
+/// cross-destination rebind constraints. This does not choose an import order.
+pub fn project_assignment_constraints(
+    dependency_graph: &DependencyGraph,
+    assignment: &ModuleAssignment,
+) -> AssignmentConstraints {
+    let (canonical, cross_rebinds) = canonical_assignment_constraints(dependency_graph, assignment);
+    AssignmentConstraints {
+        canonical,
+        cross_rebinds,
+    }
+}
+
+fn canonical_assignment_constraints(
+    dependency_graph: &DependencyGraph,
+    assignment: &ModuleAssignment,
+) -> (ChunkConstrainingEdgeSet, Vec<CrossRebindEdge>) {
     // Cross-destination rebinds are a separate clause-2 violation and
     // not part of the I-graph. Collect them in a single pass over
     // source unit edges; the canonical edge set handles everything else.
@@ -196,11 +281,9 @@ pub fn check_realizability(
         if !edge.reason.is_rebind() {
             continue;
         }
-        let Some((from, to)) = analysis::graph::assignment_endpoints(
-            edge,
-            assignment,
-            analysis::graph::EndpointView::Gate,
-        ) else {
+        let Some((from, to)) =
+            graph::assignment_endpoints(edge, assignment, graph::EndpointView::Gate)
+        else {
             continue;
         };
         cross_rebinds.push(CrossRebindEdge {
@@ -215,23 +298,60 @@ pub fn check_realizability(
     // includes lazy import back-edges for Pass 2's ESM evaluation topology.
     // Sharing the projection does not make the two SCC partitions equivalent.
     let canonical = chunk_constraining_module_edges(dependency_graph, assignment);
-    verdict_from_canonical(
-        canonical,
-        cross_rebinds,
-        assignment.entry_destination().module_id(),
-    )
+    (canonical, cross_rebinds)
 }
 
-/// Run the complete gate over the canonical module projection. The pure
-/// dependency graph path and the incremental hypothetical-move path both use this
-/// body, so they cannot drift on remote SCCs or ESM evaluation order.
+/// Run the complete gate over the canonical module projection under the
+/// derived import schedule.
+#[cfg(test)]
 fn verdict_from_canonical(
     canonical: ChunkConstrainingEdgeSet,
     cross_rebinds: Vec<CrossRebindEdge>,
     entry_module_id: ModuleId,
 ) -> RealizabilityVerdict {
+    if canonical.edges.is_empty() {
+        return RealizabilityVerdict {
+            unrealizable_sccs: Vec::new(),
+            cross_rebinds,
+        };
+    }
+    let mut nodes = BTreeSet::from([entry_module_id]);
+    for (&from, targets) in &canonical.i_successors {
+        nodes.insert(from);
+        nodes.extend(targets);
+    }
+    let schedule = schedule_from_canonical(&canonical, entry_module_id, &nodes);
+    verdict_from_canonical_scheduled(canonical, cross_rebinds, entry_module_id, &schedule)
+}
+
+#[cfg(test)]
+fn schedule_from_canonical(
+    canonical: &ChunkConstrainingEdgeSet,
+    entry_module_id: ModuleId,
+    nodes: &BTreeSet<ModuleId>,
+) -> EsmImportSchedule {
+    let pairs = canonical.pairs().collect();
+    let policy = EsmImportOrder::build(&pairs, &canonical.i_successors, nodes);
+    EsmImportSchedule::construct(
+        entry_module_id,
+        &pairs,
+        &canonical.i_successors,
+        nodes,
+        &policy,
+    )
+    .unwrap_or_else(|_| {
+        EsmImportSchedule::from_policy(entry_module_id, &canonical.i_successors, nodes, &policy)
+    })
+}
+
+fn verdict_from_canonical_scheduled(
+    canonical: ChunkConstrainingEdgeSet,
+    cross_rebinds: Vec<CrossRebindEdge>,
+    entry_module_id: ModuleId,
+    schedule: &EsmImportSchedule,
+) -> RealizabilityVerdict {
     let mut verdict = RealizabilityVerdict {
-        unrealizable_sccs: Vec::new(),
+        unrealizable_sccs: constraining_cycles(&canonical),
         cross_rebinds,
     };
     if canonical.edges.is_empty() {
@@ -242,33 +362,11 @@ fn verdict_from_canonical(
     // **mutual** constraining cycles (both sides eager-read each
     // other; no source order can satisfy both). Pass 2 below applies
     // the simulator only to SCCs not already flagged here.
-    let mut con_graph: DiGraphMap<ModuleId, ()> = DiGraphMap::new();
-    for (from, to) in canonical.pairs() {
-        con_graph.add_edge(from, to, ());
-    }
-    let mut reported: BTreeSet<BTreeSet<ModuleId>> = BTreeSet::new();
-    let sccs = tarjan_scc(&con_graph);
-    for scc in &sccs {
-        if scc.len() < 2 {
-            continue;
-        }
-        let modules: BTreeSet<ModuleId> = scc.iter().copied().collect();
-        let mut dependency_edges: Vec<DependencyEdgeId> = Vec::new();
-        for ((from, to), edges) in &canonical.edges {
-            if modules.contains(from) && modules.contains(to) {
-                dependency_edges.extend_from_slice(edges);
-            }
-        }
-        dependency_edges.sort();
-        reported.insert(modules.clone());
-        verdict.unrealizable_sccs.push(SccDiagnosis {
-            core: SccCore {
-                modules,
-                constraining_dependency_edges: dependency_edges,
-            },
-            rejection: SccRejection::MutualConstrainingCycle,
-        });
-    }
+    let reported: BTreeSet<_> = verdict
+        .unrealizable_sccs
+        .iter()
+        .map(|diagnosis| diagnosis.core.modules.clone())
+        .collect();
 
     // Pass 2: Tarjan over the full I-graph (canonical
     // `i_successors`, which includes lazy back-edges). Multi-module
@@ -333,14 +431,10 @@ fn verdict_from_canonical(
     // no constraining cycle.
     if reported.is_empty() && !candidate_sccs.is_empty() {
         let constraining_pairs: BTreeSet<(ModuleId, ModuleId)> = canonical.pairs().collect();
-        let simulation = EsmEvaluationSimulator::build(
-            &canonical.i_successors,
-            &constraining_pairs,
-            entry_module_id,
-        );
         for modules in candidate_sccs {
-            let tdz_pairs: Vec<(ModuleId, ModuleId)> = simulation
-                .tdz_pairs(&modules, &constraining_pairs)
+            let tdz_pairs: Vec<(ModuleId, ModuleId)> = schedule
+                .tdz_pairs(&constraining_pairs)
+                .filter(|(from, to)| modules.contains(from) && modules.contains(to))
                 .collect();
             if tdz_pairs.is_empty() {
                 continue;
@@ -369,288 +463,55 @@ fn verdict_from_canonical(
     verdict
 }
 
-/// Touching-filtered form of [`check_realizability`]: the same pure
-/// from-scratch verdict, restricted to diagnoses involving `module`.
-///
-/// This is the gate ladder's **reference predicate**
-/// for a speculative merge: a post-merge module `M` is acceptable iff
-/// `check_realizability_touching(dependency_graph, post_assignment, M)`
-/// `.is_realizable()`. Pre-existing violations not touching `M` are
-/// intentionally ignored, matching
-/// [`RealizabilityIndex::verdict_after_moving_source_units_touching`]'s
-/// semantics on both the hot and diagnostic paths.
-///
-/// Differential-harness / oracle use only — `O(N + M)` per call, far
-/// too slow for the proposer's per-pop gate.
-pub fn check_realizability_touching(
+/// Order-independent Pass-1 diagnoses for generated-layout construction.
+/// This is not a realizability verdict: no import order is inferred or checked.
+pub fn assignment_constraining_cycles(
     dependency_graph: &DependencyGraph,
     assignment: &ModuleAssignment,
-    module: ModuleId,
-) -> RealizabilityVerdict {
-    let full = check_realizability(dependency_graph, assignment);
-    RealizabilityVerdict {
-        unrealizable_sccs: full
-            .unrealizable_sccs
-            .into_iter()
-            .filter(|scc| scc.core.modules.contains(&module))
-            .collect(),
-        cross_rebinds: full
-            .cross_rebinds
-            .into_iter()
-            .filter(|rebind| rebind.from == module || rebind.to == module)
-            .collect(),
-    }
-}
-
-/// Simulator-predicted ECMA-262 Phase-2 evaluation post-order for an
-/// assignment's emitted module tree: lower index = body evaluates earlier.
-/// Derives the emitted module universe from assigned destinations plus entry,
-/// then applies the same source-order preference as the materializer before
-/// simulating entry fanout and intra-module imports. This predicts actual
-/// emission order; `check_realizability` retains its separate base-order
-/// simulator for the legacy constraint gate. Used by coarse residual planning and
-/// Node-differential pins (`e2e/simulator_node_differential_sweep_test`)
-/// that compare this prediction against the evaluation order Node
-/// actually produces for the emitted tree.
-pub fn simulated_evaluation_post_order(
-    canonical: &ChunkConstrainingEdgeSet,
-    dependency_graph: &DependencyGraph,
-    assignment: &ModuleAssignment,
-) -> BTreeMap<ModuleId, usize> {
-    let entry = assignment.entry_destination().module_id();
-    let mut emitted_modules: BTreeSet<ModuleId> =
-        assignment.iter().map(|(_, module)| module).collect();
-    emitted_modules.insert(entry);
-    let import_order = EsmImportOrder::build_for_assignment(
-        canonical,
+) -> Vec<SccDiagnosis> {
+    constraining_cycles(&chunk_constraining_module_edges(
         dependency_graph,
         assignment,
-        &emitted_modules,
-    );
-    simulate_esm_post_order(
-        entry,
-        &canonical.i_successors,
-        &emitted_modules,
-        &import_order,
-    )
+    ))
 }
 
-/// Mutable index over a working assignment: the incremental form of the
-/// predicate `check_realizability` computes (docs/design.md
-/// "Realizability primitive").
-///
-/// Each `apply` updates only quotient edge buckets incident to the
-/// moved source units. `verdict()` reads the maintained quotient graph
-/// instead of rebuilding it from source unit edges.
-///
-/// The index does NOT hold a borrow of `DependencyGraph`. `apply` and every
-/// `*_after_moving_source_units*` verdict query take the graph as a
-/// parameter. Storing the borrow would force callers that also own the
-/// graph (e.g., the peel kernel's `QuotientGraph`) into a
-/// self-referential struct; passing the graph per call keeps that
-/// ownership flat.
-#[derive(Debug, Clone)]
-pub struct RealizabilityIndex {
-    assignment: ModuleAssignment,
-    quotient: IncrementalQuotient,
-}
-
-impl RealizabilityIndex {
-    pub fn from_assignment(
-        dependency_graph: &DependencyGraph,
-        assignment: ModuleAssignment,
-    ) -> Self {
-        let quotient = IncrementalQuotient::new(dependency_graph, &assignment);
-        Self {
-            assignment,
-            quotient,
+fn constraining_cycles(canonical: &ChunkConstrainingEdgeSet) -> Vec<SccDiagnosis> {
+    let mut graph = DiGraphMap::<ModuleId, ()>::new();
+    for (from, to) in canonical.pairs() {
+        graph.add_edge(from, to, ());
+    }
+    let mut by_module = FxHashMap::default();
+    let mut diagnoses = Vec::new();
+    for component in tarjan_scc(&graph)
+        .into_iter()
+        .filter(|component| component.len() > 1)
+    {
+        let index = diagnoses.len();
+        for &module in &component {
+            by_module.insert(module, index);
+        }
+        diagnoses.push(SccDiagnosis {
+            core: SccCore {
+                modules: component.into_iter().collect(),
+                constraining_dependency_edges: Vec::new(),
+            },
+            rejection: SccRejection::MutualConstrainingCycle,
+        });
+    }
+    for (&(from, to), edges) in &canonical.edges {
+        if let Some(&index) = by_module.get(&from)
+            && by_module.get(&to) == Some(&index)
+        {
+            diagnoses[index]
+                .core
+                .constraining_dependency_edges
+                .extend_from_slice(edges);
         }
     }
-
-    /// Borrow the current working assignment. Callers should treat this
-    /// as read-only — mutation goes through [`Self::apply`] so the
-    /// quotient stays consistent.
-    pub fn assignment(&self) -> &ModuleAssignment {
-        &self.assignment
+    for diagnosis in &mut diagnoses {
+        diagnosis.core.constraining_dependency_edges.sort_unstable();
     }
-
-    /// Commit `delta` to the working assignment and quotient; it cannot
-    /// be reverted. Hypothetical moves are answered without mutation by
-    /// [`Self::verdict_after_moving_source_units_touching`] and
-    /// [`Self::ladder_decision_after_moving_source_units_touching`].
-    pub fn apply(&mut self, dependency_graph: &DependencyGraph, delta: ModuleAssignmentDelta) {
-        let ModuleAssignmentDelta::MoveSourceUnits { source_units, to } = delta;
-        let impacted_edges = impacted_dependency_edges(dependency_graph, &source_units);
-        for edge_id in &impacted_edges {
-            self.quotient
-                .remove_current_edge(dependency_graph.edge(*edge_id), &self.assignment);
-        }
-        for source_unit in source_units {
-            self.assignment.set(source_unit, to);
-        }
-        for edge_id in &impacted_edges {
-            self.quotient
-                .add_current_edge(dependency_graph.edge(*edge_id), &self.assignment);
-        }
-    }
-
-    /// Verdict against the current working assignment. Reads the
-    /// incrementally maintained quotient graph and evidence buckets.
-    pub fn verdict(&self) -> RealizabilityVerdict {
-        self.quotient.verdict()
-    }
-
-    /// Verdict filtered to SCCs and cross-rebinds touching `module`.
-    /// Candidate evaluation uses this for the fresh hypothetical
-    /// destination: unrelated pre-existing bad SCCs are intentionally
-    /// ignored.
-    pub fn verdict_touching(&self, module: ModuleId) -> RealizabilityVerdict {
-        self.quotient.verdict_touching(module)
-    }
-
-    /// Full verdict for a hypothetical source unit move. The incident-edge overlay
-    /// changes the canonical module projection without mutating the index;
-    /// the shared gate body then checks every SCC, including SCCs remote from
-    /// the destination whose ESM import order changes after this move.
-    pub fn verdict_after_moving_source_units(
-        &self,
-        dependency_graph: &DependencyGraph,
-        source_units: &[SourceUnitId],
-        to: ModuleId,
-    ) -> RealizabilityVerdict {
-        let overlay =
-            self.quotient
-                .overlay_for_move(dependency_graph, &self.assignment, source_units, to);
-        let verdict = verdict_from_canonical(
-            self.quotient.canonical_with_overlay(&overlay),
-            self.quotient.cross_rebinds_with_overlay(&overlay),
-            self.assignment.entry_destination().module_id(),
-        );
-        if gate_oracle_enabled() {
-            let mut post_assignment = self.assignment.clone();
-            for &source_unit in source_units {
-                post_assignment.set(source_unit, to);
-            }
-            let reference = check_realizability(dependency_graph, &post_assignment);
-            assert_eq!(
-                verdict, reference,
-                "DEBUNDLE_GATE_ORACLE: full overlay verdict diverges from the pure reference"
-            );
-        }
-        verdict
-    }
-
-    /// Verdict for a hypothetical source unit move, filtered to the target
-    /// module, without mutating the working assignment. This is the
-    /// candidate-evaluation fast path: it builds a small quotient
-    /// overlay for the moved source units' incident edges and runs directed
-    /// reachability against the effective graph.
-    pub fn verdict_after_moving_source_units_touching(
-        &self,
-        dependency_graph: &DependencyGraph,
-        source_units: &[SourceUnitId],
-        to: ModuleId,
-    ) -> RealizabilityVerdict {
-        let overlay =
-            self.quotient
-                .overlay_for_move(dependency_graph, &self.assignment, source_units, to);
-        let verdict = self.quotient.verdict_with_overlay_touching(to, &overlay);
-        if gate_oracle_enabled() {
-            // Oracle mode: the boolean tier ladder must agree with
-            // the evidence-producing verdict on every diagnostic-path
-            // query.
-            let decision = self.quotient.ladder_decide(to, &overlay);
-            assert_eq!(
-                decision.accepts(),
-                verdict.is_realizable(),
-                "DEBUNDLE_GATE_ORACLE: ladder {decision:?} diverges from the overlay \
-                 verdict for {to:?}: {verdict:#?}",
-            );
-        }
-        verdict
-    }
-
-    /// Tier-laddered decision for a hypothetical source unit move, filtered
-    /// to the target module. Exactly equal to
-    /// `verdict_after_moving_source_units_touching(..).is_realizable()` with
-    /// evidence materialization elided: tiers 0–2 are short-circuits
-    /// whose skip conditions are theorems about the predicate, tier 3
-    /// runs the shared simulator path. With `DEBUNDLE_GATE_ORACLE`
-    /// set, every query is additionally cross-checked against the
-    /// pure touching-filtered reference and divergence panics.
-    pub fn ladder_decision_after_moving_source_units_touching(
-        &self,
-        dependency_graph: &DependencyGraph,
-        source_units: &[SourceUnitId],
-        to: ModuleId,
-    ) -> LadderDecision {
-        let overlay =
-            self.quotient
-                .overlay_for_move(dependency_graph, &self.assignment, source_units, to);
-        let decision = self.quotient.ladder_decide(to, &overlay);
-        if gate_oracle_enabled() {
-            let mut post_assignment = self.assignment.clone();
-            for &source_unit in source_units {
-                post_assignment.set(source_unit, to);
-            }
-            let reference = check_realizability_touching(dependency_graph, &post_assignment, to);
-            assert_eq!(
-                decision.accepts(),
-                reference.is_realizable(),
-                "DEBUNDLE_GATE_ORACLE: ladder {decision:?} diverges from the pure \
-                 reference for {to:?}: {reference:#?}",
-            );
-        }
-        decision
-    }
-
-    /// `O(α)` DSU probe against the tier-1 condensation order: are
-    /// `a` and `b` in the same multi-module constraining SCC? Backs
-    /// the greedy's cycle-reduction sort key ("this merge dissolves
-    /// part of an unrealizable SCC") without a cache that can drift.
-    pub fn modules_share_constraining_multi_scc(&self, a: ModuleId, b: ModuleId) -> bool {
-        self.quotient.modules_share_constraining_multi_scc(a, b)
-    }
-}
-
-/// One-time cached `DEBUNDLE_GATE_ORACLE` probe: when set, every
-/// ladder query cross-checks against the reference predicate and
-/// panics on divergence. Off by default — the reference is
-/// `O(V + E)` per query.
-fn gate_oracle_enabled() -> bool {
-    static ORACLE_ENABLED: OnceLock<bool> = OnceLock::new();
-    *ORACLE_ENABLED.get_or_init(|| std::env::var_os("DEBUNDLE_GATE_ORACLE").is_some())
-}
-
-/// True when `overlay` introduces no changes the ESM evaluation
-/// simulator can observe — i.e. `i_delta` is empty AND no constraining
-/// bucket is added/removed. Cross-rebind edits do not affect the
-/// simulator (rebinds participate in the rebind verdict, not the
-/// I-graph DFS or constraining-edge SCC). Used by
-/// `IncrementalQuotient::build_simulator`'s fast path to reuse the
-/// cached base simulator.
-fn overlay_is_simulator_noop(overlay: Option<&QuotientOverlay>) -> bool {
-    let Some(overlay) = overlay else {
-        return true;
-    };
-    overlay.i_delta.is_empty()
-        && overlay.constraining_added.is_empty()
-        && overlay.constraining_removed.is_empty()
-}
-
-/// Edges whose gate-view contribution can change when `source units` move:
-/// those incident to a moved source unit. The gate view reads only the
-/// endpoints' modules and the entry, never a promoted edge's callee.
-fn impacted_dependency_edges(
-    dependency_graph: &DependencyGraph,
-    source_units: &[SourceUnitId],
-) -> Vec<DependencyEdgeId> {
-    let mut impacted = BTreeSet::<DependencyEdgeId>::new();
-    for source_unit in source_units {
-        impacted.extend(dependency_graph.out_edges_of(*source_unit).iter().copied());
-        impacted.extend(dependency_graph.in_edges_of(*source_unit).iter().copied());
-    }
-    impacted.into_iter().collect()
+    diagnoses
 }
 
 #[cfg(test)]

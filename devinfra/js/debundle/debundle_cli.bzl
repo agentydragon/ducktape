@@ -2,6 +2,7 @@
 
 load("@bazel_skylib//lib:shell.bzl", "shell")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load(":directory_artifact.bzl", "named_package_roots", "single_directory")
 
 _DEBUNDLER = Label("@ducktape//devinfra/js/debundle:debundler")
 _LAUNCHER = Label("//devinfra/js/debundle:debundle_cli.sh")
@@ -26,10 +27,7 @@ _debundler_tool = rule(
 )
 
 def _single_tree_impl(ctx):
-    files = ctx.attr.src[DefaultInfo].files.to_list()
-    if len(files) != 1 or not files[0].is_directory:
-        fail("{} must provide exactly one directory artifact".format(ctx.attr.src.label))
-
+    files = [single_directory(ctx.attr.src)]
     return [DefaultInfo(
         files = depset(files),
         runfiles = ctx.runfiles(files = files).merge(ctx.attr.src[DefaultInfo].default_runfiles),
@@ -45,19 +43,15 @@ _single_tree = rule(
     },
 )
 
-def _checked_tree(name, src, testonly = None):
+def _checked_tree(name, src, testonly):
     target = name + "__tree"
-    kwargs = {
-        "name": target,
-        "src": src,
-        "visibility": ["//visibility:private"],
-    }
-    if testonly != None:
-        kwargs["testonly"] = testonly
-    _single_tree(
-        **kwargs
-    )
+    _single_tree(name = target, src = src, testonly = testonly, visibility = ["//visibility:private"])
     return ":" + target
+
+def _runfile_arg(data, label):
+    """Declare the runfile that Bazel substitutes into the launcher's arguments."""
+    data.append(label)
+    return "$(rlocationpath {})".format(label)
 
 def debundle_cli(
         name,
@@ -68,6 +62,7 @@ def debundle_cli(
         source_data = None,
         spec_root = None,
         graph_source_data = None,
+        ownership_subset = None,
         package_roots = {},
         debundler = _DEBUNDLER,
         visibility = None,
@@ -88,6 +83,8 @@ def debundle_cli(
       source_data: Generated directory artifact used as the selector root.
       spec_root: Workspace-relative spec root passed to graph-backed commands.
       graph_source_data: Relocatable generated directory used for graph source inputs.
+      ownership_subset: The exact subset file used by `debundle`; its runfile
+          directory is passed as the graph's relocatable ownership-subset root.
       package_roots: Directory targets mapped to saved-graph package names.
       debundler: CLI executable label; defaults to the pipeline's public label flag.
       visibility: Optional visibility for the runner target.
@@ -104,47 +101,36 @@ def debundle_cli(
         fail("modules_path must be nonempty")
 
     graph_output = name + "__graph_output"
-    graph_kwargs = {
-        "name": graph_output,
-        "srcs": [debundle],
-        "output_group": "dependency_graphs",
-        "visibility": ["//visibility:private"],
-    }
-    if testonly != None:
-        graph_kwargs["testonly"] = testonly
-    native.filegroup(**graph_kwargs)
+    native.filegroup(
+        name = graph_output,
+        srcs = [debundle],
+        output_group = "dependency_graphs",
+        testonly = testonly,
+        visibility = ["//visibility:private"],
+    )
     graph_tree = _checked_tree(name + "__graph", ":" + graph_output, testonly)
     debundler_tool = name + "__debundler"
-    debundler_kwargs = {
-        "name": debundler_tool,
-        "debundler": debundler,
-        "visibility": ["//visibility:private"],
-    }
-    if testonly != None:
-        debundler_kwargs["testonly"] = testonly
-    _debundler_tool(**debundler_kwargs)
-    debundler_tool = ":" + debundler_tool
+    _debundler_tool(name = debundler_tool, debundler = debundler, testonly = testonly, visibility = ["//visibility:private"])
 
+    data = []
     args = [
         "--debundler",
-        "$(rlocationpath {})".format(debundler_tool),
+        _runfile_arg(data, ":" + debundler_tool),
         "--graph",
-        "$(rlocationpath {})".format(graph_tree),
+        _runfile_arg(data, graph_tree),
         "--graph-relpath",
         graph_relpath,
         "--modules-path",
         modules_path,
     ]
-    data = [debundler_tool, graph_tree]
-    graph_source_tree = None
+    graph_source_runfile = None
     if graph_source_data:
         graph_source_tree = _checked_tree(name + "__relocatable_source", graph_source_data, testonly)
-        data.append(graph_source_tree)
+        graph_source_runfile = _runfile_arg(data, graph_source_tree)
 
     if source_data:
         source_tree = _checked_tree(name + "__source", source_data, testonly)
-        args.extend(["--source-root", "runfile", "$(rlocationpath {})".format(source_tree)])
-        data.append(source_tree)
+        args.extend(["--source-root", "runfile", _runfile_arg(data, source_tree)])
     elif graph_source_data:
         args.extend(["--source-root", "graph-source", source_root])
     else:
@@ -153,38 +139,30 @@ def debundle_cli(
     if spec_root:
         args.extend(["--spec-root", spec_root])
 
-    if graph_source_tree:
-        args.extend(["--graph-source-root", "$(rlocationpath {})".format(graph_source_tree)])
+    if graph_source_runfile:
+        args.extend(["--graph-source-root", graph_source_runfile])
 
-    package_names = {}
-    for index, (package_root, package_name) in enumerate(package_roots.items()):
-        if package_name in package_names:
-            fail("package_roots contains duplicate package name {!r}".format(package_name))
-        package_names[package_name] = True
+    if ownership_subset:
+        subset_file = native.package_relative_label(str(ownership_subset))
+        args.extend(["--ownership-subset-root", _runfile_arg(data, subset_file)])
 
+    for index, (package_name, package_root) in enumerate(named_package_roots(package_roots).items()):
         root_label = native.package_relative_label(str(package_root))
         root_tree = _checked_tree(name + "__package_{}".format(index), root_label, testonly)
         args.extend([
             "--package-root",
             package_name,
-            "$(rlocationpath {})".format(root_tree),
+            _runfile_arg(data, root_tree),
         ])
-        data.append(root_tree)
 
     args.append("--")
-    kwargs = {}
-    if visibility != None:
-        kwargs["visibility"] = visibility
-    if tags != None:
-        kwargs["tags"] = tags
-    if testonly != None:
-        kwargs["testonly"] = testonly
-
     sh_binary(
         name = name,
         srcs = [_LAUNCHER],
         args = [shell.quote(arg) for arg in args],
         data = data,
         use_bash_launcher = True,
-        **kwargs
+        tags = tags,
+        testonly = testonly,
+        visibility = visibility,
     )

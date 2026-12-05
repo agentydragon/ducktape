@@ -15,21 +15,24 @@ Actions are `list_launch_presets`, `launch_sandbox`, `create_session`, `submit_i
 ## The contract
 
 **The Decision is the authority.** The executor calls EnvironmentService with the Action Service's
-own account to create Sandboxes, and creates PolicySets and PolicyBindings itself. The Session
+own account to create and read Sandboxes, and creates PolicySets and PolicyBindings itself. The Session
 Dispatcher and the History Service trust it as a caller, as they trust the app acting for its operator. A request reaches that only
 once it is decided, by the operator or by an `action_auto_approve` rule the operator wrote, so each
 Action is an act the operator delegates. No backend checks the caller itself yet.
 
 **Launcher grants.** A launch names what its caller may then do to the new Sandbox without asking
 again: `send_message` to its Session inboxes, and any of this group's Actions that take the Sandbox.
-The executor writes them as a PolicySet and a PolicyBinding named `<sandbox>.launcher`, both owned
-by the Sandbox so that deleting it revokes them. The binding's subject is
-`ExecutionRequest.caller`, the authenticated account that submitted the launch; no argument names
-it. Approving a launch approves its grants, and a launch that names none gets none.
+The executor writes them as a PolicySet and a PolicyBinding named `<sandbox>.launcher`, owned
+by the Sandbox. An Identity launcher's binding also names its Identity as an owner, pinning its UID;
+a same-named replacement inherits neither that grant nor the launch receipt. The binding's subject is
+`ExecutionRequest.caller`, the authenticated ServiceAccount or Identity incarnation that submitted
+the launch; no argument names it. Deleting the Sandbox makes the exact-target grant inert; deleting
+the launcher Identity makes its UID-pinned binding inert. Garbage collection removes a binding after
+all its owners disappear. Approving a launch approves its grants, and a launch that names none gets none.
 
 **One incarnation.** Every Action on a Sandbox names it by name and UID, and a grant matches only
-that UID. Before each command and Session read, the executor rereads the Sandbox and refuses
-another incarnation. Session creation and commands pass that expected UID to the Dispatcher, which checks
+that UID. Before each command and Session read, the executor rereads the Sandbox through
+EnvironmentService and refuses another incarnation. Session creation and commands pass that expected UID to the Dispatcher, which checks
 the current Sandbox UID before accepting them. `get_session`, `read_turns` and `wait_for_turn` answer only
 for a Session that its Dispatcher record or History summary ties to that UID and neither ties to another;
 `list_sessions` finds Sessions by the UID alone, so it still lists them once the Sandbox is deleted.
@@ -37,7 +40,21 @@ for a Session that its Dispatcher record or History summary ties to that UID and
 **Concrete fields.** A launch names its template, PolicySets, inbox tags and bootstrap, never a
 preset: what the operator approves is what runs. `list_launch_presets` answers with the reviewed
 presets as those fields, rendered into this group's settings from the definition the app's presets
-come from, for a caller to copy.
+come from, for a caller to copy. Preset application is caller-side and all-or-nothing:
+
+1. Call `list_launch_presets` and select the reviewed preset, such as the SSD ducktape worker.
+2. Copy its complete `launch` object into `launch_sandbox`, including every `policy_sets` entry.
+3. Copy its complete `create_session` object into `create_session`, including `spec.instructions`
+   and `setup_script`.
+4. Add task-specific context through a later `submit_input`. An explicit `setup_script` or
+   `spec.instructions` replaces the copied preset field; the Action Service does not append the
+   preset value. A custom SSD `template` therefore requires copying the reviewed SSD preset, not
+   changing only the template on a different launch.
+
+The public ducktape presets additionally configure their Thread checkout with the dedicated
+`agent-fork` Git remote, `remote.pushDefault`, and `buildbuddy.remote-bazel-remote-name`. A
+standalone launch that does not use one of those preset setup scripts must reproduce that
+checkout contract from the repository's public coding instructions.
 
 **Retries.** A repeated launch by the same caller with the same arguments adopts its Sandbox and
 completes its grants, so a launch whose attempt ended without an outcome can be submitted again;
@@ -57,8 +74,8 @@ shared `SessionPlacement` message in `SessionSpec.placement`: central sampler se
 fixed executor environment. This action does not create optional attachments or an
 environment-independent central Session.
 
-A launched Sandbox's own account is bound to this deployment's default PolicySets and the ones the
-launch names. A launch may not name a launcher grant's PolicySet, which would hand another
+A launched Sandbox's acting Identity is bound to exactly the PolicySets the launch names.
+A launch may not name a launcher grant's PolicySet, which would hand another
 Sandbox's launcher grant to the new one.
 
 ## Reading and waiting for turns
@@ -75,6 +92,8 @@ no terminal status. A removed range makes the read fail rather than return an ap
 transcript. Each input's `command_ids` comes from History's `origin_command_ids`; an input with no
 originating command has an empty array. Replayed confirmations of the same native message within a
 turn do not duplicate inputs or command IDs. Distinct messages with equal text remain distinct.
+The event fold, `sessionclient.TurnProjection`, is shared with `sessionclient.ReadTurns`; malformed
+turn boundaries or completion statuses fail the read.
 
 `get_session` keeps the Dispatcher's `state`, `reason` and timestamps on each of its at most 20
 recent dispatches. A separate optional `history` object reports the latest observed History fact:
@@ -117,13 +136,12 @@ An environment offers the group with `ActionsProps.orchestration_v1`
 (`cluster/cdk8s/agentplane/environment.py`). Its Action Service then:
 
 - has the group in its settings, with the app's presets, and the `session_dispatcher` and
-  `history_service` it calls with projected tokens of their audiences; EnvironmentService applies
-  the Gateway's default PolicySets;
+  `history_service` it calls with its service SVID;
 - is a caller and waker of the Session Dispatcher and a reader of the History Service;
-- has an EnvironmentService launcher grant to create on behalf of an Action caller; may read
-  Sandboxes and get and create PolicySets and PolicyBindings in its namespace;
+- has EnvironmentService launcher and reader grants, to create Sandboxes on behalf of an Action
+  caller and read every one; may get and create PolicySets and PolicyBindings in its namespace;
 - creates grants only in the executor's shape, which a ValidatingAdmissionPolicy enforces: a
-  grant owned by one Sandbox, named for it, whose rules
+  launcher grant owned by its Sandbox, named for it, whose rules
   name only that incarnation and only this group's Actions. The policy cannot see who called the
   launch, so it bounds what a grant reaches, not who holds it.
 

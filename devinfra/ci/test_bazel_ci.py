@@ -1,6 +1,8 @@
+import json
 import os
 import subprocess
 import sys
+import tarfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -10,6 +12,9 @@ from python.runfiles import Runfiles
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BAZEL_CI = REPO_ROOT / "devinfra/ci/bazel_ci.py"
+RUNNER_PROBE = Path("devinfra/buildbuddy/ci/runner_probe.py")
+
+type RunCI = Callable[[dict[str, str]], subprocess.CompletedProcess[str]]
 
 
 def _write_executable(path: Path, content: str) -> None:
@@ -18,7 +23,7 @@ def _write_executable(path: Path, content: str) -> None:
 
 
 @pytest.fixture
-def run_ci(tmp_path: Path) -> Callable[[dict[str, str]], subprocess.CompletedProcess[str]]:
+def run_ci(tmp_path: Path) -> RunCI:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     workspace = tmp_path / "workspace"
@@ -27,7 +32,12 @@ def run_ci(tmp_path: Path) -> Callable[[dict[str, str]], subprocess.CompletedPro
     runfiles_root = Runfiles.CreateOrRaise().root()
     for command, asset in (("git", "fake_git.py"), ("bazel-diff", "fake_bazel_diff.py"), ("bazel", "fake_bazel.py")):
         _write_executable(bin_dir / command, (runfiles_root / f"ducktape/devinfra/ci/testing/{asset}").read_text())
-    _write_executable(bin_dir / "python3", "#!/bin/sh\nexit 0\n")
+    # Model the production Python invocation with a probe file in the checkout.
+    # Tests that inspect diagnostics install the real script in this location.
+    (bin_dir / "python3").symlink_to(sys.executable)
+    probe = workspace / RUNNER_PROBE
+    probe.parent.mkdir(parents=True)
+    probe.touch()
 
     def run(overrides: dict[str, str]) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
@@ -56,6 +66,39 @@ def run_ci(tmp_path: Path) -> Callable[[dict[str, str]], subprocess.CompletedPro
     return run
 
 
+@pytest.fixture
+def run_pr_with_probe(tmp_path: Path, run_ci: RunCI) -> RunCI:
+    (tmp_path / "workspace" / RUNNER_PROBE).write_bytes((REPO_ROOT / RUNNER_PROBE).read_bytes())
+    upload_digest = "a" * 64
+    _write_executable(
+        tmp_path / "bin" / "bb",
+        "\n".join(
+            [
+                "#!/bin/sh",
+                'if [ "$FAKE_BB_UPLOAD_EXIT" != "0" ]; then echo "upload failed" >&2; exit "$FAKE_BB_UPLOAD_EXIT"; fi',
+                'cp "$2" "$CI_TEST_LOG_DIR/probe-upload.tgz"',
+                f'echo "uploaded /compressed-blobs/zstd/{upload_digest}/123"',
+                "",
+            ]
+        ),
+    )
+
+    def run(overrides: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        return run_ci(
+            {
+                "GITHUB_EVENT_NAME": "pull_request",
+                "PR_HEAD_SHA": "pr-head",
+                "PR_BASE_SHA": "base",
+                "CHANGED_FILE": "devinfra/ci/test_bazel_ci.py",
+                "CI_VM_PROBE_DIR": str(tmp_path / "probe"),
+                "FAKE_BB_UPLOAD_EXIT": "0",
+            }
+            | overrides
+        )
+
+    return run
+
+
 @pytest.mark.parametrize(
     ("changed_file", "graph_wide"),
     [
@@ -72,12 +115,7 @@ def run_ci(tmp_path: Path) -> Callable[[dict[str, str]], subprocess.CompletedPro
         ("devinfra/ci/example.bzl", True),
     ],
 )
-def test_pr_target_selection(
-    tmp_path: Path,
-    run_ci: Callable[[dict[str, str]], subprocess.CompletedProcess[str]],
-    changed_file: str,
-    graph_wide: bool,
-) -> None:
+def test_pr_target_selection(tmp_path: Path, run_ci: RunCI, changed_file: str, graph_wide: bool) -> None:
     """Graph metadata uses //..., while ordinary changes retain bazel-diff filtering."""
     bazel_diff_args_log = tmp_path / "bazel-diff-args.log"
     affected_targets_log = tmp_path / "affected-targets.log"
@@ -125,6 +163,19 @@ def test_pr_target_selection(
         ({}, 0, ["test", "build"]),
         ({"FAKE_TESTS": ""}, 0, ["build"]),
         ({"FAKE_TEST_EXIT": "1"}, 1, ["test"]),
+        ({"FAKE_TEST_EXIT": "3"}, 3, ["test", "build"]),
+        ({"FAKE_TEST_EXIT": "3", "FAKE_BUILD_EXIT": "1"}, 3, ["test", "build"]),
+        ({"GITHUB_EVENT_NAME": "workflow_dispatch", "FAKE_TEST_EXIT": "3"}, 3, ["test"]),
+        (
+            {
+                "GITHUB_EVENT_NAME": "pull_request",
+                "PR_HEAD_SHA": "pr-head",
+                "CHANGED_FILE": "a.py",
+                "FAKE_TEST_EXIT": "3",
+            },
+            3,
+            ["test"],
+        ),
         ({"FAKE_TEST_EXIT": "4"}, 4, ["test"]),
         ({"FAKE_BUILD_EXIT": "1"}, 1, ["test", "build"]),
         (
@@ -140,20 +191,14 @@ def test_pr_target_selection(
     ],
 )
 def test_phase_order_and_failure_handling(
-    tmp_path: Path,
-    run_ci: Callable[[dict[str, str]], subprocess.CompletedProcess[str]],
-    overrides: dict[str, str],
-    expected: int,
-    phases: list[str],
+    tmp_path: Path, run_ci: RunCI, overrides: dict[str, str], expected: int, phases: list[str]
 ) -> None:
     result = run_ci(overrides)
     assert result.returncode == expected, result.stderr + result.stdout
     assert (tmp_path / "phases.log").read_text().splitlines() == phases
 
 
-def test_module_lockfile_cache_survives_workspace_cleanup(
-    tmp_path: Path, run_ci: Callable[[dict[str, str]], subprocess.CompletedProcess[str]]
-) -> None:
+def test_module_lockfile_cache_survives_workspace_cleanup(tmp_path: Path, run_ci: RunCI) -> None:
     """A generated resolution lockfile is restored for the next cleaned checkout."""
     lockfile_contents = '{"lockFileVersion": 1}\n'
     workspace_lockfile = tmp_path / "workspace" / "MODULE.bazel.lock"
@@ -171,7 +216,7 @@ def test_module_lockfile_cache_survives_workspace_cleanup(
 
 @pytest.mark.parametrize("cached_contents", [None, "not valid JSON"])
 def test_module_lockfile_cache_missing_or_corrupt_is_best_effort(
-    tmp_path: Path, run_ci: Callable[[dict[str, str]], subprocess.CompletedProcess[str]], cached_contents: str | None
+    tmp_path: Path, run_ci: RunCI, cached_contents: str | None
 ) -> None:
     lockfile_contents = '{"lockFileVersion": 1}\n'
     cache_lockfile = tmp_path / "xdg-cache" / "ducktape" / "bazel" / "MODULE.bazel.lock"
@@ -187,9 +232,7 @@ def test_module_lockfile_cache_missing_or_corrupt_is_best_effort(
         assert "Ignoring invalid JSON in cached Bazel module lockfile" in result.stderr
 
 
-def test_module_lockfile_cache_preserves_preexisting_workspace_file(
-    tmp_path: Path, run_ci: Callable[[dict[str, str]], subprocess.CompletedProcess[str]]
-) -> None:
+def test_module_lockfile_cache_preserves_preexisting_workspace_file(tmp_path: Path, run_ci: RunCI) -> None:
     workspace_contents = '{"lockFileVersion": 2}\n'
     cached_contents = '{"lockFileVersion": 1}\n'
     workspace_lockfile = tmp_path / "workspace" / "MODULE.bazel.lock"
@@ -204,9 +247,7 @@ def test_module_lockfile_cache_preserves_preexisting_workspace_file(
     assert cache_lockfile.read_text() == workspace_contents
 
 
-def test_module_lockfile_cache_saves_lockfile_after_test_failure(
-    tmp_path: Path, run_ci: Callable[[dict[str, str]], subprocess.CompletedProcess[str]]
-) -> None:
+def test_module_lockfile_cache_saves_lockfile_after_test_failure(tmp_path: Path, run_ci: RunCI) -> None:
     lockfile_contents = '{"lockFileVersion": 1}\n'
     cache_lockfile = tmp_path / "xdg-cache" / "ducktape" / "bazel" / "MODULE.bazel.lock"
 
@@ -217,9 +258,7 @@ def test_module_lockfile_cache_saves_lockfile_after_test_failure(
     assert (tmp_path / "phases.log").read_text().splitlines() == ["test"]
 
 
-def test_module_lockfile_cache_failure_preserves_test_status(
-    tmp_path: Path, run_ci: Callable[[dict[str, str]], subprocess.CompletedProcess[str]]
-) -> None:
+def test_module_lockfile_cache_failure_preserves_test_status(tmp_path: Path, run_ci: RunCI) -> None:
     cache_root = tmp_path / "cache-root-is-a-file"
     cache_root.write_text("not a directory")
 
@@ -230,6 +269,70 @@ def test_module_lockfile_cache_failure_preserves_test_status(
     assert result.returncode == 1, result.stderr + result.stdout
     assert "Could not save Bazel module lockfile cache" in result.stderr
     assert (tmp_path / "phases.log").read_text().splitlines() == ["test"]
+
+
+def test_selected_test_labels_are_archived_with_source_and_invocation_identity(
+    tmp_path: Path, run_pr_with_probe: RunCI
+) -> None:
+    result = run_pr_with_probe(
+        {"FAKE_TESTS": "//ci:first_test\n//ci:second_test", "BUILDBUDDY_API_KEY": "test-secret-not-for-snapshot"}
+    )
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    archive_path = tmp_path / "probe-upload.tgz"
+    assert archive_path.is_file()
+    with tarfile.open(archive_path) as archive:
+        snapshot_file = archive.extractfile("selected-test-labels.json")
+        assert snapshot_file is not None
+        snapshot = json.load(snapshot_file)
+
+    assert snapshot == {
+        "schema": "ducktape.bazel_ci_selected_test_labels.v1",
+        "selection": {
+            "stage": "bazel-query-before-runtime-tag-filter",
+            "full_sweep": False,
+            "labels": ["//ci:first_test", "//ci:second_test"],
+        },
+        "source": {
+            "commit_sha": "merge",
+            "base_sha": "base",
+            "merge_sha": "merge",
+            "pr_head_sha": "pr-head",
+            "event_base_sha": "base",
+        },
+        "workflow": {
+            "name": "Bazel CI",
+            "event_name": "pull_request",
+            "test_invocation_id": "11111111-1111-1111-1111-111111111111",
+            "build_invocation_id": "22222222-2222-2222-2222-222222222222",
+        },
+    }
+    assert "test-secret-not-for-snapshot" not in json.dumps(snapshot)
+    assert "CI_VM_PROBE_CAS digest=/compressed-blobs/zstd/" + "a" * 64 + "/123" in result.stdout
+    assert "CI_VM_PROBE_CAS_DOWNLOAD=bb download /compressed-blobs/zstd/" + "a" * 64 + "/123" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        pytest.param("FAKE_BB_UPLOAD_EXIT", id="probe-upload"),
+        pytest.param("FAKE_SELECTION_SNAPSHOT_WRITE_FAIL", id="snapshot-write"),
+    ],
+)
+@pytest.mark.parametrize(("test_exit", "expected", "phases"), [("0", 0, ["test", "build"]), ("1", 1, ["test"])])
+def test_diagnostic_failure_preserves_gate_verdict(
+    tmp_path: Path, run_pr_with_probe: RunCI, fault: str, test_exit: str, expected: int, phases: list[str]
+) -> None:
+    result = run_pr_with_probe({fault: "1", "FAKE_TEST_EXIT": test_exit})
+
+    assert result.returncode == expected, result.stderr + result.stdout
+    assert (tmp_path / "phases.log").read_text().splitlines() == phases
+    if fault == "FAKE_BB_UPLOAD_EXIT":
+        assert "CI_VM_PROBE_CAS unavailable=" in result.stdout
+    else:
+        assert "Could not write selected-test label snapshot" in result.stderr
+        with tarfile.open(tmp_path / "probe-upload.tgz") as archive:
+            assert "selected-test-labels.json" not in archive.getnames()
 
 
 if __name__ == "__main__":

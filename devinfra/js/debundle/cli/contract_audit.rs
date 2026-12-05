@@ -7,14 +7,15 @@ use transform_command::TransformArgs;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, ValueEnum};
-use graph_provenance::{CurrentRoots, GraphProvenance, sha256};
-use peel::OutputFormat;
-use pipeline::{ContractAudit, ContractProbeOutcome, load_transform_spec_source};
+use graph_provenance::{GraphProvenance, sha256};
+use peel::output_format::OutputFormat;
+use pipeline::{ContractAudit, ContractProbeOutcome};
 use serde::{Deserialize, Serialize};
 use spec::{ChunkExportPurity, RetainedCallbackSignature};
 use tempfile::NamedTempFile;
+use transform_inputs::load_transform_spec_source;
 
-use crate::{emit_report, print_section};
+use crate::{emit_report, write_section};
 
 #[derive(Debug, Args)]
 pub(super) struct AuditContractsArgs {
@@ -59,8 +60,6 @@ fn parse_signature(value: &str) -> Result<RetainedCallbackSignature, String> {
 #[value(rename_all = "snake_case")]
 enum ContractKind {
     PureExports,
-    PureNewExports,
-    PureMembers,
     FluentExports,
     CallbackFactoryExports,
     InlineCallbackFactoryExports,
@@ -86,24 +85,14 @@ struct ContractTarget {
     signature: Option<RetainedCallbackSignature>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, strum::Display)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 enum ProbeVerdict {
     RemovableUnderRemainingAssumptions,
     FailedFullAcceptance,
     Inconclusive,
     BudgetSkipped,
-}
-
-impl ProbeVerdict {
-    fn label(&self) -> &'static str {
-        match self {
-            Self::RemovableUnderRemainingAssumptions => "removable_under_remaining_assumptions",
-            Self::FailedFullAcceptance => "failed_full_acceptance",
-            Self::Inconclusive => "inconclusive",
-            Self::BudgetSkipped => "budget_skipped",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -317,14 +306,18 @@ impl CheckpointSession {
     }
 }
 
-pub(super) fn run(args: AuditContractsArgs) -> Result<()> {
+pub(super) fn run(
+    stderr: &mut (dyn std::io::Write + Send),
+    args: AuditContractsArgs,
+    output: &mut dyn std::io::Write,
+) -> Result<()> {
     ensure!(args.max_probes > 0, "--max-probes must be positive");
     ensure!(
         !args.transform.dry_run && !args.transform.fail_fast,
         "audit-contracts always runs a dry-run full acceptance probe; omit --dry-run and --fail-fast"
     );
     let mut checkpoint = CheckpointSession::open(&args)?;
-    let cli = args.transform.clone().resolve()?;
+    let cli = args.transform.context.clone().resolve()?;
     let spec = load_transform_spec_source(&cli.spec_source)?;
     let policy = spec
         .chunk_export_purity
@@ -342,18 +335,31 @@ pub(super) fn run(args: AuditContractsArgs) -> Result<()> {
     );
 
     let eligible = targets.len().min(args.max_probes);
-    eprintln!("audit-progress baseline start eligible={eligible} completed=0");
-    let audit = match ContractAudit::prepare(&cli, &spec) {
+    command_diagnostics::write_diagnostic(
+        stderr,
+        format_args!("audit-progress baseline start eligible={eligible} completed=0"),
+    )?;
+    let audit = match command_diagnostics::run(stderr, |diagnostics| {
+        ContractAudit::prepare(&cli, &spec, diagnostics)
+    }) {
         Ok(audit) => audit,
         Err(error) => {
-            eprintln!(
-                "audit-progress baseline complete eligible={eligible} completed=0 verdict=failed"
+            let emission = command_diagnostics::write_diagnostic(
+                stderr,
+                format_args!(
+                    "audit-progress baseline complete eligible={eligible} completed=0 verdict=failed"
+                ),
             );
-            return Err(error)
+            return command_diagnostics::finish(Err(error), emission)
                 .context("baseline full acceptance failed; no removal probes were run");
         }
     };
-    eprintln!("audit-progress baseline complete eligible={eligible} completed=0 verdict=passed");
+    command_diagnostics::write_diagnostic(
+        stderr,
+        format_args!(
+            "audit-progress baseline complete eligible={eligible} completed=0 verdict=passed"
+        ),
+    )?;
     let baseline_provenance = audit.provenance();
 
     if let Some(checkpoint) = &mut checkpoint {
@@ -380,21 +386,29 @@ pub(super) fn run(args: AuditContractsArgs) -> Result<()> {
             .and_then(|checkpoint| checkpoint.reusable(&target))
         {
             baseline_provenance
-                .verify(&CurrentRoots::default())
+                .verify_current_execution()
                 .context("audit inputs changed after baseline")?;
-            eprintln!(
-                "audit-progress probe reused ordinal={ordinal}/{eligible} completed={ordinal} verdict={} target={target:?}",
-                saved.verdict.label()
-            );
+            command_diagnostics::write_diagnostic(
+                stderr,
+                format_args!(
+                    "audit-progress probe reused ordinal={ordinal}/{eligible} completed={ordinal} verdict={} target={target:?}",
+                    saved.verdict
+                ),
+            )?;
             results.push(saved.clone());
             continue;
         }
-        eprintln!(
-            "audit-progress probe start ordinal={ordinal}/{eligible} completed={index} target={target:?}"
-        );
+        command_diagnostics::write_diagnostic(
+            stderr,
+            format_args!(
+                "audit-progress probe start ordinal={ordinal}/{eligible} completed={index} target={target:?}"
+            ),
+        )?;
         let mut contracts = spec.chunk_export_purity.clone();
         remove_one(&mut contracts, &target)?;
-        let (verdict, error) = match audit.probe(contracts)? {
+        let (verdict, error) = match command_diagnostics::run(stderr, |diagnostics| {
+            audit.probe(contracts, diagnostics)
+        })? {
             ContractProbeOutcome::Accepted => {
                 (ProbeVerdict::RemovableUnderRemainingAssumptions, None)
             }
@@ -406,11 +420,13 @@ pub(super) fn run(args: AuditContractsArgs) -> Result<()> {
                 (ProbeVerdict::Inconclusive, Some(format!("{error:#}")))
             }
         };
-        eprintln!(
-            "audit-progress probe complete ordinal={ordinal}/{eligible} completed={} verdict={} target={target:?}",
-            ordinal,
-            verdict.label()
-        );
+        command_diagnostics::write_diagnostic(
+            stderr,
+            format_args!(
+                "audit-progress probe complete ordinal={ordinal}/{eligible} completed={} verdict={} target={target:?}",
+                ordinal, verdict
+            ),
+        )?;
         let result = ProbeResult {
             target,
             verdict,
@@ -418,14 +434,14 @@ pub(super) fn run(args: AuditContractsArgs) -> Result<()> {
         };
         if let Some(checkpoint) = &mut checkpoint {
             baseline_provenance
-                .verify(&CurrentRoots::default())
+                .verify_current_execution()
                 .context("audit inputs changed before checkpoint update")?;
             checkpoint.save(&result)?;
         }
         results.push(result);
     }
     baseline_provenance
-        .verify(&CurrentRoots::default())
+        .verify_current_execution()
         .context("audit inputs changed before report completion")?;
     let independently_probed = results
         .iter()
@@ -443,13 +459,19 @@ pub(super) fn run(args: AuditContractsArgs) -> Result<()> {
         results,
     };
     if OutputFormat::resolve(args.format) == OutputFormat::Ndjson {
-        print_section("audit", &report)
+        write_section(output, "audit", &report)
     } else {
-        emit_report(args.format, &report, render_text, "writing contract audit")
+        emit_report(
+            output,
+            args.format,
+            &report,
+            render_text,
+            "writing contract audit",
+        )
     }
 }
 
-fn render_text(report: &AuditReport, out: &mut String) {
+fn render_text(report: &AuditReport, out: &mut String) -> Result<()> {
     out.push_str("baseline: passed\n");
     out.push_str(report.scope);
     out.push('\n');
@@ -459,6 +481,7 @@ fn render_text(report: &AuditReport, out: &mut String) {
             out.push_str(&format!("  {error}\n"));
         }
     }
+    Ok(())
 }
 
 fn select_targets(
@@ -511,7 +534,6 @@ fn select_targets(
         };
     }
     add_exports!(PureExports, pure_exports);
-    add_exports!(PureNewExports, pure_new_exports);
     add_exports!(FluentExports, fluent_exports);
     add_exports!(CallbackFactoryExports, callback_factory_exports);
     add_exports!(
@@ -519,7 +541,6 @@ fn select_targets(
         inline_callback_factory_exports
     );
     add_exports!(NoReentryExports, no_reentry_exports);
-    add_members!(PureMembers, pure_members);
     add_members!(CallbackFactoryMembers, callback_factory_members);
     add_members!(NoReentryMembers, no_reentry_members);
     add_members!(NoReentryRecordMembers, no_reentry_record_members);
@@ -575,7 +596,6 @@ fn remove_one(
         .context("selected policy disappeared")?;
     let removed = match target.kind {
         ContractKind::PureExports => policy.pure_exports.remove(&target.export),
-        ContractKind::PureNewExports => policy.pure_new_exports.remove(&target.export),
         ContractKind::FluentExports => policy.fluent_exports.remove(&target.export),
         ContractKind::CallbackFactoryExports => {
             policy.callback_factory_exports.remove(&target.export)
@@ -584,7 +604,6 @@ fn remove_one(
             .inline_callback_factory_exports
             .remove(&target.export),
         ContractKind::NoReentryExports => policy.no_reentry_exports.remove(&target.export),
-        ContractKind::PureMembers => remove_member(&mut policy.pure_members, target),
         ContractKind::CallbackFactoryMembers => {
             remove_member(&mut policy.callback_factory_members, target)
         }

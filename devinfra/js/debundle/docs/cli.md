@@ -2,17 +2,18 @@
 
 Cross-command semantics of the `debundle` CLI: conventions, pipelines, and
 interactions that span commands. The per-command and per-flag reference is
-the clap doc-comments themselves — `debundle <command> --help` — and the
-code wins wherever prose and binary disagree. Future CLI ideas live in
-`TODO.md`.
+available through `debundle <command> --help`. See the [task chooser](../README.md#choose-a-task)
+for authoring workflows and `TODO.md` for open requests.
 
 The source-built CLI target is `@ducktape//devinfra/js/debundle:debundle` in
 consuming repositories, or `//devinfra/js/debundle:debundle` inside Ducktape.
+The companion `:debundle-run` executable applies specs and exports graphs. Install
+the pair together for graph-backed queries, edits, snapshots, and replay.
 Prefer the project's CLI wrapper when provided: it supplies the matching
-graph, modules tree, and source root. All commands share the same
-JSON-on-stdout / readable-diagnostic-on-stderr convention.
+graph, modules tree, and source root. See [output formats](#output-format)
+for interactive output and machine-readable reports.
 
-## Find a workflow
+## Inspect static import paths
 
 To inspect original static ESM loading paths before a spec passes validation,
 run `debundle static-imports` with the same flat-spec or tree inputs as `run`:
@@ -22,110 +23,85 @@ debundle static-imports --spec spec.yaml --from main \
   --target dependency --target other --format json
 ```
 
-The command reports strict request-edge paths from `main` to each target,
-back to `main`, and from each target back to itself. A null witness means no
-path through resolved ordinary static ESM requests; `request_issues` identifies
-unresolved, nonordinary, or nonentry requests in the inspected closures.
-`--max-issues` limits displayed issues while `request_issue_count` retains the
-total. This is source-graph evidence, not a cache or runtime verdict.
+Read each target's path from `main`, return path and self-cycle separately.
+Inspect `request_issues` for gaps in the resolved ESM graph. `--max-issues`
+caps details while `request_issue_count` retains the total.
 
-Add `--include-host-loader-candidates --interop-census` to include all direct
-literal `import.meta.require(...)` calls as conditional graph edges and report
-typed interop sites across every chunk. Calls inside deferred functions are
-included in the union graph. Direct loader-value references, dynamic direct
-targets, global loader forms, and CommonJS export uses remain visible as sites
-without graph edges; calls through an alias are not traced. The command
-does not assert the original host-loader identity or clear runtime blockers.
-`--max-interop-sites` limits detailed site rows while per-chunk kind counts
-remain complete.
-
-The README's [task chooser](../README.md#choose-a-task) links to the recipe for
-inspection, extraction, reorganization, naming, selector stabilization, gate
-diagnosis, or delegation.
-
-Use `debundle <command> --help` for the current command and flag inventory.
+Add `--include-host-loader-candidates` for conditional direct literal
+`import.meta.require(...)` edges, including calls in deferred functions.
+Use `--interop-census` to see loader forms outside that graph and
+`--max-interop-sites` to bound the detail. See the
+[query contract](../SPEC.md#static-import-and-host-loader-queries) for what
+a missing path establishes.
 
 ## Delegating with an input snapshot
 
-Generate current analysis, then create a separate snapshot for each worker:
+Generate the graph, then create one snapshot per worker from a tree spec with
+relative source/vendor paths. Use a new destination under an existing directory:
 
 ```bash
 debundle snapshot create --graph output/reports/tree/main/dependency_graph.json.gz \
-  --destination /tmp/worker-one > /tmp/worker-one.json
-debundle snapshot verify /tmp/worker-one
+  --destination "$scratch/worker-one" > "$scratch/worker-one.json"
 ```
 
-`--graph` may also come from `DEBUNDLE_GRAPH`; an explicit flag wins. The
-returned JSON identifies the copied engine, graph (with the `program_graph.json.gz`
-it references), spec/source roots, complete
-modules tree, `graph_package_roots` map and a `regeneration_argv` array. For a
-graph-backed query or edit in the snapshot, pass each map entry as the global
-`--graph-package-root NAME=DIR` alongside `--spec-root` and
-`--graph-source-root`. The reserved `__packages_root__` entry relocates the
-shared `--packages-root` directory. Execute `regeneration_argv`
-directly. The replay uses only copied inputs and writes under that worker's
-`output/` directory. To display a shell command:
+After moving a snapshot, run `debundle snapshot verify "$scratch/worker-one"`
+and use its JSON for the new paths. For graph-backed operations, use the copied
+authoring CLI in `engine` and these global options from the create/verify result:
+
+| Option                          | Result field                                                    |
+| ------------------------------- | --------------------------------------------------------------- |
+| `--spec-root`                   | `spec_root`                                                     |
+| `--graph-source-root`           | `graph_source_root`                                             |
+| `--graph-ownership-subset-root` | `graph_ownership_subset_root`, when present                     |
+| `--graph-package-root NAME=DIR` | Each `graph_package_roots` entry, including `__packages_root__` |
+
+The shipped [graph command helper](../skills/shared/examples/isolated_edit.py)
+assembles these options. Use the returned `graph`, `source_root`, `modules`
+and `tree_config` for the selected command. After editing, run
+`regeneration_argv` directly (its executable is the copied `runner`) and use the new graph for further graph-backed
+edits. To display the command with shell quoting:
 
 ```bash
-jq -r '.regeneration_argv | @sh' /tmp/worker-one.json
+jq -r '.regeneration_argv | @sh' "$scratch/worker-one.json"
 ```
 
-Send the worker its snapshot directory, task, acceptance checks and permitted
-edit scope. It edits its own YAML tree and regenerates analysis there. The
-original saved graph and `snapshot.json` describe the starting state; the
-snapshot baseline check will fail after edits. Subsequent graph-backed edits
-use the newly generated graph and copied roots. Create another snapshot for
-each concurrent worker instead of sharing writable spec paths.
-
-Return the reviewed YAML patch or changed files/deletions, the starting
-snapshot manifest, and exact validation invocations/results. Before integrating,
-verify that the receiving spec still matches that baseline. Apply reviewed
-changes in an isolated integration checkout, regenerate the combined spec and
-run its full pipeline/runtime checks. Individually accepted edits can conflict
-when combined.
-
-Snapshot creation currently supports tree-shaped specs with relative embedded
-source/vendor-bundle paths. It refuses unrooted input dependencies and existing
-destinations. Relocation roots are supplied by the global `--spec-root` and
-`--graph-source-root` options when the original graph was generated elsewhere.
+`snapshot verify` checks the **starting** inputs. See the
+[snapshot contract](../SPEC.md#delegated-input-snapshots) for input and
+relocation guarantees, the [adapter contract](../skills/shared/workflow.md#adapter-contract)
+for the worker handoff and the [integration procedure](integration.md) for
+checking the combined edits.
 
 ## Common arguments and env vars
 
 Most commands take these paths, each as a flag or an env var; the flag wins if
 both are set.
 
-| Flag                            | Env var                      | Meaning                                                                                                                                                                                                    |
-| ------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--graph <path>`                | `DEBUNDLE_GRAPH`             | `dependency_graph.json.gz` for the chunk being inspected or edited. The graph path implies the chunk; multi-chunk callers point at different graphs per invocation.                                        |
-| `--modules <dir>`               | `DEBUNDLE_MODULES`           | Per-module YAML tree root (the directory under `spec/modules/`).                                                                                                                                           |
-| `--source-root <dir>`           | `DEBUNDLE_SOURCE_ROOT`       | Selector lookup root. It must contain the graph's verified physical input; an existing logical-path candidate must resolve to that same file. Missing alias paths use the captured chunk-to-input mapping. |
-| `--tree-config <file>`          | `DEBUNDLE_TREE_CONFIG`       | For graph-backed `modules` edits and queries, including `describe`, scope an app-level modules tree to the chunk named by `--graph`.                                                                       |
-| `--spec-root <dir>`             | `DEBUNDLE_SPEC_ROOT`         | Current common root of the tree config, vendor marks and modules after relocation. Global flag; the flag wins over the env var.                                                                            |
-| `--graph-source-root <dir>`     | `DEBUNDLE_GRAPH_SOURCE_ROOT` | Current root of the analyzed input files after relocation. Distinct from `--source-root`, which resolves selector source paths. Global flag; the flag wins.                                                |
-| `--graph-package-root NAME=DIR` | —                            | Current root for a package input in the saved graph after relocation. Repeat for each relocated package. Global flag.                                                                                      |
+| Flag                                  | Env var                                | Meaning                                                                                                                                                                                                    |
+| ------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--graph <path>`                      | `DEBUNDLE_GRAPH`                       | `dependency_graph.json.gz` for the chunk being inspected or edited. The graph path implies the chunk; multi-chunk callers point at different graphs per invocation.                                        |
+| `--modules <dir>`                     | `DEBUNDLE_MODULES`                     | Per-module YAML tree root (the directory under `spec/modules/`).                                                                                                                                           |
+| `--source-root <dir>`                 | `DEBUNDLE_SOURCE_ROOT`                 | Selector lookup root. It must contain the graph's verified physical input; an existing logical-path candidate must resolve to that same file. Missing alias paths use the captured chunk-to-input mapping. |
+| `--tree-config <file>`                | `DEBUNDLE_TREE_CONFIG`                 | For graph-backed `modules` edits and queries, including `describe`, scope an app-level modules tree to the chunk named by `--graph`.                                                                       |
+| `--spec-root <dir>`                   | `DEBUNDLE_SPEC_ROOT`                   | Current common root of the tree config, vendor marks and modules after relocation. Global flag; the flag wins over the env var.                                                                            |
+| `--graph-source-root <dir>`           | `DEBUNDLE_GRAPH_SOURCE_ROOT`           | Current root of the analyzed input files after relocation. Distinct from `--source-root`, which resolves selector source paths. Global flag; the flag wins.                                                |
+| `--graph-ownership-subset-root <dir>` | `DEBUNDLE_GRAPH_OWNERSHIP_SUBSET_ROOT` | Root of the captured ownership selection after relocation. Global flag.                                                                                                                                    |
+| `--graph-package-root NAME=DIR`       | —                                      | Current root for a package input in the saved graph after relocation. Repeat for each relocated package. Global flag.                                                                                      |
 
-Graph-backed spec queries and edits compare the saved graph's engine and
-captured input bytes and YAML path membership with the current roots before
-using the graph. The graph records both a logical chunk source path and the
-physical input file whose bytes were parsed. Source-backed selectors keep the
-logical path as their parser and graph identity while using the verified
-physical input bytes. This supports JS-list aliases such as
-`virtual/chunk.js` backed by `snapshot/provider.js` without accepting an
-unrelated same-byte copy. `--source-root` is a consistency boundary for
-selector lookup: the verified input must be inside it, and if the logical path
-exists there it must identify that exact input. It does not relocate graph
-inputs. Use `--graph-source-root` to explicitly relocate captured physical
-inputs, preserving each path relative to the recorded graph source root; the
-selector root, when supplied too, must contain the relocated input.
+Graph-backed spec queries and edits compare the saved graph's transform runner digest,
+captured input bytes and YAML path membership with the installed runner and current roots before
+using the graph. Logical `source_path` versus physical `input_file` identity,
+the `--source-root` lookup boundary and `--graph-source-root` relocation:
+[SPEC § Querying a saved graph](../SPEC.md#querying-a-saved-graph). Example: a
+JS-list alias `virtual/chunk.js` backed by `snapshot/provider.js` resolves, an
+unrelated same-byte copy does not.
 
 Plain `graph-summary` reads the saved report without verifying the current
 engine, source, packages or YAML. Its success establishes report readability;
-supplying relocation flags does not turn it into a compatibility check.
-`graph-summary --include-proposals` does resolve current spec context and
-verify compatibility. For a bounded replay preflight, use
-`inspect-source --id unit:N` with the matching graph and roots, or `describe`
-with the graph's module scope. Retain the command's actual successful exit
-status and source report before claiming source compatibility.
+supplying relocation flags does not turn it into a compatibility check. For a
+bounded replay preflight, use `inspect-source --id unit:N` with the matching
+graph and roots, or `describe` with the graph's module scope. Retain the
+command's successful exit status and source report before claiming source
+compatibility.
 
 `--modules` must name the graph chunk's exact configured
 subtree. Commands accepting `--tree-config` may name the full modules tree
@@ -137,7 +113,7 @@ YAML, config, dependency assumption, wrong chunk tree, or old graph without
 provenance exits nonzero. JSON and NDJSON commands emit a typed
 `graph_compatibility` rejection with `mismatch.reason`, expected/actual
 values, and `regenerate_command` argv. A successful edit leaves the saved
-graph describing the pre-edit spec; rerun `debundle run` before another
+graph describing the pre-edit spec; rerun `debundle-run` before another
 graph-backed edit. With explicit relocation roots, the mismatch recipe uses
 the current engine and translated input paths, and `regenerate_cwd` names the
 current spec root. The recipe selects an unused `-regenerated` sibling of the
@@ -157,24 +133,22 @@ module-scope check.
 `--no-verify` skips the post-edit assignment gate only; it does not skip
 the saved graph's baseline compatibility check when a graph is supplied.
 
-`debundle run --out-root` reads `DEBUNDLE_OUT`. `debundle run
+`debundle-run --out-root` reads `DEBUNDLE_OUT`. `debundle-run
 --tree-source-root` (the spec-tree compile root for source-relative paths in
 the tree-shaped config) reads its own env var, `DEBUNDLE_TREE_SOURCE_ROOT` —
 deliberately **not** `DEBUNDLE_SOURCE_ROOT`, because the two roots are
 different directories in real corpora (spec tree vs. upstream snapshot).
 
-Export the env vars once per shell session and subsequent commands run
-without repeating the flags:
+For example, after exporting graphs for a tree spec, set these paths to match
+one chunk and run read-only inspection:
 
 ```bash
-export DEBUNDLE_GRAPH=<debundle-output>/reports/tree/<chunk-id>/dependency_graph.json.gz
-export DEBUNDLE_MODULES=<matching-chunk-modules-subtree>
-export DEBUNDLE_SOURCE_ROOT=<captured-source-lookup-root>
-export DEBUNDLE_OUT=<debundle-output-root>
+export DEBUNDLE_GRAPH=out/reports/tree/main/dependency_graph.json.gz
+export DEBUNDLE_MODULES=spec/modules/main
+export DEBUNDLE_SOURCE_ROOT=snapshot
 
 debundle describe XOe
 debundle scc --binding XOe
-debundle bindings assign XOe:runtime/plugins
 ```
 
 Use the matching captured input root for source lookup. Obtain its path and the
@@ -191,32 +165,19 @@ Global options capture a JSON `ResolvedInvocation`:
 | `--invocation-out <path>` | Write the record before dispatch, preserving normal stdout/stderr; retain it even if the operation fails.     |
 | Both                      | Write and print the record, then skip the operation.                                                          |
 
-Resolution reads CLI metadata, cwd and executable path, not graph/source contents
-or unrelated ambient environment. The record contains:
-
-- `argv`: executable and resolved options; env-backed paths such as `DEBUNDLE_GRAPH`
-  become explicit flags, with CLI-over-env precedence. Relative paths remain relative
-  to the recorded cwd, enabling replay after caller environment changes.
-- `shell_command`: POSIX-quoted arguments plus a change to that cwd.
-- Effective arguments and their value sources, operation class, `requested_proof`
-  and `write_scope`. The latter lists possible writes, including the invocation file,
-  rather than files actually changed.
-
-Classes distinguish graph/diagnostic/source snapshot reads, fresh pipelines,
-snapshot creation/verification, validated/unverified edits, conditional comment
-operations and read-only analysis. Other shapes remain `unclassified`. Requested
-checks are not completed checks: an edit gate establishes neither fresh pipeline,
-reconstruction nor runtime success; saving a record does not prove success.
-
-Records neither fingerprint the spec/source/graph/other file inputs nor pin executable
-contents. Repeatable replay requires unchanged inputs; use graph/input provenance or an archived
-snapshot to prove file identity. For example, this records an explicit `--graph`
-without reading it or creating reports:
+Preview how a wrapper resolves its arguments before reading inputs or running
+a gate. For example:
 
 ```sh
 DEBUNDLE_GRAPH='reports/tree/main/dependency_graph.json.gz' \
   debundle gate list --print-invocation
 ```
+
+Replay `argv` from the recorded `cwd`, or use `shell_command`, which includes
+the directory change and shell quoting. Preserve the inputs and executable for
+repeatability. Save the actual exit status and output alongside the record
+when reporting a check. See the [invocation contract](../SPEC.md#resolved-cli-invocations)
+for argument provenance, requested proof and possible writes.
 
 With minimal remote downloads, request `--remote_download_outputs=all` to bring
 report side files local.
@@ -229,9 +190,9 @@ It preserves order and duplicates; a positional ID is mutually exclusive. Graph,
 modules, source root, bounds and edge filters apply to every item. With `--tree-config`,
 `--modules` may name the full app tree; IDs resolve against all roots for the graph's chunk.
 
-One invocation loads/verifies the graph once and reuses binding-home and requested
-proposal analysis. Module paths still resolve claims through the ordinary source-backed
-resolver. Keep inputs unchanged; no analysis is cached between commands.
+One invocation loads/verifies the graph once and reuses binding-home lookups.
+Module paths still resolve claims through the ordinary source-backed resolver.
+Keep inputs unchanged; no analysis is cached between commands.
 
 JSON wraps ordinary standalone reports in `{"results": [...]}`; NDJSON emits one
 report per ID, and text prints in order. **All items must succeed before any result report**,
@@ -243,46 +204,21 @@ batch contents or fingerprint. Preserve the file alongside the worker input snap
 
 ## Output format
 
-Read-only commands accept `--format <text|json|ndjson>`:
-
-- `text` — human-readable default for interactive use.
-- `json` — single JSON document, parseable with `jq`.
-- `ndjson` — one JSON value per line, for streaming consumers (`jq -c`,
-  piping to other commands). Reach for it on many-row streaming queries
-  (`debundle scc --format ndjson` over a large graph).
-
-If `--format` isn't passed and stdout is **not** a tty (i.e. the command is
-in a pipeline), the default flips to `json`. So
-`debundle modules propose | jq …` works without an explicit `--format json`.
+Read-only commands default to `text` on a terminal and `json` when piped.
+Use `--format ndjson` for one value per line on multirow queries, such as
+`debundle scc --format ndjson`. An output failure can occur after an edit
+has been applied. Inspect the files before retrying a mutation. See
+[output and diagnostic failures](../SPEC.md#diagnostic-ownership).
 
 ### Runtime failures from top-level queries
 
-After Clap has accepted the command line, `describe`, `inspect-source`,
-`graph-summary`, `atoms`, `coverage`, `scc`, and `cluster` keep runtime errors
-machine-readable in JSON modes. A `json` failure writes one object with a
-typed `reason` code and `message`; `ndjson` writes that same object as one row.
-The message contains the full actionable error chain, and the command exits
-nonzero while retaining the same diagnostic on stderr. Current reason codes are
-`io`, `invalid_json`, `source_unit_not_found`,
-`unsupported_identifier_prefix`, and `query_failed`. Unsupported-prefix
-failures also include the identifier, prefix, accepted forms, examples, and a
-suggestion when one is available.
+Check the exit status before consuming query results. In JSON modes a runtime
+query failure supplies a typed reason and message. A `graph_compatibility`
+rejection includes `mismatch.reason` and the regeneration command. Argument
+parse failures go to stderr. The [query failure contract](../SPEC.md#read-only-query-failures)
+lists covered commands, reason codes and stream behavior.
 
-Graph compatibility failures retain the existing `graph_compatibility`
-rejection object, including `mismatch.reason` and regeneration details. With
-`--format text`, runtime failures keep the existing stderr diagnostic and do
-not write an error report to stdout. Clap usage and argument-parsing failures
-remain Clap diagnostics because dispatch has not begun.
-
-Read-only inspection commands prefer fast graph/spec lookups. `modules
-propose` is the command that runs the proposal proposer by default;
-`describe`, `coverage`, and `graph-summary` do not run it unless the
-selection itself is a proposal/diagnostic id or `--include-proposals` is
-passed (it is expensive on large graphs), and proposal-derived JSON fields
-are omitted when the proposer is skipped.
-
-Description proposal fields and residual dependency names are defined in
-<../SPEC.md#authoring-reports>; truncation metadata uses the same section names.
+### Spec edit outcomes
 
 The mutating verbs (`bindings assign`, `bindings unassign`,
 `bindings rename`, `modules apply`, `modules merge`, `modules delete`) take the same
@@ -301,8 +237,9 @@ each verb prints **one outcome object** sharing a common schema core:
 
 Verb-specific fields flatten in alongside the core: `moves_applied`
 (assign), `unassigned` (unassign), `identity` / `old_readable` /
-`new_readable` (rename), `proposals_applied` / `bindings_claimed` /
-`selector_reviews` (apply), `target` (single merge) / `targets` (merge batch).
+`new_readable` (rename), `source_units_reassigned` /
+`residual_source_units_claimed` / `synthesized_claims` (apply), `target` (single
+merge) / `targets` (merge batch).
 When requested, `bindings assign`, `bindings unassign`, `modules apply`,
 `modules merge`, and `modules delete` also return
 `effect_relocation_assessment`, a report-only assessment of their exact
@@ -312,10 +249,10 @@ assessing the final candidate before changing YAML. This requires `--graph`
 and the full tree transform context (`--tree-config`,
 `--tree-modules`, `--tree-vendor-marks`, `--tree-source-root`, and
 `--out-root`); `--modules` and `--tree-modules` must resolve to the same root.
-`modules apply` and `modules refine` reuse their existing `--modules` root as
-`--tree-modules` and their existing `--tree-config`, avoiding a second
-root/config argument. These two commands require the auxiliary tree inputs to
-be explicit; they do not inherit `DEBUNDLE_TREE_SOURCE_ROOT` or `DEBUNDLE_OUT`.
+`modules apply` reuses its existing `--modules` root as `--tree-modules` and
+its existing `--tree-config`, avoiding a second root/config argument. It
+requires the auxiliary tree inputs to be explicit; it does not inherit
+`DEBUNDLE_TREE_SOURCE_ROOT` or `DEBUNDLE_OUT`.
 Other existing assessment commands retain their transform environment defaults.
 The current path supports one full-tree graph chunk. It loads complete typed
 facts through the canonical pipeline and verifies source, engine and analysis
@@ -332,7 +269,9 @@ diagnostics" below.
 For `modules delete`, every requested file must resolve to a module in the
 complete typed module tree. The exact resolved deletion set is used by both the
 legacy edit gate and the assessment candidate; non-empty files still require
-`--force`. The assessment reports the emitted order after those module
+`--force`. Empty owners also occur in the emitted universe and entry fanout:
+their deletion requires the gate and removes their priority slots. The
+assessment reports the emitted order after those module
 documents are removed. As with the other edit assessments, it proves only
 statement-order commutation for that candidate and does not replace the gate.
 
@@ -349,10 +288,15 @@ the complete prospective spec. For example, `merges.json`:
 ```
 
 ```bash
-debundle modules merge --batch merges.json --modules "$MODULES" \
-  --graph "$GRAPH" --source-root "$SOURCE_ROOT" --dry-run
+debundle modules merge --batch merges.json --modules "$CHUNK_MODULES" \
+  --graph "$GRAPH" --source-root "$SOURCE_ROOT" --import-order final-order.json --dry-run
 # Apply the same validated plan by omitting --dry-run.
 ```
+
+Pass the chunk's module subtree as `--modules`. When the batch creates a
+target, `final-order.json` must list every final nonentry owner in its
+reviewed import order. With only surviving owners, omitting `--import-order`
+keeps their relative order.
 
 Explicit `.yaml` filenames preserve their physical casing. Each entry uses the
 single-merge claim, annotation, comment and note rules. The batch rejects empty
@@ -400,7 +344,7 @@ rows label each identity kind; `unrenamed` means no explicit readable name:
 - `direct_binding_identifier` has `name` from `selector.binding.name`.
 - `source_match_capture` has `local` from `source_matches[].bindings[].local`.
 - `structural_member` has `selector` from the typed member selector, such as
-  `members.cross_ref`; it has no direct binding identifier. An invalid
+  `reads_member`; it has no direct binding identifier. An invalid
   selector is reported as `members.selector`.
 
 Neither a direct identifier's spelling nor a capture's local spelling alone
@@ -432,45 +376,26 @@ module-level `source_unit_ids` remains an aggregate and is not positionally
 aligned with the binding arrays. Use the report for the same source/spec/engine
 snapshot; it does not resolve later spec edits.
 
-`describe` and `inspect-source --id` take any ID kind and dispatch on shape:
-bindings (minified or readable), module paths (`runtime/plugins`) or
-unambiguous module filenames, module ids (`logical:7`), source-unit IDs
-(`unit:42`), atom ids (`atomic:N`), proposal IDs (`extend:...` or
-`auto_partition_...`), and diagnostic IDs (`diagnostic:...`). An unknown
-identifier-like prefix such as `module:7` is rejected before graph loading or
-compatibility checks, with `logical:7` suggested for a module ID. An existing
-module path containing a colon is resolved as a path before this check.
+`describe` and `inspect-source --id` dispatch bindings (minified or readable),
+module paths (`runtime/plugins`) or unambiguous module filenames, module IDs
+(`logical:7`), source-unit IDs (`unit:42`) and atom IDs (`atomic:N`). An
+unknown identifier-like prefix such as `module:7` is rejected before graph
+loading or compatibility checks, with `logical:7` suggested for a module ID.
+An existing module path containing a colon is resolved as a path before this
+check.
 
-`describe` emits at most 20 rows in each report section by default. Use
-`--limit N` for a different positive per-section cap, or `--all` to return
-every matching row; `--all` conflicts with `--limit`, and `--limit 0` directs
-you to use `--all`. Its `limits.sections` object records `total`, `emitted`,
-and `truncated` after filtering; `limits.limit` is the cap, or `0` with
-`--all`. The selected binding/source-unit/group/proposal/diagnostic row comes
-first in its matching section so it remains available under a small limit.
-
-`--direction incoming|outgoing|both` selects edge direction relative to the
-query and defaults to `both`. It filters dependency, atomic-group, and
-module-quotient edges; neighbor source units are derived from the remaining
-dependency edges. Repeat `--reason KIND` to retain any of several dependency
-reasons, using the `edge_kind` spellings from `dependency_graph.json.gz`:
-`eager_use`, `lazy_use`, `hoisted_use`, `eager_rebind`, `lazy_rebind`,
-`deferred_rebind`, `sequenced`, `co_declaration`, `co_location`, or
-`local_effect`. Both
-filters are applied before totals and row limits.
-
-`cluster <binding>` also emits at most 20 incoming and 20 outgoing module
-neighbors by default. `--limit N` sets the positive cap for each direction;
-`--all` emits every neighbor and reports `limits.limit: 0`. Its
-`limits.sections.incoming_modules` and `outgoing_modules` entries report
-`total`, `emitted`, and `truncated` after `--direction` and repeated `--reason`
-filters.
+For a bounded neighborhood, use `describe <id> --direction incoming --limit N`.
+Repeat `--reason KIND` to retain any of several `edge_kind` values from the
+graph. Inspect `limits.sections` for truncation or use `--all` for complete
+results. `cluster <binding>` bounds module neighbors per direction. See the
+[saved graph query contract](../SPEC.md#querying-a-saved-graph) for selection
+order, default limits, filter semantics and counts.
 
 ## Validate-by-default (mutating commands)
 
 Every command that modifies the spec runs validation **by default** before
 writing changes back to disk. For commands that affect the chunk's module
-assignment (anything that moves a binding between modules), that means
+assignment or emitted owner universe, that means
 the post-edit claim checks followed by the full realizability + atom-split
 gate — which requires `--graph <dependency_graph.json.gz>` unless `--no-verify` is set.
 Direct local claims must identify graph source units, typed `kind` pins must match
@@ -484,7 +409,7 @@ with a structured diagnostic and **does not modify any file**.
 For these edit commands, a successful JSON result means the post-edit
 source-claim, assignment, and realizability checks passed. Neither
 `claims_checked` nor `passed` means the full reconstruction was accepted:
-`debundle run` remains the
+`debundle-run` remains the
 end-to-end acceptance path and checks vendor boundaries, exports,
 reconstruction, and browser planning. The source-claim check recognizes named,
 default, and namespace imports as import specifiers, while module emission
@@ -502,7 +427,7 @@ On spec-edit commands:
 without validating — useful when investigating _why_ the gate would reject.
 
 `run` is the exception: the gate is part of the pipeline contract, not an
-optional pre-check. There is no `run --no-verify` — if you want the pipeline
+optional pre-check. There is no `debundle-run --no-verify` — if you want the pipeline
 to emit JS regardless of the gate, fix the spec first.
 
 Read-only commands take neither flag — they have no side effects.
@@ -510,7 +435,7 @@ Read-only commands take neither flag — they have no side effects.
 ### Ownership-edit assessment states
 
 The ownership edits (`bindings assign`, `bindings unassign`, `modules apply`,
-`modules refine`, `modules merge`, `modules delete`) report these
+`modules merge`, `modules delete`) report these
 validated states:
 
 | `gate`           | `needs_full_assessment` | Meaning                                                                                                                                             |
@@ -526,22 +451,16 @@ assessed against the full candidate.
 
 ## Running the pipeline
 
-```bash
-debundle run --spec <transform-spec.yaml>
+Use the [tree spec invocation](../README.md#getting-started) for authored module
+YAML. For a flat transform spec named `transform-spec.yaml`, run
+`debundle-run --spec transform-spec.yaml`.
 
-debundle run \
-  --tree-config <spec-config.yaml> \
-  --tree-modules <modules-dir> \
-  --tree-vendor-marks <vendor-marks.yaml> \
-  --out-root <out-dir>
-```
-
-If the gate rejects an assignment, `debundle run` emits each nonempty
+If the gate rejects an assignment, `debundle-run` emits each nonempty
 structured evidence report (`cycles.json`, `atomic_group_conflicts.json`) under
 `reports/tree/<chunk-id>/`. Both can be present when a split atomic group also
 forms a blocking SCC; the atomic conflict remains the primary verdict and
 diagnostic. `graph_summary.json` records both counts. A missing `cycles.json`
-means zero blocking SCCs only for a complete, current report set. `debundle run --dry-run` runs pipeline
+means zero blocking SCCs only for a complete, current report set. `debundle-run --dry-run` runs pipeline
 parse/facts/gate checks without writing emitted JS or reports; a gate
 rejection still writes its rejection evidence. Full graph serialization is
 opt-in with `--graphs`, including for rejected runs. Graph-backed queries require
@@ -549,7 +468,7 @@ that export; the default `graph_summary.json` has exact source-unit/edge/kind/at
 counts and gate/legacy-TV verdicts, with no node/edge table. All internal analysis,
 gate and translation-validation checks run in either mode.
 
-`debundle run --analysis <artifact> --reports-only <out-root> [--graphs]`
+`debundle-run --analysis <artifact> --reports-only <out-root> [--graphs]`
 runs the same canonical materialization and final program validation, writing
 only reports under `<out-root>/reports/tree`. It writes no JS, browser or vendor
 assets and requires a precomputed analysis artifact. The reports-only output
@@ -559,7 +478,7 @@ mode is independent of graph and effect-stream selection. It conflicts with
 truthful `GATE_REJECTED` marker at the reports-only root. Other errors remain
 failures, and accepted exports exit 0. Existing output directories must be empty.
 
-`debundle run --emit-on-rejection` (exclusive with `--dry-run`) additionally
+`debundle-run --emit-on-rejection` (exclusive with `--dry-run`) additionally
 writes the logical-module tree of a gate-rejected spec for reading, naming and
 architecture review: the run still exits nonzero with the same diagnostic and
 the same reports, but the `write_js_tree` directory (else the browser harness
@@ -573,18 +492,130 @@ exits 1. The contract is
 `translation_validation.json` keeps exact gate/TV verdicts and category totals,
 with at most twenty deterministic examples per category. Each evidence field
 has `total`, `examples` and `truncated`; use totals for comparisons.
-`debundle run --full-report export-reentry` writes the original complete
+
+### Residual atomic group report
+
+To inspect the atomic units that remain under the current assignment, including
+an ownership subset, request `debundle-run --full-report residual_atomic_groups`.
+The per-chunk `residual_atomic_groups.json` lists every group containing a
+residual source unit. Each source unit has its source location, statement kind,
+bindings (empty for anonymous statements), and actual destination. Groups also
+include incoming and outgoing edge counts by kind and up to four examples per
+kind and direction, chosen from distinct neighboring groups; `truncated` marks
+incomplete examples. Edge totals count
+graph edges, not distinct dependencies. `fully_residual: false` means a group
+spans residual and selected destinations; the gate verdict remains authoritative.
+This report works with `--ownership-subset` without `--graphs`; it is a planning
+aid, not proof that extracting a group or batch passes the gate. Select chunks
+with `--full-report-chunk` or Bazel `full_report_chunks`, and request it through
+Bazel with `full_reports = ["residual_atomic_groups"]`.
+Entry import and export declaration units may appear in this inventory as
+scaffolding; their presence does not suggest moving them out of the entry.
+
+### Structural atoms and extraction candidates
+
+An atomic group is the set of source units that the current graph and analyzer
+contract require to share a destination. Separate groups are not necessarily independent
+extraction candidates: directed ordering edges between them can become a cycle
+after the current assignment is projected onto modules. The
+`residual_atomic_groups` inventory describes those groups and their edges for
+the run's actual assignment. The inventory describes the current run assignment
+(including an ownership subset, if selected); its `gate_accepts` value is the
+shared-gate verdict for that assignment. It says nothing about a different
+hypothetical extraction. Run the shared gate on the complete proposed
+destination assignment.
+
+For example, suppose three distinct structural atoms have required execution
+order `A` then `B` then `C`. Extracting only `B` while leaving `A` and `C` in one
+residual destination can project the order constraints like this:
+
+```text
+execution order in the source:  A → B → C
+destinations after the peel:    residual(A,C) → B → residual(A,C)
+```
+
+The arrows here show execution order, not dependency-edge direction. The
+residual destination appears on both sides of `B`, so the complete assignment
+may have a mutual constraining cycle and fail the gate even though no structural
+atom was split. Splitting the residual across destinations or extracting a
+coherent batch can change that quotient and may pass; each resulting assignment
+still needs its own gate verdict. Passing one ownership subset does not imply
+that adding or removing claims will pass, because that changes the destinations
+and their quotient. See [the design distinction](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/design.md#two-classes-of-atom)
+for structural atoms, conservative effects, and the accepted lazy-cycle case.
+
+### Assemble selector proposals for an independent checker
+
+With tree inputs, placement resolution needs `--tree-config`, `--tree-modules`,
+and `--tree-vendor-marks`, plus `--tree-source-root` when needed to locate the
+source; it does not need `--out-root`.
+The command writes only the requested placement output files.
+
+`spec resolve-placement --chunk CHUNK` accepts repeated
+`--proposal-fragment OWNER=FILE.yaml` arguments. Each file contains a nonempty
+`source_matches` list using the ordinary module-file syntax. Use a canonical,
+chunk-local owner path. Claims append to an existing module or create a new
+one; new owners without an explicit priority follow the shared tree's import
+priority in argument order. The priority is an input for a consumer to consider.
+
+For several chunks, use `spec resolve-placements --chunk CHUNK` once per
+requested chunk. It prepares the source artifact and resolves the full spec
+once, then writes `{"placements":[...]}` in the requested chunk order. Each
+placement has the same record shape as the singular command. Chunk IDs must be
+unique. Batch proposals use
+`--proposal-fragment CHUNK::OWNER=FILE.yaml`; the chunk qualifier chooses which
+spec tree receives the fragment. A batch `--ownership-subset` filters each
+chunk using the ordinary combined subset schema. When `--canonical-out` is
+also set, both output files use the batch envelope and come from the same
+solve. The batch command requires at least one `--chunk`.
+
+With `--ownership-subset VIEW.json --out selected.json --canonical-out full.json`,
+both files come from one full-context solve. An excluded ambiguous claim still
+fails the solve. Both JSON files identify the same chunk bytes by SHA-256;
+filtering retains the original ordinals. When supplying fragments or requesting
+both views, use fresh output paths. In Bazel, pass the fragment labels and
+owners in `debundle_resolve_placement(proposal_fragments = {...})` for one
+chunk, or `debundle_resolve_placements(chunks = [...], proposal_fragments =
+{...})` for a batch; fragment values are `OWNER` and `CHUNK::OWNER`,
+respectively. The unfiltered output filename is set with `canonical_out`. `--no-elimination`
+(rule attribute `no_elimination = True`) fails the command for a selector that
+is unique only by elimination (<selector_resolution.md> § Strict resolution).
+`--outcomes-out FILE` (rule attribute `outcomes_out`) also writes every
+selector's outcome record (<../SPEC.md> § Outcomes, `resolved_by` included) as
+one JSON array in selector-identity order, even when a claim then fails the
+command. Diff it before and after a spec rewrite that must not move anything.
+The normal Rust emitter uses its own authored tree and gate.
+
+### Residual placement
+
+Use [`modules propose`](module_proposals.md) to construct a peel in its documented
+append-one-owner closure family. For a specific single-atom or joint move,
+provide the complete source-unit assignment and final import priority to
+`modules check --batch`; it checks the full assignment, including every atom
+and ESM evaluation. Apply only a checked plan or batch with `modules apply`,
+then run normal materialization and relevant runtime checks. A completed
+proposal search covers only its documented family, not arbitrary partitions
+or moves into existing owners.
+
+`residual_atomic_groups` remains an inventory of groups in the actual current
+assignment. Use `atoms --residual-only`, `describe`, and `inspect-source` to
+inspect their units, ownership and source spans. These inspection commands do
+not validate a hypothetical move.
+
+### Other full reports
+
+`debundle-run --full-report export_reentry` writes the original complete
 export-reentry schema as compact `export_reentry.full.json`. The default
 `export_reentry.json` has exact collection and site counts, at most twenty
 deterministic examples per collection, and explicit truncation. The complete
 semantic report and staged payload still drive policy and checks. Full-file
 serialization and explicit flush finish before the summary; failures fail the
 run. Use `--full-report-chunk` to select sinks, independently of graph export.
-Bazel `full_reports = ["export-reentry"]` forwards the same request; both full
+Bazel `full_reports = ["export_reentry"]` forwards the same request; full
 report kinds can be requested together. See the
 [wire contract](wire_format.md#export-reentry-diagnostics).
 
-`debundle run --full-report translation-validation` writes complete checker rows
+`debundle-run --full-report translation_validation` writes complete checker rows
 in `translation_validation.full.jsonl`. Repeat `--full-report-chunk <chunk-id>`
 to select only those sinks; configured analysis, summaries, checks and verdicts
 stay unchanged. The summary advertises this command even when no full stream
@@ -593,10 +624,10 @@ An accepted dry run refuses an explicit full-report request because it suppresse
 reports. Rejected dry runs retain their normal evidence policy. Invalid specs,
 unknown chunk filters and write/flush failures remain errors; complete streams
 flush before the final summary is published. Bazel `full_reports =
-["translation-validation"]` and optional `full_report_chunks` forward these
+["translation_validation"]` and optional `full_report_chunks` forward these
 flags only to Pipeline, leaving Analyze cache inputs unchanged.
 
-`debundle run --effect-conflicts-jsonl` opts into a complete per-chunk
+`debundle-run --effect-conflicts-jsonl` opts into a complete per-chunk
 `effect_conflicts.jsonl` beside the bounded effect-TV summary. It uses the
 same typed facts and emitted order, streaming every conflicting pair and
 cell with access provenance, premise disposition and endpoint opacity.
@@ -617,7 +648,7 @@ coverage assumptions are unchanged. Format:
 
 ### Ownership subsets with full selector context
 
-Use `run --ownership-subset retained.json` for ownership-only reduction and
+Use `debundle-run --ownership-subset retained.json` for ownership-only reduction and
 restoration. Keep the complete canonical module tree and its contracts:
 
 ```json
@@ -654,6 +685,39 @@ names, and out-of-range or repeated selector indices fail. The option selects
 ownership claims; ordinary source-unit placement and the gate still decide
 whether a partial selection is realizable.
 
+To add a fresh owner while retaining the same base tree, put ordinary selector
+claims in the view's `placements` map:
+
+```json
+{
+  "modules": [{ "chunk": "app", "module": "features/view" }],
+  "placements": {
+    "app": {
+      "features/parser": {
+        "source_matches": [
+          {
+            "match": "function parse(input) { return JSON.parse(input); }",
+            "bindings": [{ "local": "parse", "name": "parseInput" }]
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
+This requires `inline_in_entry` and an explicit final priority containing the
+retained and fresh owners. Fresh paths cannot match an existing base path,
+including an omitted owner's path. Keep semantic premises in the full base;
+placement modules cannot add annotations or anonymous callback premises.
+Placement selectors may refer to exports of omitted base modules and claim
+code those omitted modules used to own. Retained selectors keep the full
+solve's binding decisions; removing competitors never reruns their identity
+choice. Retained whole-statement and destructuring companions remain occupied.
+The normal gate checks the resulting complete assignment and supplied order.
+Graph-backed editing of selected views remains a separate writer capability;
+manual placement materialization alone does not make a proposal executable.
+
 Build allowlists from the authored member names: the `readable_name` in
 `bindings list` or the member's effective `name:`/default export name. In
 `modules.json`, `final_module_contents[].member_names` shows emitted names and
@@ -664,47 +728,40 @@ claims before counting it. When combining source-unit rows from multiple
 chunk reports, identify a unit by both `chunk_id` and its `unit:N` ID.
 
 ```sh
-debundle run <full tree args> --analysis analysis.dba \
+debundle-run <full tree args> --analysis analysis.dba \
   --ownership-subset retained.json
 ```
 
-The full joint selector solve and all analysis assertions remain unchanged;
-only resolved output ownership is reduced, before normal residual routing.
-In `coarse_atomic_groups`, `complete_partial_atomic_groups_for` may list
-authored module paths that can adopt unclaimed members of atoms they solely
-own. The paths are validated against the full authored module roster; a listed
-owner removed by the subset is not recreated and cannot adopt source units.
-Selected module names and explicit entry renames stay intact. Omitted members
-keep their source names in entry with `inline_in_entry`, in the configured
-catchall with `catchall_file`, in one module per atomic group
-with `per_atomic_group`, or in generated residual groups with
-`coarse_atomic_groups`. Coarse mode first applies any listed sole-owner
-completions, then merges remaining wholly unclaimed atomic groups
-with equal reachable fixed-owner sets in the strict constraining projection
-within intervals between fixed owners in the fine layout's simulated
-evaluation order, provided the merged module keeps each public export name
-associated with one source binding or export site. Incompatible groups remain
-separate with their names intact. Simulator-omitted groups remain separate.
-Their paths use
-`__auto/residual_groups/NNNN`. Authored names remain in the
-complete spec. Invalid full-spec selectors or duplicate/unmatched claims still
-fail even when their modules are omitted.
+The full joint selector solve and all analysis assertions remain unchanged.
+Residual routing of omitted claims under each policy, coarse-group merging,
+`complete_partial_atomic_groups_for`, reported `ownership_subset` fields and the
+scope of acceptance are specified in [SPEC § Ownership subsets](../SPEC.md#ownership-subsets).
+Invalid full-spec selectors or duplicate/unmatched claims still fail even when
+their modules are omitted. Full graph export is available with `--graphs`.
+For a passing `inline_in_entry` selected baseline, `modules propose/check/apply`
+can append one fresh residual owner. The writer stores ordinary selector claims
+in the subset JSON's `placements` map and the checked final priority in the
+same tree configuration. It retains the full base tree and its semantic
+premises, retained bindings and existing placements. Destination paths for this
+selected-view workflow are chunk-local owner keys in proposals, explicit batches
+and plans. It preflights the actual
+staged view through the normal materializer and compares the complete ownership
+assignment with the graph-checked candidate before creating an executable plan
+or writing. A selector failure returns no plan. Other selected-view binding and
+module edits remain unsupported, as does optional `--analysis` effect assessment.
+Use the same `--tree-config`, `--modules` and `--source-root` context for the
+workflow in <module_proposals.md>. Do not treat selected graph unit IDs as durable
+spec coordinates. An omitted explicit catchall claim can be recreated as ordinary
+residual ownership without its authored renames. Use the same full projection
+and matching analysis artifact across selection edits; an engine, source or
+analysis-contract change still requires a matching fresh analysis.
 
-Normal gates, translation validation, reconstruction and emission run on the
-selected assignment. `graph_summary.json` and `modules.json` carry its
-`ownership_subset` module paths and optional binding and anonymous-selector
-index lists, preserving omitted fields versus empty selections. This is partial output;
-it does not validate the full canonical assignment. Full graph export remains
-unsupported with this option. An omitted explicit catchall claim can be recreated
-as ordinary residual ownership without its authored renames. Use the same
-full projection and matching analysis artifact across selection edits; an
-engine, source or analysis-contract change still requires a matching fresh
-analysis.
-
-Bazel's `debundle_pipeline` accepts `ownership_subset = "retained.json"`.
-Keep `tree_modules` and its declared inputs complete. Only the Pipeline action
-reads this manifest; changing it leaves the projection and Analyze inputs
-unchanged. The attribute cannot be combined with `split_dependency_graphs`.
+Bazel's `debundle_apply` accepts `ownership_subset = "retained.json"`.
+Keep `tree_modules` and its declared inputs complete. Pipeline and split graph
+export actions both declare and read this manifest; changing it leaves the
+projection and Analyze inputs unchanged. A graph-backed `debundle_cli` runner
+for that output must pass the same label through its `ownership_subset` argument
+so the launcher relocates the captured subset root.
 
 ### Reusing analysis across runs
 
@@ -715,17 +772,21 @@ it once and reuse it while editing the assignment:
 debundle spec project-analysis <run args> --out analysis.projection
 debundle analyze --projection analysis.projection \
   --tree-source-root <root> [--package-root …] --out analysis.dba
-debundle run <run args> --analysis analysis.dba
+debundle-run <run args> --analysis analysis.dba
 ```
 
 The projection holds everything analysis reads from the spec; its bytes stay
-the same across assignment edits, module renames, notes and
-`commuting_statements`. `run --analysis` refuses an artifact computed by
-another engine, from other sources, or for another projection, naming what
-differs; rerun the first two commands then. Its output equals `debundle run`'s. Under Bazel, `debundle_pipeline` runs
-these as three actions, so an assignment edit reuses the cached
-`DebundleAnalyze` result; its `analysis` output group holds the projection and
-the artifact for running the last command locally.
+the same across assignment edits, module renames, YAML-only author notes and
+graph-only `commuting_statements`. Only fields declared as author notes are
+omitted. Semantic map entries remain data even when a chunk, export, or property
+name is literally `note`; commuting-contract notes stay with the graph report.
+`debundle-run --analysis` refuses an artifact computed by another engine, from other
+sources, or for another projection, naming what differs; rerun the first two
+commands then. Its output equals `debundle-run`'s. Under Bazel,
+`debundle_analysis` owns projection and Analyze, while each `debundle_apply`
+requires that shared target and owns the final action. An assignment edit reuses
+the cached `DebundleAnalyze` result. The `analysis` output group holds the
+projection and artifact for running the last command locally.
 
 After a graph-only build, the analysis artifact may still be in the remote
 cache rather than the local output directory. Request its output group before
@@ -747,7 +808,7 @@ Do not bypass that check. To collect reports across gate-rejected chunks
 without writing their JS trees, use:
 
 ```bash
-debundle run <run args> --analysis analysis.dba \
+debundle-run <run args> --analysis analysis.dba \
   --reports-only experiment-reports --emit-on-rejection
 ```
 
@@ -766,11 +827,13 @@ selector edits keep going, reporting every failure of a pass in each chunk's
 selector or claim is the useful debugging target (its outcome line is the
 error).
 
-Every chunk's selectors resolve as one program. In a tree spec, several
-module trees may scope to one chunk (`module_roots`, <../README.md>); their
-entities never claim the same place.
+Selectors for every chunk resolve as one program, each entity scoped to the
+chunk its spec tree names, and no two entities claim the same place
+(<../SPEC.md> § Input and spec scope). In a tree spec several module trees can
+scope to one chunk; see
+[tree spec configuration](spec_editing.md#tree-spec-configuration).
 
-`debundle spec validate` is `debundle run` in dry-run keep-going mode
+`debundle spec validate` is `debundle-run` in dry-run keep-going mode
 reporting every selector problem: it takes the **same inputs** (`--spec` /
 `--tree-config` + package roots) and runs the full pipeline, not only the
 modules tree. Its source-only
@@ -783,6 +846,9 @@ declare is `no_match` in this mode but an unmatched claim in `run`.
 error severity. Warnings do not fail validation. Pass `--report-only` to keep
 the report but exit zero for selector errors, for example when collecting
 diagnostics across several chunks.
+Pass `--no-elimination` to require every selector to be unique on its own
+candidates; one unique only by elimination is then `ambiguous`
+(<selector_resolution.md> § Strict resolution).
 
 To list annotations the engine may already infer, run `debundle spec lint`
 with the same inputs as `spec validate`. It costs one validate pass, whatever
@@ -798,7 +864,7 @@ decides `purity: pure` hints and consumed operation entries by rerunning the
 whole program once per annotation with that annotation withheld
 ([SPEC](../SPEC.md#spec-lint)); `--probe-chunk <chunk>` and `--max-probes <n>`
 bound it, and `probes[]` gives each run's outcome and `millis`. Budget it as one
-`run --dry-run` per hint.
+`debundle-run --dry-run` per hint.
 
 To find authored chunk-export contracts that this exact assignment does not
 currently need, run a bounded fresh audit:
@@ -880,10 +946,10 @@ selector validation only, not gate acceptance, emission, or runtime behavior;
 pipeline cannot produce reports for all configured chunks, validation returns
 the pipeline error rather than publishing partial counts.
 
-Each group of interacting selectors is one CP-SAT solve inside the `debundle`
-process (<selector_resolution.md> § The solver) — in `run`, `validate`, and in
+Each group of interacting selectors is one in-process CP-SAT solve
+(<selector_resolution.md> § The solver) in `debundle-run`, `spec validate`, and in
 the edit gate, `describe` and `peel` when they resolve source claims. The
-binary needs nothing beside it. `match-selector` and `synthesize-selectors`
+solver is linked into both executables. `match-selector` and `synthesize-selectors`
 resolve one selector at a time and never solve.
 
 ### Inspecting source
@@ -947,7 +1013,7 @@ Text is the interactive default; pipes default to JSON.
 
 ### Selector outcomes
 
-`run --dry-run` (per chunk, `reports/tree/<chunk-id>/selector_diagnostics.json`),
+`debundle-run --dry-run` (per chunk, `reports/tree/<chunk-id>/selector_diagnostics.json`),
 `spec validate` and `spec match-selector` all report selectors as
 `SelectorOutcome` records (`selectors/resolution/selector_outcome.rs`; kinds and severities in
 <../SPEC.md> § Outcomes). JSON is `{counts, outcomes}`; `run` and
@@ -990,8 +1056,12 @@ Text is the interactive default; pipes default to JSON.
 A `no_match` of a one-statement template also lists `nearest_unclaimed`: the
 statements no entity claimed that it comes closest to, each with its body
 index (`body_index`), the `bindings` it declares, a `score` (higher is closer) and
-the first place it diverges. After an upstream bump, the first entry is
-usually the code the selector should now match:
+the first place it diverges. Its `reason` is structured evidence with a `code`
+and variant-specific fields, rather than rendered prose. For example,
+`variable_declarator` carries `index`, `selector` and `candidate` syntax summaries;
+`class_member_missing` carries the member key. Text output renders that same
+evidence for people. After an upstream bump, the first entry is usually the code
+the selector should now match:
 
 ```text
 [no_match] app.js::widgets/widget as `Widget` (source_matches[].bindings[`Widget`]): did not match any top-level declaration; nearest unclaimed: body[0] declaring `a` (score 70): selector class pinned member `shut` was not found in the candidate class body in order; body[1] declaring `b` (score 70): selector class pinned member `open` was not found in the candidate class body in order -- selector: class Widget { open() { STMT_LIST; } shut() { STMT_LIST; } }
@@ -1078,7 +1148,7 @@ refactors whose intermediate states would be invalid can land in one shot:
    resolved identity; contradictory moves for one member are rejected,
    duplicates collapse with a stderr warning.
 2. Compute the post-batch spec in memory — parsed through the same claims
-   model `debundle run` loads, so `members:`, `source_matches:`,
+   model `debundle-run` loads, so `members:`, `source_matches:`,
    `annotations:`, and `anonymous_statements:` in every module stay
    claimed. Moving a `source_matches[].bindings[]` entry carries its
    structural template and claim note. Selecting only some bindings from a
@@ -1090,6 +1160,9 @@ refactors whose intermediate states would be invalid can land in one shot:
 5. If valid: write every changed surviving YAML first, then delete drained
    move-source files — an interruption can never lose a member that was not
    yet written to its destination.
+
+Only drained move sources are eligible for cleanup. For new destination owners,
+pass `--import-order final-order.json` with the complete final nonentry priority.
 
 `--dry-run` runs steps 1–4 and stops. `--no-verify` skips step 3 (still
 does duplicate-claim detection — that's a structural error, not a
@@ -1113,10 +1186,9 @@ debundle bindings unassign XOe \
 ```
 
 The same opt-in applies to `bindings assign`, `modules apply`, and
-`modules merge`. For `modules apply` and `modules refine`, the existing
-`--modules` root and `--tree-config` arguments also supply the transform's
-tree modules and config; the command does not accept duplicate root/config
-flags.
+`modules merge`. For `modules apply`, the existing `--modules` root and
+`--tree-config` arguments also supply the transform's tree modules and config;
+the command does not accept duplicate root/config flags.
 
 This assessment currently supports one materialized graph chunk whose
 `--tree-config` assigns the full module tree to that chunk (no scoped
@@ -1148,364 +1220,93 @@ omitting `readable` preserves the current readable name):
 ]
 ```
 
-`--batch` also accepts `modules propose --format json` output, or a
-top-level array of proposal objects selected from `.proposals`, when every
-selected binding is already claimed in YAML and each row is a direct move:
+## Checking explicit destination batches (`modules check`)
 
-- `landable_today: true`
-- non-empty `binding_ids`
-- no `merge_into`
-- no `anonymous_statement_source_unit_ids`
+For residual discovery, use [`modules propose`](module_proposals.md), including
+`--graphs` for a configured corpus. Keep each returned chunk-local plan together.
 
-For fresh residual bindings, use `modules apply` below. Existing-claim proposal
-rows move each `binding_ids[]` entry to `proposed_module_id` or
-`extends_module_id`. Proposal rows carry no `readable`; rename with a move
-array. The rest are rejected:
+`modules check --batch changes.json` checks an explicit source-unit assignment
+against the matching starting graph. Supply the same `--graph`, `--modules`,
+`--source-root` and `--tree-config` used by the other graph commands.
+The batch is a JSON array of `{ "unit_id": "unit:1", "module": "helpers/value" }`
+rows; omitted units keep their current destinations. With `--tree-config`, use
+destinations under the configured physical module roots. `--batch -` reads stdin.
 
-- `merge_into` rows combine existing source modules: use `modules merge` or
-  manual YAML.
-- Rows with `anonymous_statement_source_unit_ids` need `anonymous_statements:`
-  edits, which `bindings assign` does not perform.
-- Rows with `status: blocked_residual_dependency` (`landable_today: false`)
-  read other residual classes (`other_residual_classes_referenced`), so promoting
-  one alone would trip the realizability gate: assign it together with the
-  classes it references, or co-locate the source units manually first.
+If the batch changes the owner set or import priority, pass the complete final
+nonentry order with `--import-order final-order.json`. Keep that file with the
+raw batch when previewing or applying it.
 
-## Claiming fresh proposals (`modules apply`)
+The complete check covers structural atoms, cross-module rebinding and global
+ESM evaluation, including remaining residual code. It supports unions of atoms,
+existing-owner changes and anonymous statements. Import/export scaffolding stays
+in place. Unknown or duplicate source units and invalid destinations are errors.
+A rejected starting assignment can be repaired only when the complete requested
+result passes the same gate. The command writes no spec files.
 
-For an app-level spec with several chunks, pass the same `--tree-config`
-to `modules propose` and `modules apply`. The config's `module_roots` maps
-the graph's chunk ID to its authored YAML subtrees. `modules apply` checks
-only those subtrees against the chunk graph and preserves each configured
-root's exact filesystem spelling; it normalizes only the logical module
-suffix. A destination outside the mapped roots is rejected. Single-chunk
-specs can omit the flag when `--modules` already names that chunk's tree.
+By default the command dry-runs the same source writer as apply. Supply
+`--source-root` or `DEBUNDLE_SOURCE_ROOT`; changing priority also requires
+`--tree-config` so the checked order can be persisted. JSON output has
+`scope: executable_plan`, independent `graph_accepted`, the checked changes,
+residual units extracted, existing units moved and the full validation report.
+`accepted: true` and exit 0 require both graph and writer acceptance. A graph
+rejection or writer failure emits `accepted: false`, `plan: null` and exits 1;
+writer failure includes `selector_realization_error`. Invalid inputs and stale
+identities fail before acceptance. Emission and runtime remain separate checks.
 
-`landable_today` means the proposed source-unit set has no outgoing residual-class
-dependency and its anonymous source units are addressable. It does not guarantee a
-structural selector can be synthesized or that the final edit passes the gate.
-Proposal rows also expose bounded `observed_consumers` metadata for incoming
-raw edges entering added source units. Read the `value_reads`, `writes`, and
-`scheduling_or_promoted_context` views as observed source-unit/module evidence,
-not as inferred semantic ownership. Each view reports its total and omitted
-source-unit, module, and edge counts; inspect the listed raw edges and source
-before choosing a destination. Consumers already in the resulting proposal
-class, including existing members of an extension or merge, are excluded.
-Promoted edges appear in their read/write view and in the context view.
-Rebind endpoints are co-located in the current quotient model, so `writes` can
-be empty even when the graph has a raw write edge from a source unit currently
-assigned elsewhere.
-`modules apply` claims reviewed residual bindings with proven `source_matches:`
-selectors. It requires `--graph`, `--modules`, and `--source-root` (or their
-environment variables), and accepts a JSON batch of this shape:
+For graph inspection or independent graph oracles, use
+`modules check --graph-only --batch changes.json`. This needs no source root and
+reports `scope: graph_only`; `accepted` equals `graph_accepted` and `.plan` is
+always null. `--graph-only` conflicts with `--plan`. Independently accepted
+batches must be checked together before combining them. Neither mode discovers
+peels or proves that none exists.
 
-Bindings from one multi-declarator statement are synthesized as one shared
-selector. References between selected declarators use their requested readable
-names in that selector.
+Successful default JSON output contains `.plan`. Save that object and use
+`modules check --plan plan.json` or `modules apply --plan plan.json` to retain
+the checked graph/program identity. Plans use logical destinations even with a
+configured physical tree root. `--plan` and a raw batch are mutually exclusive.
 
-```json
-[
-  {
-    "proposal_id": "auto_partition_0007",
-    "source_unit_ids": ["unit-id-from-the-reviewed-row"],
-    "module": "services/provider",
-    "readable_names": { "a": "Provider" }
-  }
-]
-```
+## Applying explicit assignments (`modules apply --assignments`)
 
-Copy `proposal_id` from `proposed_module_id` and `source_unit_ids` from the same
-current `modules propose --format json` row. Choose the destination and a
-readable name for every residual binding in that row. For extension rows the
-destination must equal `extends_module_id`. Use the same `--size-cap-lines`
-value as `modules propose` if it was overridden. The command rejects stale
-source-unit sets, merges, anonymous-statement rows, unprovable or name-pinned selectors,
-and failed post-edit gates before writing any YAML. `--dry-run --format json`
-reports each selector in `selector_reviews`, including its source-match claim
-or relational selector, provenance, and rebuild-anchor review warning. It
-reports planned files without writing the spec. Uniqueness is proved against
-the current source snapshot; review the retained literals and property names
-before applying. Omit a proposal from the batch to leave it in residual.
+Prefer the saved checked plan. Preview with `modules apply --plan plan.json --dry-run`,
+then apply with the same arguments minus `--dry-run`. If applying a raw batch,
+pass the same JSON array as `--assignments changes.json` and the same
+`--import-order` as in the check when required. Omitted units retain their owners.
+The command supports new residual declarations, anonymous statements, existing
+claims and several destinations in one batch. Both preview and write require
+the current graph, modules tree and source context and perform the same checks. `--assignments -` reads stdin.
 
-For a report-only relocation assessment of the exact post-claim candidate, add
-`--dry-run --analysis <staged-artifact>`, the existing `--tree-config`, and
-`--tree-vendor-marks`, `--tree-source-root`, and `--out-root`. The existing
-`--modules` root also supplies the transform's `--tree-modules`. Use
-`--format json` to receive the structured assessment. The config must
-assign one full module root to the graph chunk, and the transform must
-materialize only that chunk. These auxiliary transform flags are explicit-only
-for `modules apply`: ambient `DEBUNDLE_TREE_SOURCE_ROOT` and `DEBUNDLE_OUT`
-values do not alter ordinary apply, and an explicitly supplied auxiliary flag
-without `--analysis` is rejected. After the existing expected-member and
-realizability gates pass, the command assesses the exact typed documents that
-would be written. A missing, stale, or mismatched context fails before YAML
-writes. The JSON `effect_relocation_assessment` contains the effect component
-and typed placement obligations for the same exact candidate. It does not
-change edit acceptance or prove replacement, privacy or singleton obligations.
-Scoped `--tree-config` behavior remains available without `--analysis`.
+Residual declarations receive proven structural `source_matches`; anonymous
+units receive proven `anonymous_statements` selectors. An ambiguous selector is
+a realization failure even when the graph assignment passed. Existing selectors
+and binding/statement metadata move intact. Module notes/comments remain with
+their owner, and this mode keeps empty authored owners so its module order agrees
+with the checked assignment. For either a saved plan or a raw batch, use
+`--readable-names FILE` to map new runtime bindings to reviewed readable names.
+Omitted entries retain their source spelling. Use `--selector-overrides FILE`
+to map source-unit IDs to binding names and reviewed selectors. Entries may use
+the `source_matches` claim shape or a relational `members[].selector`. An
+override must claim exactly the selected binding. Binding-name pins are rejected.
+Omitted overrides use selector synthesis. Review with the same options on the
+dry run and the write.
 
-Optional `selectors` entries choose a reviewed selector for a binding; bindings
-without an entry use synthesis. A `source_match` entry uses the normal
-`source_matches:` claim shape and must name exactly one binding. A `relational`
-entry uses the normal `members[].selector` shape (for example `cross_ref` or
-`reads_member`); name pins are rejected. Each chosen selector must resolve to
-the requested source binding, not merely to some unique declaration:
+Before writing, the complete scoped spec resolves again and its authored-claim
+map must equal the starting graph's claims overlaid with the requested logical
+destination changes. Omitted authored claims remain; unclaimed units continue
+through the configured residual policy, whose generated filenames may be
+regenerated or renumbered. The common graph checker then validates the candidate
+assignment. Failure leaves the spec unchanged. JSON reports new residual claims,
+existing units moved, synthesized claims and changed files. Graph/selector
+acceptance still requires normal materialization and relevant runtime checks.
+Refresh the graph after applying an edit.
 
-```json
-{
-  "proposal_id": "auto_partition_0007",
-  "source_unit_ids": ["unit-id-from-the-reviewed-row"],
-  "module": "services/provider",
-  "readable_names": { "a": "Provider" },
-  "selectors": {
-    "a": {
-      "kind": "source_match",
-      "selector": {
-        "match": "const Provider = { value: 4 };",
-        "bindings": [{ "local": "Provider", "name": "Provider" }]
-      }
-    }
-  }
-}
-```
+## Applying assignments in a multi-chunk tree
 
-## Refining existing modules (`modules decompose`)
-
-`modules decompose` reports a read-only candidate that splits existing logical
-modules into the surviving gated same-module seed fragments:
-
-```sh
-debundle modules decompose --graph dependency_graph.json.gz --modules spec/modules \
-  --format json
-```
-
-It keeps existing modules separate, covers every source unit in the candidate, checks
-that structural atomic groups stay together, and runs the shared realizability
-gate over the complete candidate. `candidate_is_realizable: true` means that
-candidate passed those checks. A false result includes the gate's cycles or
-cross-module rebinds and any structural atom conflicts; the fragments remain
-diagnostic suggestions and do not form an accepted assignment. By default
-residual source units keep their current destination and are not split into
-suggestions, so a candidate can remain invalid when its conflict involves
-residual ownership.
-
-By default `modules` contains only existing modules that split into multiple
-fragments. Pass `--include-unchanged` to also report current named modules that
-the selected strategy leaves intact. Each is one fragment with its original
-module path and the source-unit and binding IDs needed to include it in a
-reviewed `modules refine` batch. This option does not change
-`unchanged_module_count` or add intact residual/entry groups.
-
-The command does not modify YAML. Review the reported source-unit and binding IDs,
-choose semantic module names for each suggested part, and assign the complete
-set of fragments together. Suggested `part-N` paths are temporary review aids,
-not names inferred from the source. This is a conservative seed refinement,
-not a minimal module assignment: its canonical pivot order can leave mutually compatible
-source units in separate fragments. Unlike `modules propose`, decomposition has no
-module-size cap and does not run the greedy cross-module proposer.
-Some fragments may include source units without binding IDs, such as anonymous
-statements; inspect those source units and move them with their `anonymous_statements:`
-selectors when applying the reviewed split.
-
-For a faster, more fragmented baseline, pass `--atomic`. This mode skips
-same-module seed contractions and creates one candidate group per structural
-atomic group. If a unit already spans existing module labels, its source units keep
-those labels and the report remains false with that atom conflict listed. Both
-modes run the same full candidate gate; JSON's `strategy` field identifies the
-selected mode.
-
-`intrinsic_alias.referenced_by` selectors resolve their anchor within the same
-logical module. A `source_match` template can also use a free identifier that
-resolves to a member claim in its own module; moving that capture away can make
-the reference ambiguous when more than one member exports that readable name.
-When the module-neutral resolver finds one export, it can still resolve the
-reference after the capture is split away.
-To preserve both kinds of local relationship while splitting, opt in to
-source-backed selector resolution:
-
-```sh
-debundle modules decompose --atomic --preserve-selector-anchors \
-  --source-root source --graph dependency_graph.json.gz --modules spec/modules --format json
-```
-
-This option requires `--source-root` and resolves current claims through the
-normal joint selector resolver. It coalesces each member with its local
-`intrinsic_alias` anchor and each source-match capture (a named member or an
-anonymous statement selector) with local members whose free names are ambiguous
-under module-neutral lookup. The JSON report sets `preserve_selector_anchors`
-and lists each relationship in `selector_anchor_relations`. Each relation has
-`kind`, `module_path`, `source`, `referenced_by`, `source_unit_ids`, and
-`anchor_source_unit_ids`. `source` is tagged as either
-`{"kind":"member","name":"Widget"}` or
-`{"kind":"anonymous_statement","index":1}`; the latter index is the
-authored `anonymous_statements[]` selector index. References with one
-module-neutral target retain their normal resolver behavior. The command
-remains read-only, and the complete candidate still passes through the same
-structural and realizability gates. Without the option, graph-only
-decomposition behavior is unchanged.
-
-To ask for a coarser candidate when the atomic-group assignment is blocked by gate
-cycles, add `--coarsen-blocking-sccs`:
-
-```sh
-debundle modules decompose --atomic --coarsen-blocking-sccs \
-  --graph dependency_graph.json.gz --modules spec/modules --format json
-```
-
-This opt-in mode consumes only the blocking SCC module lists returned by the
-shared gate. It co-locates the candidate groups in each reported SCC, then runs
-the full structural and realizability checks again. It repeats while blocking
-SCCs remain, stopping when the complete candidate passes or when atomic-group
-conflicts, cross-module rebinds, or lack of progress prevent another safe merge.
-If an SCC contains the residual entry, the merge keeps that entry path, so its
-top-level import and export declarations remain there.
-
-The JSON `modules` rows still describe the initial atomic fragments. The
-`coarsening` object reports each consumed SCC, the final candidate groups, the
-original module paths represented by each group, and the stopping reason. The
-top-level coverage, cycle, rebind, and `candidate_is_realizable` fields describe
-the final candidate. A passing result is a gate-accepted assignment, not a claim
-that groups sharing a suggested path belong to one semantic feature. The mode
-does not edit YAML or choose descriptive module names; review `origin_module_paths`
-and source-unit IDs before assigning the groups in a later spec change.
-
-When structural atoms span candidate module paths, SCC coarsening normally
-stops with `atomic_group_conflicts`. Add `--coarsen-atomic-conflicts` to first
-co-locate the complete candidate groups named by each reported atomic group:
-
-```sh
-debundle modules decompose --atomic --coarsen-blocking-sccs \
-  --coarsen-atomic-conflicts --graph dependency_graph.json.gz --modules spec/modules \
-  --format json
-```
-
-Overlapping atomic conflicts are joined transitively. A merge containing the
-residual entry keeps its entry path, including import and export declarations.
-The complete candidate goes through the shared gate before SCC coarsening and
-again after each SCC round. The JSON `coarsening.atomic_conflict_merges` rows
-give the native unit IDs, previous candidate paths, and new path; final
-ownership is in `coarsening.groups`. This flag requires
-`--coarsen-blocking-sccs`. Without it, reported structural conflicts stop
-coarsening as before.
-
-With `--preserve-selector-anchors --source-root`, the final `coarsening` report
-also includes `naming_collisions`. Each row names a suggested destination and
-readable export name that distinct original modules would both claim there,
-with each resolved source binding and its source-unit IDs. It covers direct
-members and `source_matches` after the joint selector resolution, and reports
-all such collisions in the final coarsened groups. An empty array means this
-particular name check found none; the read-only planner does not rename members
-or certify that a later spec edit passes every source-level check. Graph-only
-decomposition omits this field.
-
-To retain as many original semantic homes as the accepted assignment permits,
-add `--rejoin-original-modules` to the SCC coarsening command. This requires
-`--coarsen-blocking-sccs` and starts only after its complete candidate passes
-the shared gate. It contracts whole candidate groups when every source unit in both
-groups came from the same original module. Each proposed contraction passes the
-full shared realizability gate on its hypothetical complete assignment. Groups
-that already combine different original homes remain intact. The final complete
-assignment passes that gate again. A fully rejoined home gets its original path;
-other groups keep deterministic temporary paths.
-
-For a bounded authoring pass, add `--rejoin-pair-attempt-limit N`. This requires
-`--rejoin-original-modules` and limits speculative partial pair checks per
-original home across all passes. A zero limit still tries each whole-home
-contraction, including two-fragment homes. The default has no limit. The report
-lists `budget_limited_home_count` and `budget_limited_home_paths`; a
-`pair_attempt_limit_reached` stop reason means some homes still have untried
-pairs. A limited proposal still passes the same complete final gate.
-
-To bound retries across homes, add `--rejoin-home-pass-limit N`. This also
-requires `--rejoin-original-modules` and limits complete stable-order passes
-over pure original homes. Zero skips rejoining; one runs at most one pass. The
-report gives `whole_home_pass_count` and `whole_home_pass_limit`; when the cap
-stops a productive pass while pure homes remain split, the stop reason is
-`whole_home_pass_limit_reached`. The default remains exhaustive; limits never
-bypass either gate check.
-
-The `coarsening.original_home_rejoining` report lists fully restored and
-`unrestored_module_paths`, attempted and accepted contractions, final group
-count, and largest group size and origin count. An unrestored home may be split
-across groups or wholly absorbed into a mixed-origin SCC group. The option has
-no module-size cap, so an existing large home can rejoin. It remains read-only:
-review the reported final `coarsening.groups` before applying assignments with
-`modules refine`.
-
-To include residual ownership in that baseline, add `--include-residual`:
-
-```sh
-debundle modules decompose --atomic --include-residual \
-  --graph dependency_graph.json.gz --modules spec/modules --format json
-```
-
-Each residual body atom gets its own proposed active module. Top-level import
-and export declaration atoms remain at the residual entry destination so the
-normal emitter can keep their module scaffolding in the entry. Atoms spanning
-different current destinations also keep those destinations and remain visible
-as conflicts. The complete candidate still goes through the shared gate; an
-atomic split is not assumed to be realizable. The suggested
-`decomposition/residual/part-N` paths are temporary names that authors should
-replace after reviewing the source.
-
-## Applying reviewed source-unit assignments (`modules refine`)
-
-Use `modules refine` to apply a reviewed source-unit-to-module batch to claims already
-present in the scoped module tree:
-
-```sh
-debundle modules refine --batch reviewed-source-units.json \
-  --graph dependency_graph.json.gz --modules spec/modules --source-root source
-```
-
-The batch is a JSON array of `{ "unit_id": "...", "module": "..." }`
-rows. `module` is a logical module ID, not a YAML filename; use the ID without
-the `.yaml` suffix. For example:
-
-```json
-[{ "unit_id": "unit:42", "module": "features/editor/state" }]
-```
-
-Use source-unit IDs from the current graph. With `--tree-config`, include the
-selected chunk root in the module ID. Do not
-pass a filename such as `features/editor/state.yaml`: the command resolves the
-logical ID to a YAML path, so a filename-shaped value can produce a doubled
-`.yaml` suffix. Source units omitted from the batch keep their current
-assignment. Each row moves every existing selector that resolves to
-that source unit, including `members:`, grouped `source_matches[].bindings[]`, and
-`anonymous_statements:` entries. It preserves selector text, binding names,
-annotations, source-match notes, and anonymous-statement comments and notes.
-Module-level `comment:` and `note:` fields stay with their original module.
-
-The command accepts only already-claimed, non-residual source units. Residual,
-unclaimed, import, and export source units cannot be assigned. It rejects duplicate
-source-unit rows, split/conflicting current claims, destination name or annotation
-collisions, and stale dependency graphs. It then resolves every selector in the
-complete scoped post-edit spec and compares every graph source unit—including
-unchanged and residual source units—to the requested complete assignment. Only after
-that identity check does the shared atomic-group and realizability gate run.
-There is no `--no-verify` mode. `--dry-run` performs the same checks without
-writing YAML; a rejected batch leaves every module document unchanged.
-
-For a report-only effect relocation assessment of the exact candidate, add
-`--dry-run --analysis <staged-artifact>` and the tree transform inputs
-`--tree-vendor-marks`, `--tree-source-root`, and `--out-root`. The existing
-`--tree-config` and `--modules` arguments also supply the assessment's tree
-config and module root. The config must select exactly one full-tree root for
-the graph chunk, and the transform must materialize only that graph chunk.
-The assessment's source root and output root must be passed explicitly; it does
-not inherit `DEBUNDLE_TREE_SOURCE_ROOT` or `DEBUNDLE_OUT`.
-This assessment uses the complete post-refinement documents, after drained
-modules are removed, and runs after the unchanged identity and realizability
-gates pass but before YAML writes. It reports statement-order commutation only;
-it does not change edit acceptance or prove replacement, privacy, or singleton
-obligations. A missing or stale artifact, incomplete context, or scoped tree
-config is rejected before any YAML is written. The existing scoped
-`--tree-config` behavior remains available without `--analysis`.
-
-The primitive does not create selectors or choose semantic module names. It
-applies the reviewed source-unit map as written; inspect the resulting modules and
-run the project extraction gate after an accepted edit.
+Pass the matching `--tree-config` to `modules propose`, `modules check` and
+`modules apply`. The config maps each graph chunk ID to its authored module
+roots. Check and apply accept logical destinations under those roots and scope
+the complete selector and assignment checks to the selected graph chunk.
+Single-chunk specs can omit the config when `--modules` already names that
+chunk's tree.
 
 ## Rejection diagnostics
 
@@ -1579,8 +1380,8 @@ rejection that was just reported. The two artifacts may coexist, with the
 atomic conflict remaining the primary verdict. After graph, assignment and
 shared validation complete, the edit gate replaces prior rejection artifacts
 with each nonempty current report; a passing assignment leaves neither file.
-A preflight error leaves the last completed gate result intact. `debundle run`
-(and `run --dry-run`) writes the same files under `reports/tree/<chunk>/`,
+A preflight error leaves the last completed gate result intact. `debundle-run`
+(and `debundle-run --dry-run`) writes the same files under `reports/tree/<chunk>/`,
 which is the same sibling-of-`dependency_graph.json.gz` layout.
 
 A `commuting_statements` entry contradicted by a source fact
@@ -1602,10 +1403,17 @@ module/member names, or a `source_match` preview, and source position.
 
 The `gate` namespace names what is rejecting: the realizability gate. It
 complements `scc` (which lists every quotient SCC, including singletons and
-realizable multi-node ones); `gate` lists **only** the SCCs the gate
+accepted multi-node ones); `gate` lists **only** the SCCs the gate
 rejected. The unit is the blocking SCC, not a cycle — a single SCC can
 contain exponentially many simple cycles, so the CLI exposes the cut (a
 primitive on the SCC) but deliberately not a `cycle list`.
+
+`scc` and `module_graph.sccs` describe graph structure; they do not decide
+realizability. Their `constraining_module_edge_ids` lists initialization
+constraints inside each SCC. An eager read in an import cycle can be safe
+when its target has finished before the read. Use the shared gate's result
+for acceptance or rejection, rather than treating a nonempty constraint list
+as a rejection.
 
 The SCC query commands (`gate list`, `gate describe`, and `gate cut`) accept
 `--cycles <path>` to override the default `cycles.json` location (sibling of
@@ -1724,8 +1532,8 @@ debundle spec propose-commutations \
   chunk's tree (its authored module spelling comes from the tree), otherwise
   a `source_match` claiming the declared binding, or the exact statement for
   an anonymous one. An endpoint with no uniquely proving selector is reported
-  as `no_unique_selector` with the resolve's nearest miss, and the pair is not
-  emitted. Past the limit an anonymous endpoint is still proven (one resolve),
+  as `no_unique_selector` with a typed `detail` object retaining the resolve's
+  outcome or the endpoint failure, and the pair is not emitted. Past the limit an anonymous endpoint is still proven (one resolve),
   but a declared-binding endpoint (a minimizing search) is assumed
   selectable; each SCC row's `unproven_endpoints` counts those. A failed
   selector would only keep its pair's edges constraining, so
@@ -1766,12 +1574,11 @@ on the next `run` or `spec validate`. Runtime failures follow the typed
 
 ## Workflow: investigating a binding end-to-end
 
-When a binding's role is unclear or a proposal is suspicious:
+When a binding's role or a candidate boundary is unclear:
 
 For bounded owner discovery, choose the first page for the question: use
-`graph-summary --limit N` to inspect the largest residual atomic groups, or
-`modules propose --limit N` to inspect a bounded proposal page. Put the owners
-you want to investigate in a JSON array, then use
+`graph-summary --limit N` or `atoms --residual-only --limit N` to inspect large
+residual atomic groups. Put the owners you want to investigate in a JSON array, then use
 `describe --batch owners.json --direction incoming --limit N` (repeat
 `--reason KIND` when useful). Each report's `edge_census` counts raw incoming
 and outgoing edges by dependency kind and role after direction/reason filters;
@@ -1784,8 +1591,7 @@ inspection helps choose what to read next; it is not a gate verdict.
 
 1. **`debundle describe <sym>`** — graph + spec context: the binding's
    source unit, home module, atom membership, and incoming/outgoing edges. Add
-   `--include-proposals` only when proposer proposal/diagnostic
-   annotations are needed.
+   `atoms` and `coverage` for additional ownership and structural context.
 2. **`debundle inspect-source --id <sym>`** — inspect the source unit's numbered
    source item. Use `--view raw` for original bytes and
    `--context-statements 1` for neighboring items.
@@ -1933,16 +1739,6 @@ Captured ordinary-object values). `native_operation_inputs` applies separately
 to each selected consuming site; `map_empty` can select every direct `new Map()`
 data field of one checked object initializer. It does not discharge a census witness (SPEC.md §
 Native integrity inputs).
-`symbol_well_known_class_keys` instead selects exact eager reads of
-`Symbol.asyncIterator`, `Symbol.asyncDispose` and `Symbol.dispose` in computed
-ordinary method keys of one checked class-variable initializer. Each read
-requires the existing own-data proof and retains its own evidence; static
-field initializers keep ordinary effects.
-`symbol_primitive_class_keys` uses the same selected keys with a separate
-primitive own-data read premise, allowing checked guarded fills. It supplies no
-original native identity and retains opaque external-heap ordering, including
-before source allocations. Guard/call/setter effects remain ordinary; see
-[the exact contract](../SPEC.md#native-integrity-inputs).
 For `set_from_primitive_array`, a dense array may contain primitive literals
 and earlier direct top-level primitive-literal `var`/`let`/`const` bindings
 whose canonical identities have no other declaration or write. The exact
@@ -1984,21 +1780,16 @@ workflow are in <spec_editing.md> § Comments and notes. The CLI surface is
 `bindings comment` / `modules comment` — binding edits address
 `annotations.<name>.comment` for
 both member and source-match bindings; module edits address the top-level
-`comment:`. Non-emitting `note:` fields are YAML-authored metadata.
+`comment:`. JSON outcomes use `action` values `read`, `set`, `cleared`,
+`unchanged`, or `dry-run`. Non-emitting `note:` fields are YAML-authored metadata.
 
 ## Out of scope
 
-- **No cross-process materializer reader.** `debundle run` reads the spec
-  and emits JS in one process — see `wire_format.md` § "Why pre-filter
-  facts (`StatementFacts`) aren't on the wire" and
-  `lessons_learned/cross_process_stage_b.md`.
 - **Shell tab completion.**
 
 ## See also
 
-- `design.md` — the realizability theorem the gate enforces; § "Layered
-  mental model" + § "Factor assembly inside `debundle run`" for the
-  factorization algorithm `modules propose` draws from.
+- `docs/design.md` describes the realizability theorem and assignment assembly inside `debundle-run`.
 - `wire_format.md` — JSON sidecar conventions readers of these commands
   consume.
 - `selectors.md` / `spec_editing.md` — selector authoring and spec-editing

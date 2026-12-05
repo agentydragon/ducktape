@@ -1,3 +1,5 @@
+load("@aspect_bazel_lib//lib:jq.bzl", "jq")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 
@@ -23,6 +25,18 @@ filegroup(
 openapi_js_library(
     name = "schema",
     schema = "//props/backend:openapi_schema",
+)
+
+jq(
+    name = "run_filter_values",
+    srcs = ["//props/backend:openapi_schema"],
+    out = "run_filter_values.json",
+    filter = ".components.schemas | {statuses: [.AgentRunStatus.enum[]], agentTypes: [.AgentType.enum[]]}",
+)
+
+js_library(
+    name = "run_filters",
+    srcs = [":run_filter_values"],
 )
 
 ts_library(
@@ -52,7 +66,6 @@ ts_library(
     ],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
-        ":icon_types",
         "//props/frontend:node_modules/@tabler/icons-react",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
@@ -112,18 +125,7 @@ ts_library(
     tsconfig = "//props/frontend:tsconfig",
     deps = [
         ":schema",
-        ":types",
         "//props/frontend:node_modules/date-fns",
-    ],
-)
-
-ts_library(
-    name = "status",
-    srcs = ["status.ts"],
-    tsconfig = "//props/frontend:tsconfig",
-    deps = [
-        ":client",
-        ":schema",
     ],
 )
 
@@ -163,13 +165,24 @@ ts_library(
 )
 
 ts_library(
-    name = "CritiqueIssueLink",
-    srcs = ["CritiqueIssueLink.tsx"],
+    name = "EntityLink",
+    srcs = ["EntityLink.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
         "//props/frontend:node_modules/react-router",
+    ],
+)
+
+ts_library(
+    name = "CritiqueIssueLink",
+    srcs = ["CritiqueIssueLink.tsx"],
+    tsconfig = "//props/frontend:tsconfig",
+    deps = [
+        ":EntityLink",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend:node_modules/react",
     ],
 )
 
@@ -178,9 +191,9 @@ ts_library(
     srcs = ["FileLink.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
+        ":EntityLink",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
-        "//props/frontend:node_modules/react-router",
     ],
 )
 
@@ -189,9 +202,11 @@ ts_library(
     srcs = ["OccurrenceLink.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
+        ":EntityLink",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
         "//props/frontend:node_modules/react-router",
+        "//props/frontend/src/components:CopyButton",
     ],
 )
 
@@ -200,10 +215,10 @@ ts_library(
     srcs = ["RunIdLink.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
+        ":EntityLink",
         ":formatters",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
-        "//props/frontend:node_modules/react-router",
     ],
 )
 
@@ -212,10 +227,10 @@ ts_library(
     srcs = ["DefinitionIdLink.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
+        ":EntityLink",
         ":formatters",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
-        "//props/frontend:node_modules/react-router",
     ],
 )
 
@@ -224,10 +239,10 @@ ts_library(
     srcs = ["SnapshotLink.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
+        ":EntityLink",
         ":formatters",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
-        "//props/frontend:node_modules/react-router",
     ],
 )
 
@@ -236,10 +251,9 @@ ts_library(
     srcs = ["ExampleLink.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
-        ":client",
+        ":EntityLink",
         ":schema",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
-        "//props/frontend:node_modules/react-router",
     ],
 )

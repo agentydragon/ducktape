@@ -25,10 +25,8 @@ from __future__ import annotations
 
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import (
-    Capability,
     ContainerResources,
     ContainerSecurityContextProps,
-    ContainerSecutiryContextCapabilities,
     Cpu,
     CpuResources,
     Deployment,
@@ -46,8 +44,9 @@ from constructs import Construct
 from external_secrets_crds.io.external_secrets import ExternalSecretSpecTargetCreationPolicy
 
 from cluster.cdk8s import cilium, namespaces, pod_policy
+from cluster.cdk8s.agentplane import actions
+from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.forgejo_registry.pull_credentials import (
     forgejo_images_creds_external_secret,
     forgejo_images_creds_secret_ref,
@@ -55,22 +54,25 @@ from cluster.cdk8s.forgejo_registry.pull_credentials import (
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.probes import http_probe
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.vpa_policy import ContainerPolicy
 
-_NAME = "google-mcp"
-OUTPUT_DIR = f"{GENERATED_ROOT}/{_NAME}"
+NAME = "google-mcp"
+_CPU_REQUEST_MILLIS = 50
+_MEMORY_LIMIT_MIB = 512
+OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/google-mcp-image-pins"
 _IMAGE_NAME = "git.allegedly.works/ducktape-ci/google-mcp"
 _PLACEHOLDER_TAG = "unset"
 SERVICE = ServiceRef(
-    name=_NAME,
+    name=NAME,
     port=Port(name="http", number=8080),
-    pods=Pods(namespace=_NAME, labels=(("app.kubernetes.io/name", _NAME),)),
+    pods=Pods(namespace=NAME, labels=(("app.kubernetes.io/name", NAME),)),
 )
 # The caller-facing bearer this chart mints.
-BEARER = SecretRef(namespace=_NAME, name="google-mcp-bearer").key("bearer-token")
+BEARER = SecretRef(namespace=NAME, name="google-mcp-bearer").key("bearer-token")
 # Populated by a ClusterExternalSecret in Airlock's own Kustomization
 # (cluster/k8s/agents/airlock/), scoped to this namespace only -- see the module docstring.
 GOOGLE_TOKEN_SECRET_NAME = "google-write-access-token"
@@ -89,14 +91,9 @@ class GoogleMcpApp(Construct):
         # (cluster/cdk8s/agentplane/staging.py): this namespace also holds the write-scoped Google
         # token, which no store may reach.
         mint_bearer_secret(
-            self,
-            "bearer-external-secret",
-            name=BEARER.secret.name,
-            namespace=BEARER.secret.namespace,
-            key=BEARER.key,
-            creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
+            self, "bearer-external-secret", target=BEARER, creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER
         )
-        forgejo_images_creds_external_secret(self, "forgejo-images-creds", namespace=_NAME)
+        forgejo_images_creds_external_secret(self, "forgejo-images-creds", namespace=NAME)
         deployment = self._add_deployment()
         self._add_service(deployment)
         self._add_network_policy()
@@ -105,7 +102,15 @@ class GoogleMcpApp(Construct):
         deployment = Deployment(
             self,
             "deployment",
-            metadata=ApiObjectMetadata(name=_NAME, namespace=_NAME, labels=SERVICE.pods.selector),
+            metadata=ApiObjectMetadata(
+                name=NAME,
+                namespace=NAME,
+                labels=SERVICE.pods.selector,
+                annotations=namespaces.initial_request_annotations(
+                    # Peak 30-day working set was 196Mi, including startup.
+                    ContainerPolicy.cpu_and_memory_requests_only("server", memory_floor="224Mi")
+                ),
+            ),
             pod_metadata=ApiObjectMetadata(labels=SERVICE.pods.selector),
             replicas=1,
             strategy=DeploymentStrategy.recreate(),
@@ -127,15 +132,14 @@ class GoogleMcpApp(Construct):
                 "GOOGLE_MCP_HOST": EnvValue.from_value("0.0.0.0"),
                 "GOOGLE_MCP_PORT": EnvValue.from_value(str(SERVICE.pod_port)),
             },
-            ports=[SERVICE.port.container_port()],
+            ports=[SERVICE.container_port()],
             resources=ContainerResources(
-                cpu=CpuResources(request=Cpu.millis(50), limit=Cpu.millis(500)),
-                memory=MemoryResources(request=Size.mebibytes(128), limit=Size.mebibytes(512)),
+                cpu=CpuResources(request=Cpu.millis(_CPU_REQUEST_MILLIS), limit=Cpu.millis(500)),
+                memory=MemoryResources(request=Size.mebibytes(128), limit=Size.mebibytes(_MEMORY_LIMIT_MIB)),
             ),
             readiness=http_probe("/healthz", port=SERVICE.pod_port, initial_delay_seconds=3),
             liveness=http_probe("/healthz", port=SERVICE.pod_port, initial_delay_seconds=15, period_seconds=20),
             security_context=ContainerSecurityContextProps(
-                capabilities=ContainerSecutiryContextCapabilities(drop=[Capability.ALL]),
                 ensure_non_root=True,
                 user=1000,
                 group=1000,
@@ -156,22 +160,18 @@ class GoogleMcpApp(Construct):
         Service(
             self,
             "service",
-            metadata=ApiObjectMetadata(name=SERVICE.name, namespace=_NAME),
+            metadata=ApiObjectMetadata(name=SERVICE.name, namespace=NAME),
             selector=deployment,
-            ports=[SERVICE.port.service_port()],
+            ports=[SERVICE.service_port()],
         )
 
     def _add_network_policy(self) -> None:
         NetworkPolicy(
             self,
             "network-policy",
-            metadata=ApiObjectMetadata(name=_NAME, namespace=_NAME),
+            metadata=ApiObjectMetadata(name=NAME, namespace=NAME),
             endpoint_selector=SERVICE.pods.selector,
-            ingress=[
-                IngressRule.from_endpoints(
-                    cilium.endpoint_labels("agentplane-staging", "actions"), ports=[SERVICE.pod_port]
-                )
-            ],
+            ingress=[actions.service(STAGING_NAMESPACE).pods.admit(SERVICE.pod_port)],
             egress=[
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_fqdns("gmail.googleapis.com", "www.googleapis.com"),
@@ -187,28 +187,15 @@ class GoogleMcp(Construct):
         namespaces.namespace(
             self,
             "namespace",
-            name=_NAME,
-            vpa=Vpa.DISABLED,
-            labels={"name": _NAME},
+            name=NAME,
+            vpa=Vpa.RECOMMEND,
+            labels={"name": NAME},
             annotations={"description": "Holds the write-scoped Google OAuth token; never mirrored elsewhere."},
         )
         GoogleMcpApp(self, "app")
 
 
 def chart(app: App) -> Chart:
-    chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    GoogleMcp(chart, _NAME)
+    chart = Chart(app, NAME, disable_resource_name_hashes=True)
+    GoogleMcp(chart, NAME)
     return chart
-
-
-def google_mcp(
-    flux_chart: Chart, directory: RenderedDirectory, external_secrets_operator: Kustomization
-) -> Kustomization:
-    return flux_kustomization(
-        flux_chart,
-        _NAME,
-        directory,
-        description="Gmail/Calendar MCP backend for Agentplane staging.",
-        timeout="5m",
-        depends_on=flux_kustomization_depends_on_many(external_secrets_operator),
-    )

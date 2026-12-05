@@ -26,6 +26,10 @@ The integration app is a client of the backend services, never their dependency
 Service settings reject unknown keys, and the cdk8s manifests set them: add a setting in code before
 a manifest sets it; remove one from the manifests first and the field after rollout.
 
+Make operational limits such as timeouts, queue capacities and maximum buffer sizes required
+fields in service configuration. Set their values in the deployment and test fixtures, validate
+their ranges at startup, and pass them to the component that enforces them.
+
 New or migrated deployment settings use a typed `Settings` model; `yaml_config` and `SettingsFile`
 render static settings as a required, read-only YAML file. The config-file path is the only bootstrap
 environment variable, with no generic per-setting environment or CLI override layer. A service may
@@ -52,9 +56,22 @@ the Runner's SQLite journal.
 Servicers, clients, auth, errors and server wiring follow [one pattern](docs/grpc_services.md).
 Service-to-service RPC uses native gRPC; browser HTTP and direct-client facades follow the
 [HTTP/gRPC boundary policy](docs/service_boundaries.md#http-and-grpc-boundaries).
-Design calls on behalf of another SA against the approved
+Design calls on behalf of an Identity against the approved
 [delegated authorization contract](docs/delegated_authorization.md); keep actor and effective caller
 separate and reuse shared machinery instead of inventing forwarded-identity headers.
+
+## Identities
+
+Read Identities through PolicyService: `policy/identitycache` for name lookups, `GetIdentity` or
+`WatchIdentities` otherwise; write through `CreateIdentity`/`DeleteIdentity`. Identity records live in the
+Policy Controller's PostgreSQL store. Do not add Kubernetes Identity types, readers, informers, GETs or
+`identities` RBAC. Preserve PolicyService's UID fencing, claim checks, and deletion behavior.
+
+## Tests
+
+Pick the tier per [test tiers](docs/test_tiers.md). Before writing a new fake, fixture or launcher, check the
+[shared helper index](testing/README.md) and extend it; shared helpers go in `agentplane/testing/` or the owning
+service's `testing/`.
 
 ## System overview diagram
 
@@ -71,7 +88,7 @@ need not keep existing rows, custom resources or messages readable: change the s
 delete/recreate whatever no longer parses. No migration, tolerant reader or compatibility field to
 carry old data, and no staged rollout to avoid a disagreement window. The schema change itself is
 still a new migration; the migrate step fails the rollout when schema and models differ. Root
-`AGENTS.md` § Refactoring limits (person-authored data, roll-safety) still bind.
+`AGENTS.md` § Changes (user-authored data) and `STYLE.md` § General (roll-safety) still bind.
 
 ## Preserve staging data during service extractions
 

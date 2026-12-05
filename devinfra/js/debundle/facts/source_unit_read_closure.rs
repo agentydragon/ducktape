@@ -8,13 +8,12 @@
 use source_identity::SourceUnitOrdinal;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::inference::{FactContext, IterativeInference, IterativeRules};
 use petgraph::algo::tarjan_scc;
 use petgraph::graphmap::DiGraphMap;
 use roaring::RoaringBitmap;
 use swc_ecma_ast::Id;
 
-use super::StatementFacts;
+use super::statement_facts::StatementFacts;
 
 #[derive(Clone, Default)]
 struct LazyEffectBits {
@@ -22,55 +21,61 @@ struct LazyEffectBits {
     rebinds: RoaringBitmap,
 }
 
-struct SccLazyEffectRules {
-    successors: Vec<Vec<usize>>,
-}
-
-impl IterativeRules for SccLazyEffectRules {
-    type Key = usize;
-    type Fact = LazyEffectBits;
-    type Rule = usize;
-
-    fn evaluate(&self, rule: &Self::Rule, context: &mut impl FactContext<Self::Key, Self::Fact>) {
-        let mut reads = RoaringBitmap::new();
-        let mut rebinds = RoaringBitmap::new();
-        for &successor in &self.successors[*rule] {
-            if let Some(effects) = context.read(successor) {
-                reads |= &effects.reads;
-                rebinds |= &effects.rebinds;
-            }
-        }
-        context.propose(*rule, LazyEffectBits { reads, rebinds });
-    }
-
-    fn merge(_: &Self::Key, current: &mut Self::Fact, contribution: Self::Fact) -> bool {
-        let previous_reads = current.reads.len();
-        let previous_rebinds = current.rebinds.len();
-        current.reads |= &contribution.reads;
-        current.rebinds |= &contribution.rebinds;
-        current.reads.len() != previous_reads || current.rebinds.len() != previous_rebinds
-    }
+struct ClosedLazyEffects {
+    summaries: Vec<LazyEffectBits>,
+    #[cfg(test)]
+    edge_joins: usize,
 }
 
 fn close_scc_lazy_effects(
-    local_effects: Vec<LazyEffectBits>,
+    mut local_effects: Vec<LazyEffectBits>,
     successors: Vec<Vec<usize>>,
-) -> Vec<LazyEffectBits> {
+) -> ClosedLazyEffects {
     debug_assert_eq!(local_effects.len(), successors.len());
-    let producers: Vec<_> = successors
+    // SCC condensation is acyclic. A component is ready exactly when all
+    // successors have completed; each completed summary crosses each incoming
+    // edge once. No parent is recomputed for an intermediate successor value.
+    let mut predecessors = vec![Vec::new(); successors.len()];
+    for (source, targets) in successors.iter().enumerate() {
+        for &target in targets {
+            predecessors[target].push(source);
+        }
+    }
+    let mut remaining: Vec<_> = successors.iter().map(Vec::len).collect();
+    let mut ready: VecDeque<_> = successors
         .iter()
         .enumerate()
-        .filter_map(|(scc, targets)| (!targets.is_empty()).then_some(scc))
+        .filter_map(|(scc, targets)| targets.is_empty().then_some(scc))
         .collect();
-    let mut inference = IterativeInference::new(SccLazyEffectRules { successors });
-    for (scc, effects) in local_effects.into_iter().enumerate() {
-        inference.seed(scc, effects);
+    let mut completed = 0;
+    #[cfg(test)]
+    let mut edge_joins = 0;
+    while let Some(successor) = ready.pop_front() {
+        completed += 1;
+        let summary = local_effects[successor].clone();
+        for &predecessor in &predecessors[successor] {
+            #[cfg(test)]
+            {
+                edge_joins += 1;
+            }
+            local_effects[predecessor].reads |= &summary.reads;
+            local_effects[predecessor].rebinds |= &summary.rebinds;
+            remaining[predecessor] -= 1;
+            if remaining[predecessor] == 0 {
+                ready.push_back(predecessor);
+            }
+        }
     }
-    inference
-        .solve(producers)
-        .into_values()
-        .into_values()
-        .collect()
+    assert_eq!(
+        completed,
+        local_effects.len(),
+        "SCC condensation is acyclic"
+    );
+    ClosedLazyEffects {
+        summaries: local_effects,
+        #[cfg(test)]
+        edge_joins,
+    }
 }
 
 /// SourceUnit read closure over one chunk's statement facts.
@@ -78,11 +83,13 @@ fn close_scc_lazy_effects(
 /// The SCC summaries preserve the closure used by graph at-init fallback;
 /// the synchronous source unit adjacency also supports incremental traversal for callback analyses
 /// without materializing a transitive closure for every possible root.
-pub(crate) struct SourceUnitReadClosure {
+pub struct SourceUnitReadClosure {
     binding_source_unit: BTreeMap<Id, SourceUnitOrdinal>,
     expanded_lazy_reads: Vec<BTreeSet<Id>>,
     expanded_lazy_rebinds: Vec<BTreeSet<Id>>,
     scc_of: BTreeMap<SourceUnitOrdinal, usize>,
+    #[cfg(test)]
+    edge_joins: usize,
 }
 
 impl SourceUnitReadClosure {
@@ -90,7 +97,7 @@ impl SourceUnitReadClosure {
     /// supplies retained callable-prefix reads where coverage is complete;
     /// other source units keep their whole lazy read set. A lexical read remains an
     /// edge even when its target's body is deferred.
-    pub(crate) fn synchronous_adjacency(
+    pub fn synchronous_adjacency(
         &self,
         facts: &[StatementFacts],
         prefix_reads: &[Option<&BTreeSet<Id>>],
@@ -122,7 +129,7 @@ impl SourceUnitReadClosure {
 
     /// Grow a persistent fallback cache using only synchronous read edges.
     /// Each reached source unit is expanded at most once as callback roots grow.
-    pub(crate) fn extend_synchronous_source_units(
+    pub fn extend_synchronous_source_units(
         adjacency: &[Vec<SourceUnitOrdinal>],
         roots: impl IntoIterator<Item = SourceUnitOrdinal>,
         expanded: &mut BTreeSet<SourceUnitOrdinal>,
@@ -146,7 +153,20 @@ impl SourceUnitReadClosure {
         reached
     }
 
-    pub(crate) fn new(facts: &[StatementFacts]) -> Self {
+    pub fn new(facts: &[StatementFacts]) -> Self {
+        Self::build(facts, false)
+    }
+
+    /// Graph-level unresolved-call fallback uses the same covered callable
+    /// prefixes as the synchronous interpreter. Unknown owners retain their
+    /// whole lazy effects. Both traversal and effects must use this view:
+    /// retaining only the latter still follows a post-await read to its
+    /// declaration and can promote that declaration's lazy bodies.
+    pub fn new_synchronous(facts: &[StatementFacts]) -> Self {
+        Self::build(facts, true)
+    }
+
+    fn build(facts: &[StatementFacts], synchronous: bool) -> Self {
         let mut declaration_sites = BTreeMap::<Id, Vec<SourceUnitOrdinal>>::new();
         for stmt in facts {
             for binding in &stmt.declared {
@@ -173,15 +193,62 @@ impl SourceUnitReadClosure {
                     read_graph.add_edge(representative, source_unit, ());
                 }
             }
-            for id in stmt.reads.eager.iter().chain(stmt.reads.lazy.iter()) {
+            let lazy_reads = if synchronous {
+                stmt.synchronous_prefix_effects
+                    .as_ref()
+                    .map(|(reads, _)| reads)
+                    .unwrap_or(&stmt.reads.lazy)
+            } else {
+                &stmt.reads.lazy
+            };
+            for id in stmt.reads.eager.iter().chain(lazy_reads.iter()) {
                 if let Some(&target) = binding_source_unit.get(id) {
                     read_graph.add_edge(source_unit, target, ());
                 }
             }
         }
 
-        let stmt_by_source_unit: BTreeMap<SourceUnitOrdinal, &StatementFacts> =
+        let stmt_by_source_unit: BTreeMap<_, _> =
             facts.iter().map(|stmt| (stmt.ordinal, stmt)).collect();
+        Self::from_graph(binding_source_unit, read_graph, |source_unit| {
+            let stmt = stmt_by_source_unit[&source_unit];
+            if synchronous {
+                stmt.synchronous_prefix_effects
+                    .as_ref()
+                    .map(|(reads, rebinds)| (reads, rebinds))
+                    .unwrap_or((&stmt.reads.lazy, &stmt.rebinds.lazy))
+            } else {
+                (&stmt.reads.lazy, &stmt.rebinds.lazy)
+            }
+        })
+    }
+
+    /// Close a sealed source graph with its coverage-checked local effects.
+    /// Each component owns one completed summary shared by all of its owners.
+    pub fn with_effects(
+        &self,
+        adjacency: &[Vec<SourceUnitOrdinal>],
+        effects: &[(&BTreeSet<Id>, &BTreeSet<Id>)],
+    ) -> Self {
+        assert_eq!(adjacency.len(), effects.len());
+        let mut graph = DiGraphMap::new();
+        for (source, targets) in adjacency.iter().enumerate() {
+            let source = SourceUnitOrdinal(source);
+            graph.add_node(source);
+            for &target in targets {
+                graph.add_edge(source, target, ());
+            }
+        }
+        Self::from_graph(self.binding_source_unit.clone(), graph, |source| {
+            effects[source.0]
+        })
+    }
+
+    fn from_graph<'a>(
+        binding_source_unit: BTreeMap<Id, SourceUnitOrdinal>,
+        read_graph: DiGraphMap<SourceUnitOrdinal, ()>,
+        effects_for: impl Fn(SourceUnitOrdinal) -> (&'a BTreeSet<Id>, &'a BTreeSet<Id>),
+    ) -> Self {
         let sccs = tarjan_scc(&read_graph);
         let mut scc_of = BTreeMap::new();
         for (idx, scc) in sccs.iter().enumerate() {
@@ -208,15 +275,13 @@ impl SourceUnitReadClosure {
         let mut successors = vec![BTreeSet::new(); sccs.len()];
         for (scc_idx, scc) in sccs.iter().enumerate() {
             for source_unit in scc {
-                let Some(stmt) = stmt_by_source_unit.get(source_unit) else {
-                    continue;
-                };
-                for id in &stmt.reads.lazy {
+                let (reads, rebinds) = effects_for(*source_unit);
+                for id in reads {
                     if let Some(&index) = binding_indices.get(id) {
                         local_effects[scc_idx].reads.insert(index);
                     }
                 }
-                for id in &stmt.rebinds.lazy {
+                for id in rebinds {
                     if let Some(&index) = binding_indices.get(id) {
                         local_effects[scc_idx].rebinds.insert(index);
                     }
@@ -246,9 +311,9 @@ impl SourceUnitReadClosure {
                 .map(|index| binding_ids[index as usize].clone())
                 .collect::<BTreeSet<_>>()
         };
-        let mut expanded_lazy_reads = Vec::with_capacity(closed_effects.len());
-        let mut expanded_lazy_rebinds = Vec::with_capacity(closed_effects.len());
-        for effects in closed_effects {
+        let mut expanded_lazy_reads = Vec::with_capacity(closed_effects.summaries.len());
+        let mut expanded_lazy_rebinds = Vec::with_capacity(closed_effects.summaries.len());
+        for effects in closed_effects.summaries {
             expanded_lazy_reads.push(materialize(effects.reads));
             expanded_lazy_rebinds.push(materialize(effects.rebinds));
         }
@@ -258,6 +323,8 @@ impl SourceUnitReadClosure {
             expanded_lazy_reads,
             expanded_lazy_rebinds,
             scc_of,
+            #[cfg(test)]
+            edge_joins: closed_effects.edge_joins,
         }
     }
 
@@ -268,7 +335,7 @@ impl SourceUnitReadClosure {
 
     /// Collect declaration source units for bindings, omitting globals and imports
     /// that have no declaration site in this chunk.
-    pub(crate) fn source_units_for_bindings<'a>(
+    pub fn source_units_for_bindings<'a>(
         &self,
         bindings: impl IntoIterator<Item = &'a Id>,
     ) -> BTreeSet<SourceUnitOrdinal> {
@@ -280,7 +347,7 @@ impl SourceUnitReadClosure {
 
     /// Return the transitive lazy reads and rebinds for one source unit, retaining
     /// the original graph-builder semantics for unresolved-call promotion.
-    pub(crate) fn lazy_effects_for_source_unit(
+    pub fn lazy_effects_for_source_unit(
         &self,
         source_unit: SourceUnitOrdinal,
     ) -> (&BTreeSet<Id>, &BTreeSet<Id>) {
@@ -298,17 +365,23 @@ impl SourceUnitReadClosure {
 
 #[cfg(test)]
 mod tests {
-    use super::{LazyEffectBits, close_scc_lazy_effects};
+    use super::{LazyEffectBits, SourceUnitReadClosure, close_scc_lazy_effects};
+    use petgraph::graphmap::DiGraphMap;
     use roaring::RoaringBitmap;
+    use source_identity::SourceUnitOrdinal;
+    use std::collections::{BTreeMap, BTreeSet, VecDeque};
+    use swc_common::SyntaxContext;
+    use swc_ecma_ast::Id;
 
     #[test]
-    fn scc_rules_propagate_transitive_reads_and_rebinds() {
+    fn scc_closure_propagates_transitive_reads_and_rebinds() {
         let mut local = vec![LazyEffectBits::default(); 4];
         local[0].reads.insert(0);
         local[2].rebinds.insert(2);
         local[3].reads.insert(3);
 
-        let effects = close_scc_lazy_effects(local, vec![vec![1], vec![2], vec![3], vec![]]);
+        let effects =
+            close_scc_lazy_effects(local, vec![vec![1], vec![2], vec![3], vec![]]).summaries;
 
         assert_eq!(effects[0].reads, RoaringBitmap::from_iter([0, 3]));
         assert_eq!(effects[0].rebinds, RoaringBitmap::from_iter([2]));
@@ -318,5 +391,126 @@ mod tests {
         assert_eq!(effects[2].rebinds, RoaringBitmap::from_iter([2]));
         assert_eq!(effects[3].reads, RoaringBitmap::from_iter([3]));
         assert!(effects[3].rebinds.is_empty());
+    }
+
+    #[test]
+    fn diamond_components_share_the_completed_successor_effects() {
+        let mut local = vec![LazyEffectBits::default(); 5];
+        for (index, effects) in local.iter_mut().enumerate() {
+            effects.reads.insert(index as u32);
+        }
+        local[1].rebinds.insert(6);
+        let effects =
+            close_scc_lazy_effects(local, vec![vec![1], vec![], vec![1], vec![0, 2], vec![]])
+                .summaries;
+        assert_eq!(effects[3].reads, RoaringBitmap::from_iter([0, 1, 2, 3]));
+        assert_eq!(effects[3].rebinds, RoaringBitmap::from_iter([6]));
+        assert_eq!(effects[0].reads, RoaringBitmap::from_iter([0, 1]));
+        assert_eq!(effects[2].reads, RoaringBitmap::from_iter([1, 2]));
+        assert_eq!(effects[4].reads, RoaringBitmap::from_iter([4]));
+        assert!(effects[4].rebinds.is_empty());
+    }
+
+    fn compile(adjacency: &[Vec<usize>]) -> SourceUnitReadClosure {
+        let bindings: Vec<Id> = (0..adjacency.len())
+            .map(|index| (format!("binding{index}").into(), SyntaxContext::empty()))
+            .collect();
+        let declarations = bindings
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (id.clone(), SourceUnitOrdinal(index)))
+            .collect::<BTreeMap<_, _>>();
+        let local: Vec<_> = bindings
+            .iter()
+            .enumerate()
+            .map(|(index, id)| {
+                (
+                    BTreeSet::from([id.clone()]),
+                    if index % 2 == 0 {
+                        BTreeSet::from([id.clone()])
+                    } else {
+                        BTreeSet::new()
+                    },
+                )
+            })
+            .collect();
+        let mut graph = DiGraphMap::new();
+        for (source, targets) in adjacency.iter().enumerate() {
+            graph.add_node(SourceUnitOrdinal(source));
+            for &target in targets {
+                graph.add_edge(SourceUnitOrdinal(source), SourceUnitOrdinal(target), ());
+            }
+        }
+        SourceUnitReadClosure::from_graph(declarations, graph, |source| {
+            (&local[source.0].0, &local[source.0].1)
+        })
+    }
+
+    #[test]
+    fn compiled_callback_effects_match_independent_reachability_on_cyclic_graphs() {
+        for size in 1..=6 {
+            for seed in 0..32 {
+                let adjacency: Vec<Vec<_>> = (0..size)
+                    .map(|source| {
+                        (0..size)
+                            .filter(|target| (source * 7 + target * 3 + seed) % 5 < 2)
+                            .collect()
+                    })
+                    .collect();
+                let closure = compile(&adjacency);
+                for root in 0..size {
+                    let mut reached = BTreeSet::from([root]);
+                    let mut pending = VecDeque::from([root]);
+                    while let Some(source) = pending.pop_front() {
+                        for &target in &adjacency[source] {
+                            if reached.insert(target) {
+                                pending.push_back(target);
+                            }
+                        }
+                    }
+                    let expected_reads: BTreeSet<Id> = reached
+                        .iter()
+                        .map(|index| (format!("binding{index}").into(), SyntaxContext::empty()))
+                        .collect();
+                    let expected_rebinds: BTreeSet<Id> = reached
+                        .iter()
+                        .filter(|index| *index % 2 == 0)
+                        .map(|index| (format!("binding{index}").into(), SyntaxContext::empty()))
+                        .collect();
+                    let (reads, rebinds) =
+                        closure.lazy_effects_for_source_unit(SourceUnitOrdinal(root));
+                    assert_eq!(reads, &expected_reads);
+                    assert_eq!(rebinds, &expected_rebinds);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shared_callback_tails_are_closed_once_across_repeated_queries() {
+        for width in [4, 16, 64] {
+            // Many roots share one long tail. The tail terminates in a cycle,
+            // whose local effects are joined inside its single component.
+            let mut adjacency = vec![Vec::new(); width * 2];
+            for targets in &mut adjacency[..width] {
+                targets.push(width);
+            }
+            for (source, targets) in adjacency.iter_mut().enumerate().skip(width) {
+                targets.push(if source + 1 == width * 2 {
+                    width * 2 - 2
+                } else {
+                    source + 1
+                });
+            }
+            let closure = compile(&adjacency);
+            assert_eq!(closure.edge_joins, width * 2 - 2);
+            for _ in 0..32 {
+                for root in 0..width {
+                    let (reads, _) = closure.lazy_effects_for_source_unit(SourceUnitOrdinal(root));
+                    assert_eq!(reads.len(), width + 1);
+                }
+            }
+            assert_eq!(closure.edge_joins, width * 2 - 2);
+        }
     }
 }

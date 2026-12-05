@@ -5,18 +5,77 @@ use super::ast_assertions::declared_bindings_in_source_match;
 use serde::Deserialize;
 use serde::de::value::{Error as DeserializeError, SeqDeserializer};
 use spec::InitializerPurity;
+use spec::annotations::{
+    AnonymousStatement, BindingAnnotation, SourceMatch, SourceMatchBinding, SourceMatchClaim,
+};
+use spec::member_selectors::{
+    BindingSelector, MakesDecorateCallSelector, Member as SpecMember, RawMemberSelector,
+    ReadsMemberSelector,
+};
 use spec::{
-    AnonymousStatement, BindingAnnotation, BindingSelector, BindingSourceKind, ChunkRenameMember,
-    ChunkRenameSelector, ChunkRenames, CrossRefSelector, DependencyGraphOptions,
-    EmitBrowserHarnessConfig, IntrinsicAliasSelector, LoadJsChunksArgs, LogicalModule,
-    MakesDecorateCallSelector, MaterializeLogicalModulesConfig, Member as SpecMember,
-    MemberOfModuleSelector, PassedToCallSelector, RawMemberSelector, ReadsMemberSelector,
-    SourceMatch, SourceMatchBinding, SourceMatchBindingDetail, SourceMatchClaim,
-    SourceMatchIdentifierMode, SwapVendorChunksConfig, TransformSpec, UnassignedMode,
-    WriteJsTreeConfig,
+    BindingSourceKind, ChunkRenameMember, ChunkRenameSelector, ChunkRenames,
+    DependencyGraphOptions, EmitBrowserHarnessConfig, LoadJsChunksArgs, LogicalModule,
+    MaterializeLogicalModulesConfig, SourceMatchBindingDetail, SourceMatchIdentifierMode,
+    SwapVendorChunksConfig, TransformSpec, UnassignedMode, WriteJsTreeConfig,
 };
 use spec::{MemberEffect, MemberPurity};
 use std::collections::BTreeMap;
+
+/// One fixture package projected from a prebuilt ESM bundle's `replacement` export.
+pub fn bundled_vendor_mark(
+    bundle_path: std::path::PathBuf,
+    exports: &[&str],
+) -> spec::vendor_marks::VendorMark {
+    spec::vendor_marks::VendorMark {
+        identity: "fixture-provider".into(),
+        level: spec::vendor_marks::VendorLevel::BundledPartialSwap(
+            spec::vendor_marks::BundledPartialSwapMark {
+                bundle: spec::vendor_marks::BundledPartialSwapBundle { path: bundle_path },
+                packages: BTreeMap::from([(
+                    "fixture-provider".into(),
+                    spec::vendor_marks::BundledPartialSwapPackage {
+                        version: "1.0.0".into(),
+                        subpath: "replacement.mjs".into(),
+                        bundle_export: "replacement".into(),
+                        namespace: Some("replacement".into()),
+                    },
+                )]),
+                symbols: exports
+                    .iter()
+                    .map(|export| {
+                        (
+                            (*export).into(),
+                            spec::vendor_marks::PartialSwapSymbol {
+                                package: "fixture-provider".into(),
+                                kind: spec::PartialSwapKind::Named,
+                                upstream_export: Some((*export).into()),
+                                local: None,
+                            },
+                        )
+                    })
+                    .collect(),
+            },
+        ),
+    }
+}
+
+/// A three-owner ESM cycle whose initialization is valid only under some priorities.
+pub fn import_priority_fixture(priority: &[&str]) -> FixtureOpts<'static> {
+    FixtureOpts::new(
+        r#"const hub = () => [a, b];
+const a = { dependency: hub, lazy: () => b };
+const b = { dependency: hub };
+console.log(a.dependency === hub, a.lazy() === b, b.dependency === hub);
+"#,
+        vec![
+            logical_module("hub", &[Member::new("hub")]),
+            logical_module("a", &[Member::new("a")]),
+            logical_module("b", &[Member::new("b")]),
+        ],
+    )
+    .with_unassigned_mode(unassigned_mode_inline())
+    .with_import_order(priority)
+}
 
 /// Nested return-value calls and repeated source evaluation exercise the
 /// operation ledger, including a native guard's proof dependency.
@@ -46,6 +105,35 @@ pub fn composed_global_access_fixture() -> FixtureOpts<'static> {
     )
 }
 
+pub const OPAQUE_TRACE_CYCLE_SOURCE: &str = "const trace = [];\nglobalThis.record = (key) => { trace.push(key); };\nconst alpha = (globalThis.record(\"alpha\"), \"A\");\nconst beta = (globalThis.record(\"beta\"), \"B\");\nconst gamma = (globalThis.record(\"gamma\"), \"C\");\nconsole.log(alpha, beta, gamma, trace.slice().sort().join(\",\"));\nexport { alpha, beta, gamma };\n";
+pub const OPAQUE_TRACE_CYCLE_INSTALL: &str = "globalThis.record = (key) => { trace.push(key); };";
+pub const OPAQUE_TRACE_CYCLE_OUTPUT: &str = "A B C alpha,beta,gamma\n";
+
+/// Two-module fixture for the authored opaque trace-cycle commutation cases.
+/// Keep its explicit import priority with the shared source and placement.
+pub fn opaque_trace_cycle_fixture(
+    pairs: Vec<spec::input_contracts::CommutingStatementsContract>,
+) -> FixtureOpts<'static> {
+    FixtureOpts::new(
+        OPAQUE_TRACE_CYCLE_SOURCE,
+        vec![
+            logical_module_with_anon(
+                "probes/outer",
+                &[
+                    Member::new("trace"),
+                    Member::new("alpha"),
+                    Member::new("gamma"),
+                ],
+                &[OPAQUE_TRACE_CYCLE_INSTALL],
+            ),
+            logical_module("probes/inner", &[Member::new("beta")]),
+        ],
+    )
+    .with_unassigned_mode(unassigned_mode_inline())
+    .with_import_order(&["probes/inner", "probes/outer"])
+    .with_commuting_statements("static/app", pairs)
+}
+
 /// One member of a [`LogicalModuleEntry`].
 ///
 /// `name` is the exported name in the materialized module; `selector` pins the
@@ -69,7 +157,6 @@ pub struct BindingGroup {
     adopt_names: Option<FixtureAdoptNames>,
     exports: BTreeMap<&'static str, &'static str>,
     comments: BTreeMap<&'static str, &'static str>,
-    notes: BTreeMap<&'static str, &'static str>,
 }
 
 impl BindingGroup {
@@ -108,11 +195,6 @@ impl BindingGroup {
 
     pub fn with_comments(mut self, comments: &[(&'static str, &'static str)]) -> Self {
         self.comments = comments.iter().copied().collect();
-        self
-    }
-
-    pub fn with_notes(mut self, notes: &[(&'static str, &'static str)]) -> Self {
-        self.notes = notes.iter().copied().collect();
         self
     }
 }
@@ -188,44 +270,6 @@ impl Member {
         }
     }
 
-    /// Pin a member as the entity that **references** the anchor member `@anchor`
-    /// (a delegator / consumer body), re-exported under `name`. `kind` optionally
-    /// narrows to one source-declaration kind (`function_declaration`, …) when
-    /// several source_units reference the anchor.
-    pub fn cross_ref_references(
-        name: &'static str,
-        anchor: &'static str,
-        kind: Option<&'static str>,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                cross_ref: Some(CrossRefSelector {
-                    references: Some(anchor.to_string()),
-                    aliases: None,
-                    kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Pin a member as the var-decl that **aliases** the anchor member
-    /// (`const T = @anchor`), re-exported under `name`.
-    pub fn cross_ref_aliases(name: &'static str, anchor: &'static str) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                cross_ref: Some(CrossRefSelector {
-                    references: None,
-                    aliases: Some(anchor.to_string()),
-                    kind: None,
-                }),
-                ..Default::default()
-            },
-        )
-    }
-
     /// Pin a member as the entity that **reads member `.member`** off an object,
     /// re-exported under `name`. `object` optionally constrains the object the
     /// member is read off (the readable `name:` of another member, the codegen
@@ -251,65 +295,12 @@ impl Member {
         )
     }
 
-    /// Pin a member as the entity **consumed as `module.member`** at a use site
-    /// (`module` an import specifier, `member` an export name), re-exported under
-    /// `name`. `kind` optionally narrows to one source-declaration kind
-    /// (`class_declaration`, …) when several source_units consume the module member.
-    pub fn member_of_module(
-        name: &'static str,
-        module: &'static str,
-        member: &'static str,
-        kind: Option<&'static str>,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                member_of_module: Some(MemberOfModuleSelector {
-                    module: module.to_string(),
-                    member: member.to_string(),
-                    kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Pin a member as the entity **passed as an argument** to a call of a known
-    /// callee — "the class passed to `@object.callee_member(...)`" — re-exported
-    /// under `name`. The `resolves_to`-of-argument primitive: pins a registry-style
-    /// target by the call that names it, not its own body or minified name.
-    /// `object` optionally constrains the callee's receiver (the readable `name:`
-    /// of another member, the registry singleton); `arg_index` optionally pins the
-    /// argument position; `kind` optionally narrows the target's own declaration
-    /// kind (`class_declaration`, …) when several source_units are passed to the callee.
-    pub fn passed_to_call(
-        name: &'static str,
-        callee_member: &'static str,
-        object: Option<&'static str>,
-        arg_index: Option<usize>,
-        kind: Option<&'static str>,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                passed_to_call: Some(PassedToCallSelector {
-                    callee_member: callee_member.to_string(),
-                    object: object.map(str::to_string),
-                    arg_index,
-                    kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
-    }
-
     /// Pin a member as the **callee** of an esbuild `__decorate`-style decorator
     /// application on a pinned class — "the helper that decorates `@class`" —
-    /// re-exported under `name`. The inverse-direction sibling of `passed_to_call`:
-    /// pins the byte-identical decorate-helper copies by the class each decorates,
-    /// not by their own body or minified name. `member` optionally narrows to a
-    /// specific decorated member literal; `kind` optionally narrows the helper's own
-    /// declaration kind (`variable_declarator`).
+    /// re-exported under `name`. Pins the byte-identical decorate-helper copies by
+    /// the class each decorates, not by their own body or minified name. `member`
+    /// optionally narrows to a specific decorated member literal; `kind` optionally
+    /// narrows the helper's own declaration kind (`variable_declarator`).
     pub fn makes_decorate_call(
         name: &'static str,
         class: &'static str,
@@ -329,35 +320,15 @@ impl Member {
         )
     }
 
-    /// Pin a member as an **intrinsic-method alias off the unshadowed global
-    /// `Object`** (`var X = Object.<property>`) referenced by a known helper,
-    /// re-exported under `name`.
-    pub fn intrinsic_alias(
-        name: &'static str,
-        property: &'static str,
-        referenced_by: &'static str,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                intrinsic_alias: Some(IntrinsicAliasSelector {
-                    property: property.to_string(),
-                    referenced_by: referenced_by.to_string(),
-                }),
-                ..Default::default()
-            },
-        )
-    }
-
     /// Attach an author comment to be emitted above the binding's source_unit
-    /// statement in the lowered module body. See `spec::Member::comment`.
+    /// statement in the lowered module body. See `spec::member_selectors::Member::comment`.
     pub fn with_comment(mut self, comment: impl Into<String>) -> Self {
         self.comment = Some(comment.into());
         self
     }
 
     /// Attach a spec-level purity annotation (`pure` / `pure_new`) to the
-    /// binding. See `spec::BindingAnnotation::purity`.
+    /// binding. See `spec::annotations::BindingAnnotation::purity`.
     pub fn with_purity(mut self, purity: MemberPurity) -> Self {
         self.purity = Some(purity);
         self
@@ -371,7 +342,7 @@ impl Member {
     }
 
     /// Attach a spec-level local-effect annotation to the binding. See
-    /// `spec::BindingAnnotation::effect`.
+    /// `spec::annotations::BindingAnnotation::effect`.
     pub fn with_effect(mut self, effect: MemberEffect) -> Self {
         self.effect = Some(effect);
         self
@@ -379,14 +350,14 @@ impl Member {
 
     /// Assert that this stable local function retains its fresh record argument
     /// and defers its callback graph. See
-    /// `spec::BindingAnnotation::retained_record_factory`.
+    /// `spec::annotations::BindingAnnotation::retained_record_factory`.
     pub fn with_retained_record_factory(mut self) -> Self {
         self.retained_record_factory = true;
         self
     }
 
     /// Assert that these calls store callback arguments without invoking them
-    /// synchronously. See `spec::BindingAnnotation::no_sync_callback_members`.
+    /// synchronously. See `spec::annotations::BindingAnnotation::no_sync_callback_members`.
     pub fn with_no_sync_callback_members(mut self, members: &[&str]) -> Self {
         self.no_sync_callback_members =
             members.iter().map(|member| (*member).to_string()).collect();
@@ -420,7 +391,7 @@ fn source_match_binding(local: impl Into<String>, name: impl Into<String>) -> So
     }
 }
 
-/// Newtype over `spec::AnonymousStatement` so the harness keeps its
+/// Newtype over `spec::annotations::AnonymousStatement` so the harness keeps its
 /// `::exact` / `::alpha_all` / `.with_comment` builder spelling.
 #[derive(Clone)]
 struct FixtureAnonymousStatement(AnonymousStatement);
@@ -572,10 +543,6 @@ fn fixture_annotations(
             annotations.entry(public.to_string()).or_default().comment =
                 Some((*comment).to_string());
         }
-        for (local, note) in &group.notes {
-            let public = group.exports.get(local).copied().unwrap_or(local);
-            annotations.entry(public.to_string()).or_default().note = Some((*note).to_string());
-        }
     }
     annotations
 }
@@ -607,6 +574,11 @@ fn logical_module_entry(
             note: None,
         }
     })
+}
+
+/// Binding-name members with the same defaults as repeated `Member::new` calls.
+pub fn binding_members<const N: usize>(names: [&'static str; N]) -> [Member; N] {
+    names.map(Member::new)
 }
 
 pub fn logical_module(path: &str, members: &[Member]) -> LogicalModuleEntry {
@@ -697,6 +669,12 @@ pub struct FixtureOpts<'a> {
     pub raw_spec_keys: Vec<(&'a str, serde_json::Value)>,
     pub source: &'a str,
     pub logical_modules: Vec<LogicalModuleEntry>,
+    /// Fixture-authored priority overrides keyed by chunk. Without a main
+    /// chunk override, `build_spec` uses the order in which `logical_modules`
+    /// were authored. Catchall and generated atomic owners must be named
+    /// explicitly in the complete priority; the helper never guesses whether
+    /// they are emitted or consults a graph or gate to invent positions.
+    pub import_order: BTreeMap<String, Vec<spec::ModulePath>>,
     /// Optional `chunk_renames` entry for this chunk. When set, the
     /// spec's top-level `chunk_renames` map carries the rename
     /// members; the materializer applies them in-place to bindings
@@ -750,22 +728,38 @@ pub struct FixtureOpts<'a> {
     /// built via [`ChunkExportPurityBuilder`]. Default empty.
     pub chunk_export_purity: &'a [(&'a str, spec::ChunkExportPurity)],
     /// Author-conditioned captured-value inputs keyed by their defining chunk.
-    pub value_inputs: Vec<(String, Vec<spec::ValueInputContract>)>,
+    pub value_inputs: Vec<(String, Vec<spec::input_contracts::ValueInputContract>)>,
     /// Source-selected native-operation identity premises keyed by provider.
-    pub native_operation_inputs: Vec<(String, Vec<spec::NativeOperationInputContract>)>,
-    pub initializer_call_effect_inputs:
-        Vec<(String, Vec<spec::InitializerCallEffectInputContract>)>,
+    pub native_operation_inputs: Vec<(
+        String,
+        Vec<spec::input_contracts::NativeOperationInputContract>,
+    )>,
+    pub initializer_call_effect_inputs: Vec<(
+        String,
+        Vec<spec::input_contracts::InitializerCallEffectInputContract>,
+    )>,
     /// Exact-site imported primitive-array spread premises keyed by consumer.
-    pub imported_primitive_array_spread_inputs:
-        Vec<(String, Vec<spec::ImportedPrimitiveArraySpreadInputContract>)>,
+    pub imported_primitive_array_spread_inputs: Vec<(
+        String,
+        Vec<spec::input_contracts::ImportedPrimitiveArraySpreadInputContract>,
+    )>,
     /// Source-selected exact native callee identity premises keyed by provider.
-    pub native_call_identity_inputs: Vec<(String, Vec<spec::NativeCallIdentityInputContract>)>,
-    pub argument_inputs: Vec<(String, Vec<spec::ArgumentInputContract>)>,
-    pub no_accessor_install_callables: Vec<(String, Vec<spec::NoAccessorInstallCallableContract>)>,
+    pub native_call_identity_inputs: Vec<(
+        String,
+        Vec<spec::input_contracts::NativeCallIdentityInputContract>,
+    )>,
+    pub argument_inputs: Vec<(String, Vec<spec::input_contracts::ArgumentInputContract>)>,
+    pub no_accessor_install_callables: Vec<(
+        String,
+        Vec<spec::input_contracts::NoAccessorInstallCallableContract>,
+    )>,
     /// Author-certified commuting source-unit pairs keyed by their chunk.
-    pub commuting_statements: Vec<(String, Vec<spec::CommutingStatementsContract>)>,
+    pub commuting_statements: Vec<(
+        String,
+        Vec<spec::input_contracts::CommutingStatementsContract>,
+    )>,
     /// Additional vendor marks keyed by chunk ID, for report and rewrite cases.
-    pub vendor_marks: &'a [(&'a str, spec::VendorMark)],
+    pub vendor_marks: &'a [(&'a str, spec::vendor_marks::VendorMark)],
     /// Keep only `chunk_id` in the materialization artifact while retaining
     /// the full chunk table, exercising incomplete-artifact fallback.
     pub prune_other_chunks: bool,
@@ -777,8 +771,9 @@ pub struct FixtureOpts<'a> {
 impl<'a> FixtureOpts<'a> {
     pub fn new(source: &'a str, logical_modules: Vec<LogicalModuleEntry>) -> Self {
         // Default mode is `catchall_file` — most fixtures exercise the
-        // residual-module emission path and rely on
-        // `static/app/modules/residual/unhandled.js` being written.
+        // residual-module emission path and rely on a residual file being
+        // written. If that owner is emitted, name its actual module path in
+        // `with_import_order`; the default path is not itself the owner path.
         // Tests that exercise `InlineInEntry` semantics override with
         // [`unassigned_mode_inline`]; tests that exercise per-group modules
         // override with [`unassigned_mode_per_atomic_group`] or
@@ -790,6 +785,7 @@ impl<'a> FixtureOpts<'a> {
             raw_spec_keys: Vec::new(),
             source,
             logical_modules,
+            import_order: BTreeMap::new(),
             chunk_renames: None,
             chunk_id: "static/app",
             unassigned_mode: unassigned_mode_catchall_file(None),
@@ -857,7 +853,7 @@ impl<'a> FixtureOpts<'a> {
     pub fn with_value_inputs(
         mut self,
         chunk: impl Into<String>,
-        inputs: Vec<spec::ValueInputContract>,
+        inputs: Vec<spec::input_contracts::ValueInputContract>,
     ) -> Self {
         self.value_inputs.push((chunk.into(), inputs));
         self
@@ -867,7 +863,7 @@ impl<'a> FixtureOpts<'a> {
     pub fn with_native_operation_inputs(
         mut self,
         chunk: impl Into<String>,
-        inputs: Vec<spec::NativeOperationInputContract>,
+        inputs: Vec<spec::input_contracts::NativeOperationInputContract>,
     ) -> Self {
         self.native_operation_inputs.push((chunk.into(), inputs));
         self
@@ -876,7 +872,7 @@ impl<'a> FixtureOpts<'a> {
     pub fn with_initializer_call_effect_inputs(
         mut self,
         chunk: impl Into<String>,
-        inputs: Vec<spec::InitializerCallEffectInputContract>,
+        inputs: Vec<spec::input_contracts::InitializerCallEffectInputContract>,
     ) -> Self {
         self.initializer_call_effect_inputs
             .push((chunk.into(), inputs));
@@ -886,7 +882,7 @@ impl<'a> FixtureOpts<'a> {
     pub fn with_imported_primitive_array_spread_inputs(
         mut self,
         chunk: impl Into<String>,
-        inputs: Vec<spec::ImportedPrimitiveArraySpreadInputContract>,
+        inputs: Vec<spec::input_contracts::ImportedPrimitiveArraySpreadInputContract>,
     ) -> Self {
         self.imported_primitive_array_spread_inputs
             .push((chunk.into(), inputs));
@@ -896,7 +892,7 @@ impl<'a> FixtureOpts<'a> {
     pub fn with_native_call_identity_inputs(
         mut self,
         chunk: impl Into<String>,
-        inputs: Vec<spec::NativeCallIdentityInputContract>,
+        inputs: Vec<spec::input_contracts::NativeCallIdentityInputContract>,
     ) -> Self {
         self.native_call_identity_inputs
             .push((chunk.into(), inputs));
@@ -906,7 +902,7 @@ impl<'a> FixtureOpts<'a> {
     pub fn with_argument_inputs(
         mut self,
         chunk: impl Into<String>,
-        inputs: Vec<spec::ArgumentInputContract>,
+        inputs: Vec<spec::input_contracts::ArgumentInputContract>,
     ) -> Self {
         self.argument_inputs.push((chunk.into(), inputs));
         self
@@ -915,7 +911,7 @@ impl<'a> FixtureOpts<'a> {
     pub fn with_no_accessor_install_callables(
         mut self,
         chunk: impl Into<String>,
-        callables: Vec<spec::NoAccessorInstallCallableContract>,
+        callables: Vec<spec::input_contracts::NoAccessorInstallCallableContract>,
     ) -> Self {
         self.no_accessor_install_callables
             .push((chunk.into(), callables));
@@ -925,7 +921,7 @@ impl<'a> FixtureOpts<'a> {
     pub fn with_commuting_statements(
         mut self,
         chunk: impl Into<String>,
-        pairs: Vec<spec::CommutingStatementsContract>,
+        pairs: Vec<spec::input_contracts::CommutingStatementsContract>,
     ) -> Self {
         self.commuting_statements.push((chunk.into(), pairs));
         self
@@ -952,7 +948,10 @@ impl<'a> FixtureOpts<'a> {
         self
     }
 
-    pub fn with_vendor_marks(mut self, vendor_marks: &'a [(&'a str, spec::VendorMark)]) -> Self {
+    pub fn with_vendor_marks(
+        mut self,
+        vendor_marks: &'a [(&'a str, spec::vendor_marks::VendorMark)],
+    ) -> Self {
         self.vendor_marks = vendor_marks;
         self
     }
@@ -1008,6 +1007,22 @@ impl<'a> FixtureOpts<'a> {
         self
     }
 
+    /// Set the complete explicit priority for this fixture's main chunk.
+    /// Generated owners (for example `__auto/residual_groups/0000`) belong
+    /// here when the fixture selects an atomic-group residual mode.
+    pub fn with_import_order(mut self, priority: &[&str]) -> Self {
+        self.import_order
+            .insert(self.chunk_id.to_string(), fixture_module_paths(priority));
+        self
+    }
+
+    /// Override another materialized chunk's complete explicit priority.
+    pub fn with_chunk_import_order(mut self, chunk_id: &str, priority: &[&str]) -> Self {
+        self.import_order
+            .insert(chunk_id.to_string(), fixture_module_paths(priority));
+        self
+    }
+
     /// Extra files to mirror into the materialized app root post-run.
     pub fn with_extra_files(mut self, extra_files: &'a [(&'a str, &'a str)]) -> Self {
         self.extra_files = extra_files;
@@ -1019,10 +1034,6 @@ impl<'a> FixtureOpts<'a> {
 /// entry — unclaimed bindings stay inline in the chunk's entry file.
 pub fn unassigned_mode_inline() -> UnassignedMode {
     UnassignedMode::InlineInEntry
-}
-
-fn source_unit_selector(yaml: &str) -> spec::SourceUnitSelector {
-    serde_yaml::from_str(yaml).expect("valid source-unit selector")
 }
 
 /// Hex SHA-256 of fixture `source`, as `audited_source_sha256` fields record it.
@@ -1057,30 +1068,50 @@ pub fn source_match_module_yaml(statement: &str, local: &str, name: &str) -> Str
 
 /// `commuting_statements` endpoint: the anonymous statement matching
 /// `statement` exactly.
-pub fn anonymous_source_unit(statement: &str) -> spec::SourceUnitSelector {
-    spec::SourceUnitSelector::SourceMatch(source_match_selector(statement, &[]))
+pub fn anonymous_source_unit(statement: &str) -> spec::input_contracts::SourceUnitSelector {
+    spec::input_contracts::SourceUnitSelector::SourceMatch(source_match_selector(statement, &[]))
 }
 
-/// `commuting_statements` endpoint: `binding`'s declaration inside the
-/// statement matching `statement` exactly.
-pub fn declared_source_unit(statement: &str, binding: &str) -> spec::SourceUnitSelector {
-    spec::SourceUnitSelector::SourceMatch(source_match_selector(statement, &[binding]))
-}
-
-/// `commuting_statements` endpoint: the source unit of an already resolved
-/// logical member.
-pub fn member_source_unit(module: &str, name: &str) -> spec::SourceUnitSelector {
-    source_unit_selector(&format!(
-        "resolved_member:\n  module: {module}\n  name: {name}\n"
+/// Select `binding`'s declaration inside the statement matching `statement` exactly.
+pub fn declared_source_unit(
+    statement: &str,
+    binding: &str,
+) -> spec::input_contracts::SourceUnitSelector {
+    spec::input_contracts::SourceUnitSelector::SourceMatch(source_match_selector(
+        statement,
+        &[binding],
     ))
+}
+
+/// Select the source unit of an already resolved logical member.
+pub fn member_source_unit(module: &str, name: &str) -> spec::input_contracts::SourceUnitSelector {
+    spec::input_contracts::SourceUnitSelector::ResolvedMember(spec::ResolvedMemberSelector {
+        module: module.to_owned(),
+        name: name.to_owned(),
+    })
+}
+
+/// Tie an audited operation to the full source capture.
+pub fn native_operation_input(
+    source: &str,
+    selector: spec::input_contracts::SourceUnitSelector,
+    operation: spec::NativeOperationKind,
+    note: &str,
+) -> spec::input_contracts::NativeOperationInputContract {
+    spec::input_contracts::NativeOperationInputContract {
+        selector,
+        operation,
+        audited_source_sha256: source_sha256(source),
+        note: Some(note.to_owned()),
+    }
 }
 
 /// One `commuting_statements` entry over two endpoint selectors.
 pub fn commuting_pair(
-    a: spec::SourceUnitSelector,
-    b: spec::SourceUnitSelector,
-) -> spec::CommutingStatementsContract {
-    spec::CommutingStatementsContract {
+    a: spec::input_contracts::SourceUnitSelector,
+    b: spec::input_contracts::SourceUnitSelector,
+) -> spec::input_contracts::CommutingStatementsContract {
+    spec::input_contracts::CommutingStatementsContract {
         a,
         b,
         note: Some("Neutral fixture; neither statement observes the other.".to_owned()),
@@ -1130,23 +1161,6 @@ impl ChunkExportPurityBuilder {
 
     pub fn with_pure_exports(mut self, exports: &[&str]) -> Self {
         self.purity.pure_exports = exports.iter().map(|s| (*s).to_string()).collect();
-        self
-    }
-
-    /// Assert construction through the listed exports is pure, while
-    /// constructor argument expressions retain their own effects.
-    pub fn with_pure_new_exports(mut self, exports: &[&str]) -> Self {
-        self.purity.pure_new_exports = exports.iter().map(|s| (*s).to_string()).collect();
-        self
-    }
-
-    /// Assert member calls on the named namespace exports are pure
-    /// (see `spec::ChunkExportPurity::pure_members`).
-    pub fn with_pure_members(mut self, export: &str, members: &[&str]) -> Self {
-        self.purity.pure_members.insert(
-            export.to_string(),
-            members.iter().map(|s| (*s).to_string()).collect(),
-        );
         self
     }
 
@@ -1335,6 +1349,14 @@ pub(super) fn build_spec(opts: &FixtureOpts<'_>, setup: &PreparedFixture) -> Tra
             unassigned_mode_catchall_file(None),
         );
     }
+    let mut import_order = BTreeMap::from([(
+        chunk_id.to_string(),
+        authored_import_order(&opts.logical_modules),
+    )]);
+    for (extra_chunk, modules) in opts.extra_chunk_logical_modules {
+        import_order.insert((*extra_chunk).to_string(), authored_import_order(modules));
+    }
+    import_order.extend(opts.import_order.clone());
     let mut chunk_analysis_options = if opts.dataflow_aware_s_chain
         || opts.trusted_dataflow_summaries
         || opts.local_property_effects
@@ -1476,11 +1498,16 @@ pub(super) fn build_spec(opts: &FixtureOpts<'_>, setup: &PreparedFixture) -> Tra
             .map(|(chunk_id, mark)| ((*chunk_id).to_string(), mark.clone()))
             .collect(),
         logical_modules,
+        import_order,
         chunk_renames,
         unassigned_mode,
         chunk_analysis_options,
         chunk_export_purity,
-        swap_vendor_chunks: SwapVendorChunksConfig::default(),
+        swap_vendor_chunks: SwapVendorChunksConfig {
+            output_manifest_path: Some(setup.out_root.join("reports/vendor_swaps.json")),
+            output_wrapper_dir: Some(setup.out_root.join("app/vendors/generated")),
+            ..Default::default()
+        },
         materialize_logical_modules: MaterializeLogicalModulesConfig {
             prune_other_chunks: opts.prune_other_chunks,
             report_out_dir: Some(setup.report_root.clone()),
@@ -1498,6 +1525,25 @@ pub(super) fn build_spec(opts: &FixtureOpts<'_>, setup: &PreparedFixture) -> Tra
             }
         }),
     }
+}
+
+fn fixture_module_paths(paths: &[&str]) -> Vec<spec::ModulePath> {
+    paths
+        .iter()
+        .map(|path| {
+            spec::ModulePath::parse(path, "")
+                .expect("fixture import order paths are valid ModulePaths")
+        })
+        .collect()
+}
+
+fn authored_import_order(modules: &[LogicalModuleEntry]) -> Vec<spec::ModulePath> {
+    modules
+        .iter()
+        .map(|(path, _)| {
+            spec::ModulePath::parse(path, "").expect("fixture module paths are valid ModulePaths")
+        })
+        .collect()
 }
 
 /// A single-member chunk-renames spec mapping the binding `from_binding` to the
@@ -1553,37 +1599,24 @@ pub fn chunk_renames(entries: &[ChunkRenameEntry]) -> ChunkRenames {
     }
 }
 
-/// Build a single-member chunk-renames body that carries a `purity` annotation
-/// for the renamed binding. Covers the MobX-style `cx -> getMobxGlobalState`
-/// idiom where the rename target must be marked `pure` so the peel doesn't
-/// induce a cycle.
-pub fn chunk_rename_with_purity(
+/// Annotate static calls through one selected binding as pure.
+pub fn chunk_rename_with_pure_members(
     rename_to: &str,
     from_binding: &str,
     kind: Option<&'static str>,
-    purity: MemberPurity,
+    members: &[&str],
 ) -> ChunkRenames {
-    let mut annotations = BTreeMap::new();
-    annotations.insert(
+    let mut entry = ChunkRenameEntry::new(rename_to, from_binding);
+    entry.kind = kind;
+    let mut renames = chunk_renames(&[entry]);
+    renames.annotations.insert(
         rename_to.to_string(),
         BindingAnnotation {
-            purity,
+            pure_members: members.iter().map(|name| (*name).to_string()).collect(),
             ..Default::default()
         },
     );
-    let members = vec![ChunkRenameMember {
-        name: Some(rename_to.to_string()),
-        selector: ChunkRenameSelector {
-            binding: BindingSelector {
-                name: from_binding.to_string(),
-                kind: parse_kind(kind),
-            },
-        },
-    }];
-    ChunkRenames {
-        members,
-        annotations,
-    }
+    renames
 }
 
 /// One fixture exercising a no-match, an ambiguous selector and a duplicate

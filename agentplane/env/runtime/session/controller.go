@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 
-	"github.com/agentydragon/ducktape/agentplane/env/oneoff"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
-	lifecycle "github.com/agentydragon/ducktape/agentplane/env/runtime/lifecycle"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/retained"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
+	lifecycle "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/oneoff"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/journal"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -101,7 +103,6 @@ func (c *sessionLifecycleController) Reconcile(ctx context.Context, _ *zap.Logge
 		current.Sealed = false
 		current.SealUID = ""
 		current.SealCursor = 0
-		current.Delivered = false
 		current.AcknowledgementPresent = false
 		current.AcknowledgementSealed = false
 		current.AcknowledgementCursor = 0
@@ -121,11 +122,11 @@ func (c *sessionLifecycleController) Reconcile(ctx context.Context, _ *zap.Logge
 			return op.Err()
 		}
 	}
-	if input.SetupRequested && current.SetupOperationID == "" {
+	if input.Setup == sessionpb.SetupState_SETUP_STATE_RUNNING && current.SetupOperationID == "" {
 		s.mu.Lock()
 		script, job := string(s.record.SetupScript), s.setupJob
 		s.mu.Unlock()
-		if script != "" && job == nil && input.Setup == sessionpb.SetupState_SETUP_STATE_RUNNING {
+		if script != "" && job == nil {
 			op, startErr := s.startOperation(&s.setupJob, func(ctx context.Context) error { return s.runSetup(ctx, script) })
 			if op != nil {
 				current.SetupOperationID = op.ID()
@@ -186,9 +187,19 @@ func (c *sessionLifecycleController) Reconcile(ctx context.Context, _ *zap.Logge
 		s.reconciliations = s.reconciliations[1:]
 		s.mu.Unlock()
 		if _, startErr := s.startOperation(&s.inspection, func(ctx context.Context) error {
+			if pending.inputOnly {
+				err := pending.adapter.(harness.InputRecoveryAdapter).RecoverInputs(ctx)
+				if err != nil && !errors.Is(err, context.Canceled) {
+					zap.L().Warn("Codex input recovery could not establish delivery", zap.String("session", s.id), zap.Error(err))
+				}
+				if errors.Is(err, journal.ErrFailed) {
+					return err
+				}
+				return nil
+			}
 			report, err := pending.adapter.Reconcile(ctx, pending.turnID, false)
 			if err == nil {
-				err = s.Emit(ctx, observation(report), pending.sources)
+				err = s.Emit(ctx, harness.Observation(report), pending.sources)
 			}
 			if err != nil {
 				s.mu.Lock()
@@ -208,7 +219,11 @@ func (c *sessionLifecycleController) Reconcile(ctx context.Context, _ *zap.Logge
 	}
 	if current.Phase != Halted {
 		if err := s.dispatchControl(ctx); err != nil {
-			return err
+			if desiredState.Mode == lifecycle.Running || !errors.Is(err, journal.ErrFailed) {
+				return err
+			}
+			// A failed journal cannot dispatch retained controls, but native
+			// halt and process cleanup must still reach their barriers.
 		}
 	}
 	if desiredState.Mode != lifecycle.Running {
@@ -295,10 +310,9 @@ func (c *sessionLifecycleController) Reconcile(ctx context.Context, _ *zap.Logge
 		current.PreFenceSettled = s.preFenceSettled(current)
 		fenceReady := outer.Generation == desiredState.Generation && outer.NativeStopped && outer.Stage >= lifecycle.Sealing
 		if current.PreFenceSettled && fenceReady && desiredState.SealUID != "" {
-			s.closeAdmission(desiredState.Generation)
 			if s.journal.SealState() == nil {
 				if _, err := s.startOperation(&s.sealing, func(ctx context.Context) error {
-					return s.sealJournal(ctx)
+					return s.sealJournal(ctx, desiredState)
 				}); err != nil {
 					current.Error = err.Error()
 					return write()
@@ -312,7 +326,6 @@ func (c *sessionLifecycleController) Reconcile(ctx context.Context, _ *zap.Logge
 		current.Sealed = false
 		current.SealUID = ""
 		current.SealCursor = 0
-		current.Delivered = false
 		current.AcknowledgementPresent = false
 		current.AcknowledgementSealed = false
 		current.AcknowledgementCursor = 0
@@ -327,7 +340,6 @@ func (c *sessionLifecycleController) Reconcile(ctx context.Context, _ *zap.Logge
 			current.AcknowledgementPresent = found
 			current.AcknowledgementSealed = ack.Sealed
 			current.AcknowledgementCursor = ack.Cursor
-			current.Delivered = found && ack.Sealed && ack.Cursor == seal.Cursor
 		}
 		return write()
 	}
@@ -375,7 +387,7 @@ func (c *sessionLifecycleController) Reconcile(ctx context.Context, _ *zap.Logge
 						s.deps.fail(failure)
 						return failure
 					}
-					if failure := s.Emit(s.deps.ctx, observation(&eventpb.HarnessLaunchFailed{Reason: err.Error()}), nil); failure != nil {
+					if failure := s.Emit(s.deps.ctx, harness.Observation(&eventpb.HarnessLaunchFailed{Reason: err.Error()}), nil); failure != nil {
 						s.deps.fail(failure)
 						return failure
 					}

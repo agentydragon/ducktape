@@ -17,3 +17,11 @@
 .plaid-spend-panel {
   spacing: 5px;
 }
+#panel .panel-button .plaid-spend-panel .system-status-icon {
+  padding: 0;
+  margin: 0;
+}
+
+.popup-inactive-menu-item.plaid-spend-read-only:insensitive {
+  color: inherit;
+}

@@ -17,10 +17,11 @@ import {
   ExecutorKind,
   type ActionGroup,
   type ActionRequest,
-} from "../../../action_service/action_service_pb";
+} from "../../../action_service/api/contracts/action_service_pb";
 import { ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
-import { answerApi, mount, request, send, TestNdjsonWatch, unmountLast, type Sent } from "./testing/harness";
+import { IdentitySchema } from "../../../proto/identity_pb";
+import { answerApi, button, mount, request, send, TestNdjsonWatch, unmountLast, type Sent } from "./testing/harness";
 import { actionRequestUpsertProtoJson } from "./testing/proto_fixtures";
 
 const ROW = request(ActionState.DECISION_PENDING, 21);
@@ -96,7 +97,7 @@ it("opens cached stream details without a reload and Back returns to the origina
 
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe(`/actions/${ROW.id}`);
   expect(fetched(sent)).toBe(false);
-  expect(container.textContent).toContain("Exact arguments");
+  expect(container.querySelector(".agentplane-command-call")).not.toBeNull();
   expect(container.textContent).toContain("exact-command");
 
   const back = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === "Back");
@@ -106,15 +107,39 @@ it("opens cached stream details without a reload and Back returns to the origina
   expect(container.textContent).toContain("Thread contents remain open");
 });
 
-it("renders an Action's human-facing label on the full details page", async () => {
+it("uses the operation heading once and keeps the caller's justification and stored arguments", async () => {
   const row = clone(ActionRequestSchema, ROW);
   row.action = create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_list_in_namespace" });
   row.arguments = { namespace: "tofu-controller" };
+  row.title = "List pods in namespace tofu-controller";
+  row.description = "Check whether the controller restarted after the rollout.";
   serve({ stored: row });
   const container = await mount(<App initialPath={`/actions/${row.id}`} />);
 
-  await vi.waitFor(() => expect(container.textContent).toContain("List pods in namespace tofu-controller"));
+  await vi.waitFor(() => expect(container.textContent).toContain(row.title));
+  expect(container.textContent?.split(row.title)).toHaveLength(2);
+  expect(container.textContent).toContain(row.description);
   expect(container.textContent).not.toContain("kubernetes_admin / pods_list_in_namespace");
+  expect(container.textContent).not.toContain("Exact arguments");
+
+  const raw = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!raw) throw new Error("missing the Raw switch");
+  await act(async () => raw.click());
+  expect(container.textContent).toContain("Exact arguments");
+  expect(container.textContent).toContain('"namespace": "tofu-controller"');
+});
+
+it("keeps an Identity caller's pending detail reviewable with its UID", async () => {
+  const row = clone(ActionRequestSchema, ROW);
+  row.caller = undefined;
+  row.callerIdentity = create(IdentitySchema, { name: "fake-detail-workload", uid: "fake-detail-workload-uid" });
+  serve({ stored: row });
+  const container = await mount(<App initialPath={`/actions/${row.id}`} />);
+
+  await vi.waitFor(() => expect(container.textContent).toContain("fake-detail-workload-uid"));
+  expect(container.textContent).toContain("Requested by Identity fake-detail-workload · UID fake-detail-workload-uid");
+  expect(button(container, "Approve").disabled).toBe(false);
+  expect(button(container, "Deny").disabled).toBe(false);
 });
 
 it.each([
@@ -161,7 +186,7 @@ it("stays on action details when a decision fails", async () => {
   });
 
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe(`/actions/${ROW.id}`);
-  expect(container.textContent).toContain("Exact arguments");
+  expect(container.querySelector(".agentplane-command-call")).not.toBeNull();
 });
 
 it("keeps a direct action link on its terminal receipt after a successful decision", async () => {
@@ -188,7 +213,7 @@ it("loads uncached deep links and falls back to the Actions page on Back", async
   const container = await mount(<App initialPath={`/actions/${ROW.id}`} />);
   await send([]);
   await vi.waitFor(() => expect(fetched(sent)).toBe(true));
-  await vi.waitFor(() => expect(container.textContent).toContain("Exact arguments"));
+  await vi.waitFor(() => expect(container.textContent).toContain("exact-command"));
 
   const back = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === "Back");
   if (!back) throw new Error("missing action detail Back button");
@@ -285,6 +310,7 @@ async function finishOlderReadAfterWatch(newer: ActionRequest): Promise<{ contai
     return response.promise;
   });
   const container = await mount(<App initialPath={`/actions/${ROW.id}`} />);
+  await send([]);
   await act(async () => {
     TestNdjsonWatch.current!.sendUpsertFrames([actionRequestUpsertProtoJson(newer)]);
   });

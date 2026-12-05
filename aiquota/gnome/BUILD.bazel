@@ -1,9 +1,9 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
-load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
+load("//gnome:devkit.bzl", "gnome_devkit")
 
 pkg_files(
     name = "extension_files",
@@ -11,11 +11,15 @@ pkg_files(
     # truth: the zip target, local devkit launcher, and render tests all
     # consume this package mapping.
     srcs = [
+        "dbus/daemon.xml",
+        "dbus/shell-test.xml",
         "extension.js",
         "icons/claude-symbolic.svg",
         "icons/openai-symbolic.svg",
         "icons/zai-symbolic.svg",
         "metadata.json",
+        "prefs.js",
+        "schemas/org.gnome.shell.extensions.aiquota.gschema.xml",
         "stylesheet.css",
     ],
     strip_prefix = strip_prefix.from_pkg(),
@@ -41,6 +45,7 @@ pkg_zip(
     srcs = [
         ":extension_files",
         ":shared_presentation_file",
+        "//gnome:dbus",
     ],
     out = "aiquota.zip",
     visibility = ["//visibility:public"],
@@ -50,6 +55,7 @@ js_library(
     name = "fake_daemon",
     testonly = True,
     srcs = ["fake-daemon.js"],
+    data = ["dbus/fake-control.xml"],
     deps = ["//gnome/testing:fake_daemon_js"],
 )
 
@@ -67,15 +73,15 @@ py_test(
         ":fake_daemon",
         "//aiquota/testing:fixtures",
     ],
+    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath :aiquota_zip)"},
     requires_docker = True,
     tags = ["visual"],
     deps = [
         "//:conftest",
         "//aiquota/testing:quota_fixtures",
-        "//devinfra/oci",
         "//devinfra/testing:output_writer",
-        "//gnome/test_image:gnome_shell_test",
         "//gnome/testing:fake_daemon",
+        "//gnome/testing:fixtures",  # keep: pytest_plugins
         "//gnome/testing:session",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -83,18 +89,10 @@ py_test(
     ],
 )
 
-# Local iteration: install the bazel-built extension zip into the user's
-# gnome-shell extension dir and launch a nested devkit shell.
-sh_binary(
+gnome_devkit(
     name = "devkit",
-    srcs = ["devkit.sh"],
-    args = [
-        "$(rlocationpath :aiquota_zip)",
-        "$(rlocationpath //aiquota:desktop_bin)",
-    ],
-    data = [
-        ":aiquota_zip",
-        "//aiquota:desktop_bin",
-    ],
-    use_bash_launcher = True,
+    daemon = "//aiquota:desktop_bin",
+    extension_zip = ":aiquota_zip",
+    fixture_env = "AI_QUOTA_FIXTURE",
+    uuid = "aiquota@allegedly.works",
 )

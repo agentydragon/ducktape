@@ -1,8 +1,5 @@
-# HYBRID INFRASTRUCTURE
 # Talos cluster control plane currently runs on OVH Kimsufi bare metal.
 # Machine secrets are persistent across cluster lifecycles; see talos-machine-secrets.tf.
-
-# LOCALS: Shared configuration for all nodes
 
 locals {
   # Persistent machine secrets and client credentials.
@@ -20,22 +17,16 @@ locals {
   # Proxmox network configuration
   proxmox_gateway = "10.2.0.1"
 
-  # Stable Talos endpoint used for post-bootstrap client configuration reads.
-  # Stage 3 (OVH storage tiering): point this at the new SYS-1 control plane so the
-  # former KS-5 control plane can be demoted without leaving this reference on a worker.
-  # The bootstrap/kubeconfig resources below ignore_changes on this so the repoint
-  # does NOT re-trigger a cluster bootstrap.
+  # Stable Talos endpoint used for post-bootstrap client configuration reads. The
+  # bootstrap/kubeconfig resources below ignore_changes on it, so repointing it does
+  # NOT re-trigger a cluster bootstrap.
   primary_controlplane_ip     = data.ovh_dedicated_server.kimsufi["ovh-ns1001419"].ip
   kubeconfig_cluster_endpoint = "https://api.${var.cluster_domain}:6443"
-
-  # Total expected node count (for health checks)
-  expected_node_count = length(local.proxmox_nodes) + length(local.active_kimsufi_servers) + length(local.active_kimsufi_cp_servers) + length(local.home_nodes)
 
   # All controlplane endpoints (for talosconfig).
   all_controlplane_ips = concat(
     [for k, v in local.proxmox_nodes : v.ip if v.type == "controlplane"],
     [for k, v in data.ovh_dedicated_server.kimsufi : v.ip if local.active_kimsufi_servers[k].role == "controlplane"],
-    [for k, v in data.ovh_dedicated_server.kimsufi_cp : v.ip],
   )
 
   # Containerd registry mirrors. The mirror endpoints still name the retired
@@ -250,10 +241,7 @@ locals {
   }
 }
 
-# TALOS BOOTSTRAP & KUBECONFIG
-
-# Bootstrap etcd. This resource records the already-bootstrapped cluster; the
-# endpoint is now an OVH control plane.
+# Bootstrap etcd. This resource records the already-bootstrapped cluster.
 resource "talos_machine_bootstrap" "cluster" {
   client_configuration = local.client_configuration
   endpoint             = local.primary_controlplane_ip
@@ -261,13 +249,11 @@ resource "talos_machine_bootstrap" "cluster" {
 
   depends_on = [
     talos_machine_configuration_apply.kimsufi,
-    talos_machine_configuration_apply.kimsufi_cp,
   ]
 
-  # The cluster is already bootstrapped. Re-pointing primary_controlplane_ip
-  # (Stage 2 CP reshuffle) must NOT force this resource to re-run bootstrap against a
-  # new node — that would fail on an already-bootstrapped cluster. Bootstrap is a
-  # one-time event; ignore endpoint/node drift.
+  # Re-pointing primary_controlplane_ip must NOT force this resource to re-run bootstrap
+  # against a new node — that would fail on an already-bootstrapped cluster. Bootstrap is
+  # a one-time event; ignore endpoint/node drift.
   lifecycle {
     ignore_changes = [endpoint, node]
   }
@@ -295,8 +281,6 @@ data "talos_client_configuration" "cluster" {
   endpoints            = local.all_controlplane_ips
 }
 
-# LOCAL FILES
-
 # Write kubeconfig to file (patched with real IP for external access)
 resource "local_file" "kubeconfig" {
   content = replace(
@@ -310,6 +294,7 @@ resource "local_file" "kubeconfig" {
 
 # Write talosconfig to file
 resource "local_file" "talosconfig" {
-  content  = data.talos_client_configuration.cluster.talos_config
-  filename = "${path.module}/talosconfig.yml"
+  content         = data.talos_client_configuration.cluster.talos_config
+  filename        = "${path.module}/talosconfig.yml"
+  file_permission = "0600"
 }

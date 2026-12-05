@@ -1,18 +1,16 @@
 use debundle_e2e_graph_support::GraphFixture;
+use debundle_e2e_support::{process, run_debundle, runner_path};
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
 use tempfile::TempDir;
 
 fn run_json(command: &mut Command) -> Value {
-    let output = command.output().expect("run debundle CLI");
-    assert!(
-        output.status.success(),
-        "stdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = debundle_e2e_support::process::debundle_output(command)
+        .unwrap_or_else(|err| panic!("{err}"));
+    process::assert_success(&output);
     serde_json::from_slice(&output.stdout).expect("JSON invocation output")
 }
 
@@ -209,11 +207,10 @@ fn print_only_reports_tree_roots_without_creating_outputs() {
     let config = temp.path().join("tree config.yaml");
     let modules = temp.path().join("module tree");
     let vendor_marks = temp.path().join("vendor marks.yaml");
-    let package_root = temp.path().join("pkg ;$(touch package-marker)");
+    let package_root = temp.path().join("pkg=archive ;$(touch package-marker)");
     let package_root_argument = format!("synthetic={}", package_root.display());
 
-    let mut command = fixture.process(&[
-        "run",
+    let mut command = fixture.runner_process(&[
         "--tree-config",
         config.to_str().unwrap(),
         "--tree-modules",
@@ -232,6 +229,11 @@ fn print_only_reports_tree_roots_without_creating_outputs() {
     assert_eq!(record["requested_proof"], "full_pipeline_requested");
     assert_eq!(record["write_scope"][0]["scope"], "tree_output");
     let argv = record["argv"].as_array().unwrap();
+    assert_eq!(
+        Path::new(argv[0].as_str().unwrap()),
+        runner_path().canonicalize().unwrap()
+    );
+    assert_eq!(argv[1], "--tree-config");
     for (flag, path) in [
         ("--tree-config", config.to_string_lossy().as_ref()),
         ("--tree-modules", modules.to_string_lossy().as_ref()),
@@ -270,6 +272,7 @@ fn print_only_reports_tree_roots_without_creating_outputs() {
         package_root.to_string_lossy().as_ref()
     );
     assert_shell_command_round_trips(&record);
+    assert_eq!(replay_printed(&record)["argv"], record["argv"]);
     assert!(!out_root.exists());
     assert!(!temp.path().join("should-not-exist").exists());
     assert!(!temp.path().join("also-not-created").exists());
@@ -322,11 +325,7 @@ fn print_only_edit_and_capture_report_consistent_plans() {
         "--invocation-out",
         invocation_path.to_str().unwrap(),
     ]);
-    assert!(
-        captured.status.success(),
-        "{}",
-        String::from_utf8_lossy(&captured.stderr)
-    );
+    process::assert_success(&captured);
     let actual: Value = serde_json::from_slice(&fs::read(&invocation_path).unwrap()).unwrap();
     assert_eq!(actual["argv"], preview["argv"]);
     assert_eq!(actual["arguments"], preview["arguments"]);
@@ -368,12 +367,9 @@ fn option_looking_positional_text_after_double_dash_survives_capture_and_replay(
         .args(argv[1..].iter().map(|value| value.as_str().unwrap()))
         .current_dir(record["cwd"].as_str().unwrap())
         .env_remove("DEBUNDLE_MODULES");
-    let replayed = replay.output().expect("replay invocation argv");
-    assert!(
-        replayed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&replayed.stderr)
-    );
+    let replayed = debundle_e2e_support::process::debundle_output(&mut replay)
+        .unwrap_or_else(|err| panic!("{err}"));
+    process::assert_success(&replayed);
     let outcome: Value = serde_json::from_slice(&replayed.stdout).unwrap();
     assert_eq!(outcome["comment"], "--invocation-out");
 }
@@ -573,17 +569,46 @@ fn cluster_default_limit_and_all_replay_without_conflicting_flags() {
 #[test]
 fn flat_transform_ignores_tree_environment_defaults_in_replay() {
     let fixture = GraphFixture::new("const value = 1;", &[]);
-    let mut command = fixture.process(&["run", "--spec", "not-read.yaml", "--print-invocation"]);
+    let mut command = fixture.runner_process(&["--spec", "not-read.yaml", "--print-invocation"]);
     command.env("DEBUNDLE_TREE_SOURCE_ROOT", "inherited-source");
     command.env("DEBUNDLE_OUT", "inherited-output");
     let record = run_json(&mut command);
     let argv = record["argv"].as_array().unwrap();
-    assert!(
-        !argv
-            .iter()
-            .any(|value| value == "--tree-source-root" || value == "--out-root")
+    assert_eq!(
+        Path::new(argv[0].as_str().unwrap()),
+        runner_path().canonicalize().unwrap()
     );
+    assert_eq!(argv[1], "--spec");
+    assert!(!argv.iter().any(|value| value == "--tree-source-root"
+        || value == "--out-root"
+        || value == "--projection-root"
+        || value == "--apply-projection"
+        || value == "--analysis"));
     assert_eq!(replay_printed(&record)["argv"], record["argv"]);
+}
+
+#[test]
+fn authoring_cli_does_not_accept_run_as_a_subcommand() {
+    let result = run_debundle(&["run", "--help"]);
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("unrecognized subcommand 'run'"), "{stderr}");
+}
+
+#[test]
+fn explicit_projection_root_requires_projection_input() {
+    let fixture = GraphFixture::new("const value = 1;", &[]);
+    let output = debundle_e2e_support::process::debundle_output(&mut fixture.runner_process(&[
+        "--spec",
+        "not-read.yaml",
+        "--projection-root",
+        ".",
+        "--print-invocation",
+    ]))
+    .unwrap_or_else(|err| panic!("{err}"));
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("--apply-projection"), "{error}");
 }
 
 #[test]
@@ -596,10 +621,14 @@ fn explicit_flat_tree_conflicts_are_refused_before_dispatch() {
         "--tree-source-root",
         "--out-root",
     ] {
-        let output = fixture
-            .process(&["run", "--spec", "not-read.yaml", flag, "explicit"])
-            .output()
-            .unwrap();
+        let output =
+            debundle_e2e_support::process::debundle_output(&mut fixture.runner_process(&[
+                "--spec",
+                "not-read.yaml",
+                flag,
+                "explicit",
+            ]))
+            .unwrap_or_else(|err| panic!("{err}"));
         assert!(!output.status.success());
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(
@@ -607,19 +636,17 @@ fn explicit_flat_tree_conflicts_are_refused_before_dispatch() {
             "{error}"
         );
     }
-    let output = fixture
-        .process(&[
-            "spec",
-            "project-analysis",
-            "--spec",
-            "not-read.yaml",
-            "--tree-modules",
-            "explicit",
-            "--out",
-            "not-written",
-        ])
-        .output()
-        .unwrap();
+    let output = debundle_e2e_support::process::debundle_output(&mut fixture.process(&[
+        "spec",
+        "project-analysis",
+        "--spec",
+        "not-read.yaml",
+        "--tree-modules",
+        "explicit",
+        "--out",
+        "not-written",
+    ]))
+    .unwrap_or_else(|err| panic!("{err}"));
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(

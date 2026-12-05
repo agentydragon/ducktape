@@ -1,6 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
@@ -33,9 +34,10 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/app/frontend:client",
-        "//agentplane/mcp_edge:connection_service_pb",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:response_fields",
+        "//agentplane/mcp_edge/api/connection:connection_service_pb",
         "//agentplane/proto:identity_pb",
     ],
 )
@@ -46,15 +48,14 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":connection_service_client",
-        ":service_accounts",
-        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/app/frontend:client",
-        "//agentplane/app/frontend:time_ago",
-        "//agentplane/mcp_edge:connection_service_pb",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:response_fields",
+        "//agentplane/app/frontend/ui:time_ago",
+        "//agentplane/mcp_edge/api/connection:connection_service_pb",
     ],
 )
 
@@ -68,11 +69,11 @@ agentplane_vitest_test(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/vitest",
-        "//agentplane/action_service:action_service_pb",
+        "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions/testing:harness",
         "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/app/frontend/connections/testing:test_support",
-        "//agentplane/mcp_edge:connection_service_pb",
+        "//agentplane/mcp_edge/api/connection:connection_service_pb",
         "//agentplane/proto:identity_pb",
     ],
 )
@@ -82,12 +83,10 @@ ts_library(
     srcs = ["caller_grants.tsx"],
     tsconfig = TSCONFIG,
     deps = [
-        ":service_accounts",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app/frontend/actions:policy",
-        "//agentplane/app/frontend/bindings:table",
+        "//agentplane/app/frontend/policy:table",
         "//agentplane/app/frontend/policy:watch",
         "//agentplane/proto:identity_pb",
         "//util/frontend:help_tooltip",
@@ -126,15 +125,15 @@ ts_library(
         ":caller_grants",
         ":connection_service_client",
         ":management_css",
-        ":service_accounts",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app/frontend:client",
-        "//agentplane/app/frontend:inline_name",
-        "//agentplane/app/frontend:stream_reader",
-        "//agentplane/app/frontend:watch_stream",
-        "//agentplane/mcp_edge:connection_service_pb",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:watch_collection",
+        "//agentplane/app/frontend/transport:watch_stream",
+        "//agentplane/app/frontend/ui:inline_name",
+        "//agentplane/mcp_edge/api/connection:connection_service_pb",
+        "//agentplane/proto:code_pb",
         "//agentplane/proto:identity_pb",
     ],
 )
@@ -143,7 +142,6 @@ agentplane_vitest_test(
     name = "management_test",
     srcs = ["management.test.tsx"],
     deps = [
-        ":connection_service_client",
         ":management",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
@@ -153,7 +151,10 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/actions/testing:harness",
         "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/app/frontend/connections/testing:test_support",
-        "//agentplane/mcp_edge:connection_service_pb",
+        "//agentplane/mcp_edge/api/connection:connection_service_pb",
+        "//agentplane/proto:code_pb",
         "//agentplane/proto:identity_pb",
     ],
 )
+
+check_vitest_specs()

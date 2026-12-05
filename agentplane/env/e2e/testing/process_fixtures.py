@@ -14,19 +14,19 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from testcontainers.core import testcontainers_config
 
-from agentplane.env.config import Endpoint
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.gateway import Gateway
+from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.env.e2e.testing.model_config import model_config
-from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
+from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.native.claude.testing.messages import AnthropicMessages
 from agentplane.native.codex.testing.responses import OpenAIResponses
 from agentplane.proto import session_pb2
 from devinfra.oci.oci import load_oci_image
-from third_party.containers import debian_slim, ryuk
-from util.testing.container_logs import LoggedContainer
+from testing.container_logs import LoggedContainer
+from testing.ryuk import load_ryuk_image
+from third_party.containers import debian_slim
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -97,7 +97,7 @@ def pid1_container(
     command: list[str], directory: Path, environment: dict[str, str], allow_user_namespaces: bool = False
 ) -> LoggedContainer:
     """Run the production Runtime and its pinned harnesses in a private Pod-like PID namespace."""
-    load_oci_image(ryuk.LAYOUT_RLOCATION, image_ref=testcontainers_config.ryuk_image)
+    load_ryuk_image()
     debian_image = load_oci_image(debian_slim.LAYOUT_RLOCATION)
     config = json.loads(Path(command[2]).read_text())
     runtime = Path(command[0]).absolute()
@@ -185,8 +185,7 @@ async def start_runner(
 ) -> AsyncIterator[Callable[..., Awaitable[RunnerProcess]]]:
     """Start a runner process on the test's state directory; it returns once the runner is connected."""
     started: list[RunnerProcess] = []
-    ingress = Endpoint(target=history_service.ingress_target, bearer=await history_service.writer_token(WRITER))
-    async with model_config() as model_endpoint:
+    async with history_ingress(history_service.ingress_target) as ingress, model_config() as model_endpoint:
 
         async def start(
             *,
@@ -201,6 +200,7 @@ async def start_runner(
             command = launches.runner_command(
                 harness,
                 endpoint.origin,
+                sandbox=gateway.sandbox.identity,
                 state_dir=tmp_path / "state",
                 control=gateway.endpoint,
                 ingress=ingress,
@@ -217,7 +217,7 @@ async def start_runner(
             await asyncio.to_thread(container.__enter__)
             runner = RunnerProcess(container)
             started.append(runner)
-            connected = asyncio.create_task(gateway.control.connect(gateway.endpoint, launches.SANDBOX.uid))
+            connected = asyncio.create_task(gateway.control.connect(gateway.endpoint, gateway.sandbox.uid))
             exited = asyncio.create_task(runner.wait())
             try:
                 done, _ = await asyncio.wait((connected, exited), return_when=asyncio.FIRST_COMPLETED)

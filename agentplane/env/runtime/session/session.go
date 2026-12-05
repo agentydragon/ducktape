@@ -8,15 +8,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 
-	"github.com/agentydragon/ducktape/agentplane/env/oneoff"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/oneoff"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/scripts"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/journal"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/retained"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
-	"github.com/agentydragon/ducktape/agentplane/env/scripts"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/cosi-project/runtime/pkg/state"
@@ -51,7 +51,7 @@ type Session struct {
 	activeTurn                                             string
 	setup                                                  sessionpb.SetupState
 	launch                                                 sessionpb.LaunchOutcome
-	failure                                                *uint64
+	harnessFailure                                         *uint64
 	setupJob, stopping                                     *oneoff.Operation
 	connection                                             *nativeConnection
 	work                                                   sync.WaitGroup
@@ -70,7 +70,7 @@ type Session struct {
 	codexExitEpoch  uint64
 }
 
-// Session dependencies name only the capabilities that one session needs. The Runner
+// Session dependencies name only the capabilities that one session needs. The Environment Runtime
 // admission barrier and registry are deliberately absent.
 type sessionDependencies struct {
 	admission          lifecycle.EnvironmentAdmissionGuard
@@ -90,20 +90,21 @@ type sessionDependencies struct {
 	publish            func(*Session, bool)
 	signalOperation    func(string) error
 	changed            func()
+	summaryChanged     func()
 	fail               func(error)
 }
 
 func newSession(deps sessionDependencies, id string, record *retained.Record, journal *journal.Journal) *Session {
 	s := &Session{deps: deps, id: id, record: record, journal: journal, pending: map[string]bool{}, dispatched: map[string]bool{}, controlDispatches: map[string]chan struct{}{}, interrupts: map[string]string{}, launch: sessionpb.LaunchOutcome_LAUNCH_OUTCOME_PENDING, setup: sessionpb.SetupState_SETUP_STATE_NOT_REQUIRED}
-	if retained.HasSetupScript(record) {
+	if len(record.SetupScript) != 0 {
 		s.setup = sessionpb.SetupState_SETUP_STATE_RUNNING
 	}
 	s.connection = &nativeConnection{deps: nativeConnectionDependencies{
 		ctx: deps.ctx, journal: journal,
 		send:       func(ctx context.Context, frame json.RawMessage) error { return s.sendNative(ctx, deps.ctx, frame) },
 		afterBatch: s.wake,
-		stderr: func(ctx context.Context, text string) error {
-			return s.Emit(ctx, observation(&eventpb.HarnessStderr{Text: text}), nil)
+		stderr: func(ctx context.Context, data []byte) error {
+			return s.Emit(ctx, harness.Observation(&eventpb.HarnessStderr{Data: data}), nil)
 		},
 		ended: s.harnessEnded, fail: deps.fail,
 	}}
@@ -208,6 +209,10 @@ func (s *Session) load(ctx context.Context) error {
 	for _, c := range commands {
 		s.pending[c.CommandId] = true
 	}
+	s.harnessFailure, err = s.journal.LatestHarnessFailureCursor(ctx)
+	if err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -219,17 +224,17 @@ func (s *Session) recover(ctx context.Context) error {
 	setup := s.setup
 	s.mu.Unlock()
 	if setup == sessionpb.SetupState_SETUP_STATE_RUNNING {
-		if err := s.Emit(ctx, observation(&eventpb.SetupInterrupted{}), nil); err != nil {
+		if err := s.Emit(ctx, harness.Observation(&eventpb.SetupInterrupted{}), nil); err != nil {
 			return err
 		}
 	}
 	if s.journal.RecoveryState().HarnessRunning {
-		if err := s.Emit(ctx, observation(&eventpb.HarnessLost{}), nil); err != nil {
+		if err := s.Emit(ctx, harness.Observation(&eventpb.HarnessLost{}), nil); err != nil {
 			return err
 		}
 	}
 	if turn := s.Session().ActiveTurnID; turn != "" {
-		if err := s.completeTurn(ctx, &eventpb.TurnCompleted{TurnId: turn, Status: eventpb.TurnStatus_TURN_STATUS_PROCESS_LOST, Error: "the runner restarted while the turn was active"}, nil); err != nil {
+		if err := s.completeTurn(ctx, &eventpb.TurnCompleted{TurnId: turn, Status: eventpb.TurnStatus_TURN_STATUS_PROCESS_LOST, Error: "the Environment Runtime restarted while the turn was active"}, nil); err != nil {
 			return err
 		}
 	}
@@ -239,7 +244,7 @@ func (s *Session) recover(ctx context.Context) error {
 	}
 	for _, record := range commands {
 		if record.Command.GetInterruptTurn() != nil && !record.DispatchPlanned {
-			if err := s.NoopCommand(ctx, record.Command.CommandId, "the target turn is no longer active after the runner restarted", nil); err != nil {
+			if err := s.NoopCommand(ctx, record.Command.CommandId, "the target turn is no longer active after the Environment Runtime restarted", nil); err != nil {
 				return err
 			}
 		}
@@ -332,24 +337,30 @@ func (s *Session) stopProcess(ctx context.Context) error {
 }
 
 // sealJournal fails the commands never dispatched and seals the journal, once the harness has stopped.
-func (s *Session) sealJournal(ctx context.Context) error {
+func (s *Session) sealJournal(ctx context.Context, expected lifecycle.EnvironmentDesired) error {
 	// Serialize sealing with command admission. An interrupt admitted while a
 	// lameduck halt is in progress must either be dispatched before halt completes
 	// or be durably settled before the journal is sealed.
 	s.admitMu.Lock()
 	defer s.admitMu.Unlock()
-	if s.cutoff == nil {
-		s.cutoff = &admissionCutoff{live: true}
+	if expected.Mode == lifecycle.Running || expected.SealUID == "" {
+		return errors.New("journal sealing requires a shutdown revision and seal UID")
 	}
+	// A reconcile can retain an old revision across successor adoption. Reopen
+	// holds admitMu too, so obsolete work cannot close or reseal its successor.
+	current, found, err := lifecycle.ReadEnvironmentDesired(ctx, s.deps.state)
+	if err != nil {
+		return err
+	}
+	if !found || current != expected {
+		return nil
+	}
+	s.closeAdmissionLocked(expected.Generation)
 	if err := s.settleUndispatched(ctx, "the Sandbox was quiesced before this command was dispatched"); err != nil {
 		return err
 	}
 	s.cutoff.settled = true
-	uid := s.deps.environmentState().IncarnationUID
-	if uid == "" {
-		return errors.New("environment incarnation is not bound")
-	}
-	_, err := s.journal.Seal(ctx, uid)
+	_, err = s.journal.Seal(ctx, expected.SealUID)
 	return err
 }
 

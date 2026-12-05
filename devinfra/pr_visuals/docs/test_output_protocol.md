@@ -33,28 +33,27 @@ must be present in the same result. Records and payload paths are independent
 of the test framework. The Python writer hashes the JSON-encoded tuple
 `[case_id, checkpoint, role]` for safe filenames; collectors use the fields,
 not those filenames, as identity. A producer must not publish the same tuple
-twice in one test result. In particular, use distinct checkpoints for multiple
-captures by one case.
+twice in one test result. Publish the complete payload before atomically exposing
+its record. Use distinct checkpoints for multiple captures by one case.
 
 The `screenshot` role is a PNG and is eligible for visual review. Other roles
 are collected as outputs but are not compared or uploaded as screenshot images.
 The full logical identity is repository, canonical Bazel target label, case ID,
 checkpoint, and role. Invocation, configuration, run, shard, attempt, status, and
 CAS URI describe an observation, not the identity. A case moving to another
-shard keeps its identity; different cases cannot collide by choosing the same
-checkpoint.
+shard keeps its identity. Distinct shards claiming the same logical identity in
+one configured run conflict even when their payload bytes match.
 
 Python tests can use the `test_outputs` pytest fixture to bind the full
 repository-relative node ID automatically. `VisualPage.capture()` uses that
-binding and takes an optional checkpoint. Python code outside pytest can call
-`devinfra.testing.output_writer.publish_output` with an explicit case ID. Other
-frameworks and languages may implement the same record format; no pytest naming
-convention is required by the collector.
-Use `publish_file` (or the fixture's `publish_file` method) for an existing
-file; it retains the source suffix and uses the same duplicate-claim checks.
+binding and takes an optional checkpoint. Python code outside pytest can
+construct `BoundTestOutputs(output_dir, case_id)` from
+`devinfra.testing.output_writer` and use the same methods.
+Other frameworks and languages may implement the same record format with their
+own case IDs.
+The `publish_file` method retains an existing file's suffix and uses the same
+duplicate-claim checks.
 
-For already-materialized undeclared outputs, `local_output_result` reads a
-completed output tree with caller-supplied result provenance and summary;
-`collect_materialized_outputs` applies the same identity, shard, retry, and
-coverage validation used for BuildBuddy results. Its source types also allow
-other adapters to supply record bytes and payload references directly.
+Source adapters can pass result provenance, summaries, record bytes, and payload
+references directly to `collect_materialized_outputs`. It applies the same
+identity, shard, retry, and coverage validation used for BuildBuddy results.

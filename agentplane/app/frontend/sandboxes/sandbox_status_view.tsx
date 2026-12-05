@@ -3,8 +3,7 @@ import { create, toJson } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { type JSX, type ReactNode, useEffect, useMemo, useState } from "react";
 
-import type { ThreadView } from "../threads/client";
-import { EnvironmentTargetSchema } from "../../../proto/identity_pb";
+import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 import {
   EnvironmentDescriptorSchema,
   OperatingMode,
@@ -12,16 +11,14 @@ import {
   SandboxPhase,
 } from "../../../environments/v1/environment_service_pb";
 
-import { displayableError } from "../client";
-import { getEnvironmentRuntimeStatus } from "./client";
-import { harnessLabel } from "../model_catalog";
+import { displayableError } from "../transport/client";
+import { getRuntimeDiagnostics } from "./client";
+import { harnessLabel } from "../sessions/model_catalog";
 import {
   EnvironmentRuntimeLifecycleBlockerKind,
   EnvironmentRuntimeLifecycleMode,
   EnvironmentRuntimeLifecycleStage,
-  type Harness as ProtoHarness,
   ProcessState,
-  SessionExecutionState,
   type EnvironmentRuntimeLifecycleStatus,
   type EnvironmentRuntimeStatus,
 } from "../../../proto/session_pb";
@@ -29,7 +26,7 @@ import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
 import { IdleSuspendInput } from "./idle_suspend";
 import { JsonView } from "../../../../util/frontend/json_view";
 import { deleting } from "./lifecycle";
-import { RawSwitch } from "../raw_switch";
+import { RawSwitch } from "../ui/raw_switch";
 import {
   containerStatuses,
   podIp,
@@ -39,8 +36,8 @@ import {
   sandboxSummary,
   type ContainerStatus,
   type RawCondition,
-} from "../sandbox_status";
-import { TimeAgo } from "../time_ago";
+} from "./sandbox_status";
+import { TimeAgo } from "../ui/time_ago";
 import { WakeOnSendCheckbox } from "./wake_on_send";
 
 function Ago({ value }: { value: string | null }): JSX.Element {
@@ -58,6 +55,7 @@ function ConditionsTable({ conditions }: { conditions: RawCondition[] }): JSX.El
             <Table.Th>Reason</Table.Th>
             <Table.Th>Message</Table.Th>
             <Table.Th>Transition</Table.Th>
+            <Table.Th>Generation</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -79,8 +77,8 @@ function ConditionsTable({ conditions }: { conditions: RawCondition[] }): JSX.El
                     · probed <TimeAgo value={condition.lastProbeTime} />
                   </>
                 )}
-                {condition.observedGeneration !== null && ` · generation ${condition.observedGeneration}`}
               </Table.Td>
+              <Table.Td>{condition.observedGeneration ?? "—"}</Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>
@@ -241,7 +239,7 @@ function Detail({ label, help, children }: { label: string; help?: string; child
   );
 }
 
-/** The Sandbox as a whole: where it stands, what it runs as, and the two settings an operator changes. */
+/** The Sandbox as a whole: where it stands and the settings an operator changes. */
 function SandboxDetails({
   sandbox,
   onError,
@@ -257,14 +255,7 @@ function SandboxDetails({
       <Table.Tbody>
         <Detail label="State">{sandboxSummary(sandbox).label}</Detail>
         <Detail label="Created">{createdAt ? <TimeAgo value={timestampDate(createdAt)} /> : "—"}</Detail>
-        {sandbox.configuration?.preset && <Detail label="Preset">{sandbox.configuration?.preset}</Detail>}
-        <Detail
-          label="ServiceAccount"
-          help="The subject its policy bindings name. Two sandboxes sharing an account share what they may do."
-        >
-          {sandbox.executionAccount?.account?.namespace ?? sandbox.target!.namespace}/
-          {sandbox.executionAccount?.account?.name ?? sandbox.target!.name}
-        </Detail>
+        {sandbox.configuration?.preset && <Detail label="Launch preset">{sandbox.configuration?.preset}</Detail>}
         <Detail label="Wake on message" help="A message to one of its Sessions resumes it while suspended.">
           <WakeOnSendCheckbox sandbox={sandbox} disabled={deleting(sandbox)} onError={onError} />
         </Detail>
@@ -312,22 +303,6 @@ function processStateLabel(state: ProcessState): string {
     case ProcessState.STOPPING:
       return "Stopping";
     case ProcessState.UNSPECIFIED:
-      return "Unspecified";
-  }
-  return "Unknown";
-}
-
-function executionStateLabel(state: SessionExecutionState): string {
-  switch (state) {
-    case SessionExecutionState.DORMANT:
-      return "Dormant";
-    case SessionExecutionState.PREPARING:
-      return "Preparing";
-    case SessionExecutionState.READY:
-      return "Ready";
-    case SessionExecutionState.FAILED:
-      return "Failed";
-    case SessionExecutionState.UNSPECIFIED:
       return "Unspecified";
   }
   return "Unknown";
@@ -401,10 +376,6 @@ function lifecycleBlockerLabel(kind: EnvironmentRuntimeLifecycleBlockerKind): st
   return "unknown barrier";
 }
 
-function runtimeHarnessLabel(harness: ProtoHarness): string {
-  return harnessLabel(harness);
-}
-
 function EnvironmentRuntimeLifecycleCard({ lifecycle }: { lifecycle: EnvironmentRuntimeLifecycleStatus }): JSX.Element {
   const blocker = lifecycle.blocker;
   const stage = lifecycleStageLabel(lifecycle.stage);
@@ -455,12 +426,6 @@ function EnvironmentRuntimeLifecycleCard({ lifecycle }: { lifecycle: Environment
                 In-flight admissions · {blocker.admissions}
               </Text>
             )}
-            {blocker.kind === EnvironmentRuntimeLifecycleBlockerKind.JOURNAL_SEAL && (
-              <Text size="xs" c="dimmed">
-                Journal seal · {blocker.journalSealPresent ? blocker.journalSealUid || "present" : "not present"}
-                {blocker.expectedJournalSealUid && ` · expected ${blocker.expectedJournalSealUid}`}
-              </Text>
-            )}
             {blocker.kind === EnvironmentRuntimeLifecycleBlockerKind.INGRESS_ACKNOWLEDGEMENT && (
               <Text size="xs" c="dimmed">
                 {blocker.acknowledgementPresent
@@ -468,14 +433,15 @@ function EnvironmentRuntimeLifecycleCard({ lifecycle }: { lifecycle: Environment
                   : `No acknowledgement · final cursor ${blocker.journalSealCursor}`}
               </Text>
             )}
-            {blocker.kind === EnvironmentRuntimeLifecycleBlockerKind.INGRESS_ACKNOWLEDGEMENT &&
-              blocker.expectedJournalSealUid &&
-              blocker.journalSealUid !== blocker.expectedJournalSealUid && (
-                <Text size="xs" c="dimmed">
-                  Journal seal · {blocker.journalSealPresent ? blocker.journalSealUid || "present" : "not present"}
-                  {` · expected ${blocker.expectedJournalSealUid}`}
-                </Text>
-              )}
+            {(blocker.kind === EnvironmentRuntimeLifecycleBlockerKind.JOURNAL_SEAL ||
+              (blocker.kind === EnvironmentRuntimeLifecycleBlockerKind.INGRESS_ACKNOWLEDGEMENT &&
+                blocker.expectedJournalSealUid &&
+                blocker.journalSealUid !== blocker.expectedJournalSealUid)) && (
+              <Text size="xs" c="dimmed">
+                Journal seal · {blocker.journalSealPresent ? blocker.journalSealUid || "present" : "not present"}
+                {blocker.expectedJournalSealUid && ` · expected ${blocker.expectedJournalSealUid}`}
+              </Text>
+            )}
             {blocker.finalizersPending && (
               <Text size="xs" c="dimmed">
                 Native process cleanup finalizer is still present.
@@ -494,86 +460,89 @@ function EnvironmentRuntimeLifecycleCard({ lifecycle }: { lifecycle: Environment
 }
 
 type EnvironmentRuntimeDiagnosticsState =
-  | { kind: "loading" }
   | { kind: "available"; value: EnvironmentRuntimeStatus; observedAt: string }
   | { kind: "unavailable"; reason: string }
   | { kind: "suspended" };
 
 function EnvironmentRuntimeDiagnostics({
   sandbox,
-  threads,
   active,
 }: {
   sandbox: EnvironmentDescriptor;
-  threads: ThreadView[];
   active: boolean;
 }): JSX.Element {
-  const [state, setState] = useState<EnvironmentRuntimeDiagnosticsState>({ kind: "loading" });
   const [refreshVersion, setRefreshVersion] = useState(0);
   const { namespace: sandboxNamespace, name: sandboxName, uid: sandboxUID } = sandbox.target!;
   const target = useMemo(
     () => create(EnvironmentTargetSchema, { namespace: sandboxNamespace, name: sandboxName, uid: sandboxUID }),
     [sandboxNamespace, sandboxName, sandboxUID]
   );
+  // A re-read leaves the last outcome for this target on screen until its own outcome replaces it.
+  const [outcome, setOutcome] = useState<{
+    target: EnvironmentTarget;
+    state: EnvironmentRuntimeDiagnosticsState;
+  } | null>(null);
+  const [reading, setReading] = useState(false);
   useEffect(() => {
     if (!active) return;
     if (
       sandbox.observedState?.phase === SandboxPhase.SUSPENDED ||
       sandbox.observedState?.operatingMode === OperatingMode.SUSPENDED
     ) {
-      setState({ kind: "suspended" });
+      setOutcome({ target, state: { kind: "suspended" } });
+      setReading(false);
       return;
     }
     let current = true;
-    setState({ kind: "loading" });
-    void getEnvironmentRuntimeStatus(target).then(
-      (value) => {
-        if (current) setState({ kind: "available", value, observedAt: new Date().toISOString() });
-      },
-      (reason: unknown) => {
-        if (current) setState({ kind: "unavailable", reason: displayableError(reason) });
-      }
+    setReading(true);
+    const settle = (state: EnvironmentRuntimeDiagnosticsState): void => {
+      if (!current) return;
+      setOutcome({ target, state });
+      setReading(false);
+    };
+    void getRuntimeDiagnostics(target).then(
+      (value) => settle({ kind: "available", value, observedAt: new Date().toISOString() }),
+      (reason: unknown) => settle({ kind: "unavailable", reason: displayableError(reason) })
     );
     return () => {
       current = false;
     };
   }, [active, refreshVersion, target, sandbox.observedState?.operatingMode, sandbox.observedState?.phase]);
-  const threadsById = new Map(threads.map((thread) => [thread.metadata.threadId, thread]));
-
+  const state = outcome?.target === target ? outcome.state : null;
   return (
     <Stack gap="xs" data-testid="sandbox-environment-runtime-diagnostics">
       <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
         <div>
           <Title order={5}>Runtime diagnostics</Title>
           <Text size="xs" c="dimmed">
-            Read-only snapshot of Runtime lifecycle, process, and Session state.
+            Read-only snapshot of Runtime lifecycle and harness process diagnostics.
           </Text>
         </div>
         <Button
           size="xs"
           variant="subtle"
-          disabled={state.kind === "loading" || state.kind === "suspended"}
+          disabled={reading || state?.kind === "suspended"}
           onClick={() => setRefreshVersion((version) => version + 1)}
         >
           Refresh
         </Button>
       </Group>
-      {state.kind === "loading" && (
+      {state === null && (
         <Text size="sm" role="status" c="dimmed">
           Loading Runtime diagnostics…
         </Text>
       )}
-      {state.kind === "suspended" && (
+      {state?.kind === "suspended" && (
         <Text size="sm" role="status" c="dimmed">
           Sandbox suspended. Runtime diagnostics are unavailable until it is running.
         </Text>
       )}
-      {state.kind === "unavailable" && (
+      {state?.kind === "unavailable" && (
         <Text size="sm" role="status" c="dimmed">
           Runtime diagnostics unavailable: {state.reason}
         </Text>
       )}
-      {state.kind === "available" && (
+      {state?.kind === "available" && (
         <Stack gap="xs">
           <Text size="xs" c="dimmed">
             Snapshot read <TimeAgo value={state.observedAt} />
@@ -597,7 +566,7 @@ function EnvironmentRuntimeDiagnostics({
                 <Paper key={process.processId} withBorder p="sm" radius="md">
                   <Stack gap={4}>
                     <Group justify="space-between" wrap="wrap" gap="xs">
-                      <Text fw={600}>{runtimeHarnessLabel(process.harness)}</Text>
+                      <Text fw={600}>{harnessLabel(process.harness)}</Text>
                       <Badge>{processStateLabel(process.state)}</Badge>
                     </Group>
                     <Text size="sm">PID {process.pid === undefined ? "not started" : process.pid.toString()}</Text>
@@ -613,48 +582,6 @@ function EnvironmentRuntimeDiagnostics({
               ))}
             </Stack>
           )}
-          {state.value.sessions.length === 0 ? (
-            <Text size="sm" c="dimmed">
-              No Sessions reported.
-            </Text>
-          ) : (
-            <Stack gap="xs">
-              <Title order={6}>Sessions</Title>
-              {state.value.sessions.map((session) => {
-                const title = threadsById.get(session.sessionId)?.metadata.name?.trim();
-                return (
-                  <Paper key={session.sessionId} withBorder p="sm" radius="md">
-                    <Stack gap={4}>
-                      <Group justify="space-between" wrap="wrap" gap="xs">
-                        <Text fw={600} style={{ overflowWrap: "anywhere" }}>
-                          {title || session.sessionId}
-                        </Text>
-                        <Badge>{executionStateLabel(session.executionState)}</Badge>
-                      </Group>
-                      {title && (
-                        <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                          Session ID · {session.sessionId}
-                        </Text>
-                      )}
-                      <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                        Process ID · {session.processId ?? "—"}
-                      </Text>
-                      <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                        Native Session ID · {session.nativeSessionId ?? "—"}
-                      </Text>
-                      <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                        Active turn · {session.activeTurnId ?? "—"}
-                      </Text>
-                      <Text size="xs" c="dimmed">
-                        Failure cursor · {session.failureCursor?.toString() ?? "—"}
-                        {session.busy ? " · Work in progress" : ""}
-                      </Text>
-                    </Stack>
-                  </Paper>
-                );
-              })}
-            </Stack>
-          )}
         </Stack>
       )}
     </Stack>
@@ -664,12 +591,10 @@ function EnvironmentRuntimeDiagnostics({
 /** The Sandbox's state and settings, what Kubernetes reports of it, and what its runner reports. */
 export function StatusView({
   sandbox,
-  threads,
   active,
   onError,
 }: {
   sandbox: EnvironmentDescriptor;
-  threads: ThreadView[];
   active: boolean;
   onError: (message: string | null) => void;
 }): JSX.Element {
@@ -687,7 +612,7 @@ export function StatusView({
           <KubernetesStatus sandbox={sandbox} />
         </>
       )}
-      <EnvironmentRuntimeDiagnostics sandbox={sandbox} threads={threads} active={active} />
+      <EnvironmentRuntimeDiagnostics sandbox={sandbox} active={active} />
     </Stack>
   );
 }

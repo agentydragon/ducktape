@@ -20,15 +20,15 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// The BUILD target supplies runfiles paths for the loader and image descriptors.
-var loaderRlocation, postgresRlocation, ryukRlocation string
+// The BUILD target supplies the loader and image references and their runfiles paths.
+var loaderRlocation, postgresImage, postgresRlocation, ryukImage, ryukRlocation string
 
 const (
-	postgresImage = "postgres:18"
-	postgresUser  = "postgres"
-	postgresPass  = "postgres"
-	postgresDB    = "postgres"
-	ryukImage     = "testcontainers/ryuk:0.14.0"
+	startupTimeout = 3 * time.Minute
+
+	postgresUser = "postgres"
+	postgresPass = "postgres"
+	postgresDB   = "postgres"
 	// templateDB is the copy of the migrated database that Clone copies.
 	templateDB = "migrated_template"
 )
@@ -39,15 +39,15 @@ type Database struct {
 	container testcontainers.Container
 
 	mu sync.Mutex
-	// admin creates and drops the clones; nil until the first Clone.
+	// admin creates and drops clones once the template is ready.
 	admin  *sql.DB
 	clones int
 }
 
-// RunIntegrationTests starts the PostgreSQL fixture, then runs the package tests and closes the fixture.
+// runIntegrationTests starts the PostgreSQL fixture, then runs the package tests and closes the fixture.
 // Startup and migrations share a three-minute bound; tests run without that startup deadline.
-func RunIntegrationTests(migrate func(context.Context, *sql.DB) error, run func(*Database) int) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+func runIntegrationTests(migrate func(context.Context, *sql.DB) error, run func(*Database) int) int {
+	ctx, cancel := context.WithTimeout(context.Background(), startupTimeout)
 	database, err := Start(ctx, migrate)
 	cancel()
 	if err != nil {
@@ -63,6 +63,33 @@ func RunIntegrationTests(migrate func(context.Context, *sql.DB) error, run func(
 		}
 	}
 	return code
+}
+
+// NoMigrations leaves the fixture database empty for tests that own their schema.
+func NoMigrations(context.Context, *sql.DB) error { return nil }
+
+// RunIntegrationTests sets the package fixture before running its tests.
+func RunIntegrationTests(run func() int, migrate func(context.Context, *sql.DB) error, destination **Database) int {
+	return runIntegrationTests(migrate, func(database *Database) int {
+		*destination = database
+		return run()
+	})
+}
+
+// RunIntegrationTestsWithCloneTemplate snapshots the migrated database before running tests.
+// Use it when tests share the migrated database and also need pristine clones.
+func RunIntegrationTestsWithCloneTemplate(m *testing.M, migrate func(context.Context, *sql.DB) error, destination **Database) int {
+	return runIntegrationTests(migrate, func(database *Database) int {
+		ctx, cancel := context.WithTimeout(context.Background(), startupTimeout)
+		err := database.prepareCloneTemplate(ctx)
+		cancel()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "prepare PostgreSQL clone template:", err)
+			return 1
+		}
+		*destination = database
+		return m.Run()
+	})
 }
 
 // Start ensures the PostgreSQL and Ryuk image tags are available, starts PostgreSQL, and applies migrate.
@@ -114,9 +141,7 @@ func (db *Database) Close() error {
 	return errors.Join(closeAdmin, terminate(db.container))
 }
 
-// PrepareCloneTemplate snapshots the migrated database before tests can write to it.
-// Clone also prepares the template lazily for packages that do not use a shared database.
-func (db *Database) PrepareCloneTemplate(ctx context.Context) error {
+func (db *Database) prepareCloneTemplate(ctx context.Context) error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	return db.prepareCloneTemplateLocked(ctx)
@@ -124,8 +149,8 @@ func (db *Database) PrepareCloneTemplate(ctx context.Context) error {
 
 // Clone returns the URL of a database of the test's own, copied from the migrated one, which the test's cleanup
 // drops: it starts with the schema and no rows, so queries that span every row see only the test's, and its NOTIFY
-// channels reach only its own connections. A test package that clones connects to the migrated database only
-// through clones, since a copy needs it idle.
+// channels reach only its own connections. Preparing the template on the first clone requires the migrated
+// database to be idle. Use RunIntegrationTestsWithCloneTemplate when tests also use that database directly.
 func (db *Database) Clone(t testing.TB) string {
 	t.Helper()
 	db.mu.Lock()
@@ -153,8 +178,28 @@ func Open(t testing.TB, dsn string) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close PostgreSQL connection: %v", err)
+		}
+	})
 	return db
+}
+
+// URLWithApplicationName returns the fixture URL with an application_name for pg_stat_activity.
+// An empty name leaves the existing connection parameters as supplied.
+func URLWithApplicationName(t testing.TB, dsn, name string) *url.URL {
+	t.Helper()
+	parsed, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "" {
+		query := parsed.Query()
+		query.Set("application_name", name)
+		parsed.RawQuery = query.Encode()
+	}
+	return parsed
 }
 
 // prepareCloneTemplateLocked initializes the clone source while db.mu is held.
@@ -263,4 +308,49 @@ func terminate(container testcontainers.Container) error {
 		return fmt.Errorf("terminate PostgreSQL container: %w", err)
 	}
 	return nil
+}
+
+// Count runs a query that selects one integer, and returns it.
+func Count(t testing.TB, db *sql.DB, query string, args ...any) int {
+	t.Helper()
+	var count int
+	if err := db.QueryRowContext(t.Context(), query, args...).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	return count
+}
+
+// BackendPID returns the PID of the PostgreSQL backend that serves q, for WaitForBlocker. q must use
+// one connection: a transaction, a *sql.Conn, or a *sql.DB with SetMaxOpenConns(1).
+func BackendPID(t testing.TB, ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+},
+) int {
+	t.Helper()
+	var pid int
+	if err := q.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	return pid
+}
+
+// WaitForBlocker waits until PostgreSQL identifies blockerPID as blocking blockedPID.
+func WaitForBlocker(t testing.TB, ctx context.Context, db *sql.DB, blockedPID, blockerPID int) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var blocked bool
+		if err := db.QueryRowContext(ctx, `SELECT $2 = ANY(pg_blocking_pids($1))`, blockedPID, blockerPID).Scan(&blocked); err != nil {
+			t.Fatal("inspect PostgreSQL blocker:", err)
+		}
+		if blocked {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-ticker.C:
+		}
+	}
 }

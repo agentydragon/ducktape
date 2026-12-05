@@ -14,17 +14,6 @@ py_library(
 )
 
 py_library(
-    name = "facade",
-    srcs = ["facade.py"],
-    deps = [
-        ":driver",
-        ":wire",
-        "//agentplane/native:transport",
-        "@pypi//pydantic",
-    ],
-)
-
-py_library(
     name = "wire",
     srcs = ["wire.py"],
     deps = [
@@ -86,6 +75,31 @@ py_test(
 )
 
 py_test(
+    name = "test_client_user_message_id",
+    size = "medium",
+    srcs = ["test_client_user_message_id.py"],
+    data = ["@agentplane_codex_cli_linux_x64//:files"],  # keep: the pinned native harness the test drives
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    deps = [
+        ":conftest",
+        ":scenarios",
+        "//:conftest",
+        "//agentplane/native:conftest",
+        "//agentplane/native/codex/testing:frames",
+        "//agentplane/native/codex/testing:harness",
+        "//agentplane/native/codex/testing:model",
+        "//agentplane/native/codex/testing:probe_support",
+        "//agentplane/native/codex/testing:responses",
+        "//agentplane/native/codex/testing:responses_sse",
+        "//agentplane/native/testing:async_process",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
     name = "test_compaction",
     size = "medium",
     srcs = ["test_compaction.py"],
@@ -129,6 +143,7 @@ py_test(
         "//agentplane/native/codex/testing:responses",
         "//agentplane/native/codex/testing:responses_sse",
         "//agentplane/native/testing:model_endpoint",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -171,13 +186,14 @@ py_test(
         ":scenarios",
         ":wire",
         "//:conftest",
-        "//agentplane/capture:codex_hook",
         "//agentplane/native:conftest",
+        "//agentplane/native/capture:codex_hook",
         "//agentplane/native/codex/testing:frames",
         "//agentplane/native/codex/testing:harness",
         "//agentplane/native/codex/testing:model",
         "//agentplane/native/codex/testing:responses",
         "//agentplane/native/codex/testing:responses_sse",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -289,17 +305,16 @@ py_test(
     ],
     deps = [
         ":conftest",
-        ":driver",
         ":scenarios",
         ":wire",
         "//:conftest",
         "//agentplane/native:conftest",
         "//agentplane/native/codex/testing:harness",
         "//agentplane/native/codex/testing:model",
+        "//agentplane/native/codex/testing:probe_support",
         "//agentplane/native/codex/testing:responses",
         "//agentplane/native/codex/testing:responses_sse",
         "//agentplane/native/testing:async_process",
-        "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -321,10 +336,11 @@ py_test(
         "//agentplane/native:conftest",
         "//agentplane/native/codex/testing:harness",
         "//agentplane/native/codex/testing:model",
+        "//agentplane/native/codex/testing:probe_support",
         "//agentplane/native/codex/testing:responses",
         "//agentplane/native/codex/testing:responses_sse",
         "//agentplane/native/testing:async_process",
-        "//util:net",
+        "//testing:net",
         "@pypi//aiohttp",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -364,16 +380,15 @@ py_test(
     ],
     deps = [
         ":conftest",
-        ":driver",
         ":scenarios",
         "//:conftest",
         "//agentplane/native:conftest",
         "//agentplane/native/codex/testing:harness",
         "//agentplane/native/codex/testing:model",
+        "//agentplane/native/codex/testing:probe_support",
         "//agentplane/native/codex/testing:responses",
         "//agentplane/native/codex/testing:responses_sse",
         "//agentplane/native/testing:async_process",
-        "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

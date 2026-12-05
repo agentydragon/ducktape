@@ -10,8 +10,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use analysis::local_namespace_iife_target;
-use binding_targets::module_export_name;
+use analysis::facts::local_effects::local_namespace_iife_target;
+use binding_targets::public_export_name;
 use js_ast::{is_binding_identifier, member_property};
 use source_identity::ChunkId;
 use swc_common::DUMMY_SP;
@@ -27,7 +27,28 @@ pub struct VendorImportRewrites {
     emitted_shared_import_for: BTreeSet<String>,
 }
 
+/// Count one rewritten reference for a vendor chunk/export. Both the directive
+/// builder and the identifier rewriter report here.
+fn count_rewritten_reference(
+    counts: &mut BTreeMap<(ChunkId, String), usize>,
+    chunk: ChunkId,
+    chunk_export: String,
+) {
+    *counts.entry((chunk, chunk_export)).or_insert(0) += 1;
+}
+
 impl VendorImportRewrites {
+    /// Apply the replacements collected from this file's import directives.
+    pub fn finish(mut self, body: &mut Vec<ModuleItem>) -> BTreeMap<(ChunkId, String), usize> {
+        if !self.body_rewrites.is_empty() {
+            body.visit_mut_with(&mut PartialSwapIdentRewriter {
+                bindings: &self.body_rewrites,
+                references_by_symbol: &mut self.references_rewritten,
+            });
+        }
+        self.references_rewritten
+    }
+
     /// Construct replacement directives without choosing their position in the file.
     /// Facade paths are resolved in the caller's output-file coordinate system.
     pub fn materialize(
@@ -37,8 +58,8 @@ impl VendorImportRewrites {
         chunk: ChunkId,
         chunk_export: String,
         facade_source: impl Fn(&str) -> String,
-    ) -> Vec<DeferredImport> {
-        let mut imports = Vec::new();
+    ) -> Option<DeferredImport> {
+        let mut directive = None;
         match action {
             VendorImportAction::PackageMember {
                 package,
@@ -67,31 +88,25 @@ impl VendorImportRewrites {
                     .emitted_shared_import_for
                     .insert(format!("package:{package}"))
                 {
-                    imports.push(DeferredImport::Namespace {
+                    directive = Some(DeferredImport::Namespace {
                         source: package,
                         local: namespace,
                     });
                 }
             }
             VendorImportAction::PackageNamespace { package } => {
-                imports.push(DeferredImport::Namespace {
+                directive = Some(DeferredImport::Namespace {
                     source: package,
                     local: local_id.0.to_string(),
                 });
-                *self
-                    .references_rewritten
-                    .entry((chunk, chunk_export))
-                    .or_insert(0) += 1;
+                count_rewritten_reference(&mut self.references_rewritten, chunk, chunk_export);
             }
             VendorImportAction::PackageDefault { package } => {
-                imports.push(DeferredImport::Default {
+                directive = Some(DeferredImport::Default {
                     source: package,
                     local: local_id.0.to_string(),
                 });
-                *self
-                    .references_rewritten
-                    .entry((chunk, chunk_export))
-                    .or_insert(0) += 1;
+                count_rewritten_reference(&mut self.references_rewritten, chunk, chunk_export);
             }
             VendorImportAction::PackageNamed {
                 package,
@@ -104,7 +119,7 @@ impl VendorImportRewrites {
                 } else {
                     local_id.0.to_string()
                 };
-                imports.push(DeferredImport::Named {
+                directive = Some(DeferredImport::Named {
                     source: package,
                     local: local.clone(),
                     upstream_export,
@@ -120,10 +135,7 @@ impl VendorImportRewrites {
                         },
                     );
                 } else {
-                    *self
-                        .references_rewritten
-                        .entry((chunk, chunk_export))
-                        .or_insert(0) += 1;
+                    count_rewritten_reference(&mut self.references_rewritten, chunk, chunk_export);
                 }
             }
             VendorImportAction::FacadeMember {
@@ -150,7 +162,7 @@ impl VendorImportRewrites {
                     .emitted_shared_import_for
                     .insert(format!("facade:{package}"))
                 {
-                    imports.push(DeferredImport::Default {
+                    directive = Some(DeferredImport::Default {
                         source,
                         local: namespace,
                     });
@@ -158,23 +170,21 @@ impl VendorImportRewrites {
             }
             VendorImportAction::FacadeDefault { facade_app_path } => {
                 let source = facade_source(&facade_app_path);
-                imports.push(DeferredImport::Default {
+                directive = Some(DeferredImport::Default {
                     source,
                     local: local_id.0.to_string(),
                 });
-                *self
-                    .references_rewritten
-                    .entry((chunk, chunk_export))
-                    .or_insert(0) += 1;
+                count_rewritten_reference(&mut self.references_rewritten, chunk, chunk_export);
             }
         }
-        imports
+        directive
     }
 }
 
-/// Replacement import decl shapes shared by the wave dispatchers and
-/// lowering's construction-time vendor imports; one single-specifier
-/// `ImportDecl` per value so both application sites emit identical AST.
+/// Replacement import decl shapes shared by the pass-through emission
+/// rewriter and lowering's construction-time vendor imports; one
+/// single-specifier `ImportDecl` per value so both application sites emit
+/// identical AST.
 pub enum DeferredImport {
     /// `import * as <local> from "<source>"`
     Namespace { source: String, local: String },
@@ -286,11 +296,7 @@ impl PartialSwapIdentRewriter<'_> {
         let Some(target) = self.bindings.get(&orig.to_id()) else {
             return true;
         };
-        let exported = named
-            .exported
-            .as_ref()
-            .map(module_export_name)
-            .unwrap_or_else(|| orig.sym.to_string());
+        let exported = public_export_name(named);
         let (chunk_id, chunk_export) = match target {
             IdentRewriteTarget::Rename {
                 upstream_export,
@@ -313,18 +319,16 @@ impl PartialSwapIdentRewriter<'_> {
                 ..
             } => {
                 reexports.push(crate::make_named_reexport(source, export, &exported));
-                *self
-                    .references_by_symbol
-                    .entry((*chunk_id, chunk_export.clone()))
-                    .or_insert(0) += 1;
+                count_rewritten_reference(
+                    self.references_by_symbol,
+                    *chunk_id,
+                    chunk_export.clone(),
+                );
                 return false;
             }
             _ => return true,
         };
-        *self
-            .references_by_symbol
-            .entry((chunk_id, chunk_export.clone()))
-            .or_insert(0) += 1;
+        count_rewritten_reference(self.references_by_symbol, chunk_id, chunk_export.clone());
         true
     }
 }
@@ -486,33 +490,31 @@ mod tests {
         };
         let mut rewrites = VendorImportRewrites::default();
         let resolve = |path: &str| format!("../{path}");
-        assert_eq!(
+        assert!(
             rewrites
                 .materialize(package(), local("a"), ChunkId(0), "a".into(), resolve)
-                .len(),
-            1
+                .is_some()
         );
         assert!(
             rewrites
                 .materialize(package(), local("b"), ChunkId(0), "b".into(), resolve)
-                .is_empty()
+                .is_none()
         );
         let imports = rewrites.materialize(facade(), local("c"), ChunkId(1), "c".into(), resolve);
         assert!(
-            matches!(&imports[..], [DeferredImport::Default { source, local }] if source == "../facades/pkg.js" && local == "facade_ns")
+            matches!(&imports, Some(DeferredImport::Default { source, local }) if source == "../facades/pkg.js" && local == "facade_ns")
         );
         assert!(
             rewrites
                 .materialize(facade(), local("d"), ChunkId(1), "d".into(), resolve)
-                .is_empty()
+                .is_none()
         );
         assert_eq!(rewrites.body_rewrites.len(), 4);
         assert!(rewrites.references_rewritten.is_empty());
-        assert_eq!(
+        assert!(
             VendorImportRewrites::default()
                 .materialize(package(), local("a"), ChunkId(0), "a".into(), resolve)
-                .len(),
-            1
+                .is_some()
         );
     }
 
@@ -532,7 +534,7 @@ mod tests {
                 |_| unreachable!(),
             );
             assert!(
-                matches!(&imports[..], [DeferredImport::Named { source, local, upstream_export }] if source == "pkg" && local == "value" && upstream_export == "value")
+                matches!(&imports, Some(DeferredImport::Named { source, local, upstream_export }) if source == "pkg" && local == "value" && upstream_export == "value")
             );
         }
         assert_eq!(

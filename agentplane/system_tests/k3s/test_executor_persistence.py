@@ -1,6 +1,8 @@
 """Executor retention permission and image-cache safety."""
 
+import errno
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -262,6 +264,34 @@ def test_no_retention_without_executor_permission(
     assert not retained_root.exists()
 
 
+@pytest.mark.parametrize(
+    ("permission", "retain", "expected"),
+    [
+        ("1", None, True),
+        ("1", "1", True),
+        ("1", "0", False),
+        (None, "1", False),  # The test environment can only disable retention, never grant it.
+        (None, None, False),
+    ],
+)
+def test_retain_running_baseline_needs_permission_and_honours_opt_out(
+    monkeypatch: pytest.MonkeyPatch, permission: str | None, retain: str | None, expected: bool
+) -> None:
+    for name, value in (("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", permission), ("AGENTPLANE_K3S_RETAIN_RUNNING", retain)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    assert baseline.retain_running_baseline() is expected
+
+
+def test_retain_running_baseline_rejects_unknown_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
+    monkeypatch.setenv("AGENTPLANE_K3S_RETAIN_RUNNING", "no")
+    with pytest.raises(ValueError, match="AGENTPLANE_K3S_RETAIN_RUNNING"):
+        baseline.retain_running_baseline()
+
+
 def _action_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     workspace = tmp_path / "action-workspace"
     test_tmpdir = workspace / "_tmp/test"
@@ -295,7 +325,7 @@ def test_executor_workspace_requires_permission_and_declared_test_input(
 def test_snapshot_invalidation_marker_uses_action_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     workspace = _action_workspace(monkeypatch, tmp_path)
     monkeypatch.setenv("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE", "1")
-    baseline._write_executor_snapshot_invalidation_marker()
+    baseline.discard_executor_runner()
     assert (workspace / baseline._INVALIDATE_SNAPSHOT_MARKER).is_file()
 
 
@@ -369,7 +399,7 @@ def test_marker_write_failure_keeps_original_error_and_adds_note(
     def fail_marker_write() -> None:
         raise OSError("workspace marker is read-only")
 
-    monkeypatch.setattr(baseline, "_write_executor_snapshot_invalidation_marker", fail_marker_write)
+    monkeypatch.setattr(baseline, "discard_executor_runner", fail_marker_write)
     with pytest.raises(RuntimeError) as caught, baseline.invalidate_snapshot_on_action_error(enabled=True):
         raise lifecycle_error
 
@@ -399,6 +429,90 @@ def test_retained_daemon_logs_are_bounded_and_survive_a_missing_log(
     assert (outputs / "containerd-retained.log").read_text() == "inerd tail\n"
     assert (outputs / "baseline-transitions.jsonl").read_text() == "ewer event\n"
     assert not (outputs / "containerd-teardown-retained.log").exists()
+
+
+@pytest.mark.parametrize("vanishes", [False, True])
+def test_enabling_cgroup_controllers_drains_children_forked_during_the_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vanishes: bool
+) -> None:
+    root = tmp_path / "cgroup"
+    root.mkdir()
+    (root / "cgroup.controllers").write_text("cpu memory")
+    pending = {"101", "202"}
+    moved: list[str] = []
+    enabled: list[str] = []
+    original_read = Path.read_text
+    original_write = Path.write_text
+
+    def read(path: Path, *args: Any, **kwargs: Any) -> str:
+        if path == root / "cgroup.procs":
+            return "\n".join(sorted(pending))
+        return original_read(path, *args, **kwargs)
+
+    def write(path: Path, value: str, *args: Any, **kwargs: Any) -> int:
+        if path == root / "init/cgroup.procs":
+            pending.remove(value)
+            if value == "101":
+                pending.add("303")  # forked after root's snapshot, before moving its parent
+            if value == "202" and vanishes:
+                raise ProcessLookupError("process exited before its move")
+            moved.append(value)
+            return len(value)
+        if path == root / "cgroup.subtree_control":
+            if pending:
+                raise OSError(errno.EBUSY, "cgroup has internal processes")
+            enabled.append(value)
+            return len(value)
+        return original_write(path, value, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    monkeypatch.setattr(Path, "write_text", write)
+
+    baseline._enable_child_cgroup_controllers(root)
+
+    assert not pending
+    assert moved == (["101", "303"] if vanishes else ["101", "202", "303"])
+    assert enabled == ["+cpu +memory"]
+
+
+@pytest.mark.parametrize("timed_out", ["filesystem", "cri", "summary", "resources"])
+def test_storage_diagnostics_keep_partial_timeout_output_and_continue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, timed_out: str
+) -> None:
+    k3s = baseline.K3s(tmp_path, tmp_path / "unused-k3s")
+    monkeypatch.setattr(baseline, "undeclared_outputs_dir", lambda: tmp_path)
+
+    def collect(kind: str) -> str:
+        if kind == timed_out:
+            raise subprocess.TimeoutExpired([kind], 10, output=b"partial stdout", stderr=b"partial stderr")
+        return kind
+
+    monkeypatch.setattr(baseline, "run", lambda *args, **kwargs: collect("filesystem"))
+    monkeypatch.setattr(k3s, "crictl", lambda *args, **kwargs: collect("cri"))
+    monkeypatch.setattr(k3s, "kubectl", lambda *args, **kwargs: collect("summary" if "--raw" in args else "resources"))
+
+    k3s.report_storage("before-import")
+
+    output = tmp_path / "storage" / "before-import"
+    expected = {
+        "filesystems.txt": "filesystem",
+        "inodes.txt": "filesystem",
+        "containerd-usage.txt": "filesystem",
+        "images.txt": "filesystem",
+        "cri-images.json": "cri",
+        "summary.json": "summary",
+        "config.json": "summary",
+        "metrics.txt": "summary",
+        "resources.yaml": "resources",
+    }
+    assert {path.name for path in output.iterdir()} == expected.keys()
+    for name, kind in expected.items():
+        content = (output / name).read_text()
+        if kind == timed_out:
+            assert "partial stdoutpartial stderr" in content
+            assert "Diagnostic command timed out" in content
+        else:
+            assert content == kind
 
 
 if __name__ == "__main__":

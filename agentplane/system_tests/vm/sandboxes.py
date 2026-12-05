@@ -31,6 +31,8 @@ def select_native_profile(objects: list[dict[str, Any]], *, enabled: bool, profi
             spec = template["spec"]["vm"]["template"]["spec"]
             root = one(disk for disk in spec["domain"]["devices"]["disks"] if "bootOrder" in disk)
             volume = one(volume for volume in spec["volumes"] if volume["name"] == root["name"])
+            if "containerDisk" not in volume:
+                raise ValueError("the profile guest root replaces a containerDisk root, not a host-disk root")
             volume["containerDisk"]["image"] = _PROFILE_ROOT_IMAGE
 
 
@@ -84,7 +86,14 @@ def report(kubectl: Kubectl, namespace: str) -> str:
     """KubeVirt's and Kyverno's view of the VMs, each guest's serial console, and what Pods pulled from
     registries rather than from the imported layouts."""
     parts = [
-        kubectl("get", "kubevirt,vm,vmi,clusterpolicy", "-A", "-o", "yaml", check=False),
+        kubectl(
+            "get",
+            "kubevirt,vm,vmi,mutatingpolicies.policies.kyverno.io,validatingpolicies.policies.kyverno.io",
+            "-A",
+            "-o",
+            "yaml",
+            check=False,
+        ),
         kubectl("get", "events", "-A", "--field-selector=reason=Pulling", check=False),
     ]
     launchers = kubectl("get", "pods", "-n", namespace, "-l", "kubevirt.io=virt-launcher", "-o", "name", check=False)

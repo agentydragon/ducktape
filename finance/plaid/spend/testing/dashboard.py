@@ -8,39 +8,41 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from finance.plaid.spend.allowance import (
-    AllOf,
     AllowancePolicy,
-    AmountExact,
-    AmountSign,
     AnalysisCategory,
-    AnyOf,
-    DateRange,
     EstimatePeriodId,
-    FieldExact,
-    Kind,
-    NameContains,
-    NamePrefix,
     PeriodId,
-    ReversalPair,
-    Rule,
-    RuleScope,
     Transaction,
     TransactionDecision,
     calculate,
 )
-from finance.plaid.spend.configuration import CardConfig, SpendConfiguration
+from finance.plaid.spend.configuration import CardConfig, SpendConfiguration, configuration_view
 from finance.plaid.spend.models import (
     AlertState,
-    AllowanceConfigurationView,
-    CardConfigurationView,
     CardView,
+    CompleteSpending,
     ProvisionalCardPeriod,
+    RecentSpending,
     SpendConfigurationView,
     SpendView,
     StatementCycle,
     StatementReason,
 )
 from finance.plaid.spend.reconciliation_views import allowance_view
+from finance.plaid.spend.rules import (
+    AllOf,
+    AmountExact,
+    AmountSign,
+    AnyOf,
+    DateRange,
+    FieldExact,
+    Kind,
+    NameContains,
+    NamePrefix,
+    ReversalPair,
+    Rule,
+    RuleScope,
+)
 from finance.plaid.spend.testing import ledger
 
 RULES = [
@@ -258,7 +260,18 @@ def scenario(
         transactions=transactions,
         decisions=decisions,
         statement_decisions=statement_decisions,
-        view=SpendView(generated_at=ledger.NOW, allowance=allowance, cards=cards),
+        view=SpendView(
+            generated_at=ledger.NOW,
+            spending=CompleteSpending(
+                recent=RecentSpending(
+                    currency=allowance.currency,
+                    last_synced_at=allowance.last_synced_at,
+                    periods=allowance.recorded_pace_periods,
+                ),
+                allowance=allowance,
+            ),
+            cards=cards,
+        ),
     )
 
 
@@ -288,29 +301,4 @@ def spend_configuration(*, warmup: bool = False, monthly_minor_units: int = 7000
 
 
 def configuration() -> SpendConfigurationView:
-    config = spend_configuration()
-    allowance = config.allowance
-    assert allowance is not None
-    return SpendConfigurationView(
-        time_zone=config.time_zone.key,
-        cards=[
-            CardConfigurationView(
-                label=card.label,
-                enabled=card.enabled,
-                limit_minor_units=card.limit_minor_units,
-                alert_threshold_percent=card.alert_threshold_percent,
-            )
-            for card in config.cards
-        ],
-        allowance=AllowanceConfigurationView(
-            monthly_minor_units=allowance.monthly_minor_units,
-            activation_at=allowance.activation_at,
-            currency=allowance.currency,
-            spending_account_count=len(allowance.spending_account_ids),
-            max_sync_age_hours=allowance.max_sync_age_hours,
-            forecast_basis_period_id=allowance.forecast_basis_period_id,
-            rules=allowance.rules,
-            analysis_categories=allowance.analysis_categories,
-            reversal_pairs=allowance.reversal_pairs,
-        ),
-    )
+    return configuration_view(spend_configuration())

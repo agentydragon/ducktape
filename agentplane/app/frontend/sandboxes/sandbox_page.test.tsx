@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
-import { SandboxPhase, OperatingMode, ReadinessState } from "../../../environments/v1/environment_service_pb";
-import { create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
+import {
+  EnvironmentDescriptorSchema,
+  SandboxPhase,
+  OperatingMode,
+  ReadinessState,
+} from "../../../environments/v1/environment_service_pb";
+import { clone, create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   FrontendConfigSchema,
   HarnessModelOffersSchema,
@@ -12,17 +17,18 @@ import {
   type SessionDefaultsSchema,
   type TraceSearchSettings,
 } from "../../app_service_pb";
-import { FeedStatus, SessionSummarySchema } from "../../../history_service/history_service_pb";
+import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
+import { IdentitySchema } from "../../../policy/v1/policy_service_pb";
 
 import { readySandbox as makeReadySandbox } from "../testing/sandbox";
 import { MantineProvider } from "@mantine/core";
-import type { ThreadView } from "../threads/client";
+import type { ThreadView } from "../sessions/client";
 import {
   TEST_REASONING_EFFORTS,
   testModelCatalog,
   testModelCatalogProtoJSON,
   testSandboxPresetsProtoJSON,
-} from "../testing/model_catalog";
+} from "../sessions/testing/model_catalog";
 import { serveEventStreams } from "../testing/watch";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -30,12 +36,17 @@ import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterAll, afterEach, expect, it, vi, type Mock } from "vitest";
 
 import * as sandboxClient from "./client";
-import { LANGFUSE_SEARCH_SETTINGS } from "../testing/langfuse_search";
-import { acknowledgedQuiescingLifecycleFixture, runnerStatusFixture } from "../testing/runner_status";
-import type { Live } from "../live";
-import { SandboxRoute } from "../app";
+import {
+  EnvironmentTargetSchema,
+  ServiceAccountIdentitySchema,
+  type EnvironmentTarget,
+} from "../../../proto/identity_pb";
+import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
+import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "../testing/runtime_diagnostics";
+import type { Live } from "../transport/live";
+import { SandboxRoute } from "../shell/app";
 import { SandboxPage } from "./sandbox_page";
-import { TopbarContext } from "../topbar";
+import { TopbarContext } from "../shell/topbar";
 import type * as SandboxLiveModule from "./live";
 import {
   EnvironmentRuntimeLifecycleMode,
@@ -44,15 +55,22 @@ import {
   HarnessState,
   ProcessState,
   SetupState,
-  SessionExecutionState,
 } from "../../../proto/session_pb";
-import { threadView } from "../threads/testing/state";
+import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
+import { environmentDownSession, observedHostedSession, threadView } from "../sessions/testing/state";
 
 const fetchMock = vi.hoisted(() => {
   const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
   vi.stubGlobal("fetch", fetch);
   return fetch;
 });
+
+const policyWatch = vi.hoisted(() => ({
+  selector: undefined as unknown,
+  fence: undefined as string | undefined,
+  identities: [] as unknown[] | null,
+  identityError: null as string | null,
+}));
 
 const live = vi.hoisted(
   () =>
@@ -63,6 +81,7 @@ const live = vi.hoisted(
         threads: [] as ThreadView[] | { kind: "unavailable"; code: string },
         bindings: [],
         updates_connected: true as boolean,
+        activity_current: true as boolean,
         watch: { healthy: true, failing: {} },
       },
       health: { healthy: true, failing: {} },
@@ -79,14 +98,19 @@ const live = vi.hoisted(
       thread_snapshot_uid: string | null;
       threads: ThreadView[] | { kind: "unavailable"; code: string };
       updates_connected: boolean;
+      activity_current: boolean;
     }>
 );
 vi.mock("../policy/watch", () => ({
-  usePolicyResources: () => ({ resources: { bindings: [], sets: [] }, error: null }),
-  useIdentities: () => ({ identities: [], error: null }),
+  usePolicyResources: (selector: unknown, fence?: string) => {
+    policyWatch.selector = selector;
+    policyWatch.fence = fence;
+    return { resources: { bindings: [], sets: [] }, error: null };
+  },
+  useIdentities: () => ({ identities: policyWatch.identities, error: policyWatch.identityError }),
 }));
 
-vi.mock("../threads/live", () => ({
+vi.mock("../sessions/live", () => ({
   useThreadsLive: (listing: { sandboxUID: string } | null) => ({
     snapshot: Array.isArray(live.snapshot.threads)
       ? {
@@ -94,6 +118,7 @@ vi.mock("../threads/live", () => ({
           sandbox_uid: live.snapshot.thread_snapshot_uid ?? listing?.sandboxUID,
           more: false,
           updates_connected: live.snapshot.updates_connected,
+          activity_current: live.snapshot.activity_current,
         }
       : null,
     stream: {
@@ -105,7 +130,13 @@ vi.mock("../threads/live", () => ({
 }));
 
 const readySandbox = makeReadySandbox("startup-test", "00000000-0000-4000-8000-000000000001");
+readySandbox.executionAccount = undefined;
 readySandbox.configuration!.preset = "test-preset";
+readySandbox.identityName = "test-identity";
+const policyIdentity = create(IdentitySchema, {
+  identity: { namespace: "policies", name: "test-identity", uid: "test-identity-uid" },
+});
+policyWatch.identities = [policyIdentity];
 const inventory = {
   snapshot: [readySandbox],
   health: { healthy: true, failing: {} },
@@ -123,7 +154,6 @@ const mutableSnapshot = live.snapshot;
 const readyPod = readySandbox.kubernetesDiagnostics!.pod;
 const readyStatus = readySandbox.kubernetesDiagnostics!.sandboxStatus;
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 let rerender: () => Promise<void> = async () => {};
@@ -136,6 +166,7 @@ const DEFAULT_PRESET_DEFAULTS: SessionDefaultsInit = {
 let centralSamplerEnabled = false;
 let presetDefaults: SessionDefaultsInit = { ...DEFAULT_PRESET_DEFAULTS };
 let modelCatalogResponse: Promise<Response> | null = null;
+let availablePolicySets: string[] = [];
 const TRACE_SEARCH_SETTINGS: TraceSearchSettings = create(TraceSearchSettingsSchema, {
   grafanaBaseUrl: "https://grafana.test.invalid",
   tempoDatasourceUid: "tempo-test",
@@ -155,6 +186,8 @@ afterEach(async () => {
   readySandbox.kubernetesDiagnostics!.pod = readyPod;
   readySandbox.kubernetesDiagnostics!.sandboxStatus = readyStatus;
   readySandbox.observedState!.readiness!.state = ReadinessState.READY;
+  readySandbox.identityName = "test-identity";
+  readySandbox.executionAccount = undefined;
   readySandbox.target!.uid = "00000000-0000-4000-8000-000000000001";
   mutableSnapshot.sandbox_uid = readySandbox.target!.uid;
   inventory.snapshot = [readySandbox];
@@ -163,9 +196,14 @@ afterEach(async () => {
   readySandbox.configuration!.binding = undefined;
   presetDefaults = { ...DEFAULT_PRESET_DEFAULTS };
   modelCatalogResponse = null;
+  availablePolicySets = [];
   centralSamplerEnabled = false;
   traceSearchSettings = TRACE_SEARCH_SETTINGS;
   langfuseSearchSettings = LANGFUSE_SEARCH_SETTINGS;
+  policyWatch.selector = undefined;
+  policyWatch.fence = undefined;
+  policyWatch.identities = [policyIdentity];
+  policyWatch.identityError = null;
 });
 afterAll(() => vi.unstubAllGlobals());
 
@@ -179,9 +217,9 @@ async function render(
   threadActions: (request: Request) => Promise<Response> = async () => new Response(null, { status: 204 }),
   claudePaused = false,
   routeNavigation = false,
-  runnerStatus: () => Promise<Response> = async () =>
+  runtimeDiagnostics: (target: EnvironmentTarget) => Promise<Response> = async (target) =>
     Response.json(
-      runnerStatusFixture({
+      runtimeDiagnosticsFixture(target, {
         environmentRuntimeBootId: "boot-visual-001",
         processes: [
           {
@@ -196,21 +234,6 @@ async function render(
             harness: Harness.CODEX,
             state: ProcessState.STARTING,
             assignedSessionIds: ["session-preparing-002"],
-          },
-        ],
-        sessions: [
-          {
-            sessionId: "session-ready-001",
-            processId: "process-claude-001",
-            nativeSessionId: "native-claude-001",
-            executionState: SessionExecutionState.DORMANT,
-            busy: false,
-          },
-          {
-            sessionId: "session-preparing-002",
-            processId: "process-codex-002",
-            executionState: SessionExecutionState.PREPARING,
-            busy: false,
           },
         ],
       })
@@ -237,7 +260,9 @@ async function render(
       return Promise.resolve(Response.json(testModelCatalogProtoJSON(catalog)));
     }
     if (path === "/upstream/app-config/v1/sandbox-form") {
-      return Promise.resolve(Response.json({ policySets: [], newSandboxDefaults: { wakeOnSend: false } }));
+      return Promise.resolve(
+        Response.json({ policySets: availablePolicySets, newSandboxDefaults: { wakeOnSend: false } })
+      );
     }
     if (path === "/upstream/app-config/v1/frontend-config") {
       return Promise.resolve(
@@ -263,7 +288,17 @@ async function render(
       });
       return Promise.resolve(Response.json(testSandboxPresetsProtoJSON([preset])));
     }
-    if (/^\/sandboxes\/(startup-test|other-test)\/runner-status$/.test(path)) return runnerStatus();
+    const diagnostics = path.match(
+      /^\/upstream\/environments\/v1\/environments\/([^/]+)\/([^/]+):runtime-diagnostics$/
+    );
+    if (diagnostics)
+      return runtimeDiagnostics(
+        create(EnvironmentTargetSchema, {
+          namespace: decodeURIComponent(diagnostics[1]),
+          name: decodeURIComponent(diagnostics[2]),
+          uid: new URL(request.url).searchParams.get("target.uid") ?? "",
+        })
+      );
     if (/^\/upstream\/environments\/v1\/environments\/[^/]+\/[^/]+:identity-record$/.test(path)) {
       return Promise.resolve(Response.json({}));
     }
@@ -282,7 +317,7 @@ async function render(
         found
           ? Response.json({
               metadata: toJson(ThreadMetadataSchema, found.metadata),
-              summary: toJson(SessionSummarySchema, found.summary),
+              summary: toJson(SessionSummarySchema, create(SessionSummarySchema, found.summary)),
             })
           : Response.json({ detail: "not found" }, { status: 404 })
       );
@@ -400,6 +435,95 @@ it("does not use an incomplete target as an environment identity", async () => {
   }
 });
 
+it("watches and labels policy bindings for the selected Identity", async () => {
+  await render(async () => Response.json([]));
+  await act(async () => tab("Policies").click());
+
+  expect(policyWatch.selector).toEqual({ case: "identity", value: "test-identity" });
+  expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0${policyIdentity.identity!.uid}`);
+  expect(container.textContent).toContain("No binding names this identity.");
+  expect(container.textContent).toContain("Grant policy sets");
+  expect(container.textContent).toContain("Action policy details are unavailable for Identity-backed Sandboxes.");
+  expect(container.textContent).not.toContain("No binding names this ServiceAccount.");
+});
+
+it("clears an unfinished grant when the bound Identity is recreated", async () => {
+  availablePolicySets = ["pypi"];
+  await render(async () => Response.json([]));
+  await act(async () => tab("Policies").click());
+  const grantButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Grant policy sets"
+  );
+  if (!grantButton) throw new Error("Missing Grant policy sets button");
+  await act(async () => grantButton.click());
+  await vi.waitFor(() =>
+    expect([...container.querySelectorAll("label")].some((label) => label.textContent === "Policy sets")).toBe(true)
+  );
+  await choose("Policy sets", "pypi");
+  expect(container.textContent).toContain("pypi");
+
+  policyWatch.identities = [
+    create(IdentitySchema, {
+      identity: { namespace: "policies", name: "test-identity", uid: "test-identity-recreated" },
+    }),
+  ];
+  await rerender();
+
+  expect(policyWatch.selector).toEqual({ case: "identity", value: "test-identity" });
+  expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0test-identity-recreated`);
+  const resetGrantButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Grant policy sets"
+  );
+  expect(resetGrantButton?.getAttribute("aria-expanded")).toBe("false");
+  expect([...container.querySelectorAll(".mantine-Pill-root")].some((pill) => pill.textContent === "pypi")).toBe(false);
+});
+
+it("does not fall back to a ServiceAccount when the bound Identity is missing", async () => {
+  policyWatch.identities = [];
+  readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
+    account: { namespace: "agentplane", name: "stale-fallback" },
+    uid: "stale-fallback-uid",
+  });
+  await render(async () => Response.json([]));
+  await act(async () => tab("Policies").click());
+
+  expect(policyWatch.selector).toBeUndefined();
+  expect(container.textContent).toContain("Identity test-identity is unavailable; policy bindings are not shown.");
+  expect(container.textContent).not.toContain("stale-fallback");
+  expect(container.textContent).not.toContain("Grant policy sets");
+});
+
+it("keeps the legacy ServiceAccount selector when no Identity is bound", async () => {
+  readySandbox.identityName = undefined;
+  readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
+    account: { namespace: "agentplane", name: "legacy-sandbox" },
+    uid: "legacy-account-uid",
+  });
+  await render(async () => Response.json([]));
+  await act(async () => tab("Policies").click());
+
+  expect(policyWatch.selector).toMatchObject({
+    case: "subject",
+    value: { namespace: "agentplane", name: "legacy-sandbox" },
+  });
+  expect(policyWatch.fence).toContain(readySandbox.target!.uid!);
+  expect(container.textContent).toContain("No binding names this ServiceAccount.");
+});
+
+it("explains when the Sandbox has neither an Identity nor a legacy execution account", async () => {
+  readySandbox.identityName = undefined;
+  readySandbox.executionAccount = undefined;
+  policyWatch.identities = [];
+  await render(async () => Response.json([]));
+  await act(async () => tab("Policies").click());
+
+  expect(policyWatch.selector).toBeUndefined();
+  expect(container.textContent).toContain(
+    "This Sandbox has no Identity or execution ServiceAccount for policy bindings."
+  );
+  expect(container.textContent).not.toContain("Grant policy sets");
+});
+
 it("resets the creation form when navigating directly between sandbox routes", async () => {
   await render(async () => Response.json([]), undefined, false, true);
   await act(async () => newThread().click());
@@ -426,7 +550,7 @@ it("resets the creation form when navigating directly between sandbox routes", a
   expect((nextInstructions as HTMLTextAreaElement).value).toBe("");
 });
 
-it("shows runner process and Session diagnostics, including a dormant Session", async () => {
+it("shows runner process and lifecycle diagnostics", async () => {
   await render(async () => Response.json([]));
   await act(async () => tab("Status").click());
   await vi.waitFor(() => expect(container.textContent).toContain("boot-visual-001"));
@@ -437,10 +561,15 @@ it("shows runner process and Session diagnostics, including a dormant Session", 
   expect(container.textContent).toContain("Codex");
   expect(container.textContent).toContain("Starting");
   expect(container.textContent).toContain("PID not started");
-  expect(container.textContent).toContain("session-ready-001");
-  expect(container.textContent).toContain("session-preparing-002");
-  expect(container.textContent).toContain("native-claude-001");
-  expect(container.textContent).toContain("Dormant");
+  expect(container.textContent).toContain("Assigned Sessions · session-ready-001");
+  expect(container.textContent).toContain("Assigned Sessions · session-preparing-002");
+});
+
+it("does not show a fabricated ServiceAccount row in Status", async () => {
+  await render(async () => Response.json([]));
+  await act(async () => tab("Status").click());
+
+  expect(container.querySelector('[aria-label="ServiceAccount"]')).toBeNull();
 });
 
 it("saves the wake policy from the Status tab", async () => {
@@ -486,7 +615,7 @@ it("opens the Kubernetes status items that have an unmet condition and no others
 });
 
 it("refreshes the runner snapshot and replaces old process and Session details", async () => {
-  let status: object = runnerStatusFixture({
+  let status: object = runtimeDiagnosticsFixture(readySandbox.target!, {
     environmentRuntimeBootId: "boot-before-refresh",
     lifecycle: acknowledgedQuiescingLifecycleFixture({
       generation: 7n,
@@ -504,15 +633,6 @@ it("refreshes the runner snapshot and replaces old process and Session details",
         assignedSessionIds: ["session-before-refresh"],
       },
     ],
-    sessions: [
-      {
-        sessionId: "session-before-refresh",
-        processId: "process-before-refresh",
-        nativeSessionId: "native-before-refresh",
-        executionState: SessionExecutionState.READY,
-        busy: false,
-      },
-    ],
   });
   await render(
     async () => Response.json([]),
@@ -527,7 +647,7 @@ it("refreshes the runner snapshot and replaces old process and Session details",
   expect(container.textContent).toContain("Blocked at History acknowledgement");
   expect(container.textContent).toContain("Acknowledged cursor · 11 of 12 · sealed yes");
 
-  status = runnerStatusFixture({
+  status = runtimeDiagnosticsFixture(readySandbox.target!, {
     environmentRuntimeBootId: "boot-after-refresh",
     lifecycle: {
       desiredMode: EnvironmentRuntimeLifecycleMode.CLOSING,
@@ -544,14 +664,6 @@ it("refreshes the runner snapshot and replaces old process and Session details",
         harness: Harness.CODEX,
         state: ProcessState.STARTING,
         assignedSessionIds: ["session-after-refresh"],
-      },
-    ],
-    sessions: [
-      {
-        sessionId: "session-after-refresh",
-        processId: "process-after-refresh",
-        executionState: SessionExecutionState.PREPARING,
-        busy: false,
       },
     ],
   });
@@ -583,7 +695,10 @@ it("reports suspended Runtime diagnostics without a read or wake request", async
     const request = requestFromFetchInput(input, init);
     return [request.method, new URL(request.url).pathname];
   });
-  expect(paths).not.toContainEqual(["GET", "/sandboxes/startup-test/runner-status"]);
+  expect(paths).not.toContainEqual([
+    "GET",
+    `/upstream/environments/v1/environments/${readySandbox.target!.namespace}/startup-test:runtime-diagnostics`,
+  ]);
   expect(paths).not.toContainEqual(["POST", "/sandboxes/startup-test/resume"]);
 });
 
@@ -598,6 +713,59 @@ it("reports backend Runtime diagnostics failures as unavailable", async () => {
   await act(async () => tab("Status").click());
   await vi.waitFor(() => expect(container.textContent).toContain("Runtime diagnostics unavailable"));
   expect(container.textContent).toContain("runner connection unavailable");
+});
+
+it("keeps Runtime diagnostics on screen, in place, while a phase change re-reads them", async () => {
+  readySandbox.observedState!.phase = SandboxPhase.CREATING;
+  let reads = 0;
+  let finishReread: (() => void) | undefined;
+  await render(
+    async () => Response.json([]),
+    undefined,
+    false,
+    false,
+    async (target) => {
+      reads += 1;
+      const body = runtimeDiagnosticsFixture(target, { environmentRuntimeBootId: `boot-read-${reads}` });
+      if (reads > 1) await new Promise<void>((resolve) => (finishReread = resolve));
+      return Response.json(body);
+    }
+  );
+  await act(async () => tab("Status").click());
+  await vi.waitFor(() => expect(container.textContent).toContain("boot-read-1"));
+  const bootLine = [...container.querySelectorAll("p")].find((node) => node.textContent?.includes("boot-read-1"));
+  if (!bootLine) throw new Error("Missing boot ID line");
+
+  const running = clone(EnvironmentDescriptorSchema, readySandbox);
+  running.observedState!.phase = SandboxPhase.RUNNING;
+  inventory.snapshot = [running];
+  await rerender();
+  await vi.waitFor(() => expect(finishReread).toBeDefined());
+  expect(bootLine.isConnected).toBe(true);
+  expect(container.textContent).not.toContain("Loading Runtime diagnostics");
+
+  await act(async () => finishReread!());
+  await vi.waitFor(() => expect(bootLine.textContent).toContain("boot-read-2"));
+  expect(bootLine.isConnected).toBe(true);
+});
+
+it("reads the identity record once per incarnation, not on every status update", async () => {
+  await render(async () => Response.json([]));
+  await act(async () => tab("Status").click());
+  await vi.waitFor(() => expect(container.textContent).toContain("At last check"));
+  const recordReads = () =>
+    fetchMock.mock.calls.filter(([input, init]) =>
+      new URL(requestFromFetchInput(input, init).url).pathname.endsWith(":identity-record")
+    ).length;
+  expect(recordReads()).toBe(1);
+
+  const updated = clone(EnvironmentDescriptorSchema, readySandbox);
+  updated.kubernetesDiagnostics!.sandboxStatus = {
+    conditions: [{ type: "Ready", status: "True", reason: "StatusUpdateTest" }],
+  };
+  inventory.snapshot = [updated];
+  await rerender();
+  expect(recordReads()).toBe(1);
 });
 
 /** The JSON body of the first POST the page made to the sessions endpoint. */
@@ -618,6 +786,29 @@ it("preserves a Sandbox reasoning default through model loading and submits it o
   expect((await postedBody(sessions)).spec.reasoningEffort).toBe("high");
 });
 
+it("submits empty form values instead of restoring the Sandbox preset", async () => {
+  presetDefaults = { harness: Harness.CLAUDE, model: "test-model", reasoningEffort: "high", instructions: "preset" };
+  const catalog = testModelCatalog([{ model: "test-model", displayName: "Test Model", reasoningEfforts: [] }], []);
+  modelCatalogResponse = Promise.resolve(Response.json(testModelCatalogProtoJSON(catalog)));
+  const sessions = vi.fn<(request: Request) => Promise<Response>>(() =>
+    Promise.resolve(Response.json({ detail: "stop" }, { status: 422 }))
+  );
+  await render(sessions);
+  await act(async () => newThread().click());
+  const instructions = container.querySelector('textarea[aria-label="Standing instructions"]');
+  if (!(instructions instanceof HTMLTextAreaElement)) throw new Error("Missing instructions field");
+  const setTextareaValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  if (!setTextareaValue) throw new Error("Missing native textarea value setter");
+  await act(async () => {
+    setTextareaValue.call(instructions, "");
+    instructions.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await submitNewThread();
+  const body = await postedBody(sessions);
+  expect(body.spec.reasoningEffort).toBe("");
+  expect(body.spec.instructions).toBe("");
+});
+
 it("uses the configured preset working directory template and setup script for later Threads", async () => {
   presetDefaults = {
     harness: Harness.CLAUDE,
@@ -634,26 +825,37 @@ it("uses the configured preset working directory template and setup script for l
   expect(body.spec.cwd).toBe("/state/custom/{session_id}/work");
   expect(body.session_id).toMatch(/^[0-9a-f-]{36}$/);
   expect(body.sandbox_uid).toBe("00000000-0000-4000-8000-000000000001");
+  expect(body.identity_name).toBe("test-identity");
   expect(body.setup_script).toBe("printf 'ready\\n'");
 });
 
-it("notes a Thread's setup only until it completes", async () => {
+it("uses observed Dispatcher setup activity in the Thread status", async () => {
   live.snapshot.threads = [
     threadView({
       metadata: { threadId: "legacy" },
       summary: { attached: { harnessState: HarnessState.STOPPED, setupState: undefined } },
+      session: observedHostedSession("legacy", { harnessState: HarnessAttachment_State.DETACHED }),
     }),
     threadView({
       metadata: { threadId: "prepared" },
       summary: { attached: { harnessState: HarnessState.RUNNING, setupState: SetupState.SUCCEEDED } },
+      session: observedHostedSession("prepared"),
     }),
     threadView({
       metadata: { threadId: "preparing" },
       summary: { attached: { harnessState: HarnessState.STOPPED, setupState: SetupState.RUNNING } },
+      session: observedHostedSession("preparing", {
+        harnessState: HarnessAttachment_State.DETACHED,
+        setup: SetupState.RUNNING,
+      }),
     }),
     threadView({
       metadata: { threadId: "broken" },
       summary: { attached: { harnessState: HarnessState.STOPPED, setupState: SetupState.FAILED } },
+      session: observedHostedSession("broken", {
+        harnessState: HarnessAttachment_State.DETACHED,
+        setup: SetupState.FAILED,
+      }),
     }),
   ];
   const sessions = vi.fn<(request: Request) => Promise<Response>>(() =>
@@ -665,8 +867,10 @@ it("notes a Thread's setup only until it completes", async () => {
   await vi.waitFor(() => expect(row("broken")).toBeDefined());
   expect(row("legacy")?.textContent).not.toContain("Setup");
   expect(row("prepared")?.textContent).not.toContain("Setup");
-  expect(row("preparing")?.textContent).toContain("Setup script running");
-  expect(row("broken")?.textContent).toContain("Setup script failed");
+  expect(sessionStatus("legacy")).toBe("Harness not attached");
+  expect(sessionStatus("prepared")).toBe("Harness attached · ready for input");
+  expect(sessionStatus("preparing")).toBe("Setup script running");
+  expect(sessionStatus("broken")).toBe("Setup script failed");
   expect(sessions).not.toHaveBeenCalled();
 });
 
@@ -721,12 +925,13 @@ it("keeps retained History Threads visible through ready to suspended with no ru
       feedStatus: FeedStatus.ACTIVE,
       foldedThrough: 12n,
       attached: {
-        harnessState: HarnessState.RUNNING,
-        activeTurnId: "turn-last-seen",
+        harnessState: HarnessState.STOPPED,
+        activeTurnId: "",
         setupState: SetupState.SUCCEEDED,
         lastCursor: 12n,
       },
     },
+    session: observedHostedSession("retained-session", { activeTurnId: "turn-last-seen" }),
   });
   live.snapshot.threads = [retained];
   const sessions = vi.fn<(request: Request) => Promise<Response>>(() =>
@@ -735,23 +940,35 @@ it("keeps retained History Threads visible through ready to suspended with no ru
   await render(sessions);
   expect(container.textContent).toContain("Previously active thread");
   expect(createThreadButton().disabled).toBe(false);
-  expect(sessionStatus("Previously active thread")).toBe("Turn running · Runner feed active · harness running");
+  expect(sessionStatus("Previously active thread")).toBe("Turn running");
+  const actionButton = () =>
+    [...container.querySelectorAll("button")].find(
+      (node) => node.getAttribute("aria-label") === "More actions for retained-session"
+    );
+  const activeMenuButton = actionButton();
+  if (!activeMenuButton) throw new Error("Missing retained Thread actions menu");
+  await act(async () => activeMenuButton.click());
+  expect((menuItem("Wait for the active turn to finish before archiving") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => activeMenuButton.click());
 
   readySandbox.observedState!.operatingMode = OperatingMode.SUSPENDED;
   readySandbox.observedState!.phase = SandboxPhase.SUSPENDED;
   readySandbox.kubernetesDiagnostics!.pod = undefined;
+  live.snapshot.threads = [
+    threadView({
+      metadata: retained.metadata,
+      summary: retained.summary,
+      session: environmentDownSession("retained-session"),
+    }),
+  ];
   await rerender();
 
   const retainedRow = () =>
     [...container.querySelectorAll("tbody tr")].find((candidate) =>
       candidate.textContent?.includes("Previously active thread")
     );
-  const actionButton = () =>
-    [...container.querySelectorAll("button")].find(
-      (node) => node.getAttribute("aria-label") === "More actions for retained-session"
-    );
   expect(retainedRow()).toBeDefined();
-  expect(sessionStatus("Previously active thread")).toBe("Sandbox suspended");
+  expect(sessionStatus("Previously active thread")).toBe("Environment down · Sandbox suspended");
   expect(container.textContent).toContain("New threads need a ready Sandbox");
   expect(createThreadButton().disabled).toBe(true);
   expect((await createThreadTooltip())?.textContent).toContain("Resume it or enable wake on send");
@@ -767,12 +984,6 @@ it("keeps retained History Threads visible through ready to suspended with no ru
   await rerender();
   expect(createThreadButton().disabled).toBe(true);
 
-  const menuButton = actionButton();
-  if (!menuButton) throw new Error("Missing retained Thread actions menu");
-  await act(async () => menuButton.click());
-  expect((menuItem("Wait for the active turn to finish before archiving") as HTMLButtonElement).disabled).toBe(true);
-  await act(async () => menuButton.click());
-
   // History outlives the Sandbox row itself. Removing the Sandbox must not hide authored Threads.
   mutableSnapshot.sandbox_uid = null;
   inventory.snapshot = [];
@@ -780,13 +991,14 @@ it("keeps retained History Threads visible through ready to suspended with no ru
   expect(retainedRow()).toBeDefined();
 
   live.snapshot.threads = [
-    {
-      ...retained,
+    threadView({
+      metadata: retained.metadata,
       summary: {
         ...retained.summary,
-        attached: { ...retained.summary.attached!, harnessState: HarnessState.STOPPED, activeTurnId: "" },
+        attached: { ...retained.summary.attached!, harnessState: HarnessState.RUNNING, activeTurnId: "turn-last-seen" },
       },
-    },
+      session: observedHostedSession("retained-session", { harnessState: HarnessAttachment_State.DETACHED }),
+    }),
   ];
   await rerender();
   const stoppedMenuButton = actionButton();
@@ -794,11 +1006,11 @@ it("keeps retained History Threads visible through ready to suspended with no ru
   await act(async () => stoppedMenuButton.click());
   await act(async () => menuItem("Archive").click());
   live.snapshot.threads = [
-    {
-      ...retained,
+    threadView({
       metadata: { ...retained.metadata, archived: true },
-      summary: { ...retained.summary, attached: { ...retained.summary.attached!, harnessState: HarnessState.STOPPED } },
-    },
+      summary: { ...retained.summary, attached: { ...retained.summary.attached!, harnessState: HarnessState.RUNNING } },
+      session: observedHostedSession("retained-session", { harnessState: HarnessAttachment_State.DETACHED }),
+    }),
   ];
   await rerender();
   expect(retainedRow()).toBeUndefined();
@@ -821,7 +1033,9 @@ it("shows creation progress, prevents duplicate clicks, and does not retry faile
   expect((await createThreadTooltip())?.textContent).toContain("A thread is being created");
   await act(async () => createThreadButton().click());
   expect(sessions.mock.calls.filter(([request]) => request.method === "POST")).toHaveLength(1);
-  await act(async () => fail(Response.json({ detail: "session refused" }, { status: 422 })));
+  await act(async () =>
+    fail(Response.json({ title: "Unprocessable Entity", status: 422, detail: "session refused" }, { status: 422 }))
+  );
   expect(createThreadButton().disabled).toBe(true);
   expect((await createThreadTooltip())?.textContent).toContain("Check its status");
   expect(container.textContent).toContain("session refused");
@@ -1059,13 +1273,29 @@ it("allows archiving an idle Thread while its harness is running", async () => {
 });
 
 it.each([
-  [{ activeTurnId: "turn-1" }, "Wait for the active turn to finish before archiving"],
-  [{ setupState: SetupState.RUNNING }, "Wait for setup to finish before archiving"],
-] as const)("blocks archiving when Thread work is visible: %o", async (overrides, reason) => {
+  [
+    observedHostedSession("existing-session", { activeTurnId: "turn-1" }),
+    "Wait for the active turn to finish before archiving",
+  ],
+  [
+    observedHostedSession("existing-session", { pendingCommands: 1 }),
+    "Wait for pending commands to finish before archiving",
+  ],
+  [
+    observedHostedSession("existing-session", { setup: SetupState.RUNNING }),
+    "Wait for setup to finish before archiving",
+  ],
+  [
+    observedHostedSession("existing-session", { harnessState: HarnessAttachment_State.STARTING }),
+    "Wait for the harness to start before archiving",
+  ],
+  [undefined, "Wait for Session activity to be known before archiving"],
+] as const)("blocks archiving when Dispatcher Session work is visible: %o", async (session, reason) => {
   live.snapshot.threads = [
     threadView({
       metadata: { threadId: "existing-session" },
-      summary: { attached: { harnessState: HarnessState.RUNNING, ...overrides } },
+      summary: { attached: { harnessState: HarnessState.RUNNING, activeTurnId: "history-only-turn" } },
+      session,
     }),
   ];
   await render(async () => Response.json({ detail: "History owns the Sandbox inventory" }, { status: 500 }));
@@ -1229,7 +1459,7 @@ it("hides Langfuse links independently when Langfuse search is unconfigured", as
   await act(async () => sandboxMenuButton.click());
 });
 
-it("does not state a Session's status while Thread updates are not being heard", async () => {
+it("keeps Dispatcher activity current while History Thread updates are not being heard", async () => {
   live.snapshot.threads = [
     threadView({
       metadata: { threadId: "quiet", name: "Quiet thread" },
@@ -1239,7 +1469,7 @@ it("does not state a Session's status while Thread updates are not being heard",
   mutableSnapshot.updates_connected = false;
   try {
     await render(async () => Response.json([]));
-    expect(sessionStatus("Quiet thread")).toBe("No live harness confirmed");
+    expect(sessionStatus("Quiet thread")).toBe("Harness attached · ready for input");
   } finally {
     mutableSnapshot.updates_connected = true;
   }

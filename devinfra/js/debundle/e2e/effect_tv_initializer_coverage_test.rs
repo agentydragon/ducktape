@@ -2,7 +2,7 @@
 //! coverage for split declarators and deferred callables.
 
 use debundle_e2e_graph_support::effect_validation::*;
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_binding};
 use debundle_e2e_support::*;
 
 #[test]
@@ -45,15 +45,11 @@ fn deferred_creation_and_full_scope_facts_do_not_invent_effect_receipts() {
         let source = format!(
             "const seed = 41;\n{helper}\nvar result = (make(), make());\nconsole.log(typeof result);\n"
         );
-        let fixture = run_fixture(FixtureOpts::new(
+        let fixture = run_fixture_with_graphs(FixtureOpts::new(
             &source,
             vec![logical_module(
                 "all",
-                &[
-                    Member::new("seed"),
-                    Member::new("make"),
-                    Member::new("result"),
-                ],
+                &binding_members(["seed", "make", "result"]),
             )],
         ));
         assert_preserved_entry_output(&fixture, &format!("{result_kind}\n"));
@@ -69,12 +65,11 @@ fn deferred_creation_and_full_scope_facts_do_not_invent_effect_receipts() {
             );
         }
         let report = fixture.effect_translation_validation();
-        for domain in ["global_properties", "general_heap", "host_effects"] {
-            assert_eq!(
-                report["coverage"]["unknown_coverage"][domain], unknown,
-                "only actual operation receipts may cover the initializer for {helper}: {report:#}"
-            );
-        }
+        assert_unknown_effect_coverage(
+            &report,
+            unknown,
+            format_args!("only actual operation receipts may cover the initializer for {helper}"),
+        );
     }
 }
 
@@ -90,17 +85,16 @@ console.log(JSON.stringify(value));\n"
             &source,
             vec![logical_module(
                 "values",
-                &[Member::new("first"), Member::new("value")],
+                &binding_members(["first", "value"]),
             )],
         ));
         assert_preserved_entry_output(&fixture, "{\"value\":false,\"equal\":true,\"items\":[1]}\n");
         let report = fixture.effect_translation_validation();
-        for domain in ["global_properties", "general_heap", "host_effects"] {
-            assert_eq!(
-                report["coverage"]["unknown_coverage"][domain], 1,
-                "only the output call remains uncovered: {source}: {report:#}"
-            );
-        }
+        assert_unknown_effect_coverage(
+            &report,
+            1,
+            format_args!("only the output call remains uncovered: {source}"),
+        );
     }
 }
 
@@ -111,22 +105,13 @@ fn exported_split_declarators_keep_composed_coverage_local() {
 console.log(value.value, unsupported);\n",
         vec![logical_module(
             "values",
-            &[
-                Member::new("first"),
-                Member::new("value"),
-                Member::new("unsupported"),
-            ],
+            &binding_members(["first", "value", "unsupported"]),
         )],
     ));
     assert_preserved_entry_output(&fixture, "1 2\n");
     let report = fixture.effect_translation_validation();
     assert_eq!(report["coverage"]["statement_count"], 4, "{report:#}");
-    for domain in ["global_properties", "general_heap", "host_effects"] {
-        assert_eq!(
-            report["coverage"]["unknown_coverage"][domain], 2,
-            "{report:#}"
-        );
-    }
+    assert_unknown_effect_coverage(&report, 2, "");
     assert_eq!(
         report["coverage"]["owner_coverage_refusals"]["unsupported_initializer"], 1,
         "the unsupported sibling cannot borrow another declarator's coverage: {report:#}"
@@ -140,37 +125,18 @@ function branch() { return (leaf(), leaf()); }\n\
 function root() { return (branch(), branch()); }\n\
 var result = (root(), root());\n\
 console.log(result);\n";
-    let fixture = run_fixture(FixtureOpts::new(
+    let fixture = run_fixture_with_graphs(FixtureOpts::new(
         source,
         vec![logical_module(
             "all",
-            &[
-                Member::new("leaf"),
-                Member::new("branch"),
-                Member::new("root"),
-                Member::new("result"),
-            ],
+            &binding_members(["leaf", "branch", "root", "result"]),
         )],
     ));
     assert_preserved_entry_output(&fixture, "1\n");
 
     let graph = fixture.dependency_graph();
-    let result = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "result")
-        })
-        .expect("compound initializer source unit");
-    let execution = serde_json::to_value(
-        result
-            .synchronous_execution
-            .as_ref()
-            .expect("initializer execution summary"),
-    )
-    .expect("execution report serializes");
+    let result = node_declaring(&graph, "result");
+    let execution = execution_report(result);
     let authority = &execution["binding_effect_authority"];
     assert_eq!(authority["authority"], "operation_receipt", "{execution:#}");
     let calls = authority["receipt"]["calls"]
@@ -213,7 +179,7 @@ fn discarded_uninitialized_reads_cannot_complete_initializer_coverage() {
             &source,
             vec![logical_module(
                 "values",
-                &[Member::new("value"), Member::new("later")],
+                &binding_members(["value", "later"]),
             )],
         ));
         if expected_error {
@@ -222,12 +188,11 @@ fn discarded_uninitialized_reads_cannot_complete_initializer_coverage() {
             assert_preserved_entry_output(&fixture, "1\n");
         }
         let report = fixture.effect_translation_validation();
-        for domain in ["global_properties", "general_heap", "host_effects"] {
-            assert_eq!(
-                report["coverage"]["unknown_coverage"][domain], 2,
-                "the discarded uninitialized read and output remain uncovered: {report:#}"
-            );
-        }
+        assert_unknown_effect_coverage(
+            &report,
+            2,
+            "the discarded uninitialized read and output remain uncovered",
+        );
         assert_eq!(
             report["coverage"]["owner_coverage_refusals"]["initializer_result_unproved"], 1,
             "the final literal must not erase the discarded read: {report:#}"
@@ -253,18 +218,9 @@ console.log(marker);\n";
     let report = fixture.effect_translation_validation();
     assert_eq!(report["swapped_pairs"], 1, "{report:#}");
     assert_eq!(report["counts"]["havoc_pairs"], 0, "{report:#}");
-    assert_eq!(report["decision"]["status"], "accepted", "{report:#}");
-    assert_eq!(
-        report["decision"]["scope"], "statement_order_commutation",
-        "the verdict covers the exact closed candidate inversion: {report:#}"
-    );
+    assert_commutation_accepted(&report, "the exact closed candidate inversion");
     assert_eq!(report["relocation_dependencies"], serde_json::json!({}));
-    for domain in ["global_properties", "general_heap", "host_effects"] {
-        assert_eq!(
-            report["coverage"]["unknown_coverage"][domain], 1,
-            "{report:#}"
-        );
-    }
+    assert_unknown_effect_coverage(&report, 1, "");
 }
 
 #[test]
@@ -277,21 +233,12 @@ console.log(selected, globalThis.parameterReads);\n";
         source,
         vec![logical_module(
             "all",
-            &[
-                Member::new("input"),
-                Member::new("select"),
-                Member::new("selected"),
-            ],
+            &binding_members(["input", "select", "selected"]),
         )],
     ));
     assert_preserved_entry_output(&fixture, "7 1\n");
     let report = fixture.effect_translation_validation();
-    for domain in ["global_properties", "general_heap", "host_effects"] {
-        assert_eq!(
-            report["coverage"]["unknown_coverage"][domain], 3,
-            "{report:#}"
-        );
-    }
+    assert_unknown_effect_coverage(&report, 3, "");
 }
 
 #[test]
@@ -307,12 +254,7 @@ fn split_simple_middle_and_later_declarators_receive_owner_coverage() {
     assert_entry_output(&fixture, "1 2 3\n");
 
     let report = fixture.effect_translation_validation();
-    for domain in ["global_properties", "general_heap", "host_effects"] {
-        assert_eq!(
-            report["coverage"]["unknown_coverage"][domain], 1,
-            "only console.log remains uncovered: {report:#}"
-        );
-    }
+    assert_unknown_effect_coverage(&report, 1, "only console.log remains uncovered");
     assert_eq!(
         report["coverage"]["statement_count"], 4,
         "the split declarators and trailing call remain separate source owners: {report:#}"
@@ -332,21 +274,17 @@ fn split_declarator_coverage_stays_local_and_requires_completed_initialization()
         "const first = (globalThis.marker = 1, 1), middle = 2, later = 3;\nconsole.log(first, middle, later, globalThis.marker);\n",
         vec![logical_module(
             "values",
-            &[
-                Member::new("first"),
-                Member::new("middle"),
-                Member::new("later"),
-            ],
+            &binding_members(["first", "middle", "later"]),
         )],
-    ));
+    )
+    .with_import_order(&["values"]));
     assert_preserved_entry_output(&effectful_sibling, "1 2 3 1\n");
     let report = effectful_sibling.effect_translation_validation();
-    for domain in ["global_properties", "general_heap", "host_effects"] {
-        assert_eq!(
-            report["coverage"]["unknown_coverage"][domain], 2,
-            "the effectful first initializer and console.log remain uncovered: {report:#}"
-        );
-    }
+    assert_unknown_effect_coverage(
+        &report,
+        2,
+        "the effectful first initializer and console.log remain uncovered",
+    );
     assert_eq!(
         report["coverage"]["owner_coverage_refusals"]["unsupported_initializer"], 1,
         "the effectful sibling remains an unsupported source initializer: {report:#}"
@@ -356,21 +294,17 @@ fn split_declarator_coverage_stays_local_and_requires_completed_initialization()
         "const source = { get value() { globalThis.touched = 1; return 4; } }, middle = source.value, later = 5;\nconsole.log(middle, later, globalThis.touched);\n",
         vec![logical_module(
             "values",
-            &[
-                Member::new("source"),
-                Member::new("middle"),
-                Member::new("later"),
-            ],
+            &binding_members(["source", "middle", "later"]),
         )],
-    ));
+    )
+    .with_import_order(&["values"]));
     assert_preserved_entry_output(&getter, "4 5 1\n");
     let report = getter.effect_translation_validation();
-    for domain in ["global_properties", "general_heap", "host_effects"] {
-        assert_eq!(
-            report["coverage"]["unknown_coverage"][domain], 3,
-            "getter-bearing source, member-read initializer, and console.log remain uncovered: {report:#}"
-        );
-    }
+    assert_unknown_effect_coverage(
+        &report,
+        3,
+        "getter-bearing source, member-read initializer, and console.log remain uncovered",
+    );
     assert_eq!(
         report["coverage"]["owner_coverage_refusals"]["unsupported_initializer"], 2,
         "the accessor-bearing source and member read each retain their own refusal: {report:#}"
@@ -380,45 +314,35 @@ fn split_declarator_coverage_stays_local_and_requires_completed_initialization()
         "function invoke(callback) { callback(); return 4; }\nconst callback = () => { globalThis.touched = 7; };\nconst middle = invoke(callback), later = 5;\nconsole.log(middle, later, globalThis.touched);\n",
         vec![logical_module(
             "values",
-            &[
-                Member::new("callback"),
-                Member::new("middle"),
-                Member::new("later"),
-            ],
+            &binding_members(["callback", "middle", "later"]),
         )],
-    ));
+    )
+    .with_import_order(&["values", "residual"]));
     assert_preserved_entry_output(&callback, "4 5 7\n");
     let report = callback.effect_translation_validation();
-    for domain in ["global_properties", "general_heap", "host_effects"] {
-        assert_eq!(
-            report["coverage"]["unknown_coverage"][domain], 2,
-            "the invoking initializer and console.log remain uncovered: {report:#}"
-        );
-    }
+    assert_unknown_effect_coverage(
+        &report,
+        2,
+        "the invoking initializer and console.log remain uncovered",
+    );
     assert_eq!(
         report["coverage"]["owner_coverage_refusals"]["unsupported_initializer"], 1,
         "the call initializer remains outside the literal proof: {report:#}"
     );
 
-    let tdz = run_fixture(FixtureOpts::new(
-        "const first = later, middle = 2, later = 3;\nconsole.log(first, middle, later);\n",
-        vec![logical_module(
-            "values",
-            &[
-                Member::new("first"),
-                Member::new("middle"),
-                Member::new("later"),
-            ],
-        )],
-    ));
+    let tdz = run_fixture(
+        FixtureOpts::new(
+            "const first = later, middle = 2, later = 3;\nconsole.log(first, middle, later);\n",
+            vec![logical_module(
+                "values",
+                &binding_members(["first", "middle", "later"]),
+            )],
+        )
+        .with_import_order(&["values"]),
+    );
     assert_preserved_entry_error(&tdz, "ReferenceError");
     let report = tdz.effect_translation_validation();
-    for domain in ["global_properties", "general_heap", "host_effects"] {
-        assert_eq!(
-            report["coverage"]["unknown_coverage"][domain], 2,
-            "the TDZ read and console.log remain uncovered: {report:#}"
-        );
-    }
+    assert_unknown_effect_coverage(&report, 2, "the TDZ read and console.log remain uncovered");
     assert_eq!(
         report["coverage"]["owner_coverage_refusals"]["uninitialized_read"], 1,
         "the first declarator's ordered read observes a TDZ cell: {report:#}"
@@ -427,13 +351,14 @@ fn split_declarator_coverage_stays_local_and_requires_completed_initialization()
 
 #[test]
 fn deferred_callable_creation_coverage_composes_through_calls_and_exact_owners() {
-    let fixture = run_fixture(FixtureOpts::new(
+    let fixture = run_fixture_with_graphs(FixtureOpts::new(
         "function factory() { return () => 3; }\nfunction nested() { return factory(); }\nconst selected = nested();\nconst result = selected();\nconsole.log(result);\n",
         vec![],
-    ));
+    ).with_import_order(&["residual"]));
     assert_preserved_entry_output(&fixture, "3\n");
+    let graph = fixture.dependency_graph();
     for (binding, owner, call_count) in [("selected", 2, 2), ("result", 3, 1)] {
-        let execution = binding_execution_report(&fixture, binding);
+        let execution = execution_report(node_declaring(&graph, binding));
         assert_eq!(
             execution["binding_effect_authority"]["authority"], "operation_receipt",
             "{execution:#}"
@@ -461,12 +386,7 @@ fn deferred_callable_creation_coverage_composes_through_calls_and_exact_owners()
         }
     }
     let report = fixture.effect_translation_validation();
-    for domain in ["global_properties", "general_heap", "host_effects"] {
-        assert_eq!(
-            report["coverage"]["unknown_coverage"][domain], 1,
-            "{report:#}"
-        );
-    }
+    assert_unknown_effect_coverage(&report, 1, "");
 }
 
 #[test]
@@ -482,7 +402,9 @@ fn deferred_callable_creation_does_not_cover_unknown_getter_or_reentry_invocatio
         let source = format!(
             "globalThis.read = () => 3;\nglobalThis.reenter = () => undefined;\n{prefix}function factory() {{ return () => {{ {body} }}; }}\nconst selected = factory();\nconst result = selected();\nconsole.log(result);\n"
         );
-        let fixture = run_fixture(FixtureOpts::new(&source, vec![]));
+        let fixture = run_fixture_with_graphs(
+            FixtureOpts::new(&source, vec![]).with_import_order(&["residual"]),
+        );
         assert_preserved_entry_output(&fixture, "3\n");
         let execution = binding_execution_report(&fixture, "result");
         assert_ne!(
@@ -505,23 +427,26 @@ fn deferred_callable_creation_does_not_cover_unknown_getter_or_reentry_invocatio
 #[test]
 fn deferred_callable_operation_receipts_preserve_exact_native_prefix_dependencies() {
     const SOURCE: &str = "const cache = new Map();\nfunction factory() { return () => cache; }\nfunction nested() { return factory(); }\nconst selected = nested();\nconst result = selected();\nconsole.log(result === cache);\n";
-    let fixture = run_fixture(
-        FixtureOpts::new(SOURCE, vec![]).with_native_operation_inputs(
-            "static/app",
-            vec![native_constructor_input(
-                SOURCE,
-                "const cache = new Map();",
-                "cache",
-                NativeOperationKind::MapEmpty,
-            )],
-        ),
+    let fixture = run_fixture_with_graphs(
+        FixtureOpts::new(SOURCE, vec![])
+            .with_import_order(&["residual"])
+            .with_native_operation_inputs(
+                "static/app",
+                vec![native_constructor_input(
+                    SOURCE,
+                    "const cache = new Map();",
+                    "cache",
+                    NativeOperationKind::MapEmpty,
+                )],
+            ),
     );
     assert_preserved_entry_output(&fixture, "true\n");
     let dependencies = serde_json::json!({
         "native_operation_inputs": [{"defining_chunk": "static/app", "input_index": 0}]
     });
+    let graph = fixture.dependency_graph();
     for binding in ["selected", "result"] {
-        let execution = binding_execution_report(&fixture, binding);
+        let execution = execution_report(node_declaring(&graph, binding));
         let receipt = &execution["binding_effect_authority"]["receipt"];
         assert_eq!(
             receipt["read_dependencies"], dependencies,
@@ -554,14 +479,7 @@ fn returned_callable_commutation_fixture() -> FixtureOpts<'static> {
                 &[Member::new("marker")],
                 &["marker = 1;", "marker = 2;"],
             ),
-            logical_module(
-                "result",
-                &[
-                    Member::new("make"),
-                    Member::new("read"),
-                    Member::new("result"),
-                ],
-            ),
+            logical_module("result", &binding_members(["make", "read", "result"])),
             logical_module_with_anon("observe", &[], &["console.log(marker, result);"]),
         ],
     )
@@ -576,7 +494,7 @@ fn returned_callable_operation_coverage_discharges_only_its_dataflow_barrier() {
 
 #[test]
 fn operation_coverage_does_not_change_strict_callable_purity() {
-    let rejected = run_rejection_fixture(returned_callable_commutation_fixture());
+    let rejected = run_rejection_fixture_with_graphs(returned_callable_commutation_fixture());
     let graph = rejected.dependency_graph();
     let result_id = source_unit_for_binding(&graph, "result");
     let result = graph

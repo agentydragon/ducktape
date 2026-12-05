@@ -11,15 +11,18 @@ import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 import pytest_bazel
 
 from agentplane.env.e2e.testing import events
+from agentplane.env.e2e.testing.claude_transcript import wait_for_claude_transcript
 from agentplane.env.e2e.testing.driver import RunnerDriver, runner_test_session_id
 from agentplane.env.e2e.testing.failure_journal import FailureEvidence
 from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
+from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.native.codex.testing import model_catalog
 from agentplane.native.codex.testing.responses import OpenAIResponses
@@ -38,16 +41,14 @@ def retain_failed_journal(request: pytest.FixtureRequest, tmp_path: Path) -> Ite
 
 
 async def _wait_for_session_ready(driver: RunnerDriver, session_id: str) -> None:
-    """Wait for startup recovery before attaching a follower with a status snapshot."""
+    """Wait until HarnessHost reports the recovered native harness attached."""
     session_id = runner_test_session_id(session_id)
-    runner = await driver.gateway.control.runner()
     async with asyncio.timeout(60):
         while True:
-            status = await runner.GetStatus(session_pb2.GetStatusRequest())
-            session = next((row for row in status.sessions if row.session_id == session_id), None)
+            session = next((row for row in await driver.list_sessions() if row.session_id == session_id), None)
             if session is not None:
-                assert session.execution_state != session_pb2.SESSION_EXECUTION_STATE_FAILED, session
-                if session.execution_state == session_pb2.SESSION_EXECUTION_STATE_READY:
+                assert not session.environment_hosted.harness.HasField("failure_cursor"), session
+                if session.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED:
                     return
             await asyncio.sleep(0.01)
 
@@ -58,37 +59,6 @@ def _native_frames(entries: Sequence[Any], direction: int) -> list[dict[str, Any
         for entry in events.of_kind(entries, "native")
         if entry.event.native.direction == direction
     ]
-
-
-async def _wait_for_claude_transcript(
-    spec: session_pb2.SessionSpec, session_id: str, entries: Sequence[Any], state_dir: Path, text: str
-) -> None:
-    """Resume tests require the native transcript to exist before the abrupt container death."""
-    if spec.placement.environment_hosted.harness != session_pb2.HARNESS_CLAUDE:
-        return
-    inits = [
-        frame
-        for frame in _native_frames(entries, event_pb2.DIRECTION_FROM_HARNESS)
-        if frame.get("type") == "system" and frame.get("subtype") == "init"
-    ]
-    native_id = inits[-1]["session_id"]
-    directory = state_dir / "sessions" / session_id / "claude" / "projects"
-
-    def recorded() -> bool:
-        for path in directory.glob(f"*/{native_id}.jsonl"):
-            for line in path.read_text().splitlines():
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue  # Claude may be writing the last line.
-                if entry.get("type") == "assistant" and text in json.dumps(entry.get("message")):
-                    return True
-        return False
-
-    async with asyncio.timeout(10):
-        # Claude owns the file and does not publish a flush notification.
-        while not await asyncio.to_thread(recorded):  # noqa: ASYNC110
-            await asyncio.sleep(0.01)
 
 
 def _codex_history_items(
@@ -277,9 +247,7 @@ async def test_competing_runner_cannot_take_state_and_successor_leaves_uncertain
     await first.submit_input("handoff-seed", "Reply with exactly: HANDOFF_SEED_OK")
     await model.reply(await model.request(), Text("HANDOFF_SEED_OK"))
     await first.until(events.turn_completed)
-    await _wait_for_claude_transcript(
-        spec, first.attached.session_id, first.seen, tmp_path / "state", "HANDOFF_SEED_OK"
-    )
+    await wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "HANDOFF_SEED_OK")
     await first.submit_input(command_id, "Reply with exactly: HANDOFF_REPLACEMENT_OK")
     await first.until(events.is_kind("command_admitted"))
     checkpoint = await first.until(events.is_kind("debug_checkpoint"))
@@ -335,7 +303,7 @@ async def test_runner_sigkill_fences_an_active_native_group_before_successor_dis
     await first.submit_input("seed-before-active-crash", "Reply with exactly: ACTIVE_SEED_OK")
     await model.reply(await model.request(), Text("ACTIVE_SEED_OK"))
     await first.until(events.turn_completed)
-    await _wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "ACTIVE_SEED_OK")
+    await wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "ACTIVE_SEED_OK")
     await first.submit_input("active-before-crash", "Reply with exactly: ACTIVE_FENCE_OK")
     active_request = await model.request()
     assert active_request.user_texts[-1] == "Reply with exactly: ACTIVE_FENCE_OK"
@@ -387,7 +355,7 @@ async def test_a_restarted_runner_reports_the_loss_and_resumes_the_conversation(
     request = await model.request()
     await model.reply(request, Text("SEED_OK"))
     await first.until(events.turn_completed)
-    await _wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "SEED_OK")
+    await wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "SEED_OK")
     harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
     await first_runner.crash(harness_pids)
 
@@ -457,9 +425,15 @@ async def test_environment_runtime_startup_keeps_unselected_sessions_dormant_and
     await first_runner.stop()
 
     await start_runner()
-    summaries = {summary.session_id: summary for summary in await driver.list_sessions()}
-    assert summaries[runner_test_session_id("pending-after-wake")].harness_state == session_pb2.HARNESS_STATE_STOPPED
-    assert summaries[runner_test_session_id("dormant-after-wake")].harness_state == session_pb2.HARNESS_STATE_STOPPED
+    sessions = {session.session_id: session for session in await driver.list_sessions()}
+    assert (
+        sessions[runner_test_session_id("pending-after-wake")].environment_hosted.harness.state
+        == harness_host_pb2.HarnessAttachment.STATE_DETACHED
+    )
+    assert (
+        sessions[runner_test_session_id("dormant-after-wake")].environment_hosted.harness.state
+        == harness_host_pb2.HarnessAttachment.STATE_DETACHED
+    )
 
     pending = await driver.attach("pending-after-wake", after_cursor=pending_cursor)
     assert pending.attached.harness_state == session_pb2.HARNESS_STATE_STOPPED
@@ -475,8 +449,11 @@ async def test_environment_runtime_startup_keeps_unselected_sessions_dormant_and
     assert pending_request.assistant_texts == ["PENDING_SEED_OK"]
     await model.reply(pending_request, Text("PENDING_RESUMED_OK"))
     await pending.until(events.turn_completed)
-    summaries = {summary.session_id: summary for summary in await driver.list_sessions()}
-    assert summaries[runner_test_session_id("dormant-after-wake")].harness_state == session_pb2.HARNESS_STATE_STOPPED
+    sessions = {session.session_id: session for session in await driver.list_sessions()}
+    assert (
+        sessions[runner_test_session_id("dormant-after-wake")].environment_hosted.harness.state
+        == harness_host_pb2.HarnessAttachment.STATE_DETACHED
+    )
 
     # A dormant session stays stopped until the next durable command wakes it.
     dormant = await driver.attach("dormant-after-wake", after_cursor=dormant_cursor)
@@ -520,7 +497,7 @@ async def test_crash_after_dispatch_planned_does_not_retry_uncertain_command(
     seed_request = await model.request()
     await model.reply(seed_request, Text("UNCERTAIN_SEED_OK"))
     await first.until(events.turn_completed)
-    await _wait_for_claude_transcript(
+    await wait_for_claude_transcript(
         spec, first.attached.session_id, first.seen, tmp_path / "state", "UNCERTAIN_SEED_OK"
     )
     await first.submit_input(command_id, uncertain_text)
@@ -570,7 +547,7 @@ async def test_codex_unjournaled_turn_start_response_allows_fresh_input_without_
     start_runner: Callable[..., Awaitable[RunnerProcess]],
     driver: RunnerDriver,
 ) -> None:
-    """A sent turn/start with an unjournaled response stays uncertain, but does not block new input."""
+    """Recover a delivered input from Codex history after its turn/start response was lost."""
     command_id = "codex-turn-start-response-not-journaled"
     uncertain_text = "Reply with exactly: CODEX_UNJOURNALED_TURN_START_OK"
     first_runner = await start_runner(test_debug_checkpoint=("before-native-response-recorded", command_id))
@@ -599,6 +576,7 @@ async def test_codex_unjournaled_turn_start_response_allows_fresh_input_without_
     ]
     incoming = _native_frames(first.seen, event_pb2.DIRECTION_FROM_HARNESS)
     assert not any(frame.get("id") == turn_start["id"] for frame in incoming)
+    assert turn_start["params"]["clientUserMessageId"] == command_id
     assert not any(
         command_id in entry.event.harness_user_message_confirmed.origin_command_ids
         for entry in events.of_kind(first.seen, "harness_user_message_confirmed")
@@ -615,6 +593,16 @@ async def test_codex_unjournaled_turn_start_response_allows_fresh_input_without_
     second = await driver.attach("codex-un-journaled-turn-start", spec=spec, after_cursor=first.cursor)
     started = await second.until(events.is_kind("harness_started"))
     assert started.event.harness_started.resumed
+    recovered = await second.until(
+        lambda entry: (
+            events.kind(entry) == "harness_user_message_confirmed"
+            and command_id in entry.event.harness_user_message_confirmed.origin_command_ids
+        )
+    )
+    recovered_message = recovered.event.harness_user_message_confirmed
+    assert recovered_message.origin_command_ids == [command_id]
+    assert recovered_message.text == uncertain_text
+    assert recovered_message.turn_id
 
     fresh_command_id = "input-after-un-journaled-turn-start"
     fresh_text = "Reply with exactly: CODEX_FRESH_AFTER_UNJOURNALED_OK"
@@ -632,13 +620,16 @@ async def test_codex_unjournaled_turn_start_response_allows_fresh_input_without_
         )
     )
     assert confirmed.event.harness_user_message_confirmed.origin_command_ids == [fresh_command_id]
-    assert not any(
-        command_id in entry.event.harness_user_message_confirmed.origin_command_ids
-        for entry in events.of_kind(second.seen, "harness_user_message_confirmed")
-    )
     await second.until(events.turn_completed)
 
     all_seen = [*first.seen, *second.seen]
+    assert (
+        sum(
+            command_id in entry.event.harness_user_message_confirmed.origin_command_ids
+            for entry in events.of_kind(all_seen, "harness_user_message_confirmed")
+        )
+        == 1
+    )
     turn_starts = [
         frame
         for frame in _native_frames(all_seen, event_pb2.DIRECTION_TO_HARNESS)
@@ -787,7 +778,7 @@ async def test_crash_after_terminal_effect_persists_replays_that_effect(
     seed_request = await model.request()
     await model.reply(seed_request, Text("EFFECT_SEED_OK"))
     await first.until(events.turn_completed)
-    await _wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "EFFECT_SEED_OK")
+    await wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "EFFECT_SEED_OK")
     await first.submit_input(command_id, "Reply with exactly: EFFECT_REPLAY_OK")
     await first.until(events.is_kind("command_admitted"))
     # Claude's confirmation correlation is its first response-side `message_start`, unlike
@@ -847,6 +838,7 @@ async def test_sigterm_stops_the_harness_cleanly_and_a_new_incarnation_resumes(
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
     driver: RunnerDriver,
+    history_service: GoHistoryService,
     tmp_path: Path,
     workspace: Path,
 ) -> None:
@@ -860,10 +852,11 @@ async def test_sigterm_stops_the_harness_cleanly_and_a_new_incarnation_resumes(
     await first.until(events.turn_completed)
     (running,) = await driver.list_sessions()
     assert running.session_id == first.attached.session_id
-    assert running.harness_state == session_pb2.HARNESS_STATE_RUNNING
-    assert running.spec == first.attached.spec
-    # Native frames after the turn's result may still be arriving.
-    assert running.last_cursor >= first.cursor
+    assert running.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
+    original_summary = await driver.history.read_session_events(running.session_id, limit=1)
+    assert original_summary.feed_state.attached.spec == first.attached.spec
+    # Native frames after the turn's result may still be arriving; use the raw committed watermark.
+    assert (await driver.history.get_session_summary(running.session_id)).committed_cursor >= first.cursor
     # The runner exits only after the stop ladder has reaped every harness.
     await first_runner.stop()
     shutil.rmtree(tmp_path / "first-home")
@@ -871,8 +864,12 @@ async def test_sigterm_stops_the_harness_cleanly_and_a_new_incarnation_resumes(
 
     await start_runner(home=tmp_path / "second-home")
     (stopped,) = await driver.list_sessions()
-    assert stopped.harness_state == session_pb2.HARNESS_STATE_STOPPED
-    assert stopped.last_cursor > first.cursor
+    assert stopped.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
+    # A Close without a seal cancels History delivery rather than waiting for final ACKs, so the
+    # stopped harness's exit may reach History only once this incarnation delivers its journal.
+    await history_service.settled(UUID(stopped.session_id), lambda summary: summary.committed_cursor > first.cursor)
+    recovered_summary = await driver.history.read_session_events(stopped.session_id, limit=1)
+    assert recovered_summary.feed_state.attached.spec == original_summary.feed_state.attached.spec
     second = await driver.attach("sigterm-1", spec=spec, after_cursor=first.cursor)
     exited = await second.until(events.is_kind("harness_exited"))
     assert exited.event.harness_exited.stopped_by_runner
@@ -903,7 +900,7 @@ async def test_a_reasoning_item_cut_off_by_a_harness_kill_is_reported_absent_and
     await first.submit_input("seed", "Reply with exactly: SEED_OK")
     await model.reply(await model.request(), Text("SEED_OK"))
     await first.until(events.turn_completed)
-    await _wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "SEED_OK")
+    await wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "SEED_OK")
     await first.submit_input("input-1", "Reply with exactly: SEED_OK")
     await model.hold_after_first_delta(await model.request(), Reasoning("CUT_OFF_THOUGHT"))
     cut_off = (await first.until(events.is_kind("item_started"))).event.item_started.item_id

@@ -1,10 +1,22 @@
 # BuildBuddy remote runner image
 
 The outer `bb remote` runner combines the digest-pinned RBE Ubuntu image with
-`buildbuddy-remote-runner-tools` (bb, Bazelisk, bazel-diff). Nix assembles the image
-from the existing base layers and the tools' runtime closure; it installs nothing
-inside a running container. `/usr/local/bin` exposes the tools to BuildBuddy's
-runner, while the base filesystem and runtime configuration stay intact.
+`buildbuddy-remote-runner-tools` (bb, Bazelisk, bazel-diff, GNU time, Linux perf,
+Valgrind/Massif and LLVM addr2line). Ubuntu 24.04 Heaptrack CLI and its runtime
+libraries are fetched as hash-pinned packages and assembled into the image. Nix
+assembles the image from the existing base layers and the tools' runtime
+closure; it installs nothing inside a running container. `/usr/local/bin`
+exposes the tools to BuildBuddy's runner, while the base filesystem and runtime
+configuration stay intact. The optional Debundle performance workflow profiles
+on this outer VM; Heaptrack captures compressed raw traces with
+`heaptrack --raw --output <path> <program>`. The Ubuntu-built injector profiles
+an unchanged copy of the RBE-built analyzer with the runner base's native
+glibc, then attaches that exact executable alongside the trace. Injecting
+Nix-built Heaptrack through Ubuntu's loader fails at startup because its Nix
+glibc is newer.
+These tools never enter the RBE
+action image. CPU profile requests use the explicit `cpu-clock:u` event and fail
+visibly when Firecracker does not permit it.
 
 ## Build and verify
 
@@ -46,6 +58,5 @@ without changing a branch pin. The pin job checks the current base and image der
 and again after rebasing. A concurrent advance after that check rejects the push.
 
 FreeCAD and other standalone images keep their separate container-images workflow.
-The RBE action image, its trigger, and its pin are unchanged by this migration.
 A real BuildBuddy runner invocation remains necessary when changing the image's
 runtime contract: Docker smoke tests alone do not exercise Firecracker or goinit.

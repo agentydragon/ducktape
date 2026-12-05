@@ -3,9 +3,9 @@ import { type JSX, useEffect, useState } from "react";
 
 import type { PolicyBinding } from "../../../policy/v1/policy_service_pb";
 import type { PolicyResources } from "../policy/watch";
-import { BINDING_GRANT_HELP, BindingsTable } from "../bindings/table";
-import { displayableError, fetchText } from "../client";
-import { getSandboxForm } from "../app_config_client";
+import { BINDING_GRANT_HELP, BindingsTable } from "../policy/table";
+import { displayableError, fetchText } from "../transport/client";
+import { getSandboxForm } from "../app_config/client";
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
 import type { EnvironmentTarget } from "../../../proto/identity_pb";
 
@@ -67,13 +67,15 @@ function GrantPolicySets({
   );
 }
 
-/** The bindings that name the sandbox's ServiceAccount, where an operator adds one or revokes one. */
+/** The bindings that name the sandbox's policy subject, where an operator adds one or revokes one. */
 export function PolicyBindingsSection({
   target,
   resources,
+  subjectKind,
 }: {
   target: EnvironmentTarget;
   resources: PolicyResources | null;
+  subjectKind: "ServiceAccount" | "identity";
 }): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   // The namespace's policy sets of any rule type, the ones picked to grant this sandbox next, and for how long.
@@ -162,7 +164,7 @@ export function PolicyBindingsSection({
           bindings={resources.bindings}
           policySets={resources.sets}
           onRevoke={(binding) => void revoke(binding)}
-          subjectKind="ServiceAccount"
+          subjectKind={subjectKind}
         />
       )}
     </Stack>

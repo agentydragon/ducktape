@@ -1,20 +1,22 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use output_layout::DebundleOutputLayout;
+use spec::vendor_marks::{
+    BundledPartialSwapBundle, BundledPartialSwapMark, BundledPartialSwapPackage, PartialSwapMark,
+    PartialSwapPackage, PartialSwapSymbol, SwapMark, VendorLevel, VendorMark,
+};
 use spec::{
-    BundledPartialSwapBundle, BundledPartialSwapMark, BundledPartialSwapPackage, ChunkExportPurity,
-    ChunkRenames, DependencyGraphOptions, EmitBrowserHarnessConfig, LoadJsChunksArgs,
-    LogicalModule, MaterializeLogicalModulesConfig, ModulePath, PartialSwapMark,
-    PartialSwapPackage, PartialSwapSymbol, SwapMark, SwapVendorChunksConfig, TransformSpec,
-    UnassignedMode, VendorLevel, VendorMark, VendorRole, WrapperShape, WriteJsTreeConfig,
+    ChunkExportPurity, ChunkRenames, DependencyGraphOptions, EmitBrowserHarnessConfig,
+    LoadJsChunksArgs, LogicalModule, MaterializeLogicalModulesConfig, ModulePath, PlacementSpec,
+    SwapVendorChunksConfig, TransformSpec, UnassignedMode, WrapperShape, WriteJsTreeConfig,
 };
 use spec_modules::{collect_module_files, module_path_from_file, read_module_file};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompileSpecTreeOptions {
     pub config_path: PathBuf,
     pub modules_root: PathBuf,
@@ -70,6 +72,49 @@ struct AuthoringConfig {
     /// Entries may target any configured input chunk.
     #[serde(default)]
     chunk_renames: BTreeMap<String, ChunkRenames>,
+    /// Explicit per-chunk priority over emitted non-entry owners.
+    #[serde(default)]
+    import_order: BTreeMap<String, Vec<ModulePath>>,
+}
+
+/// Update one chunk's priority while retaining every other YAML claim and
+/// metadata field from the existing authoring configuration.
+pub fn update_chunk_import_order(
+    config_bytes: &[u8],
+    chunk_id: &str,
+    priority: Vec<ModulePath>,
+) -> Result<Vec<u8>> {
+    let (_, mut config_value) = parse_authoring_config(config_bytes)?;
+    let mapping = config_value
+        .as_mapping_mut()
+        .context("authoring config must be a YAML mapping")?;
+    let import_order_key = serde_yaml::Value::String("import_order".to_string());
+    let import_order = mapping
+        .entry(import_order_key)
+        .or_insert_with(|| serde_yaml::Value::Mapping(serde_yaml::Mapping::new()))
+        .as_mapping_mut()
+        .context("import_order must be a mapping")?;
+    import_order.insert(
+        serde_yaml::Value::String(chunk_id.to_string()),
+        serde_yaml::to_value(priority)?,
+    );
+    Ok(serde_yaml::to_string(&config_value)?.into_bytes())
+}
+
+fn parse_authoring_config(bytes: &[u8]) -> Result<(AuthoringConfig, serde_yaml::Value)> {
+    let value: serde_yaml::Value = serde_yaml::from_slice(bytes)?;
+    let config = AuthoringConfig::deserialize(&value).context("parsing authoring config")?;
+    Ok((config, value))
+}
+
+/// Read routing policy from provenance-verified authoring configuration bytes.
+/// Uses the same schema as compilation, without reopening an unchecked file.
+pub fn unassigned_mode_from_config(bytes: &[u8], chunk_id: &str) -> Result<UnassignedMode> {
+    let (mut config, _) = parse_authoring_config(bytes)?;
+    config
+        .unassigned_mode
+        .remove(chunk_id)
+        .with_context(|| format!("tree config has no unassigned_mode for graph chunk {chunk_id:?}"))
 }
 
 /// The authored YAML subtrees that belong to one graph chunk. A graph-backed
@@ -80,24 +125,22 @@ pub struct ModuleTreeScope {
 }
 
 impl ModuleTreeScope {
+    /// Return the graph chunks configured by this authoring tree.
+    ///
+    /// When `module_roots` is omitted, the whole tree belongs to
+    /// `main_chunk_id`. When it is present, only chunk ids named by those
+    /// roots are configured; `main_chunk_id` does not implicitly add a
+    /// separate scope.
+    pub fn configured_chunk_ids(config_path: &Path) -> Result<BTreeSet<String>> {
+        Ok(graph_module_roots(config_path)?.into_keys().collect())
+    }
+
     pub fn from_config(config_path: &Path, chunk_id: &str) -> Result<Self> {
-        let config: AuthoringConfig = read_yaml(config_path)?;
-        validate_module_roots(&config.module_roots)?;
-        let roots = if config.module_roots.is_empty() {
-            if config.main_chunk_id != chunk_id {
-                bail!("tree config has no module root for graph chunk {chunk_id:?}");
-            }
-            vec![PathBuf::new()]
-        } else {
-            config
-                .module_roots
-                .into_iter()
-                .filter_map(|(root, chunk)| (chunk == chunk_id).then_some(root))
-                .collect::<Vec<_>>()
-        };
-        if roots.is_empty() {
-            bail!("tree config has no module root for graph chunk {chunk_id:?}");
-        }
+        let roots = graph_module_roots(config_path)?
+            .remove(chunk_id)
+            .with_context(|| {
+                format!("tree config has no module root for graph chunk {chunk_id:?}")
+            })?;
         Ok(Self { roots })
     }
 
@@ -178,8 +221,6 @@ struct VendorMarksFile {
 struct VendorMarkSource {
     chunk_path: String,
     identity: String,
-    #[serde(default)]
-    role: VendorRole,
     level: VendorLevelSource,
     #[serde(default)]
     package: Option<String>,
@@ -190,7 +231,7 @@ struct VendorMarkSource {
     #[serde(default)]
     wrapper_shape: Option<WrapperShape>,
     /// `swap`-only: upstream named exports asserted as aliases of the
-    /// package default (see `spec::SwapMark::default_export_aliases`).
+    /// package default (see `spec::vendor_marks::SwapMark::default_export_aliases`).
     #[serde(default)]
     default_export_aliases: Vec<String>,
     /// `partial_swap` / `bundled_partial_swap`: per-package upstream
@@ -209,8 +250,6 @@ struct VendorMarkSource {
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum VendorLevelSource {
-    Suppress,
-    BoundaryRename,
     Swap,
     PartialSwap,
     BundledPartialSwap,
@@ -227,42 +266,37 @@ struct VendorPackageSource {
     bundle_export: Option<String>,
 }
 
-struct ModuleSource {
-    chunk_id: String,
-    tree: PathBuf,
-    path: String,
-    module: LogicalModule,
+pub fn compile_spec_tree(options: &CompileSpecTreeOptions) -> Result<TransformSpec> {
+    Ok(compile_spec_tree_with_roots(options)?.0)
 }
 
-pub fn compile_spec_tree(options: &CompileSpecTreeOptions) -> Result<TransformSpec> {
-    let config: AuthoringConfig = read_yaml(&options.config_path)?;
-    let source_root = options.source_root.as_deref();
-    let input_root = source_path(source_root, config.inputs.root);
-    let js_list_path = source_path(source_root, config.inputs.js_list_path);
-    let embedded_loaders_path = config
-        .inputs
-        .embedded_loaders_path
-        .map(|path| source_path(source_root, path));
-    let layout = DebundleOutputLayout::new(&options.out_root);
-    let module_sources = load_module_sources(
+/// Compile the tree and retain its graph scope from the same config parse.
+pub fn compile_spec_tree_with_roots(
+    options: &CompileSpecTreeOptions,
+) -> Result<(TransformSpec, BTreeMap<String, Vec<PathBuf>>)> {
+    let LoadedTree {
+        config,
+        roots,
+        logical_modules,
+        vendor,
+    } = load_tree(
+        &options.config_path,
         &options.modules_root,
-        &config.main_chunk_id,
-        &config.module_roots,
+        &options.vendor_marks_path,
+        options.source_root.as_deref(),
     )?;
-    Ok(TransformSpec {
+    let source_root = options.source_root.as_deref();
+    let inputs = resolve_inputs(config.inputs, source_root);
+    let input_root = inputs.input_root.clone();
+    let layout = DebundleOutputLayout::new(&options.out_root);
+    let spec = TransformSpec {
         host_behavior: config.host_behavior,
         program_premises: config.program_premises,
-        inputs: LoadJsChunksArgs {
-            input_root: input_root.clone(),
-            js_list_path,
-            embedded_loaders_path,
-        },
-        vendor: vendor_map(
-            read_yaml::<VendorMarksFile>(&options.vendor_marks_path)?.vendor_marks,
-            source_root,
-        )?,
-        logical_modules: logical_modules_map(module_sources)?,
+        inputs,
+        vendor,
+        logical_modules,
         chunk_renames: config.chunk_renames,
+        import_order: config.import_order,
         unassigned_mode: config.unassigned_mode,
         chunk_analysis_options: config.chunk_analysis_options,
         chunk_export_purity: config.chunk_export_purity,
@@ -287,18 +321,88 @@ pub fn compile_spec_tree(options: &CompileSpecTreeOptions) -> Result<TransformSp
                 snapshot_root: input_root,
             }
         }),
+    };
+    Ok((spec, roots))
+}
+
+/// Load the same authored tree for selector resolution without binding output paths.
+pub fn compile_placement_tree(
+    config_path: &Path,
+    modules_root: &Path,
+    vendor_marks_path: &Path,
+    source_root: Option<&Path>,
+) -> Result<PlacementSpec> {
+    let LoadedTree {
+        config,
+        logical_modules,
+        ..
+    } = load_tree(config_path, modules_root, vendor_marks_path, source_root)?;
+    let chunks = spec::materialized_chunks(
+        &logical_modules,
+        &config.unassigned_mode,
+        &config.chunk_renames,
+    );
+    Ok(PlacementSpec {
+        inputs: resolve_inputs(config.inputs, source_root),
+        logical_modules,
+        import_order: config.import_order,
+        unassigned_mode: config.unassigned_mode,
+        chunks,
+        file: None,
+    })
+}
+
+fn resolve_inputs(inputs: AuthoringInputs, source_root: Option<&Path>) -> LoadJsChunksArgs {
+    LoadJsChunksArgs {
+        input_root: source_path(source_root, inputs.root),
+        js_list_path: source_path(source_root, inputs.js_list_path),
+        embedded_loaders_path: inputs
+            .embedded_loaders_path
+            .map(|path| source_path(source_root, path)),
+    }
+}
+
+struct LoadedTree {
+    config: AuthoringConfig,
+    roots: BTreeMap<String, Vec<PathBuf>>,
+    logical_modules: BTreeMap<String, BTreeMap<String, LogicalModule>>,
+    vendor: BTreeMap<String, VendorMark>,
+}
+
+fn load_tree(
+    config_path: &Path,
+    modules_root: &Path,
+    vendor_marks_path: &Path,
+    source_root: Option<&Path>,
+) -> Result<LoadedTree> {
+    let config: AuthoringConfig = read_yaml(config_path)?;
+    let roots = module_roots_from_config(&config)?;
+    let logical_modules = load_logical_modules(modules_root, &roots)?;
+    let vendor = vendor_map(
+        read_yaml::<VendorMarksFile>(vendor_marks_path)?.vendor_marks,
+        source_root,
+    )?;
+    Ok(LoadedTree {
+        config,
+        roots,
+        logical_modules,
+        vendor,
     })
 }
 
 pub fn graph_module_roots(config_path: &Path) -> Result<BTreeMap<String, Vec<PathBuf>>> {
     let config: AuthoringConfig = read_yaml(config_path)?;
+    module_roots_from_config(&config)
+}
+
+fn module_roots_from_config(config: &AuthoringConfig) -> Result<BTreeMap<String, Vec<PathBuf>>> {
     validate_module_roots(&config.module_roots)?;
     let mut roots: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     if config.module_roots.is_empty() {
-        roots.insert(config.main_chunk_id, vec![PathBuf::new()]);
+        roots.insert(config.main_chunk_id.clone(), vec![PathBuf::new()]);
     } else {
-        for (root, chunk) in config.module_roots {
-            roots.entry(chunk).or_default().push(root);
+        for (root, chunk) in &config.module_roots {
+            roots.entry(chunk.clone()).or_default().push(root.clone());
         }
     }
     Ok(roots)
@@ -350,30 +454,47 @@ fn read_yaml<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T> {
     serde_yaml::from_str(&yaml).with_context(|| format!("parsing {}", path.display()))
 }
 
-fn load_module_sources(
+fn load_logical_modules(
     modules_root: &Path,
-    main_chunk_id: &str,
-    module_roots: &BTreeMap<PathBuf, String>,
-) -> Result<Vec<ModuleSource>> {
-    if module_roots.is_empty() {
-        return load_chunk_modules(modules_root, Path::new(""), main_chunk_id);
+    roots_by_chunk: &BTreeMap<String, Vec<PathBuf>>,
+) -> Result<BTreeMap<String, BTreeMap<String, LogicalModule>>> {
+    let mut out = BTreeMap::new();
+    for (chunk, roots) in roots_by_chunk {
+        let mut modules = BTreeMap::new();
+        for tree in roots {
+            let mut directory = modules_root.to_owned();
+            directory.extend(tree.components());
+            let files = collect_module_files(&directory).with_context(|| {
+                format!(
+                    "loading module root {} for chunk {chunk:?}",
+                    directory.display()
+                )
+            })?;
+            for file in files {
+                let path = module_path_from_file(&file, &directory);
+                let module = read_module_file(&file)?;
+                if let Some((first, _)) = modules.insert(path.clone(), (tree, module)) {
+                    bail!(
+                        "module_roots entries `{}` and `{}` both define module `{}` of chunk `{}`",
+                        first.display(),
+                        tree.display(),
+                        path,
+                        chunk,
+                    );
+                }
+            }
+        }
+        if !modules.is_empty() {
+            out.insert(
+                chunk.clone(),
+                modules
+                    .into_iter()
+                    .map(|(path, (_, module))| (path, module))
+                    .collect(),
+            );
+        }
     }
-
-    validate_module_roots(module_roots)?;
-    let mut active = Vec::new();
-    for (relative_root, chunk_id) in module_roots {
-        active.extend(
-            load_chunk_modules(&modules_root.join(relative_root), relative_root, chunk_id)
-                .with_context(|| {
-                    format!(
-                        "loading module_roots entry `{}` for chunk `{chunk_id}`",
-                        relative_root.display()
-                    )
-                })?,
-        );
-    }
-    active.sort_by(|left, right| (&left.chunk_id, &left.path).cmp(&(&right.chunk_id, &right.path)));
-    Ok(active)
+    Ok(out)
 }
 
 /// Roots are normalized relative paths and no tree contains another, so a
@@ -398,41 +519,20 @@ fn validate_module_roots(module_roots: &BTreeMap<PathBuf, String>) -> Result<()>
             );
         }
     }
-    let roots = module_roots.keys().collect::<Vec<_>>();
-    for (index, left) in roots.iter().enumerate() {
-        for right in &roots[index + 1..] {
-            if left.starts_with(right) || right.starts_with(left) {
-                bail!(
-                    "module_roots entries `{}` and `{}` overlap",
-                    left.display(),
-                    right.display()
-                );
-            }
+    for root in module_roots.keys() {
+        if let Some(parent) = root
+            .ancestors()
+            .skip(1)
+            .find(|ancestor| module_roots.contains_key(*ancestor))
+        {
+            bail!(
+                "module_roots entries `{}` and `{}` overlap",
+                parent.display(),
+                root.display()
+            );
         }
     }
     Ok(())
-}
-
-/// The modules of the tree at `modules_root`, scoped to `chunk_id`; `tree`
-/// is its `module_roots` entry (empty without `module_roots`).
-fn load_chunk_modules(
-    modules_root: &Path,
-    tree: &Path,
-    chunk_id: &str,
-) -> Result<Vec<ModuleSource>> {
-    let mut active = Vec::new();
-    for path in collect_module_files(modules_root)? {
-        let module_path = module_path_from_file(&path, modules_root);
-        let data = read_module_file(&path)?;
-        active.push(ModuleSource {
-            chunk_id: chunk_id.to_string(),
-            tree: tree.to_path_buf(),
-            path: module_path,
-            module: data,
-        });
-    }
-    active.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(active)
 }
 
 fn vendor_map(
@@ -452,7 +552,6 @@ fn vendor_map(
     for source in sources {
         let chunk_path = source.chunk_path.clone();
         let identity = source.identity.clone();
-        let role = source.role;
         let level = source.into_vendor_level(source_root)?;
         if let Some(prior) = out.get(&chunk_path) {
             bail!(
@@ -461,31 +560,14 @@ fn vendor_map(
                 prior.identity,
             );
         }
-        out.insert(
-            chunk_path,
-            VendorMark {
-                identity,
-                role,
-                level,
-            },
-        );
+        out.insert(chunk_path, VendorMark { identity, level });
     }
     Ok(out)
 }
 
 impl VendorMarkSource {
-    fn into_vendor_level(self, source_root: Option<&Path>) -> Result<VendorLevel> {
+    fn into_vendor_level(mut self, source_root: Option<&Path>) -> Result<VendorLevel> {
         match self.level {
-            VendorLevelSource::Suppress => {
-                self.ensure_no_swap_payload()?;
-                self.ensure_no_partial_swap_payload()?;
-                Ok(VendorLevel::Suppress)
-            }
-            VendorLevelSource::BoundaryRename => {
-                self.ensure_no_swap_payload()?;
-                self.ensure_no_partial_swap_payload()?;
-                Ok(VendorLevel::BoundaryRename)
-            }
             VendorLevelSource::Swap => {
                 self.ensure_no_partial_swap_payload()?;
                 Ok(VendorLevel::Swap(SwapMark {
@@ -504,89 +586,63 @@ impl VendorMarkSource {
             }
             VendorLevelSource::PartialSwap => {
                 self.ensure_no_swap_payload()?;
-                let packages = self.packages.clone().with_context(|| {
-                    format!(
-                        "vendor mark {} (partial_swap) missing `packages`",
-                        self.chunk_path
-                    )
-                })?;
-                let symbols = self.symbols.clone().with_context(|| {
-                    format!(
-                        "vendor mark {} (partial_swap) missing `symbols`",
-                        self.chunk_path
-                    )
-                })?;
-                self.ensure_symbols_reference_known_packages("partial_swap", &packages, &symbols)?;
+                let (packages, symbols) = self.into_partial_tables(
+                    "partial_swap",
+                    VendorPackageSource::into_partial_swap_package,
+                )?;
                 Ok(VendorLevel::PartialSwap(PartialSwapMark {
-                    packages: packages
-                        .into_iter()
-                        .map(|(name, package)| {
-                            Ok((name, package.into_partial_swap_package(&self.chunk_path)?))
-                        })
-                        .collect::<Result<_>>()?,
+                    packages,
                     symbols,
                 }))
             }
             VendorLevelSource::BundledPartialSwap => {
                 self.ensure_no_swap_payload()?;
-                let bundle = self.bundle.clone().with_context(|| {
+                let bundle = self.bundle.take().with_context(|| {
                     format!(
                         "vendor mark {} (bundled_partial_swap) missing `bundle`",
                         self.chunk_path
                     )
                 })?;
-                let packages = self.packages.clone().with_context(|| {
-                    format!(
-                        "vendor mark {} (bundled_partial_swap) missing `packages`",
-                        self.chunk_path
-                    )
-                })?;
-                let symbols = self.symbols.clone().with_context(|| {
-                    format!(
-                        "vendor mark {} (bundled_partial_swap) missing `symbols`",
-                        self.chunk_path
-                    )
-                })?;
-                self.ensure_symbols_reference_known_packages(
+                let (packages, symbols) = self.into_partial_tables(
                     "bundled_partial_swap",
-                    &packages,
-                    &symbols,
+                    VendorPackageSource::into_bundled_partial_swap_package,
                 )?;
                 Ok(VendorLevel::BundledPartialSwap(BundledPartialSwapMark {
                     bundle: BundledPartialSwapBundle {
                         path: source_path(source_root, bundle.path),
                     },
-                    packages: packages
-                        .into_iter()
-                        .map(|(name, package)| {
-                            Ok((
-                                name,
-                                package.into_bundled_partial_swap_package(&self.chunk_path)?,
-                            ))
-                        })
-                        .collect::<Result<_>>()?,
+                    packages,
                     symbols,
                 }))
             }
         }
     }
 
-    fn ensure_symbols_reference_known_packages(
-        &self,
+    fn into_partial_tables<P>(
+        self,
         level: &str,
-        packages: &BTreeMap<String, VendorPackageSource>,
-        symbols: &BTreeMap<String, PartialSwapSymbol>,
-    ) -> Result<()> {
-        for (chunk_export, symbol) in symbols {
+        compile_package: fn(VendorPackageSource, &str) -> Result<P>,
+    ) -> Result<(BTreeMap<String, P>, BTreeMap<String, PartialSwapSymbol>)> {
+        let path = &self.chunk_path;
+        let packages = self
+            .packages
+            .with_context(|| format!("vendor mark {path} ({level}) missing `packages`"))?;
+        let symbols = self
+            .symbols
+            .with_context(|| format!("vendor mark {path} ({level}) missing `symbols`"))?;
+        for (chunk_export, symbol) in &symbols {
             if !packages.contains_key(&symbol.package) {
                 bail!(
-                    "vendor mark {} ({level}) symbol {chunk_export} references unknown package `{}`",
-                    self.chunk_path,
+                    "vendor mark {path} ({level}) symbol {chunk_export} references unknown package `{}`",
                     symbol.package
                 );
             }
         }
-        Ok(())
+        let packages = packages
+            .into_iter()
+            .map(|(name, package)| Ok((name, compile_package(package, path)?)))
+            .collect::<Result<_>>()?;
+        Ok((packages, symbols))
     }
 
     fn ensure_no_swap_payload(&self) -> Result<()> {
@@ -647,31 +703,6 @@ impl VendorPackageSource {
     }
 }
 
-fn logical_modules_map(
-    sources: Vec<ModuleSource>,
-) -> Result<BTreeMap<String, BTreeMap<String, LogicalModule>>> {
-    let mut out = BTreeMap::new();
-    let mut trees = BTreeMap::<(String, String), PathBuf>::new();
-    for source in sources {
-        if let Some(first) = trees.insert(
-            (source.chunk_id.clone(), source.path.clone()),
-            source.tree.clone(),
-        ) {
-            bail!(
-                "module_roots entries `{}` and `{}` both define module `{}` of chunk `{}`",
-                first.display(),
-                source.tree.display(),
-                source.path,
-                source.chunk_id,
-            );
-        }
-        out.entry(source.chunk_id)
-            .or_insert_with(BTreeMap::new)
-            .insert(source.path, source.module);
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -699,6 +730,8 @@ browser_harness:
 unassigned_mode:
   static/main:
     kind: inline_in_entry
+import_order:
+  static/main: []
 chunk_renames:
   static/main:
     members:
@@ -715,7 +748,6 @@ chunk_renames:
   - level: swap
     chunk_path: static/vendor.js
     identity: example
-    role: worker
     package: pkg
     version: 1.2.3
     subpath: dist/index.js
@@ -741,12 +773,125 @@ chunk_renames:
         }
     }
 
+    /// Writes `config`, an empty `modules` root and no vendor marks under
+    /// `root`, and returns the options that compile them.
+    fn write_config_tree(root: &Path, config: &str) -> CompileSpecTreeOptions {
+        let options = CompileSpecTreeOptions {
+            config_path: root.join("spec_config.yaml"),
+            modules_root: root.join("modules"),
+            vendor_marks_path: root.join("vendor_marks.yaml"),
+            source_root: None,
+            out_root: root.join("out"),
+        };
+        write_file(&options.config_path, config);
+        fs::create_dir_all(&options.modules_root).unwrap();
+        write_file(&options.vendor_marks_path, "vendor_marks: []\n");
+        options
+    }
+
+    #[test]
+    fn placement_inputs_match_compiled_transform() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut options = fixture(temp.path());
+        options.source_root = Some(temp.path().to_owned());
+        let expected: PlacementSpec = compile_spec_tree(&options).unwrap().into();
+        let actual = compile_placement_tree(
+            &options.config_path,
+            &options.modules_root,
+            &options.vendor_marks_path,
+            options.source_root.as_deref(),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_yaml::to_value(&actual.inputs).unwrap(),
+            serde_yaml::to_value(&expected.inputs).unwrap()
+        );
+        assert_eq!(
+            serde_yaml::to_value(&actual.logical_modules).unwrap(),
+            serde_yaml::to_value(&expected.logical_modules).unwrap()
+        );
+        assert_eq!(actual.import_order, expected.import_order);
+        assert_eq!(
+            serde_yaml::to_value(&actual.unassigned_mode).unwrap(),
+            serde_yaml::to_value(&expected.unassigned_mode).unwrap()
+        );
+        assert_eq!(actual.chunks, expected.chunks);
+        assert_eq!(actual.file, expected.file);
+    }
+
+    #[test]
+    fn configured_chunk_ids_use_main_or_module_root_values() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = temp.path().join("spec_config.yaml");
+        write_file(
+            &config,
+            "main_chunk_id: cli\ninputs:\n  root: snapshot\n  js_list_path: extracted/js-files.txt\nunassigned_mode:\n  cli: { kind: inline_in_entry }\n",
+        );
+        assert_eq!(
+            ModuleTreeScope::configured_chunk_ids(&config).unwrap(),
+            BTreeSet::from(["cli".to_string()])
+        );
+
+        write_file(
+            &config,
+            "main_chunk_id: ignored\nmodule_roots:\n  cli: cli\n  print: print\n  shared: print\ninputs:\n  root: snapshot\n  js_list_path: extracted/js-files.txt\nunassigned_mode:\n  cli: { kind: inline_in_entry }\n  print: { kind: catchall_file, target: residual/print }\n",
+        );
+        assert_eq!(
+            ModuleTreeScope::configured_chunk_ids(&config).unwrap(),
+            BTreeSet::from(["cli".to_string(), "print".to_string()])
+        );
+    }
+
+    #[test]
+    fn update_chunk_import_order_replaces_only_its_chunk_entry() {
+        let bytes = br#"
+main_chunk_id: static/main
+module_roots:
+  chunks/main: static/main
+inputs:
+  root: snapshots/test
+  js_list_path: extracted/js-files.txt
+host_behavior:
+  note: host audit
+program_premises:
+  note: program audit
+unassigned_mode:
+  static/main:
+    kind: inline_in_entry
+chunk_analysis_options:
+  static/main:
+    local_property_effects: true
+import_order:
+  static/main: [Core/Runtime, utils/date]
+  empty: []
+"#;
+        let mut original_value: serde_yaml::Value = serde_yaml::from_slice(bytes).unwrap();
+        let priority = vec![ModulePath::parse("new/owner", "").unwrap()];
+        let updated = update_chunk_import_order(bytes, "static/main", priority).unwrap();
+
+        let (_, mut updated_value) = parse_authoring_config(&updated).unwrap();
+        let import_order_key = serde_yaml::Value::String("import_order".to_string());
+        assert_eq!(
+            updated_value
+                .as_mapping_mut()
+                .unwrap()
+                .remove(&import_order_key),
+            Some(serde_yaml::from_str("{static/main: [new/owner], empty: []}").unwrap())
+        );
+        original_value
+            .as_mapping_mut()
+            .unwrap()
+            .remove(&import_order_key);
+        assert_eq!(updated_value, original_value);
+    }
+
     #[test]
     fn single_chunk_tree_compiles_canonical_chunk_renames() {
         let temp = tempfile::tempdir().unwrap();
         let spec = compile_spec_tree(&fixture(temp.path())).unwrap();
 
         assert!(spec.logical_modules["static/main"].contains_key("ui/active"));
+        assert!(spec.import_order["static/main"].is_empty());
         assert_eq!(
             spec.logical_modules["static/main"]["ui/active"].members[0]
                 .name
@@ -769,14 +914,24 @@ chunk_renames:
     }
 
     #[test]
+    fn chunk_import_order_config_remains_strict() {
+        let bytes = br#"
+main_chunk_id: main
+inputs:
+  root: snapshot
+  js_list_path: js.txt
+unassigned_mode:
+  main: {kind: inline_in_entry}
+unknown: true
+"#;
+        assert!(update_chunk_import_order(bytes, "main", Vec::new()).is_err());
+    }
+
+    #[test]
     fn compiles_multiple_chunk_module_roots_into_one_flat_spec() {
         let temp = tempfile::tempdir().unwrap();
-        let root = temp.path();
-        let config = root.join("spec_config.yaml");
-        let modules = root.join("modules");
-        let vendor_marks = root.join("vendor_marks.yaml");
-        write_file(
-            &config,
+        let options = write_config_tree(
+            temp.path(),
             r#"main_chunk_id: cli
 module_roots:
   chunks/cli: cli
@@ -793,7 +948,7 @@ unassigned_mode:
     target: residual/print
 "#,
         );
-        write_file(&vendor_marks, "vendor_marks: []\n");
+        let modules = &options.modules_root;
         write_file(
             &modules.join("chunks/cli/runtime/session.yaml"),
             r#"source_matches:
@@ -823,14 +978,7 @@ unassigned_mode:
             "members: [{ selector: { binding: { name: ignored } } }]\n",
         );
 
-        let spec = compile_spec_tree(&CompileSpecTreeOptions {
-            config_path: config,
-            modules_root: modules,
-            vendor_marks_path: vendor_marks,
-            source_root: None,
-            out_root: root.join("out"),
-        })
-        .unwrap();
+        let spec = compile_spec_tree(&options).unwrap();
 
         assert_eq!(spec.logical_modules.len(), 2);
         assert_eq!(
@@ -891,27 +1039,14 @@ unassigned_mode:
 
         for (case, module_roots, expected) in cases {
             let temp = tempfile::tempdir().unwrap();
-            let root = temp.path();
-            let config = root.join("spec_config.yaml");
-            let modules = root.join("modules");
-            let vendor_marks = root.join("vendor_marks.yaml");
-            write_file(
-                &config,
+            let options = write_config_tree(
+                temp.path(),
                 &format!(
                     "main_chunk_id: cli\nmodule_roots:\n{module_roots}inputs:\n  root: snapshot\n  js_list_path: extracted/js-files.txt\nunassigned_mode:\n  cli: {{ kind: inline_in_entry }}\n  print: {{ kind: inline_in_entry }}\n"
                 ),
             );
-            fs::create_dir_all(&modules).unwrap();
-            write_file(&vendor_marks, "vendor_marks: []\n");
 
-            let error = compile_spec_tree(&CompileSpecTreeOptions {
-                config_path: config,
-                modules_root: modules,
-                vendor_marks_path: vendor_marks,
-                source_root: None,
-                out_root: root.join("out"),
-            })
-            .expect_err(case);
+            let error = compile_spec_tree(&options).expect_err(case);
             let message = format!("{error:#}");
             assert!(
                 message.contains(expected),
@@ -923,27 +1058,18 @@ unassigned_mode:
     #[test]
     fn rejects_one_module_path_in_two_trees_of_a_chunk() {
         let temp = tempfile::tempdir().unwrap();
-        let root = temp.path();
-        let config = root.join("spec_config.yaml");
-        let modules = root.join("modules");
-        let vendor_marks = root.join("vendor_marks.yaml");
-        write_file(
-            &config,
+        let options = write_config_tree(
+            temp.path(),
             "main_chunk_id: cli\nmodule_roots:\n  left: cli\n  right: cli\ninputs:\n  root: snapshot\n  js_list_path: extracted/js-files.txt\nunassigned_mode:\n  cli: { kind: inline_in_entry }\n",
         );
-        write_file(&vendor_marks, "vendor_marks: []\n");
         for tree in ["left", "right"] {
-            write_file(&modules.join(tree).join("shared.yaml"), "members: []\n");
+            write_file(
+                &options.modules_root.join(tree).join("shared.yaml"),
+                "members: []\n",
+            );
         }
 
-        let error = compile_spec_tree(&CompileSpecTreeOptions {
-            config_path: config,
-            modules_root: modules,
-            vendor_marks_path: vendor_marks,
-            source_root: None,
-            out_root: root.join("out"),
-        })
-        .unwrap_err();
+        let error = compile_spec_tree(&options).unwrap_err();
         assert!(
             format!("{error:#}").contains(
                 "module_roots entries `left` and `right` both define module `shared` of chunk `cli`"
@@ -977,12 +1103,8 @@ unassigned_mode:
     #[test]
     fn omits_browser_harness_when_not_configured() {
         let temp = tempfile::tempdir().unwrap();
-        let root = temp.path();
-        let config = root.join("spec_config.yaml");
-        let modules = root.join("modules");
-        let vendor_marks = root.join("sources/vendor/vendor_marks.yaml");
-        write_file(
-            &config,
+        let options = write_config_tree(
+            temp.path(),
             r#"main_chunk_id: static/main
 inputs:
   root: snapshots/test
@@ -992,17 +1114,8 @@ unassigned_mode:
     kind: inline_in_entry
 "#,
         );
-        fs::create_dir_all(&modules).unwrap();
-        write_file(&vendor_marks, "vendor_marks: []\n");
 
-        let spec = compile_spec_tree(&CompileSpecTreeOptions {
-            config_path: config,
-            modules_root: modules,
-            vendor_marks_path: vendor_marks,
-            source_root: None,
-            out_root: PathBuf::from("out/override"),
-        })
-        .unwrap();
+        let spec = compile_spec_tree(&options).unwrap();
 
         assert!(spec.emit_browser_harness.is_none());
         assert!(spec.write_js_tree.is_none());

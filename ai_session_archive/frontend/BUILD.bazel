@@ -1,0 +1,601 @@
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
+
+# gazelle:exclude test_visual.py
+# gazelle:exclude test_visual_layout.py
+# gazelle:exclude test_visual_claude_tools.py
+# gazelle:exclude test_visual_recorder.py
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
+load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config", "vitest_test")
+load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
+
+package(default_visibility = ["//ai_session_archive:__pkg__"])
+
+TSCONFIG = ":tsconfig"
+
+filegroup(
+    name = "typed_lint_srcs",
+    srcs = glob([
+        "*.ts",
+        "*.tsx",
+        "testing/*.tsx",
+    ]),
+)
+
+filegroup(
+    name = "typed_lint_program_data",
+    srcs = [
+        ":tsconfig",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@mantine/hooks",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/happy-dom",
+    ],
+)
+
+typed_eslint_test(
+    name = "eslint_typed_test",
+    srcs = ":typed_lint_srcs",
+    extra_data = [
+        ":bundle",
+        ":typed_lint_program_data",
+        "//util/frontend:typed_lint_program_data",
+    ],
+    source_data = [
+        "//util/frontend:typed_lint_srcs",
+    ],
+    tsconfig = "tsconfig.json",
+)
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+openapi_js_library(
+    name = "openapi_schema",
+    out = "openapi_schema.d.ts",
+    schema = "//ai_session_archive:openapi_schema",
+)
+
+ts_library(
+    name = "api",
+    srcs = ["api.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [":schema"],
+)
+
+ts_library(
+    name = "event_content",
+    srcs = ["event-content.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":claude_transcript",
+        ":json_values",
+        ":schema",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//util/frontend:code_block",
+        "//util/frontend:disclosure",
+        "//util/frontend:markdown",
+        "//util/frontend/transcript:retained_disclosures",
+        "//util/frontend/transcript:text_block",
+    ],
+)
+
+ts_library(
+    name = "schema",
+    srcs = ["schema.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [":openapi_schema"],
+)
+
+ts_library(
+    name = "import_progress",
+    srcs = [
+        "import-progress.tsx",
+        "tabler_icons.d.ts",
+    ],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":api",
+        ":schema",
+        ":session_viewer_formatting",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tabler/icons-react",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+    ],
+)
+
+ts_library(
+    name = "session_list_sidebar",
+    srcs = ["session-list-sidebar.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":api",
+        ":schema",
+        ":session_viewer_formatting",
+        ":session_viewer_url",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//util/frontend:resize_handle",
+    ],
+)
+
+ts_library(
+    name = "related_sessions_panel",
+    srcs = ["related-sessions-panel.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":api",
+        ":schema",
+        ":session_viewer_formatting",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+    ],
+)
+
+ts_library(
+    name = "session_viewer_formatting",
+    srcs = ["session-viewer-formatting.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "session_viewer",
+    srcs = [
+        "session-viewer.tsx",
+        "tabler_icons.d.ts",
+    ],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":api",
+        ":history_recorder",
+        ":import_progress",
+        ":related_sessions_panel",
+        ":schema",
+        ":session_list_sidebar",
+        ":session_viewer_formatting",
+        ":session_viewer_url",
+        ":transcript",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tabler/icons-react",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//util/frontend:resize_handle",
+        "//util/frontend/transcript:history_recorder_tools",
+    ],
+)
+
+ts_library(
+    name = "session_viewer_url",
+    srcs = ["session-viewer-url.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [":schema"],
+)
+
+ts_library(
+    name = "app",
+    srcs = ["app.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":api",
+        ":import_progress",
+        ":session_viewer",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react-router",
+    ],
+)
+
+js_library(
+    name = "session_viewer_css",
+    srcs = ["session-viewer.css"],
+)
+
+ts_library(
+    name = "main",
+    srcs = ["main.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_viewer_css",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//:node_modules/react-router",
+    ],
+)
+
+spa_bundle(
+    name = "bundle",
+    entry_point = "main.tsx",
+    jsx = "automatic",
+    deps = [":main"],
+)
+
+ts_library(
+    name = "session_fixture",
+    testonly = True,
+    srcs = [
+        "testing/fixtures/claude-work.ts",
+        "testing/fixtures/codex-work.ts",
+        "testing/fixtures/session-data.ts",
+    ],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":api",
+        ":schema",
+    ],
+)
+
+vitest_config(
+    name = "vitest_config",
+    data = [
+        "//:node_modules/happy-dom",
+        "//util/frontend:test_setup",
+    ],
+    environment = "node",
+    setup_files = ["//util/frontend:test_setup.js"],
+)
+
+ts_library(
+    name = "viewer_test_utils",
+    testonly = True,
+    srcs = ["testing/viewer.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":api",
+        ":app",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_test(
+    name = "session_viewer_test",
+    srcs = ["session-viewer.test.tsx"],
+    config = ":vitest_config",
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_fixture",
+        ":viewer_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_test(
+    name = "session_viewer_import_test",
+    srcs = ["session-viewer-import.test.tsx"],
+    config = ":vitest_config",
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_fixture",
+        ":viewer_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_test(
+    name = "session_viewer_parents_test",
+    srcs = ["session-viewer-parents.test.tsx"],
+    config = ":vitest_config",
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_fixture",
+        ":viewer_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_test(
+    name = "session_viewer_records_test",
+    srcs = ["session-viewer-records.test.tsx"],
+    config = ":vitest_config",
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_fixture",
+        ":viewer_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_test(
+    name = "session_viewer_url_test",
+    srcs = ["session-viewer-url.test.ts"],
+    config = ":vitest_config",
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_viewer_url",
+        "//:node_modules/vitest",
+    ],
+)
+
+ts_library(
+    name = "visual_entry",
+    testonly = True,
+    srcs = ["testing/visual-entry.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_fixture",
+        ":session_viewer_css",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//:node_modules/react-router",
+    ],
+)
+
+esbuild(
+    name = "visual_bundle",
+    testonly = True,
+    config = {"jsx": "automatic"},
+    entry_point = "testing/visual-entry.tsx",
+    format = "iife",
+    minify = False,
+    output = "testing/dist/visual.js",
+    output_css = "testing/dist/visual.css",
+    platform = "browser",
+    sourcemap = "linked",
+    target = ["es2022"],
+    deps = [":visual_entry"],
+)
+
+py_visual_test(
+    name = "visual",
+    assets = [
+        "testing/index.html",
+        ":testing/dist/visual.css",
+    ],
+    harness = ":testing/dist/visual.js",
+    shard_count = 4,
+    test_deps = [
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:page_capture",
+        "//testing/frontend_visual:viewports",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+    ],
+    test_module = "ai_session_archive.frontend.test_visual",
+    test_srcs = ["test_visual.py"],
+    title = "Local workstation sessions",
+)
+
+py_visual_test(
+    name = "visual_layout",
+    assets = [
+        "testing/index.html",
+        ":testing/dist/visual.css",
+    ],
+    harness = ":testing/dist/visual.js",
+    test_deps = [
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:page_capture",
+        "//testing/frontend_visual:viewports",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+    ],
+    test_module = "ai_session_archive.frontend.test_visual_layout",
+    test_srcs = ["test_visual_layout.py"],
+    title = "Archive compact layout",
+)
+
+py_visual_test(
+    name = "visual_claude_tools",
+    assets = [
+        "testing/index.html",
+        ":testing/dist/visual.css",
+    ],
+    harness = ":testing/dist/visual.js",
+    test_deps = [
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:page_capture",
+        "//testing/frontend_visual:viewports",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+    ],
+    test_module = "ai_session_archive.frontend.test_visual_claude_tools",
+    test_srcs = ["test_visual_claude_tools.py"],
+    title = "Claude paired tool steps",
+)
+
+py_visual_test(
+    name = "visual_recorder",
+    assets = [
+        "testing/index.html",
+        ":testing/dist/visual.css",
+    ],
+    harness = ":testing/dist/visual.js",
+    test_deps = [
+        "//devinfra/testing:undeclared_outputs",
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:page_capture",
+        "//testing/frontend_visual:viewports",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+    ],
+    test_module = "ai_session_archive.frontend.test_visual_recorder",
+    test_srcs = ["test_visual_recorder.py"],
+    title = "Archive transcript recorder",
+)
+
+ts_library(
+    name = "history_recorder",
+    srcs = ["history-recorder.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = ["//util/frontend/transcript:history_recorder"],
+)
+
+ts_library(
+    name = "json_values",
+    srcs = ["json-values.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "codex_record",
+    srcs = ["codex-record.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":json_values",
+        ":schema",
+        ":transcript_row_types",
+    ],
+)
+
+ts_library(
+    name = "transcript_row_types",
+    srcs = ["transcript-row-types.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":json_values",
+        ":schema",
+    ],
+)
+
+ts_library(
+    name = "claude_transcript",
+    srcs = ["claude-transcript.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":json_values",
+        ":schema",
+        ":transcript_row_types",
+    ],
+)
+
+ts_library(
+    name = "transcript_rows",
+    srcs = ["transcript-rows.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":claude_transcript",
+        ":codex_record",
+        ":json_values",
+        ":schema",
+        ":transcript_row_types",
+    ],
+)
+
+ts_library(
+    name = "transcript",
+    srcs = ["transcript.tsx"],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    deps = [
+        ":event_content",
+        ":history_recorder",
+        ":schema",
+        ":transcript_row_types",
+        ":transcript_rows",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//util/frontend:code_block",
+        "//util/frontend:disclosure",
+        "//util/frontend:json_view",
+        "//util/frontend:markdown",
+        "//util/frontend/transcript:inspection",
+        "//util/frontend/transcript:message",
+        "//util/frontend/transcript:retained_disclosures",
+        "//util/frontend/transcript:step_line",
+        "//util/frontend/transcript:text_block",
+        "//util/frontend/transcript:virtualized_history",
+    ],
+)
+
+vitest_test(
+    name = "transcript_rows_test",
+    srcs = ["transcript-rows.test.ts"],
+    config = ":vitest_config",
+    tsconfig = ":tsconfig",
+    deps = [
+        ":claude_transcript",
+        ":schema",
+        ":transcript_row_types",
+        ":transcript_rows",
+        "//:node_modules/vitest",
+    ],
+)
+
+check_vitest_specs()

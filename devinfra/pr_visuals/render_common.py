@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, Protocol
 
-from devinfra.pr_visuals.metadata import ClassificationCounts, ReviewAsset, ReviewResult, ReviewTest
+from devinfra.pr_visuals.metadata import ClassificationCounts, ReviewAsset, ReviewResult, ReviewTest, shared_image_key
 
 
 class ProvenanceSource(Protocol):
@@ -41,10 +41,6 @@ def ordered_assets(assets: list[ReviewAsset]) -> list[ReviewAsset]:
             asset.path,
         ),
     )
-
-
-def shared_image_key(digest: str) -> str:
-    return f"assets/{digest}.png"
 
 
 def _asset_url(
@@ -103,8 +99,8 @@ def test_impact_key(test: ReviewTest) -> tuple[float, int, str]:
 def classification_totals(review_tests: list[ReviewTest]) -> ClassificationCounts:
     totals: Counter[str] = Counter()
     for test in review_tests:
-        if test.summary is not None:
-            totals.update(test.summary.model_dump())
+        if (summary := test.summary) is not None:
+            totals.update(summary.model_dump())
     return ClassificationCounts(**totals)
 
 
@@ -143,12 +139,7 @@ def provenance_labels_for_test(test: ReviewTest) -> tuple[dict[str, str], dict[s
     """Create collision-safe labels across every provenance source belonging to a target."""
     sources: Sequence[ProvenanceSource] = [
         *(issue.source for issue in [*test.issues, *test.notices] if issue.source is not None),
-        *(
-            result
-            for asset in [*test.assets, *([test.preview] if test.preview is not None else [])]
-            for variant in asset.variants
-            for result in variant.results
-        ),
+        *(result for asset in test.assets for variant in asset.variants for result in variant.results),
     ]
     invocation_labels = unique_prefixes({source.invocation for source in sources})
     configuration_labels = unique_prefixes(
@@ -157,8 +148,8 @@ def provenance_labels_for_test(test: ReviewTest) -> tuple[dict[str, str], dict[s
     return invocation_labels, configuration_labels
 
 
-def unique_prefixes(values: set[str], *, minimum_length: int = 8) -> dict[str, str]:
-    lengths = {value: min(minimum_length, len(value)) for value in values}
+def unique_prefixes(values: set[str]) -> dict[str, str]:
+    lengths = {value: min(8, len(value)) for value in values}
     while True:
         colliding: dict[str, list[str]] = {}
         for value, length in lengths.items():

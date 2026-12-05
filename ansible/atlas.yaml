@@ -5,7 +5,6 @@
   vars_files:
     - vars/common_vars.yml
   vars:
-    docker_state: absent # Proxmox host doesn't need Docker
     nebula_ca_cert_file: "{{ playbook_dir }}/../secrets/nebula/ca.crt"
     nebula_host_cert_file: "{{ playbook_dir }}/../secrets/nebula/atlas.crt"
     nebula_host_key_sops_file: "{{ playbook_dir }}/../secrets/nebula/atlas.sops.key"
@@ -284,12 +283,10 @@
     - name: Configure kernel cmdline for IOMMU and GPU passthrough
       ansible.builtin.copy:
         dest: /etc/kernel/cmdline
-        # clearcpuid=510: Disable AMD Idle HLT Intercept (X86_FEATURE_IDLE_HLT,
-        # CPUID 0x8000000A_EDX[30]). This feature (merged kernel 6.15) causes
-        # guest vCPU stalls and spurious NMIs on AMD Zen 5. See
-        # debug/kernel_6_18_amd_kvm_stall.md.
-        # CLEANUP(added 2026-03-31): Remove once a pve-kernel containing the
-        # RHBZ#2448303 fix (AMD Idle HLT Intercept) ships and atlas runs it.
+        # clearcpuid=510 masks X86_FEATURE_IDLE_HLT. Atlas recovered from guest
+        # vCPU stalls and unexpected NMIs with this flag and halt polling disabled.
+        # CLEANUP(added 2026-03-31): Remove after verifying a host kernel fix
+        # with idle and loaded guests. See debug/kernel_6_18_amd_kvm_stall.md.
         content: >-
           root=ZFS=rpool/ROOT/pve-1 boot=zfs amd_iommu=on iommu=pt
           pcie_aspm=off ahci.mobile_lpm_policy=1 clearcpuid=510
@@ -349,15 +346,11 @@
         mode: "0644"
       tags: [gpu_passthrough, vfio]
 
-    # Disable KVM halt polling — kernel 6.18 has a bug in the AMD Idle HLT
-    # Intercept feature (merged 6.15) that causes guest vCPU stalls in
-    # pv_native_safe_halt when halt polling is enabled. halt_poll_ns=0
-    # fixes idle stalls but does NOT fully fix stalls under load — there
-    # are likely multiple bug paths. Still worth applying as a partial
-    # mitigation. See debug/kernel_6_18_amd_kvm_stall.md.
-    # CLEANUP(added 2026-03-30): Remove once a pve-kernel containing the
-    # RHBZ#2448303 fix (AMD Idle HLT Intercept) ships and atlas runs it.
-    - name: Disable KVM halt polling (kernel 6.18 AMD stall workaround)
+    # Disabling KVM halt polling suppressed the idle stall on Atlas. Loaded
+    # 6.12 and 6.18 guests still stalled in the March tests.
+    # CLEANUP(added 2026-03-30): Remove after verifying a host kernel fix
+    # with idle and loaded guests. See debug/kernel_6_18_amd_kvm_stall.md.
+    - name: Disable KVM halt polling (AMD guest stall workaround)
       ansible.builtin.copy:
         dest: /etc/modprobe.d/kvm-halt-poll.conf
         content: |
@@ -540,11 +533,6 @@
         mode: "0644"
       notify: Restart logind
       tags: [power_management, vfio]
-
-    # TODO: WiFi Configuration - MediaTek MT7927 (14c3:7927)
-    # The atlas host has a MediaTek MT7927 WiFi 7 card. MT7927 support was added
-    # to the mt76 driver in Linux 6.12. Upgrade to Proxmox VE 9 (kernel 6.12+)
-    # will enable this. After upgrade, install: wireless-tools, wpasupplicant, iw
 
   handlers:
     - name: Reload network interfaces

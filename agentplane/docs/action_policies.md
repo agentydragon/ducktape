@@ -10,27 +10,28 @@ for it.
 
 ## Model
 
-Two namespaced Kubernetes resources in `agentplane.allegedly.works/v1alpha1`
-(`agentplane/crds/`), watched by the Action Service, plus ordinary ServiceAccounts as
-the external-caller principal.
+Two PolicyService kinds, `PolicySet` and `PolicyBinding`, plus the `Identity` kind as the caller
+principal. GitOps declares both as `agentplane.m.allegedly.works/v1alpha1` records of the Agentplane
+Crossplane provider (`cluster/providers/agentplane`, not the Sandbox CRDs in `agentplane/crds/`),
+whose `spec.forProvider` carries the spec in the table; the Action Service watches the records the
+provider reconciles.
 
-| Kind            | Spec                                                                           |
-| --------------- | ------------------------------------------------------------------------------ |
-| `PolicySet`     | `rules`: typed rules; each `action_auto_approve` rule holds one policy         |
-| `PolicyBinding` | `subject` (`{namespace, name}` of a ServiceAccount), `policySets`, `expiresAt` |
+| Kind            | Spec                                                                                               |
+| --------------- | -------------------------------------------------------------------------------------------------- |
+| `PolicySet`     | `rules`: typed rules; each `action_auto_approve` rule holds one policy                             |
+| `PolicyBinding` | `subject` (an Identity `name`, or a ServiceAccount `{namespace, name}`), `policySets`, `expiresAt` |
 
 Both are shared with the other rule types' readers ([Policy Controller](../policy_controller/SPEC.md));
 the Action Service reads only the `action_auto_approve` rules.
 
-**Every caller is a Kubernetes ServiceAccount.** One principal then carries native permissions
-through ordinary RoleBindings and Action permissions through a `PolicyBinding`, and an
-in-cluster workload is the account its Pod runs as, so there is one identity vocabulary and one
-subject shape. The label `agentplane.allegedly.works/use-action-service: "true"` is what admits an
-account at all, however it arrives: the app labels the ServiceAccount it mints for each Sandbox, and
-the consent UI lists the labeled accounts for the operator to pick one for a Connection. An
-unlabeled account is refused at the transport; a Connection's grant is refused again at admission
-and at the dispatch claim. Removing the label or the object is the disable, and it takes effect on
-the next call rather than at the next consent.
+**Every caller is an Identity.** A workload acts as the Identity its SVID's `WorkloadCredential`
+names, and an MCP Connection as the Identity the operator bound it to, so there is one identity
+vocabulary and one subject shape. A live `PolicyBinding` naming the Identity incarnation is what
+admits it at all, however it arrives: the consent UI lists the policy namespace's live Identities
+for the operator to pick one for a Connection. An Identity no live binding names is refused at the
+transport, directly or through a Connection. Removing its last binding or the Identity is the
+disable, and it takes effect on the next call rather than at the next consent. A ServiceAccount is
+no caller: its token admits nothing, and a binding naming one decides no request.
 
 **Every policy kind is a typed contract.** Kubernetes carries `type` and parameters; the Go Action
 Service owns evaluation, while Python models validate and render those shapes. A constraint the
@@ -46,7 +47,7 @@ takes the human path. A set has no deny form; see [Rejected](#rejected) for the 
 effective policy is the union of the bindings' sets. An expired binding is equivalent to an absent
 one: the Policy Controller deletes it at `expiresAt`. A subject is every caller proving that account, so bind only an
 account dedicated to one workload. No caller-controlled field selects a binding: subjects resolve
-from the authenticated workload principal or the Connection's ServiceAccount, never from a claimed
+from the authenticated workload principal or the Connection's bound Identity, never from a claimed
 Thread ID or type.
 
 ## Ownership
@@ -75,8 +76,10 @@ caller-authority checks (an active grant, an eligible ServiceAccount) and adds n
 re-evaluation; stopping approved-but-unclaimed work is an operator cancel, not a policy concern.
 The Decision records binding names and `resourceVersion`s, set generations, and the leaf policy
 that matched, so it explains itself after the objects change. Until the informer has synced, every
-caller is human-only; a set with a rule that fails validation contributes nothing, and the binding naming it reports
-`ActionsReady=False` with the message in its status, so a bad runtime edit is visible in `kubectl get`.
+caller is human-only; a set with a rule that fails validation contributes nothing, and valid sibling
+sets can still grant. The operator's `agentplane actions policy` view shows current missing, refused
+and resolved sets from the same index admission uses; these diagnostics are not stored on the
+PolicyBinding.
 
 Evaluation finishes before the request is persisted, and an auto-decision commits in the same
 transaction as the insert. A request is therefore never observable as `decision_pending` unless it
@@ -89,40 +92,42 @@ would need its own state, so that `decision_pending` keeps meaning a human is be
 
 ## Example
 
-Staging's Git-owned half is the `github-reads` set, the `claude-ai` `ServiceAccount`, and the
-`claude-ai` `PolicyBinding`, defined in
+Staging's Git-owned half is the `github-reads` set, the `claude-ai` `Identity` and its
+`k8s-account-claude-ai` account, and the `claude-ai` `PolicyBinding` naming that Identity, defined in
 `cluster/cdk8s/agentplane/actions_staging_policies.py` and generated into
 `cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml`. The runtime half,
-for a Sandbox `coder-7f3a` launched from a preset naming `github-reads`:
+for a Sandbox `coder-7f3a` acting as Identity `coder-1`, launched from a preset naming `github-reads`:
 
 ```yaml
 # Written by the integration app at launch.
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   generateName: coder-7f3a-
   namespace: agentplane-staging
   labels: { app.agentplane.allegedly.works/managed-by: integration-app }
   ownerReferences:
-    - { apiVersion: agents.x-k8s.io/v1beta1, kind: Sandbox, name: coder-7f3a, uid: 2c1d9e1a-… }
+    - { apiVersion: agentplane.allegedly.works/v1alpha1, kind: Sandbox, name: coder-7f3a, uid: 2c1d9e1a-… }
 spec:
-  subject: { namespace: agentplane-staging, name: coder-7f3a }
-  policySets: [github-reads]
+  forProvider:
+    subject: { identity: { name: coder-1 } }
+    policySets: [github-reads]
 ---
 # The operator widens that one Sandbox for the afternoon.
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   name: coder-7f3a-ducktape-push-20260912
   namespace: agentplane-staging
   ownerReferences: [same owner]
 spec:
-  subject: { namespace: agentplane-staging, name: coder-7f3a }
-  policySets: [ducktape-push]
-  expiresAt: "2026-09-12T20:00:00Z"
+  forProvider:
+    subject: { identity: { name: coder-1 } }
+    policySets: [ducktape-push]
+    expiresAt: "2026-09-12T20:00:00Z"
 ```
 
-A `search_code` auto-approves for the sandbox's account and for a Connection acting as `claude-ai`
+A `search_code` auto-approves for the Sandbox's Identity and for a Connection acting as `claude-ai`
 alike;
 removing that action from `github-reads` makes the next one wait for the operator for both, with no
 binding edited; at 20:01 the push grant is gone and the Decisions it produced still name the

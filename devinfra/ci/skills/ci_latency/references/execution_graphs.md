@@ -69,7 +69,7 @@ inspect selected tests' configured runtime inputs:
 ```bash
 bbr query 'kind("py_test rule", rdeps(//agentplane/app/..., //agentplane/app/frontend/serving:static_image))'
 bbr query 'somepath(//agentplane/app:test_bridge, //agentplane/app/frontend/serving:static_image)'
-bbr cquery 'set(//agentplane/app:test_bridge //agentplane/app:test_settings //agentplane/app:test_thread_browser)' \
+bbr cquery 'set(//agentplane/app:test_bridge //agentplane/app:test_settings //agentplane/app/browser:test_thread_browser)' \
   --config=rbe --config=ci --output=starlark \
   '--starlark:expr=str(target.label) + " " + str([f.short_path for f in providers(target)["DefaultInfo"].default_runfiles.files.to_list() if "frontend/serving/static_image" in f.short_path])'
 ```
@@ -151,7 +151,7 @@ request/model content.
 Propagate context across async tasks, worker threads and process/service boundaries
 where supported. Use span links or explicit operation identities for independently
 started asynchronous work; identity correlation alone does not prove a dependency.
-In Python tests, `util.testing.otel_tracing.configure_tracing` provides the existing
+In Python tests, `testing.otel_tracing.configure_tracing` provides the existing
 streaming JSONL export pattern. Reuse an already configured provider. Persist spans
 to Bazel undeclared outputs and list/download them through the execution artifact
 tooling. Account for batching, export/shutdown cost and unfinished spans lost on a

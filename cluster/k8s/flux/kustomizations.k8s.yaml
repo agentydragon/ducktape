@@ -1,6 +1,22 @@
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: host-firewall
+  namespace: ducktape-flux
+spec:
+  interval: 10m
+  path: ./cluster/k8s/host-firewall
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: host-firewall
+    namespace: ducktape-flux
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   annotations:
     description: Agentplane's own CRDs (agentplane/crds/manifests), cluster-scoped and shared by every Agentplane namespace; the environment seeds, the egress proxy and the Action Service depend on this.
   name: agentplane-crds
@@ -21,7 +37,7 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
-    description: kubernetes-sigs/agent-sandbox v0.5.5 combined release asset (Sandbox, SandboxTemplate, SandboxClaim, SandboxWarmPool CRDs).
+    description: kubernetes-sigs/agent-sandbox v1.0.12 combined release asset (Sandbox, SandboxTemplate, SandboxClaim, SandboxWarmPool CRDs).
   name: agent-sandbox-controller
   namespace: ducktape-flux
 spec:
@@ -869,14 +885,39 @@ metadata:
 spec:
   images:
     - name: registry.k8s.io/sig-storage/snapshot-controller
-      newTag: v8.6.0
+      newTag: v8.7.1
   interval: 10m
   patches:
-    - patch: |-
-        - op: add
-          path: /spec/template/spec/nodeSelector
-          value:
-            topology.kubernetes.io/zone: hil-ovh
+    - patch: |
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: snapshot-controller
+          namespace: kube-system
+          annotations:
+            goldilocks.fairwinds.com/vpa-update-mode: auto
+        spec:
+          strategy:
+            rollingUpdate:
+              maxSurge: 1
+              maxUnavailable: 0
+          template:
+            spec:
+              containers:
+                - name: snapshot-controller
+                  args:
+                    - --v=5
+                    - --leader-election=true
+                    - --feature-gates=CSIVolumeGroupSnapshot=false
+              nodeSelector:
+                topology.kubernetes.io/zone: hil-ovh
+              affinity:
+                podAntiAffinity:
+                  requiredDuringSchedulingIgnoredDuringExecution:
+                    - topologyKey: kubernetes.io/hostname
+                      labelSelector:
+                        matchLabels:
+                          app.kubernetes.io/name: snapshot-controller
       target:
         kind: Deployment
         name: snapshot-controller
@@ -964,6 +1005,48 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: kubevirt-cdi-vpa
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: vpa
+      namespace: ducktape-flux
+    - name: kubevirt
+      namespace: ducktape-flux
+    - name: cdi
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/kubevirt/vpa
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: kubevirt-cdi-vpa
+    namespace: ducktape-flux
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: flux-system-vpa
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: vpa
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/flux-system-vpa
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: flux-system-vpa
+    namespace: ducktape-flux
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   name: dcgm-exporter
   namespace: ducktape-flux
 spec:
@@ -1043,41 +1126,6 @@ spec:
     name: external-secrets-operator
     namespace: ducktape-flux
   timeout: 5m0s
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Install the LiteLLM Upjet provider after Crossplane core; LiteLLM resources reconcile separately.
-  name: crossplane-provider-litellm
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: crossplane
-      namespace: ducktape-flux
-    - name: external-secrets-operator
-      namespace: ducktape-flux
-    - name: forgejo-images
-      namespace: ducktape-flux
-  healthCheckExprs:
-    - apiVersion: external-secrets.io/v1
-      current: has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')
-      failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'False')
-      kind: ExternalSecret
-    - apiVersion: pkg.crossplane.io/v1
-      current: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')
-      failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')
-      kind: Provider
-  interval: 10m
-  path: ./cluster/generated/crossplane-provider-litellm
-  prune: false
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: crossplane-provider-litellm
-    namespace: ducktape-flux
-  timeout: 15m
   wait: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -1227,6 +1275,27 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: tofu-controller-vpa
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: vpa
+      namespace: ducktape-flux
+    - name: tofu-controller
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/tofu-controller-vpa
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: tofu-controller-vpa
+    namespace: ducktape-flux
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   name: monitoring-home-switch
   namespace: ducktape-flux
 spec:
@@ -1321,28 +1390,6 @@ spec:
     name: agent-shared-rbac
     namespace: ducktape-flux
   timeout: 2m
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: agent-shared-secrets
-  namespace: ducktape-flux
-spec:
-  decryption:
-    provider: sops
-    secretRef:
-      name: sops-age-cluster-secrets
-  dependsOn:
-    - name: claude-rbac
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/k8s/agents/shared-secrets
-  prune: true
-  sourceRef:
-    kind: ExternalArtifact
-    name: agent-shared-secrets
-    namespace: ducktape-flux
-  timeout: 5m
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -1642,8 +1689,6 @@ spec:
   dependsOn:
     - name: kyverno
       namespace: ducktape-flux
-    - name: tofu-controller
-      namespace: ducktape-flux
   interval: 10m
   path: ./k8s
   prune: true
@@ -1862,16 +1907,45 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: tabbyapi-checkpoints
+  namespace: ducktape-flux
+spec:
+  deletionPolicy: Orphan
+  dependsOn:
+    - name: kyverno
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/tabbyapi-checkpoints
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: tabbyapi-checkpoints
+    namespace: ducktape-flux
+  timeout: 2h
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   name: ollama
   namespace: ducktape-flux
 spec:
   deletionPolicy: Orphan
   dependsOn:
+    - name: tabbyapi-checkpoints
+      namespace: ducktape-flux
     - name: external-secrets-operator
       namespace: ducktape-flux
     - name: kyverno
       namespace: ducktape-flux
+    - name: monitoring-crds
+      namespace: ducktape-flux
   healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: tabbyapi
+      namespace: ollama
     - apiVersion: external-secrets.io/v1
       kind: ExternalSecret
       name: ollama-direct-token
@@ -2619,7 +2693,7 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: gitlab-spike-dependencies
+  name: gitlab-dependencies
   namespace: ducktape-flux
 spec:
   deletionPolicy: Orphan
@@ -2639,12 +2713,12 @@ spec:
       current: has(status.applied) && status.applied && has(status.observedGeneration) && status.observedGeneration == metadata.generation
       kind: Database
   interval: 10m
-  path: ./cluster/generated/gitlab-spike/dependencies
+  path: ./cluster/generated/gitlab/dependencies
   prune: true
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
-    name: gitlab-spike-dependencies
+    name: gitlab-dependencies
     namespace: ducktape-flux
   timeout: 20m
   wait: true
@@ -2652,22 +2726,22 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: gitlab-spike
+  name: gitlab
   namespace: ducktape-flux
 spec:
   deletionPolicy: Orphan
   dependsOn:
-    - name: gitlab-spike-dependencies
+    - name: gitlab-dependencies
       namespace: ducktape-flux
     - name: crossplane-sso-providers
       namespace: ducktape-flux
   interval: 10m
-  path: ./cluster/generated/gitlab-spike/app
+  path: ./cluster/generated/gitlab/app
   prune: true
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
-    name: gitlab-spike
+    name: gitlab
     namespace: ducktape-flux
   timeout: 30m
   wait: true
@@ -2675,19 +2749,19 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: gitlab-spike-bootstrap
+  name: gitlab-bootstrap
   namespace: ducktape-flux
 spec:
   dependsOn:
-    - name: gitlab-spike
+    - name: gitlab
       namespace: ducktape-flux
   interval: 10m
-  path: ./cluster/generated/gitlab-spike/bootstrap
+  path: ./cluster/generated/gitlab/bootstrap
   prune: true
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
-    name: gitlab-spike-bootstrap
+    name: gitlab-bootstrap
     namespace: ducktape-flux
   timeout: 15m
   wait: true
@@ -2695,24 +2769,26 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: gitlab-spike-gitops
+  name: gitlab-gitops
   namespace: ducktape-flux
 spec:
   deletionPolicy: Orphan
   dependsOn:
-    - name: gitlab-spike-bootstrap
+    - name: gitlab-bootstrap
       namespace: ducktape-flux
-    - name: tofu-controller
+    - name: crossplane-provider-opentofu
       namespace: ducktape-flux
-    - name: forgejo
-      namespace: ducktape-flux
+  healthCheckExprs:
+    - apiVersion: opentofu.upbound.io/v1beta1
+      current: has(status.conditions) && status.conditions.exists(c, has(c.type) && c.type == 'Synced' && has(c.status) && c.status == 'True' && has(c.observedGeneration) && c.observedGeneration == metadata.generation) && status.conditions.exists(c, has(c.type) && c.type == 'Ready' && has(c.status) && c.status == 'True')
+      kind: Workspace
   interval: 10m
-  path: ./cluster/generated/gitlab-spike/gitops
+  path: ./cluster/generated/gitlab/gitops
   prune: true
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
-    name: gitlab-spike-gitops
+    name: gitlab-gitops
     namespace: ducktape-flux
   timeout: 15m
   wait: true
@@ -2720,24 +2796,24 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: gitlab-spike-integrations
+  name: gitlab-integrations
   namespace: ducktape-flux
 spec:
   dependsOn:
-    - name: gitlab-spike-gitops
+    - name: gitlab-gitops
       namespace: ducktape-flux
   healthChecks:
     - apiVersion: helm.toolkit.fluxcd.io/v2
       kind: HelmRelease
-      name: gitlab-spike-runner
-      namespace: gitlab-spike-ci
+      name: gitlab-runner
+      namespace: gitlab-ci
   interval: 10m
-  path: ./cluster/generated/gitlab-spike/integrations
+  path: ./cluster/generated/gitlab/integrations
   prune: true
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
-    name: gitlab-spike-integrations
+    name: gitlab-integrations
     namespace: ducktape-flux
   timeout: 10m
   wait: false
@@ -2911,6 +2987,10 @@ spec:
       namespace: monitoring
     - apiVersion: helm.toolkit.fluxcd.io/v2
       kind: HelmRelease
+      name: alloy-journal
+      namespace: monitoring
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
       name: alloy-syslog
       namespace: monitoring
   interval: 10m
@@ -3051,8 +3131,6 @@ spec:
   dependsOn:
     - name: external-secrets-operator
       namespace: ducktape-flux
-    - name: tofu-controller
-      namespace: ducktape-flux
   interval: 10m
   path: ./cluster/k8s/forgejo-images
   prune: true
@@ -3062,6 +3140,41 @@ spec:
     name: forgejo-images
     namespace: ducktape-flux
   timeout: 10m
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
+    description: Install the LiteLLM Upjet provider after Crossplane core; LiteLLM resources reconcile separately.
+  name: crossplane-provider-litellm
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: crossplane
+      namespace: ducktape-flux
+    - name: external-secrets-operator
+      namespace: ducktape-flux
+    - name: forgejo-images
+      namespace: ducktape-flux
+  healthCheckExprs:
+    - apiVersion: external-secrets.io/v1
+      current: has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')
+      failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'False')
+      kind: ExternalSecret
+    - apiVersion: pkg.crossplane.io/v1
+      current: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')
+      failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')
+      kind: Provider
+  interval: 10m
+  path: ./cluster/generated/crossplane-provider-litellm
+  prune: false
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: crossplane-provider-litellm
+    namespace: ducktape-flux
+  timeout: 15m
   wait: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -3453,6 +3566,8 @@ spec:
   dependsOn:
     - name: external-secrets-operator
       namespace: ducktape-flux
+    - name: cert-manager-environment
+      namespace: ducktape-flux
   interval: 10m
   path: ./cluster/k8s/agents/airlock
   prune: true
@@ -3473,6 +3588,8 @@ metadata:
 spec:
   dependsOn:
     - name: external-secrets-operator
+      namespace: ducktape-flux
+    - name: cert-manager-environment
       namespace: ducktape-flux
   healthChecks:
     - apiVersion: external-secrets.io/v1
@@ -3507,6 +3624,28 @@ spec:
   sourceRef:
     kind: ExternalArtifact
     name: loki-read-proxy
+    namespace: ducktape-flux
+  timeout: 5m
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
+    description: Marks roaming laptop nodes out of service while their kubelet is silent, so offline laptops stop blocking DaemonSet rollouts, Helm waits and pod alerts.
+  name: roaming-node-controller
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: external-secrets-operator
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/roaming-node-controller
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: roaming-node-controller
     namespace: ducktape-flux
   timeout: 5m
   wait: true
@@ -3630,6 +3769,8 @@ spec:
       namespace: ducktape-flux
     - name: piraeus-cluster
       namespace: ducktape-flux
+    - name: external-secrets-operator
+      namespace: ducktape-flux
   ignore:
     - paths:
         - /spec/replicas
@@ -3693,6 +3834,8 @@ spec:
       namespace: ducktape-flux
     - name: monitoring-crds
       namespace: ducktape-flux
+    - name: cert-manager-environment
+      namespace: ducktape-flux
   interval: 10m
   path: ./cluster/k8s/cpap-sync
   prune: true
@@ -3729,6 +3872,32 @@ spec:
     name: claude-session-sync
     namespace: ducktape-flux
   timeout: 10m
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
+    description: Owner-operated Chrome desktop with a persistent profile.
+  name: attendant
+  namespace: ducktape-flux
+spec:
+  deletionPolicy: Orphan
+  dependsOn:
+    - name: external-secrets-config
+      namespace: ducktape-flux
+    - name: forgejo-images
+      namespace: ducktape-flux
+    - name: piraeus-cluster
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/attendant
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: attendant
+    namespace: ducktape-flux
   wait: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -3829,8 +3998,6 @@ spec:
     - name: forgejo-images
       namespace: ducktape-flux
     - name: crossplane-sso-providers
-      namespace: ducktape-flux
-    - name: seaweedfs-operator
       namespace: ducktape-flux
     - name: flux-image-automation-forgejo
       namespace: ducktape-flux
@@ -3945,6 +4112,8 @@ spec:
       namespace: ducktape-flux
     - name: kyverno
       namespace: ducktape-flux
+    - name: cert-manager-environment
+      namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/grocy/sf/app
   prune: true
@@ -3972,6 +4141,8 @@ spec:
     - name: monitoring-crds
       namespace: ducktape-flux
     - name: kyverno
+      namespace: ducktape-flux
+    - name: cert-manager-environment
       namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/grocy/vallejo/app
@@ -4094,6 +4265,8 @@ spec:
       namespace: ducktape-flux
     - name: piraeus-cluster
       namespace: ducktape-flux
+    - name: cert-manager-environment
+      namespace: ducktape-flux
   interval: 10m
   path: ./cluster/k8s/nix-cache
   prune: true
@@ -4191,6 +4364,8 @@ spec:
       namespace: ducktape-flux
     - name: seaweedfs-operator
       namespace: ducktape-flux
+    - name: cert-manager-environment
+      namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/study-casino
   prune: true
@@ -4201,6 +4376,27 @@ spec:
     namespace: ducktape-flux
   suspend: false
   timeout: 10m
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: study-casino-vpa
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: vpa
+      namespace: ducktape-flux
+    - name: study-casino
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/study-casino-vpa
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: study-casino-vpa
+    namespace: ducktape-flux
   wait: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -4325,6 +4521,8 @@ spec:
       namespace: ducktape-flux
     - name: monitoring-crds
       namespace: ducktape-flux
+    - name: cert-manager-environment
+      namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/agents/ha-mcp/app
   prune: true
@@ -4344,6 +4542,8 @@ metadata:
 spec:
   dependsOn:
     - name: external-secrets-operator
+      namespace: ducktape-flux
+    - name: cert-manager-environment
       namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/agents/forgejo-token-rotation
@@ -4401,8 +4601,6 @@ spec:
     secretRef:
       name: sops-age-cluster-secrets
   dependsOn:
-    - name: tofu-controller
-      namespace: ducktape-flux
     - name: litellm
       namespace: ducktape-flux
   interval: 10m
@@ -4457,6 +4655,8 @@ spec:
       namespace: ducktape-flux
     - name: litellm
       namespace: ducktape-flux
+    - name: cert-manager-environment
+      namespace: ducktape-flux
   healthCheckExprs:
     - apiVersion: pkg.crossplane.io/v1
       current: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')
@@ -4469,6 +4669,35 @@ spec:
   sourceRef:
     kind: ExternalArtifact
     name: crossplane-provider-buildbuddy
+    namespace: ducktape-flux
+  timeout: 15m
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
+    description: Install the Agentplane Identity provider after Crossplane, its registry credentials and the workload CA.
+  name: crossplane-provider-agentplane
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: crossplane-provider-litellm
+      namespace: ducktape-flux
+    - name: cert-manager-environment
+      namespace: ducktape-flux
+  healthCheckExprs:
+    - apiVersion: pkg.crossplane.io/v1
+      current: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')
+      failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')
+      kind: Provider
+  interval: 10m
+  path: ./cluster/generated/crossplane-provider-agentplane
+  prune: false
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: crossplane-provider-agentplane
     namespace: ducktape-flux
   timeout: 15m
   wait: true
@@ -4497,30 +4726,6 @@ spec:
     name: litellm-buildbuddy-crossplane
     namespace: ducktape-flux
   wait: false
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Keep the retired BuildBuddy Terraform sync suspended until its later removal.
-  name: litellm-buildbuddy-sync
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: tofu-controller
-      namespace: ducktape-flux
-    - name: litellm-crossplane-keys
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/k8s/litellm/buildbuddy-sync
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: litellm-buildbuddy-sync
-    namespace: ducktape-flux
-  timeout: 20m
-  wait: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -4566,6 +4771,8 @@ spec:
       namespace: ducktape-flux
     - name: seaweedfs-operator
       namespace: ducktape-flux
+    - name: cert-manager-environment
+      namespace: ducktape-flux
   healthCheckExprs:
     - apiVersion: postgresql.cnpg.io/v1
       current: has(status.applied) && status.applied && has(status.observedGeneration) && status.observedGeneration == metadata.generation
@@ -4599,6 +4806,8 @@ spec:
       namespace: ducktape-flux
     - name: cert-manager-trust
       namespace: ducktape-flux
+    - name: cert-manager-environment
+      namespace: ducktape-flux
     - name: cnpg
       namespace: ducktape-flux
     - name: external-secrets-operator
@@ -4608,6 +4817,8 @@ spec:
     - name: monitoring-crds
       namespace: ducktape-flux
     - name: litellm-crossplane-keys
+      namespace: ducktape-flux
+    - name: crossplane-provider-agentplane
       namespace: ducktape-flux
   healthCheckExprs:
     - apiVersion: postgresql.cnpg.io/v1
@@ -4655,6 +4866,14 @@ spec:
       kind: Database
       name: central-sampler
       namespace: agentplane-staging
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
+      name: policy
+      namespace: agentplane-staging
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
+      name: environments
+      namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
       name: electric
@@ -4685,7 +4904,7 @@ spec:
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
-      name: sandbox-controller
+      name: environments
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
@@ -4709,10 +4928,6 @@ spec:
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
       kind: Certificate
-      name: agentplane-runner-gateway
-      namespace: agentplane-staging
-    - apiVersion: cert-manager.io/v1
-      kind: Certificate
       name: llm-ingress-workload
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
@@ -4729,11 +4944,35 @@ spec:
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
       kind: Certificate
+      name: central-sampler-workload
+      namespace: agentplane-staging
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
+      name: app-workload
+      namespace: agentplane-staging
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
+      name: environments-client-workload
+      namespace: agentplane-staging
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
+      name: environments-runtime-proxy-client-workload
+      namespace: agentplane-staging
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
       name: actions-workload
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
       kind: Certificate
+      name: mcp-edge-workload
+      namespace: agentplane-staging
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
       name: notifications-workload
+      namespace: agentplane-staging
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
+      name: policy-controller-workload
       namespace: agentplane-staging
     - apiVersion: trust.cert-manager.io/v1alpha1
       kind: Bundle
@@ -4783,6 +5022,54 @@ spec:
     namespace: ducktape-flux
   suspend: false
   timeout: 10m
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: gaffer-private-archive
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: agentplane-staging
+      namespace: ducktape-flux
+    - name: external-secrets-operator
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/agentplane-staging/gaffer-private-archive
+  postBuild:
+    substitute:
+      quote: '"'
+    substituteFrom:
+      - kind: Secret
+        name: ducktape-automation-github-app
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: gaffer-private-archive
+    namespace: ducktape-flux
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: agentplane-staging-vpa
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: vpa
+      namespace: ducktape-flux
+    - name: agentplane-staging
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/agentplane-staging/vpa
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: agentplane-staging-vpa
+    namespace: ducktape-flux
+  wait: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization

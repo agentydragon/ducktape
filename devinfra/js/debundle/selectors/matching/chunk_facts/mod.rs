@@ -1,0 +1,455 @@
+//! The AST fact store (EDB) the selector solver runs over: a faithful,
+//! **fail-closed** projection of a parsed chunk into AST facts.
+//!
+//! Fail-closed by construction: the walk's only catch-all is a loud
+//! [`Unsupported`] error, so a node type it has not modeled **crashes** rather
+//! than projecting a silently-incomplete fact set — which is what would let a
+//! lowered selector query under-constrain and match the wrong source_unit. There is
+//! deliberately no `swc_ecma_visit::Visit` here: its default no-op methods make
+//! a forgotten node type a silent skip, the exact failure the goal forbids.
+//!
+//! The matcher (`source_match`) is the fidelity source of truth for which
+//! children matter and in what order; this extractor mirrors those structural
+//! decisions, and the corpus differential is what proves the mirror is faithful.
+//! Constructs it does not model (e.g. TS-only nodes) raise [`Unsupported`].
+
+mod extractor;
+#[cfg(test)]
+mod tests;
+
+use extractor::Extractor;
+use std::collections::{BTreeMap, HashMap};
+
+use js_ast::source_unit_ordinal_for_statement;
+use source_identity::{SourceUnitOrdinal, StatementId};
+use swc_ecma_ast::{Expr, Module, ModuleDecl, ModuleItem, VarDeclarator};
+
+pub type NodeId = u32;
+
+/// The syntactic kind tag of a projected node — a closed enum over every
+/// construct the extractor models. The matcher joins needle and subject node
+/// kinds for structural equality (`source_match`), so a node type the extractor
+/// does not model never reaches here: unmodeled constructs raise [`Unsupported`]
+/// up front (see the module docstring), so this enum is exhaustive by
+/// construction rather than carrying a catch-all.
+///
+/// `as_tag` exposes each variant's name for the string-keyed views (`Index`,
+/// root-kind prefilters) the downstream resolver and near-miss diagnostics read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::IntoStaticStr)]
+pub enum NodeKind {
+    Array,
+    ArrayPat,
+    Arrow,
+    Assign,
+    AssignPat,
+    AssignProp,
+    AsyncArrow,
+    AsyncFunction,
+    AsyncGeneratorFunction,
+    Await,
+    BigIntLit,
+    Bin,
+    BindingIdent,
+    Block,
+    BoolLit,
+    Break,
+    Call,
+    Catch,
+    Class,
+    ClassDecl,
+    ClassExpr,
+    ClassMemberEmpty,
+    ClassProp,
+    ComputedKey,
+    Cond,
+    Constructor,
+    Continue,
+    Debugger,
+    DoWhile,
+    Elision,
+    Empty,
+    ExportAll,
+    ExportDecl,
+    ExportDefault,
+    ExportDefaultDecl,
+    ExportNamed,
+    ExprStmt,
+    FnDecl,
+    FnExpr,
+    For,
+    ForIn,
+    ForOf,
+    Function,
+    GeneratorFunction,
+    Getter,
+    Ident,
+    If,
+    Import,
+    ImportCallee,
+    ImportSpecifier,
+    KeyValue,
+    Labeled,
+    Member,
+    MetaPropImportMeta,
+    MetaPropNewTarget,
+    Method,
+    New,
+    NullLit,
+    NumLit,
+    Object,
+    ObjectMethod,
+    ObjectPat,
+    OptCall,
+    OptChain,
+    PatAssign,
+    PatKeyValue,
+    PropName,
+    RegexLit,
+    RestPat,
+    Return,
+    Seq,
+    Setter,
+    Shorthand,
+    Spread,
+    StaticBlock,
+    StrLit,
+    Super,
+    SuperProp,
+    Switch,
+    SwitchCase,
+    TaggedTpl,
+    This,
+    Throw,
+    Tpl,
+    TplQuasi,
+    Try,
+    Unary,
+    UpdatePostfix,
+    UpdatePrefix,
+    VarDecl,
+    VarDeclarator,
+    While,
+    Yield,
+}
+
+impl NodeKind {
+    /// The variant's name. Feeds the string-keyed [`Index`] kind vector and the
+    /// root-kind prefilters consumed by `source_match` (the resolver and
+    /// near-miss walk).
+    pub fn as_tag(self) -> &'static str {
+        self.into()
+    }
+}
+
+/// A faithful relational projection of one chunk's top-level statements. Each
+/// vector is an EDB relation the lowered selector queries join over.
+#[derive(Debug, Default)]
+pub struct ChunkFacts {
+    /// node -> syntactic kind tag.
+    pub node_kind: Vec<(NodeId, NodeKind)>,
+    /// parent -> (source-order ordinal, child). The ordinal is what the
+    /// run-hole / adjacency encoding compares (`i < j`).
+    pub child: Vec<(NodeId, u32, NodeId)>,
+    /// string-literal value, unescaped via `js_ast::str_value`.
+    pub str_lit: Vec<(NodeId, String)>,
+    /// numeric-literal token, rendered faithfully (source `raw` when present).
+    pub num_lit: Vec<(NodeId, String)>,
+    pub bool_lit: Vec<(NodeId, bool)>,
+    /// Identifier spelling. Exact identifier comparisons are retained as an
+    /// internal lowering / solver constraint even though public `source_match`
+    /// authoring uses alpha-all matching.
+    pub ident_name: Vec<(NodeId, String)>,
+    /// member / property / method name (non-computed).
+    pub prop_name: Vec<(NodeId, String)>,
+    /// distinguishing keyword/operator token: the operator for `Bin` / `Unary`
+    /// / `Update` / `Assign`, and the declaration keyword (`var`/`let`/`const`)
+    /// for `VarDecl`, plus class-member static/accessor modifiers. All are exact
+    /// labels the matcher compares, including in alpha mode.
+    pub operator: Vec<(NodeId, String)>,
+    /// regex literal -> (pattern, flags), both T-invariant labels.
+    pub regex: Vec<(NodeId, String, String)>,
+    /// class node -> its super-class expression node (the syntactic `extends`).
+    pub super_class: Vec<(NodeId, NodeId)>,
+    /// top-level statement node -> its source_unit statement ordinal (dependency graph join).
+    pub top_level: Vec<(NodeId, usize)>,
+}
+
+/// A construct the extractor has not modeled yet. Loud by design — never a
+/// silent gap. `context` names where the gap is, so coverage can grow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsupported {
+    pub context: &'static str,
+}
+
+impl std::fmt::Display for Unsupported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.context)
+    }
+}
+
+impl std::error::Error for Unsupported {}
+
+fn unsupported<T>(context: &'static str) -> Result<T, Unsupported> {
+    Err(Unsupported { context })
+}
+
+/// Name the unmodeled `Expr` variant so the coverage histogram ranks what to
+/// implement next. Diagnostic only — fail-closed correctness is the error
+/// itself, not the label precision; rare variants fall through to `expr:other`.
+fn expr_variant_name(expr: &Expr) -> &'static str {
+    match expr {
+        Expr::Object(_) => "expr:object",
+        Expr::Assign(_) => "expr:assign",
+        Expr::Arrow(_) => "expr:arrow",
+        Expr::Fn(_) => "expr:fn",
+        Expr::Tpl(_) => "expr:tpl",
+        Expr::TaggedTpl(_) => "expr:tagged_tpl",
+        Expr::Await(_) => "expr:await",
+        Expr::Update(_) => "expr:update",
+        Expr::Yield(_) => "expr:yield",
+        Expr::OptChain(_) => "expr:opt_chain",
+        Expr::This(_) => "expr:this",
+        Expr::MetaProp(_) => "expr:meta_prop",
+        Expr::Class(_) => "expr:class",
+        Expr::SuperProp(_) => "expr:super_prop",
+        _ => "expr:other",
+    }
+}
+
+/// Project a parsed chunk's top-level statements into AST facts, or fail loudly
+/// at the first construct not yet modeled. Takes a borrowed item slice so a
+/// caller projecting one statement at a time (the resolver's per-needle facts)
+/// need not clone the item into a one-item [`Module`] first.
+pub fn extract_facts_items(items: &[ModuleItem]) -> Result<ChunkFacts, Unsupported> {
+    let mut extractor = Extractor::default();
+    for (body_idx, item) in items.iter().enumerate() {
+        let ordinal = source_unit_ordinal_for_statement(items, StatementId(body_idx)).0;
+        extractor.module_item(item, ordinal)?;
+    }
+    Ok(extractor.facts)
+}
+
+/// Project one declarator as its own top-level variable declaration, retaining
+/// the declaration kind and optional export wrapper. Borrow the selected AST
+/// instead of cloning its initializer and all sibling declarators.
+pub fn extract_single_declarator_facts(
+    item: &ModuleItem,
+    declarator: &VarDeclarator,
+) -> Result<ChunkFacts, Unsupported> {
+    let var = js_ast::item_var_decl(item).ok_or(Unsupported {
+        context: "single declarator requires a variable declaration",
+    })?;
+    let mut extractor = Extractor::default();
+    let export = matches!(item, ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(_)))
+        .then(|| extractor.node(NodeKind::ExportDecl));
+    let declaration = extractor.var_declarators(var, std::slice::from_ref(declarator))?;
+    let root = if let Some(export) = export {
+        extractor.facts.child.push((export, 0, declaration));
+        export
+    } else {
+        declaration
+    };
+    extractor.facts.top_level.push((root, 0));
+    Ok(extractor.facts)
+}
+
+/// Which AST relations the selector program needs.
+#[derive(Debug, Default)]
+pub struct RelationalFactNeeds {
+    pub member_reads: bool,
+    pub decorate_calls: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct RelationalFacts {
+    pub member_reads: Vec<(SourceUnitOrdinal, MemberReadFact)>,
+    pub decorate_calls: Vec<DecorateCallFact>,
+}
+
+/// A non-computed `obj.member` access. Only a bare identifier names the object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberReadFact {
+    pub object: Option<String>,
+    pub member: String,
+}
+
+/// A structural match for an esbuild/TypeScript decorator application. The
+/// callee names the target binding and the class and optional member anchor it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecorateCallFact {
+    pub callee: String,
+    pub class_anchor: String,
+    pub member: Option<String>,
+}
+
+/// Project each statement once for the requested relations. An unsupported
+/// subtree discards that statement's entire projection. Rows retain statement
+/// and node order.
+pub fn extract_relational_facts(module: &Module, needs: RelationalFactNeeds) -> RelationalFacts {
+    let mut rows = RelationalFacts::default();
+    if !(needs.member_reads || needs.decorate_calls) {
+        return rows;
+    }
+
+    let mut ordinal = SourceUnitOrdinal(0);
+    for item in &module.body {
+        let statement_ordinal = ordinal;
+        if needs.member_reads {
+            ordinal.0 += js_ast::post_split_top_level_count(item);
+        }
+        let mut extractor = Extractor::default();
+        if extractor.module_item(item, statement_ordinal.0).is_err() {
+            continue;
+        }
+        let facts = &extractor.facts;
+        let index = StatementFactIndex::new(facts, needs.decorate_calls);
+        for &(node, kind) in &facts.node_kind {
+            match kind {
+                NodeKind::Member if needs.member_reads => {
+                    if let Some((object, member)) = index.member(node) {
+                        rows.member_reads.push((
+                            statement_ordinal,
+                            MemberReadFact {
+                                object: object.map(str::to_owned),
+                                member: member.to_owned(),
+                            },
+                        ));
+                    }
+                }
+                NodeKind::Call if needs.decorate_calls => {
+                    rows.decorate_calls.extend(index.decorate_call(node));
+                }
+                _ => {}
+            }
+        }
+    }
+    rows
+}
+
+struct StatementFactIndex<'a> {
+    facts: &'a ChunkFacts,
+    children: HashMap<(NodeId, u32), NodeId>,
+    ident_names: HashMap<NodeId, &'a str>,
+    prop_names: HashMap<NodeId, &'a str>,
+    strings: HashMap<NodeId, &'a str>,
+}
+
+impl<'a> StatementFactIndex<'a> {
+    fn new(facts: &'a ChunkFacts, decorate_calls: bool) -> Self {
+        Self {
+            facts,
+            children: facts.child.iter().map(|&(p, i, c)| ((p, i), c)).collect(),
+            ident_names: facts
+                .ident_name
+                .iter()
+                .map(|(id, s)| (*id, s.as_str()))
+                .collect(),
+            prop_names: facts
+                .prop_name
+                .iter()
+                .map(|(id, s)| (*id, s.as_str()))
+                .collect(),
+            strings: if decorate_calls {
+                facts
+                    .str_lit
+                    .iter()
+                    .map(|(id, s)| (*id, s.as_str()))
+                    .collect()
+            } else {
+                HashMap::new()
+            },
+        }
+    }
+
+    fn child(&self, node: NodeId, ordinal: u32) -> Option<NodeId> {
+        self.children.get(&(node, ordinal)).copied()
+    }
+
+    fn kind(&self, node: NodeId) -> NodeKind {
+        // Extractor::node assigns IDs in node_kind insertion order.
+        self.facts.node_kind[node as usize].1
+    }
+
+    fn ident(&self, node: NodeId, kind: NodeKind) -> Option<&'a str> {
+        self.ident_names
+            .get(&node)
+            .copied()
+            .filter(|_| self.kind(node) == kind)
+    }
+
+    fn member(&self, node: NodeId) -> Option<(Option<&'a str>, &'a str)> {
+        if self.kind(node) != NodeKind::Member {
+            return None;
+        }
+        let property = self.prop_names.get(&self.child(node, 1)?)?;
+        let object = self
+            .child(node, 0)
+            .and_then(|node| self.ident(node, NodeKind::Ident));
+        Some((object, property))
+    }
+
+    // The first argument must be an array literal of decorators. The class form
+    // is H([...], C); the member form is H([...], C.prototype, "member"[, flags]).
+    fn decorate_call(&self, node: NodeId) -> Option<DecorateCallFact> {
+        let callee = self.ident(self.child(node, 0)?, NodeKind::Ident)?;
+        if self.kind(self.child(node, 1)?) != NodeKind::Array || self.child(node, 5).is_some() {
+            return None;
+        }
+        let target = self.child(node, 2)?;
+        let class_anchor = match self.kind(target) {
+            NodeKind::Ident => self.ident(target, NodeKind::Ident)?,
+            NodeKind::Member => match self.member(target)? {
+                (Some(class), "prototype") => class,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let flags = self.child(node, 4);
+        let member = match self.child(node, 3) {
+            None if flags.is_none() => None,
+            Some(arg)
+                if flags.is_none_or(|flag| {
+                    matches!(self.kind(flag), NodeKind::NumLit | NodeKind::BigIntLit)
+                }) =>
+            {
+                Some(self.strings.get(&arg)?.to_string())
+            }
+            _ => return None,
+        };
+        Some(DecorateCallFact {
+            callee: callee.to_owned(),
+            class_anchor: class_anchor.to_owned(),
+            member,
+        })
+    }
+}
+
+/// Per-top-level-statement coverage of the extractor over a chunk: how many
+/// statements fully extract vs. hit a fail-closed [`Unsupported`]. Run it over a
+/// real chunk and grow the walk to clear the most frequent blocker first.
+#[derive(Debug, Default)]
+pub struct CoverageReport {
+    pub total: usize,
+    pub covered: usize,
+    /// `Unsupported.context` -> count. Each top-level statement contributes its
+    /// **first** blocker (the walk bails at the first unmodeled node), so this
+    /// ranks "what to model next", not every gap in the subtree.
+    pub unsupported: BTreeMap<&'static str, usize>,
+}
+
+/// Attempt extraction of each top-level statement independently and tally the
+/// outcome. Unlike [`extract_facts_items`], one statement's `Unsupported` does not
+/// abort the others — the point is to measure how far coverage reaches.
+pub fn coverage_report(module: &Module) -> CoverageReport {
+    let mut report = CoverageReport::default();
+    for (body_idx, item) in module.body.iter().enumerate() {
+        report.total += 1;
+        let ordinal = source_unit_ordinal_for_statement(&module.body, StatementId(body_idx)).0;
+        let mut extractor = Extractor::default();
+        match extractor.module_item(item, ordinal) {
+            Ok(_) => report.covered += 1,
+            Err(Unsupported { context }) => *report.unsupported.entry(context).or_default() += 1,
+        }
+    }
+    report
+}

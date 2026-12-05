@@ -1,20 +1,20 @@
 //! `bindings` command arguments, dispatch, and presentation. Spec edits live
 //! in `binding`; this module adapts the CLI to that shared editing API.
-use crate::binding::{
-    AssignOutcome, BindingsListFilters, CandidateEffectAssessmentContext, Move, Rename,
-    UnassignOutcome, parse_batch_json, parse_move_triple, rename_binding, rename_bindings,
-    run_bindings_assign, run_bindings_list, run_bindings_unassign,
-};
-use crate::candidate_assessment::CandidateEffectAssessmentArgs;
-use crate::comment::{BindingCommentArgs, run_binding_comment_cmd};
-use crate::edit_gate::GraphEditArgs;
 use crate::emit_report;
-use crate::outcome::{emit_gate_rejection_json, print_outcome_json};
 use anyhow::{Context, Result};
+use binding::{
+    AssignOutcome, BindingsListFilters, Move, Rename, UnassignOutcome, parse_batch_json,
+    parse_move_triple, rename_binding, rename_bindings, run_bindings_assign, run_bindings_list,
+    run_bindings_unassign,
+};
+use candidate_assessment::CandidateEffectAssessmentArgs;
 use clap::{Args as ClapArgs, Subcommand};
+use command_output::infallible;
+use comment::{BindingCommentArgs, run_binding_comment_cmd};
+use edit_gate::GraphEditArgs;
 use graph_provenance::{CurrentRoots, VerifiedGraphSourceContext};
-use peel::OutputFormat;
-use pipeline::AnalysisArtifactInput;
+use outcome::{MutationOutcome, MutationVerb, report_edit};
+use peel::output_format::OutputFormat;
 use std::path::PathBuf;
 
 /// Top-level `debundle bindings ...` argument node.
@@ -25,44 +25,36 @@ pub(super) struct BindingsNs {
 }
 
 impl BindingsNs {
-    pub(super) fn writes_with_graph(&self) -> bool {
+    fn graph_edit_args(&self) -> Option<&GraphEditArgs> {
         match &self.command {
-            BindingsNsCommand::Assign(args) => {
-                args.edit.dependency_graph_path.is_some() && !args.edit.dry_run
-            }
-            BindingsNsCommand::Unassign(args) => {
-                args.edit.dependency_graph_path.is_some() && !args.edit.dry_run
-            }
-            _ => false,
-        }
-    }
-    pub(super) fn format(&self) -> Option<OutputFormat> {
-        match &self.command {
-            BindingsNsCommand::Assign(args) => args.edit.format,
-            BindingsNsCommand::Unassign(args) => args.edit.format,
+            BindingsNsCommand::Assign(args) => Some(&args.edit),
+            BindingsNsCommand::Unassign(args) => Some(&args.edit),
             _ => None,
         }
     }
+
+    pub(super) fn edits_with_graph(&self) -> bool {
+        self.graph_edit_args()
+            .is_some_and(GraphEditArgs::edits_with_graph)
+    }
+
+    pub(super) fn writes_with_graph(&self) -> bool {
+        self.graph_edit_args()
+            .is_some_and(GraphEditArgs::writes_with_graph)
+    }
+
+    pub(super) fn format(&self) -> Option<OutputFormat> {
+        self.graph_edit_args().and_then(|edit| edit.format)
+    }
+
     pub(super) fn verify_graph(
         &self,
         roots: &CurrentRoots,
     ) -> Result<Option<VerifiedGraphSourceContext>> {
-        let edit = match &self.command {
-            BindingsNsCommand::Assign(args) => &args.edit,
-            BindingsNsCommand::Unassign(args) => &args.edit,
-            _ => return Ok(None),
-        };
-        if let Some(graph) = &edit.dependency_graph_path {
-            return crate::verify_graph_compatibility(
-                graph,
-                &edit.modules_root,
-                edit.source_root.as_deref(),
-                roots,
-                None,
-            )
-            .map(Some);
+        match self.graph_edit_args() {
+            Some(edit) => edit.verify_graph(roots),
+            None => Ok(None),
         }
-        Ok(None)
     }
 }
 
@@ -214,18 +206,16 @@ struct BindingsAssignArgs {
     /// `<readable>` may contain `:` — use `--batch` JSON for such edge cases.
     pub triples: Vec<String>,
     /// Read additional moves from a JSON file (or `-` for stdin).
-    /// Accepts explicit `{sym, module, readable?}` move arrays, plus
-    /// reviewed binding-only `modules propose` rows.
+    /// Accepts explicit `{sym, module, readable?}` move arrays.
     ///
     /// Moves are deduplicated on resolved member identity (duplicates
     /// collapse with a stderr warning); contradictory destinations or
-    /// readable names for one member are rejected. Formats and the
-    /// propose-row admission rules: docs/cli.md § "Batch atomicity".
+    /// readable names for one member are rejected. See docs/cli.md § "Batch atomicity".
     #[arg(long)]
     pub batch: Option<String>,
 }
 
-fn run_bindings_list_cmd(args: BindingsListNsArgs) -> Result<()> {
+fn run_bindings_list_cmd(args: BindingsListNsArgs, output: &mut dyn std::io::Write) -> Result<()> {
     let filters = BindingsListFilters {
         in_module: args.in_module,
         unrenamed: args.unrenamed,
@@ -233,14 +223,15 @@ fn run_bindings_list_cmd(args: BindingsListNsArgs) -> Result<()> {
     };
     let report = run_bindings_list(&args.modules_root, &filters)?;
     emit_report(
+        output,
         args.format,
         &report,
-        render_bindings_list_text,
+        infallible(render_bindings_list_text),
         "writing bindings list output",
     )
 }
 
-fn render_bindings_list_text(report: &crate::binding::BindingsListReport, out: &mut String) {
+fn render_bindings_list_text(report: &binding::BindingsListReport, out: &mut String) {
     out.push_str(&format!("{} binding(s)\n", report.bindings.len()));
     for entry in &report.bindings {
         let mut flags = Vec::new();
@@ -261,30 +252,34 @@ fn render_bindings_list_text(report: &crate::binding::BindingsListReport, out: &
     }
 }
 
-fn run_bindings_rename_cmd(args: BindingsRenameArgs) -> Result<()> {
+fn run_bindings_rename_cmd(
+    output: &mut dyn std::io::Write,
+    stderr: &mut (dyn std::io::Write + Send),
+    args: BindingsRenameArgs,
+) -> Result<()> {
     if let Some(path) = &args.batch {
-        use std::io::Read;
-        let text = if path == "-" {
-            let mut text = String::new();
-            std::io::stdin().read_to_string(&mut text)?;
-            text
-        } else {
-            std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?
-        };
-        let requests: Vec<Rename> = serde_json::from_str(&text)?;
-        let out = rename_bindings(&args.modules_root, requests, args.dry_run, args.no_verify)?;
-        return match OutputFormat::resolve(args.format) {
-            OutputFormat::Text => {
-                println!(
+        let requests: Vec<Rename> = serde_json::from_str(&read_binding_batch(path)?)?;
+        let out = rename_bindings(
+            stderr,
+            &args.modules_root,
+            requests,
+            args.dry_run,
+            args.no_verify,
+        )?;
+        return command_output::write_report(
+            &out,
+            OutputFormat::resolve(args.format),
+            output,
+            infallible(|_, text| {
+                text.push_str(&format!(
                     "{}: {} rename(s); {} file(s) written",
                     out.outcome.action,
                     out.renames_applied,
                     out.outcome.files_written.len()
-                );
-                Ok(())
-            }
-            format => print_outcome_json(&out, format),
-        };
+                ))
+            }),
+        )
+        .map_err(Into::into);
     }
     let out = rename_binding(
         &args.modules_root,
@@ -293,8 +288,11 @@ fn run_bindings_rename_cmd(args: BindingsRenameArgs) -> Result<()> {
         args.dry_run,
         args.no_verify,
     )?;
-    match OutputFormat::resolve(args.format) {
-        OutputFormat::Text => {
+    command_output::write_report(
+        &out,
+        OutputFormat::resolve(args.format),
+        output,
+        infallible(|_, text| {
             let file = out
                 .outcome
                 .files_written
@@ -306,154 +304,130 @@ fn run_bindings_rename_cmd(args: BindingsRenameArgs) -> Result<()> {
                 .as_deref()
                 .map(str::to_string)
                 .unwrap_or_else(|| out.identity.to_string());
-            println!(
+            text.push_str(&format!(
                 "{}: {} -> {}{file}",
                 out.outcome.action, previous_name, out.new_readable,
-            );
-        }
-        format => print_outcome_json(&out, format)?,
-    }
+            ));
+        }),
+    )?;
     Ok(())
 }
 
+fn read_binding_batch(path: &str) -> Result<String> {
+    if path == "-" {
+        Ok(std::io::read_to_string(std::io::stdin())?)
+    } else {
+        std::fs::read_to_string(path).with_context(|| format!("reading {path}"))
+    }
+}
+
 fn run_bindings_assign_cmd(
+    output: &mut dyn std::io::Write,
+    stderr: &mut (dyn std::io::Write + Send),
     args: BindingsAssignArgs,
     source_context: Option<&VerifiedGraphSourceContext>,
     analysis_engine_sha256: &'static str,
 ) -> Result<()> {
-    use std::io::Read;
-    let mut moves: Vec<Move> = Vec::new();
-    for t in &args.triples {
-        moves.push(parse_move_triple(t)?);
-    }
-    if let Some(path) = &args.batch {
-        let text = if path == "-" {
-            let mut buf = String::new();
-            std::io::stdin().read_to_string(&mut buf)?;
-            buf
-        } else {
-            std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?
-        };
-        moves.extend(parse_batch_json(&text)?);
-    }
-    let candidate_context = args
-        .effect_assessment
-        .resolve_for_verified_write(&args.edit, source_context)?;
-    // `GraphEditArgs::gate` is the shared "graph or no-verify" policy
-    // every mutating verb uses; no verb can silently skip the
-    // realizability gate.
-    let gate = args.edit.gate(source_context)?;
-    let effect_assessment =
-        candidate_context
-            .as_ref()
-            .map(|context| CandidateEffectAssessmentContext {
-                transform: &context.transform,
-                analysis: AnalysisArtifactInput {
-                    path: &context.analysis_path,
-                    analysis_engine_sha256,
-                },
-                graph_source: context.graph_source,
-            });
-    let out = match run_bindings_assign(
-        &args.edit.modules_root,
-        moves,
-        args.edit.dry_run,
-        gate,
-        effect_assessment,
-    ) {
-        Ok(out) => out,
-        Err(err) => {
-            emit_gate_rejection_json("assign", args.edit.format, &err);
-            return Err(err);
+    let format = args.edit.format;
+    let report = (|| {
+        let mut moves: Vec<Move> = Vec::new();
+        for t in &args.triples {
+            moves.push(parse_move_triple(t)?);
         }
-    };
-    let format = OutputFormat::resolve(args.edit.format);
-    print_assign_outcome(&out, format)
+        if let Some(path) = &args.batch {
+            moves.extend(parse_batch_json(&read_binding_batch(path)?)?);
+        }
+        let candidate_context = args.effect_assessment.resolve_for_verified_write(
+            &args.edit,
+            source_context,
+            analysis_engine_sha256,
+        )?;
+        // `GraphEditArgs::gate` is the shared "graph or no-verify" policy
+        // every mutating verb uses; no verb can silently skip the
+        // realizability gate.
+        let gate = args.edit.gate(source_context)?;
+        run_bindings_assign(
+            stderr,
+            &args.edit.modules_root,
+            moves,
+            args.edit.dry_run,
+            gate,
+            candidate_context.as_ref(),
+        )
+    })();
+    report_edit(
+        output,
+        stderr,
+        MutationVerb::Assign,
+        format,
+        report,
+        |out: &AssignOutcome| &out.outcome,
+        infallible(|out: &AssignOutcome, text| {
+            text.push_str(&edit_line(&out.outcome, out.moves_applied, "move"))
+        }),
+    )
 }
 
 fn run_bindings_unassign_cmd(
+    output: &mut dyn std::io::Write,
+    stderr: &mut (dyn std::io::Write + Send),
     args: BindingsUnassignArgs,
     source_context: Option<&VerifiedGraphSourceContext>,
     analysis_engine_sha256: &'static str,
 ) -> Result<()> {
-    let candidate_context = args.effect_assessment.resolve(&args.edit, source_context)?;
-    let effect_assessment =
-        candidate_context
-            .as_ref()
-            .map(|context| CandidateEffectAssessmentContext {
-                transform: &context.transform,
-                analysis: AnalysisArtifactInput {
-                    path: &context.analysis_path,
-                    analysis_engine_sha256,
-                },
-                graph_source: context.graph_source,
-            });
-    let gate = args.edit.gate(source_context)?;
-    let out = match run_bindings_unassign(
-        &args.edit.modules_root,
-        args.syms,
-        args.edit.dry_run,
-        gate,
-        effect_assessment,
-    ) {
-        Ok(out) => out,
-        Err(err) => {
-            emit_gate_rejection_json("unassign", args.edit.format, &err);
-            return Err(err);
-        }
-    };
-    let format = OutputFormat::resolve(args.edit.format);
-    print_unassign_outcome(&out, format)
+    let format = args.edit.format;
+    let report = (|| {
+        let candidate_context =
+            args.effect_assessment
+                .resolve(&args.edit, source_context, analysis_engine_sha256)?;
+        let gate = args.edit.gate(source_context)?;
+        run_bindings_unassign(
+            stderr,
+            &args.edit.modules_root,
+            args.syms,
+            args.edit.dry_run,
+            gate,
+            candidate_context.as_ref(),
+        )
+    })();
+    report_edit(
+        output,
+        stderr,
+        MutationVerb::Unassign,
+        format,
+        report,
+        |out: &UnassignOutcome| &out.outcome,
+        infallible(|out: &UnassignOutcome, text| {
+            text.push_str(&edit_line(&out.outcome, out.unassigned, "unassign"))
+        }),
+    )
 }
 
-fn print_unassign_outcome(out: &UnassignOutcome, format: OutputFormat) -> Result<()> {
-    out.outcome.warn_if_unassessed_write();
-    match format {
-        OutputFormat::Text => {
-            println!(
-                "{}: {} unassign(s); {} file(s) written, {} file(s) deleted",
-                out.outcome.action,
-                out.unassigned,
-                out.outcome.files_written.len(),
-                out.outcome.files_deleted.len()
-            );
-            Ok(())
-        }
-        format => print_outcome_json(out, format),
-    }
-}
-
-fn print_assign_outcome(out: &AssignOutcome, format: OutputFormat) -> Result<()> {
-    out.outcome.warn_if_unassessed_write();
-    match format {
-        OutputFormat::Text => {
-            println!(
-                "{}: {} move(s); {} file(s) written, {} file(s) deleted",
-                out.outcome.action,
-                out.moves_applied,
-                out.outcome.files_written.len(),
-                out.outcome.files_deleted.len()
-            );
-            Ok(())
-        }
-        format => print_outcome_json(out, format),
-    }
+fn edit_line(outcome: &MutationOutcome, count: usize, noun: &str) -> String {
+    format!(
+        "{}: {count} {noun}(s); {} file(s) written, {} file(s) deleted",
+        outcome.action,
+        outcome.files_written.len(),
+        outcome.files_deleted.len()
+    )
 }
 
 pub(super) fn run(
+    stderr: &mut (dyn std::io::Write + Send),
     args: BindingsNs,
     source_context: Option<&VerifiedGraphSourceContext>,
     analysis_engine_sha256: &'static str,
+    output: &mut dyn std::io::Write,
 ) -> Result<()> {
     match args.command {
-        BindingsNsCommand::Comment(c) => run_binding_comment_cmd(c),
-        BindingsNsCommand::List(l) => run_bindings_list_cmd(l),
-        BindingsNsCommand::Rename(r) => run_bindings_rename_cmd(r),
+        BindingsNsCommand::Comment(c) => run_binding_comment_cmd(output, c),
+        BindingsNsCommand::List(l) => run_bindings_list_cmd(l, output),
+        BindingsNsCommand::Rename(r) => run_bindings_rename_cmd(output, stderr, r),
         BindingsNsCommand::Assign(a) => {
-            run_bindings_assign_cmd(*a, source_context, analysis_engine_sha256)
+            run_bindings_assign_cmd(output, stderr, *a, source_context, analysis_engine_sha256)
         }
         BindingsNsCommand::Unassign(u) => {
-            run_bindings_unassign_cmd(*u, source_context, analysis_engine_sha256)
+            run_bindings_unassign_cmd(output, stderr, *u, source_context, analysis_engine_sha256)
         }
     }
 }

@@ -14,7 +14,7 @@ execution environment because those harnesses run where they act. The boundary s
 actual tool routing and access; placement alone does not establish isolation.
 
 Agentplane has largely represented a harness and its Session state as living inside a Sandbox.
-The [central sampler](../central_sampler/README.md) hosts them outside execution
+The [central sampler](../sampler/README.md) hosts them outside execution
 Sandboxes; its Session data should survive their deletion. In that mode a Sandbox supplies tools,
 rather than defining the conversation's lifetime. Executor acquisition is lazy, but the current
 Session API still fixes the logical execution target to one Sandbox. Execution calls support
@@ -23,7 +23,7 @@ These are current constraints, not a required ontology for every future harness.
 
 The implemented `SessionSpec.placement` oneof separates `environment_hosted` (exact environment
 and native harness) from `central_sampler_v1` (one exact, fixed executor environment)
-([Dispatcher SPEC](../runner_gateway/dispatcher/SPEC.md#session-binding)). The broader
+([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)). The broader
 environment-independent central model below is a target, tracked by the
 [central Session task](task_dag.md#central-session-environment-independence).
 
@@ -85,15 +85,9 @@ caller. Resolve an environment only when placement, authorization, wake or execu
 keep exact-incarnation fences and the native harness's required placement. Environment-facing
 operations address their environment.
 
-Session dispatch and Environment management/routing are distinct responsibilities. The current
-Runner Gateway serves both services, while Sandbox Controller is separate. Process, binary and
-Deployment grouping remains open: consider keeping the current grouping, separating Session and
-Environment services, combining Environment responsibilities with Sandbox Controller, or another
-arrangement. Review authority and failure boundaries rather than assuming a package determines them.
-Names such as `agentplane-session-dispatcher` and
-`agentplane-environment-gateway` are available if standalone entrypoints are selected. The earlier
-[combined-service proposal](dispatcher_gateway_merge.md) is an option awaiting review, not the
-selected topology. That decision is independent of the environment process layout.
+Session dispatch and Environment management/routing are distinct responsibilities, served by the
+[Sessions](../session_dispatcher/README.md) and [Environments](../environments/README.md) binaries
+([decision](../docs/adr_two_binaries.md)).
 
 The intended routing distinction is:
 
@@ -128,12 +122,12 @@ Preserve native Claude support independently; provider access constraints are ba
 
 ## Environment relationships and authority
 
-Unify execution/provisioning logic used by Action boxes and runner Sandboxes where their contracts
-match, including Pod/VM backends and eventual external enrollment. Keep the platform/Kubernetes
-identity explicit. Agent-created environments should default to the caller's ServiceAccount, as
-Action boxes do today. The proposed simple starting point for Agentplane-level child Sessions is
-also the launcher's ServiceAccount; richer delegation remains open. Sharing an environment between
-Sessions of the same account is an intended use, as multiple Sessions already share one Sandbox.
+Unify execution and provisioning for Action boxes and runner Sandboxes where their contracts
+match. An Action box runs with the requesting Agentplane Identity's egress authority. Its Pod uses
+the namespace's default ServiceAccount with token automount disabled. Multiple Sessions of one
+Identity can already share a Sandbox. The boundary review explores an approved launch of an
+execution-only Environment and the caller checks for subsequent commands.
+[Action box contract](../action_service/sandbox/README.md#the-contract) · [Convergence proposal](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)
 
 An attachment is a relationship, not necessarily a separately persisted entity. Session-local
 names or small integer handles plus an environment name may suffice. Record only the relationship
@@ -187,7 +181,7 @@ reference need not be a live socket. Do not claim host-memory values survive hos
 
 Host-loss behavior must distinguish recoverable idle state from uncertain live work: tell the
 agent which JS state/cells were lost, retain evidence, and provide a fresh runtime or explicit
-recovery as required. The [sampler runtime contract](../central_sampler/SPEC.md#runtime-and-effects)
+recovery as required. The [sampler runtime contract](../sampler/SPEC.md#runtime-and-effects)
 defines its current automatic and operator-driven boundaries. Do not replay uncertain effects or
 mistake a fresh runtime for restoration of arbitrary JavaScript execution state.
 

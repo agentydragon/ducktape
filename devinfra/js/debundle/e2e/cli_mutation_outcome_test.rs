@@ -1,7 +1,7 @@
 //! Mutation JSON, diagnostic artifacts, and recovery over real JS/spec inputs.
 
 use debundle_e2e_graph_support::GraphFixture;
-use debundle_e2e_support::{parse_stdout_json, read_json, run_debundle, write_text_file};
+use debundle_e2e_support::{parse_stdout_json, process, read_json, run_debundle, write_text_file};
 use serde_json::Value;
 
 fn assert_core(report: &Value, verb: &str, action: &str, gate: &str) {
@@ -41,7 +41,11 @@ fn assign_unassign_and_merge_report_the_edits_that_still_run() {
         ),
     ] {
         let fixture = GraphFixture::acyclic_pair();
+        let order = fixture.write_final_import_order(&["a", "c"]);
         let mut json_args = args.clone();
+        if args[1] == "assign" {
+            json_args.extend(["--import-order", order.to_str().unwrap()]);
+        }
         json_args.extend(["--format", "json"]);
         let out = fixture.command(&json_args);
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -80,20 +84,21 @@ fn names_only_rename_reports_its_file_and_binding() {
         "alpha",
         "ReadableAlpha",
     ]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    process::assert_success(&out);
     let report = parse_stdout_json(&out);
     assert_core(&report, "rename", "applied", "names_only");
     assert!(report.get("needs_full_assessment").is_none(), "{report}");
     assert_eq!(report["identity"]["kind"], "direct_binding_identifier");
     assert_eq!(report["identity"]["name"], "alpha");
     assert!(report.get("binding").is_none());
+    assert!(report["old_readable"].is_null(), "{report}");
     assert_eq!(report["new_readable"], "ReadableAlpha");
     assert_eq!(report["files_written"].as_array().unwrap().len(), 1);
     assert_eq!(report["files_deleted"].as_array().unwrap().len(), 0);
+
+    let renamed_again = fixture.json(&["bindings", "rename", "ReadableAlpha", "ReadableBeta"]);
+    assert_eq!(renamed_again["old_readable"], "ReadableAlpha");
+    assert_eq!(renamed_again["new_readable"], "ReadableBeta");
     fixture.assert_runs("2\n");
 }
 
@@ -116,11 +121,15 @@ fn dry_run_merge_and_empty_delete_report_their_gate_contract() {
         &["modules", "delete", "ui/empty.yaml"],
         &["graph compatibility mismatch"],
     );
+    fixture.set_import_order(&["a", "b", "ui/empty"]);
     fixture.refresh_graph();
     let report = fixture.json(&["modules", "delete", "ui/empty.yaml"]);
-    assert_core(&report, "delete", "applied", "not_required");
-    assert!(report.get("needs_full_assessment").is_none(), "{report}");
-    assert_eq!(report["files_written"].as_array().unwrap().len(), 0);
+    // Empty owners still participate in the module universe. Deleting their
+    // files verifies the remaining claims and updates the configured priority.
+    assert_core(&report, "delete", "applied", "claims_checked");
+    assert_eq!(report["needs_full_assessment"], true, "{report}");
+    assert_eq!(report["files_written"].as_array().unwrap().len(), 1);
+    assert!(has_file(&report, "files_written", "spec_config.yaml"));
     assert_eq!(report["files_deleted"].as_array().unwrap().len(), 1);
     assert!(has_file(&report, "files_deleted", "ui/empty.yaml"));
     fixture.assert_runs("2\n");
@@ -129,10 +138,13 @@ fn dry_run_merge_and_empty_delete_report_their_gate_contract() {
 #[test]
 fn atom_split_reports_both_destinations_and_writes_the_same_artifact() {
     let fixture = GraphFixture::atomic_pair();
+    let order = fixture.write_final_import_order(&["home/atom", "dogfood/split"]);
     let out = fixture.command(&[
         "bindings",
         "assign",
         "alpha:dogfood/split",
+        "--import-order",
+        order.to_str().unwrap(),
         "--format",
         "json",
     ]);
@@ -194,10 +206,13 @@ fn atom_split_also_writes_current_cycles_for_gate_queries() {
             "members: [{selector: {binding: {name: alpha}}}, {selector: {binding: {name: beta}}}]\n",
         )],
     );
+    let order = fixture.write_final_import_order(&["home/atom", "dogfood/split"]);
     let out = fixture.command(&[
         "bindings",
         "assign",
         "alpha:dogfood/split",
+        "--import-order",
+        order.to_str().unwrap(),
         "--format",
         "json",
     ]);
@@ -220,11 +235,7 @@ fn atom_split_also_writes_current_cycles_for_gate_queries() {
         "--format",
         "json",
     ]);
-    assert!(
-        listed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&listed.stderr)
-    );
+    process::assert_success(&listed);
     let listed = parse_stdout_json(&listed);
     assert_eq!(
         listed["blocking_sccs"].as_array().unwrap().len(),
@@ -241,11 +252,7 @@ fn atom_split_also_writes_current_cycles_for_gate_queries() {
         "--format",
         "json",
     ]);
-    assert!(
-        described.status.success(),
-        "{}",
-        String::from_utf8_lossy(&described.stderr)
-    );
+    process::assert_success(&described);
     let described = parse_stdout_json(&described);
     assert_eq!(
         described["modules"].as_array().unwrap().len(),
@@ -295,10 +302,13 @@ fn completed_edit_results_replace_both_rejection_artifacts() {
     let cycles_path = fixture.graph.with_file_name("cycles.json");
     let atomic_path = fixture.graph.with_file_name("atomic_group_conflicts.json");
 
+    let order = fixture.write_final_import_order(&["a", "b", "c", "home/atom", "dogfood/split"]);
     let atom_split = fixture.command(&[
         "bindings",
         "assign",
         "left:dogfood/split",
+        "--import-order",
+        order.to_str().unwrap(),
         "--format",
         "json",
     ]);
@@ -365,11 +375,7 @@ fn merge_cycle_report_drives_gate_list_then_a_passing_edit_clears_it() {
             "--format",
             "json",
         ]);
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        process::assert_success(&out);
         parse_stdout_json(&out)
     };
     let report = gate_list();
@@ -389,4 +395,76 @@ fn text_rejection_does_not_emit_json() {
     assert!(!out.status.success());
     assert!(!out.stderr.is_empty());
     assert!(serde_json::from_slice::<Value>(&out.stdout).is_err());
+}
+
+#[test]
+fn closed_mutation_output_pipes_preserve_applied_state_and_stderr_failures_are_nonzero() {
+    use std::process::Stdio;
+    for assign in [false, true] {
+        for (close_stdout, close_stderr) in [(true, false), (false, true), (true, true)] {
+            let fixture = GraphFixture::acyclic_pair();
+            let order = fixture.write_final_import_order(&["a", "c"]);
+            let args = if assign {
+                vec![
+                    "bindings",
+                    "assign",
+                    "beta:c",
+                    "--import-order",
+                    order.to_str().unwrap(),
+                    "--format",
+                    "json",
+                ]
+            } else {
+                // This edit has no pre-outcome warning: only the command boundary's
+                // saved-graph diagnostic must still run after stdout closes.
+                write_text_file(&fixture.modules.join("empty.yaml"), "{}\n");
+                fixture.set_import_order(&["a", "b", "empty"]);
+                fixture.refresh_graph();
+                vec!["modules", "delete", "empty.yaml", "--format", "json"]
+            };
+            let mut command = fixture.process(&args);
+            if close_stdout {
+                let (reader, writer) = std::io::pipe().unwrap();
+                drop(reader);
+                command.stdout(Stdio::from(writer));
+            }
+            if close_stderr {
+                let (reader, writer) = std::io::pipe().unwrap();
+                drop(reader);
+                command.stderr(Stdio::from(writer));
+            }
+            let result =
+                process::debundle_output(&mut command).unwrap_or_else(|err| panic!("{err}"));
+            assert_eq!(
+                result.status.success(),
+                !close_stderr,
+                "assign={assign}, stdout={close_stdout}, stderr={close_stderr}: {result:?}"
+            );
+            if assign {
+                assert!(!fixture.modules.join("b.yaml").exists());
+                let destination: serde_yaml::Value =
+                    serde_yaml::from_slice(&std::fs::read(fixture.modules.join("c.yaml")).unwrap())
+                        .unwrap();
+                assert_eq!(destination["members"].as_sequence().unwrap().len(), 1);
+            } else {
+                assert!(!fixture.modules.join("empty.yaml").exists());
+            }
+            fixture.assert_runs("2\n");
+        }
+    }
+}
+
+#[test]
+fn failed_queries_stay_nonzero_when_stdout_diagnostic_pipe_is_closed() {
+    use std::process::Stdio;
+    let fixture = GraphFixture::acyclic_pair();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = process::debundle_output(
+        fixture
+            .process(&["describe", "nonexistent", "--format", "json"])
+            .stdout(Stdio::from(writer)),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
+    assert!(!output.status.success());
 }

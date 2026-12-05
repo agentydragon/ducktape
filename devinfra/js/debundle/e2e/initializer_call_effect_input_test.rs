@@ -1,14 +1,15 @@
 //! One exact audited initializer call can remove its own operation-domain
 //! barrier while unrelated heap writes and retained callback use remain live.
 
-use analysis::analysis_provenance::InferenceRule;
+use analysis_vocabulary::provenance::InferenceRule;
 use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_support::saved_analysis::staged;
 use debundle_e2e_support::*;
-use spec::{
-    BundledPartialSwapBundle, BundledPartialSwapMark, BundledPartialSwapPackage,
-    InitializerCallEffectiveReplacement, PartialSwapKind, PartialSwapSymbol,
-    ResolvedMemberSelector,
+use spec::input_contracts::InitializerCallEffectiveReplacement;
+use spec::vendor_marks::{
+    BundledPartialSwapBundle, BundledPartialSwapMark, BundledPartialSwapPackage, PartialSwapSymbol,
 };
+use spec::{PartialSwapKind, ResolvedMemberSelector};
 use std::collections::BTreeMap;
 use std::fs;
 use tempfile::TempDir;
@@ -50,6 +51,15 @@ neighbor.push('later');\n\
 const second = wrap(function () { return neighbor[1]; }), after = 2;\n\
 console.log(first.invoke(), second.invoke(), neighbor.length);\n\
 export { first, second, neighbor };\n";
+const SOURCE_THREE_WRAPPERS: &str = "import { wrap } from './peer.js';\n\
+const neighbor = ['initial'];\n\
+const first = wrap(function () { return neighbor?.length; });\n\
+neighbor.push('later');\n\
+const second = wrap(function () { return neighbor?.length; });\n\
+neighbor.push('latest');\n\
+const third = wrap(function () { return neighbor?.length; });\n\
+console.log(first.invoke(), second.invoke(), third.invoke(), neighbor.length);\n\
+export { first, second, third, neighbor };\n";
 const SOURCE_INLINE_FACTORY: &str = "import { wrap } from './peer.js';\n\
 const neighbor = ['initial'];\n\
 const first = wrap(function () { return neighbor[0]; });\n\
@@ -68,6 +78,178 @@ const EFFECTIVE_BUNDLE: &str = "const bundleWrap = callback => {\n\
 };\n\
 export { bundleWrap };\n";
 
+const STRING_FACTORY_SOURCE: &str = "import { make } from './peer.js';\n\
+const values = ['a'];\n\
+const seed = 'abc';\n\
+const slot = make(seed), sibling = 4;\n\
+values.push('b');\n\
+const later = slot;\n\
+console.log(later(), values.length, sibling);\n\
+export { slot, later, values, sibling };\n";
+const STRING_FACTORY_PROVIDER: &str = "export function make(seed) {\n\
+  const size = seed.length;\n\
+  return () => size;\n\
+}\n";
+const EAGER_STRING_FACTORY_SOURCE: &str = "import { keep, make } from './peer.js';\n\
+let observed = 0;\n\
+const callback = () => observed;\n\
+keep(callback);\n\
+const seed = 'abc';\n\
+const slot = make(seed), sibling = 4;\n\
+observed = 42;\n\
+console.log(slot(), sibling);\n\
+export { callback, observed, seed, slot, sibling };\n";
+const EAGER_STRING_FACTORY_PROVIDER: &str = "let retained;\n\
+export function keep(callback) { retained = callback; }\n\
+export function make(seed) {\n\
+  const captured = retained();\n\
+  return () => captured + seed.length;\n\
+}\n";
+const LATER_CALL_SOURCE: &str = "import { make } from './peer.js';\n\
+globalThis.value = 0;\n\
+const seed = 'abc';\n\
+const slot = make(seed), sibling = 4;\n\
+const seen = slot();\n\
+globalThis.value = 42;\n\
+console.log(seen, sibling);\n\
+export { seed, slot, sibling, seen };\n";
+const LATER_CALL_PROVIDER: &str = "export function make(seed) {\n\
+  return () => globalThis.value + seed.length;\n\
+}\n";
+
+#[test]
+fn exact_string_factory_result_allows_separate_data_module() {
+    let peer = [("static/peer", STRING_FACTORY_PROVIDER)];
+    let modules = vec![
+        logical_module(
+            "callbacks/slot",
+            &[
+                Member::new("seed"),
+                Member::new("slot").with_initializer_purity(),
+            ],
+        ),
+        logical_module_with_anon(
+            "values/data",
+            &binding_members(["values", "later", "sibling"]),
+            &["values.push('b');"],
+        ),
+    ];
+    let purity = [ChunkExportPurityBuilder::new("static/peer")
+        .with_no_reentry_exports(&["make"])
+        .build()];
+    let opts = || {
+        FixtureOpts::new(STRING_FACTORY_SOURCE, modules.clone())
+            .with_extra_chunks(&peer)
+            .with_unassigned_mode(unassigned_mode_inline())
+            .with_chunk_export_purity(&purity)
+    };
+    let baseline = run_rejection_fixture_with_graphs(opts());
+    assert!(
+        !baseline.cycles().is_empty(),
+        "the unproved factory call must leave the split rejected"
+    );
+    let mut receipt = input(STRING_FACTORY_SOURCE, "slot");
+    receipt.provider_export = "make".into();
+    receipt.audited_provider_sha256 = source_sha256(STRING_FACTORY_PROVIDER);
+    receipt.resolved_member.module = "callbacks/slot".into();
+    receipt.returns_opaque_function_from_const_primitive = true;
+    let fixture = run_fixture_with_graphs(
+        opts().with_initializer_call_effect_inputs("static/app", vec![receipt.clone()]),
+    );
+    assert_preserved_entry_output(&fixture, "3 2 4\n");
+    assert!(
+        fixture
+            .out_root
+            .join("static/app/modules/callbacks/slot.js")
+            .exists()
+    );
+    assert!(
+        fixture
+            .out_root
+            .join("static/app/modules/values/data.js")
+            .exists()
+    );
+    assert_eq!(fixture.translation_validation()["accepts"], true);
+    let (staged, _fixture) =
+        staged(opts().with_initializer_call_effect_inputs("static/app", vec![receipt]));
+    staged.assert_fresh_saved_parity(&[], 0, "3 2 4\n", "3 2 4\n");
+}
+
+#[test]
+fn exact_result_receipt_does_not_defer_provider_callback_without_timing_premise() {
+    let peer = [("static/peer", EAGER_STRING_FACTORY_PROVIDER)];
+    let modules = vec![
+        logical_module(
+            "callbacks/slot",
+            &[
+                Member::new("seed"),
+                Member::new("slot").with_initializer_purity(),
+            ],
+        ),
+        logical_module_with_anon(
+            "values/data",
+            &binding_members(["observed", "callback", "sibling"]),
+            &["keep(callback);", "observed = 42;"],
+        ),
+    ];
+    let mut receipt = input(EAGER_STRING_FACTORY_SOURCE, "slot");
+    receipt.provider_export = "make".into();
+    receipt.audited_provider_sha256 = source_sha256(EAGER_STRING_FACTORY_PROVIDER);
+    receipt.resolved_member.module = "callbacks/slot".into();
+    receipt.returns_opaque_function_from_const_primitive = true;
+    let rejection = run_rejection_fixture_with_graphs(
+        FixtureOpts::new(EAGER_STRING_FACTORY_SOURCE, modules)
+            .with_extra_chunks(&peer)
+            .with_unassigned_mode(unassigned_mode_inline())
+            .with_initializer_call_effect_inputs("static/app", vec![receipt]),
+    );
+    assert!(
+        !rejection.cycles().is_empty(),
+        "the retained callback reads the later-written binding at factory time"
+    );
+    assert_node_output(&rejection.source_root.join("static/app.js"), "3 4\n", "");
+}
+
+#[test]
+fn opaque_factory_result_keeps_later_call_effects() {
+    let peer = [("static/peer", LATER_CALL_PROVIDER)];
+    let modules = vec![
+        logical_module(
+            "callbacks/slot",
+            &[
+                Member::new("seed"),
+                Member::new("slot").with_initializer_purity(),
+                Member::new("seen"),
+            ],
+        ),
+        logical_module_with_anon(
+            "values/data",
+            &[Member::new("sibling")],
+            &["globalThis.value = 0;", "globalThis.value = 42;"],
+        ),
+    ];
+    let mut receipt = input(LATER_CALL_SOURCE, "slot");
+    receipt.provider_export = "make".into();
+    receipt.audited_provider_sha256 = source_sha256(LATER_CALL_PROVIDER);
+    receipt.resolved_member.module = "callbacks/slot".into();
+    receipt.returns_opaque_function_from_const_primitive = true;
+    let purity = [ChunkExportPurityBuilder::new("static/peer")
+        .with_no_reentry_exports(&["make"])
+        .build()];
+    let rejection = run_rejection_fixture_with_graphs(
+        FixtureOpts::new(LATER_CALL_SOURCE, modules)
+            .with_extra_chunks(&peer)
+            .with_unassigned_mode(unassigned_mode_inline())
+            .with_chunk_export_purity(&purity)
+            .with_initializer_call_effect_inputs("static/app", vec![receipt]),
+    );
+    assert!(
+        !rejection.cycles().is_empty(),
+        "a later invocation of the returned callable can read the intervening host write"
+    );
+    assert_node_output(&rejection.source_root.join("static/app.js"), "3 4\n", "");
+}
+
 fn input(source: &str, binding: &str) -> InitializerCallEffectInputContract {
     InitializerCallEffectInputContract {
         resolved_member: ResolvedMemberSelector {
@@ -78,6 +260,7 @@ fn input(source: &str, binding: &str) -> InitializerCallEffectInputContract {
         provider_chunk: "static/peer".into(),
         provider_export: "wrap".into(),
         audited_provider_sha256: source_sha256(PROVIDER),
+        returns_opaque_function_from_const_primitive: false,
         effective_replacement: None,
         note: Some(
             "Audited wrapper writes only fresh per-call records and reads stable protocol slots."
@@ -121,7 +304,7 @@ fn selected_call_in_prepared_comma_list_initializers_is_covered() {
         .with_pure_exports(&["wrap"])
         .with_retained_callback_factory("wrap", 1, &[0])
         .build()];
-    let unannotated = run_rejection_fixture(
+    let unannotated = run_rejection_fixture_with_graphs(
         FixtureOpts::new(SOURCE_COMMA, modules())
             .with_extra_chunks(EXTRA_CHUNKS)
             .with_unassigned_mode(unassigned_mode_inline())
@@ -131,7 +314,7 @@ fn selected_call_in_prepared_comma_list_initializers_is_covered() {
         !unannotated.cycles().is_empty(),
         "unselected split calls must retain their barriers"
     );
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(SOURCE_COMMA, modules())
             .with_extra_chunks(EXTRA_CHUNKS)
             .with_unassigned_mode(unassigned_mode_inline())
@@ -154,15 +337,62 @@ fn selected_call_in_prepared_comma_list_initializers_is_covered() {
 }
 
 #[test]
+fn separate_wrappers_with_deferred_callbacks_are_emitted() {
+    let modules = vec![
+        logical_module(
+            "callbacks/first",
+            &[Member::new("first").with_initializer_purity()],
+        ),
+        logical_module(
+            "callbacks/second",
+            &[Member::new("second").with_initializer_purity()],
+        ),
+        logical_module(
+            "callbacks/third",
+            &[Member::new("third").with_initializer_purity()],
+        ),
+    ];
+    let purity = [ChunkExportPurityBuilder::new("static/peer")
+        .with_pure_exports(&["wrap"])
+        .with_retained_callback_factory("wrap", 1, &[0])
+        .build()];
+    let opts = || {
+        FixtureOpts::new(SOURCE_THREE_WRAPPERS, modules.clone())
+            .with_extra_chunks(EXTRA_CHUNKS)
+            .with_unassigned_mode(unassigned_mode_inline())
+            .with_chunk_export_purity(&purity)
+    };
+    let inputs = ["first", "second", "third"]
+        .map(|binding| input(SOURCE_THREE_WRAPPERS, binding))
+        .to_vec();
+    let fixture = run_fixture(opts().with_initializer_call_effect_inputs("static/app", inputs));
+    for binding in ["first", "second", "third"] {
+        assert!(
+            fixture
+                .out_root
+                .join(format!("static/app/modules/callbacks/{binding}.js"))
+                .exists(),
+            "each selected wrapper must emit into its own logical module"
+        );
+    }
+    assert_preserved_entry_output(&fixture, "3 3 3 3\n");
+    assert_eq!(
+        fixture.translation_validation()["accepts"],
+        true,
+        "the emitted split must pass translation validation"
+    );
+}
+
+#[test]
 fn exact_initializer_call_effect_inputs_break_only_selected_operation_cycles() {
     let purity = [ChunkExportPurityBuilder::new("static/peer")
         .with_pure_exports(&["wrap"])
         .with_retained_callback_factory("wrap", 1, &[0])
         .build()];
-    let rejected = run_rejection_fixture(opts(&purity, 0));
+    let rejected = run_rejection_fixture_with_graphs(opts(&purity, 0));
     assert!(!rejected.cycles().is_empty());
 
-    let first_only = run_rejection_fixture(opts(&purity, 1));
+    let first_only = run_rejection_fixture_with_graphs(opts(&purity, 1));
     let cycles = first_only.cycles();
     assert_eq!(
         cycles.len(),
@@ -181,7 +411,7 @@ fn exact_initializer_call_effect_inputs_break_only_selected_operation_cycles() {
         "the selected first initializer needs normal root coverage: {first_only_report:#}"
     );
 
-    let fixture = run_fixture(opts(&purity, 2));
+    let fixture = run_fixture_with_graphs(opts(&purity, 2));
     assert_preserved_entry_output(&fixture, "initial later 2\n");
     let report = fixture.effect_translation_validation();
     assert_eq!(
@@ -206,7 +436,7 @@ fn deferred_opaque_callback_body_does_not_poison_fresh_function_creation() {
             .with_unassigned_mode(unassigned_mode_inline())
             .with_chunk_export_purity(&purity)
     };
-    let no_input = run_rejection_fixture(fixture_opts());
+    let no_input = run_rejection_fixture_with_graphs(fixture_opts());
     assert!(
         !no_input.cycles().is_empty(),
         "callback timing and purity alone do not cover the wrapper operation"
@@ -216,8 +446,9 @@ fn deferred_opaque_callback_body_does_not_poison_fresh_function_creation() {
         input(SOURCE_DEFERRED_OPAQUE, "first"),
         input(SOURCE_DEFERRED_OPAQUE, "second"),
     ];
-    let fixture =
-        run_fixture(fixture_opts().with_initializer_call_effect_inputs("static/app", inputs));
+    let fixture = run_fixture_with_graphs(
+        fixture_opts().with_initializer_call_effect_inputs("static/app", inputs),
+    );
     assert_preserved_entry_output(&fixture, "initial later 2\n");
     let report = fixture.effect_translation_validation();
     assert_eq!(
@@ -245,7 +476,7 @@ fn exact_wrapper_effect_input_does_not_cover_eager_callback_body() {
     for input in &mut eager_inputs {
         input.audited_provider_sha256 = source_sha256(EAGER_PROVIDER);
     }
-    let eager = run_rejection_fixture(
+    let eager = run_rejection_fixture_with_graphs(
         FixtureOpts::new(SOURCE_DEFERRED_OPAQUE, modules())
             .with_extra_chunks(EAGER_CHUNKS)
             .with_unassigned_mode(unassigned_mode_inline())
@@ -267,7 +498,7 @@ fn ordered_imported_callback_factory_transfers_a_retained_result() {
         .with_pure_exports(&["wrap"])
         .with_callback_factories(&["wrap"])
         .build()];
-    let no_input = run_rejection_fixture(opts(&purity, 0));
+    let no_input = run_rejection_fixture_with_graphs(opts(&purity, 0));
     assert!(
         !no_input.cycles().is_empty(),
         "callback timing and provider purity do not cover the initializer operation"
@@ -276,7 +507,7 @@ fn ordered_imported_callback_factory_transfers_a_retained_result() {
     let source_inferred = [ChunkExportPurityBuilder::new("static/peer")
         .with_pure_exports(&["wrap"])
         .build()];
-    let without_factory = run_fixture(opts(&source_inferred, 2));
+    let without_factory = run_fixture_with_graphs(opts(&source_inferred, 2));
     assert_preserved_entry_output(&without_factory, "initial later 2\n");
     let inferred_graph = without_factory.dependency_graph();
     for binding in ["first", "second"] {
@@ -312,7 +543,7 @@ fn ordered_imported_callback_factory_transfers_a_retained_result() {
     for entry in &mut opaque_inputs {
         entry.audited_provider_sha256 = source_sha256(PROVIDER_WITHOUT_RESULT_SUMMARY);
     }
-    let without_result_evidence = run_rejection_fixture(
+    let without_result_evidence = run_rejection_fixture_with_graphs(
         FixtureOpts::new(SOURCE, modules())
             .with_extra_chunks(&opaque_provider)
             .with_unassigned_mode(unassigned_mode_inline())
@@ -334,7 +565,7 @@ fn ordered_imported_callback_factory_transfers_a_retained_result() {
         logical_module("callbacks/first", &[Member::new("first")]),
         logical_module("callbacks/second", &[Member::new("second")]),
     ];
-    let without_initializer_purity = run_rejection_fixture(
+    let without_initializer_purity = run_rejection_fixture_with_graphs(
         FixtureOpts::new(SOURCE, no_initializer_purity)
             .with_extra_chunks(EXTRA_CHUNKS)
             .with_unassigned_mode(unassigned_mode_inline())
@@ -355,7 +586,7 @@ fn ordered_imported_callback_factory_transfers_a_retained_result() {
         "missing initializer purity must not consume the operation inputs"
     );
 
-    let first_only = run_rejection_fixture(opts(&purity, 1));
+    let first_only = run_rejection_fixture_with_graphs(opts(&purity, 1));
     assert_eq!(
         first_only.cycles().len(),
         1,
@@ -368,7 +599,7 @@ fn ordered_imported_callback_factory_transfers_a_retained_result() {
         "the first exact call must earn ordinary root coverage: {first_report:#}"
     );
 
-    let both = run_fixture(opts(&purity, 2));
+    let both = run_fixture_with_graphs(opts(&purity, 2));
     // `invoke` runs after the neighbor mutation; the callback and its later
     // heap read must remain reachable through the returned opaque wrapper.
     assert_preserved_entry_output(&both, "initial later 2\n");
@@ -449,7 +680,6 @@ fn selected_bundled_replacement_needs_exact_effective_identity() {
             "static/peer.js",
             VendorMark {
                 identity: "neutral replacement wrapper".into(),
-                role: Default::default(),
                 level: VendorLevel::BundledPartialSwap(BundledPartialSwapMark {
                     bundle: BundledPartialSwapBundle {
                         path: bundle_path.clone(),

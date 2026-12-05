@@ -7,10 +7,12 @@ use source_identity::{SourceUnitId, SourceUnitOrdinal};
 use swc_atoms::Atom;
 use swc_ecma_ast::Id;
 
-use crate::ModuleId;
-use crate::analysis_inputs::CommutingStatementsRef;
-use crate::execution_evidence::AssumedEffectReason;
-use crate::facts::{CellOverlap, CellOverlapLaw, DataflowOpacityCause, EffectCell};
+use analysis::ModuleId;
+use analysis::facts::cell_overlap::{CellOverlap, CellOverlapLaw};
+use analysis::facts::statement_facts::DataflowOpacityCause;
+use analysis_vocabulary::execution_evidence::AssumedEffectReason;
+use analysis_vocabulary::inputs::CommutingStatementsRef;
+use analysis_vocabulary::report_schema::EffectCellReport;
 
 use super::build::PremiseVerdict;
 
@@ -32,7 +34,7 @@ use super::build::PremiseVerdict;
 ///   imports) are fully evaluated before the call returns; the
 ///   manufactured `R -> target-module` constraint is redundant with
 ///   the already-recorded `R -> callee-module` edge. The gate
-///   (`check_realizability`, `IncrementalQuotient`) keeps these for
+///   (`chunk_constraining_module_edges`) keeps these for
 ///   soundness: the emitter's phantom side-effect importer can reorder
 ///   ESM's link DFS so the target evaluates while the caller is still
 ///   on the stack, closing a TDZ cycle the lenient view would hide.
@@ -103,7 +105,7 @@ impl EdgeRole {
 /// what source analysis found, but [`EdgeReason::constrains_init_order`] is
 /// `false`, so no gate, quotient, linker-order or atomic-group consumer
 /// treats it as a constraint. Only `Sequenced` reasons are ever inerted
-/// (`graph/build.rs::apply_commuting_statements`).
+/// (`graph/build/commuting.rs::apply_commuting_statements`).
 #[derive(Debug, Clone)]
 pub struct EdgeReason {
     pub kind: DepKind,
@@ -116,7 +118,7 @@ pub struct EdgeReason {
     sequenced_cause: Option<Box<SequencedCause>>,
     pub(crate) inerted_by: Option<CommutingStatementsRef>,
     /// How a `commuting_statements` premise over this edge's endpoints would
-    /// treat it (`graph/build.rs::premise_verdict`); `None` for the kinds a
+    /// treat it (`graph/build/commuting.rs::premise_verdict`); `None` for the kinds a
     /// premise never considers. Boxed like `sequenced_cause`.
     pub(crate) premise_verdict: Option<Box<PremiseVerdict>>,
 }
@@ -186,14 +188,16 @@ pub enum SequencedCause {
 
 /// Whether the engine derived one endpoint's binding effect behind a
 /// binding-ordering edge or only assumed it (SPEC.md § Commuting statements).
-#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize, strum::Display)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EffectProvenance {
     /// Direct syntax or precise synchronous execution of code the statement
     /// definitely runs.
+    #[strum(to_string = "observed")]
     Observed,
     /// Contributed only by conservative paths that assume code may run;
     /// `reason` names the first such path that contributed it.
+    #[strum(to_string = "assumed by {reason}")]
     Fallback { reason: AssumedEffectReason },
 }
 
@@ -212,17 +216,11 @@ impl EffectProvenance {
     }
 }
 
-impl fmt::Display for EffectProvenance {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Observed => f.write_str("observed"),
-            Self::Fallback { reason } => write!(f, "assumed by {reason}"),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize, strum::Display,
+)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum BindingTimelineOrder {
     /// `to` and `from` both write the binding; later writer last.
     WriterAfterWriter,
@@ -230,6 +228,17 @@ pub enum BindingTimelineOrder {
     ReaderAfterWriter,
     /// `from` writes the binding after `to`, a preceding observer, read it.
     WriterAfterReader,
+}
+
+impl BindingTimelineOrder {
+    /// Human description of the source effect's order relative to the target.
+    pub fn explanation(self) -> &'static str {
+        match self {
+            Self::WriterAfterWriter => "writes after target wrote",
+            Self::ReaderAfterWriter => "observes after target wrote",
+            Self::WriterAfterReader => "writes after target observed",
+        }
+    }
 }
 
 /// How the cell timeline classified one source unit's effects.
@@ -257,8 +266,11 @@ pub enum CellEffectClass {
 
 /// One disjunct of the heap-content opacity test in
 /// `emit_heap_content_order` (docs/design.md "Emission modes").
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize, strum::Display,
+)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum HeapBarrierCause {
     /// The array-content collector recorded an opaque at-init effect:
     /// member write, mutating method call, escaped array, key
@@ -273,6 +285,18 @@ pub enum HeapBarrierCause {
     /// The body of a callable synchronous execution invoked is itself
     /// heap-opaque.
     CalleeHeapEffects,
+}
+
+impl HeapBarrierCause {
+    /// Human description used in heap-barrier diagnostics.
+    pub fn explanation(self) -> &'static str {
+        match self {
+            Self::ArrayContentEffects => "array content effects",
+            Self::NonSummarizableImpure => "impure and not summarizable",
+            Self::IncompleteSynchronousExecution => "incomplete synchronous execution",
+            Self::CalleeHeapEffects => "heap-opaque callee body",
+        }
+    }
 }
 
 /// One dependence the cell timeline found between `from` (later) and
@@ -310,20 +334,6 @@ pub enum CellConflict {
     FrontierAfterCell { cell: EffectCellReport },
 }
 
-/// Serializable projection of [`EffectCell`]: binding cells carry the
-/// name only (the hygiene context is dropped, as everywhere on the
-/// wire; see docs/wire_format.md).
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum EffectCellReport {
-    Binding { binding: Atom },
-    GlobalProp { key: String },
-    ArrayContents { origin: u32 },
-    SetContents { origin: u32 },
-    ObjectShape { origin: u32 },
-    OwnProperty { origin: u32, property: String },
-}
-
 /// The two access footprints and the address law that joined them.
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 pub struct CellOverlapReport {
@@ -338,39 +348,6 @@ impl From<&CellOverlap> for CellOverlapReport {
             left: EffectCellReport::from(overlap.left()),
             right: EffectCellReport::from(overlap.right()),
             law: overlap.law(),
-        }
-    }
-}
-
-impl From<&EffectCell> for EffectCellReport {
-    fn from(cell: &EffectCell) -> Self {
-        match cell {
-            EffectCell::Binding(id) => Self::Binding {
-                binding: id.0.clone(),
-            },
-            EffectCell::GlobalProp(key) => Self::GlobalProp { key: key.clone() },
-            EffectCell::ArrayContents(origin) => Self::ArrayContents { origin: *origin },
-            EffectCell::SetContents(origin) => Self::SetContents { origin: *origin },
-            EffectCell::ObjectShape(origin) => Self::ObjectShape { origin: *origin },
-            EffectCell::OwnProperty { origin, property } => Self::OwnProperty {
-                origin: *origin,
-                property: property.clone(),
-            },
-        }
-    }
-}
-
-impl fmt::Display for EffectCellReport {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Binding { binding } => write!(f, "binding `{binding}`"),
-            Self::GlobalProp { key } => write!(f, "global property `{key}`"),
-            Self::ArrayContents { origin } => write!(f, "array contents #{origin}"),
-            Self::SetContents { origin } => write!(f, "Set contents #{origin}"),
-            Self::ObjectShape { origin } => write!(f, "object shape #{origin}"),
-            Self::OwnProperty { origin, property } => {
-                write!(f, "own property `{property}` of allocation #{origin}")
-            }
         }
     }
 }
@@ -391,14 +368,7 @@ impl fmt::Display for CellEffectClass {
                     if i > 0 {
                         f.write_str(", ")?;
                     }
-                    f.write_str(match cause {
-                        DataflowOpacityCause::MemberWriteOrAlias => "member write or alias",
-                        DataflowOpacityCause::DynamicCellWrites => "dynamic cell writes",
-                        DataflowOpacityCause::GlobalObjectAliasEscape => {
-                            "global-object alias escape"
-                        }
-                        DataflowOpacityCause::OpaqueAtInitCall => "unproven at-init call",
-                    })?;
+                    f.write_str(cause.explanation())?;
                 }
                 f.write_str(")")
             }
@@ -409,21 +379,10 @@ impl fmt::Display for CellEffectClass {
                     if i > 0 {
                         f.write_str(", ")?;
                     }
-                    f.write_str(cause.label())?;
+                    f.write_str(cause.explanation())?;
                 }
                 f.write_str(")")
             }
-        }
-    }
-}
-
-impl HeapBarrierCause {
-    fn label(self) -> &'static str {
-        match self {
-            Self::ArrayContentEffects => "array content effects",
-            Self::NonSummarizableImpure => "impure and not summarizable",
-            Self::IncompleteSynchronousExecution => "incomplete synchronous execution",
-            Self::CalleeHeapEffects => "heap-opaque callee body",
         }
     }
 }
@@ -504,12 +463,11 @@ impl fmt::Display for SequencedCause {
                 source,
                 target,
             } => {
-                let order = match order {
-                    BindingTimelineOrder::WriterAfterWriter => "writes after target wrote",
-                    BindingTimelineOrder::ReaderAfterWriter => "observes after target wrote",
-                    BindingTimelineOrder::WriterAfterReader => "writes after target observed",
-                };
-                write!(f, "at-init timeline of `{binding}`: source {order}")?;
+                write!(
+                    f,
+                    "at-init timeline of `{binding}`: source {}",
+                    order.explanation()
+                )?;
                 write_assumed(f, source, target)
             }
             Self::UninitializedObservation {
@@ -541,115 +499,20 @@ impl fmt::Display for SequencedCause {
 }
 
 impl EdgeReason {
-    pub(crate) fn eager_use(so: SourceUnitOrdinal, b: Id) -> Self {
+    pub(crate) fn for_binding(
+        kind: DepKind,
+        statement_ordinal: SourceUnitOrdinal,
+        binding: Id,
+    ) -> Self {
         Self {
-            kind: DepKind::EagerUse,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
+            binding: Some(binding),
+            ..Self::synthetic(kind, statement_ordinal, EdgeRole::Direct)
         }
     }
-    pub(crate) fn lazy_use(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::LazyUse,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn hoisted_use(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::HoistedUse,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn eager_rebind(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::EagerRebind,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn lazy_rebind(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::LazyRebind,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn deferred_rebind(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::DeferredRebind,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn co_declaration(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::CoDeclaration,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn co_location(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::CoLocation,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn sequenced(so: SourceUnitOrdinal, cause: SequencedCause) -> Self {
-        Self {
-            kind: DepKind::Sequenced,
-            statement_ordinal: so,
-            binding: None,
-            role: EdgeRole::Direct,
-            sequenced_cause: Some(Box::new(cause)),
-            inerted_by: None,
-            premise_verdict: None,
-        }
-    }
-    pub(crate) fn local_effect(so: SourceUnitOrdinal, b: Id) -> Self {
-        Self {
-            kind: DepKind::LocalEffect,
-            statement_ordinal: so,
-            binding: Some(b),
-            role: EdgeRole::Direct,
-            sequenced_cause: None,
-            inerted_by: None,
-            premise_verdict: None,
-        }
+
+    pub(crate) fn sequenced(statement_ordinal: SourceUnitOrdinal, cause: SequencedCause) -> Self {
+        Self::synthetic(DepKind::Sequenced, statement_ordinal, EdgeRole::Direct)
+            .with_sequenced_cause(Some(cause))
     }
 
     /// Promote this reason to `EdgeRole::PromotedAtInit`. Used by
@@ -668,7 +531,7 @@ impl EdgeReason {
     /// — every `is_*` and `constrains_init_order` predicate delegates
     /// to `kind` — so a synthetic reason without a binding is
     /// sufficient for the gate. Source-of-truth construction from
-    /// `StatementFacts` still goes through the kind-specific helpers
+    /// `StatementFacts` still goes through the binding and sequenced constructors
     /// above.
     pub fn synthetic(kind: DepKind, statement_ordinal: SourceUnitOrdinal, role: EdgeRole) -> Self {
         Self {

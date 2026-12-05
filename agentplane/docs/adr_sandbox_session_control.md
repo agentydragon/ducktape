@@ -8,17 +8,20 @@ Former logical `OpenSession`/opening APIs have no compatibility path. The distin
 `Executor.OpenSession` remains an execution-connection handshake. References to the old logical
 name below preserve this ADR's historical decisions and examples.
 
+Current routing, observation and fencing are specified in [runner control](runner_control.md). The
+per-Sandbox route design in D1 is historical.
+
 Scope: the responsibilities split across the services and custom resources that run a Sandbox (Pod
-or VM) and deliver work to the Sessions in it. This covers the control Service, readiness and
-runner health, quiesce, suspension, the Session message queue, and where each fact lives. It does
+or VM) and deliver work to the Sessions in it. This covers runner routing, readiness and runner
+health, quiesce, suspension, the Session message queue, and where each fact lives. It does
 not redesign storage, the History Service, or policy.
 
 ## What has to happen
 
 1. **Run a Sandbox.** Reconcile the `Sandbox` CR into a state volume and, while running, one Pod
    or VM. Kind (`pod` or `vm`) comes from the template.
-2. **Reach its runner.** Callers address `<sandbox>-control`; the replica holding the runner's
-   observation Lease answers.
+2. **Reach its runner.** Callers use the stable `environments:8082` Service; any Environments
+   proxy replica with a fresh observation of the current Runtime can answer.
 3. **Say what state it is in.** Created, starting, booting, connected, ready, quiescing,
    suspended, tearing down, and why it is stuck when it is.
 4. **Quiesce** (today's "seal"; one operation, names in D3). Before a Pod or VM goes away (suspend or delete), stop admitting work,
@@ -34,105 +37,108 @@ not redesign storage, the History Service, or policy.
 
 ## Current state
 
-- **Sandbox Controller** (Go, `sandbox_controller/`): state PVC, Pod or VM, ServiceAccount, `PolicyBinding`, launch
-  ConfigMap, finalizer, and the `{sandbox}-control` Service. It drives quiesce: it calls `Runner.Quiesce` through the
-  gateway's runner proxy and records `status.quiescedIncarnation` on any quiesce and sets `Quiesced` on a deleting Sandbox only (`finalize`), beside the older sealed names. It
-  reads the connection Lease's facts. `Ready` is `WorkloadReady` AND `EnvironmentRuntimeConnected`. `QuiesceResponse.stage` has
-  one reader, the controller.
-- **Runner Gateway** (`runner_gateway/`): state observation and proxy of the runner's private `Runner` service. It writes per-Sandbox Leases and EndpointSlices; it does not create the `<sandbox>-control` Service (its `services` RBAC rule stays until the controller's image is pinned). logical Session records and durable commands belong to the Dispatcher; the Gateway owns no Session registry or database.
-- **Integration app** (`app/`): submits Sandbox desired state and operator-owned grants through the
-  Kubernetes API, reads Sandbox views, and attaches the output-only VM console. It acts as the
-  requesting operator; the Sandbox Controller owns status and reconciled resources.
-- **Runner**: harnesses, journal, command admission, `Quiesce` (a durable lameduck keyed to the incarnation UID,
-  dropped when `WatchState` adopts another). It publishes its quiesce stage and bootstrap result on `WatchState`. It starts the Sandbox's `bootstrap` at runner start, and `OpenSession`
-  still waits for it. The per-command RPCs refuse work in lameduck with `ABORTED`.
-- **History Service**: ingress (journals pushed by runners, acked by cursor), raw log, fold, reads; records which
-  Sandbox wrote each Session. Folds `last_model_activity_at`.
+Current contracts are maintained in [runner control](runner_control.md) for observation, fencing and
+proxy routes; the [Sandbox Controller](../environments/SPEC.md) for lifecycle ownership; the
+[Session Dispatcher](../session_dispatcher/README.md) for delivery; and
+[service boundaries](service_boundaries.md) for caller authorization. This ADR records the durable
+ownership decisions and rejected approaches behind them.
 
-The current sender path is queued: the app and Notification Service submit per-operation commands to
-Session Dispatcher, which durably records them and delivers after Sandbox readiness. The app requests
-Sandbox lifecycle changes through Kubernetes; the runner restores retained native state as it starts.
-Live Runner reads use the UID/owner-fenced proxy through the per-Sandbox control Service. See the
-[service-boundary contract](service_boundaries.md) and [Runner Gateway README](../runner_gateway/README.md)
-for current callers and authorization gates.
+## Session admission and Sandbox availability
+
+The planned per-Session control is a durable admission state owned by the Session Dispatcher:
+
+```protobuf
+enum SessionAdmissionState {
+  SESSION_ADMISSION_STATE_UNSPECIFIED = 0;
+  SESSION_ADMISSION_STATE_OPEN = 1;
+  SESSION_ADMISSION_STATE_CLOSED = 2;
+}
+```
+
+`OPEN` means that the Dispatcher may admit commands to the Session's durable queue. It does not
+claim that a harness is executing a turn or that the Sandbox is currently reachable. `CLOSED`
+atomically rejects new command admission and prevents automatic wake. Commands already queued are
+held with a closed-Session delivery blocker and deliver in order after a reopen. A close also asks the selected native Runtime or
+central Sampler host to terminate its active work. Host stop progress remains an independent
+observation and may lag the admission transition.
+
+Sandbox availability remains a separate lifecycle fact. Pausing a Sandbox leaves each Session's
+admission state unchanged, so a Sandbox with two open and two closed Sessions returns from a pause
+with the same two open and two closed Sessions. An open Session in a paused Sandbox may retain
+durable commands with a paused-environment delivery blocker. `wakeOnSend` controls whether a
+delivery may request a guarded Sandbox wake. It does not close Sessions. A closed Session never
+wakes, regardless of Sandbox policy.
+
+The public logical operations are `CreateSession`, `CloseSession`, and a future `ReopenSession`.
+`CreateSession` owns materialization and is distinct from the executor transport's streaming
+`OpenSession` connection handshake. The Dispatcher should use `SessionAdmissionState` for the
+durable guard, while host attachment, Sandbox availability, and observed stop progress remain
+separate fields.
+
+### Dispatcher-owned Session mailboxes
+
+Every Dispatcher Session should create a mailbox record in the same transaction as Session
+creation. The Dispatcher owns the mailbox's admission state, entry cursors, acknowledgements,
+idempotency, quotas, and retention. The Notification Service continues to own provider subscriptions,
+provider authorization, source cursors, and source-specific retry state.
+
+Provider delivery enters through an internal `AppendInboxEvent` operation. It carries a provider
+event identity and immutable provider payload. Dispatcher deduplicates that identity and appends an
+entry only while the mailbox is open. Direct Session-to-Session delivery enters through
+`AppendInboxMessage`. It carries the sender identity, sender idempotency key, and message body, and
+uses the sender's access grant and per-sender quota. Both operations append to the same mailbox
+cursor, but their authorization and deduplication contracts remain distinct.
+
+Closing admission freezes the mailbox in the same lifecycle transition. New event and message
+appends and acknowledgements stop, while reads, subscription cancellation, and retirement remain
+administrative operations. Reopening reactivates the mailbox before Notification Service reconciles
+its saved subscription intents.
+
+The Notification Service may retain its current external inbox API as a compatibility facade. Its
+handlers delegate inbox reads, appends, acknowledgements, and watches to Dispatcher while retaining
+provider subscription ownership. Full provider payload storage can move later if Dispatcher load
+and retention ownership justify that change.
 
 ## Where the lines could fall
 
 The "session controller" bundles three jobs: workload and runner-aware lifecycle (wake, quiesce, suspend, delete),
 idle policy, and delivery (a durable queue of messages and Session creations). Lifecycle and idle policy need the Sandbox CR,
-the runner's connection facts and leader election, with no database; delivery needs a database, the sender's identity and
-the gateway. So lifecycle and idle policy stay in the Sandbox Controller, where idle is declarative
+the runner's connection facts and leader election, with no database; delivery needs a database, the sender's identity,
+the Runtime proxy and the Kubernetes API. So lifecycle and idle policy stay in the Sandbox Controller, where idle is declarative
 (`spec.idleSuspendAfter`) and decided by the leader-elected reconciler that already drives quiesce, and a new service
 holds only the queue. Rejected:
 
 - One new service for all three: it would write desired state and run timers beside a controller that keeps only Pods,
   splitting lifecycle policy across two reconcilers of one CR.
-- The queue in the gateway or in the History Service: the gateway would gain a database and the power to wake Sandboxes,
+- The queue in the Runtime proxy or in the History Service: the proxy would gain a database and the power to wake Sandboxes,
   the History Service routing and waking; both break an agreed invariant.
 
 The controller may later split into a generic workload layer and a runner-aware layer; that moves files, not responsibilities.
 
-## Proposed split
-
-```mermaid
-flowchart LR
-    Sender[App, Notification Service, agents] -- OpenSession, SubmitInput and the other command RPCs --> K[Session Dispatcher]
-    K --> KDB[(Dispatcher database)]
-    K -- writes spec.running, wakeGeneration on send --> CR
-    K -- watches Ready and incarnation --> CR
-    K -- Runner calls through proxy --> GW[Runner Gateway]
-    K -. placement when caller omits Sandbox .-> HS[History Service]
-    App[App] -- creates, deletes, suspends, resumes --> CR[(Sandbox CR)]
-    SC[Sandbox Controller] -- reconciles --> CR
-    SC -- Quiesce through proxy --> GW
-    GW -- Lease, EndpointSlice --> L[(Leases)]
-    SC -- reads connectivity --> L
-    Runner -- control stream --> GW
-    Runner -- journal push --> HS
-    Runner -- RunnerHeartbeat with facts --> GW
-    SC -- idle timer from idleSince --> L
-```
-
-| Component          | Owns                                                                                                                                                          | Does not own                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Sandbox CR         | Desired state (`spec.running`, template), current facts (`status`: incarnation, `quiescedIncarnation`, conditions)                                            | Anything per Session                                                                                                                   |
-| Sandbox Controller | Pod or VM, state volume, identity, the `<sandbox>-control` Service, quiesce sequencing, idle suspension, deletion, folding every layer's fact into conditions | Runner connection, Session records, queues                                                                                             |
-| Runner Gateway     | The runner connection and its authentication, the Lease and EndpointSlice, the proxy of `Runner`, per-method authorization                                    | Any Kubernetes object besides those two, Sessions, queues                                                                              |
-| Runner             | Harnesses, journal, admission, quiesce mechanics, idle state                                                                                                  | Policy about when to suspend                                                                                                           |
-| History Service    | Event log, fold, Session directory including the writing Sandbox                                                                                              | Routing, waking, suspending                                                                                                            |
-| Session Dispatcher | The durable queue of messages and Session creations, wake-on-send, send-side authorization (who may wake), delivery states                                    | Creating or deleting Sandboxes (it reads them and patches only `spec.running` and `spec.wakeGeneration` to wake), idle policy, history |
-| App                | Sandbox create, delete, suspend and resume and PolicyBinding (egress-grant) writes, through the Kubernetes API, with their checks; the VM console             | Conditions, quiesce, idle policy, delivery                                                                                             |
-
 "Session Dispatcher" names the queue service; it is not a controller. Idle is a Sandbox-level fact (every Session in
-the Sandbox idle), which is why its policy sits on the Sandbox. There is no Sandbox Service: requesters write `spec` through one
-shared helper and the controller writes `status` (D4).
+the Sandbox idle), which is why its policy sits on the Sandbox. The 2026-10-14 decision that there is no Sandbox Service is superseded: Environments serves
+`EnvironmentService`, through which the app creates and manages Sandboxes
+([environments README](../environments/README.md)); the controller writes `status` (D4).
 
 ## Decisions
 
 ### D1. Who owns the per-Sandbox control Service
 
-A Sandbox's connection has three objects: the Service, the Lease and the EndpointSlice. The
-Service is static (name, port); the slice and Lease are the dynamic connection fact.
-
-**Decided: the controller creates the Service; the gateway writes the Lease and slice.** The Service is part of the
-Sandbox's identity, like its ServiceAccount, and exists from creation, so before a runner connects the caller sees no
-endpoints rather than a DNS failure; only the connection is the gateway's to assert, and its RBAC shrinks. The controller
-and gateway agree on name and port through one shared constant. Rejected: no per-Sandbox Service, with any gateway
-replica forwarding to the holder: it adds a replica-to-replica hop and trust and reverses the operator's 2026-10-12 choice
-of a dialed-hostname Sandbox name. Revisit it if the per-connection writes ever become a load problem.
+This decision is superseded by [state observation and fencing](runner_control.md#state-observation-and-fencing)
+and [Runtime proxy routing](../environments/runtimeproxy/SPEC.md#runtime-observation-and-independent-replica-connections). Dispatcher delivery Leases remain independent.
 
 ### D2. How readiness and runner health reach the Sandbox's conditions
 
 Facts have different truth sources, so each gets its own condition and `Ready` is their AND:
 
-| Condition                     | Source of truth                                                               | Meaning                                                                                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `Running`                     | controller (Pod or VMI)                                                       | an incarnation exists and runs                                                                                                          |
-| `WorkloadReady`               | controller (Pod Ready)                                                        | the incarnation's Pod is Ready                                                                                                          |
-| `EnvironmentRuntimeConnected` | gateway (connection Lease)                                                    | a runner of this incarnation holds a live connection                                                                                    |
-| `Bootstrapped`                | runner (bootstrap result, republished at each connect)                        | the Sandbox's bootstrap ran to success; Sandbox-lifetime; False with reason `BootstrapFailed` if it failed or was interrupted           |
-| `Ready`                       | controller                                                                    | all of the above for the current incarnation; reason `BootstrapFailed` if bootstrap failed, `SuspendPending` while a suspend waits (D3) |
-| `Quiesced`                    | controller, from the runner's quiesce stage published on the connection Lease | False with reason `Draining`, then `Flushing`; True once every final cursor is acknowledged                                             |
+| Condition                     | Source of truth                                               | Meaning                                                                                                                                 |
+| ----------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `Running`                     | controller (Pod or VMI)                                       | an incarnation exists and runs                                                                                                          |
+| `WorkloadReady`               | controller (Pod Ready)                                        | the incarnation's Pod is Ready                                                                                                          |
+| `EnvironmentRuntimeConnected` | Controller (direct observe-only `WatchState`)                 | a fresh snapshot is observed from the Runtime of this incarnation                                                                       |
+| `Bootstrapped`                | runner (bootstrap result, republished at each connect)        | the Sandbox's bootstrap ran to success; Sandbox-lifetime; False with reason `BootstrapFailed` if it failed or was interrupted           |
+| `Ready`                       | controller                                                    | all of the above for the current incarnation; reason `BootstrapFailed` if bootstrap failed, `SuspendPending` while a suspend waits (D3) |
+| `Quiesced`                    | controller, from the runner's directly observed quiesce stage | False with reason `Draining`, then `Flushing`; True once every final cursor is acknowledged                                             |
 
 The Sandbox's bootstrap runs once, at runner start and before any Session opens, and
 `Ready` includes `Bootstrapped`. Its outcome lives on the state volume, so each incarnation's runner republishes
@@ -145,22 +151,13 @@ Two rules make this safe. Conditions other than `Bootstrapped` are keyed to the 
 fact from incarnation N is never read as incarnation N+1's. And a condition is written by exactly
 one actor: the controller writes them all; every other layer publishes a fact the controller reads.
 
-**Decided: the Lease.** The gateway already writes it, Sandbox-owned, with the pod UID and boot ID. `EnvironmentRuntimeConnected` is
-its liveness (a gateway restart leaves a stale-but-honest record: `renewTime` plus duration; the controller requeues on
-expiry), and runner-reported facts (`Bootstrapped`, `idleSince`, the quiesce stage of D3) ride its annotations. Rejected:
-gRPC health from the gateway (the controller would hold a watch per Sandbox against a replica-sharded service, and a
-gateway outage would read as every runner down; if that node is built its output should still land as a fact the
-controller folds), and the gateway writing the Sandbox's status (two writers on one status, against "layers that act on
-CRs do not edit them"). A gateway rollout drops every connection at once; the controller must
-treat the reconnect window as connectivity lost, not as a Sandbox failure, and must not replace or
-restart anything because of it (no automatic spec replacement).
-
-**Runner facts and Lease writes.** `Runner.WatchState` publishes complete snapshots on fact
-changes and periodically. The Gateway records the facts with authenticated liveness on the Lease;
-readers use them only while the Lease names the current incarnation and remains live. Claiming a
-new observation clears previous facts until the runner reports again. The controller filters Lease
-watch events on facts and ownership changes rather than reconciling every renewal. Revisit write
-cadence only if measured etcd pressure requires it.
+**Direct observation.** The leader-elected Sandbox Controller opens a narrow, observe-only
+`Runner.WatchState` stream to each accepted Runtime incarnation. Complete snapshots arrive on
+changes and periodically. Facts stay in memory, fenced by Sandbox UID, Pod UID, boot ID and local
+stream generation. Leadership takeover and reconnect start fresh observation and idle timers.
+Stale facts cannot establish connectivity, idleness or quiescence; persisted quiesce attempts and
+terminal bootstrap failures survive leader changes. See [runner control](runner_control.md) for the
+current Controller and Environments proxy observation contract.
 
 ## D3. Quiescing is one operation; names say which stage a Sandbox is in
 
@@ -195,11 +192,10 @@ marker names the incarnation it was entered in:
 - **Journals.** Each Session's journal sealed at its final cursor in the earlier incarnation. The
   new incarnation continues it after that cursor with an entry recording that it resumed;
   [Reopening a sealed journal](#reopening-a-sealed-journal) decides how.
-- **Outside the runner.** Runner facts on the Lease are valid only while its `pod-uid` names the incarnation:
-  the Gateway's observation claim (`runner_gateway/gateway/records.go`) rebuilds the Lease with only `pod-uid` and `environment-runtime-boot-id` on every
-  accepted connection, and the controller's shared Lease facts decoder (`sandboxes/lease/facts.go`) accepts facts only while `pod-uid`
-  equals the incarnation, so a stale `Quiesced` is never read for the new one. The controller's `quiescedIncarnation` is compared with
-  the current `status.incarnation`; after a resume they differ, which is what makes the new
+- **Outside the runner.** The Sandbox Controller observes `WatchState` directly and accepts facts only
+  for the current Sandbox UID, incarnation Pod UID, boot ID and local stream generation. Stale
+  `Quiesced` facts cannot seal a replacement incarnation. The controller's `quiescedIncarnation` is
+  compared with the current `status.incarnation`; after a resume they differ, which makes the new
   incarnation unquiesced there as well.
 
 **Names.** Today one word, "sealed", covers three different facts: the runner refuses new work, its
@@ -271,7 +267,7 @@ followed by a delete, waits on this.
   sealed Session, and the pusher stops on a sealed first acknowledgement (`env/runtime/ingress/supervisor.go`).
 - The History Service stores the seal in the Session's feed state. `RecordFeedState` keeps it sticky ("conflicting
   seals"), and `Push` returns right after a sealed first acknowledgement, so it takes no entry from a sealed Session
-  (`history_service/ingress/ingress.go`, `storage/store.go`). `Append` itself does not check it.
+  (`history_service/internal/ingress/ingress.go`, `storage/store.go`). `Append` itself does not check it.
 - The lameduck marker is the exception: it carries the incarnation UID and is dropped on a different one.
 
 **What a resume needs.** The new incarnation mounts the same state volume, so the journal, its `Seal` row at cursor
@@ -418,12 +414,12 @@ within one runner build only (D4).
 
 The queue service does one job: **delivery.** Accept a message durably, wake the
 Sandbox, deliver once the runner is Ready, survive the sender leaving. It needs a database, the
-Sandbox's name, the gateway and the Kubernetes API. Idle policy is the controller's (below).
+Sandbox's name, the Runtime proxy and the Kubernetes API. Idle policy is the controller's (below).
 
 **Required or optional.** Decided (operator, 2026-10-14): _required for senders, not for the platform._ Production
 senders use the Dispatcher's command RPCs, so ordinary message delivery has one set of semantics:
-accepted, then delivered, or failed with a reason. The runner proxy at the Gateway remains the
-network path to the runner. Dispatcher owns ordinary work submissions (`OpenSession`, `SubmitInput`,
+accepted, then delivered, or failed with a reason. The current Runtime proxy path is described in
+[the Runtime proxy contract](../environments/runtimeproxy/SPEC.md). Dispatcher owns ordinary work submissions (`OpenSession`, `SubmitInput`,
 `ChangeModel`, `ChangeReasoningEffort`, `InterruptTurn`); the runner owns native preparation after
 admission. The controller calls `Quiesce`; reads remain separately authorized.
 
@@ -440,7 +436,7 @@ admission. The controller calls `Quiesce`; reads remain separately authorized.
 | Fact                                                                                                                                                      | Home                                           |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | Desired running, template, incarnations, conditions, `quiescedIncarnation`, the controller's last `quiesceAttempt`, the rendered spec of each incarnation | Sandbox CR (Kubernetes)                        |
-| Runner connected, boot state, `idleSince`, quiesce stage                                                                                                  | Lease annotations (Kubernetes, Sandbox-level)  |
+| Runner connected, boot state, `idleSince`, quiesce stage                                                                                                  | Controller memory from direct `WatchState`     |
 | Session events, directory, writing Sandbox, summaries                                                                                                     | History Service database                       |
 | Queued messages, their delivery state, queued Session creations                                                                                           | Dispatcher database                            |
 | Session journal and cursors                                                                                                                               | Runner volume, mirrored by the ingress         |
@@ -488,7 +484,7 @@ stateDiagram-v2
 | TearingDown                   | `TEARING_DOWN`                                                                       |                                                                                                |
 
 `Starting`, `Stopped`, `Stopping`, `PodEnded`, `VMEnded`, `Sealing` and the conflict reasons exist today
-(`sandbox_controller/SPEC.md` § Status); this design adds `Booting`, `Degraded`, `Draining`, `Flushing`, `NeverRan`,
+(`environments/SPEC.md` § Status); this design adds `Booting`, `Degraded`, `Draining`, `Flushing`, `NeverRan`,
 `NotQuiesced` and `SuspendPending`. `_phase` keys `QUIESCING` on `status.stopStage: Quiescing`, not on
 `Quiesced`.
 
@@ -608,41 +604,40 @@ sequenceDiagram
 
 ## Decisions
 
-| Decision                                                                                                         | Status  | Date (UTC) | Where          |
-| ---------------------------------------------------------------------------------------------------------------- | ------- | ---------- | -------------- |
-| The Dispatcher is the required door for senders; system callers keep `Quiesce`, interrupts, stops and reads      | Decided | 2026-10-14 | D4             |
-| The Dispatcher is its own service, not part of the gateway or the controller                                     | Decided | 2026-10-14 | D4             |
-| Idle policy lives in the Sandbox Controller, declarative, from runner-reported idleness                          | Decided | 2026-10-14 | D4             |
-| The controller creates the `<sandbox>-control` Service                                                           | Decided | 2026-10-13 | D1             |
-| Runner facts reach the controller on the connection Lease's annotations                                          | Decided | 2026-10-13 | D2             |
-| Facts ride a runner-only `RunnerHeartbeat`, sent on change and on connect                                        | Decided | 2026-10-14 | D2             |
-| Quiescing is one operation on the whole runner and interrupts inside it; the renames of D3                       | Decided | 2026-10-13 | D3             |
-| Resume is refused while a Sandbox is quiescing                                                                   | Decided | 2026-10-13 | D3             |
-| Automatic suspend is a conditional `Quiesce` carrying `if_idle_since`; no ingress-health gate                    | Decided | 2026-10-14 | D3             |
-| Suspend waits for the bootstrap and every Session's setup; delete does not                                       | Decided | 2026-10-13 | D3             |
-| A waiting suspend holds `Ready` False with `SuspendPending`                                                      | Decided | 2026-10-14 | D3             |
-| Refusal codes: `ABORTED` for lameduck and a failed conditional `Quiesce`, `FAILED_PRECONDITION` terminal         | Decided | 2026-10-14 | D3             |
-| `InterruptTurn` uses the queue and retains its exact-turn guard                                                  | Decided | 2026-11-03 | D3             |
-| Delivery state names (`QUEUED_IN_DISPATCHER` and the rest)                                                       | Decided | 2026-10-14 | D4             |
-| `ChangeModel` and `ChangeReasoningEffort` start a stopped harness                                                | Decided | 2026-10-14 | D4             |
-| The Dispatcher watches the Sandbox CR                                                                            | Decided | 2026-10-14 | D4             |
-| `spec.wakeOnSend: false` holds a Sandbox suspended against wake-on-send and gates the feature                    | Decided | 2026-10-13 | D4             |
-| Per-Session idle for the UI is a folded History Service field; the Sandbox aggregate rides the Lease             | Decided | 2026-10-13 | D4             |
-| Idle suspension is `status.suspendedBy: Idle` plus a `spec.wakeGeneration` bump to wake                          | Decided | 2026-10-14 | Lifecycle      |
-| Every suspension records why in `status.suspendedBy` (`Idle` or `Requested`), and the web app shows it           | Decided | 2026-10-17 | Lifecycle      |
-| The six wire phases stay; finer states are reasons on conditions                                                 | Decided | 2026-10-14 | Lifecycle      |
-| There is no Sandbox Service: the app creates, deletes, suspends and resumes Sandboxes through the Kubernetes API | Decided | 2026-10-14 | Proposed split |
-| The VM serial console moves into the app                                                                         | Decided | 2026-10-14 | Proposed split |
-| The app stores nothing per Sandbox; session defaults resolve at launch from the preset label and config          | Decided | 2026-10-14 | D4             |
-| The Dispatcher wakes a suspended Sandbox by patching `spec.running` and `spec.wakeGeneration` itself             | Decided | 2026-10-14 | D4             |
-| Requesters write `spec`; the controller writes `status`                                                          | Decided | 2026-10-14 | Lifecycle      |
-| Removing the finalizer by hand is the only break-glass; there is no force-seal                                   | Decided | 2026-10-13 | Lifecycle      |
-| A seal belongs to the incarnation that sealed it; a new incarnation reopens the journal                          | Decided | 2026-10-14 | D3             |
-| Names: Session Dispatcher, `OpenSession` (kept), `Quiesce`, `Quiesced`, `Draining`, `Flushing`                   | Decided | 2026-10-13 | below          |
-| The queue holds about 1,000 queued commands per Session; past that, `RESOURCE_EXHAUSTED`                         | Decided | 2026-10-14 | D4             |
-| Dispatch rows are kept while their Sandbox exists                                                                | Decided | 2026-10-14 | D4             |
-| Queued commands have no TTL; a Sandbox gone from Kubernetes ends them as `FAILED`                                | Decided | 2026-10-14 | D4             |
-| No special handling of poison commands for now; revisit when one is seen                                         | Decided | 2026-10-14 | Complexities   |
+| Decision                                                                                                         | Status                             | Date (UTC) | Where         |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ---------- | ------------- |
+| The Dispatcher is the required door for senders; system callers keep `Quiesce`, interrupts, stops and reads      | Decided                            | 2026-10-14 | D4            |
+| The Dispatcher is its own service, not part of the gateway or the controller                                     | Decided                            | 2026-10-14 | D4            |
+| Idle policy lives in the Sandbox Controller, declarative, from runner-reported idleness                          | Decided                            | 2026-10-14 | D4            |
+| Runner facts reach the controller directly over observe-only `WatchState`                                        | Decided                            | 2026-10-13 | D2            |
+| Facts arrive in complete `WatchState` snapshots on change and periodically                                       | Decided                            | 2026-10-14 | D2            |
+| Quiescing is one operation on the whole runner and interrupts inside it; the renames of D3                       | Decided                            | 2026-10-13 | D3            |
+| Resume is refused while a Sandbox is quiescing                                                                   | Decided                            | 2026-10-13 | D3            |
+| Automatic suspend is a conditional `Quiesce` carrying `if_idle_since`; no ingress-health gate                    | Decided                            | 2026-10-14 | D3            |
+| Suspend waits for the bootstrap and every Session's setup; delete does not                                       | Decided                            | 2026-10-13 | D3            |
+| A waiting suspend holds `Ready` False with `SuspendPending`                                                      | Decided                            | 2026-10-14 | D3            |
+| Refusal codes: `ABORTED` for lameduck and a failed conditional `Quiesce`, `FAILED_PRECONDITION` terminal         | Decided                            | 2026-10-14 | D3            |
+| `InterruptTurn` uses the queue and retains its exact-turn guard                                                  | Decided                            | 2026-11-03 | D3            |
+| Delivery state names (`QUEUED_IN_DISPATCHER` and the rest)                                                       | Decided                            | 2026-10-14 | D4            |
+| `ChangeModel` and `ChangeReasoningEffort` start a stopped harness                                                | Decided                            | 2026-10-14 | D4            |
+| The Dispatcher watches the Sandbox CR                                                                            | Decided                            | 2026-10-14 | D4            |
+| `spec.wakeOnSend: false` holds a Sandbox suspended against wake-on-send and gates the feature                    | Decided                            | 2026-10-13 | D4            |
+| Per-Session idle for the UI is folded History data; Sandbox idle comes from the Controller's direct `WatchState` | Decided                            | 2026-10-13 | D2            |
+| Idle suspension is `status.suspendedBy: Idle` plus a `spec.wakeGeneration` bump to wake                          | Decided                            | 2026-10-14 | Lifecycle     |
+| Every suspension records why in `status.suspendedBy` (`Idle` or `Requested`), and the web app shows it           | Decided                            | 2026-10-17 | Lifecycle     |
+| The six wire phases stay; finer states are reasons on conditions                                                 | Decided                            | 2026-10-14 | Lifecycle     |
+| There is no Sandbox Service: the app creates, deletes, suspends and resumes Sandboxes through the Kubernetes API | Superseded by `EnvironmentService` | 2026-10-14 | Lifecycle     |
+| The VM serial console moves into the app                                                                         | Decided                            | 2026-10-14 | Current state |
+| The app stores nothing per Sandbox; session defaults resolve at launch from the preset label and config          | Decided                            | 2026-10-14 | D4            |
+| The Dispatcher wakes a suspended Sandbox by patching `spec.running` and `spec.wakeGeneration` itself             | Decided                            | 2026-10-14 | D4            |
+| Requesters write `spec`; the controller writes `status`                                                          | Decided                            | 2026-10-14 | Lifecycle     |
+| Removing the finalizer by hand is the only break-glass; there is no force-seal                                   | Decided                            | 2026-10-13 | Lifecycle     |
+| A seal belongs to the incarnation that sealed it; a new incarnation reopens the journal                          | Decided                            | 2026-10-14 | D3            |
+| Names: Session Dispatcher, historical logical `OpenSession`, `Quiesce`, `Quiesced`, `Draining`, `Flushing`       | Decided                            | 2026-10-13 | below         |
+| The queue holds about 1,000 queued commands per Session; past that, `RESOURCE_EXHAUSTED`                         | Decided                            | 2026-10-14 | D4            |
+| Dispatch rows are kept while their Sandbox exists                                                                | Decided                            | 2026-10-14 | D4            |
+| Queued commands have no TTL; a Sandbox gone from Kubernetes ends them as `FAILED`                                | Decided                            | 2026-10-14 | D4            |
+| No special handling of poison commands for now; revisit when one is seen                                         | Decided                            | 2026-10-14 | Complexities  |
 
 **Names.** Names already taken, so not used for the queue service: `inbox` is the Notification Service's (`inbox_id`,
 `InboxView`), `outbox` is the Action Service's (`action_outbox`), "mailbox" is the task DAG's word for an agent's

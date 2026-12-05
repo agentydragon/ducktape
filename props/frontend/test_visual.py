@@ -1,13 +1,14 @@
 """Render fixture states with explicit Python readiness and capture."""
 
+import re
+
 import pytest
 import pytest_bazel
 from playwright.async_api import Locator, expect
 
-from util.testing.frontend_visual.capture import VisualHarness
-from util.testing.frontend_visual.viewports import Viewport
+from testing.frontend_visual.capture import VisualHarness
+from testing.frontend_visual.viewports import Viewport
 
-pytest_plugins = ("util.testing.frontend_visual.fixtures",)
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
@@ -44,6 +45,8 @@ async def _open_json_disclosures(request: Locator) -> None:
 async def test_fixture(visual: VisualHarness, scene: str) -> None:
     async with visual.open(query={"page": scene}, viewport=Viewport()) as view:
         await expect(view.page.locator("#app > *").first).to_be_attached()
+        if scene in {"RunsBrowser", "RunDetailCritic"}:
+            await expect(view.page.get_by_text("exited (0)", exact=True)).to_be_visible()
         await view.capture(scene, target=view.page.locator("#shot"))
 
 
@@ -87,6 +90,19 @@ async def test_llm_request_anthropic(visual: VisualHarness) -> None:
         code = shot.locator(".ui-code-block .cm-content")
         await expect(code).to_have_count(2)
         await view.capture("LLMRequestsAnthropicResponse", target=sections.nth(1))
+
+
+async def test_snapshot_cluster_run_link(visual: VisualHarness) -> None:
+    run_id = "12345678-90ab-cdef-1234-567890abcdef"
+    async with visual.open(query={"page": "SnapshotDetailClusterRunLink"}, viewport=Viewport()) as view:
+        shot = view.page.locator("#shot")
+        await shot.get_by_role("tab", name=re.compile("Clusters")).click()
+        await shot.get_by_role("button", name=re.compile("hashing-issues")).click()
+        run_link = shot.get_by_role("link", name="12345678")
+        await expect(run_link).to_have_attribute("href", f"#/runs/{run_id}")
+        await expect(run_link).to_have_attribute("title", run_id)
+        await expect(run_link).to_have_class(re.compile(r"font-mono.*underline"))
+        await view.capture("SnapshotClusterRunLink", target=shot)
 
 
 if __name__ == "__main__":

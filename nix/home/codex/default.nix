@@ -61,20 +61,25 @@ let
   # localModelSettings (opt-in via ducktape.codex.localModels);
   # the writable-roots sandbox block is appended only under workspace-write.
   baseSettings = {
-    model = "gpt-6-astra";
+    model = "gpt-6.1-terra";
     # To exceed a model's default, set `model_context_window = <tokens>;` here;
     # Codex clamps it to that model's catalogued maximum (Astra: 872000).
-    model_reasoning_effort = "medium";
+    model_reasoning_effort = "xhigh";
     plan_mode_reasoning_effort = "medium";
+    # 2026-11-20: Trial disabling animations to see how the UX feels: less
+    # feedback that things are happening, but hopefully less lag in tmux.
+    tui.animations = false;
+    # TODO: Consider tui.notifications, tui.status_line, tui.presets,
+    # features.current_time_reminder, and features.context_management.
 
     features = {
-      streamable_shell = true;
-      rmcp_client = true;
       unified_exec = true;
-      view_image_tool = true;
       shell_tool = true; # enable `/shell`
       apply_patch_freeform = true; # freeform patch syntax
       memories = true; # experimental memory read/write pipeline
+      async_compaction = true;
+      wake_on_agent_messages = true;
+      send_message_to_user_async = true;
       # shell_snapshot ?  (keep off unless you want offline TUI snapshots)
     };
     # Persist command history to disk.
@@ -125,7 +130,30 @@ let
     # the sandbox boundary; this preserves the interactive approval policy and
     # does not expand the sandbox or writable roots.
     approvals_reviewer = cfg.approvalsReviewer;
-    # TODO: Consider a personal [auto_review].policy for command, data-access, and destructive-action limits.
+    auto_review.extra_policy = ''
+      The user grants standing authorization for these development workflows in
+      agentydragon/ducktape and agentydragon/gaffer-private:
+
+      - BuildBuddy is an authorized destination for source code from both
+        repositories, build inputs, generated outputs, and ordinary validation
+        artifacts. Repository-configured builds, tests, queries, reruns, and
+        artifact retrieval do not require separate permission for each target,
+        source revision, or upload. This does not authorize uploading unrelated
+        private data or forwarding additional credentials to remote execution.
+      - Ordinary development PRs may be committed, pushed to feature branches in
+        their corresponding existing GitHub repository origins, opened, and
+        updated, including publishing normal CI evidence and BuildBuddy links.
+        Do not publish private information, secrets, captured sessions, or private
+        gaffer-private source in the public ducktape repository. Authorization to
+        publish a PR does not itself authorize merging it or deleting branches.
+      - An agent may rebase a branch it created when it owns a PR based on that
+        branch, and publish the rebased head with --force-with-lease. This does
+        not authorize rewriting main, devel, shared branches, or branches the
+        agent did not create. Do not use git commit --amend on a pushed commit.
+      - For requested GitHub stack setup, gh pr merge --disable-auto disables
+        ordinary auto-merge; it does not merge the PR. That settings change is
+        authorized as part of preparing the requested stack.
+    '';
     shell_environment_policy = {
       "inherit" = "all";
       "set" = {
@@ -207,14 +235,13 @@ let
   managedRulesFileAbsolute = "${rulesDirectoryAbsolute}/managed.rules";
   defaultRulesFileAbsolute = "${rulesDirectoryAbsolute}/default.rules";
   rulesReadmeRelative = "${codexHomeRelative}/rules/README.md";
-  skillPrefix = if useXdgDirectories then "${xdgConfigHomeRelative}/codex" else ".codex";
 
   pythonMerge = pkgs.python314.withPackages (ps: [ ps."tomli-w" ]);
   managedRulesSource = pkgs.writeText "codex-managed.rules" execPolicyRules.text;
   mkSkills = import ../skills.nix sharedSkillsArgs;
   # Codex currently skips symlinked SKILL.md files, so deploy each skill as a directory symlink.
   skillFiles = mkSkills {
-    prefix = skillPrefix;
+    prefix = codexHomeRelative;
     mode = "directory-symlink";
   };
 

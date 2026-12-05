@@ -36,7 +36,7 @@ the family when every leaf has completed; the contract is in
   would be a second evaluator or a retry), so it becomes a remainder summary
   with global reach, strictly worse than what the flat lane produced for the
   same root. Admitting every root whose one invocation is an iteration row
-  regressed three e2e targets: `intrinsic_array_iteration_test`
+  regressed three e2e targets: `e2e/initialization/array_iteration.rs`
   (`entries.reduce((t, e) => t + e.size, 0)` over records holding
   `executor` closures: a Node-verified legacy acceptance became an atomic
   group rejection), `at_init_unresolved_callee_test`
@@ -54,7 +54,7 @@ the family when every leaf has completed; the contract is in
   ran. The filter (`roots/operands.rs`, `root_array_iteration`) is cheap and
   has no side effects. The cost is a second execution of every refused
   attempt: in the e2e suite about 123 iteration roots attempt and about 105
-  of them rewind, most in `intrinsic_array_iteration_test`. A root over
+  of them rewind, most in `e2e/initialization/array_iteration.rs`. A root over
   record elements seals when the callback only reads own data fields of the
   elements: the row checks each record settled and source-shaped before the
   first callback and scopes it as prefix-tracked
@@ -68,12 +68,12 @@ the family when every leaf has completed; the contract is in
   Separately, an array literal inside a callback loses its writability
   witness on the callback's second invocation (the allocation site is pooled),
   so a row nested in a kernel row refuses from the second element on and its
-  root rewinds (`effect_tv_array_iteration_test`,
+  root rewinds (`collection_effect_tv_test::array_iteration`,
   `unsealed_iteration_roots_rewind_to_the_flat_lane`).
 
 - **Other fork producers**: optional calls and member access, `if` regions.
   They reuse `LocalSuspension::Fork` and the same join.
-- **The receiver-flow join** in `execution_index.rs` stays a separate
+- **The receiver-flow join** in `execution_index/mod.rs` stays a separate
   lattice.
 
 `World` owners that have no devel reader yet land with their first reader:
@@ -103,7 +103,7 @@ approved in principle. Starting points:
   interval from the recognizer's premise (`dependencies_for_constructor`,
   `native_iterable_operand`). A kernel row needs
   `PrototypeProperty(Set, "add")` and the Array iterator slots, in the row
-  (`facts/abstract_domain/builtins.rs`, after <../docs/purity_soundness.md>) or
+  (`analysis_domain/builtins.rs`, after <../docs/purity_soundness.md>) or
   checked by the adapter.
 - **Open callee read.** The application adapter's `read_binding` gives the
   global `Set` open coverage and `construct()` admits only local classes, so
@@ -114,9 +114,10 @@ approved in principle. Starting points:
 ## Kernel rules waiting for their construct
 
 - **Regions**: the kernel allocates and restores cells. The only refusal is
-  `has_unscoped_lexical_bindings`. This waits for `if`/`try` region lowering.
-- **Catch bindings**: `instantiate_catch_binding` and `leave_catch_binding` are
-  kernel rules. This waits for `catch` lowering.
+  the reference head's `has_unscoped_lexical_bindings`. This waits for
+  `if`/`try` region lowering.
+- **Catch bindings**: the reference head's `instantiate_catch_binding` and
+  `leave_catch_binding` are kernel rules. This waits for `catch` lowering.
 
 ## Provider execution
 
@@ -138,7 +139,8 @@ invokes an argument):
   `World.scope` already decides closure addresses and literal writability; the
   heap-cell sink and the settled/writable answers in `OwnDataContext` are the
   adapter's hardcoded isolation today and become decisions on `scope`. The
-  pooled-region refusal in `operation_support_receipt` lands with regions.
+  pooled-region refusal in the reference head's `operation_support_receipt`
+  lands with regions.
 - Summary substitution stays the fast path tried before the adapter runs.
 
 Left of the callback family:
@@ -156,7 +158,7 @@ Left of the callback family:
   keep the flattened lane's callback-factory arms.
 
 The flat lane `invoke_with_cells` still takes bodies with an ordered plan
-behind four gates; its `CLEANUP` in `interpreter.rs` names the kernel rule each
+behind four gates; its `CLEANUP` in `interpreter/invocation.rs` names the kernel rule each
 one waits for.
 
 ## Root phases over `World` owners

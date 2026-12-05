@@ -1,8 +1,15 @@
-# Selector resolution: specification
+# Debundle: specification
 
-What `debundle` guarantees when it places spec entities in a bundle chunk. How to
-write selectors: <docs/selectors.md>. How it is implemented:
-`docs/selector_resolution.md`.
+What `debundle` guarantees to spec authors and CLI users: invocations, reports,
+selector resolution, assignment and the author assertions the analysis trusts.
+How to write selectors: <docs/selectors.md>. Selector-resolution implementation:
+[selector_resolution.md](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/selector_resolution.md). Design and correctness
+proof: [design.md](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/design.md).
+
+The experimental Lean-certified splitter has a separate
+[import guarantees specification](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/docs/import_guarantees.md).
+Its graph proof, client boundary and deployment premises do not change
+the `debundle` CLI guarantees in this document.
 
 ## Resolved CLI invocations
 
@@ -50,6 +57,65 @@ With `run --reports-only`, `--out-root` is also a shared input and must name
 that same reports destination. The standalone projector applies the same mode
 resolution.
 
+## Selector-synthesis rejection reports
+
+Selector synthesis retains semantic skip reasons as tagged `snake_case` data:
+binding identities and declaration counts, unrepresentable declarations, exact
+or normalized proof rejections, and anonymous-statement resolver outcomes.
+Proof rejections keep the expected binding/body index and the shared resolver's
+typed outcome, including candidates. Codemod candidate `reason` and
+propose-commutations `no_unique_selector.detail` carry these records; consumers
+read their tags and payloads. Human output uses an explicit explanation adapter.
+Unexpected parsing, I/O or resolver operation failures propagate as command
+errors and are not reported as semantic skips.
+
+## Diagnostic ownership
+
+Analysis and source-claim libraries return facts and record typed diagnostics in
+an explicit invocation context. They do not print authoring warnings or notices.
+Command adapters render the accumulated diagnostics to stderr on success and
+failure; machine-readable stdout and serialized facts retain their typed shapes.
+Parallel chunk work is reported in chunk order. `analyze` and the standalone
+analyzer emit the same hint and admission diagnostics as `run`, including
+`run --analysis`; each occurrence is rendered once per analysis operation.
+Project-analysis performs selector resolution and reports its selector warnings,
+but does not compute purity-hint facts. Synchronous purity-completion
+disagreements remain in facts and reports and are recorded as typed chunk
+diagnostics at the shared fresh/loaded fact check.
+
+Live phase markers use typed chunk, phase and state events in the same explicit
+invocation context. Observers run synchronously at each marker, including during
+parallel chunk work; events are not buffered until the operation finishes.
+Libraries default to no progress observer and never read progress configuration
+or select a process stream. Command adapters own marker formatting, output and
+`DUCKTAPE_DEBUNDLE_PROGRESS`: absent, empty, `0`, `false`, `off`, and `no` disable
+all phase markers (case insensitive); other values enable them. Enabled markers
+retain the `[debundle progress] chunk=… phase=… state=…` profiler format and flush
+at each event. The first marker write or flush failure is retained as a native
+stderr error, further writes stop, and the operation result retains both causes
+if analysis also fails.
+
+The `spec project-analysis` and standalone projector, `analyze` and standalone
+analyzer, and `run` commands accept `--metrics-file PATH` to write raw
+OpenTelemetry metrics as JSONL. Omitting the flag creates no metrics exporter.
+The command owns the export session and flushes it after the operation and
+diagnostics finish; when both the operation and export fail, the operation's
+original cause remains in the error chain. Export interval and resource
+settings come from the standard OpenTelemetry environment configuration.
+Source-flow unknown introductions and interpreter precision-loss occurrences
+have separate counters with bounded cause attributes. Inherited and copied
+precision-loss receipts do not count as new fallback occurrences; numeric
+limits and source identities are excluded from metric labels.
+
+Command output is fallible through text rendering, JSON serialization, stdout
+and stderr writes, and each stream's explicit final flush. Text reports are
+fully rendered before their first write. A successful operation may terminate
+successfully when its stdout write or flush returns `BrokenPipe`. Stderr
+failures are command errors, including when stdout also reports `BrokenPipe`.
+An operation that already failed stays failed if emitting its stdout or stderr
+diagnostic also fails; both native causes remain available. Output failures do
+not replay or roll back mutations that have already been applied.
+
 ## Read-only query failures
 
 Once Clap accepts the command line, runtime failures from `describe`,
@@ -80,13 +146,13 @@ semantic intent and do not change the spec unless an author explicitly applies
 an edit. A new upstream snapshot needs its own reviewed spec and exact validation
 against that snapshot.
 
-The `modules refine` and `modules merge` authoring edits may combine source-match
+The `modules apply` and `modules merge` authoring edits may combine source-match
 records with byte-identical templates and matching metadata into one ordered
 capture list. Conflicting notes or overlapping local captures remain separate.
 The combined document passes the same production selector resolution and edit
 gate before writing; regrouping does not bypass source-unit identity checks.
 
-`modules refine --dry-run --analysis` may additionally report statement-order
+`modules apply --dry-run --analysis` may additionally report statement-order
 commutation for its exact complete post-edit module map, after drained modules
 are removed. This opt-in assessment requires a verified staged artifact and
 the full-tree transform context for one graph chunk; its source and output
@@ -115,6 +181,31 @@ The JSON is `{"modules":[{"chunk":"app","module":"features/view"}]}`;
 paths must name existing materialized chunks and explicit modules. Duplicate
 entries and unknown JSON fields are errors.
 
+The optional `placements` map adds fresh output owners to the selected view:
+chunk ID → chunk-local module path → ordinary `LogicalModule` selector claims.
+These owners require `inline_in_entry` residual routing. Their paths must not
+collide with any base owner, including omitted owners. The view cannot add
+semantic annotations or anonymous `no_reentry_call` premises; the complete base
+spec remains their owner.
+
+The full-base selector solve is authoritative. Retained claims keep their
+resolved identities, including claims made unique by elimination. Every base
+named export remains a fixed reference anchor for placement selectors, even
+when its owner is omitted. Named-import anchors carry binding identity without
+a local declaration unit. Only new placement targets compete in the placement
+solve; retained ownership, including its derived whole-statement and
+indivisible-declaration claims, excludes occupied source units. Omitted base
+claims do not exclude their source units. The combined assignment passes the
+ordinary structural placement and exact-priority verifier before emission.
+
+The configured `import_order` describes the final materialized assignment,
+including ownership-subset filtering and residual synthesis. It must contain
+each final nonentry owner exactly once; the subset operation does not drop
+priority entries, invent generated-owner priorities, or reorder imports.
+Canonical and partial targets with different owner universes need distinct
+configurations with their own explicit witnesses. Those configurations may
+reuse the same source analysis when the canonical semantic projection matches.
+
 Each module entry may include `"bindings":["parseView"]`, an include list of
 the module's authored readable member names (the final `name:` or default
 export name). Omitting `bindings` keeps all its member claims. An empty list
@@ -130,12 +221,6 @@ annotations are checked before ownership is reduced. The selection does not
 change the analysis projection or source graph. Retained bindings, imported
 re-exports, destructuring companions and anonymous statements use the same
 normal assignment assembly, gate, translation validation and emission.
-For an actual Pass-1 constraining SCC, `cycles.json` includes a complete
-`pass_one_witness` closed walk of ordered, typed edge causes. Its text summary
-previews a bounded number of steps and states how many were omitted from the
-preview. Actual Pass-2 TDZ and conditional after-collapse diagnoses have
-`pass_one_witness: null`; their cuts remain available, but this witness does
-not claim to explain their reciprocal import path.
 Omitted claims follow the selected residual policy: they return to entry under
 `inline_in_entry`, move into the configured catchall under `catchall_file`, or
 move into generated atomic-group modules under
@@ -168,7 +253,17 @@ members retain original source names. The authored spec is unchanged.
 Ownership filtering precedes residual routing for every supported residual
 policy. An omitted explicit claim at the catchall path loses its authored
 renames and annotations; ordinary residual routing can recreate that destination.
-Full graph export remains unsupported with this option.
+Full graph export binds the exact selected-view input bytes and normalized
+retained ownership to program provenance. Selected graph IDs identify that
+snapshot; they are not persistent selector coordinates.
+`run --full-report residual_atomic_groups` instead reports atomic groups that
+have at least one residual-assigned source unit, using the exact assignment
+being validated. It identifies each source unit, including non-binding
+statements, its destination and source location. Incoming and outgoing edge
+counts are exact graph-edge counts; each kind and direction has at most four
+examples from distinct neighboring groups and a truncation flag. Groups spanning selected and residual
+destinations remain visible. The report is diagnostic and does not assert that
+moving any group is realizable; full-report chunk selection applies normally.
 Each chunk's graph summary and module report records its retained module paths
 and optional `bindings` and `anonymous_statements` selector-index lists in
 `ownership_subset`, preserving omitted fields versus empty lists. Named and
@@ -177,6 +272,17 @@ filtered anonymous claim return to ordinary residual routing. Acceptance is for
 that selected assignment only; it does not establish acceptance of the full canonical
 assignment or complete effect coverage. Reusing analysis still requires the
 normal matching engine, source and full-projection checks.
+
+With `inline_in_entry`, `modules propose/check/apply` can append one fresh
+placement owner while retaining every existing owner and its priority. The new
+owner is last in the shared priority. Proposals and selected-view checks
+preflight the actual selector-backed view through the normal ownership builder,
+source-unit assembler, structural placement projection and exact-order gate.
+Every realized source-unit owner must equal the graph-checked candidate. The
+writer stages the selected JSON and final configuration before writing either;
+base module documents and semantic premises remain unchanged. Selector failure
+produces no executable plan and is not graph exhaustion. Other selected-view
+binding/module edits and `--analysis` effect assessment are unsupported.
 
 ## Accepted output
 
@@ -214,15 +320,9 @@ selects full graphs independently of diagnostic detail and effect-conflict
 streams. Both selections retain all analysis facts, generated edges, premises,
 gate/TV checks and final reconstructed-program validation.
 
-Every `final_module_contents` row in the per-chunk `modules.json` report includes
-`binding_source_units`: one row per `binding_names` entry, in the same input-name
-order. Each row maps that input binding name to sorted `unit:N` IDs of source
-units that declare it. Redeclaration sites all appear, and IDs follow the
-analysis's source-unit boundaries, including units created by splitting a
-comma-list declaration. Reads, writes, and calls do not count as declarations.
-The existing module-level `source_unit_ids` remains the sorted union of
-declaration IDs for the row's named bindings; `member_names` remains
-positionally aligned with `binding_names`.
+Every `final_module_contents` row in the per-chunk `modules.json` report pairs
+each input binding name with the source units that declare it; see
+[wire format § Module binding source-unit associations](docs/wire_format.md#module-binding-source-unit-associations).
 
 For a rejected assignment, `atomic_group_conflicts.json` and `cycles.json` are
 each emitted when their corresponding evidence is nonempty, and may coexist.
@@ -265,21 +365,26 @@ package, spec and ownership-subset inputs for native replay. Requesting it alone
 selects their producers. The `analysis` and `debundler` groups supply the
 matching analysis artifacts and executable.
 
-The public `debundle_pipeline` rule accepts an explicit `analysis` file or
-filegroup containing exactly one `.analysis` artifact. That target registers
-only emission and optional graph-export actions and forwards the supplied
-`analysis` output group. Saved-analysis engine, source and projection checks,
-assignment gates and translation validation remain mandatory. Each consumer
-declares its complete current inputs. Tree config and vendor marks accept source
-or generated file labels; module YAML inputs remain declared in `spec_tree_inputs`.
+The public `debundle_analysis` rule registers one two-output projection action
+and the source-analysis action. It returns a typed provider containing the
+canonical analysis and apply projections and saved facts. The producer parses
+the authored spec once. Every `debundle_apply` requires that direct analysis
+target and reuses its apply projection when the spec paths and complete declared
+spec inputs match, ignoring only the output root. A different spec registers
+its own apply projection action. Each apply target separately registers
+assignment, gates, translation validation, emission, and optional graph export.
+No combined rule creates analysis implicitly. Multiple apply
+specs share one source-fact computation when their semantic projections match;
+different analysis premises require separate explicit analysis targets. Engine,
+source and projection compatibility checks remain mandatory. Each consumer
+declares its complete inputs; generated config and vendor-mark labels are
+supported, with module YAML inputs declared in `spec_tree_inputs`.
 
-The public `debundle_pipeline` rule's `analysis_threads` attr defaults to zero,
-omitting the override so `DebundleAnalyze` uses inherited `RAYON_NUM_THREADS`
-when set, or Rayon's default otherwise. A positive value sets the tracked
-`RAYON_NUM_THREADS` action environment for `DebundleAnalyze` only; projection,
-Pipeline and graph export keep their existing environments. Negative values fail
-during rule analysis. A nonzero value also fails when `analysis` is supplied;
-configure Analyze threads on the producing target instead.
+`analysis_threads` belongs only to `debundle_analysis` and defaults to zero,
+using inherited `RAYON_NUM_THREADS` or Rayon's default. Positive values set the
+tracked environment on `DebundleAnalyze` only; negative values fail. Apply and
+graph export do not own analyzer settings. Full exported dependency graphs
+remain spec-dependent apply outputs built from saved source facts.
 
 Staged `.analysis` headers carry `analysis_engine_sha256`, the generated
 configured compiled `staged_analysis` closure identity shared by the writer and
@@ -297,9 +402,23 @@ Saved graphs and snapshots retain their full executable identity and their
 source/spec checks, even when an analysis artifact can be reused. The standalone
 CLI remains one binary.
 
+Default Bazel apply consumes a typed canonical spec projection. YAML comments,
+whitespace, and module-level `note` do not affect it; emitted `comment` fields,
+report-relevant notes, annotation-conflict inputs, and semantic map entries
+remain inputs. The analysis projection omits only fields explicitly declared as
+author-note provenance: semantic map entries remain data even when a chunk,
+export, or property name is literally `note`, and graph-only commuting-statement
+notes remain report provenance without affecting analysis identity. Stored
+projections have no cross-version compatibility guarantee and must be
+regenerated with the consuming engine. The hidden `spec project-apply` and
+`run --apply-projection` commands are an internal Bazel action interface, and
+projected input cannot export full graphs. Action inputs, path binding and
+sharing: [Bazel integration](docs/bazel_integration.md#explicit-analysis-and-apply-stages);
+saved formats: [design § Pipeline split](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/design.md#pipeline-split-frontend-elaboration--chunk-analysis--materialization).
+
 ### Reading-only output on gate rejection
 
-`debundle run --emit-on-rejection` changes only what a realizability-gate
+`debundle-run --emit-on-rejection` changes only what a realizability-gate
 rejection writes; it is mutually exclusive with `--dry-run`. The selector pass,
 the gate and its evidence reports under `reports/tree/<chunk>/`, plus explicitly
 selected full graphs, are unchanged, and the run still exits nonzero with the
@@ -375,12 +494,16 @@ analyzer. Key enumeration (`for-in`), optional calls, and tagged templates are
 also barriers when their array effects are not represented precisely. Barriers
 constrain the preceding array-content frontier and later array observations.
 
-An exact whole top-level array literal initializer is a one-shot eager
-allocation. A precise observation of only that cell does not inherit an older
-opaque frontier, because the cell did not exist when the older operation ran.
-This exception requires a unique eager allocation source and no lazy occurrence
-of the same cell identity. Repeated allocations inside callables, other
-observed cells, and the barrier's ordinary non-heap effects keep their order.
+Array literals in the eager expression syntax of a simple top-level variable
+initializer, including nested call and object arguments, allocate at most once.
+Deferred callable bodies, object setters and class syntax are excluded: setter
+parameter defaults can allocate repeatedly, and static blocks can contain
+loops. A precise observation of only such a cell does not inherit
+an older opaque frontier, because the cell did not exist when the older
+operation ran. This exception requires a unique eager allocation source and no
+lazy occurrence of the same cell identity. The cells and their observations
+remain modeled. Repeated allocations inside callables, other observed cells,
+and the barrier's ordinary non-heap effects keep their order.
 
 Purity and binding-effect completeness do not prove heap locality or argument
 nonretention. Native calls consuming array literals remain heap barriers once
@@ -398,6 +521,21 @@ construction source unit reports the consumed input references in
 configured inputs that the proof did not consume are not reported. Empty uses
 are omitted from JSON and default to empty when reading older reports.
 This adds no author flag or purity exemption.
+An exact direct top-level `X = new Map([[key, value], …])` initializer has a
+separate source-derived heap receipt when every entry is a dense two-element
+array of primitive literals. The Map and all entry arrays are fresh; no source
+expression between their creation and native iteration can mutate, escape or
+install accessors on them. The receipt requires an unshadowed, unreassigned
+global `Map`, no dynamic scope, and complete-program native-integrity evidence
+for the Map binding, `Map.prototype` and its adder, `Array.prototype`, and
+`%ArrayIteratorPrototype%`. It omits only this constructor's generic opaque
+heap read/write and argument-escape contribution. The collector still records
+the literal arrays' allocation cells, and ordinary binding, allocation,
+callback, purity and synchronous-execution analysis remains authoritative.
+Aliased/escaped iterables, sparse or spread entries, getters, nonprimitive
+entry expressions, nested calls and unsupported native slots retain the
+opaque path. The consumed native dependencies appear on that exact source unit
+in `heap_native_integrity_uses`.
 The census tracks `ArrayLit` source origins, not arbitrary arrays returned by
 `Array()`, `Object.entries`, or foreign imports; it does not claim full heap
 ordering coverage.
@@ -420,16 +558,20 @@ standard `source_location` (`source_path`, `start_line`, `end_line`,
 call purity. The field is omitted when no bare imported callable was resolved.
 
 General imported call and returned-record summaries require a separate
-availability proof. Besides existing declaration summaries, a direct const
-function/arrow initializer is supported when its provider contains exactly that
-one declaration and local export aliases, with no retained provider captures.
-After splitting, the initializer destination remains a dependency leaf, so the
-resolved importing binding reaches an initialized value. This proof is independent
-of the callable body's invocation, return, and callback timing proofs. Imports,
-reexports, namespace/member aliases, additional executable statements and mutable
-initializers remain unsupported for this initialized-provider case. Their calls
-keep conservative dependencies; source-module acyclicity alone is insufficient
-because splitting may change the evaluation graph.
+availability proof. Besides existing declaration summaries, a direct `const`
+function/arrow initializer is supported in a closed passive provider: every
+source item is a simple `const` initialized with a function, arrow or primitive
+literal, a function declaration, an empty statement, or a local named export.
+The derived call summary must carry no provider-cell read or retained-capture
+obligations. Split provider owners may have lazy-reference cycles, but contain
+no executable initializer that can
+reenter an importer; every dependency stays inside the provider. The imported
+initializer therefore finishes before its consuming module executes.
+This proof is independent of the callable body's invocation, return and callback
+timing proofs. Imports, reexports, namespace/member aliases, active or mutable
+initializers, destructuring and other executable statements retain conservative
+handling. Source-module acyclicity alone is insufficient because splitting may
+change the evaluation graph.
 
 Source-certified immutable wrappers may also supply `callback_object_arguments`:
 ordinary allocated argument positions and checked direct callback uses. An
@@ -449,7 +591,14 @@ gzip level-1 compact JSON, without a plaintext staging file. Saved-graph
 commands require gzip input; corrupt, incomplete or plain JSON graph files fail.
 Small reports and report selection retain their existing behavior.
 
-Each `dependency_graph.json.gz` written by `debundle run` references the run's
+`module_graph.sccs` and `scc` expose quotient cycles and their
+`constraining_module_edge_ids`, without a per-SCC realizability boolean. An
+initialization edge inside an import cycle does not by itself reject a split;
+the shared gate decides whether the complete assignment and ESM evaluation are
+valid. Structural SCC queries must not substitute their edge census for that
+verdict.
+
+Each `dependency_graph.json.gz` written by `debundle-run` references the run's
 `program_graph.json.gz`, which carries input provenance:
 SHA-256 of the executable engine and the exact bytes read for the tree config,
 vendor marks, module YAMLs, optional binding patches, JS list, every listed JS
@@ -470,7 +619,7 @@ category totals; effect-set comparison receives the complete legacy conflict
 pair set, including pairs beyond the samples. Forward-swapped edges retain
 their existing report-only role. Bounds never narrow checks or source scope.
 
-`run --full-report translation-validation` additionally streams every result
+`run --full-report translation_validation` additionally streams every result
 from that same checker to `translation_validation.full.jsonl`. Rows have a
 `category` of `conflict`, `forward_edge_kept`, `forward_edge_swapped` or
 `placement_split`; conflict rows retain both statements, dependency-edge key
@@ -484,6 +633,16 @@ is written; any write/flush failure fails the run. Existing invalid-spec,
 accepted-dry-run, typed gate rejection and final-program checks remain intact.
 Bazel `full_reports` and `full_report_chunks` attrs forward the same selection
 only to the final Pipeline action; analysis artifacts/projections are unchanged.
+
+Residual placement uses `modules propose` for its documented append-one-owner
+closure family and `modules check --batch` for exact caller-authored source-unit
+assignments and final import priorities. `modules apply` writes only a checked
+plan or batch. These commands validate complete assignments; proposal search
+does not enumerate arbitrary partitions or existing-owner moves. The
+`residual_atomic_groups` report remains an inventory of the actual assignment,
+and `atoms`, `describe`, and `inspect-source` provide current-assignment and
+source inspection without validating hypothetical moves. See
+[`docs/module_proposals.md`](docs/module_proposals.md).
 
 Every final candidate is assessed against its exact emitted order and structural
 placement, including runs that suppress reports. Report selection controls the
@@ -517,65 +676,25 @@ enumeration. Write and flush errors fail the run. Missing report roots and
 accepted dry runs that suppress reports refuse an explicit export request;
 rejected dry runs retain their existing report policy and can export.
 Repeatable `--effect-conflicts-chunk` requires the export flag and validates
-names against configured materialized chunks. It filters only S4 JSONL sinks:
+names against configured materialized chunks. It filters only `debundle_apply` JSONL sinks:
 source inputs, analysis/census selection, graphs and bounded summaries are
 unchanged. With no filter every materialized chunk can export.
 The Bazel pipeline exposes the same opt-in through `effect_conflicts_jsonl`
 and `effect_conflicts_chunks`; only its final run action receives these flags,
 and streams remain inside the existing reports tree.
-Full per-chunk report emission also writes
-`candidate_relocation_assessment.json`. It pairs the effect decision and exact
-statement order from the existing single sweep with typed cross-destination
-rebind and split-atomic-group obligations from the same assignment validation,
-plus typed source/destination projection evidence from the final plan.
-Candidate assessment and normal lowering share one checked projection over the
-retained source-unit layout, whole-statement requests, binding catalogue,
-destructuring and nested-`var` groups, and stable Set intervals. Its maps are
-available to lowering only when the projection is mappable; a projection failure
-for a finalized assignment that reaches this seam can still report typed
-blockers and unresolved checks without manufacturing an emission placement.
-Conflicting destructuring and nested-`var` requests are retained through plan
-construction and checked here against the hygienic per-binding ownership
-catalogue, so candidate assessment and normal emission share their typed
-placement decision. Request planning uses the same destructuring owner
-classifier to retain existing fixed-point pulls of unclaimed or residual-owned
-siblings when a group has one explicit owner; split requests remain intact for
-final projection. Nested-`var` planning and projection share the classifier over
-retained statement identities, explicit binding owners and whole-statement
-requests. Consistent whole-statement routing remains unchanged.
-Semantic-order SCCs remain distinct from structural causes such as rebind,
-co-declaration, co-location and local effects; mixed or unclassified causes
-remain blockers. `placement.projection_violations` retains typed identities for
-structural inconsistencies found by those checks. `placement.coverage.unresolved_checks`
-names the structural checks whose complete input domain was unavailable:
-destructuring-declarator grouping, source-unit-to-body mapping, binding and
-shared-var destination projection, and whole-statement destination projection.
-Completeness is derived from an empty unresolved set. `accepted_within_checked_scope`
-requires an accepted effect decision and all four placement checks complete
-without a known structural blocker; it is not overall acceptance. The candidate
-status names effect and placement blockers separately. An ordering-only veto
-from the still-authoritative legacy gate is reported by
-`legacy_gate_ordering_veto` and does not count as a structural blocker; the
-legacy gate remains the authority to emit runnable output.
-Full semantic precision remains incomplete; see
-<docs/wire_format.md#translation-validation>.
-The report's `full_semantic_precision: false` is a policy-level field, not a
-computed per-chunk completeness verdict. Interpret each chunk through its
-unknown-coverage and refusal counts and its actual conflict rows.
-
-The typed effect relocation decision is scoped to statement-order commutation
-for the exact emitter order. `accepted/no_reordering` proves only that this
-candidate order has no statement inversion. For a reordered accepted
-candidate, every inverted pair has closed effect domains or crosses a
-statement proved to have no evaluation effects. Open effect sets are Havoc
-against every nonempty partner, so an open statement crossing a proved-empty
-statement needs no assumption about the open side. An uncovered modeled
-may-conflict or contradictory premise is `conflict`; an uncovered Havoc pair
-or a pair conditioned by an authored premise is `incomplete`. The assessment
-retains typed `relocation_dependencies` for covered owners among inverted
-participants and typed `premise_dependencies` for premises used by conflicting
-pairs. It does not replace the legacy gate and does not establish cross-rebind,
-importability, vendor replacement, privacy or singleton obligations.
+Full per-chunk report emission also writes `effect_translation_validation.json`
+and `candidate_relocation_assessment.json`: a typed statement-order commutation
+decision for the exact emitter order, paired with typed structural placement
+obligations from the same assignment validation. Both are diagnostic. Neither
+replaces the legacy gate, which remains the authority to emit runnable output;
+an ordering-only legacy veto is reported as `legacy_gate_ordering_veto`, not as
+a structural blocker. `accepted_within_checked_scope` is a scoped assessment,
+not overall acceptance. `full_semantic_precision: false` is a policy-level
+field, not a per-chunk completeness verdict; interpret each chunk through its
+unknown-coverage and refusal counts and its conflict rows. Candidate assessment
+and normal lowering share one checked source/destination projection, so their
+placement decisions agree. Field semantics:
+[wire format § Translation validation](docs/wire_format.md#translation-validation).
 
 `bindings assign` and `bindings unassign` can return this assessment for their
 exact in-memory post-edit candidates with `--dry-run --analysis <artifact>`.
@@ -629,12 +748,9 @@ reports that the effect assessment was unavailable.
 `bindings assign --analysis <artifact>` uses the same final-candidate placement
 decision before writing. Its ordinary graph-only path remains available.
 
-`coverage.owner_coverage_refusals` counts typed reasons why an original
-owner's whole-initialization certificate was not sealed. Bounded examples
-include an optional refusal and existing source location for each endpoint;
-JSONL carries the same refusal inside each endpoint's opacity record. Reasons
-identify only the refused proof boundary, never source bindings or expressions.
-They explain the report and do not change the certificate or coverage.
+Whole-initialization proof refusals explain uncovered owners. The
+[translation-validation report format](docs/wire_format.md#translation-validation)
+defines `coverage.owner_coverage_refusals` and its bounded and JSONL evidence.
 
 Canonical runtime transfers additionally compose static global-property
 may-accesses into these reports, retaining lexical source-operation sites,
@@ -678,6 +794,10 @@ evaluated operand, while `!` applies JavaScript's non-invoking `ToBoolean`.
 Every evaluated operand, including a discarded sequence operand, composes its
 access/coverage judgment and possible abrupt outcome. A normally completing
 last value does not discharge an earlier unproved read or throw.
+Exact array-spread materialization is bounded to 4096 source slots and 4096
+combined target slots. An oversized source or target keeps the spread operand
+reachable but does not claim exact result slots or length. Direct non-spread
+array literals are still processed in proportion to their source size.
 In a supported ordered callable body, an untagged template evaluates each
 substitution once and converts it to String before the next substitution.
 Known non-Symbol primitives use the scalar conversion transfer. Symbol
@@ -809,8 +929,11 @@ for actual TDZ-cell creation, successful initialization and subsequent reads.
 Initializer effects compose separately; an abrupt initializer never marks its
 binding initialized. Prebound values do not establish these receipts. Local
 declaration receipts do not certify captured cells, `var`/function hoisting,
-later assignments, or global/heap/host coverage, and cannot manufacture callable
-selection evidence from a stored value.
+or global/heap/host coverage, and cannot manufacture callable selection evidence
+from a stored value. A simple assignment to an initialized, noncaptured local
+`let` or parameter composes its checked store receipt after the right-hand
+side's effects. TDZ or immutable stores cannot seal normal coverage, and the
+store cannot discharge an uncovered operand or captured-cell effect.
 Default-bearing bodies with body `var` or function declarations retain the
 compatibility path until separate parameter and body environments are modeled.
 Live captured-cell, rest/destructuring, `arguments`, async and generator
@@ -837,9 +960,9 @@ retain their existing admission paths.
 
 An exact top-level `Object` own-data function-reference read can consume its
 existing native binding-and-slot certificate in the same ordered read transfer.
-The certificate covers the global receiver lookup and property read; its inferred
-or exact-site author dependencies remain on the root receipt and relocation
-decision. The returned value keeps its ordinary opaque projection. Shadowed
+The certificate covers the global receiver lookup and property read; its
+native-integrity dependencies remain on the root receipt and relocation decision.
+The returned value keeps its ordinary opaque projection. Shadowed
 receivers, computed keys, missing native evidence, provider-only queries and
 retained suffixes keep their ordinary read paths. Reading the reference certifies
 no later invocation through it.
@@ -935,6 +1058,8 @@ spread, aliases, qualified constructors, sequence/assignment wrappers, shadowed
 or replaced globals, and other shapes remain outside those forms; use another
 explicitly specified input form when applicable.
 
+## Querying a saved graph
+
 A command that combines a saved graph with current spec or source checks the
 recorded baseline before reading claims or writing edits. It refuses changed,
 added, deleted, or mismapped inputs and reports the mismatch with a regeneration
@@ -947,7 +1072,7 @@ unmapped output uses an unused `-regenerated` sibling beside the recorded
 output, adding a numeric suffix on collision. An accepted edit
 evaluates its candidate assignment against the saved dependency analysis; the
 graph remains the **pre-edit** snapshot and the next graph-backed edit requires
-another `debundle run`. A batch edit checks one
+another `debundle-run`. A batch edit checks one
 starting snapshot and one combined candidate. Graph-only historical views do
 not certify current input compatibility.
 
@@ -968,11 +1093,6 @@ with `--graph-source-root`, which maps each captured source-root-relative path
 under the new root. `--source-root` is only a selector lookup boundary and
 does not change that physical mapping.
 
-Description reports include `module_proposals` and `module_proposal_diagnostics`
-only when proposal analysis runs. Their limits sections use the same field names.
-Proposals name their outgoing residual quotient-class dependencies with
-`edges_to_other_residual_classes` and `other_residual_classes_referenced`.
-
 `cluster <binding>` emits at most 20 incoming and 20 outgoing module neighbors
 by default. `--limit N` sets a positive cap for each direction; `--all` emits
 every neighbor and sets `limits.limit` to `0`. The
@@ -983,29 +1103,122 @@ section.
 
 `describe` and `inspect-source --id` reject an unsupported identifier-like
 prefix before graph compatibility checks or graph loading. Accepted typed
-prefixes are `unit:`, `logical:`, `atomic:`, `diagnostic:`, `extend:`, and
-`auto_partition_`. Existing module paths are checked before rejecting an
-unknown colon prefix because colons are legal in module filenames.
+prefixes are `unit:`, `logical:` and `atomic:`. Existing module paths are checked
+before rejecting an unknown colon prefix because colons are legal in module
+filenames.
+
+`describe` returns at most 20 rows per report section by default. `--limit N`
+sets a positive per-section cap; `--all` returns every row and conflicts with
+`--limit`. Each section has `total`, `emitted`, and `truncated` values under
+`limits.sections`; `limits.limit` is the selected cap and is `0` for `--all`.
+Filtering by `--direction` or repeated `--reason` flags happens before section
+totals and limits are computed. Direction defaults to `both` and filters
+dependency, atomic-group, and module-quotient edges. Neighbor source units
+come from the remaining dependency edges. Reasons use serialized `DepKind` names:
+`eager_use`, `lazy_use`, `hoisted_use`, `eager_rebind`, `lazy_rebind`,
+`deferred_rebind`, `sequenced`, `co_declaration`, `co_location`, and
+`local_effect`. Repeated reasons are combined with OR. Rows have stable ID
+ordering, with the selected
+binding, source unit or atomic group kept first in its matching section before
+truncation.
 
 `describe --tree-config <file>` may query with `--modules` set to the full
 app-level modules tree. It checks the graph's captured config and resolves
 module paths and binding homes only from the configured YAML roots for that
 graph chunk. Claims from those roots are resolved together with the ordinary
-selector resolver. `--include-proposals` uses the same chunk scope. Without
+selector resolver. Without
 `--tree-config`, the existing single-root `--modules` query remains in effect.
 
 `describe --batch` accepts a nonempty JSON array of identifiers and returns the
 same per-selection reports as separate `describe` calls, in request order with
 duplicates retained. One invocation loads and verifies one graph and shares
-binding-home and requested proposal lookups. All selections use the same
+binding-home lookups. All selections use the same
 roots, limits and filters; module source claims retain the ordinary resolver's
 semantics. JSON wraps the reports in `results`; NDJSON emits one report per
 item. A failed item emits only the command failure, with no partial reports.
 The invocation record retains the batch-file path, not its contents.
 
+## Explicit destination checks
+
+Every materialized chunk supplies `import_order`, a priority listing every
+emitted nonentry owner exactly once, including empty owners. Entry is implicit;
+an all-entry chunk supplies `[]`. Each module's actual canonical import targets
+are sorted by the same priority. Normal verification and emission check that
+witness and never seek an alternative when it fails.
+
+`modules propose` derives a peel from whole atoms in the entry residual, keeping
+existing ownership fixed and appending one fresh owner to the supplied priority.
+It preserves the old modules' projected DFS traversal. SCC closure and event
+bounds provide soundness and completeness for that stated family in polynomial
+time; arbitrary order changes, existing-owner extensions and generated/catchall
+residual moves are outside the initial policy. A completed negative covers that
+family only. Errors, interruption and unsupported chunks never establish no
+peel. Graph-feasibility inventory is distinct from an executable plan: the
+latter also passes selector-writer preflight. Runtime evidence remains a
+separate check. See [residual proposals](docs/module_proposals.md) and
+[algorithm and proof](docs/placement_algorithm.md).
+
+In configured corpus proposals, compatible selected-view rows share one
+command-scoped source and full-base selector preparation. Compatibility binds
+the complete verified input provenance, relocated run context and roots, and
+exact captured view path and bytes. Each row retains its own verified chunk
+context and independently checks its staged selectors, complete ownership,
+retained exports and final priority. A resolved chunk is consumed once.
+`preparation.selected_programs` counts preparation attempts, including failures;
+ordinary and graph-only rows do not increment it. Preparation or selector
+failure produces no executable plan and cannot establish graph exhaustion.
+
+`modules check` overlays a JSON batch of source-unit destination changes on the
+accepted graph assignment, retaining the destination of every omitted unit.
+It rejects split structural atoms, cross-module rebinding and unrealizable
+global ESM evaluation. Anonymous units and joint moves are supported. Existing
+owners are preserved directly, without speculative pairwise reconstruction;
+generated residual destinations remain distinct from the entry destination.
+
+The command writes no spec files. By default it also dry-runs the actual source
+writer, requiring `--source-root` (or `DEBUNDLE_SOURCE_ROOT`) and, when priority
+changes, `--tree-config`. It returns `scope: executable_plan`, independent
+`graph_accepted`, and `accepted: true` with a snapshot-bound `plan` only if both
+graph validation and writer preflight succeed. A graph rejection or writer
+failure reports `accepted: false`, no plan, and exits 1. Writer failure retains
+the graph result and reports `selector_realization_error`.
+
+`modules check --graph-only --batch` skips writer preflight and requires no source
+root. It reports `scope: graph_only`; `accepted` equals `graph_accepted` and
+`plan` is always null. It cannot be combined with `--plan`. This mode supports
+graph inspection and independent graph-validity oracles without conflating
+graph validity with selector synthesis. Invalid inputs and stale identities
+fail before acceptance. A rejected starting assignment may be repaired only
+when the complete requested result passes the same gate. Neither mode proves
+emitted behavior, proposal completeness or the validity of concatenating
+independently checked batches. The exact combined assignment requires its own
+check.
+
+`modules apply --assignments` realizes that explicit batch, including new
+residual declarations, anonymous units and existing selector claims, while
+preserving binding/statement metadata. After synthesis the complete authored-claim
+map must equal the graph-baseline claim map overlaid with the requested logical
+destination changes; entry and unassigned source units have no authored claim.
+Unclaimed units still follow the configured residual policy, so generated
+physical paths need not retain their previous labels. The result then passes the
+common graph check. Dry-run and write use the same validation, and a failed check
+writes no spec edits. Empty authored owners remain in this mode. Selector
+synthesis can fail for a graph-accepted placement; reviewed selector overrides
+can supply a source-backed anchor. This is a separate realization failure.
+
+The shared saved-plan shape binds dependency/program graph digests, explicit
+logical destination changes and the complete final import priority.
+`modules check --plan` and `modules apply --plan`
+verify that identity in addition to current-input graph preflight. A refreshed
+graph with reused unit IDs cannot silently retarget a saved plan. After synthesis
+the complete authored-claim map must equal the starting claim map overlaid with
+the plan's logical destination changes. Omitted authored claims are retained;
+unclaimed units remain under `unassigned_mode`, whose generated physical paths
+may change when residual groups are regenerated.
+
 ## Delegated input snapshots
 
-`snapshot create` copies one saved graph's verified input set and exact engine
+`snapshot create` copies one saved graph's verified input set, the authoring CLI and the exact transform runner
 bytes into a new worker directory. It preserves the input bytes and root
 relationships, rechecks copied file digests, and publishes the directory only
 after verifying the complete copy. Existing destinations are refused.
@@ -1013,7 +1226,7 @@ after verifying the complete copy. Existing destinations are refused.
 The snapshot includes source chunks, the complete captured spec/config input
 set, dependency inputs, the graph, and a manifest describing the starting
 state. Its returned regeneration argument vector names the worker's copied
-engine, inputs and output directory. The returned `graph_package_roots` map
+runner, inputs and output directory. The `engine` field names the copied authoring CLI. The returned `graph_package_roots` map
 supplies each global `--graph-package-root NAME=DIR` override for graph-backed
 queries and edits, including the `__packages_root__` fallback name. Separate
 snapshots share no writable
@@ -1022,27 +1235,34 @@ original workspace is removed or the snapshot directory is moved.
 Browser source assets and their summary are copied and fingerprinted when
 the snapshot is created.
 
-`snapshot verify` checks the starting graph, engine, input contents and YAML
+`snapshot verify` checks the starting graph, both executables, input contents and YAML
 membership. After a worker edits its spec, this baseline check fails; running
 the returned regeneration command produces analysis for the edited state.
 
-Snapshot creation requires a graph produced by `run` from a tree-shaped spec.
+Snapshot creation requires a graph produced by `debundle-run` from a tree-shaped spec.
 Embedded source and vendor-bundle paths must be relative to the configured
 source root, and all captured files must belong to declared relocatable roots.
 Unsupported inputs are refused before a worker directory is published.
-`describe` returns at most 20 rows per report section by default. `--limit N`
-sets a positive per-section cap; `--all` returns every row and conflicts with
-`--limit`. Each section has `total`, `emitted`, and `truncated` values under
-`limits.sections`; `limits.limit` is the selected cap and is `0` for `--all`.
-Filtering by `--direction` or repeated `--reason` flags happens before section
-totals and limits are computed. Direction filters dependency, atomic-group, and
-module-quotient edges. Reason values are the serialized `DepKind` names:
-`eager_use`, `lazy_use`, `hoisted_use`, `eager_rebind`, `lazy_rebind`,
-`deferred_rebind`, `sequenced`, `co_declaration`, `co_location`, and
-`local_effect`; repeated
-values are combined with OR. Rows have stable ID ordering, with the selected
-binding, source unit, atomic group, proposal, or diagnostic kept first in its
-matching section before truncation.
+
+## Import priorities
+
+Every materialized chunk requires an `import_order` entry containing each
+emitted nonentry owner exactly once, including retained empty authored modules
+and generated residual modules. Paths are logical module paths relative to the
+chunk's configured module roots. Entry is implicit and must not appear in the
+list. An all-entry chunk declares `[]`; omission does not select a default.
+
+The supplied priority orders each module's canonical intra-chunk import targets,
+including entry's universal fanout. Imports of entry target the already active
+root. Ordinary ESM DFS determines completion order; the priority is not a promise
+that module bodies finish in that list order. Missing, duplicate, unknown or
+entry owners are errors. A rejected priority is never repaired by trying another
+ordering and does not prove that every ordering would fail.
+
+Assignment reports and plans retain the exact supplied priority. A plan binds
+its complete ownership changes and final priority to the same source/spec graph
+identity. Preview and apply use the same full-assignment verifier and selector
+writer preflight; combining plans or changing inputs requires rechecking.
 
 ## Unassigned source
 
@@ -1054,6 +1274,12 @@ Every configured chunk selects one `unassigned_mode` destination policy:
 | `catchall_file`        | Collect it in `target`, defaulting to `residual/unhandled`.                                                                                                                                                                                                                                                                                                                  |
 | `per_atomic_group`     | Emit one module at `__auto/atomic_groups/NNNN` per wholly unclaimed atomic group.                                                                                                                                                                                                                                                                                            |
 | `coarse_atomic_groups` | Optionally complete atoms for listed sole authored owners, then group remaining wholly unclaimed atoms by strict fixed-owner reachability and fine evaluation interval when their public export names have compatible origins; then co-locate complete actual mutual SCCs made only of generated residual modules when their combined public export names remain compatible. |
+
+Generated numeric path suffixes are layout labels, not stable owner identities.
+In particular, extracting atoms under `per_atomic_group` can change which groups
+remain unclaimed and renumber their emitted filenames. Saved plans preserve
+logical authored destinations; they do not promise that generated output paths
+remain unchanged.
 
 The optional owner list is an array of chunk-local authored module paths:
 
@@ -1101,7 +1327,7 @@ scoped to; several trees may name the same chunk, and their modules then share
 it as if authored in one tree.
 
 Tree specs also accept per-chunk `chunk_renames` with the flat-spec semantics;
-see the [tree authoring guide](README.md#getting-started) for its schema.
+see the [tree authoring example](docs/spec_editing.md#tree-spec-configuration).
 These names apply to bindings left in the chunk entry after module claims,
 without claiming or moving them. They do not change module-tree selector scope
 or graph-reported ownership. `chunk_renames` is the sole source for these names
@@ -1174,8 +1400,8 @@ not claim the matched statement.
 An anonymous statement written with a bare `match:` rather than `source_match:`
 skips alpha-renaming: its identifiers must equal the chunk's. Literals,
 operators, member property names, object keys and tree structure are
-significant. Relational selectors (`cross_ref`, `reads_member`, …) match through
-facts derived from the chunk, not through templates.
+significant. Relational selectors (`reads_member`, …) match through facts
+derived from the chunk, not through templates.
 
 An `anonymous_statements[].source_match.match` may contain a contiguous run of
 top-level statements. The final statement is the only claimed place; preceding
@@ -1245,7 +1471,29 @@ An `ambiguous` outcome's `differentiators` give each listed place that has one
 a stable anchor the other listed places lack: a literal, object key, class
 member, member-path call, declaration kind or arity, in the place's own
 statement or else in the statement adjacent to it. A place with none is not
-listed there, and the report says when no place has one.
+listed there, and the report says when no place has one. JSON retains the
+anchor as a typed `{kind, value}` feature rather than a human label.
+
+An `invalid` outcome's `error` is a structured report with a `cause` discriminator
+and a human `message`. Parse errors retain the selector's source, field, logical
+module and every native parser diagnostic; a diagnostic's optional `range`
+contains source-relative byte offsets. Unsupported matcher/fact constructs,
+binding projections, ambiguous template references and invalid spec claims keep
+their own typed details. Native parser and matcher causes remain intact until
+report projection; human output includes complete causes and selector context.
+Unexpected operational failures propagate as command errors.
+
+An `undecided` outcome's `reason` is `cp_sat_unknown` when CP-SAT stops before
+finding its first assignment, `incomplete_target_support` when it stops during
+support enumeration, or `backend_stopped` when a backend supplies no more precise
+stop reason. These classifications do not change which already-proven fixed
+targets resolve.
+
+Each `nearest_unclaimed[].reason` is a tagged object with a `code` and the
+corresponding syntax evidence (declarator index and shapes, class member key,
+item category/kind, or uncovered declarator gap). Scores rank diagnostic
+similarity only. Human output renders the same evidence at presentation time;
+serde does not render reason text.
 
 A contradiction affects only its group of interacting entities. Every member
 reports `unsatisfiable`, with `group` naming the group's first entity as a
@@ -1294,41 +1542,6 @@ these totals. If the full pipeline stops before all configured chunks report,
   resolved outcomes, chunks in chunk-id order.
 
 Warnings never stop a run.
-
-## Read-only decomposition candidates
-
-Opt-in atomic-conflict coarsening joins whole candidate groups connected by
-native reported structural atomic groups. It preserves the residual entry path
-when a joined group contains that entry, then validates the complete assignment
-through the shared gate before blocking-SCC coarsening. Without the opt-in,
-structural conflicts stop coarsening and remain reported.
-
-Opt-in original-home rejoining starts only from a complete atomic/SCC candidate
-accepted by the shared realizability gate. It contracts whole candidate groups
-only when every source unit in both groups has the same original module home; an
-existing mixed-home coarsened group is never split or joined to a pure group.
-Each proposed contraction passes the full shared realizability gate on its
-hypothetical complete assignment, and the final assignment passes that gate again.
-The command reports a proposal and does not edit the spec. An optional per-home
-pair-attempt limit bounds partial fallback checks across all passes while
-preserving whole-home checks; the report identifies homes left with untried
-pairs. An optional whole-home pass limit bounds complete stable-order passes
-across original homes; zero skips rejoining and one permits at most one pass.
-If the limit stops a productive pass while pure homes remain split, the report
-says `whole_home_pass_limit_reached` and includes the actual
-`whole_home_pass_count`. The default remains exhaustive;
-limits never bypass either gate check.
-
-With `--preserve-selector-anchors --source-root`, decomposition resolves
-authored selectors against their source chunks through the joint selector
-resolver. It reports local `intrinsic_alias` and module-neutral ambiguous
-source-match references in `selector_anchor_relations`, including named-member
-and anonymous-statement sources. Each relation carries a tagged `source`, the
-referenced member, and both source-unit-ID sets. Anonymous sources use their authored
-`anonymous_statements[]` index; the resolver maps that selector to its stable
-source unit before coalescing the candidate groups. A module-neutral unique reference
-does not force co-location. The option is read-only and the complete candidate
-still passes the shared structural and realizability gates.
 
 ## Readable names and the chunk public surface
 
@@ -1384,9 +1597,77 @@ This contract does not assert purity, freedom from throws, heap locality,
 result shape, or integrity of global-object or host state. Shared-heap effects,
 foreign registry or configuration access, global-object and host effects, and
 callbacks retained for future use remain subject to their ordinary analysis.
+A chunk with no modeled local heap cells can still call into provider-owned
+storage. After a lexical-only assertion narrows binding fallback, unknown heap
+frontiers remain ordered on both sides of that initializer; an empty local
+heap census does not discharge them.
 `initializer_purity: pure` separately asserts that the initializer has no
 observable effects and cannot throw. Neither contract applies to later uses of
 its value.
+
+## Initializer external effects
+
+`annotations.<binding>.initializer_external_effects: isolated` is an author promise
+for one direct top-level simple variable initializer, including one declarator
+selected from a comma declaration. The entire initializer, including invoked
+calls, accessors and coercions, observes no mutable pre-existing heap,
+global-object property or host/environment state. Heap writes are confined to
+fresh allocations made during that evaluation; it performs no global-property
+write or observable host operation. Any native or
+inherited protocol metadata used must retain its audited identity in every
+synchronous initialization schedule emission admits. Opaque or host mutation
+paths remain the author's audit obligation.
+
+The same assertion is available in `chunk_renames.annotations`. Missing,
+uninitialized, imported, destructured or multiply initialized bindings are
+rejected. Source-observed external heap reads contradict the promise. Admission
+also rejects direct global-property accesses and source-known global-property
+accesses without assumed-path provenance in synchronous callees, and conservatively rejects
+source-observed heap-content accesses: an allocation
+site ID alone cannot prove fresh runtime ownership across repeated calls. Fresh
+allocation events remain in the graph; unknown heap barriers and assumed heap
+accesses for this initializer may be discharged. Non-summarizable impure
+ordering and order between other source units remain unchanged.
+
+The graph currently consumes this external-state promise to refine heap
+ordering. A heap-only promise would be insufficient: an opaque operation could
+still return a value depending on host state. It does not establish lexical
+effects, purity, freedom from throws, callback timing or
+retention, result shape, native integrity inference, or whole-initialization
+completion. Existing checks in those domains remain active. Later uses of the
+returned value receive no promise. In particular, `initializer_purity: pure`
+and `initializer_binding_effects: source_only` remain separate assertions.
+
+Like initializer binding effects, this overlay is applied to computed or loaded
+facts after raw source execution. It is excluded from the canonical analysis
+projection, records its author provenance in `synchronous_execution`, and never
+creates an execution receipt or marks incomplete execution complete. Global and
+host behavior behind opaque calls remains an author obligation, not inferred
+absence of those effects.
+
+`initializer_external_effects: private_metadata` is a distinct audited promise
+for the same initializer shapes. Provider, method, prototype, configuration and
+environment observations have stable values in every admitted initialization
+schedule. Construction does not synchronously reenter application code through
+callbacks, coercions, proxies or accessors. Existing private metadata registries
+may receive entries only under fresh identities owned by the result graph:
+neither those identities nor their entries are published except through that
+result, and unrelated construction cannot enumerate or intercept the entries.
+Provider-private capability memoization must be observationally idempotent and
+return the same stable result in every admitted schedule. No observable host
+operation or global-property write is allowed. These are promises about the
+audited code and provider lifetime, not facts inferred from a method name or
+the presence of a WeakMap.
+
+This promise can refine unknown heap frontiers and assumed accesses, but retains
+all source-observed heap cells and allocation events. It does not reinterpret
+an allocation-site ID as fresh ownership. Direct and source-known global-property
+accesses and known external-heap observations still reject at admission; modeled
+heap conflicts remain ordered. Lexical effects, throws, completion, result shape
+and later uses remain separate, as with `isolated`. In particular, private
+metadata writes need not satisfy `initializer_purity: pure`, and this promise
+does not broaden the existing meaning of `isolated`. A false author promise
+behind opaque provider calls is not made safe by gate acceptance.
 
 ## Exact initializer call effect inputs
 
@@ -1413,16 +1694,18 @@ member fails closed. The two SHA-256 values pin the parser input bytes of the
 importer and original provider. The selected declaration must have one direct
 initializer call to a bare named ESM import of that exact provider export,
 with exactly one freshly written, anonymous, ordinary `function` expression
-argument. Spreads, other arities, named/async/generator callbacks, mutated or
-indirect callees, and ambiguous declarations are rejected. Prepared comma-list
-declarations may select one declarator; sibling declarators gain no assertion.
+argument by default. The separately described const-primitive result form admits
+one bare initialized binding instead. Spreads, other arities, named/async/generator
+callbacks in the default form, mutated or indirect callees, and ambiguous
+declarations are rejected. Prepared comma-list declarations may select one
+declarator; sibling declarators gain no assertion.
 The provider's resolved ordinary static dependency closure must finish before
 the importer, without an importer backedge or ambiguous/nonordinary request.
 
 The `resolved_member` key names logical ownership, not a stable claim ID.
 Module/member renames, moves, merges, and deletions must update or remove
 referring inputs in the same authoring change. The `bindings rename`,
-`bindings assign`, `bindings unassign`, `modules merge`, `modules refine`, and
+`bindings assign`, `bindings unassign`, `modules apply`, `modules merge`, and
 `modules delete --force` commands edit logical-module YAML only; they do not
 rewrite `chunk_analysis_options`. If one of those edits changes or removes a
 referenced owner path or readable name, source analysis rejects the stale
@@ -1450,7 +1733,7 @@ effects. Effective replacement behavior is likewise author audited against
 the pinned bundle bytes and export mapping, not inferred from the original
 provider's callable facts.
 
-The assertion grants no normal completion, result shape, lexical coverage,
+By default, the assertion grants no normal completion, result shape, lexical coverage,
 callback nonpublication or invocation timing, carrier lifetime, operand/callee
 purity, or later-use effect. Actual operand evaluation and known effects
 compose in order. An independent `initializer_purity: pure` assertion and
@@ -1472,6 +1755,21 @@ unknown or mixed targets, spreads, and member receivers retain their ordinary
 fallback. The callback remains reachable through the carrier on later use.
 This transfer adds no operation-domain, lexical, or completion assertion by
 itself; the normal root still needs every independent premise above.
+
+An entry may set `returns_opaque_function_from_const_primitive: true` only after
+auditing the pinned provider and any effective replacement to return normally
+with a fresh callable function object for the selected call. This changes the
+admitted argument shape to one bare binding of a direct top-level `const`
+initialized from a primitive literal. The ordered transfer additionally
+requires that binding to be initialized at this prefix, never rebound,
+unambiguous under dynamic scope, and evaluated to a nonempty set of primitive
+values. It uses the already evaluated argument and direct import; no expression
+is replayed. The provider
+must also have a separate `no_reentry_exports` assertion and the selected
+initializer must have `initializer_purity: pure`. The returned value is an
+opaque capability: later calls, property reads, mutation, and escape keep
+their ordinary unknown effects. The assertion does not identify the function
+body, guarantee an output, or suppress provider-private or later host effects.
 
 ## Static-import and host-loader queries
 
@@ -1526,8 +1824,8 @@ host_behavior:
   loader_result_for_evaluating_module: unknown # throws | returns_partial_namespace
   synchronous_load_runs_app_callbacks: unknown # never
   synchronous_load_drains_microtasks: unknown # never
-  reentry_free_builtin_modules: [path, fs/promises]
-  reentry_free_bun_modules: [bun:ffi, ws]
+  reentry_free_builtin_modules: [path, fs_promises]
+  reentry_free_bun_modules: [bun_ffi, ws]
   reentry_free_embedded_loaders: [text]
   reentry_free_operations: [async_local_storage_construct, promise_resolve]
   predefined_globals: unknown # standard, bun
@@ -1551,6 +1849,10 @@ The three loader keys describe a loader, so each requires
 `synchronous_module_loader: present`; giving one with `none` is rejected.
 `unknown` is accepted and asserts nothing. `export_reentry.json` echoes the
 block as read.
+
+Enum names use `snake_case`: for example `fs_promises` identifies the
+`fs/promises` Node module, and `bun_ffi` identifies the `bun:ffi` module.
+The JavaScript import specifiers themselves keep their runtime spelling.
 
 Every non-default value is an author assertion about the host. The author
 verifies it against the exact executable recorded in `note`, re-audits on every
@@ -1740,6 +2042,17 @@ Each of these hands out the whole namespace. Under `reentry_through`, only the
 named exports (`default` for the default export) are synthetic execution
 roots and exposed capabilities for unknown-call fallback.
 
+Separately, direct named/default calls of source function declarations retain
+positive may-read obligations for provider imports that resolve back to the
+caller's exported cells. Local export and import aliases preserve cell identity.
+The canonical shallow source walk includes deferred descendant bodies, so these
+reads carry fallback provenance and supply no observed-effect or completion
+receipt. They apply before call-summary substitution and do not suppress opaque
+execution. Their absence proves nothing about other provider effects. This
+partial path does not cover arbitrary unknown callees, transitive calls, or
+re-export chains; the remaining future-export-cell observation gap is tracked in
+`TODO.md` and `debug/2026_11_14_cyclic_export_cells.md`.
+
 Soundness: while the target evaluates, its bindings are reachable only from
 the target itself, from chunks that evaluated before it (which cannot import
 it), and from chunks a load evaluates inside the window. A window chunk's
@@ -1774,11 +2087,8 @@ unshadowed global constructor. The former allows a named import alias (`as M`)
 but not a subsequent local alias; the latter rejects a shadowed, aliased,
 replaced, computed, detached, or optional callee. Both reject arguments and
 spreads. Visible global/`Promise` mutation and dynamic scope disable the
-Promise contract. When opaque in-source receiver effects defeat the
-Promise/global integrity guard, `promise_resolve` must be paired with a
-source-selected `native_operation_inputs` `promise_resolve` assertion for that
-same initializer. This pair admits only the exact call's native identity and
-host timing; it does not repair global integrity or affect other calls. The
+Promise contract. Opaque in-source receiver effects that defeat the
+Promise/global integrity guard also disable the Promise contract. The host
 assertions only suppress the opaque synchronous callback-reentry fallback after
 the callee and arguments have evaluated. Purity, ordering, possible throws,
 return shape, later method calls, and module-loader reentry retain their
@@ -1800,9 +2110,7 @@ establish timing only; their provenance must not be presented as an
 unconditional inferred native guarantee. A successful use also adds the exact
 `reentry_free_operation` key to typed proof dependencies, so evaluation,
 covered-owner and relocation evidence retain the host assertion they consumed.
-When a same-site `promise_resolve` native input substitutes for a failed
-integrity guard, its exact input reference enters the same dependencies. A
-refused, unselected or unused operation contributes neither dependency.
+A refused, unselected or unused operation contributes no host dependency.
 
 ### Reentry-free builtin modules
 
@@ -1861,7 +2169,7 @@ program_premises:
   process_prototype_chain_accessors: none # or unknown
   non_literal_loader_calls: native_addons_only # or unknown
   intrinsics_never_written:
-    families: all # or a list: [Object, Array, Map]
+    families: all # or a list: [object, array, map]
     note: "Audit list: program_graph.json.gz; runtime probe: <invocation>"
   note: "Audit: <where the premise was checked>"
 ```
@@ -1882,9 +2190,10 @@ program_premises:
 
 ### Intrinsics never written
 
-`intrinsics_never_written.families` names native census families (`Error`,
-`FinalizationRegistry`, `Function`, `Object`, `Array`, `Math`, `RegExp`,
-`Symbol`, `Promise`, `Map`, `Set`, `WeakMap`, `WeakSet`), or `all` of them. It
+`intrinsics_never_written.families` names native census families (`error`,
+`finalization_registry`, `function`, `object`, `array`, `math`, `reg_exp`,
+`symbol`, `promise`, `map`, `set`, `weak_map`, `weak_set`), or `all` of them.
+Each name identifies the corresponding JavaScript global. It
 asserts that no execution of the program writes any slot of a named family:
 its global binding, its constructor's properties, its prototype object and
 properties (with `%ArrayIteratorPrototype%` for `Array` and
@@ -1950,6 +2259,12 @@ Sources containing statements without a runtime ESM declaration retain the
 runtime requirement.
 
 ## Vendor swap equivalence
+
+Vendor marks carry an `identity` label and level-specific configuration for
+`swap`, `partial_swap`, or `bundled_partial_swap`.
+Whole-chunk `swap` maps caller imports from vendor-local binding names to
+public export names before replacing the chunk; the partial modes rewrite
+only the selected exports.
 
 A `swap`, `partial_swap` or `bundled_partial_swap` mark is the author's
 promise that each replacement behaves like the bundled code it replaces, in
@@ -2097,6 +2412,16 @@ the declaration. Later writes to that binding do not replace the superclass
 captured by the class. Unsupported or uncertain heritage retains the generic
 fallback.
 
+For a superclass expression `(helper(value), base)` whose call result is
+discarded, the capture fallback need not publish argument values when the
+callee is a stable top-level function whose simple parameters and empty or
+literal-return body cannot inspect or retain them. The call arguments must be
+tracked lexical reads or primitive literals without spreads, and `base` must be
+an unmodified top-level function declaration with one known identity. The
+helper, base and all normal evaluation effects remain tracked.
+Rebinding, dynamic scope, defaults, other argument expressions or uncertain
+function identity keep the conservative heritage-input fallback.
+
 A pure initializer that calls a uniquely known local function can retain an
 unpublished callback graph in a fresh ordinary record without making that
 initializer a speculative reachability root. The function must have simple
@@ -2161,8 +2486,8 @@ is insufficient: an inherited data value can retain an unrepresented callback.
 This assertion can override conservative prototype-mutation census blockers;
 it does not declare the factory pure or native identities intact.
 
-Admission requires a direct unary call of the selected stable top-level hoisted
-factory with a fresh literal data record. The canonical AST check excludes
+Top-level admission requires a direct unary call of the selected stable
+top-level hoisted factory with a fresh literal data record. The canonical AST check excludes
 assignment/sequence-wrapped records, spreads, computed keys, accessors,
 `__proto__`, duplicate keys, array holes and other eager calls. Nested dense
 arrays, literal values, inline callbacks, method definitions and independently
@@ -2200,6 +2525,22 @@ the conservative path records one typed reason in
 `synchronous_execution.local_record_factory_rejections`: the refused record
 shape with its outermost property, or the checked-proof condition that failed
 (with the constructor check for `constructor_proof`).
+
+A direct unary call of that annotated factory inside a local wrapper may use
+the same assertion at its nested call site. The selected runtime target must be
+the exact hoisted factory; the already evaluated argument must be the exact
+fresh, settled plain-data object checked by the canonical AST record check.
+Template substitutions in this nested form must be initialized primitive
+bindings, so coercion cannot invoke user code. The factory must have a
+source-checked return-only constructor body with no other calls or writes;
+additional nested `new` allocations must be inert. A conditional or indirect
+callee, accessor, spread, possible argument reentry, mutated class or escaped
+factory stays on the conservative path. The prototype assertion is scoped to
+that invocation and to its checked class and input object, and its consumed
+properties are reported for that call. The wrapper and argument evaluation,
+constructor lexical reads and heap effects, subsequent calls, and any
+publication remain in the ordinary execution and dependency analysis. This
+nested receipt does not issue the top-level call-site purity certificate.
 
 An implicit local class constructor can also receive a source-derived
 construction certificate. The class must be a direct declaration in the same
@@ -2314,7 +2655,7 @@ effects.
 Guarded native call summaries share one checked projection for call timing
 and successful return values. The summarized operations, the argument counts
 and operand shapes they admit, their allocations, writes and return shapes are
-the rows of `facts/abstract_domain/builtins.rs`, each with its ECMA-262
+the rows of `analysis_domain/builtins.rs`, each with its ECMA-262
 citation. A call is admitted only when every coercion its row lists lands on a
 proven primitive or exact ordinary operand. A row returning a primitive
 gives its result's types; a row returning an argument keeps that
@@ -2326,6 +2667,15 @@ writes to its intrinsic/global family, including aliases and reflective writes,
 disable the row. Spreads and unsupported input shapes remain conservative.
 Callee and argument evaluation retain their effects and throws. These summaries
 neither classify calls as pure nor bypass their ordinary source-order constraints.
+
+## Binding-level member purity
+
+`pure_members: [make, wrap]` on a selected binding asserts purity for calls
+through those static member names when the arguments classify as pure.
+Sibling properties and callback timing retain their ordinary checks. The
+annotation applies only in its chunk; each importing chunk must annotate its
+own binding. It does not propagate through provider exports. Logical-module
+`annotations:` and `chunk_renames.annotations:` carry the same contract.
 
 ## Purity hint diagnostics
 
@@ -2343,9 +2693,12 @@ entry is inconclusive. Probe scope: <docs/purity_soundness.md#redundant-purity-h
 infer, for one exact source/spec pair. It runs the `spec validate` pass (the
 ordinary dry-run pipeline with the shared resolver and gate) once and reads each
 chunk's `spec_lint.json`, which `run` writes whenever it writes a report
-directory. Every finding has `rule: inferable_annotation`, the chunk, the
-annotation by authored identity (`kind` ∈ `purity_hint`, `admission_override`,
-`commuting_statements`) and a `verdict`:
+directory. Every finding has `rule: inferable_annotation`, the annotation by
+authored identity and a `verdict`. Chunk-scoped findings also name the chunk;
+program-wide findings omit it. The annotation's `kind` and its fields are
+defined by [`LintedAnnotation`](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/reports/spec_lint.rs).
+
+Verdicts are:
 
 - `inferable`: withholding the annotation leaves the dependency graph, and so
   the gate verdict and emitted order, unchanged. An unused
@@ -2746,23 +3099,15 @@ artifact bytes. Changing the selected declaration or premise invalidates saved
 analysis. Reports render the current authored selector and rationale even when
 the facts came from a saved artifact.
 
-| Input                                | Selected source                                                                                                                                                            | Asserted slots                                                              |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `text_encoder_empty`                 | Top-level simple binding initialized by direct bare zero-argument `new TextEncoder()`                                                                                      | Original global `TextEncoder` data binding                                  |
-| `map_empty`                          | Top-level simple binding initialized by direct bare zero-argument `new Map()`, or an object containing only such data fields                                               | Original global `Map` data binding at each selected construction            |
-| `weak_map_empty`                     | Top-level simple binding initialized by direct bare zero-argument `new WeakMap()`                                                                                          | Original global `WeakMap` data binding                                      |
-| `set_empty`                          | Top-level simple binding initialized by direct bare zero-argument `new Set()`                                                                                              | Original global `Set` data binding                                          |
-| `symbol`                             | Top-level simple binding initialized by a direct `Symbol(...)` call with zero or one syntactically primitive argument                                                      | `%Symbol%`                                                                  |
-| `symbol_for`                         | The same with `Symbol.for(...)`                                                                                                                                            | `%Symbol%`, `%Symbol.for%`                                                  |
-| `promise_resolve`                    | Top-level simple binding initialized by a zero-argument `Promise.resolve()`                                                                                                | `%Promise%`, `%Promise.resolve%`                                            |
-| `set_from_primitive_array`           | Top-level simple binding initialized by `new Set([primitive literals or earlier stable primitive bindings])` over a dense, nonspread array                                 | `%Set%`, `%Set.prototype%`, `%Array.prototype%`, `%ArrayIteratorPrototype%` |
-| `set_from_set_spread`                | `new Set([...seed, primitive literals])` in the same declaration as a selected `set_from_primitive_array` seed and every declarator between; all stay in one output module | Those slots and `%SetIteratorPrototype%`                                    |
-| `object_own_data_function_read`      | Top-level simple binding initialized by `Object.<name>`, a function-valued data property in the builtin summary table                                                      | `%Object%`, `%Object.<name>%`                                               |
-| `symbol_well_known_class_keys`       | Top-level simple class-variable initializer with direct `Symbol.asyncIterator`, `Symbol.asyncDispose` or `Symbol.dispose` computed ordinary method keys                    | `%Symbol%` and the exact `%Symbol.<name>%` at each selected read            |
-| `symbol_primitive_class_keys`        | The same direct class-key shape, allowing primitive own-data values installed by checked guarded fills                                                                     | Exact data reads yielding unknown primitives; no original-value identity    |
-| `array_spread_from_primitive_arrays` | Last declarator of a `const` whose earlier declarators are dense primitive arrays and whose initializer holds primitives and spreads of them                               | `%Array.prototype%`, `%ArrayIteratorPrototype%`                             |
-| `callee: object_freeze`              | Top-level function whose sole statement returns `Object.freeze(arg)` with one nonspread argument                                                                           | `%Object%`, `%Object.freeze%` at that call                                  |
-| `callee: set_empty_private_field`    | Stable top-level class with an implicit constructor and one private field initialized by zero-argument `new Set`                                                           | `%Set%` at that constructor                                                 |
+| Input                      | Selected source                                                                                                                            | Asserted slots                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `text_encoder_empty`       | Top-level simple binding initialized by direct bare zero-argument `new TextEncoder()`                                                      | Original global `TextEncoder` data binding                                  |
+| `map_empty`                | Top-level simple binding initialized by direct bare zero-argument `new Map()`, or an object containing only such data fields               | Original global `Map` data binding at each selected construction            |
+| `weak_map_empty`           | Top-level simple binding initialized by direct bare zero-argument `new WeakMap()`                                                          | Original global `WeakMap` data binding                                      |
+| `set_empty`                | Top-level simple binding initialized by direct bare zero-argument `new Set()`                                                              | Original global `Set` data binding                                          |
+| `symbol`                   | Top-level simple binding initialized by a direct `Symbol(...)` call with zero or one syntactically primitive argument                      | `%Symbol%`                                                                  |
+| `set_from_primitive_array` | Top-level simple binding initialized by `new Set([primitive literals or earlier stable primitive bindings])` over a dense, nonspread array | `%Set%`, `%Set.prototype%`, `%Array.prototype%`, `%ArrayIteratorPrototype%` |
+| `callee: object_freeze`    | Top-level function whose sole statement returns `Object.freeze(arg)` with one nonspread argument                                           | `%Object%`, `%Object.freeze%` at that call                                  |
 
 Every call is ordinary, nonoptional and uncomputed on an unshadowed global;
 other shapes, dynamic scope and positively identified writes to an asserted
@@ -2770,14 +3115,11 @@ slot anywhere in the analyzed program (alias, reflective, deferred,
 cross-chunk, restored) reject the input. Opaque receiver or key writes remain
 census witnesses covered by the assertion: a write to an apparently unrelated
 property can still run a setter or Proxy trap.
-The separate `symbol_primitive_class_keys` capability has the narrowly checked
-guarded-fill exception below and does not assert original native slots.
 
 `chunk_analysis_options.<consumer>.imported_primitive_array_spread_inputs` is
-a distinct exact-site author premise; it does not broaden
-`native_operation_inputs.array_spread_from_primitive_arrays`. Its consumer
-selector captures one or more stable placeholder names from a top-level simple
-array initializer containing only direct imported identifier spreads. Each
+a distinct exact-site author premise. Its consumer selector captures one or
+more stable placeholder names from a top-level simple array initializer
+containing only direct imported identifier spreads. Each
 operand names a configured provider chunk alias and source-selects the direct
 provider array declaration. The engine resolves the actual import/export edge
 and producer binding from the selected sources, and checks both parser-input
@@ -2803,9 +3145,8 @@ fields separately from source-derived import edges, producer declarations, and
 primitive slot kinds.
 
 A validated `symbol` site has an additional pure-initializer consequence only
-for direct `Symbol()` or `Symbol('literal')`; `symbol_for` requires exactly one
-direct string-literal argument. Other permitted primitive arguments retain
-their ordinary conversion and effect checks.
+for direct `Symbol()` or `Symbol('literal')`. Other permitted primitive
+arguments retain their ordinary conversion and effect checks.
 
 For `set_from_primitive_array`, an identifier element must resolve to the same
 canonical binding as one earlier direct top-level simple `var`, `let` or
@@ -2822,10 +3163,9 @@ emission allows, including reentry. It is not a snapshot: a later or deferred
 replacement could move before the site in an emitted schedule. At that site the
 slots' flags read author-asserted, and a consumer that would otherwise need the
 census takes the axiom instead, recording the input in
-`native_operation_input_uses` and its proof dependencies. A `promise_resolve`
-input applies only together with `host_behavior.reentry_free_operations:
-[promise_resolve]`. An asserted operation still evaluates its callee and
-arguments with their effects and throws; the input grants no family-wide
+`native_operation_input_uses` and its proof dependencies. An asserted operation
+still evaluates its callee and arguments with their effects and throws; the
+input grants no family-wide
 integrity, purity, return shape or guarantee at another site, and A11 remains
 the external obligation for code outside the analyzed program.
 
@@ -2902,75 +3242,6 @@ Shadowed or imported constructors and known contradicting global `Map` writes
 remain rejected. The object and its fields retain ordinary value and heap
 inference; the input does not make the selected binding a Map or certify heap
 locality, later collection behavior, or program-wide native integrity.
-
-`symbol_well_known_class_keys` selects one unambiguous direct top-level simple
-variable initialized by a class expression without `extends`, decorators or
-static blocks. At least one computed method key is required. Every computed
-key of that class must be an ordinary method key whose expression is exactly
-`Symbol.asyncIterator`, `Symbol.asyncDispose` or `Symbol.dispose`, with an
-unshadowed bare global `Symbol` receiver and uncomputed member access. The
-supported names must also have primitive own-data rows in the builtin table;
-other primitive properties, function/object properties, computed fields,
-computed accessors, aliases, wrappers and other computed expressions are
-rejected. For example:
-`var Stream = class { [Symbol.asyncIterator]() {} [Symbol.asyncDispose]() {} };`.
-
-The author promises the original global `Symbol` data binding and original
-selected own data properties at each exact key read in every admitted
-initialization schedule. The audited parser-input digest is required. Known
-writes to the global binding or a selected property anywhere in the analyzed
-program, including deferred and cross-chunk writes, contradict the input;
-opaque mutation witnesses remain under the author's audit. Each read has its
-own resolved record, site axiom, evidence and proof dependencies, including
-after saved-analysis restoration. The existing own-data-read proof governs
-callback timing and heap ordering at that read. Instance field initializers,
-method bodies and static field initializers retain their ordinary analysis.
-The input establishes no whole-class purity, class result shape, heap locality,
-future method behavior or integrity at another Symbol read.
-
-`symbol_primitive_class_keys` uses the same class shape and three supported
-property names, but asserts a different read contract: at every selected key
-read in every admitted initialization schedule, the unshadowed global `Symbol`
-read resolves through a data binding to an ordinary non-Proxy receiver and
-the selected own data property yields a primitive. The primitive may vary with preceding writes. Native Symbols and
-Symbol-valued polyfills qualify; no original well-known value or particular
-primitive type is certified. The parser-input digest remains required.
-
-This capability is separate from `IntrinsicIntact` and authorizes neither
-original native identity nor any other read or call. Its abstract result is an
-unknown primitive. Getter invocation and `ToPropertyKey` callbacks are ruled
-out only at the selected reads. Each read retains separate evidence and proof
-dependencies, including after saved-analysis restoration.
-
-Global `Symbol` replacements and other positively identified selected-slot
-writes in any analyzed chunk reject this input. The sole eligible selected-slot
-write is a direct top-level statement of this exact AST shape (either `!=` or
-`!==` is accepted), for one of the three supported property names:
-
-```js
-if (typeof Symbol.asyncDispose != "symbol")
-  try {
-    Symbol.asyncDispose = Symbol.for("Symbol.asyncDispose");
-  } catch {}
-```
-
-The receiver must be bare and unshadowed; the probe, assignment key and string
-argument must agree. There may be no alternate, additional guarded work, catch
-binding, nonempty catch, finally block or wrapper expressions. Recognition
-makes the write eligible under the author's final-read contract; it proves
-neither that installation succeeds nor that `Symbol.for` is original. The
-guard read, call, assignment/setter and catch retain their ordinary effects,
-and the raw native write census remains intact.
-
-The selected reads retain opaque external-heap observations and ordinary heap
-ordering with preceding and following writes. External storage has no unique
-source-allocation birth: its observation seeds the chunk's heap timeline before
-any source allocation, including conservative deferred observations. The
-required saved heap fact retains this obligation, and initializer completion
-cannot discharge it. Static initializers and deferred instance code remain
-ordinary; the capability grants no whole-class purity, class shape or heap
-locality. It may remove callback constraints while heap ordering still requires
-co-location.
 
 ### Bundle-owned globals
 
@@ -3739,6 +4010,26 @@ projection and invocation retain callback reach but do not transfer eligibility
 to their results. Interned capture keys may conservatively share revocation
 across distinct results; they never establish runtime equality or freshness.
 
+For an exact named import with an immutable provider binding and a complete
+static provider dependency closure excluding the importer, source value flow
+also uses the declared factory's fresh returned graph contract. Static members
+of such an import additionally require `namespace_independent_members` and the
+completed whole-source namespace-family privacy check: every use of each
+configured root must be a supported static independent-member read. Namespace
+aliases, exports, writes, optional/computed lookups and unlisted reads decline
+this sufficient proof; later flow-driven namespace admission cannot supply it.
+
+An eligible call has exactly one non-spread inline function/arrow argument or
+the immediate result of another eligible call. These nested calls cannot expose
+or mutate the inner fresh graph between its construction and the outer call.
+Allocation origins belonging to the importer cannot be the direct returned root.
+The refinement preserves unknown alternatives, callback containment, publication,
+argument evaluation, and all call effects. Aliases, named callbacks, projected
+members, inferred wrapper summaries, dynamic scope and provider closures reaching
+back into the importer retain ordinary source flow. Member reads may still expose
+the original callback, and mutation/rebinding guards remain in force. A call-site
+fresh result does not prove purity or perpetual privacy.
+
 `chunk_export_purity.<defining chunk>.inline_callback_factory_exports` is a
 narrower named-export contract. It applies only to calls with exactly one
 non-spread syntactic inline function or arrow callback. The provider must
@@ -3749,7 +4040,9 @@ same importer-state restriction above. The author audits provider and helper
 paths reachable for this admitted input shape; other overloads are unclaimed.
 Calls with a named callback, a retained factory result, spread arguments, or
 `new` use conservative callback timing. This contract is independent of purity
-and does not grant the broader `callback_factory_exports` composition rule.
+and does not grant the broader `callback_factory_exports` composition rule. The imported
+binding identity follows the ordinary export/import resolver, including local
+renames.
 
 ### Descriptor-copy returned wrappers
 
@@ -3849,33 +4142,10 @@ contract. Result mutation and later callback invocation/publication retain the
 ordinary synchronous-effect checks. No callback deferral assertion implies
 purity or permission to reorder argument evaluation.
 
-`debundle gate diagnose <binding>` provides a bounded source-backed trace for
-one ownership target through constraining promoted callback dependencies. Its
-supported rejection family is a matched imported namespace-member
-callback-factory signature rejected by a top-level static write to that member
-or a recognized alias, or by a computed-key write whose receiver is the
-namespace binding or a recognized alias, or by the exact namespace binding
-passed as a non-spread ordinary top-level call argument. The report names the
-matched signature and exact source witness: write receiver/property or call
-span/argument index, with a graph source-unit reference. An opaque-call label
-requires a matching `UnknownCallTarget` loss at the same owner and span; the
-guard alone does not prove a mutation occurred. A
-supported row also requires the promoted edge's callee source unit to match a
-statically resolved callback argument root from that exact signature.
-Unresolved callback arguments and source-unit mismatches are inconclusive. The
-report provides an explicit-path `inspect-source` command. Diagnose currently
-does not read or fingerprint the source input, so it does not emit a parsed
-statement ID or apply a possibly stale `SourceUnitOrdinal -> StatementId`
-crosswalk. Five rows are returned by
-default; `--all` requests exhaustive output, while query status summarizes all
-uniquely linked candidate edges regardless of the output limit. This is a
-local witness for this guard family, not a claim of a sole or globally earliest
-cause. Computed-key writes through other receiver expressions, other guard
-families, and absent promoted
-dependencies are inconclusive. Multiple candidate barriers at one source unit
-are also reported as an ambiguous link rather than cross-paired with callback
-dependencies. Configured overloads are included only when their arity and
-callback argument positions apply to the actual call.
+`debundle gate diagnose <binding>` gives a bounded, source-backed local witness
+for a namespace-member factory signature rejected by a supported write or
+publication guard; other guard families stay inconclusive. Supported shapes and
+output: [CLI § Gate queries](docs/cli.md#gate-queries).
 
 ### Retaining callbacks in constructed instances
 
@@ -3917,7 +4187,20 @@ timing. Extracting an instance member, invoking it or publishing the instance
 can expose every retained callback and its captures, including graphs returned
 by those callbacks. Argument evaluation and provider-private effects retain
 their normal checks and ordering. The contract does not assert construction
-purity: `pure_new_exports` or `purity: pure_new` requires its own audit.
+purity: `purity: pure_new` on the defining binding requires its own audit.
+
+### Callback-storage member hints
+
+`annotations.<export_name>.no_sync_callback_members` lists member names of an
+audited API that stores callback-like arguments without synchronously invoking
+them, such as `registry.register(fn)` or `state.set({ onDone() {} })`. It
+suppresses only the conservative "the callback may have run now" edge for inline
+functions, object literals containing functions, and first-order argument
+callbacks. Receiver, callee and non-callback arguments still evaluate and feed
+ordinary read/rebind/effect summaries; the call stays impure for S-chain
+ordering unless a separate purity hint applies. Reentry through callbacks
+already escaped to host code or available exports is not suppressed. Purity
+annotations alone never assert that callback arguments are deferred.
 
 ### Calls without synchronous reentry
 
@@ -4163,7 +4446,7 @@ with no arguments. Reassigned bindings and dynamic scopes remain opaque.
 ### Deferred browser-global publication
 
 `chunk_analysis_options.<chunk>.deferred_global_publications` names audited
-browser-global data slots, for example `{globalThis: [inspectState]}` or
+browser-global data slots, for example `{global_this: [inspectState]}` or
 `{window: [inspectState]}`. A listed slot must be an ordinary inert own data
 property, or an absent slot whose creation cannot invoke an inherited setter,
 at the write. The object must permit the write. No host, importer, or source
@@ -4201,7 +4484,7 @@ roots (`globalThis` or `window`) to literal string keys. For example:
 
 ```yaml
 non_reentrant_global_membership:
-  globalThis: [featureEnabled]
+  global_this: [featureEnabled]
 ```
 
 This separately certifies the host's `[[HasProperty]]` protocol at every admitted
@@ -4324,6 +4607,22 @@ a callback-pool record also gives the pool size. An `unsupported_construction`
 record names the first construction check that failed as a typed `rejection`
 (for example `field_may_exist_on_object_prototype` with the field, whose census
 entries are in `native_prototype_property_checks`); later checks may fail too.
+
+A complete pool of source-proved read-only lexical observers can contribute
+its may-reads without invocation replay or a pool-size loss. This requires
+current-prefix primitive-return evidence for every member; it preserves TDZ
+obligations and supplies no ordered-call or normal-completion certificate.
+Mixed and unsupported pools retain the bounded execution/fallback path.
+
+When a graph-level unresolved-call fallback expands a source-unit read closure,
+both its traversal and promoted effects use the indexed synchronous prefix for
+owners with complete callable coverage. A read only after a definite `await`
+cannot constrain module initialization through that callback. Closures created
+or published before suspension, callable getters, and paths that may skip an
+`await` retain their synchronous reads. Owners without complete coverage and
+dynamic lexical scope keep conservative lazy effects. The fallback still
+records its precision loss and all other reachable effect domains.
+
 `missing_call_result` identifies an ordered call whose synchronous-effect proof
 completed without supplying a return-value transfer. The body still truncates
 conservatively at that call. This does not report an unknown target or certify
@@ -4354,6 +4653,41 @@ site from another reason freshness was not established. This explanation does
 not change effect promotion.
 The ordered call-admission explanation does not change target admission,
 fallback effects, reachability, gate acceptance, or emitted JavaScript.
+
+An exact top-level call to a checked local constructor factory may receive a
+separate heap-locality receipt after ordinary synchronous execution completes.
+The receipt requires a single direct call with a fresh plain-data record
+argument, closed input values, stable local factory and class identities, and
+constructors whose checked bodies only retain arguments or read own fields of
+those fresh records. Implicit constructors with independently evaluated default
+fields are excluded. At that call site, the heap summary retains argument and
+callee evaluation, including nested allocations and reads, but does not treat
+retained arrays or captured callbacks as immediate reads and writes. The
+factory and constructor source bodies keep their conservative summaries for
+other calls. Prototype or getter uncertainty, an unknown call, incomplete
+execution, or an unsupported argument preserves the ordinary heap frontier.
+This receipt is independent of the call's purity certificate; later operations
+on retained values retain their own heap effects.
+
+A checked factory result kept in one private top-level binding may also retain
+its known own data field across a single direct member read in another
+top-level binding initializer. This requires that the receiver binding has no
+other reference, write, export, alias, or dynamic-scope use, and that the read
+executes eagerly once rather than inside a callable. Only that read avoids
+publishing the receiver through unrelated class accessors. A later or repeated
+read, a field deletion or redefinition, or a read of an actual accessor keeps
+the ordinary conservative effects. An abstract instance shape alone does not
+prove that an own field still exists.
+
+The same private own-field check can discharge the classifier's member-read
+purity reason at the exact evaluated top-level read site. The completed owner
+must have no unknown call, precision loss, or uninitialized read, and every
+joined execution path must carry that read's proof. The discharge removes only
+one matching member-read reason at that span; other reads, calls, and writes
+retain their purity obligations. A conditional or short-circuited read without
+proof on every path keeps the conservative reason. A read nested under a
+conditional expression, short-circuit or logical assignment, or optional
+chain cannot mint this receipt even if one abstract execution visits it.
 
 An annotated local constructor-factory call kept on the conservative path records
 its first typed refusal in `synchronous_execution.local_record_factory_rejections`.
@@ -4481,28 +4815,36 @@ empty.
 
 ## Realizability cut explanations
 
-When the full intra-chunk import graph is acyclic, entry imports prefer each
-module's earliest source unit. Dependency traversal still evaluates imported
-modules first. Cyclic graphs retain their rescue order except for entry-only
-leaves: modules imported only by entry with no imports of their own. These leaves
-can be interleaved by source unit without changing other modules' relative
-order. The candidate's exact emitted order still requires the ordinary
-relocation assessment.
+Assignment validation retains a concrete ordered import schedule for entry and
+all emitted modules, derived from the supplied chunk priority. Its target sets must exactly cover canonical intra-chunk
+imports, including phantom imports and entry's universal fanout. Gate validation,
+candidate translation/effect sweeps and accepted emission consume that same
+schedule. Canonical targets with no direct binding reference receive phantom
+side-effect imports, including deferred closure dependencies. Accepted output
+checks exact target equality. `--emit-on-rejection` can instead lower a marked
+reading-only tree under that same rejected priority; that rejected tree is
+not a certified schedule or an accepted program.
+
+The verifier checks the full concrete witness without solving schedule
+existence. The [construction proof](docs/placement_algorithm.md) separately
+states the complete family supported by residual proposals.
 
 Each `cycles.json` entry names its `rejection`. `mutual_constraining_cycle`
-is a Pass-1 cycle of constraining edges. `esm_evaluation_tdz` is a Pass-2 TDZ
-proved under the materializer's linker order. Pass 2 runs only when Pass 1
-finds no cycle: a cyclic constraining subgraph has no linker order, hence no
-import order to check. A rejection with Pass-1 cycles instead adds
-`tdz_after_collapsing_pass_one` entries: Pass 2 on the same assignment with
-each Pass-1 SCC collapsed into one module, listing the original modules. They
-show what would still block once the Pass-1 SCCs are co-located; they are
-conditional and do not change the verdict. The bail summary opens with the
-Pass-1 root cause and labels each cycle's pass; `gate list` and
-`gate describe` show the same label.
+is a Pass-1 cycle of constraining edges. A Pass-2 `esm_evaluation_tdz` rejection
+identifies an at-init/order obligation violated by the supplied witness; it does
+not prove that no other priority works. Pass-2 cycle diagnoses are reported only when Pass 1 has no
+blocking cycle. A rejection with Pass-1 cycles instead adds
+`tdz_after_collapsing_pass_one` entries: Pass 2 on the assignment with each
+Pass-1 SCC collapsed into one module, listing the original modules. They show
+what blocks under the contracted supplied priority once the Pass-1 SCCs are co-located; they are conditional
+and do not change the verdict. The bail summary opens with the Pass-1 root cause
+and labels each cycle's pass; `gate list` and `gate describe` show the same
+label.
 
-Every blocking SCC in `cycles.json` carries a `cut`: the constraining edges
-whose removal (co-locating each binding pair) makes the SCC realizable. Each
+Every blocking SCC in `cycles.json` carries a `cut` naming constraining
+obligations implicated by the rejection. Co-locating their endpoints changes
+the assignment and requires rechecking the complete ownership and priority;
+the diagnostic does not promise that those edits repair all other obligations. Each
 cut edge names both module endpoints (`from`, `to`), both actual source-unit
 endpoints (`from_source_unit_id`, `to_source_unit_id`, matching graph node IDs
 and the dependency edge's source and target), the binding labels
@@ -4597,7 +4939,7 @@ they do not assert that every reported dependency executes synchronously.
 ## Native collection callback effects
 
 Direct native calls and constructions the interpreter can summarize without
-running user code are the rows of `facts/abstract_domain/builtins.rs`
+running user code are the rows of `analysis_domain/builtins.rs`
 (§ Synchronous analysis limits). Array iteration methods are that file's
 `ITERATION_ROWS`; `push` has no row yet.
 

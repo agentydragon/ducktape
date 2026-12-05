@@ -3,7 +3,7 @@
 use debundle_e2e_graph_support::GraphFixture;
 use std::fs;
 
-use debundle_e2e_support::write_text_file;
+use debundle_e2e_support::{process, write_text_file};
 use serde_json::{Value, json};
 
 fn module(fixture: &GraphFixture, path: &str) -> serde_yaml::Value {
@@ -40,7 +40,7 @@ fn module_readers_agree_on_invalid_yaml() {
     let before = fs::read(&malformed).unwrap();
     let mut merge = fixture.process(&["modules", "merge", "--target", "b", "a", "--no-verify"]);
     merge.env_remove("DEBUNDLE_GRAPH");
-    let output = merge.output().unwrap();
+    let output = process::debundle_output(&mut merge).unwrap_or_else(|err| panic!("{err}"));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(stderr.contains("a.yaml"), "{stderr}");
@@ -54,7 +54,7 @@ fn malformed_member_selector_remains_listable_and_renamable() {
         "const value = 1; console.log(value);",
         &[(
             "value.yaml",
-            "members: [{name: OldName, selector: {binding: {name: value}, cross_ref: {references: Anchor}}}]",
+            "members: [{name: OldName, selector: {binding: {name: value}, reads_member: {member: anchor}}}]",
         )],
     );
 
@@ -72,8 +72,8 @@ fn malformed_member_selector_remains_listable_and_renamable() {
     assert_eq!(doc["members"][0]["name"], "NewName");
     assert_eq!(doc["members"][0]["selector"]["binding"]["name"], "value");
     assert_eq!(
-        doc["members"][0]["selector"]["cross_ref"]["references"],
-        "Anchor"
+        doc["members"][0]["selector"]["reads_member"]["member"],
+        "anchor"
     );
 
     let validation = fixture.command(&["spec", "selector-debt"]);
@@ -183,7 +183,7 @@ fn source_template_identifiers_have_a_spec_inventory_on_lookup_miss() {
 #[test]
 fn list_reports_source_capture_direct_and_structural_identities_separately() {
     let fixture = GraphFixture::new(
-        "const rawValue = 7; class Anchor { value() { return 8; } } const helper = Anchor; console.log(rawValue, new helper().value()); export { Anchor, helper };",
+        "const rawValue = 7; class Anchor { value() { return 8; } } const helper = Anchor.prototype; console.log(rawValue, helper.value()); export { Anchor, helper };",
         &[
             (
                 "values.yaml",
@@ -195,7 +195,7 @@ fn list_reports_source_capture_direct_and_structural_identities_separately() {
             ),
             (
                 "helper.yaml",
-                "members: [{name: Helper, selector: {cross_ref: {aliases: AnchorClass}}}]",
+                "members: [{name: Helper, selector: {reads_member: {member: prototype, object: AnchorClass, kind: variable_declarator}}}]",
             ),
         ],
     );
@@ -227,7 +227,7 @@ fn list_reports_source_capture_direct_and_structural_identities_separately() {
     assert_eq!(
         structural,
         &json!({
-            "identity": {"kind": "structural_member", "selector": "members.cross_ref"},
+            "identity": {"kind": "structural_member", "selector": "reads_member"},
             "readable_name": "Helper",
             "module": "helper",
             "orphan": true,
@@ -246,11 +246,7 @@ fn list_reports_source_capture_direct_and_structural_identities_separately() {
     // Smoke run of the text renderer, which has no other coverage; identities
     // are asserted structurally above.
     let text = fixture.command(&["bindings", "list", "--format", "text"]);
-    assert!(
-        text.status.success(),
-        "{}",
-        String::from_utf8_lossy(&text.stderr)
-    );
+    process::assert_success(&text);
     let text = String::from_utf8(text.stdout).unwrap();
     for module in ["anchor", "helper", "values"] {
         assert!(text.contains(module), "{text}");
@@ -258,7 +254,7 @@ fn list_reports_source_capture_direct_and_structural_identities_separately() {
 
     let rename = fixture.json(&["bindings", "rename", "Helper", "RenamedHelper"]);
     assert_eq!(rename["identity"]["kind"], "structural_member");
-    assert_eq!(rename["identity"]["selector"], "members.cross_ref");
+    assert_eq!(rename["identity"]["selector"], "reads_member");
     assert!(rename.get("binding").is_none());
 }
 
@@ -336,12 +332,8 @@ fn rename_batch_swaps_members_and_source_matches_without_graph() {
         if dry_run {
             command.arg("--dry-run");
         }
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let output = process::debundle_output(&mut command).unwrap_or_else(|err| panic!("{err}"));
+        process::assert_success(&output);
         let report: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(
             report["action"],
@@ -428,6 +420,10 @@ fn rename_batch_chains_noops_and_alias_replay() {
         rename_batch(&shorthand, r#"[{"sym":"a","readable":"a"}]"#)["renames_applied"],
         0
     );
+    // The positional form follows the same current-name rule and keeps shorthand bytes intact.
+    let single = shorthand.json(&["bindings", "rename", "a", "a"]);
+    assert_eq!(single["action"], "unchanged");
+    assert!(single["files_written"].as_array().unwrap().is_empty());
     assert_eq!(fs::read(shorthand.modules.join("m.yaml")).unwrap(), before);
 }
 
@@ -450,6 +446,15 @@ fn rename_batch_preflight_rejects_collisions_and_invalid_requests() {
         &fixture.modules.join("a.yaml"),
         "members: [{name: Alpha, selector: {binding: {name: a}}}]\nannotations: {Orphan: {note: retained}}",
     );
+    for verification in [&[][..], &["--no-verify"][..]] {
+        let mut args = vec!["bindings", "rename", "a", "Orphan"];
+        args.extend(verification);
+        fixture.assert_rejected_unchanged_without_graph(&args, &[]);
+    }
+    for readable in [" ", "Readable:Name"] {
+        fixture
+            .assert_rejected_unchanged_without_graph(&["bindings", "rename", "a", readable], &[]);
+    }
     for json in [
         r#"[{"sym":"a","readable":"Beta"}]"#,
         r#"[{"sym":"a","readable":"Alpha"},{"sym":"b","readable":"Alpha"}]"#,
@@ -519,7 +524,6 @@ fn rename_batch_preflight_rejects_collisions_and_invalid_requests() {
 
 #[test]
 fn rename_batch_reads_stdin_and_renders_each_format() {
-    use std::io::Write;
     use std::process::Stdio;
     let fixture = GraphFixture::new(
         "const a = 1; console.log(a);",
@@ -540,19 +544,13 @@ fn rename_batch_reads_stdin_and_renders_each_format() {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = process.spawn().unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(br#"[{"sym":"a","readable":"Readable"}]"#)
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let output = debundle_e2e_support::process::output_with_input(
+            &mut process,
+            br#"[{"sym":"a","readable":"Readable"}]"#,
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        debundle_e2e_support::process::assert_debundle_invariants(&output);
+        debundle_e2e_support::process::assert_success(&output);
         if format == "text" {
             assert!(!output.stdout.is_empty());
         } else {
@@ -582,13 +580,10 @@ fn rename_batch_names_only_verdict_does_not_validate_template_references() {
         ],
     );
     let validate = || {
-        let output = debundle_e2e_support::run_source_only_validate(
+        debundle_e2e_support::run_source_only_validate_json(
             &fixture.modules,
             &fixture.source_path(),
-            &["--format", "json"],
-        );
-        assert!(output.status.success(), "{}", output.stderr);
-        serde_json::from_str::<Value>(&output.stdout).unwrap()
+        )
     };
     let before = validate();
     assert_eq!(
@@ -621,12 +616,37 @@ fn assign_moves_source_match_claim_and_annotation() {
         )],
     );
     let before = fs::read(fixture.modules.join("src.yaml")).unwrap();
-    let args = ["bindings", "assign", "Alpha:dest:Foo"];
-    assert_eq!(
-        fixture.json(&["bindings", "assign", "Alpha:dest:Foo", "--dry-run"])["action"],
-        "dry-run"
+    let config = fixture.root().join("spec_config.yaml");
+    let config_before = fs::read(&config).unwrap();
+    fixture.assert_rejected_unchanged(
+        &["bindings", "assign", "Alpha:dest:Foo"],
+        &["supply --import-order"],
     );
+    let incomplete = fixture.write_final_import_order(&["src"]);
+    fixture.assert_rejected_unchanged(
+        &[
+            "bindings",
+            "assign",
+            "Alpha:dest:Foo",
+            "--import-order",
+            incomplete.to_str().unwrap(),
+        ],
+        &["every emitted nonentry module exactly once"],
+    );
+    assert_eq!(fs::read(&config).unwrap(), config_before);
+    let order = fixture.write_final_import_order(&["src", "dest"]);
+    let args = [
+        "bindings",
+        "assign",
+        "Alpha:dest:Foo",
+        "--import-order",
+        order.to_str().unwrap(),
+    ];
+    let mut preview = args.to_vec();
+    preview.push("--dry-run");
+    assert_eq!(fixture.json(&preview)["action"], "dry-run");
     assert_eq!(fs::read(fixture.modules.join("src.yaml")).unwrap(), before);
+    assert_eq!(fs::read(&config).unwrap(), config_before);
     assert!(!fixture.modules.join("dest.yaml").exists());
     assert_eq!(fixture.json(&args)["moves_applied"], 1);
     let source = module(&fixture, "src.yaml");
@@ -648,8 +668,15 @@ fn assign_splits_source_match_claim_for_independent_bindings() {
             "source_matches: [{match: 'console.log(a + b);', bindings: [{local: a, name: Alpha}, {local: b, name: Beta}], note: shared pattern}]\nannotations: {Alpha: {note: first}, Beta: {note: second}}\n",
         )],
     );
+    let order = fixture.write_final_import_order(&["src", "dest"]);
     assert_eq!(
-        fixture.json(&["bindings", "assign", "Alpha:dest"])["moves_applied"],
+        fixture.json(&[
+            "bindings",
+            "assign",
+            "Alpha:dest",
+            "--import-order",
+            order.to_str().unwrap()
+        ])["moves_applied"],
         1
     );
     let source = module(&fixture, "src.yaml");
@@ -672,12 +699,27 @@ fn assign_moves_atomic_source_match_group_in_one_batch() {
             "source_matches: [{match: 'function b() { a = 1; }', bindings: [{local: a, name: Alpha}, {local: b, name: Beta}]}]",
         )],
     );
+    let order = fixture.write_final_import_order(&["src", "dest"]);
     fixture.assert_rejected_unchanged(
-        &["bindings", "assign", "Alpha:dest"],
+        &[
+            "bindings",
+            "assign",
+            "Alpha:dest",
+            "--import-order",
+            order.to_str().unwrap(),
+        ],
         &["splits one or more atomic groups"],
     );
+    let order = fixture.write_final_import_order(&["dest"]);
     assert_eq!(
-        fixture.json(&["bindings", "assign", "Alpha:dest", "Beta:dest"])["moves_applied"],
+        fixture.json(&[
+            "bindings",
+            "assign",
+            "Alpha:dest",
+            "Beta:dest",
+            "--import-order",
+            order.to_str().unwrap()
+        ])["moves_applied"],
         2
     );
     assert!(!fixture.modules.join("src.yaml").exists());
@@ -757,11 +799,13 @@ fn positional_and_json_batches_create_one_canonical_destination() {
             &batch,
             r#"[{"sym":"a","module":"UI/Widgets","readable":"Alpha"},{"sym":"b","module":"ui/widgets"}]"#,
         );
-        let args = if batch_json {
+        let mut args = if batch_json {
             vec!["bindings", "assign", "--batch", batch.to_str().unwrap()]
         } else {
             vec!["bindings", "assign", "a:UI/Widgets:Alpha", "b:ui/widgets"]
         };
+        let order = fixture.write_final_import_order(&["ui/widgets"]);
+        args.extend(["--import-order", order.to_str().unwrap()]);
         let before: Vec<_> = ["src/a.yaml", "src/b.yaml"]
             .into_iter()
             .map(|path| (path, fs::read(fixture.modules.join(path)).unwrap()))
@@ -795,6 +839,34 @@ fn positional_and_json_batches_create_one_canonical_destination() {
 }
 
 #[test]
+fn assign_batch_rejects_proposal_report_object_without_writes() {
+    let fixture = GraphFixture::new("const value = 1;\nconsole.log(value);\n", &[]);
+    let assignments = fixture.root().join("assignments.json");
+    fs::write(
+        &assignments,
+        serde_json::to_vec(&json!({
+            "proposals": [{
+                "proposed_module_id": "auto_partition_0001",
+                "binding_ids": ["value"]
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    // `bindings assign --batch` is still supported, but requires explicit rows.
+    fixture.assert_rejected_unchanged(
+        &[
+            "bindings",
+            "assign",
+            "--batch",
+            assignments.to_str().unwrap(),
+        ],
+        &["top-level array"],
+    );
+}
+
+#[test]
 fn move_and_unassign_annotations_preserve_only_intentionally_retained_modules() {
     for comment in ["", "comment: keepalive\n"] {
         let yaml = format!(
@@ -804,7 +876,19 @@ fn move_and_unassign_annotations_preserve_only_intentionally_retained_modules() 
             "const a = 1; console.log(a);",
             &[("src.yaml", &yaml), ("unrelated.yaml", "members: []")],
         );
-        fixture.json(&["bindings", "assign", "a:dest:Readable"]);
+        let owners = if comment.is_empty() {
+            vec!["unrelated", "dest"]
+        } else {
+            vec!["src", "unrelated", "dest"]
+        };
+        let order = fixture.write_final_import_order(&owners);
+        fixture.json(&[
+            "bindings",
+            "assign",
+            "a:dest:Readable",
+            "--import-order",
+            order.to_str().unwrap(),
+        ]);
         assert_eq!(
             fixture.modules.join("src.yaml").exists(),
             !comment.is_empty()
@@ -896,6 +980,11 @@ fn automatic_cleanup_preserves_module_notes_but_explicit_delete_can_remove_them(
             let yaml =
                 format!("note: {note:?}\nmembers: [{{selector: {{binding: {{name: a}}}}}}]\n");
             let fixture = GraphFixture::new("const a = 1; console.log(a);", &[("src.yaml", &yaml)]);
+            let order = fixture.write_final_import_order(&["src", "dest"]);
+            let mut edit = edit.clone();
+            if edit[1] == "assign" {
+                edit.extend(["--import-order", order.to_str().unwrap()]);
+            }
             let mut preview = edit.clone();
             preview.push("--dry-run");
             let report = fixture.json(&preview);

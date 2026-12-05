@@ -4,18 +4,19 @@
 //! (`RenameLedger::mint`, seeded with the body's binding names); the
 //! minted `original → fresh` renames are submitted into the same ledger
 //! (scope: that plan's `Module`, origin: `ImportInduced`) and applied
-//! from the sealed projection in `lower_single_plan`.
+//! from the sealed projection in `prepare_module_emission`.
 
 use super::import_emit::{
     disambiguate_import_locals, disambiguate_residual_entry_import_locals, import_decl_for_plan,
 };
 use crate::imports::EntryExport;
-use crate::rename_ledger::{RenameIntent, RenameLedger, RenameOrigin, RenameScope};
-use analysis::{ModuleId, top_level_id};
+use analysis::ModuleId;
 use anyhow::{Result, bail};
 use binding_targets::declaration_name_strings;
 use gate::AssignmentAnalysis;
 use js_ast::import_decl_module_item;
+use js_ast::top_level_id;
+use rename_ledger::{RenameIntent, RenameLedger, RenameOrigin, RenameScope};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use swc_ecma_ast::*;
 
@@ -54,8 +55,8 @@ impl ImportLocalRenameSink<'_> {
 /// tagged with the provider's `ModuleId`. UNSORTED — the caller
 /// merges these with phantom side-effect imports and the
 /// residual-entry import and orders the whole list through the
-/// shared `EsmImportOrder::sort_module_imports` (the same rule the
-/// realizability gate's evaluation simulator applies), so the
+/// verified `EsmImportSchedule` retained by assignment analysis (the same
+/// concrete target lists checked by the realizability gate), so the
 /// emitted order and the gate's predicted order cannot diverge.
 ///
 /// Providers are processed in ascending index order so import-local
@@ -93,36 +94,35 @@ pub(crate) fn cross_module_imports_for_plan(
         .collect()
 }
 
-/// Build `import "./<provider>.js";` (side-effect-only, no
-/// specifiers) for each phantom provider, tagged with the provider's
-/// `ModuleId`. The phantom imports surface ducktape's at-init
-/// promotion constraints as real ESM imports so the linker's
-/// DFS visits the providers as dependencies of this module — needed
-/// because the actual bindings being read live in residual function
-/// decls (e.g. a top-level helper → another helper → reads a
-/// logger binding), so the per-module emit path never adds an explicit
-/// import for the logger binding in the consuming module on its own.
-///
-/// UNSORTED — the caller merges these with the cross-module binding
-/// imports and the residual-entry import and orders the whole list
-/// through the shared `EsmImportOrder::sort_module_imports`,
-/// mirroring the gate simulator's neighbor order exactly.
+/// Emit side-effect imports for canonical C/I targets lacking binding imports.
+/// The caller sorts these together with binding imports using the concrete
+/// retained schedule. Entry is a valid target too; importing the active root
+/// is an ESM traversal no-op but must still appear in the verified target list.
 pub(crate) fn phantom_side_effect_imports(
     from_file: &str,
+    entry_file: &str,
     phantom_providers: BTreeSet<usize>,
     assignment_analysis: &AssignmentAnalysis,
 ) -> Vec<(ModuleId, ModuleItem)> {
+    let entry = assignment_analysis
+        .assignment()
+        .entry_destination()
+        .module_id();
     phantom_providers
         .into_iter()
-        .filter_map(|provider_index| {
-            let provider = assignment_analysis
-                .inputs()
-                .planned_module(ModuleId(provider_index))?;
-            let source = super::import_emit::relative_source(from_file, &provider.target_file);
-            Some((
-                ModuleId(provider_index),
-                import_decl_module_item(Vec::new(), &source),
-            ))
+        .map(|provider_index| {
+            let module = ModuleId(provider_index);
+            let target_file = if module == entry {
+                entry_file
+            } else {
+                &assignment_analysis
+                    .inputs()
+                    .planned_module(module)
+                    .expect("scheduled nonentry module has an emitted plan")
+                    .target_file
+            };
+            let source = super::import_emit::relative_source(from_file, target_file);
+            (module, import_decl_module_item(Vec::new(), &source))
         })
         .collect()
 }

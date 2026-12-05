@@ -1,22 +1,16 @@
 ---
 name: debundle_intake
-description: Turn `debundle modules propose` output into named, dispatchable seed clusters for debundle lane workers. Use for reading factorizer proposals, lightly grounding source meaning, choosing tentative destinations, and producing seeds.json without editing the spec or running gates.
+description: Ground a checked debundle placement plan in source meaning and prepare one named worker packet. Use for reviewing discovered groups, semantic destinations and binding names without editing the spec or running gates.
 ---
 
 # Debundle Intake
 
-Turn residual planner proposals into named seed packets. Inputs are the
-proposal JSON, matching graph/modules/source, project conventions, and a scratch
-directory. Intake does not edit YAML, run gate/regeneration commands, or
-integrate branches.
+Use the checked placement plan, matching graph and source, and project
+conventions to [prepare one seed packet](references/docs/planning.md#prepare-seeds)
+in the adapter's scratch directory. Intake reviews source and writes the
+packet. Workers own YAML edits, gate runs and regeneration.
 
-Read [prepare seeds](references/docs/planning.md#prepare-seeds) for readiness,
-dependency-closure handling, source-grounding scope, ordering, and the
-`seeds.json` format. Use the [task chooser](references/README.md#choose-a-task)
-for source inspection. A graph-ready proposal still needs the worker's selector
-proof and edit gate.
-
-Return named packets, blocked/ambiguous proposals, and architecture questions.
-Keep source reading focused; route destination decisions needing broad
-architectural discovery to the architect. If Debundle blocks the task, follow
-the [bug reproduction workflow](references/docs/bug_reproductions.md).
+Keep companion moves together. Attach destination evidence, suggested names
+and unresolved questions. Return a changed destination to planning for a new
+complete check. Route broad ownership questions to the architect and tooling
+blockers through the [bug reproduction workflow](references/docs/bug_reproductions.md).

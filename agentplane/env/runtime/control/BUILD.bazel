@@ -13,8 +13,9 @@ go_library(
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
         "//agentplane/env/runtime/execution:executor_go_proto",
-        "//agentplane/environment_runtime_transport",
         "//agentplane/grpc/streaming",
+        "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/net/peertls",
         "//agentplane/observability",
         "//agentplane/proto:environment_runtime_state_go_proto",
         "@io_opentelemetry_go_otel//attribute",
@@ -36,9 +37,11 @@ go_test(
     race = "on",
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
-        "//agentplane/environment_runtime_transport",
+        "//agentplane/net/peertls",
         "//agentplane/proto:environment_runtime_state_go_proto",
+        "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//metadata",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",
     ],
@@ -49,8 +52,6 @@ proto_library(
     srcs = ["environment_runtime.proto"],
     deps = [
         "//agentplane/proto:environment_runtime_state_proto",
-        "//agentplane/proto:event_log_proto",
-        "//agentplane/proto:identity_proto",
         "//agentplane/proto:session_proto",
         "@protobuf//:empty_proto",
         "@protobuf//:timestamp_proto",
@@ -81,8 +82,6 @@ go_proto_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/proto:environment_runtime_state_go_proto",
-        "//agentplane/proto:event_log_go_proto",
-        "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "@org_golang_google_protobuf//types/known/emptypb",
         "@org_golang_google_protobuf//types/known/timestamppb",

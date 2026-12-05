@@ -18,7 +18,7 @@
 //! write-after-write. Any feedback arc set that breaks the SCC cuts at
 //! least one arc of each shape.
 
-use debundle_e2e_graph_support::{FixtureGraphExt, assert_cycle_edge_source_units};
+use debundle_e2e_graph_support::{FixtureGraphExt, assert_cycle_edge_source_units, node_declaring};
 use debundle_e2e_support::*;
 use serde_json::{Value, json};
 
@@ -32,7 +32,7 @@ console.log(alpha, beta, probe, gamma, globalThis.tag);
 export { alpha, beta, probe, gamma };
 "#,
         vec![
-            logical_module("mod_a", &[Member::new("alpha"), Member::new("gamma")]),
+            logical_module("mod_a", &binding_members(["alpha", "gamma"])),
             logical_module("mod_b", &[Member::new("beta")]),
             logical_module("mod_c", &[Member::new("probe")]),
         ],
@@ -52,15 +52,10 @@ console.log(first, probe, last);
 export { first, probe, last };
 "#,
         vec![
-            logical_module("mod_a", &[Member::new("first"), Member::new("last")]),
+            logical_module("mod_a", &binding_members(["first", "last"])),
             logical_module(
                 "mod_b",
-                &[
-                    Member::new("captured"),
-                    Member::new("composed"),
-                    Member::new("touch"),
-                    Member::new("probe"),
-                ],
+                &binding_members(["captured", "composed", "touch", "probe"]),
             ),
         ],
     )
@@ -79,7 +74,7 @@ console.log(alpha, beta, observed, gamma, globalThis.tag);
 export { alpha, beta, observed, gamma };
 "#,
         vec![
-            logical_module("mod_a", &[Member::new("alpha"), Member::new("gamma")]),
+            logical_module("mod_a", &binding_members(["alpha", "gamma"])),
             logical_module("mod_b", &[Member::new("beta")]),
             logical_module(
                 "mod_c",
@@ -117,7 +112,7 @@ fn conflicts(cause: &Value) -> &Vec<Value> {
 
 #[test]
 fn cut_names_the_written_cell_and_both_summarized_endpoints() {
-    let rejected = run_rejection_fixture(dataflow_cycle_fixture());
+    let rejected = run_rejection_fixture_with_graphs(dataflow_cycle_fixture());
     let cycles = rejected.cycles();
     let tag_cell = json!({ "kind": "global_prop", "key": "tag" });
     let edge = cut_edges(&cycles)
@@ -154,7 +149,7 @@ fn cut_names_the_written_cell_and_both_summarized_endpoints() {
 
 #[test]
 fn cut_names_the_opaque_barrier_and_its_unknown_call() {
-    let rejected = run_rejection_fixture(dataflow_cycle_fixture());
+    let rejected = run_rejection_fixture_with_graphs(dataflow_cycle_fixture());
     let cycles = rejected.cycles();
     let opaque = json!({
         "kind": "opaque_barrier",
@@ -198,13 +193,9 @@ fn cut_names_the_opaque_barrier_and_its_unknown_call() {
 
     // Keep the original cut fixture stable: adding captured arrays changes
     // its binding timelines and therefore which edges the feedback cut picks.
-    let heap_rejected = run_rejection_fixture(heap_frontier_cycle_fixture());
+    let heap_rejected = run_rejection_fixture_with_graphs(heap_frontier_cycle_fixture());
     let heap_graph = heap_rejected.dependency_graph();
-    let probe_node = heap_graph
-        .nodes
-        .iter()
-        .find(|node| node.declared_bindings.iter().any(|b| b.binding == "probe"))
-        .expect("probe source unit");
+    let probe_node = node_declaring(&heap_graph, "probe");
     let execution = serde_json::to_value(&probe_node.synchronous_execution)
         .expect("synchronous execution serializes");
     let heap = &execution["heap_frontier"];
@@ -277,7 +268,7 @@ fn cut_names_the_opaque_barrier_and_its_unknown_call() {
     );
     assert!(described.contains("array contents #"), "{described}");
 
-    let pure_rejected = run_rejection_fixture(pure_wrapper_heap_frontier_fixture());
+    let pure_rejected = run_rejection_fixture_with_graphs(pure_wrapper_heap_frontier_fixture());
     let pure_cycles = pure_rejected.cycles();
     assert_eq!(
         pure_cycles[0]["rejection"], "mutual_constraining_cycle",
@@ -332,7 +323,7 @@ fn cut_names_the_opaque_barrier_and_its_unknown_call() {
 /// carries the allocation's heap evidence independently of purity.
 #[test]
 fn heap_content_cut_edges_explain_pure_allocation_targets() {
-    let rejected = run_rejection_fixture(FixtureOpts::new(
+    let rejected = run_rejection_fixture_with_graphs(FixtureOpts::new(
         r#"const items = [];
 const marks = [];
 const count = items.length;
@@ -341,8 +332,8 @@ console.log(items, marks, count, back);
 export { items, marks, count, back };
 "#,
         vec![
-            logical_module("mod_a", &[Member::new("items"), Member::new("back")]),
-            logical_module("mod_b", &[Member::new("marks"), Member::new("count")]),
+            logical_module("mod_a", &binding_members(["items", "back"])),
+            logical_module("mod_b", &binding_members(["marks", "count"])),
         ],
     ));
     let cycles = rejected.cycles();
@@ -433,7 +424,7 @@ export { items, marks, count, back };
 
 #[test]
 fn gate_cut_query_carries_the_same_explanations() {
-    let rejected = run_rejection_fixture(dataflow_cycle_fixture());
+    let rejected = run_rejection_fixture_with_graphs(dataflow_cycle_fixture());
     let graph = rejected
         .report_root
         .join("static/app/dependency_graph.json.gz");

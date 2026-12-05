@@ -5,14 +5,15 @@ and a page of transactions straight off the SDK client. Verifies the creds and t
 SDK call path run cleanly.
 
 Run:
-    set -a; source finance/plaid/db/.creds.env; set +a
-    bb run //finance/plaid/db:sandbox_smoke_bin
+    PLAID_ENV=sandbox bb run //finance/plaid/db:sandbox_smoke_bin
+
+Run from the repository root with sandbox credentials available to `dev_creds.load()`; see
+`finance/plaid/db/README.md` for the SOPS file and environment-variable options.
 """
 
 import logging
 
 from plaid.model.accounts_get_request import AccountsGetRequest
-from plaid.model.item_public_token_exchange_request import ItemPublicTokenExchangeRequest
 from plaid.model.products import Products
 from plaid.model.sandbox_public_token_create_request import SandboxPublicTokenCreateRequest
 from plaid.model.transactions_sync_request import TransactionsSyncRequest
@@ -37,9 +38,7 @@ def main() -> None:
         logger.info("public_token=%s…", public_token[:24])
 
         logger.info("exchanging for access_token …")
-        access_token = api.item_public_token_exchange(
-            ItemPublicTokenExchangeRequest(public_token=public_token)
-        ).access_token
+        access_token = api.exchange_public_token(public_token).access_token
         logger.info("access_token=%s…", access_token[:24])
 
         logger.info("fetching /accounts/get …")

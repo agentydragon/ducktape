@@ -19,37 +19,31 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetTemplate,
 )
 from prometheus_operator_crds.com.coreos.monitoring import (
+    ServiceMonitor,
     ServiceMonitorSpecEndpoints,
     ServiceMonitorSpecEndpointsScheme,
-    ServiceMonitorSpecSelector,
 )
 from python.runfiles import Runfiles
 
 from cluster.cdk8s import pod_policy
 from cluster.cdk8s.cert_manager import cluster_ca
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
-from cluster.cdk8s.flux import (
-    ConfigMapArgs,
-    Kustomization,
-    RenderedDirectory,
-    flux_kustomization,
-    flux_kustomization_depends_on_many,
-)
+from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.home_lan import HOME_LAN
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.monitoring.home_switch import MONITORING_PASSWORD
+from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.node_scheduling import OPTIPLEX
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
-from cluster.cdk8s.providers.prometheus_operator.service_monitor import ServiceMonitor
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 NAME = "mktxp"
-NAMESPACE = "monitoring"
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/{NAME}"
 _CONFIG_MAP = f"{NAME}-config"
 _HTTP = Port(name="http", number=49090)
 _SERVICE = ServiceRef(name=NAME, port=_HTTP, pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),)))
-_IMAGE = "ghcr.io/akpw/mktxp:2.1.0@sha256:512ebe6c83c374147ac326c57ff9225b09df777883e772d417e5275bc6820e98"
+_IMAGE = "ghcr.io/akpw/mktxp:2.1.1@sha256:d041c929d704a47ebf58990950516a5fb5984733bbcfb38010315d02edfa7100"
 # The image's own user.
 _UID = 1000
 # mktxp.conf names files under these directories.
@@ -175,15 +169,8 @@ def _deployment(chart: Chart) -> k8s.KubeDeployment:
                             ports=[_HTTP.k8s_container_port()],
                             liveness_probe=tcp,
                             readiness_probe=tcp,
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("10m"),
-                                    "memory": k8s.Quantity.from_string("64Mi"),
-                                },
-                                limits={
-                                    "cpu": k8s.Quantity.from_string("200m"),
-                                    "memory": k8s.Quantity.from_string("256Mi"),
-                                },
+                            resources=container_resources(
+                                cpu="10m", memory="64Mi", cpu_limit="200m", memory_limit="256Mi"
                             ),
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path=_CONFIG_DIR, read_only=True),
@@ -213,7 +200,6 @@ def _credentials(chart: Chart) -> None:
         reader=reader,
         source_namespace=MONITORING_PASSWORD.secret.namespace,
         source_secret=MONITORING_PASSWORD.secret.name,
-        consumer_namespace=NAMESPACE,
     )
     ExternalSecret(
         chart,
@@ -240,14 +226,13 @@ def chart(app: App) -> Chart:
         chart,
         "service",
         metadata=k8s.ObjectMeta(name=NAME, namespace=NAMESPACE, labels=_SERVICE.labels),
-        spec=k8s.ServiceSpec(selector=_SERVICE.pods.selector, ports=[_HTTP.k8s_service_port()]),
+        spec=k8s.ServiceSpec(selector=_SERVICE.pods.selector, ports=[_SERVICE.k8s_service_port()]),
     )
     ServiceMonitor(
         chart,
         "monitor",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
-        selector=ServiceMonitorSpecSelector(match_labels=_SERVICE.labels),
-        endpoints=[
+        spec=_SERVICE.service_monitor_spec(
             ServiceMonitorSpecEndpoints(
                 port=_HTTP.name,
                 path="/metrics",
@@ -256,30 +241,6 @@ def chart(app: App) -> Chart:
                 # mktxp queries the switch during the scrape.
                 scrape_timeout="30s",
             )
-        ],
+        ),
     )
     return chart
-
-
-def mktxp(
-    flux_chart: Chart,
-    directory: RenderedDirectory,
-    external_secrets_operator: Kustomization,
-    monitoring_crds: Kustomization,
-    home_switch: Kustomization,
-) -> Kustomization:
-    return flux_kustomization(
-        flux_chart,
-        f"{NAMESPACE}-{NAME}",
-        directory,
-        timeout="5m",
-        depends_on=flux_kustomization_depends_on_many(
-            # ExternalSecret, ClusterSecretStore
-            external_secrets_operator,
-            # ServiceMonitor
-            monitoring_crds,
-            # The `monitoring` user's password
-            home_switch,
-        ),
-        description="Home MikroTik switch metrics: per-port traffic, errors, link state, health.",
-    )

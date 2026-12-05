@@ -1,7 +1,9 @@
-import { SessionStatus_Materialization } from "../../../runner_gateway/dispatcher/session_dispatcher_pb";
+import { SandboxStatusTooltip } from "./status_tooltip";
+import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
+import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { clone, create } from "@bufbuild/protobuf";
 
-import { NotificationStatus } from "../notification_status";
+import { NotificationStatus } from "../notifications/notification_status";
 import {
   ActionIcon,
   Alert,
@@ -16,41 +18,35 @@ import {
   Title,
   Tooltip,
 } from "@mantine/core";
-import { IconDotsVertical, IconPlus, IconTrash } from "../icons";
+import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { displayableError } from "../client";
-import { archiveThread, findThread, getThread, type ThreadView } from "../threads/client";
-import {
-  getSession,
-  createSession,
-  resumeSandbox,
-  sessionCreateRejected,
-  sessionNotVisible,
-  suspendEnvironment,
-} from "./client";
+import { displayableError } from "../transport/client";
+import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
+import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
+import { resumeSandbox, suspendEnvironment } from "./client";
 import { ActionPolicyWatch } from "../actions/policy";
-import { EgressLog } from "./egress";
+import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
 import { useEnvironmentWatch, sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
-import { MarkGlyph } from "../mark_glyph";
+import { MarkGlyph } from "../ui/mark_glyph";
 import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, SuspendResume } from "./lifecycle";
-import { usePolicyResources } from "../policy/watch";
+import { useIdentities, usePolicyResources } from "../policy/watch";
 import { PolicyBindingsSection } from "./policy_bindings";
 import { SandboxConsole } from "./sandbox_console";
 import { StatusView } from "./sandbox_status_view";
-import { hasVmConsole, sandboxReady, sandboxStatusDetail, sandboxSummary, sandboxSuspended } from "../sandbox_status";
-import { SANDBOX_STATUS_MARKS } from "../status_mark";
-import { snapshotFresh } from "../threads/thread_status";
-import { NewThreadForm } from "../threads/new_thread_form";
-import { SandboxThreadsTable } from "../threads/sandbox_threads";
-import { useThreadsLive } from "../threads/live";
-import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "../tracing";
-import { langfuseSandboxTraceUrl } from "../langfuse_search";
-import { traceSearchUrl } from "../trace_search";
-import { useFrontendConfig } from "../frontend_config";
-import { TopbarActions, TopbarTitle } from "../topbar";
+import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxSuspended } from "./sandbox_status";
+import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
+import { sessionActivityFresh } from "../sessions/thread_status";
+import { NewThreadForm } from "../sessions/new_thread_form";
+import { SandboxThreadsTable } from "../sessions/sandbox_threads";
+import { useThreadsLive } from "../sessions/live";
+import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "../observability/tracing";
+import { langfuseSandboxTraceUrl } from "../observability/langfuse_search";
+import { traceSearchUrl } from "../observability/trace_search";
+import { useFrontendConfig } from "../app_config/frontend_config";
+import { TopbarActions, TopbarTitle } from "../shell/topbar";
 import type { SessionSpec } from "../../../proto/session_pb";
 import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 
@@ -85,6 +81,22 @@ const DEFAULT_TAB: Tab = "threads";
 
 function isTab(value: string | null): value is Tab {
   return TABS.includes(value as Tab);
+}
+
+function notReadyReason(sandbox: EnvironmentDescriptor): JSX.Element {
+  const containers = containerStatuses(sandbox.kubernetesDiagnostics?.pod?.status);
+  const waiting = containers.find(
+    (container) =>
+      container.state === "waiting" && (container.reason === "ImagePullBackOff" || container.reason === "ErrImagePull")
+  );
+  if (waiting)
+    return (
+      <>
+        <strong>Waiting for the {waiting.name} image.</strong>
+        {waiting.message && <div>{waiting.message}</div>}
+      </>
+    );
+  return <>Sandbox: {sandboxSummary(sandbox).label}. See Status for details.</>;
 }
 
 export function SandboxPage({
@@ -150,7 +162,33 @@ export function SandboxPage({
       ? observation.environment
       : null;
   const account = sandbox?.executionAccount?.account;
-  const policy = usePolicyResources(account ? { case: "subject", value: account } : undefined, target?.uid);
+  const identityName = sandbox?.identityName ?? "";
+  const identities = useIdentities();
+  const identity = identityName
+    ? (identities.identities?.find((item) => item.identity?.name === identityName) ?? null)
+    : null;
+  // Identity-backed Sandboxes have no execution ServiceAccount. Resolve the selected Identity first,
+  // as the delete preflight does, and fence the watch by both resource incarnations. Older
+  // ServiceAccount-backed Sandboxes keep their existing selector.
+  const policySelector = identityName
+    ? identity?.identity
+      ? { case: "identity" as const, value: identityName }
+      : undefined
+    : account
+      ? { case: "subject" as const, value: account }
+      : undefined;
+  const policyFence = target?.uid
+    ? identity?.identity?.uid
+      ? `${target.uid}\0${identity.identity.uid}`
+      : target.uid
+    : undefined;
+  const policySubjectKey = policySelector
+    ? policySelector.case === "identity"
+      ? `identity:${policySelector.value}`
+      : `subject:${policySelector.value.namespace}/${policySelector.value.name}`
+    : "none";
+  const policySectionKey = `${policyFence ?? ""}\0${policySubjectKey}`;
+  const policy = usePolicyResources(policySelector, policyFence);
   const deleted = sandboxInventoryFresh(inventory) && !candidate;
   const vmConsoleAvailable = hasVmConsole(sandbox);
   const tab: Tab =
@@ -169,7 +207,7 @@ export function SandboxPage({
       : !ready && !canWakeForThread
         ? sandboxSuspended(sandbox)
           ? "The Sandbox is suspended. Resume it or enable wake on send before creating a thread."
-          : `New threads need a ready Sandbox.\n${sandboxStatusDetail(sandbox)}`
+          : notReadyReason(sandbox)
         : null;
   useEffect(() => {
     if (requestedTab === "console" && sandbox !== null && !vmConsoleAvailable) {
@@ -222,6 +260,11 @@ export function SandboxPage({
 
   async function createThread(spec: SessionSpec, setupScript: string): Promise<void> {
     if (!sandbox || creatingThread || pendingCreate) return;
+    if (!sandbox.identityName) {
+      setError("This Sandbox has no Identity. Assign one before creating a thread.");
+      return;
+    }
+    const identityName = sandbox.identityName;
     const threadId = crypto.randomUUID();
     // Only the Session ID survives reload. In particular, never persist instructions or bootstrap.
     rememberCreateAttempt({ threadId });
@@ -232,7 +275,7 @@ export function SandboxPage({
     let createAccepted = false;
     try {
       const session = await withinSessionCreate(threadId, () =>
-        createSession(sandbox.target!, threadId, spec, setupScript)
+        createSession(sandbox.target!, identityName, threadId, spec, setupScript)
       );
       if (!session.sessionId) throw new Error("Create returned without a Session ID");
       createAccepted = true;
@@ -326,7 +369,7 @@ export function SandboxPage({
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
           {sandbox && (
-            <Tooltip label={sandboxStatusDetail(sandbox)} multiline style={{ whiteSpace: "pre-line" }} withArrow>
+            <Tooltip label={<SandboxStatusTooltip sandbox={sandbox} />} multiline withArrow>
               <span
                 role="img"
                 tabIndex={0}
@@ -493,37 +536,61 @@ export function SandboxPage({
           {vmConsoleAvailable && <Tabs.Tab value="console">Console</Tabs.Tab>}
         </Tabs.List>
         <Tabs.Panel value="egress_log" pt="sm">
-          {target && sandbox?.executionAccount?.account && (
-            <EgressLog
-              key={`${target.namespace}/${target.name}/${target.uid}/${sandbox.executionAccount.account.namespace}/${sandbox.executionAccount.account.name}/${sandbox.executionAccount.uid}`}
-              account={sandbox.executionAccount.account}
-              sandbox={target.name}
-            />
+          {target && sandbox?.identityName && (
+            <EgressLog key={`${target.namespace}/${target.name}/${target.uid}`} identity={sandbox.identityName} />
+          )}
+          {sandbox && !sandbox.identityName && (
+            <Text role="status" size="sm" c="dimmed">
+              This Sandbox has no Identity, so there is no egress log to show.
+            </Text>
           )}
         </Tabs.Panel>
         <Tabs.Panel value="policy" pt="sm">
           <Stack gap="md">
-            {target && (
+            {target && policySelector && (
               <PolicyBindingsSection
-                key={`${target.namespace}/${target.name}/${target.uid}`}
+                key={policySectionKey}
                 target={target}
                 resources={policy.resources}
+                subjectKind={identityName ? "identity" : "ServiceAccount"}
               />
+            )}
+            {target && identityName && !identity && identities.error && (
+              <Alert color="red" role="alert">
+                Identity details unavailable: {identities.error}. Policy bindings are not shown.
+              </Alert>
+            )}
+            {target && identityName && !identity && !identities.error && identities.identities === null && (
+              <Text role="status">Waiting for Identity details…</Text>
+            )}
+            {target && identityName && !identity && !identities.error && identities.identities !== null && (
+              <Text role="status">Identity {identityName} is unavailable; policy bindings are not shown.</Text>
+            )}
+            {target && sandbox && !identityName && !account && (
+              <Text role="status">This Sandbox has no Identity or execution ServiceAccount for policy bindings.</Text>
             )}
             {policy.error && (
               <Alert color="red" role="alert">
                 Policy resources unavailable: {policy.error}
               </Alert>
             )}
-            {target && !policy.resources && !policy.error && <Text role="status">Waiting for policy resources…</Text>}
-            <ActionPolicyWatch subject={sandbox?.executionAccount?.account} fence={target?.uid} />
+            {target && policySelector && !policy.resources && !policy.error && (
+              <Text role="status">Waiting for policy resources…</Text>
+            )}
+            {identityName ? (
+              <Text size="sm" c="dimmed" role="status">
+                Action policy details are unavailable for Identity-backed Sandboxes.
+              </Text>
+            ) : (
+              <ActionPolicyWatch subject={account} fence={target?.uid} />
+            )}
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="status" pt="sm">
           {sandbox && tab === "status" && (
             <Stack>
               <EnvironmentIdentity sandbox={sandbox} />
-              <StatusView sandbox={sandbox} threads={threads} active={tab === "status"} onError={setError} />
+              <StatusView sandbox={sandbox} active={tab === "status"} onError={setError} />
             </Stack>
           )}
         </Tabs.Panel>
@@ -574,9 +641,8 @@ export function SandboxPage({
             ) : (
               <SandboxThreadsTable
                 threads={visibleThreads}
-                sandbox={sandbox}
                 traceSearch={traceSearch}
-                fresh={snapshotFresh(threadLive)}
+                fresh={sessionActivityFresh(threadLive)}
                 onOpen={(threadId) => void openThread(threadId)}
                 onArchive={(threadId, action) => void threadAct(threadId, action)}
               />

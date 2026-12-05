@@ -4,33 +4,30 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
 import bcrypt
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata, Chart
-from cdk8s_plus_34 import ConfigMap, Deployment, EnvValue, ServiceAccount, Volume
+from cdk8s_plus_34 import ConfigMap, Deployment, EnvValue, Volume
 from constructs import Construct
 from more_itertools import one
 
-from agentplane.action_service.policies.resources import CALLER_LABEL
 from agentplane.mcp_edge.oauth_settings import OAuthSettings, OperatorPrincipal
-from agentplane.subjects import ServiceAccountRef
 from agentplane.system_tests.deployment import dex, fixture_chart, mcp_fixture_servers, mcp_servers
-from agentplane.system_tests.deployment.rendered_fixture import DexPasswordGrant, McpInputs, Models
+from agentplane.system_tests.deployment.rendered_fixture import MCP_EDGE_TEST_POLICY, DexPasswordGrant, McpInputs
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
 from cluster.cdk8s.agentplane import actions
-from cluster.cdk8s.agentplane.environment import SessionDelegationProps
+from cluster.cdk8s.agentplane.environment import ActionsProps, SessionDelegationProps
+from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf
 
 DEX_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-dex:unset"
 MCP_EVERYTHING_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-mcp-everything:unset"
 OPERATOR_SECRET = "test-operator-login"
 _DEX_TLS_SECRET = "test-dex-tls"
-_MCP_EDGE_OAUTH_SECRET = "agentplane-mcp-edge-oauth"
+MCP_EDGE_OAUTH_SECRET = "agentplane-mcp-edge-oauth"
 _TRUST_BUNDLE = "test-fixture-ca"
 _TRUST_BUNDLE_KEY = "ca-certificates.crt"
 _TRUST_BUNDLE_DIR = "/etc/test-fixture-ca"
-_MCP_EDGE_TEST_CALLER = "mcp-edge-test-caller"
-DELEGATION_SANDBOX_NAME = "systest-delegation-caller"
 _OPERATOR = dex.Operator(email="test-operator@k3s-fixture.invalid", username="test-operator", user_id="test-operator")
 _OPERATOR_PASSWORD = "test-k3s-operator-password"
 _MCP_EDGE_LOGIN = dex.StaticClient(
@@ -47,24 +44,23 @@ OPERATOR_TOKEN_GRANT = DexPasswordGrant(
 )
 
 
-def objects(
-    *, ca_cert: str, ca_key: str, system_roots: str, cluster_ca: str, models: Models, mcp: McpInputs
-) -> list[dict[str, Any]]:
-    env = fixture_chart.environment(
-        vm_sandboxes=False, models=models, operator_token_key=None, app_origin=mcp.app_origin, central_sampler=True
-    )
+def mcp_actions_props(actions: ActionsProps, mcp: McpInputs) -> ActionsProps:
+    """Return the complete Actions contract for the MCP fixture."""
     mcp_linkage = fixture_chart.linkage_client(mcp.app_origin)
-    actions_config = replace(
-        env.actions,
+    return replace(
+        actions,
         mcp_servers={
-            mcp_servers.OAUTH: mcp_fixture_servers.oauth_fixture_server(
-                mcp_servers.OAUTH, client_id=mcp_linkage.id, redirect_uri=mcp_linkage.redirect_uri
+            server_id: mcp_fixture_servers.oauth_fixture_server(
+                server_id, client_id=mcp_linkage.id, redirect_uri=mcp_linkage.redirect_uri
             )
+            for server_id in mcp_servers.OAUTH_SERVERS
         },
         action_groups={
             mcp_servers.EVERYTHING_GROUP: mcp_fixture_servers.everything_group(),
-            mcp_servers.OAUTH: mcp_fixture_servers.oauth_fixture_group(mcp_servers.OAUTH),
-            "sandbox": env.actions.action_groups["sandbox"],
+            **{
+                server_id: mcp_fixture_servers.oauth_fixture_group(server_id) for server_id in mcp_servers.OAUTH_SERVERS
+            },
+            "sandbox": actions.action_groups["sandbox"],
         },
         oauth_secret_items=("client-secret",),
         session_delegation=SessionDelegationProps(
@@ -76,45 +72,50 @@ def objects(
             }
         ),
     )
-    mcp_edge_config = replace(
-        env.mcp_edge,
-        # The Sandbox controller creates and labels the delegation caller's ServiceAccount. It is
-        # deliberately absent from this chart so the OAuth fixture exercises that owner boundary.
-        mintable_accounts=frozenset(
-            {
-                ServiceAccountRef(namespace=NAMESPACE, name=_MCP_EDGE_TEST_CALLER),
-                ServiceAccountRef(namespace=NAMESPACE, name=DELEGATION_SANDBOX_NAME),
-            }
-        ),
-        oauth_secret_name=_MCP_EDGE_OAUTH_SECRET,
-    )
-    env = replace(env, actions=actions_config, mcp_edge=mcp_edge_config)
-    fixture = fixture_chart.build_chart(
-        ca_cert=ca_cert, ca_key=ca_key, system_roots=system_roots, cluster_ca=cluster_ca, models=models, env=env
-    )
+
+
+def add_mcp_fixtures(
+    chart: Chart,
+    mcp: McpInputs,
+    *,
+    system_roots: str,
+    app: fixture_chart.AppFixture,
+    actions: Construct,
+    edge: Construct,
+) -> None:
+    """Add Dex, OAuth fixture servers and the external test caller's PolicySet.
+
+    The caller Identity and its grant of that PolicySet are created through PolicyService once the stack is up.
+    """
     mcp_edge_login = replace(_MCP_EDGE_LOGIN, redirect_uri=f"{mcp.mcp_edge_origin}/auth/callback")
     edge_oauth = _mcp_edge_oauth(mcp.mcp_edge_origin, mcp.app_origin, mcp_edge_login.id)
     fixture_chart.add_secret(
-        fixture.chart,
-        _MCP_EDGE_OAUTH_SECRET,
-        {"client-secret": "test-k3s-mcp-edge-client-secret", "oauth": edge_oauth.model_dump_json()},
+        chart,
+        MCP_EDGE_OAUTH_SECRET,
+        {"oauth": edge_oauth.model_dump_json(), "client-secret": "test-k3s-mcp-edge-client-secret"},
     )
-    ServiceAccount(
-        fixture.chart,
-        "mcp-edge-test-caller",
-        metadata=ApiObjectMetadata(name=_MCP_EDGE_TEST_CALLER, namespace=NAMESPACE, labels={CALLER_LABEL: "true"}),
-        automount_token=False,
+    # Keep external MCP's test-only Identity within the same-principal action surface. The
+    # identity-owned Sandbox in test_delegation is a different principal, so these grants let the
+    # test exercise backend isolation instead of failing before delegation at Action admission.
+    PolicySet(
+        chart,
+        "mcp-edge-test-caller-session-delegation",
+        metadata=ApiObjectMetadata(name=MCP_EDGE_TEST_POLICY, namespace=NAMESPACE),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[AutoApproveIf.exact_actions(actions={"environments": ["list", "get"], "sessions": ["create"]})]
+            )
+        ),
     )
     _add_mcp_fixtures(
-        fixture.chart,
+        chart,
         mcp,
-        app_login=fixture.app_login,
-        mcp_linkage=fixture.mcp_linkage,
+        app_login=fixture_chart.login_client(mcp.app_origin),
+        mcp_linkage=fixture_chart.linkage_client(mcp.app_origin),
         mcp_edge_login=mcp_edge_login,
         system_roots=system_roots,
-        dex_clients=[fixture.app, fixture.actions, fixture.mcp_edge],
+        dex_clients=[app.construct, actions, edge],
     )
-    return fixture_chart.synthesize(fixture.chart, vm_sandboxes=False)
 
 
 def _add_mcp_fixtures(
@@ -161,7 +162,7 @@ def _add_mcp_fixtures(
         image=DEX_IMAGE,
         config_secret=OPERATOR_SECRET,
         tls_secret=_DEX_TLS_SECRET,
-        mcp_edge_login_secret_name=_MCP_EDGE_OAUTH_SECRET,
+        mcp_edge_login_secret_name=MCP_EDGE_OAUTH_SECRET,
     )
     mcp_fixture_servers.add_mcp_everything(chart, image=MCP_EVERYTHING_IMAGE)
     mcp_fixture_servers.add_oauth_fixture(

@@ -1,5 +1,8 @@
 # gazelle:ignore
 
+# gazelle:resolve py cert_manager_clusterissuer_crds //cluster/cdk8s/providers/cert_manager:clusterissuer
+# gazelle:resolve py cert_manager_crds //cluster/cdk8s/providers/cert_manager:certificate
+# gazelle:resolve py trust_manager_crds //cluster/cdk8s/providers/cert_manager:bundle
 load("//devinfra/python:defs.bzl", "py_library")
 
 py_library(
@@ -8,13 +11,14 @@ py_library(
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":config",
-        "//cluster/cdk8s:flux",
+        ":environment",
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:service_ref",
-        "//cluster/cdk8s/providers/prometheus_operator:service_monitor",
+        "//cluster/cdk8s:vpa_policy",
+        "//cluster/cdk8s/providers/flux:helmrelease",
         "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
         "@pypi//cdk8s",
     ],
@@ -29,11 +33,10 @@ py_library(
     ],
     deps = [
         ":config",
+        "//cluster/cdk8s:public_web_pki",
         "//cluster/cdk8s/providers/cert_manager:bundle",
-        "//cluster/cdk8s/providers/cert_manager:cert_manager_bundle",
-        "//cluster/cdk8s/providers/cert_manager:cert_manager_certificate",
         "//cluster/cdk8s/providers/cert_manager:certificate",
-        "//cluster/cdk8s/providers/cert_manager:cluster_issuer",
+        "//cluster/cdk8s/providers/cert_manager:certificate_private_key",
         "//cluster/cdk8s/providers/cert_manager:clusterissuer",
         "@pypi//cdk8s",
         "@pypi//constructs",
@@ -46,7 +49,6 @@ py_library(
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         "//cluster/cdk8s:route53",
-        "//cluster/cdk8s/providers/cert_manager:cluster_issuer",
         "//cluster/cdk8s/providers/cert_manager:clusterissuer",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -61,9 +63,8 @@ py_library(
         ":cluster_ca",
         "//cluster/cdk8s:reflector",
         "//cluster/cdk8s/providers/cert_manager:bundle",
-        "//cluster/cdk8s/providers/cert_manager:cert_manager_bundle",
-        "//cluster/cdk8s/providers/cert_manager:cert_manager_certificate",
         "//cluster/cdk8s/providers/cert_manager:certificate",
+        "//cluster/cdk8s/providers/cert_manager:certificate_private_key",
         "@pypi//cdk8s",
         "@pypi//constructs",
     ],
@@ -75,7 +76,6 @@ py_library(
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         "//cluster/cdk8s:external_creds",
-        "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
@@ -90,11 +90,11 @@ py_library(
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":app",
-        "//cluster/cdk8s:flux",
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s:vpa_policy",
         "@pypi//cdk8s",
     ],
 )

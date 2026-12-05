@@ -16,9 +16,10 @@ from typing import Any
 
 from devinfra.buildbuddy.ci import bes
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
-from devinfra.ci.artifacts import Artifact, artifacts_from_json
-from devinfra.ci.plan_releases import Release, content_hash, content_tag, releases_from_json
+from devinfra.ci.artifacts import Artifact, parse_artifacts
 from devinfra.ci.publication_test_verdicts import rbe_image_from_json
+from devinfra.ci.release_assets import Release, parse_releases, resolve_asset_output
+from devinfra.ci.release_content_hash import content_tag, release_content_hash_from_digests
 
 REPOSITORY = "agentydragon/ducktape"
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
@@ -85,7 +86,7 @@ def source_configuration(repo: Any, source_commit: str) -> Configuration:
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         targets, skills, image_pins = pool.map(read, paths)
     return Configuration(
-        releases_from_json(targets, skills), artifacts_from_json(targets, skills), rbe_image_from_json(image_pins)
+        parse_releases(targets, skills), parse_artifacts(targets, skills), rbe_image_from_json(image_pins)
     )
 
 
@@ -176,7 +177,7 @@ def verified_build(
         or not rbe_image
     ):
         return False
-    patterns = tuple(release.targets.split()) if release else ("//...",)
+    patterns = tuple(target for target, _ in release.assets) if release else ("//...",)
     if invocation.requested_patterns != patterns:
         return False
     common = ["--config=rbe", "--config=ci", f"--remote_default_exec_properties=container-image=docker://{rbe_image}"]
@@ -226,12 +227,13 @@ def desired_tags(
         if invocation is None:
             return None
         outputs = invocation.by_label()
-        for target, _filename in release.assets:
-            output = bes.artifact_output(outputs, target)
-            if isinstance(output, str) or not _DIGEST.fullmatch(output.digest):
-                return None
         try:
-            return content_hash(release, outputs)
+            assets = [
+                (filename, resolve_asset_output(outputs, target, filename).digest) for target, filename in release.assets
+            ]
+            if not all(_DIGEST.fullmatch(digest) for _, digest in assets):
+                return None
+            return release_content_hash_from_digests(assets)
         except ValueError:
             return None
 

@@ -2,7 +2,7 @@ load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
-load("//util/testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
+load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 
 # gazelle:exclude test_gallery_visual.py
 
@@ -10,10 +10,7 @@ py_library(
     name = "check_run",
     srcs = ["check_run.py"],
     visibility = ["//:__subpackages__"],
-    deps = [
-        "@pypi//pydantic",
-        "@pypi//pygithub",
-    ],
+    deps = ["@pypi//pygithub"],
 )
 
 py_binary(
@@ -108,29 +105,34 @@ filegroup(
 )
 
 py_library(
+    name = "comment_publishing",
+    srcs = ["comment_publishing.py"],
+    deps = [
+        ":github_comment",
+        "@pypi//pygithub",
+    ],
+)
+
+py_library(
     name = "publisher",
     srcs = ["publisher.py"],
-    data = [
-        "gallery.css",
-        "gallery_sort.js",
-        ":gallery_slider_assets",
-    ],
     visibility = ["//:__subpackages__"],
     deps = [
         ":artifacts",
+        ":baseline",
+        ":bundle",
         ":check_run",
-        ":collection",
-        ":gallery",
+        ":comment_publishing",
         ":github_comment",
         ":metadata",
         ":pull_request",
         ":render_common",
-        ":visual_diff",
+        ":targets",
         "//devinfra/buildbuddy/ci:invocation_ids",
         "@pypi//boto3",
-        "@pypi//botocore",
-        "@pypi//pillow",
+        "@pypi//more_itertools",
         "@pypi//pygithub",
+        "@pypi//types_boto3_s3",
     ],
 )
 
@@ -183,18 +185,14 @@ py_test(
     name = "test_publisher",
     srcs = ["test_publisher.py"],
     deps = [
-        ":artifacts",
-        ":collection",
+        ":collected",
+        ":comment_publishing",
         ":github_comment",
-        ":metadata",
         ":publisher",
         ":pull_request",
         "//:conftest",
         "//devinfra/buildbuddy/ci:invocation_ids",
-        "//devinfra/pr_visuals/testing:outputs",
-        "//devinfra/testing:output_writer",
-        "@pypi//botocore",
-        "@pypi//pillow",
+        "//devinfra/pr_visuals/testing:publisher",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -214,9 +212,9 @@ py_visual_test(
     test_deps = [
         ":metadata",
         ":publisher",
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:viewports",
         "//util:playwright",
-        "//util/testing/frontend_visual:capture",
-        "//util/testing/frontend_visual:viewports",
         "@pypi//pillow",
         "@pypi//playwright",
         "@pypi//pytest",
@@ -307,6 +305,8 @@ py_library(
     srcs = ["wheel_render_probe.py"],
     deps = [
         ":artifacts",
+        ":bundle",
+        ":collected",
         ":collection",
         ":publisher",
         ":visual_diff",
@@ -345,6 +345,7 @@ py_test(
 py_library(
     name = "metadata",
     srcs = ["metadata.py"],
+    visibility = ["//devinfra/pr_visuals/testing:__pkg__"],
     deps = ["@pypi//pydantic"],
 )
 
@@ -376,6 +377,7 @@ py_library(
         ":issue_provenance",
     ],
     deps = [
+        ":check_run",
         ":metadata",
         ":render_common",
         "@pypi//jinja2",
@@ -402,5 +404,118 @@ py_test(
         "//:conftest",
         "@pypi//pillow",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "image_storage",
+    srcs = ["image_storage.py"],
+    deps = [
+        ":artifacts",
+        ":metadata",
+        "@pypi//botocore",
+        "@pypi//pillow",
+        "@pypi//types_boto3_s3",
+    ],
+)
+
+py_test(
+    name = "test_publisher_bundle",
+    srcs = ["test_publisher_bundle.py"],
+    deps = [
+        ":baseline",
+        ":bundle",
+        ":collected",
+        ":image_storage",
+        ":metadata",
+        ":publisher",
+        "//:conftest",
+        "//devinfra/pr_visuals/testing:outputs",
+        "//devinfra/pr_visuals/testing:publisher",
+        "@pypi//botocore",
+        "@pypi//pillow",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//types_boto3_s3",
+    ],
+)
+
+py_test(
+    name = "test_publisher_collection",
+    srcs = ["test_publisher_collection.py"],
+    deps = [
+        ":artifacts",
+        ":bundle",
+        ":collected",
+        ":collection",
+        ":github_comment",
+        ":metadata",
+        ":targets",
+        "//:conftest",
+        "//devinfra/pr_visuals/testing:outputs",
+        "//devinfra/pr_visuals/testing:publisher",
+        "//devinfra/testing:output_writer",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_publisher_comment",
+    srcs = ["test_publisher_comment.py"],
+    deps = [
+        ":bundle",
+        ":comment_publishing",
+        ":github_comment",
+        ":metadata",
+        "//:conftest",
+        "//devinfra/pr_visuals/testing:publisher",
+        "@pypi//pygithub",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "baseline",
+    srcs = ["baseline.py"],
+    deps = [
+        ":metadata",
+        "@pypi//botocore",
+        "@pypi//types_boto3_s3",
+    ],
+)
+
+py_library(
+    name = "bundle",
+    srcs = ["bundle.py"],
+    data = [
+        "gallery.css",
+        "gallery_sort.js",
+        ":gallery_slider_assets",
+    ],
+    visibility = ["//devinfra/pr_visuals/testing:__pkg__"],
+    deps = [
+        ":artifacts",
+        ":baseline",
+        ":collected",
+        ":collection",
+        ":gallery",
+        ":image_storage",
+        ":metadata",
+        ":render_common",
+        ":visual_diff",
+        "@pypi//types_boto3_s3",
+    ],
+)
+
+py_library(
+    name = "collected",
+    srcs = ["collected.py"],
+    visibility = ["//devinfra/pr_visuals/testing:__pkg__"],
+    deps = [
+        ":image_storage",
+        ":metadata",
+        "//devinfra/testing:output_records",
     ],
 )

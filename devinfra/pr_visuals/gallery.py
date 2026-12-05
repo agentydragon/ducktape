@@ -31,6 +31,8 @@ def review_test_page_data(
     test: ReviewTest, *, asset_base: str, page_url: str, shared_asset_base: str
 ) -> dict[str, Any]:
     page = test.model_dump(exclude_none=True)
+    if (summary := test.summary) is not None:
+        page["summary"] = summary.model_dump()
     invocation_labels, configuration_labels = provenance_labels_for_test(test)
     for issue in [*page["issues"], *page["notices"]]:
         if issue.get("source") is not None:
@@ -52,13 +54,8 @@ def review_test_page_data(
     impact_key = test_impact_key(test)
     page["sort_changed_count"] = -impact_key[1]
     page["sort_largest_change"] = -impact_key[0]
-    if test.preview is not None:
-        page["preview"] = asset_page_data(
-            test.preview,
-            asset_base=asset_base,
-            page_url=page_url,
-            shared_asset_base=shared_asset_base,
-            invocation_labels=invocation_labels,
-            configuration_labels=configuration_labels,
+    if test.merge_base_sha:
+        page["preview"] = next(
+            (asset for asset in page["assets"] if asset.get("classification") in {"unstable", "modified", "new"}), None
         )
     return page

@@ -1,15 +1,7 @@
-import React from "react";
-
-import {
-  COLORS,
-  fmtClock,
-  fmtCredits,
-  fmtHoursMin,
-  projectSessionCredits,
-  StatCard,
-  SUBJECTS,
-  SectionTitle,
-} from "./shared.jsx";
+import { fmtClock, fmtCredits, fmtDateTime, fmtHoursMin } from "./shared/format.js";
+import { projectSessionCredits } from "./shared/study_data.js";
+import { COLORS, SUBJECTS } from "./shared/theme.js";
+import { StatCard, SectionTitle } from "./shared/ui.jsx";
 
 // Server-computed award breakdown of the just-completed session — every
 // number comes from the backend (SessionCompleteResult, converted to
@@ -240,14 +232,7 @@ export function StudyView({
               >
                 <div>
                   <div style={{ fontSize: 15, color: COLORS.cream }}>{s.subject}</div>
-                  <div style={{ fontSize: 12, color: COLORS.creamDim, marginTop: 2 }}>
-                    {new Date(s.endedAt).toLocaleString([], {
-                      month: "short",
-                      day: "numeric",
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
-                  </div>
+                  <div style={{ fontSize: 12, color: COLORS.creamDim, marginTop: 2 }}>{fmtDateTime(s.endedAt)}</div>
                 </div>
                 <div style={{ textAlign: "right" }}>
                   <div className="mono" style={{ fontSize: 15, color: COLORS.cream }}>

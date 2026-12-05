@@ -1,55 +1,29 @@
 """HTTP observations and mutations of real Go app Threads."""
 
-from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx
 from google.protobuf.json_format import MessageToDict
-from google.protobuf.timestamp_pb2 import Timestamp
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.app import app_service_pb2
 from agentplane.app.testing.models import ThreadMetadata
-from agentplane.proto import event_log_pb2, event_pb2, session_pb2
-
-SPEC = session_pb2.SessionSpec(
-    placement=session_pb2.SessionPlacement(
-        environment_hosted=session_pb2.EnvironmentHostedPlacement(
-            environment=session_pb2.ExactEnvironment(name="test-sandbox", uid="test-sandbox-uid"),
-            harness=session_pb2.HARNESS_CLAUDE,
-        )
-    ),
-    cwd="/state/work",
-    model="test-model",
-    reasoning_effort="low",
-)
-
-
-def event_entry(cursor: int, **observation: object) -> event_log_pb2.EventEntry:
-    at = Timestamp()
-    at.FromDatetime(datetime(2026, 9, 2, 12, 0, tzinfo=UTC) + timedelta(seconds=cursor))
-    event = event_pb2.Event(at=at, **observation)  # type: ignore[arg-type]
-    return event_log_pb2.EventEntry(
-        cursor=cursor, origin=event_log_pb2.EventOrigin(source_id="test-runner", sequence=cursor), event=event
-    )
 
 
 class ThreadHTTP:
     def __init__(self, http: httpx.AsyncClient) -> None:
         self.http = http
 
-    async def wait(self, thread_id: UUID) -> None:
+    async def wait_for_history(self, thread_id: UUID) -> None:
+        """Wait until History has a summary for this Session, without assuming App metadata exists."""
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(15), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
         ):
             with attempt:
-                metadata = await self.http.get(f"/upstream/app/v1/threads/{thread_id}")
-                assert metadata.status_code == 200, metadata.text
                 summary = await self.http.get(f"/upstream/history/v1/sessions/{thread_id}/summary")
                 assert summary.status_code == 200, summary.text
 
     async def rename(self, thread_id: UUID, name: str) -> None:
-        await self.wait(thread_id)
         request = app_service_pb2.RenameThreadRequest(thread_id=str(thread_id), name=name)
         response = await self.http.patch(f"/upstream/app/v1/threads/{thread_id}", json=MessageToDict(request))
         response.raise_for_status()

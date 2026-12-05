@@ -15,7 +15,7 @@ pub const SOURCE_ASSETS_REPORT: &str = "source_assets.json";
 pub const PROVENANCE_REPORT: &str = "provenance.json";
 pub const RENAME_QUEUE_REPORT: &str = "rename_queue.json";
 pub const VENDOR_SWAPS_REPORT: &str = "vendor_swaps.json";
-/// Written at the output root by `debundle run --emit-on-rejection` when the
+/// Written at the output root by `debundle-run --emit-on-rejection` when the
 /// realizability gate rejected the spec: the tree beside it is not runnable.
 pub const GATE_REJECTED_MARKER: &str = "GATE_REJECTED";
 
@@ -28,6 +28,7 @@ pub const DEPENDENCY_GRAPH_REPORT: &str = "dependency_graph.json.gz";
 pub const PROGRAM_GRAPH_REPORT: &str = "program_graph.json.gz";
 pub const CYCLES_REPORT: &str = "cycles.json";
 pub const ATOMIC_GROUP_CONFLICTS_REPORT: &str = "atomic_group_conflicts.json";
+pub const RESIDUAL_ATOMIC_GROUPS_REPORT: &str = "residual_atomic_groups.json";
 pub const SELECTOR_DIAGNOSTICS_REPORT: &str = "selector_diagnostics.json";
 /// Written beside `selector_diagnostics.json` when the graph build diagnoses
 /// `commuting_statements` entries: the contradiction that failed the chunk,

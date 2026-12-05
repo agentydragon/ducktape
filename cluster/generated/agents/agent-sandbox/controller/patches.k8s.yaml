@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Namespace
 metadata:
   labels:
-    goldilocks.fairwinds.com/enabled: "false"
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
     name: agent-sandbox-system
     rbac.ducktape.io/agent-readable-metadata: "true"
   name: agent-sandbox-system
@@ -10,6 +10,9 @@ metadata:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "agent-sandbox-controller", "controlledValues": "RequestsOnly", "minAllowed": {"cpu": "15m", "memory": "128Mi"}, "controlledResources": ["cpu", "memory"]}, {"containerName": "*", "controlledValues": "RequestsOnly", "mode": "Off"}]}'
+    goldilocks.fairwinds.com/vpa-update-mode: initial
   name: agent-sandbox-controller
   namespace: agent-sandbox-system
 spec:
@@ -23,7 +26,7 @@ spec:
         app: agent-sandbox-controller
     spec:
       containers:
-        - image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:v0.5.5
+        - image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.12
           livenessProbe:
             httpGet:
               path: /healthz
@@ -37,6 +40,10 @@ spec:
               port: healthz
             initialDelaySeconds: 5
             periodSeconds: 10
+          resources:
+            requests:
+              cpu: 15m
+              memory: 128Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

@@ -39,6 +39,14 @@ class Backend(StrEnum):
     PUBLIC_LITELLM = "public-litellm"
 
 
+class SandboxRuntime(StrEnum):
+    """The deployment's lifecycle implementation, independent of test scenarios."""
+
+    POD = "pod"
+    KUBEVIRT = "kubevirt"
+    FIRECRACKER = "firecracker"
+
+
 @dataclass(frozen=True)
 class RuntimeInputs:
     ca_cert: str
@@ -67,6 +75,10 @@ class McpInputs:
     mcp_edge_origin: str
     app_origin: str
 
+
+# The external MCP acceptance-test caller: an Identity created through PolicyService at stack setup, granted this PolicySet.
+MCP_EDGE_TEST_CALLER = "mcp-edge-test-caller"
+MCP_EDGE_TEST_POLICY = "mcp-edge-test-caller-session-delegation"
 
 MCP_PLACEHOLDERS = McpInputs(
     dex_ca_cert="k3s-env-placeholder-dex-ca-cert",
@@ -128,12 +140,10 @@ class McpFixtures(BaseModel):
 
 class RenderedFixture(BaseModel):
     backend: Backend
-    # VM templates use KubeVirt and Kyverno. Firecracker uses KubeVirt's KVM device plugin.
-    vm_sandboxes: bool
-    firecracker_sandboxes: bool = False
+    runtime: SandboxRuntime
     central_sampler: bool = False
     namespace: str
-    app_origin: str
+    app_origin: str | None
     browser_services: list[BrowserService]
     mcp_fixtures: McpFixtures | None
     # None: the app pins no key; in MCP fixtures Dex issues the operator's token (`operator_token_grant`).
@@ -184,6 +194,6 @@ def fill(
     return fixture.model_copy(
         update={
             "objects": _replace(fixture.objects, replacements),
-            "app_origin": _replace(fixture.app_origin, replacements),
+            "app_origin": _replace(fixture.app_origin, replacements) if fixture.app_origin is not None else None,
         }
     )

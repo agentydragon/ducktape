@@ -9,15 +9,17 @@ use crate::imports::{
     ArtifactSourceImportResolutionCache, runtime_reimport_named_specifier,
     runtime_reimport_specifier,
 };
-use anyhow::{Result, bail};
+use analysis::ImportedSourceTarget;
+use anyhow::{Context, Result, bail};
 use artifact::paths::{
-    join_module_path, module_path_dirname, normalize_relative_module_specifier,
-    relative_module_path,
+    is_path_specifier, join_module_path, module_path_dirname, normalize_relative_module_specifier,
+    relative_module_specifier,
 };
-use frontend_elaboration::source_ast::{RuntimeImportFacts, RuntimeImportInfo, RuntimeImportKind};
-use js_ast::import_decl_module_item;
+use js_ast::{import_decl_module_item, is_dotted_import_meta_property, set_str_value, str_value};
+use selector_ownership::source_ast::{RuntimeImportFacts, RuntimeImportInfo, RuntimeImportKind};
 use std::collections::BTreeMap;
 use swc_ecma_ast::*;
+use swc_ecma_visit::{VisitMut, VisitMutWith};
 
 pub(crate) fn resolve_imported_binding(
     source_import_cache: &mut ArtifactSourceImportResolutionCache<'_>,
@@ -25,37 +27,36 @@ pub(crate) fn resolve_imported_binding(
     source_chunk_id: &str,
     source_runtime_file: &str,
     source_local: &str,
-    imported_from_by_src: &mut BTreeMap<String, String>,
-) -> Result<(String, String)> {
+    imported_source_by_src: &mut BTreeMap<String, ImportedSourceTarget>,
+) -> Result<(String, ImportedSourceTarget)> {
     let Some(info) = runtime_import_facts.lookup_by_sym(source_local) else {
         bail!("no import specifier found for `{source_local}` in source chunk");
     };
     let RuntimeImportKind::Named { imported } = &info.kind else {
         bail!("no named import specifier found for `{source_local}` in source chunk");
     };
-    let imported_from = if let Some(imported_from) = imported_from_by_src.get(&info.src) {
-        imported_from.clone()
+    let imported_source = if let Some(imported_source) = imported_source_by_src.get(&info.src) {
+        imported_source.clone()
     } else {
-        let imported_from = if let Some(target) =
+        let imported_source = if let Some(target) =
             source_import_cache.resolve(&info.src, source_chunk_id, source_runtime_file)?
         {
-            target.path
-        } else {
+            ImportedSourceTarget::OutputPath(target.path)
+        } else if is_path_specifier(&info.src) {
             // Source path doesn't reference a known chunk (e.g. a
             // synthetic e2e snapshot file with no entry in the artifact).
-            // Resolve relative to the source chunk's directory in the
-            // output tree (chunk_id includes the directory prefix; the
-            // runtime file is chunk-relative).
-            let chunk_runtime_abs = join_module_path(&[
-                &module_path_dirname(source_chunk_id),
-                &module_path_dirname(source_runtime_file),
-            ]);
-            join_module_path(&[&chunk_runtime_abs, &info.src])
+            // Resolve from the source chunk root in the output tree; the
+            // runtime file path is relative to that root.
+            let chunk_runtime_abs =
+                join_module_path(&[source_chunk_id, &module_path_dirname(source_runtime_file)]);
+            ImportedSourceTarget::OutputPath(join_module_path(&[&chunk_runtime_abs, &info.src]))
+        } else {
+            ImportedSourceTarget::ExternalSpecifier(info.src.clone())
         };
-        imported_from_by_src.insert(info.src.clone(), imported_from.clone());
-        imported_from
+        imported_source_by_src.insert(info.src.clone(), imported_source.clone());
+        imported_source
     };
-    Ok((imported.clone(), imported_from))
+    Ok((imported.clone(), imported_source))
 }
 
 /// Build re-imports for source-chunk ImportSpecifier-bound locals that
@@ -99,6 +100,80 @@ pub(crate) fn source_chunk_imports_for_moved_body(
     Ok(group_specifiers_into_import_decls(pairs))
 }
 
+/// Rebase literal `import.meta.require` requests in a moved body from the
+/// source chunk's coordinate system to the emitted module's coordinate
+/// system. The artifact resolver supplies the target path for captured
+/// chunks; the same helper preserves the existing source-relative fallback
+/// for runtime-only sibling files and leaves bare or unresolved absolute
+/// requests unchanged.
+pub(crate) fn rebase_source_chunk_loader_calls_for_moved_body(
+    source_import_cache: &mut ArtifactSourceImportResolutionCache<'_>,
+    source_chunk_id: &str,
+    source_runtime_file: &str,
+    dest_target_file: &str,
+    body: &mut [ModuleItem],
+) -> Result<()> {
+    let mut rewriter = SourceChunkLoaderCallRewriter {
+        source_import_cache,
+        source_chunk_id,
+        source_runtime_file,
+        dest_target_file,
+        error: None,
+    };
+    for item in body {
+        item.visit_mut_with(&mut rewriter);
+    }
+    if let Some(error) = rewriter.error {
+        return Err(error);
+    }
+    Ok(())
+}
+
+struct SourceChunkLoaderCallRewriter<'a, 'cache> {
+    source_import_cache: &'a mut ArtifactSourceImportResolutionCache<'cache>,
+    source_chunk_id: &'a str,
+    source_runtime_file: &'a str,
+    dest_target_file: &'a str,
+    error: Option<anyhow::Error>,
+}
+
+impl VisitMut for SourceChunkLoaderCallRewriter<'_, '_> {
+    fn visit_mut_call_expr(&mut self, call: &mut CallExpr) {
+        call.visit_mut_children_with(self);
+        if self.error.is_some()
+            || !matches!(&call.callee, Callee::Expr(callee) if is_dotted_import_meta_property(callee, "require"))
+        {
+            return;
+        }
+        let Some(first) = call.args.first_mut() else {
+            return;
+        };
+        if first.spread.is_some() {
+            return;
+        }
+        let Expr::Lit(Lit::Str(source)) = &mut *first.expr else {
+            return;
+        };
+        let request = str_value(source);
+        match source_chunk_import_for_target(
+            self.source_import_cache,
+            self.source_chunk_id,
+            self.source_runtime_file,
+            self.dest_target_file,
+            &request,
+        )
+        .with_context(|| {
+            format!(
+                "rebase import.meta.require request {request:?} from {} into {}",
+                self.source_runtime_file, self.dest_target_file
+            )
+        }) {
+            Ok(rewritten) => set_str_value(source, rewritten),
+            Err(error) => self.error = Some(error),
+        }
+    }
+}
+
 pub(crate) fn source_chunk_import_for_target(
     source_import_cache: &mut ArtifactSourceImportResolutionCache<'_>,
     source_chunk_id: &str,
@@ -112,11 +187,7 @@ pub(crate) fn source_chunk_import_for_target(
             source_import_cache.resolve(source, source_chunk_id, source_runtime_file)?
         {
             let target_path = join_module_path(&[&target.chunk_id, &target.entry_file]);
-            let mut rel = relative_module_path(&dest_dir, &target_path);
-            if !rel.starts_with('.') {
-                rel = format!("./{rel}");
-            }
-            rel
+            relative_module_specifier(&dest_dir, &target_path)
         } else if source.starts_with('.') {
             // Relative specifier that didn't resolve through the chunk
             // artifact (e.g. it points at an extra_files asset). Walk up
@@ -124,16 +195,13 @@ pub(crate) fn source_chunk_import_for_target(
             // concatenation can yield non-canonical spellings like
             // `".././foo.js"` when `source` itself starts with `./`,
             // so normalize before emitting.
+            // TODO: hand-rolled path math; see TODO.md "Above-chunk-root import paths".
             let depth = std::path::Path::new(dest_target_file)
                 .parent()
                 .map(|parent| parent.iter().count())
                 .unwrap_or(0);
             let raw = format!("{}{}", "../".repeat(depth), source);
-            let mut rel = normalize_relative_module_specifier(&raw);
-            if !rel.starts_with('.') {
-                rel = format!("./{rel}");
-            }
-            rel
+            normalize_relative_module_specifier(&raw)
         } else {
             // Bare specifier (npm package etc.) — pass through unchanged.
             source.to_string()

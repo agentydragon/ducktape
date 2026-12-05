@@ -1,64 +1,71 @@
 """A chart-deployed sampler Pod connected to the disposable k3s stack's service boundaries."""
 
 import asyncio
+import base64
 import json
 import shutil
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
+from types import TracebackType
 from uuid import uuid4
 
-import yaml
+import grpc
 from kubernetes_asyncio import client as k8s
 from kubernetes_asyncio.client.exceptions import ApiException
 
-from agentplane.central_sampler import sampler_pb2_grpc
-from agentplane.crd_group import GROUP, VERSION
-from agentplane.grpc.calls import dial
+from agentplane.grpc.calls import ServiceError, dial
 from agentplane.history_service.client import HistoryServiceClient
-from agentplane.runner_gateway.dispatcher import session_dispatcher_pb2_grpc
-from agentplane.sandbox_resource import SANDBOX_API_VERSION
+from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
+from agentplane.sampler.api import sampler_admin_pb2_grpc
+from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
+from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2_grpc
+from agentplane.system_tests.driver import sandbox_cleanup
+from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.tls import service_credentials
+from agentplane.system_tests.driver.identity import (
+    LAUNCH_DEFAULT_POLICY_SETS,
+    create_scenario_identity,
+    delete_scenario_identity,
+    identity_ref,
+)
+from agentplane.system_tests.driver.native_auth import RUNTIME_PROXY_TEST_READER_SECRET
+from agentplane.system_tests.driver.sandbox_object import create_sandbox_object
+from agentplane.system_tests.driver.sandbox_ownership import release_owned_sandboxes, remember_sandbox
+from agentplane.system_tests.driver.tls import service_svid_credentials
 from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from model_catalog.catalog import GPT6_LUNA_RESPONSES
 
 SERVICE = "central-sampler"
 MODEL = GPT6_LUNA_RESPONSES.id
-HISTORY_READER_AUDIENCE = "agentplane-history-service"
 
 
 @dataclass(frozen=True)
 class CentralStack:
     dispatcher: session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub
-    metadata: tuple[tuple[str, str], ...] = field(repr=False)
-    sampler: sampler_pb2_grpc.SamplerAsyncStub
-    sampler_metadata: tuple[tuple[str, str], ...] = field(repr=False)
+    sampler_admin: sampler_admin_pb2_grpc.SamplerAdminAsyncStub
     history: HistoryServiceClient
     sandbox: str
     sandbox_uid: str
+    identity: Identity
     incarnation_uid: str
-    control_target: str
+    gateway_target: str
     sampler_pod_name: str
+    runner: SandboxRunner
 
-
-async def _bound_token(cluster: Cluster, core: k8s.CoreV1Api, account: str, pod: k8s.V1Pod, audience: str) -> str:
-    reply = await core.create_namespaced_service_account_token(
-        account,
-        cluster.namespace,
-        k8s.AuthenticationV1TokenRequest(
-            spec=k8s.V1TokenRequestSpec(
-                audiences=[audience],
-                expiration_seconds=3600,
-                bound_object_ref=k8s.V1BoundObjectReference(
-                    api_version="v1", kind="Pod", name=pod.metadata.name, uid=pod.metadata.uid
-                ),
-            )
-        ),
-    )
-    return reply.status.token
+    async def wait_for_runner(self, incarnation_uid: str) -> None:
+        """Prove the Gateway has a callable connection to this workload, without replaying mutations."""
+        async with asyncio.timeout(15):
+            while True:
+                try:
+                    await self.runner.list_sessions(expected_incarnation_uid=incarnation_uid)
+                    return
+                except ServiceError as error:
+                    if error.code not in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.ABORTED):
+                        raise
+                await asyncio.sleep(0.05)
 
 
 async def _pod(cluster: Cluster, core: k8s.CoreV1Api, component: str) -> k8s.V1Pod:
@@ -72,49 +79,41 @@ async def _address(cluster: Cluster, core: k8s.CoreV1Api, service: str, port: in
     return f"{endpoint.spec.cluster_ip}:{port}"
 
 
-async def _control_address(cluster: Cluster, connection: k8s.ApiClient, sandbox: str, uid: str) -> str:
-    # The control Service is headless and selector-less. Its Gateway-owned slice names
-    # the Runner observation Lease holder, including after the scenario's Gateway rollout.
-    slices = await k8s.DiscoveryV1Api(connection).list_namespaced_endpoint_slice(
-        cluster.namespace, label_selector=f"kubernetes.io/service-name={sandbox}-control"
-    )
-    (holder,) = slices.items
-    assert holder.metadata.labels["endpointslice.kubernetes.io/managed-by"] == "agentplane-runner-gateway"
-    assert any(owner.uid == uid for owner in holder.metadata.owner_references)
-    (endpoint,) = holder.endpoints
-    assert endpoint.conditions.ready
-    (address,) = endpoint.addresses
-    (port,) = holder.ports
-    assert port.protocol == "TCP"
-    return f"{address}:{port.port}"
+@asynccontextmanager
+async def _owned_native_sandbox(
+    cluster: Cluster, name: str, template: str
+) -> AsyncIterator[tuple[EnvironmentTarget, Identity]]:
+    """Own the acknowledged native Sandbox before readiness work and release its Identity last.
 
+    Yields the Sandbox and the exact Identity incarnation it runs as."""
+    async with AsyncExitStack() as cleanup:
+        identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
+        created = await create_sandbox_object(cluster, name, template=template, identity=identity["name"], running=True)
+        metadata = created["metadata"]
+        target = EnvironmentTarget(namespace=metadata["namespace"], name=metadata["name"], uid=metadata["uid"])
+        owned: list[EnvironmentTarget] = []
+        remember_sandbox(owned, target)
 
-async def _delete_sandbox(cluster: Cluster, name: str, uid: str) -> None:
-    with tracer.start_as_current_span(
-        "system_test.central_sampler.sandbox_cleanup", record_exception=False, set_status_on_exception=False
-    ):
-        await cluster.kubectl(
-            "patch",
-            "sandbox",
-            name,
-            "--type=merge",
-            "-p",
-            json.dumps({"metadata": {"uid": uid}, "spec": {"running": False}}),
-        )
-        await cluster.kubectl(
-            "wait", f"sandbox/{name}", "--for=jsonpath={.status.operatingMode}=Suspended", "--timeout=300s"
-        )
-        await cluster.kubectl("wait", f"sandbox/{name}", "--for=jsonpath={.status.stopStage}=Stopped", "--timeout=300s")
-        async with cluster.api_client() as connection:
-            await k8s.CustomObjectsApi(connection).delete_namespaced_custom_object(
-                GROUP,
-                VERSION,
-                cluster.namespace,
-                "sandboxes",
-                name,
-                body=k8s.V1DeleteOptions(preconditions=k8s.V1Preconditions(uid=uid)),
-            )
-        await cluster.kubectl("wait", f"sandbox/{name}", "--for=delete", "--timeout=120s")
+        async def release(target: EnvironmentTarget) -> None:
+            await sandbox_cleanup.delete_sandbox(cluster, target.name, target.uid)
+
+        async def release_owned(
+            _exc_type: type[BaseException] | None, exc: BaseException | None, _traceback: TracebackType | None
+        ) -> bool:
+            await cleanup_without_masking(exc, lambda: release_owned_sandboxes(owned, release))
+            return False
+
+        async def delete_identity(
+            _exc_type: type[BaseException] | None, exc: BaseException | None, _traceback: TracebackType | None
+        ) -> bool:
+            await cleanup_without_masking(exc, lambda: delete_scenario_identity(cluster, identity))
+            return False
+
+        # Register only after create returned the exact Sandbox UID. An unknown create outcome
+        # leaves the Identity for recovery because that Sandbox may already reference it.
+        cleanup.push_async_exit(delete_identity)
+        cleanup.push_async_exit(release_owned)
+        yield target, identity_ref(identity)
 
 
 async def _diagnostics(cluster: Cluster) -> None:
@@ -138,6 +137,11 @@ async def _diagnostics(cluster: Cluster) -> None:
                     pod_output = output / "sandbox-pods" / name
                     pod_output.mkdir(parents=True, exist_ok=True)
                     (pod_output / "pod.json").write_text(json.dumps(pod, indent=2) + "\n")
+                    restarted = {
+                        status["name"]
+                        for status in pod.get("status", {}).get("containerStatuses", [])
+                        if status.get("restartCount", 0) > 0
+                    }
                     for container in pod.get("spec", {}).get("containers", []):
                         container_name = container["name"]
                         try:
@@ -145,7 +149,16 @@ async def _diagnostics(cluster: Cluster) -> None:
                         except ApiException as error:
                             log = f"Container logs unavailable: {error}"
                         (pod_output / f"{container_name}.log").write_text(log)
-        for component in ("runner-gateway", "history-service"):
+                        # A restarted container's own exit reason lives only in its previous log.
+                        if container_name in restarted:
+                            try:
+                                log = await core.read_namespaced_pod_log(
+                                    name, cluster.namespace, container=container_name, previous=True
+                                )
+                            except ApiException as error:
+                                log = f"Previous container logs unavailable: {error}"
+                            (pod_output / f"{container_name}.previous.log").write_text(log)
+        for component in ("sessions", "history-service"):
             (output / f"central-{component}.log").write_text(
                 await cluster.kubectl("logs", f"deployment/{component}", "--all-containers")
             )
@@ -182,7 +195,7 @@ async def capture_sampler_diagnostics(cluster: Cluster, core: k8s.CoreV1Api | No
 
 
 @asynccontextmanager
-async def central_stack(cluster: Cluster, directory: Path, *, template: str) -> AsyncIterator[CentralStack]:
+async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[CentralStack]:
     async with AsyncExitStack() as cleanup, AsyncExitStack() as stack:
         with tracer.start_as_current_span(
             "system_test.central_sampler.setup", record_exception=False, set_status_on_exception=False
@@ -190,30 +203,11 @@ async def central_stack(cluster: Cluster, directory: Path, *, template: str) -> 
             stack.push_async_callback(_diagnostics, cluster)
             connection = await stack.enter_async_context(cluster.api_client())
             core = k8s.CoreV1Api(connection)
-            app = await _pod(cluster, core, "app")
-            caller_token = await _bound_token(cluster, core, "app", app, "session-dispatcher")
-            reader_token = directory / "history-reader-token"
-            reader_token.write_text(await _bound_token(cluster, core, "app", app, HISTORY_READER_AUDIENCE))
-            gateway_config = await core.read_namespaced_config_map("runner-gateway-settings", cluster.namespace)
-            policies = yaml.safe_load(gateway_config.data["settings.yaml"])["environment_default_policy_sets"]
             sandbox = "systest-central-" + uuid4().hex[:8]
-            created = json.loads(
-                await cluster.kubectl(
-                    "create",
-                    "-f",
-                    "-",
-                    "-o",
-                    "json",
-                    body={
-                        "apiVersion": SANDBOX_API_VERSION,
-                        "kind": "Sandbox",
-                        "metadata": {"name": sandbox, "namespace": cluster.namespace},
-                        "spec": {"template": template, "running": True, "policySets": policies},
-                    },
-                )
+            sandbox_target, sandbox_identity = await cleanup.enter_async_context(
+                _owned_native_sandbox(cluster, sandbox, template)
             )
-            uid = created["metadata"]["uid"]
-            cleanup.push_async_callback(_delete_sandbox, cluster, sandbox, uid)
+            sandbox, uid = sandbox_target.name, sandbox_target.uid
             with tracer.start_as_current_span(
                 "system_test.central_sampler.sandbox.ready",
                 attributes={"sandbox.name": sandbox, "sandbox.uid": uid, "sandbox.template": template},
@@ -221,50 +215,70 @@ async def central_stack(cluster: Cluster, directory: Path, *, template: str) -> 
                 await cluster.kubectl("wait", f"sandbox/{sandbox}", "--for=condition=Ready=True", "--timeout=300s")
             ready = json.loads(await cluster.kubectl("get", "sandbox", sandbox, "-o", "json"))
             incarnation = ready["status"]["incarnation"]["uid"]
-            target = await _address(cluster, core, SERVICE, 8080)
+            sampler_target = await _address(cluster, core, SERVICE, 8083)
             sampler_pod = await _pod(cluster, core, SERVICE)
             stack.push_async_callback(capture_sampler_diagnostics, cluster, core)
-            gateway_pod = await _pod(cluster, core, "runner-gateway")
-            await cluster.kubectl(
-                "wait",
-                f"endpointslice/{sandbox}-control",
-                f"--for=jsonpath={{.endpoints[0].addresses[0]}}={gateway_pod.status.pod_ip}",
-                "--timeout=60s",
+            # Call through the stable Service so Kubernetes can send every request to any replica.
+            gateway_target = await _address(cluster, core, "environments", 8082)
+            # Direct observations act as the same Sessions service principal as Gateway.
+            # Its certificate survives a Gateway Pod roll; no Pod-bound bearer is involved.
+            sampler_client = await core.read_namespaced_secret("sessions-client-workload-tls", cluster.namespace)
+            sampler_trust = await core.read_namespaced_config_map("agentplane-workload-ca-bundle", cluster.namespace)
+            sampler_credentials = grpc.ssl_channel_credentials(
+                root_certificates=sampler_trust.data["ca-certificates.crt"].encode(),
+                private_key=base64.b64decode(sampler_client.data["tls.key"]),
+                certificate_chain=base64.b64decode(sampler_client.data["tls.crt"]),
             )
-            # The per-Sandbox Service selects the replica holding this Sandbox's Runner stream.
-            control_target = await _control_address(cluster, connection, sandbox, uid)
-            sampler_token = await _bound_token(cluster, core, "runner-gateway", gateway_pod, SERVICE)
-            server_credentials = await service_credentials(cluster)
-            sampler_channel = await stack.enter_async_context(dial(target))
+            # Sandbox Ready proves leader observation; independently prove the every-replica
+            # Environments proxy has a callable snapshot before starting setup.
+            # Dispatcher commands and History observations use App; raw reads use the fixture-only reader.
+            caller_credentials = await service_svid_credentials(cluster, "app-workload-tls")
+            gateway = SandboxControlClient(
+                control_target=gateway_target,
+                request_timeout_s=2,
+                channel_credentials=await service_svid_credentials(cluster, RUNTIME_PROXY_TEST_READER_SECRET),
+                server_name=f"environments.{cluster.namespace}.svc.cluster.local",
+            )
+            destination = SandboxDestination(
+                owner=ServiceAccount(namespace=cluster.namespace, name=sandbox),
+                target=EnvironmentTarget(namespace=cluster.namespace, name=sandbox, uid=uid),
+            )
+            sampler_channel = await stack.enter_async_context(
+                dial(
+                    sampler_target,
+                    channel_credentials=sampler_credentials,
+                    server_name=f"{SERVICE}.{cluster.namespace}.svc.cluster.local",
+                )
+            )
             dispatcher_channel = await stack.enter_async_context(
                 dial(
-                    await _address(cluster, core, "session-dispatcher", 8080),
-                    channel_credentials=server_credentials,
-                    server_name=f"session-dispatcher.{cluster.namespace}.svc.cluster.local",
+                    await _address(cluster, core, "sessions", 8080),
+                    channel_credentials=caller_credentials,
+                    server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
                 )
             )
             await asyncio.wait_for(dispatcher_channel.channel_ready(), timeout=30)
             history = await stack.enter_async_context(
                 HistoryServiceClient(
                     await _address(cluster, core, "history-service", 8080),
-                    token_file=reader_token,
                     request_timeout_s=20,
-                    channel_credentials=server_credentials,
+                    channel_credentials=caller_credentials,
                     server_name=f"history-service.{cluster.namespace}.svc.cluster.local",
                 )
             )
             deployed = CentralStack(
                 dispatcher=session_dispatcher_pb2_grpc.SessionDispatcherStub(dispatcher_channel),
-                metadata=(("authorization", f"Bearer {caller_token}"),),
-                sampler=sampler_pb2_grpc.SamplerStub(sampler_channel),
-                sampler_metadata=(("authorization", f"Bearer {sampler_token}"),),
+                sampler_admin=sampler_admin_pb2_grpc.SamplerAdminStub(sampler_channel),
                 history=history,
                 sandbox=sandbox,
                 sandbox_uid=uid,
+                identity=sandbox_identity,
                 incarnation_uid=incarnation,
-                control_target=control_target,
+                gateway_target=gateway_target,
                 sampler_pod_name=sampler_pod.metadata.name,
+                runner=gateway.runner(destination),
             )
+        await deployed.wait_for_runner(incarnation)
         yield deployed
 
 

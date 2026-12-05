@@ -3,8 +3,8 @@
  * board, and nothing the board itself needs. It reads the palette `board.css` defines, which
  * `index.html` scopes by putting `aiquota-scope` on the body.
  *
- * Kept apart from board.css because the Haku Console embeds the board inside its own page and
- * must not inherit a second page's title, background or margins.
+ * Kept apart from board.css so an embedder can use the board without inheriting this page's title,
+ * background or margins.
  */
 body {
   margin: 0;
@@ -18,7 +18,7 @@ body {
 main {
   max-width: 1080px;
   margin: auto;
-  padding: 48px 24px 64px;
+  padding: 32px 24px 56px;
 }
 
 .aiquota-page-heading {
@@ -28,18 +28,18 @@ main {
   flex-wrap: wrap;
   gap: 10px 16px;
   justify-content: space-between;
-  margin-bottom: 24px;
-  padding-bottom: 20px;
+  margin-bottom: 22px;
+  padding-bottom: 16px;
 }
 
 h1 {
-  font-size: clamp(1.6rem, 3.5vw, 2.25rem);
+  font-size: clamp(1.5rem, 3vw, 1.9rem);
   letter-spacing: -0.03em;
   line-height: 1.05;
   margin: 0;
 }
 
-/* Keep connection status and the visible reconnect control together when the heading wraps. */
+/* Keep the connection status aligned when the heading wraps. */
 .aiquota-page-status {
   align-items: center;
   display: flex;
@@ -59,16 +59,6 @@ h1 {
   margin: 0 0 10px;
 }
 
-.aiquota-refresh[aria-busy="true"] svg {
-  animation: aiquota-spin 1s linear infinite;
-}
-
-@keyframes aiquota-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .aiquota-notice {
   background: color-mix(in srgb, var(--aiquota-error) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--aiquota-error) 35%, transparent);
@@ -80,6 +70,12 @@ h1 {
 
 @media (max-width: 560px) {
   main {
-    padding: 28px 16px 40px;
+    padding: 20px 16px 40px;
+  }
+
+  .aiquota-page-status {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
   }
 }

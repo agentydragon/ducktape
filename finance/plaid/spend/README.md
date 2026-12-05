@@ -1,5 +1,34 @@
 # Plaid Spend
 
+## Accounts with replacement Plaid IDs
+
+A logical account can use more than one Plaid ID across its transaction
+history. Configure the logical ID in the usual spending, card, and portfolio
+selectors, and set its Plaid sources once at the root of the Spend policy.
+
+```yaml
+account_mappings:
+  everyday_checking:
+    label: Everyday checking
+    current_plaid_account_id: example-current
+    prior_transaction_sources:
+      - plaid_account_id: example-original
+        transactions_before: 2025-04-01
+allowance:
+  spending_account_ids: [everyday_checking]
+```
+
+Balance and freshness checks use the current ID. For transactions, each prior
+source ends before its cutoff. The first prior source has no lower date bound,
+each subsequent source starts on the preceding cutoff, and the current source
+starts on the last cutoff. Dates refer to Plaid's posting date. Spend keeps
+pending transactions only from the current source. Missing prior sources leave
+holes in the affected reporting dates.
+
+Choose each cutoff based on the retained data and the replacement ID's
+backfill. Spend applies classification and reconciliation to the logical
+account. The Plaid mirror keeps the original account and transaction IDs.
+
 The per-user CLI and daemon live in [`desktop/`](desktop/README.md), and the GNOME extension lives in `gnome/`.
 
 `//finance/plaid/spend:server_image` serves the same backend-computed statement-cycle view to the Authentik-protected
@@ -10,7 +39,7 @@ no write access in the app namespace. The canonical policy is `config/plaid-spen
 finance-agent repository.
 
 The browser at `/` signs in through the confidential Authentik `plaid-spend-web` client. Its tabs use hash URLs
-(`/#/spending`, `/#/transactions`, `/#/sustainability`, and `/#/configuration`); the server only needs the root page route. The server keeps
+(`/#/spending`, `/#/transactions`, `/#/sustainability`, `/#/net-worth`, and `/#/configuration`); the server only needs the root page route. The server keeps
 OIDC tokens out of the browser and authenticates page, stylesheet, script, view, configuration, and event requests with
 a signed session cookie. The GNOME panel and `plaid-spend` CLI use the separate public `plaid-spend-desktop` client and
 Bearer-token API. Both desktop clients read the same global card view and notification-backed event stream.
@@ -43,25 +72,49 @@ corrections, using [`finance.yaml_decimal`](../../yaml_decimal.py).
   selectors still use the original Plaid `date`, exposed as `transaction.plaid_date` in the
   transaction row and its expandable details. A change to an existing policy
   shifts its next monthly credit instant; review that effect before rollout.
-- `GET /api/v1/view` returns the card and allowance view. Optional `estimate_period_id=rolling_7d|rolling_30d`
-  selects the allowance forecast and spending signal; omission uses the policy default.
+- `GET /api/v2/view` returns card statements alongside a tagged `spending` state.
+  `complete` carries recent spending plus an active or scheduled allowance. `partial` carries recent spending
+  and issues by account display label. `unavailable` carries a reason when the ledger cannot be read or has no
+  usable recent activity. `unconfigured` means the policy has no allowance.
+  Recent periods report recorded positive flexible purchases, including retained purchases on detached accounts.
+  During partial coverage, an omitted period has no usable observations. A zero in a reported period is a
+  recorded value. Optional `estimate_period_id=rolling_7d|rolling_30d` selects the complete allowance forecast
+  and spending signal. Omission uses the policy default.
 - `GET /api/v1/pace-history` returns 30 daily points for 7- and 30-day recorded flexible-purchase averages and the
-  current daily leash. A point is null when its full window lacks account-history coverage, and an unavailable or
-  stale spending source has no series. It uses the same positive-purchase accounting as the allowance, including
+  current daily leash. Each point marks whether its full window has account-history coverage. An incomplete window
+  with recorded purchases shows their total divided by the full window length. An incomplete window with no recorded
+  purchases has a null pace. It uses the same positive-purchase accounting as the allowance, including
   pending and provisional purchases and holding unconfirmed credits outside spend. The latest incomplete day is
   included. The series is reconstructed with current rules and reconciliations, not saved historical snapshots;
-  earlier values can change. Coverage is inferred from first recorded activity unless stronger account evidence is
-  configured, and provider data can lag. The endpoint returns null if no allowance is configured.
-- `GET /api/v1/transactions?period=rolling_30d` returns transaction explanations and a period summary. If a requested
+  earlier values can change. Coverage starts at first recorded activity unless stronger account evidence is configured.
+  A detached account marks coverage incomplete from the inferred detach or last-sync day, whichever is earlier. An
+  inactive or stale account uses its last-sync day. Missing accounts and gaps without a date mark all days incomplete.
+  Dates use the policy time zone. The endpoint returns null if no allowance is configured.
+- `GET /api/v1/spending-history?history_days=90` exposes the same pace calculation for an explicit 7, 30, 90, or
+  365-day graph, with per-day category totals and account-coverage flags. The parameter is required.
+- `GET /api/v2/transactions?period=rolling_30d` returns transaction explanations and a period summary. If a requested
   credit cycle is unavailable, the response identifies the actual `rolling_30d` period. Each row groups displayed
   transaction data under `transaction`, allowance classification and effects under `allowance`, and card statement
   effects under `statement`. Both effect objects are present even when their fields are unavailable or do not apply.
+  The Transactions view applies the current allowance policy to retained history of configured spending accounts,
+  including detached accounts on nonrevoked Items. It excludes transactions marked as removed. If an expected
+  spending account is missing, detached, inactive, unsupported, or overdue for a sync, `spending.account_issues`
+  lists the reasons and display labels. The summary then describes the retained rows in the report period.
+  The current allowance balance and forecast require complete, fresh account coverage.
+- `GET /api/v1/net-worth` returns daily assets, debt and net worth using the mirror's existing balance snapshots
+  for currently linked USD depository, investment, credit and loan accounts. Dated account history covers days
+  before opening and supports zero before the first credit activity when history is complete from opening.
+  A mapped account retains prior-source balance snapshots before its current Plaid ID's first usable
+  balance capture. The transaction history cutoff still governs which source supplies postings.
+  The series begins at the first complete day. Later days with missing observations or capture times more than
+  one hour apart have null totals. Capture timestamps record when the mirror observed provider balances.
 - `GET /api/v1/configuration` returns the loaded policy for the read-only Configuration tab without Plaid account IDs.
 - Allowance views mark relevant unresolved full reversal pairs as `Provisional:` in their existing note field;
-  transaction rows identify both matched legs. The active/unavailable lifecycle and wire shape stay compatible
-  with terminal clients. The allowance's dependencies include carryforward since activation and recent pace.
-- `GET /api/v1/events` accepts the same optional estimate period and sends a complete `view` SSE event immediately and
-  after `plaid_spend_changed` notifications; idle streams send heartbeat comments.
+  transaction rows identify both matched legs. The active allowance depends on carryforward since activation
+  and recent pace.
+- `GET /api/v2/events` accepts the same optional estimate period and sends a complete `view` SSE event immediately and
+  after `plaid_spend_changed` notifications. Idle streams send heartbeat comments.
+  Upgrade the server and the desktop daemon, CLI, and GNOME extension together for the v2 cutover.
 
 Each API route accepts the browser's signed session cookie or a Bearer token from the Authentik `plaid-spend-desktop`
 OIDC client. The same handler serves both. Configuration is global to the service, so every authorized identity sees the
@@ -212,7 +265,7 @@ Later windows crossing missing coverage are null, leaving visible gaps; earlier 
 even when the current headline has no covered suffix.
 
 By default, an account's first recorded transaction establishes an inferred history boundary, not its opening date.
-Optional private `sustainability.account_history` entries separate account-opening evidence from documented complete
+Optional private top-level `account_history` entries separate account-opening evidence from documented complete
 history. Keys must identify selected spending accounts. Both evidence types require a nonblank source and an `as_of`
 date; neither Link creation nor requested Plaid history depth proves completeness. For example (synthetic only):
 
@@ -252,27 +305,19 @@ reads on the next request.
 
 Read-only analysis clients can reuse `plaid_valuation.value_plaid_rows` without importing the database or Coinbase
 clients. Portfolio reads execute SQLAlchemy Select builders against active accounts, the latest complete capture for
-each Item, and its explicit per-account coverage. Capture IDs identify batches; timestamps describe observation time.
-Convert header timestamps to timezone-aware `datetime` objects, validate them as `AccountObservation` /
-`HoldingObservation`, and pass holdings for the configured correction/exclusion accounts. Successful calls return
-`PlaidValuation` with named gross assets, signed liabilities and exclusions in USD cents. Unavailable data raises
-`PlaidValuationError`; it never returns a zero-valued portfolio. `corrected_holding_value` applies the same
-exact-position policy corrections to allocation detail rows.
+each Item, and its explicit per-account coverage. Convert header timestamps to timezone-aware `datetime` objects,
+validate them as `AccountObservation` / `HoldingObservation`, and pass holdings for the configured correction/exclusion
+accounts. Successful calls return `PlaidValuation` with named gross assets, signed liabilities and exclusions in USD
+cents. Unavailable data raises `PlaidValuationError`; it never returns a zero-valued portfolio.
+`corrected_holding_value` applies the same exact-position policy corrections to allocation detail rows.
 
 For each account with corrections or exclusions, Spend takes the current balance, currency and observation time from
 that same holdings capture's account-coverage row. Other selected accounts continue to use their latest balance
-snapshots. The account's holdings must carry the same capture ID; timestamp equality does not identify a batch. The
-latest Item capture must explicitly cover every required account, with no fallback to an older capture. A covered
-capture with no holding rows means zero current positions, so an excluded or corrected security absent from that
-complete capture has value zero. An uncovered or never-captured account remains unavailable. This keeps ordinary
-accounts usable with transaction-only freshness while requiring a coherent holding observation wherever policy
-adjustments depend on positions.
-
-During rollout, an unlinked holding row (`capture_id IS NULL`) whose timestamp is at or after the latest complete
-capture makes a required holding read unavailable. A newer successful `/investments/holdings/get` receipt without a
-linked capture also makes it unavailable, including the case where an older writer returned an empty response and
-appended no rows. A later complete capture supersedes older unlinked rows and receipts. The timestamp comparison
-only bounds ambiguous orphan rows; capture IDs remain the identity for selecting holdings.
+snapshots. [Holdings captures](../db/README.md#holdings-captures) define which capture is current and when a read
+fails closed. A covered capture with no holding rows means zero current positions, so an excluded or corrected
+security absent from that complete capture has value zero. An uncovered or never-captured account, or an unapplied
+holdings event, leaves a required holding read unavailable. This keeps ordinary accounts usable with transaction-only
+freshness while requiring a coherent holding observation wherever policy adjustments depend on positions.
 
 Every historical spending point uses **today's** eligible portfolio; historical asset values are not reconstructed.
 Partial windows annualize only their contiguous covered days and are labeled. Inferred transaction boundaries are

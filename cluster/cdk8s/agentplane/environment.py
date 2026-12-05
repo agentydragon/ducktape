@@ -16,14 +16,14 @@ from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 
 from agentplane.action_service.catalog import ActionGroup, Key
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
-from agentplane.action_service.operator_oidc_settings import OperatorOidcSettings
+from agentplane.action_service.orchestration_v1.binding import LaunchPreset
 from agentplane.app.settings import Settings
-from agentplane.central_sampler import settings
-from agentplane.env.config import GuestResources
+from agentplane.env.config import Executor, GuestResources
+from agentplane.eventblock.settings import EventBlockProfile
+from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, ModelConfig, default_attribution
-from agentplane.notification_service.settings import NoticeDebounceSettings
+from agentplane.sampler import settings
 from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
-from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s.secret_ref import SecretKey
 from model_catalog.catalog import Route
 
@@ -56,15 +56,23 @@ class CentralSamplerProps:
     models: Mapping[str, settings.ModelConfig]
     connections: Mapping[str, settings.ConnectionConfig]
     max_live_sessions: int
-    turn_timeout_seconds: int
     rpc_timeout_seconds: int
     lease_seconds: int
-    replicas: ReplicaProfile | None = None
+    admin_service_callers: tuple[str, ...] = ()
     # The settings carry each credential file path; this map names only the Secret key
     # projected there, keyed by connection name.
     connection_credentials: Mapping[str, SecretKey] = field(default_factory=dict)
     executor_initialize_timeout_seconds: int = settings.DEFAULT_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
-    auto_compact_tokens: int | None = None
+    # None keeps the sampler's own reconnect budget default.
+    executor_reconnect_timeout_seconds: int | None = None
+    turn_timeout_seconds: int | None = None
+    actions: settings.ActionsConfig | None = None
+    context_source_writes: bool = False
+    event_block_v2_writes: bool = False
+    history_export_page_entries: int | None = None
+    history_export_pages_per_turn: int | None = None
+    follow_events_page_entries: int | None = None
+    event_block_profile: EventBlockProfile | None = None
 
 
 @dataclass(frozen=True)
@@ -89,14 +97,13 @@ class EgressProps:
 
 @dataclass(frozen=True)
 class AppProps:
+    config: Settings
     # Where a browser reaches the app, which OIDC redirects return to.
     origin: str
     oidc_issuer: str
     # staging's OIDC provider is the in-cluster Authentik Service, reached both by its
     # public hostname and directly.
     reach_incluster_authentik: bool
-    # Pin runner Pods to a zone (near the database/LiteLLM), or None for no pin.
-    runner_zone: str | None
     # The OIDC client secret and the session signing key can have separate owners.
     # The k3s fixture leaves this at `agentplane-oidc`; staging uses an ESO-generated Secret.
     oidc_session_secret_name: str = "agentplane-oidc"
@@ -110,14 +117,22 @@ class AppProps:
 
 @dataclass(frozen=True)
 class BearerMcpMount:
-    """The environment's copy of one static-bearer MCP backend's bearer Secret, mounted at
-    `/run/secrets/<name>/<file_name>` for an `action_groups` entry's `bearer_file` to name."""
+    """The environment's copy of one static-bearer MCP backend's bearer Secret, mounted in `mount_dir`
+    for an `action_groups` entry's `bearer_file` to name as `path`."""
 
     name: str
     secret_name: str
     secret_key: str
     file_name: str = "bearer-token"
     optional: bool = False
+
+    @property
+    def mount_dir(self) -> str:
+        return f"/run/secrets/{self.name}"
+
+    @property
+    def path(self) -> str:
+        return f"{self.mount_dir}/{self.file_name}"
 
 
 @dataclass(frozen=True)
@@ -133,9 +148,7 @@ class WebPushProps:
 
 @dataclass(frozen=True)
 class OrchestrationProps:
-    """This environment offers the `orchestration_v1` ActionGroup, a stopgap
-    (agentplane/action_service/orchestration_v1/README.md). Its launches take the app's presets and
-    default PolicySets."""
+    presets: Mapping[str, LaunchPreset]
 
     # The group's Actions external Connections also see as MCP tools of their own; None offers none.
     direct_tools: frozenset[Key] | None = None
@@ -152,18 +165,20 @@ class SessionDelegationProps:
 class ActionsProps:
     """This environment's Actions settings and secret wiring."""
 
-    operator_oidc: OperatorOidcSettings
+    operator_oidc: OperatorOidcSettings | None
     # Its own namespace included; the Action Service watches policies in its own.
     caller_service_account_namespaces: frozenset[str]
     mcp_servers: Mapping[Key, McpOAuthServer]
     action_groups: Mapping[Key, ActionGroup]
+    # Enable only after releasing the matching Action Service receiver image.
+    central_sampler_session_delegation: bool = False
     # Public origin for upstream client metadata; None omits public exposure.
     hostname: str | None = None
     mcp_client_metadata: McpClientMetadataSettings | None = None
     web_push: WebPushProps | None = None
     # Keys for upstream MCP OAuth clients mounted for Action Service linkage; none mounts nothing.
     oauth_secret_items: Sequence[str] = ()
-    # None omits the corresponding env var, volume, and mount.
+    # None omits the corresponding GitHub credential volume and mount.
     github_mcp_client_secret_name: str | None = None
     bearer_mcp_mounts: Sequence[BearerMcpMount] = ()
     # CiliumNetworkPolicy egress rules appended after the shared DNS/kube-apiserver/
@@ -180,11 +195,8 @@ class McpEdgeProps:
     """The independently staged MCP/Connection authority; no Actions settings imply its scope."""
 
     operator_oidc: OperatorOidcSettings
-    caller_service_account_namespaces: frozenset[str]
-    mintable_accounts: frozenset[ServiceAccountRef]
     oauth_secret_name: str | None
     hostname: str | None
-    replicas: ReplicaProfile | None = None
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)
 
 
@@ -200,24 +212,23 @@ class Environment:
     # The Namespace's `description` annotation.
     description: str
     replicas: ReplicaProfile
-    # The ConfigMap-authored portion of agentplane/app/settings.py's `Settings`.
-    app_config: Settings
     # Whether the History Service's writers remove an item's streamed delta entries once its
     # completion provably holds them (agentplane/history_service/README.md#delta-settlement).
     settle_deltas: bool
     llm_ingress: LlmIngressProps
     egress: EgressProps
-    app: AppProps
+    app: AppProps | None
     actions: ActionsProps
     mcp_edge: McpEdgeProps
-    notifications_debounce: NoticeDebounceSettings
     # Whether this environment has VM Sandboxes: the runner VM template (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
+    history_event_block_writes: bool = False
+    sandbox_policy_service_workload_writer: bool = False
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
-    # PolicySets applied by EnvironmentService to every new Sandbox.
-    default_policy_sets: frozenset[str] = frozenset()
+    # Static services that should retain replicas across hosts.
+    hostname_spread_services: frozenset[str] = frozenset()
     # Whether the policy catalog renders in the identity shapes: every Flux `PolicyBinding` names an
     # `Identity`, Kubernetes rules are `KubernetesRoleSet`s, and agents reach the API server only as
     # accounts (kubernetes_account_ref.py), not as the Sandbox's own ServiceAccount through `basic`.
@@ -229,6 +240,7 @@ class Environment:
     vm_storage_class: str | None = None
     # Guest sizing and Runner cgroup budgets shared by the VM template and guest config seed.
     vm_resources: GuestResources | None = None
+    vm_executor: Executor | None = None
     # Opt-in: trusted KVM launcher with same-Pod RAM checkpoints.
     firecracker_sandboxes: bool = False
     # Whether runner Pods delegate Codex command execution to a companion with its own PID namespace.
@@ -236,8 +248,6 @@ class Environment:
     # Whether a VM Sandbox's serial console is a root shell, for whoever holds the VMI `console`
     # subresource. Only meaningful with `vm_sandboxes`.
     vm_console_autologin: bool = False
-    # Authenticated service callers permitted to wake only Sandboxes whose own `wakeOnSend` is true.
-    wake_caller_accounts: frozenset[ServiceAccountRef] = frozenset()
     notifications_github: GitHubAppProps | None = None
     # Binding scopes delegated (binding_delegation.py) after their catalog entries are removed, so
     # the bindings existing Sandboxes still hold can be cleaned up.

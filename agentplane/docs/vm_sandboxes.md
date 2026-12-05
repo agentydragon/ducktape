@@ -2,7 +2,7 @@
 
 A `SandboxTemplate` with `vm` runs its Sandbox's runner in a NixOS guest under KubeVirt instead of
 in a Pod. The Sandbox Controller owns the lifecycle
-([`SPEC.md` § VMs](../sandbox_controller/SPEC.md)); the guest is
+([`SPEC.md` § VMs](../environments/SPEC.md)); the guest is
 [`env/images/vm.nix`](../env/images/vm.nix) and its shared configuration schema is [`env/config.py`](../env/config.py);
 the template is [`environment_vm.py`](../../cluster/cdk8s/agentplane/environment_vm.py) and the egress relay is
 [`launcher_relay.py`](../../cluster/cdk8s/agentplane/launcher_relay.py). The traffic diagram is in
@@ -69,7 +69,9 @@ lost.
   directly on a block PVC. `RawDiskImage` remains supported for custom VM workspace claims backed
   by a filesystem PVC. The workspace claim survives stop/start and replacement of the VM object.
   The VM's separate state PVC remains a `DirectoryTree` on a `Filesystem` claim, attached through
-  virtiofs; staging puts both VM claims on `piraeus-ssd-2-autodiskful`. The Pod runner keeps its
+  virtiofs; staging puts both VM claims on `piraeus-ssd-local`, the single-copy class, so a guest may run on
+  any untainted node with an `ssd` pool (the OVH workers, wyrm2, optiplex) and then stays on the node holding
+  its disk. The Pod runner keeps its
   Sandbox-owned `DirectoryTree` workspace and existing storage class. Fresh VM claims use the new
   layout; changing the template does not convert retained image-file workspaces. Custom VM
   templates may also declare generic DataVolume disks; those
@@ -79,7 +81,9 @@ lost.
   data but no signature, or with only a partition table, is formatted too; the layouts never produce
   one, and a zero-scan helper that refused it was dropped for that.
 - Stopping and starting a VM creates a new VMI on the same VM and disks. The VM supports neither live
-  migration nor RAM suspension.
+  migration nor RAM suspension. Adding live migration needs more than KubeVirt: the Runtime is bound
+  to its virt-launcher Pod UID, and a migration that kept the Runtime under a new launcher Pod would
+  need a trusted migration authority to transfer that binding; a new Gateway watch is not one.
 - Commands reach a VM Sandbox through the runner's private gRPC server. There is no guest exec path; `virt-launcher`
   is not the guest. The operator console is output-only: the integration app attaches the VMI's serial
   console with its own `virtualmachineinstances/console` permission and relays it to a logged-in operator.

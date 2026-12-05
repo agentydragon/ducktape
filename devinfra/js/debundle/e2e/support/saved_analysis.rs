@@ -1,5 +1,5 @@
 //! Staged-analysis fixtures and command builders: `spec project-analysis`,
-//! `analyze` and `run --analysis` invocations, and direct-versus-staged
+//! `analyze` and `debundle-run --analysis` invocations, and direct-versus-staged
 //! output comparison.
 
 use super::*;
@@ -9,13 +9,13 @@ pub struct StagedInvocation {
     pub result: CommandResult,
     pub harness_root: Option<PathBuf>,
     pub invocation_spec: Option<PathBuf>,
-    pub _outputs: TempDir,
+    pub _outputs: CaseWorkspace,
 }
 
 impl StagedInvocation {
-    pub fn tree_command(args: &[String], outputs: TempDir) -> Self {
+    pub fn tree_command(binary: &Path, args: &[String], outputs: CaseWorkspace) -> Self {
         Self {
-            result: command(&args.iter().map(String::as_str).collect::<Vec<_>>()),
+            result: command_with(binary, &args.iter().map(String::as_str).collect::<Vec<_>>()),
             _outputs: outputs,
             harness_root: None,
             invocation_spec: None,
@@ -24,6 +24,15 @@ impl StagedInvocation {
 
     pub fn output_root(&self) -> PathBuf {
         self._outputs.path().join("out")
+    }
+
+    /// Install runtime-only siblings just as the original fixture run does.
+    pub fn install_runtime_files(&self, files: &[(&str, &str)]) {
+        mirror_runtime_extra_files(
+            &self.output_root().join("app"),
+            files,
+            self.result.status.success(),
+        );
     }
 
     pub fn harness_root(&self) -> Option<&Path> {
@@ -87,6 +96,7 @@ export { A, B, C };
 }
 
 pub struct Staged {
+    pub workspace: CaseWorkspace,
     pub spec: PathBuf,
     pub projection: PathBuf,
     pub artifact: PathBuf,
@@ -127,12 +137,18 @@ impl Staged {
         self.run_with_graphs(true, extra)
     }
 
+    pub fn run_saved(&self, extra: &[&str]) -> StagedInvocation {
+        let mut args = extra.to_vec();
+        args.extend(["--analysis", path(&self.artifact)]);
+        self.run(&args)
+    }
+
     pub fn run_without_graphs(&self, extra: &[&str]) -> StagedInvocation {
         self.run_with_graphs(false, extra)
     }
 
     pub fn run_with_graphs(&self, graphs: bool, extra: &[&str]) -> StagedInvocation {
-        let outputs = TempDir::new_in(self.root()).expect("create per-run output directory");
+        let outputs = self.workspace.child();
         let invocation_spec = outputs.path().join("transform_spec.yaml");
         let harness_root = outputs.path().join("harness");
         let output_root = outputs.path().join("out");
@@ -155,14 +171,14 @@ impl Staged {
         )
         .expect("write per-run fixture spec");
 
-        let mut args = vec!["run"];
+        let mut args = Vec::new();
         if graphs {
             args.push("--graphs");
         }
         args.extend(["--spec", path(&invocation_spec)]);
         args.extend_from_slice(extra);
         StagedInvocation {
-            result: command(&args),
+            result: materializer_command(&args),
             _outputs: outputs,
             harness_root: has_harness.then_some(harness_root),
             invocation_spec: Some(invocation_spec),
@@ -207,63 +223,56 @@ impl TreeStaged {
         self.run.root()
     }
 
+    /// Runs `words` (the verb and its leading positionals) with the staged graph and
+    /// modules tree, then `trailing` verb arguments. The CLI accepts these options and
+    /// positionals in any order.
+    fn edit(
+        &self,
+        words: &[&str],
+        trailing: &[&str],
+        analysis: Option<&Path>,
+        dry_run: bool,
+    ) -> StagedInvocation {
+        let root = self.root();
+        let outputs = self.run.workspace().child();
+        let output_root = outputs.path().join("out");
+        let mut args = words.iter().map(ToString::to_string).collect::<Vec<_>>();
+        args.extend([
+            "--modules".to_string(),
+            path(&self.modules).to_string(),
+            "--graph".to_string(),
+            path(&self.graph).to_string(),
+            "--source-root".to_string(),
+            path(&root.join("snapshot")).to_string(),
+            "--format".to_string(),
+            "json".to_string(),
+        ]);
+        args.extend(trailing.iter().map(ToString::to_string));
+        if dry_run {
+            args.push("--dry-run".to_string());
+        }
+        if let Some(analysis) = analysis {
+            args.extend(self.analysis_args(analysis, &output_root));
+        }
+        StagedInvocation::tree_command(&debundler_path(), &args, outputs)
+    }
+
     pub fn assign(
         &self,
         triple: Option<&str>,
         analysis: Option<&Path>,
         dry_run: bool,
     ) -> StagedInvocation {
-        let root = self.root();
-        let outputs = TempDir::new_in(root).expect("create per-invocation output directory");
-        let output_root = outputs.path().join("out");
-        let mut args = vec![
-            "bindings".to_string(),
-            "assign".to_string(),
-            "--modules".to_string(),
-            path(&self.modules).to_string(),
-            "--graph".to_string(),
-            path(&self.graph).to_string(),
-            "--source-root".to_string(),
-            path(&root.join("snapshot")).to_string(),
-            "--format".to_string(),
-            "json".to_string(),
-        ];
-        if let Some(triple) = triple {
-            args.push(triple.to_string());
-        }
-        if dry_run {
-            args.push("--dry-run".to_string());
-        }
-        if let Some(analysis) = analysis {
-            args.extend(self.analysis_args(analysis, &output_root));
-        }
-        StagedInvocation::tree_command(&args, outputs)
+        self.edit(
+            &["bindings", "assign"],
+            triple.as_slice(),
+            analysis,
+            dry_run,
+        )
     }
 
     pub fn unassign(&self, sym: &str, analysis: Option<&Path>, dry_run: bool) -> StagedInvocation {
-        let root = self.root();
-        let outputs = TempDir::new_in(root).expect("create per-invocation output directory");
-        let output_root = outputs.path().join("out");
-        let mut args = vec![
-            "bindings".to_string(),
-            "unassign".to_string(),
-            sym.to_string(),
-            "--modules".to_string(),
-            path(&self.modules).to_string(),
-            "--graph".to_string(),
-            path(&self.graph).to_string(),
-            "--source-root".to_string(),
-            path(&root.join("snapshot")).to_string(),
-            "--format".to_string(),
-            "json".to_string(),
-        ];
-        if dry_run {
-            args.push("--dry-run".to_string());
-        }
-        if let Some(analysis) = analysis {
-            args.extend(self.analysis_args(analysis, &output_root));
-        }
-        StagedInvocation::tree_command(&args, outputs)
+        self.edit(&["bindings", "unassign", sym], &[], analysis, dry_run)
     }
 
     pub fn merge(
@@ -273,31 +282,8 @@ impl TreeStaged {
         analysis: Option<&Path>,
         dry_run: bool,
     ) -> StagedInvocation {
-        let root = self.root();
-        let outputs = TempDir::new_in(root).expect("create per-invocation output directory");
-        let output_root = outputs.path().join("out");
-        let mut args = vec![
-            "modules".to_string(),
-            "merge".to_string(),
-            "--modules".to_string(),
-            path(&self.modules).to_string(),
-            "--graph".to_string(),
-            path(&self.graph).to_string(),
-            "--source-root".to_string(),
-            path(&root.join("snapshot")).to_string(),
-            "--target".to_string(),
-            target.to_string(),
-            source.to_string(),
-            "--format".to_string(),
-            "json".to_string(),
-        ];
-        if dry_run {
-            args.push("--dry-run".to_string());
-        }
-        if let Some(analysis) = analysis {
-            args.extend(self.analysis_args(analysis, &output_root));
-        }
-        StagedInvocation::tree_command(&args, outputs)
+        let trailing = ["--target", target, source];
+        self.edit(&["modules", "merge"], &trailing, analysis, dry_run)
     }
 
     pub fn delete(
@@ -307,160 +293,24 @@ impl TreeStaged {
         analysis: Option<&Path>,
         dry_run: bool,
     ) -> StagedInvocation {
-        let root = self.root();
-        let outputs = TempDir::new_in(root).expect("create per-invocation output directory");
-        let output_root = outputs.path().join("out");
-        let mut args = vec![
-            "modules".to_string(),
-            "delete".to_string(),
-            module.to_string(),
-            "--modules".to_string(),
-            path(&self.modules).to_string(),
-            "--graph".to_string(),
-            path(&self.graph).to_string(),
-            "--source-root".to_string(),
-            path(&root.join("snapshot")).to_string(),
-            "--format".to_string(),
-            "json".to_string(),
-        ];
-        if force {
-            args.push("--force".to_string());
-        }
-        if dry_run {
-            args.push("--dry-run".to_string());
-        }
-        if let Some(analysis) = analysis {
-            args.extend(self.analysis_args(analysis, &output_root));
-        }
-        StagedInvocation::tree_command(&args, outputs)
-    }
-
-    pub fn apply_args(
-        &self,
-        batch: &Path,
-        analysis: Option<&Path>,
-        dry_run: bool,
-        complete_context: bool,
-        partial_context_without_analysis: bool,
-        output_root: &Path,
-    ) -> Vec<String> {
-        let root = self.root();
-        let mut args = vec![
-            "modules".to_string(),
-            "apply".to_string(),
-            "--batch".to_string(),
-            path(batch).to_string(),
-            "--modules".to_string(),
-            path(&self.modules).to_string(),
-            "--graph".to_string(),
-            path(&self.graph).to_string(),
-            "--source-root".to_string(),
-            path(&root.join("snapshot")).to_string(),
-            "--tree-config".to_string(),
-            path(&self.config).to_string(),
-            "--size-cap-lines".to_string(),
-            "1".to_string(),
-            "--format".to_string(),
-            "json".to_string(),
-        ];
-        if dry_run {
-            args.push("--dry-run".to_string());
-        }
-        if let Some(analysis) = analysis {
-            if complete_context {
-                args.extend([
-                    "--tree-vendor-marks".to_string(),
-                    path(&self.vendor_marks).to_string(),
-                    "--tree-source-root".to_string(),
-                    path(root).to_string(),
-                    "--out-root".to_string(),
-                    path(output_root).to_string(),
-                ]);
-            }
-            args.extend(["--analysis".to_string(), path(analysis).to_string()]);
-        } else if partial_context_without_analysis {
-            args.extend(["--tree-source-root".to_string(), path(root).to_string()]);
-        }
-        args
-    }
-
-    pub fn apply(
-        &self,
-        batch: &Path,
-        analysis: Option<&Path>,
-        dry_run: bool,
-        complete_context: bool,
-        partial_context_without_analysis: bool,
-    ) -> StagedInvocation {
-        let outputs = TempDir::new_in(self.root()).expect("create per-invocation output directory");
-        let output_root = outputs.path().join("out");
-        let args = self.apply_args(
-            batch,
+        let trailing = force.then_some("--force");
+        self.edit(
+            &["modules", "delete", module],
+            trailing.as_slice(),
             analysis,
             dry_run,
-            complete_context,
-            partial_context_without_analysis,
-            &output_root,
-        );
-        StagedInvocation::tree_command(&args, outputs)
-    }
-
-    pub fn refine(
-        &self,
-        batch: &Path,
-        analysis: Option<&Path>,
-        dry_run: bool,
-        partial_context_without_analysis: bool,
-    ) -> StagedInvocation {
-        let root = self.root();
-        let outputs = TempDir::new_in(root).expect("create per-invocation output directory");
-        let output_root = outputs.path().join("out");
-        let mut args = vec![
-            "modules".to_string(),
-            "refine".to_string(),
-            "--batch".to_string(),
-            path(batch).to_string(),
-            "--modules".to_string(),
-            path(&self.modules).to_string(),
-            "--graph".to_string(),
-            path(&self.graph).to_string(),
-            "--source-root".to_string(),
-            path(&root.join("snapshot")).to_string(),
-            "--tree-config".to_string(),
-            path(&self.config).to_string(),
-            "--format".to_string(),
-            "json".to_string(),
-        ];
-        if dry_run {
-            args.push("--dry-run".to_string());
-        }
-        if let Some(analysis) = analysis {
-            args.extend([
-                "--tree-vendor-marks".to_string(),
-                path(&self.vendor_marks).to_string(),
-                "--tree-source-root".to_string(),
-                path(root).to_string(),
-                "--out-root".to_string(),
-                path(&output_root).to_string(),
-                "--analysis".to_string(),
-                path(analysis).to_string(),
-            ]);
-        } else if partial_context_without_analysis {
-            args.extend(["--tree-source-root".to_string(), path(root).to_string()]);
-        }
-        StagedInvocation::tree_command(&args, outputs)
+        )
     }
 
     pub fn run_with_analysis(&self, analysis: &Path, emit_on_rejection: bool) -> StagedInvocation {
-        let root = self.root();
-        let outputs = TempDir::new_in(root).expect("create per-invocation staged output directory");
+        let outputs = self.run.workspace().child();
         let output_root = outputs.path().join("out");
-        let mut args = vec!["run".to_string(), "--graphs".to_string()];
+        let mut args = vec!["--graphs".to_string()];
         args.extend(self.analysis_args(analysis, &output_root));
         if emit_on_rejection {
             args.push("--emit-on-rejection".to_string());
         }
-        StagedInvocation::tree_command(&args, outputs)
+        StagedInvocation::tree_command(&runner_path(), &args, outputs)
     }
 }
 
@@ -468,62 +318,88 @@ pub fn staged_tree(chunks: &[(&str, &str)], modules: &[(&str, &str)]) -> TreeSta
     staged_tree_with_module_roots(chunks, &[], modules)
 }
 
+/// Two ordered functions assigned to separate modules for candidate edit tests.
+pub fn two_function_ordering_tree() -> TreeStaged {
+    staged_tree(
+        &[(
+            "main",
+            "function first() { return \"first\"; }\n\
+             function second() { return \"second\"; }\n\
+             console.log(first(), second());\n",
+        )],
+        &[
+            (
+                "a_earlier.yaml",
+                "members: [{selector: {binding: {name: first}}}]\n",
+            ),
+            (
+                "z_later.yaml",
+                "members: [{selector: {binding: {name: second}}}]\n",
+            ),
+        ],
+    )
+}
+
+/// An unrelated saved analysis for stale-artifact refusal tests.
+pub fn foreign_analysis_tree() -> TreeStaged {
+    staged_tree(
+        &[("main", "function other() { return \"other\"; }\n")],
+        &[(
+            "other.yaml",
+            "members: [{selector: {binding: {name: other}}}]\n",
+        )],
+    )
+}
+
 pub fn staged_tree_with_module_roots(
     chunks: &[(&str, &str)],
     module_roots: &[(&str, &str)],
     modules: &[(&str, &str)],
 ) -> TreeStaged {
-    let run = run_tree_graph_fixture(
-        &TreeFixture {
-            chunks,
-            module_roots,
-            modules,
-        },
-        &[],
+    let workspace = write_tree_fixture(&TreeFixture {
+        chunks,
+        module_roots,
+        modules,
+    });
+    let root = workspace.root().to_path_buf();
+    let projection = root.join("analysis.projection");
+    let artifact = root.join("analysis.dba");
+    let mut project_args = vec!["spec".to_string(), "project-analysis".to_string()];
+    project_args.extend(
+        tree_spec_args(&root, &root.join("project-out"))
+            .map(|arg| arg.into_string().expect("UTF-8 fixture path")),
     );
-    let root = run.root();
+    project_args.extend(["--out".to_owned(), path(&projection).to_owned()]);
+    assert_ok(
+        &command(&project_args.iter().map(String::as_str).collect::<Vec<_>>()),
+        "tree spec project-analysis",
+    );
+    assert_ok(
+        &command_with(
+            &analyzer_path(),
+            &[
+                "--projection",
+                path(&projection),
+                "--tree-source-root",
+                path(&root),
+                "--out",
+                path(&artifact),
+            ],
+        ),
+        "tree analyze",
+    );
+    let run = workspace.run(&["--analysis", path(&artifact), "--graphs"]);
     let staged = TreeStaged {
         modules: root.join("modules"),
         config: root.join("spec_config.yaml"),
         vendor_marks: root.join("vendor_marks.yaml"),
         graph: run.report_root.join("main/dependency_graph.json.gz"),
         source: root.join("snapshot/main.js"),
-        projection: root.join("analysis.projection"),
-        artifact: root.join("analysis.dba"),
+        projection,
+        artifact,
         run,
     };
     assert!(staged.graph.is_file(), "tree graph was not written");
-    let root_path = staged.root().to_path_buf();
-    let project_out = root_path.join("project-out");
-    let project_args = [
-        "spec",
-        "project-analysis",
-        "--tree-config",
-        path(&staged.config),
-        "--tree-modules",
-        path(&staged.modules),
-        "--tree-vendor-marks",
-        path(&staged.vendor_marks),
-        "--tree-source-root",
-        path(&root_path),
-        "--out-root",
-        path(&project_out),
-        "--out",
-        path(&staged.projection),
-    ];
-    assert_ok(&command(&project_args), "tree spec project-analysis");
-    let analyze_args = [
-        "--projection",
-        path(&staged.projection),
-        "--tree-source-root",
-        path(&root_path),
-        "--out",
-        path(&staged.artifact),
-    ];
-    assert_ok(
-        &command_with(&analyzer_path(), &analyze_args),
-        "tree analyze",
-    );
     staged
 }
 
@@ -549,19 +425,30 @@ pub fn source_unit_for_binding(staged: &TreeStaged, binding: &str) -> String {
 }
 
 pub fn module_snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    let mut files = BTreeMap::new();
-    let mut pending = vec![root.to_path_buf()];
-    while let Some(dir) = pending.pop() {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                pending.push(path);
-            } else {
-                files.insert(path.clone(), fs::read(&path).unwrap());
-            }
-        }
-    }
-    files
+    read_tree(root)
+        .into_iter()
+        .map(|(relative, bytes)| (root.join(relative), bytes))
+        .collect()
+}
+
+/// Compare the preview against the original staged run, which also produced the graph.
+#[track_caller]
+pub fn assert_candidate_changes_emitted_order(assessment: &Value, staged: &TreeStaged) {
+    assert_ok(&staged.run.result, "baseline staged run");
+    let baseline = read_effect_report(&staged.run.out_root);
+    assert_eq!(baseline["swapped_pairs"], 0, "{baseline:#}");
+    assert_eq!(
+        assessment["decision"]["status"], "accepted",
+        "{assessment:#}"
+    );
+    assert!(
+        assessment["swapped_pairs"].as_u64().unwrap() > 0,
+        "{assessment:#}"
+    );
+    assert_ne!(
+        assessment["emitted_order"], baseline["emitted_order"],
+        "{assessment:#}"
+    );
 }
 
 pub fn assert_candidate_assessment_matches_run(
@@ -612,16 +499,12 @@ pub fn command(args: &[&str]) -> CommandResult {
     command_with(&debundler_path(), args)
 }
 
+pub fn materializer_command(args: &[&str]) -> CommandResult {
+    CommandResult::from(run_materializer(args))
+}
+
 pub fn command_with(binary: &Path, args: &[&str]) -> CommandResult {
-    let output = std::process::Command::new(binary)
-        .args(args)
-        .output()
-        .expect("spawn debundle tool");
-    CommandResult {
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        status: output.status,
-    }
+    CommandResult::from(debundle_tool_output(binary, args))
 }
 
 pub fn assert_ok(result: &CommandResult, what: &str) {
@@ -637,6 +520,7 @@ pub fn staged(opts: FixtureOpts<'_>) -> (Staged, ValidateFixture) {
     let fixture = write_validate_fixture_spec(opts);
     let root = fixture.spec_path.parent().unwrap().to_path_buf();
     let staged = Staged {
+        workspace: fixture._root.clone(),
         spec: fixture.spec_path.clone(),
         projection: root.join("analysis.projection"),
         artifact: root.join("analysis.dba"),
@@ -649,32 +533,27 @@ pub fn staged(opts: FixtureOpts<'_>) -> (Staged, ValidateFixture) {
 /// Every file under `root`, JSON reports without their `provenance` (it
 /// records the generating command line, which differs by design).
 pub fn tree(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    let mut files = BTreeMap::new();
-    let mut pending = vec![root.to_path_buf()];
-    while let Some(dir) = pending.pop() {
-        for entry in fs::read_dir(&dir).unwrap() {
-            let entry = entry.unwrap().path();
-            if entry.is_dir() {
-                pending.push(entry);
-                continue;
-            }
-            let bytes = fs::read(&entry).unwrap();
-            let json = if entry.extension().is_some_and(|extension| extension == "gz") {
-                Ok(read_gzip_json::<Value>(&entry))
+    read_tree(root)
+        .into_iter()
+        .map(|(relative, bytes)| {
+            let json = if relative
+                .extension()
+                .is_some_and(|extension| extension == "gz")
+            {
+                Ok(read_gzip_json::<Value>(&root.join(&relative)))
             } else {
                 serde_json::from_slice::<Value>(&bytes)
             };
-            let bytes = match json {
+            let normalized = match json {
                 Ok(Value::Object(mut report)) if report.contains_key("provenance") => {
                     report.remove("provenance");
                     serde_json::to_vec(&report).unwrap()
                 }
                 _ => bytes,
             };
-            files.insert(entry.strip_prefix(root).unwrap().to_path_buf(), bytes);
-        }
-    }
-    files
+            (relative, normalized)
+        })
+        .collect()
 }
 
 pub fn assert_same_invocation_trees(direct: &StagedInvocation, staged: &StagedInvocation) {
@@ -865,15 +744,52 @@ pub fn assert_staged_run_matches(opts: FixtureOpts<'_>, run_args: &[&str]) {
             "explicit stream must exist before staged comparison"
         );
     }
-    let artifact = path(&staged.artifact).to_owned();
-    let mut staged_args = run_args.to_vec();
-    staged_args.extend(["--analysis", artifact.as_str()]);
-    let from_artifact = staged.run(&staged_args);
+    let from_artifact = staged.run_saved(run_args);
     assert_eq!(
         direct.result.status.code(),
         from_artifact.result.status.code()
     );
     assert_same_invocation_trees(&direct, &from_artifact);
+}
+
+/// Check the accepted fresh/saved CLI paths under Node, including the original
+/// source, and compare their emitted trees and semantic reports.
+pub fn assert_staged_entry_output(opts: FixtureOpts<'_>, expected: &str) {
+    staged(opts)
+        .0
+        .assert_fresh_saved_parity(&[], 0, expected, expected);
+}
+
+impl Staged {
+    /// The original source prints `original`; the fresh and saved-analysis runs
+    /// with `run_args` both exit `exit`, emit an entry printing `emitted`, and
+    /// produce identical trees. Returns `[fresh, saved]` for report assertions.
+    pub fn assert_fresh_saved_parity(
+        &self,
+        run_args: &[&str],
+        exit: i32,
+        original: &str,
+        emitted: &str,
+    ) -> [StagedInvocation; 2] {
+        assert_node_output(&self.root().join("snapshot/static/app.js"), original, "");
+        let fresh = self.run(run_args);
+        let saved = self.run_saved(run_args);
+        for (kind, invocation) in [("fresh", &fresh), ("saved", &saved)] {
+            assert_eq!(
+                invocation.result.status.code(),
+                Some(exit),
+                "{kind} run exit status\nstderr:\n{}",
+                invocation.result.stderr
+            );
+            assert_node_output(
+                &invocation.output_root().join("app/static/app/entry.js"),
+                emitted,
+                "",
+            );
+        }
+        assert_same_invocation_trees(&fresh, &saved);
+        [fresh, saved]
+    }
 }
 
 pub fn graph_node_for_binding<'a>(graph: &'a Value, binding: &str) -> &'a Value {
@@ -894,7 +810,8 @@ pub fn graph_node_for_binding<'a>(graph: &'a Value, binding: &str) -> &'a Value 
 }
 
 pub fn native_member_fixture() -> FixtureOpts<'static> {
-    const SOURCE: &str = "var alias = Object.defineProperty;\nvar other = Object.getOwnPropertyDescriptor;\nconsole.log(typeof alias);\n";
+    const SOURCE: &str =
+        "var alias = Symbol(1);\nvar other = Symbol(2);\nconsole.log(typeof alias);\n";
     FixtureOpts::new(
         SOURCE,
         vec![logical_module(
@@ -904,14 +821,11 @@ pub fn native_member_fixture() -> FixtureOpts<'static> {
     )
     .with_native_operation_inputs(
         "static/app",
-        vec![NativeOperationInputContract {
-            selector: SourceUnitSelector::ResolvedMember(ResolvedMemberSelector {
-                module: "native".to_owned(),
-                name: "alias".to_owned(),
-            }),
-            operation: NativeOperationKind::ObjectOwnDataFunctionRead,
-            audited_source_sha256: source_sha256(SOURCE),
-            note: Some("The selected native read is audited.".to_owned()),
-        }],
+        vec![native_operation_input(
+            SOURCE,
+            member_source_unit("native", "alias"),
+            NativeOperationKind::Symbol,
+            "The selected Symbol call is audited.",
+        )],
     )
 }

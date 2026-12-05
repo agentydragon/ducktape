@@ -1,27 +1,33 @@
-import { Link } from "react-router";
+import { useHref } from "react-router";
+import CopyButton from "../components/CopyButton";
+import EntityLink from "./EntityLink";
 
 interface Props {
   snapshotSlug: string;
   issueId: string;
   occurrenceId: string;
   filePath?: string;
-  displayText?: string;
 }
 
-export default function OccurrenceLink({ snapshotSlug, issueId, occurrenceId, filePath, displayText }: Props) {
-  let urlPath = `/snapshots/${snapshotSlug}/${issueId}/${occurrenceId}`;
-  if (filePath) {
-    urlPath += `?file=${encodeURIComponent(filePath)}`;
-  }
-  const text = displayText ?? `${issueId}/${occurrenceId}`;
+function occurrencePath({ snapshotSlug, issueId, occurrenceId, filePath }: Props): string {
+  const path = `/snapshots/${snapshotSlug}/${issueId}/${occurrenceId}`;
+  return filePath ? `${path}?file=${encodeURIComponent(filePath)}` : path;
+}
 
+export function CopyOccurrenceLink(props: Props & { label: string }) {
+  const href = useHref(occurrencePath(props));
+  return <CopyButton text={new URL(href, window.location.href).href} label={props.label} />;
+}
+
+export default function OccurrenceLink(props: Props) {
+  const { snapshotSlug, issueId, occurrenceId } = props;
   return (
-    <Link
-      to={urlPath}
-      className="font-mono text-blue-600 dark:text-blue-400 underline hover:text-blue-800 dark:hover:text-blue-300"
+    <EntityLink
+      to={occurrencePath(props)}
       title={`View occurrence ${issueId}/${occurrenceId} in ${snapshotSlug}`}
+      variant="monospace"
     >
-      {text}
-    </Link>
+      {issueId}/{occurrenceId}
+    </EntityLink>
   );
 }

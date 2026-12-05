@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import signal
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,22 +11,21 @@ import grpc
 import httpx
 import pytest
 import pytest_bazel
-from google.protobuf.empty_pb2 import Empty
 
 from agentplane.app.testing.notifications import FakeNotifications
 from agentplane.app.testing.replication_process import AppProcess
 from agentplane.grpc.serving import serving
-from agentplane.notification_service import notifications_pb2 as pb, notifications_pb2_grpc as rpc
+from agentplane.notification_service.api.notifications import notifications_pb2 as pb, notifications_pb2_grpc as rpc
 
 # gazelle:include_dep @pypi//protobuf
 
 
-# gazelle:include_dep //agentplane/app:integration_fixtures
-pytest_plugins = ("agentplane.app.integration_fixtures",)
+# gazelle:include_dep //agentplane/app/testing:integration_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
 def watch(session_id: str) -> str:
-    return f"/upstream/notifications/v1/sessions/{session_id}/inbox:watch"
+    return f"/upstream/notifications/v1/sessions/{session_id}/subscriptions:watch"
 
 
 @dataclass
@@ -57,12 +55,12 @@ async def test_session_watch_binds_session_and_renews_its_service_token(http: ht
     session_id = str(uuid4())
     for token in ("test-notifications-token", "rotated-notifications-token"):
         peer.token.write_text(token)
-        peer.service.inbox_script.put_nowait(pb.WatchInboxResponse(inbox=pb.Inbox(session_id=session_id)))
-        peer.service.inbox_script.put_nowait(None)
+        peer.service.watch_script.put_nowait(pb.WatchSubscriptionsResponse(snapshot=pb.SubscriptionSnapshot()))
+        peer.service.watch_script.put_nowait(None)
         response = await http.get(watch(session_id))
         assert response.status_code == 200, response.text
-        assert json.loads(response.text.splitlines()[0])["result"]["inbox"]["sessionId"] == session_id
-    assert peer.service.requests == [pb.WatchInboxRequest(session_id=session_id)] * 2
+        assert json.loads(response.text.splitlines()[0])["result"]["snapshot"] == {"subscriptions": []}
+    assert peer.service.requests == [pb.WatchSubscriptionsRequest(session_id=session_id)] * 2
     assert peer.service.tokens == ["Bearer test-notifications-token", "Bearer rotated-notifications-token"]
 
 
@@ -70,17 +68,17 @@ async def test_session_watch_binds_session_and_renews_its_service_token(http: ht
 async def test_notification_stream_closes_and_cancels_upstream(
     app: AppProcess, http: httpx.AsyncClient, peer: Peer, ending: str
 ) -> None:
-    peer.service.inbox_script.put_nowait(pb.WatchInboxResponse(no_inbox=Empty()))
+    peer.service.watch_script.put_nowait(pb.WatchSubscriptionsResponse(snapshot=pb.SubscriptionSnapshot()))
     async with http.stream("GET", watch(str(uuid4()))) as response:
         assert response.status_code == 200
         lines = response.aiter_lines()
-        assert json.loads(await anext(lines))["result"]["noInbox"] == {}
+        assert json.loads(await anext(lines))["result"]["snapshot"] == {"subscriptions": []}
         if ending == "failure":
-            peer.service.inbox_script.put_nowait(grpc.StatusCode.UNAVAILABLE)
+            peer.service.watch_script.put_nowait(grpc.StatusCode.UNAVAILABLE)
         elif ending == "eof":
-            peer.service.inbox_script.put_nowait(None)
+            peer.service.watch_script.put_nowait(None)
         elif ending == "sigterm":
-            app.process.send_signal(signal.SIGTERM)
+            app.process.terminate()
         elif ending == "logout":
             assert (await http.post("/auth/logout")).status_code == 303
         if ending != "disconnect":
@@ -101,9 +99,10 @@ async def test_notification_stream_closes_and_cancels_upstream(
             await peer.service.hung_up.wait()
 
 
-async def test_notification_watch_requires_browser_login(app: AppProcess, agent_auth: dict[str, str]) -> None:
-    async with httpx.AsyncClient(base_url=app.url, headers=agent_auth) as workload:
-        response = await workload.get(watch(str(uuid4())))
+async def test_notification_watch_requires_browser_login(app: AppProcess, operator_auth: dict[str, str]) -> None:
+    # A valid operator ID token identifies the caller but does not establish a browser session.
+    async with httpx.AsyncClient(base_url=app.url, headers=operator_auth) as bearer:
+        response = await bearer.get(watch(str(uuid4())))
     assert response.status_code == 403
 
 

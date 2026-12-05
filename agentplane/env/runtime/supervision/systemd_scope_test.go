@@ -15,13 +15,12 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 )
 
 func TestSystemdScopeDeclarationHasNoNativeEffects(t *testing.T) {
 	t.Setenv("INVOCATION_ID", "0123456789abcdef0123456789abcdef")
-	store := state.WrapCore(namespaced.NewState(inmem.Build))
+	store := state.WrapCore(inmem.NewState())
 	var workers sync.WaitGroup
 	host := NewHost(t.Context(), store, processTestNamespace, RuntimeDomain, &workers, func(err error) { t.Error(err) })
 	owner := SystemdOwner{Unit: "test-owner.service", LifetimeDirectory: filepath.Join(t.TempDir(), "absent"), ScopeID: "test-scope"}
@@ -58,7 +57,7 @@ func TestSystemdScopeReadinessWakesOnlyDependentProcessesAndSurvivesEngineRestar
 	synctest.Test(t, func(t *testing.T) {
 		lifetime, cancelLifetime := context.WithCancel(context.Background())
 		defer cancelLifetime()
-		store := state.WrapCore(namespaced.NewState(inmem.Build))
+		store := state.WrapCore(inmem.NewState())
 		var workers sync.WaitGroup
 		host := NewHost(lifetime, store, processTestNamespace, RuntimeDomain, &workers, func(err error) { t.Error(err) })
 		var allowFence atomic.Bool

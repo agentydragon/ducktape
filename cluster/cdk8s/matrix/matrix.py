@@ -24,17 +24,24 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecValuesFromKind,
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
-from gateway_api_crds.io.k8s.networking.gateway import HttpRouteSpecRules, HttpRouteSpecRulesBackendRefs
+from gateway_api_crds.io.k8s.networking.gateway import (
+    HttpRoute,
+    HttpRouteSpec,
+    HttpRouteSpecRules,
+    HttpRouteSpecRulesBackendRefs,
+)
 
-from cluster.cdk8s import namespaces, node_scheduling
+from cluster.cdk8s import namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.cnpg import backup, cluster
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import cluster_gateway_parent_ref, https_route
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.providers.gateway_api.http_route import HttpRoute, RouteMatch
+from cluster.cdk8s.providers.gateway_api.http_route import RouteMatch
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.volume_claim import volume_claim
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/matrix"
 NAMESPACE = "matrix"
@@ -120,15 +127,8 @@ def _database(scope: Construct) -> None:
 
 
 def _media_claim(scope: Construct) -> None:
-    k8s.KubePersistentVolumeClaim(
-        scope,
-        "media",
-        metadata=k8s.ObjectMeta(name=_MEDIA_CLAIM, namespace=NAMESPACE),
-        spec=k8s.PersistentVolumeClaimSpec(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="piraeus-ssd-2-autodiskful",
-            resources=k8s.VolumeResourceRequirements(requests={"storage": k8s.Quantity.from_string("5Gi")}),
-        ),
+    volume_claim(
+        scope, "media", name=_MEDIA_CLAIM, namespace=NAMESPACE, storage_class=piraeus_storage.SSD_REPLICATED, size="5Gi"
     )
 
 
@@ -139,7 +139,7 @@ def _synapse(scope: Construct) -> None:
         NAMESPACE,
         repository=https_helm_repository(scope, _HELM_REPOSITORY, NAMESPACE, url="https://ananace.gitlab.io/charts"),
         chart="matrix-synapse",
-        version="3.12.37",
+        version="3.12.43",
         interval="15m",
         install=HelmReleaseSpecInstall(
             strategy=HelmReleaseSpecInstallStrategy(name=HelmReleaseSpecInstallStrategyName.RETRY_ON_FAILURE)
@@ -168,7 +168,7 @@ def _synapse(scope: Construct) -> None:
             ),
         ],
         values={
-            "image": {"repository": "matrixdotorg/synapse", "tag": "v1.160.0", "pullPolicy": "IfNotPresent"},
+            "image": {"repository": "matrixdotorg/synapse", "tag": "v1.166.0", "pullPolicy": "IfNotPresent"},
             # Server name - this is the domain used in Matrix user IDs (@user:allegedly.works)
             "serverName": "allegedly.works",
             # Public server name - the hostname where Synapse is publicly accessible.
@@ -257,15 +257,17 @@ def _synapse_routes(scope: Construct) -> None:
         scope,
         "federation-route",
         metadata=ApiObjectMetadata(name="federation", namespace=NAMESPACE),
-        parent_refs=[cluster_gateway_parent_ref()],
-        hostnames=["allegedly.works"],
-        rules=[
-            HttpRouteSpecRules(
-                matches=[RouteMatch.path_prefix(prefix)],
-                backend_refs=[HttpRouteSpecRulesBackendRefs(name=SYNAPSE_HTTP.name, port=SYNAPSE_HTTP.port.number)],
-            )
-            for prefix in ("/_matrix", "/.well-known/matrix")
-        ],
+        spec=HttpRouteSpec(
+            parent_refs=[cluster_gateway_parent_ref()],
+            hostnames=["allegedly.works"],
+            rules=[
+                HttpRouteSpecRules(
+                    matches=[RouteMatch.path_prefix(prefix)],
+                    backend_refs=[HttpRouteSpecRulesBackendRefs(name=SYNAPSE_HTTP.name, port=SYNAPSE_HTTP.port.number)],
+                )
+                for prefix in ("/_matrix", "/.well-known/matrix")
+            ],
+        ),
     )
 
 
@@ -292,22 +294,15 @@ def _element(scope: Construct) -> None:
                     containers=[
                         k8s.Container(
                             name=_ELEMENT,
-                            image="vectorim/element-web:v1.12.27",
-                            ports=[_ELEMENT_HTTP.port.k8s_container_port()],
+                            image="vectorim/element-web:v1.12.36",
+                            ports=[_ELEMENT_HTTP.k8s_container_port()],
                             volume_mounts=[
                                 k8s.VolumeMount(
                                     name="config", mount_path="/app/config.json", sub_path="config.json", read_only=True
                                 )
                             ],
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("50m"),
-                                    "memory": k8s.Quantity.from_string("64Mi"),
-                                },
-                                limits={
-                                    "cpu": k8s.Quantity.from_string("200m"),
-                                    "memory": k8s.Quantity.from_string("128Mi"),
-                                },
+                            resources=container_resources(
+                                cpu="50m", memory="64Mi", cpu_limit="200m", memory_limit="128Mi"
                             ),
                             liveness_probe=k8s.Probe(
                                 http_get=probe_action, initial_delay_seconds=10, period_seconds=30
@@ -328,7 +323,7 @@ def _element(scope: Construct) -> None:
         "element-service",
         metadata=k8s.ObjectMeta(name=_ELEMENT_HTTP.name, namespace=NAMESPACE, labels=_ELEMENT_HTTP.labels),
         spec=k8s.ServiceSpec(
-            type="ClusterIP", ports=[_ELEMENT_HTTP.port.k8s_service_port()], selector=_ELEMENT_HTTP.pods.selector
+            type="ClusterIP", ports=[_ELEMENT_HTTP.k8s_service_port()], selector=_ELEMENT_HTTP.pods.selector
         ),
     )
     https_route(
@@ -356,10 +351,9 @@ def chart(app: App) -> Chart:
 def matrix(
     chart: Chart, directory: RenderedDirectory, cnpg: Kustomization, seaweedfs_operator: Kustomization
 ) -> Kustomization:
-    name = "matrix"
     return flux_kustomization(
         chart,
-        name,
+        "matrix",
         directory,
         timeout="10m",
         deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,

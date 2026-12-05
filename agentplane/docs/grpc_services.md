@@ -6,7 +6,7 @@ follows it; code that differs converges on it.
 ## Schema and generated code
 
 - One `<name>.proto` per API, in the directory of the service that serves it
-  (`agentplane/history_service/history_service.proto`). A messages-only proto that two or more
+  (`agentplane/history_service/api/history/history_service.proto`). A messages-only proto that two or more
   services import stays in `agentplane/proto/`.
 - `package` is the file's directory with dots for slashes (`agentplane/history_service/x.proto` is
   `agentplane.history_service`, `agentplane/proto/x.proto` is `agentplane.proto`). Files in one directory
@@ -20,163 +20,95 @@ follows it; code that differs converges on it.
 
 ## Servicers
 
-- A servicer subclasses the generated `<Service>Servicer`. Each RPC is an `@override` method typed
-  from the generated messages:
-
-  ```python
-  class FakeHistoryService(history_service_pb2_grpc.HistoryServiceServicer):
-      @override
-      async def ReadSessionEvents(
-          self, request: history_service_pb2.ReadSessionEventsRequest, context: grpc.aio.ServicerContext
-      ) -> history_service_pb2.ReadSessionEventsResponse: ...
-  ```
-
-- It registers through the generated `add_<Service>Servicer_to_server`, which builds the method
-  table from the proto's descriptor, so the service's full name and each method's (de)serializers
-  can't drift from the schema. No
-  `grpc.method_handlers_generic_handler`, no hand-written `*_rpc_method_handler` tables, and no
-  `type X = Callable[...]` aliases spelling out handler signatures: the generated base class already
-  carries them.
-- RPC methods carry `@override`. Besides checking the signature against the generated base, it
-  exempts the RPC-cased method names from ruff's `N802`; no `noqa` is needed.
-- **Test fakes follow the same rule.** A fake subclasses the generated servicer directly and
-  overrides only the RPCs its test drives; the inherited ones answer `UNIMPLEMENTED`, which is also
-  how a fake plays a peer that predates an RPC. Deviation from stock mypy-protobuf: the stubs are
-  generated with `generate_concrete_servicer_stubs` (`devinfra/python/grpc.bzl`), so mypy sees
-  the servicer as the concrete class it is at runtime instead of an ABC with every RPC abstract.
-- A fake plays exactly one service. A test peer standing in for two services is two servicers over
-  shared state, registered on one server.
-- A generic handler is right only where no generated code exists for the service, such as a proxy
-  relaying opaque bytes (`runner_gateway/gateway/proxy.go`) or its test.
-- A servicer takes its collaborators as concrete objects (a frozen `Resources` dataclass once there
-  are several). Inject the client or component that owns an operation, not a bare `Callable` for it.
+- Implement and register generated server types. Python subclasses `<Service>Servicer`,
+  annotates RPC methods with `@override` (also satisfies Ruff `N802`), and registers with
+  `add_<Service>Servicer_to_server`. Go embeds `Unimplemented<Service>Server` and uses
+  `Register<Service>Server`. Use a generic handler for an opaque pass-through such as the
+  [Environments Runtime proxy](../environments/runtimeproxy/proxy.go).
+- Inject concrete clients or components. Group several Python collaborators in a frozen
+  `Resources` dataclass.
+- A test fake implements one generated service and overrides only the exercised RPCs. The
+  inherited methods answer `UNIMPLEMENTED`. A peer serving two fakes registers both on one server
+  and can share their state. Python uses concrete generated stubs
+  ([`generate_concrete_servicer_stubs`](../../devinfra/python/grpc.bzl)).
 
 ## Authentication
 
-- Direct callers send `authorization: Bearer <token>` metadata, reading the projected token file for every
-  call: projected tokens rotate.
-- Sandbox workload listeners authenticate the Runtime SVID with the shared
-  `environment_runtime_transport` server credentials. `workload_auth/auth.SVIDResolver` resolves
-  the verified peer against the live Sandbox and its accepted runner credential, yielding the
-  Sandbox's own ServiceAccount. The sidecar or launcher relay holds the certificate and establishes
-  destination TLS through the central proxy's opaque CONNECT tunnel; the proxy asserts no caller.
-- A Go server admits callers in one interceptor, `auth.Methods.ServerOptions`
-  (`agentplane/workload_auth/auth`): `auth.Methods` maps every served method's full name to a
-  `Rule` (`Accounts` for an allowlist, `AnyAccount` for any account the `Resolver` serves,
-  `ReviewedServiceAccount` when a handler needs a verified ServiceAccount UID with an optional Pod
-  proof, `AnySubject` or `ReviewedServiceAccountOrIdentity` when it also serves Identity callers, read
-  with `auth.Admitted`, `Public` only for the health service via `auth.HealthMethods`). A method it does not list is
-  refused before its credentials are resolved, so a new RPC is closed until its Rule is written. The package
-  owning a servicer exports its `Methods`; the handler reads the admitted identity with
-  `auth.Caller`, `auth.AdmittedReviewedCaller`, or `auth.EffectiveCaller` as appropriate. Delegation
-  is added to exact served methods through `Methods.WithDelegation`; tests iterate the generated
-  `ServiceDesc` with `agentplane/testing/grpcmethods`.
-- Resource authorization stays in the handler and uses the identity admitted by the method Rule. For
-  example, History ingress binds a Session to its first writer. If a handler needs a richer proof,
-  its method Rule and typed context accessor must admit that proof; it does not resolve the request's
-  credentials a second time.
-
-Calls made on behalf of another SA follow the approved
-[delegated authorization design](delegated_authorization.md): preserve authenticated actor and
-effective caller separately and apply the caller's ordinary authorization. `AllowDelegationFrom`
-adds that mode only to an authenticated `Rule` explicitly installed for the method; the direct mode
-remains available. `Admitted` returns a typed direct or delegated admission, while
-`EffectiveCaller` returns only the SA identity handlers use for ordinary resource checks. The
-legacy `Caller` accessor stays Pod-bound and is not populated for delegated requests. The
-`workload_auth/grpc` client reads its destination token for each call and has no ordinary Bearer
-fallback. These shared primitives do not opt a production method or client into delegation by
-themselves. The Runner Gateway's explicitly configured method list includes the `EnvironmentService`
-list/get methods; `ResumeEnvironment` remains separately configured, and Action Service adapter
-integration remains separate.
+- Follow [workload authentication](workload_authentication.md) and the
+  [service and workload admission rules](../identity/auth/README.md). First-party backend calls
+  use verified service mTLS. App OIDC and external MCP OAuth authenticate their own edge callers.
+- Each Go service exports its `auth.Methods` policy and installs `Methods.ServerOptions`. Test it
+  against the generated `ServiceDesc` with [`grpcmethods`](../testing/grpcmethods/).
+  Handlers use `auth.Admitted` for resource checks. When a handler needs additional proof,
+  admit it in the method rule and consume it from the typed admission.
+- [Delegated authorization](delegated_authorization.md) gives an exact service actor permission
+  to present a typed effective Identity and provenance for an explicit method. Handlers apply
+  the effective Identity's usual resource grants. Direct service grants are independent.
 
 ## Errors
 
 - **Server:** a service maps each RPC's error to a status code in one place (`failure` in
-  `history_service/api/service.go`). Messages are fixed strings: no error text, Kubernetes
-  response, SQL or bearer data reaches a client. A failure whose fixed message names no cause logs
-  the error behind it.
+  `history_service/internal/rpc/service.go`). Give callers specific, actionable causes without
+  exposing credentials or bearer data. Service APIs also serve workload and external identities;
+  do not assume every caller has operator authority. Preserve additional diagnostics for the
+  authenticated operator through an appropriately authorized path. An unexpected failure that
+  cannot safely carry its cause logs the detail and identifies the failed operation to the caller.
+  See [error visibility](principles.md#keep-the-information-make-dropping-it-a-decision).
 - **Client:** `agentplane.grpc.calls` logs each failed call and translates `grpc.aio.AioRpcError` in one place into a
-  `ServiceError` carrying the status code (`DEADLINE_EXCEEDED` becomes `TimeoutError`; the Runner
-  Gateway client reads `FAILED_PRECONDITION` as `RefusedError`).
+  `ServiceError` carrying the status code (`DEADLINE_EXCEEDED` becomes `TimeoutError`; `call_unary`
+  reads `FAILED_PRECONDITION` as `RefusedError`).
 
 ## Deadlines
 
-- Every unary call passes `timeout=` from the client's settings.
-- A long-lived stream carries no call deadline: it bounds its handshake and each write with
-  `asyncio.timeout` instead. A Go server bounds the time waiting for each stream `Send` to clear
-  transport backpressure ([`streaming.SendWithin`](../grpc/streaming/send.go)); this does not
-  guarantee when the peer receives a frame. If that wait times out or its lease/drain context ends,
-  the handler returns without another send, which releases the outstanding write.
-- A watch stream the server bounds by a lease ends with an explicit reconnect message when the lease
-  or a drain expires while it is idle. If either ends during an outstanding write, the handler
-  terminates that stream without sending a reconnect frame.
-- A servicer bounds its own backend work with `asyncio.timeout` from its settings.
+- Set unary deadlines from client settings and bound server-side backend work (use
+  `asyncio.timeout` in Python).
+- Long-lived streams carry no overall deadline. Bound the handshake and each write separately
+  with Python's `asyncio.timeout` or a Go context. [`streaming.SendWithin`](../grpc/streaming/send.go)
+  bounds a Go server's write under transport backpressure.
+  After a write timeout or cancellation, return from the handler to release any outstanding
+  send. Leased watches that define a reconnect frame can send it when the lease ends or the
+  server drains while idle.
 
 ## Clients
 
-- Most APIs use one `<Service>Client` beside the servicer's owner to expose domain methods
-  over its stub. The browser uses the app's operator-session BFF to call the generated Dispatcher
-  HTTP facade. Agentplane service callers use the generated native gRPC stub directly; their
-  transport reads a rotating bearer and sets a deadline. Mutations are not automatically retried.
-  A client that would call two services is two clients.
-- **Clients take channels; the composition root opens them.** A client's constructor takes a
-  `grpc.aio.Channel`, never a target string, and builds its stub from it. Whoever constructs the
-  client (a `main`, a test fixture) opens the channel with `async with` and closes it; the client
-  has no lifetime of its own. Two services behind one test server share one channel. Gotcha: a
-  `grpc.aio` channel answers only on the event loop that opened it, so a test whose app serves on
-  another loop (a sync `TestClient`) opens its channels there.
-- The exception is a channel a client dials for a single call, such as `SandboxControlClient`'s calls
-  to the gateway replica holding a Sandbox's runner: the client takes that target and opens and
-  closes the channel around the call.
-- The stub is annotated `<Service>AsyncStub` and built as `<Service>Stub(channel)`.
-- Backend bearer-authenticated channels and workload connections to local sidecar gRPC routes use
-  `grpc.aio.insecure_channel`. The credential-holding sidecar establishes verified TLS to each
-  workload listener; Runtime's direct SVID connections also use verified TLS. The client's
-  package says which options its channels need, through a `dial(target)` the composition root
-  calls (`agentplane/grpc/calls.py` for the Runner Gateway and History Service clients); a client
-  that receives Session Events adds `LARGE_EVENT_RECEIVE_OPTIONS` (`agentplane/grpc/options.py`).
-  The invariants:
-  - `grpc.use_local_subchannel_pool: 1` for every channel that is closed and dialed again to the
-    same target. From the process-wide pool a new channel inherits the closed channel's connection.
-  - `grpc.enable_retries: 0` for clients whose mutations must be reconciled, never replayed.
-
-## Lifetimes
-
-Everything that holds a connection is closed by a context manager, never by a hand-written
-`try`/`finally: await x.close()`:
-
-- A channel used for one call or one stream session is opened with
-  `async with grpc.aio.insecure_channel(...) as channel:`.
-- A long-lived channel is opened by the composition root, `async with dial(target) as channel:`,
-  and handed to the clients over it. A process that owns several enters them on one `async with`
-  or `AsyncExitStack`; a test fixture yields from inside it.
-- `grpc.aio.Server` has no context-manager form, so one shared async context manager,
-  `agentplane.grpc.serving.serving`, registers nothing itself but owns the rest: bind, `start`,
-  and `stop` with the given grace on exit. Mains and test fixtures use it rather than repeating the
-  sequence.
-- Stubs hold no resources of their own and need no lifetime management.
+- Keep one domain client per service beside the servicer. First-party backend callers use
+  generated native stubs. In Python annotate the stub `<Service>AsyncStub`.
+- The composition root opens and closes the channel and passes it to the client. Python
+  fixtures yield inside an `async with` on the loop that uses the channel, including test apps
+  served on another loop. Share a channel for services on the same test server.
+  [`SandboxControlClient`](../session_dispatcher/client.py) dials the Environments proxy per RPC.
+- [Python `dial`](../grpc/calls.py) sets the large-event receive limit and a local subchannel
+  pool. The local pool prevents a fresh per-RPC channel from inheriting the closed channel's
+  replica connection. Keep transport retries disabled for calls requiring caller reconciliation.
+- For Go service SVIDs use [`peertls.ClientTLS`](../net/peertls/client_tls.go) with the exact role
+  URI and server URI. The [direct](../grpc/bearer/bearer.go) and
+  [delegated](../identity/auth/grpc/client.go) dialers take an empty token path in this mode.
+  Partial or mixed settings fail validation. Certificate and trust files reload on replacement,
+  and gRPC connections close at either certificate's expiry.
+- Runtime model config uses the local sidecar or VM relay, which verifies the LLM ingress SVID
+  through CONNECT. See [model configuration](../llm_ingress/README.md#per-model-client-configuration).
+  The separate [telemetry route](system_overview.md#telemetry) sends plaintext OTLP to Alloy.
+  [Runtime journal delivery](../history_service/README.md#runner-ingress) uses workload
+  mTLS. The [ingress supervisor](../env/runtime/ingress/supervisor.go) retains a legacy plaintext
+  bearer branch that the current History listener refuses. Runtime tests use a plaintext peer.
+- See [Runtime test transport](runner_control.md#authentication-and-incarnation-binding),
+  [Sampler's loopback-only test executor](../sampler/README.md#running) and
+  [CLI endpoint configuration](agent_cli.md#configuration-and-credentials) for their explicit
+  transport choices. The executor companion uses a [Unix socket](../env/runtime/execution/companion/control/control.go).
+  Firecracker management uses [vsock](../firecracker/SPEC.md).
 
 ## Server lifecycle
 
-- `grpc.aio.server()`, register servicers, then serve through the shared context manager;
-  `stop(grace=5)` on shutdown. A second gRPC listener exists only where a network fence admits different callers to it
-  (the runner-facing port).
-- A Go server normally serves gRPC with `grpc.Server.Serve`. LLM ingress uses `grpc.Server.ServeHTTP`
-  on its shared TLS HTTP/2 listener alongside provider-native inference HTTP; both protocols retain
-  service-owned authentication. Servers stop with [`graceful.Stop`](../grpc/graceful/stop.go): calls in flight finish until the shutdown deadline. HTTP
-  routes beside it (a facade, agent documentation, metrics, callbacks) take a separate HTTP listener and Service port,
-  which stops first, since a facade's calls are gRPC calls.
-- Health is the standard `grpc.health.v1.Health` service on the service's own gRPC port, which
-  `agentplane.grpc.serving.add_health` registers. Plaintext listeners use native Kubernetes gRPC
-  probes; TLS listeners use `/healthprobe`, which verifies the server SVID and calls the same Health RPC.
-  No separate HTTP health server.
-- Tests serve on `127.0.0.1:0` with no grace, through the same context manager, which yields the
-  bound port. A test builds a `grpc.aio.server()`, registers the real servicer or a fake subclass,
-  and enters it; per-service serving helpers add only what is specific to that service (its
-  `Resources`, a client already pointed at the port), never their own copy of bind, start and stop.
-- A fake has no `serve` method: the test registers it with the generated `add_*` like any servicer.
-  A fake standing in for two services that a client dials at one target gets one module-level
-  `add_<fake>(fake, server)` that registers both, in the generated function's shape.
+- Go servers use `grpc.Server.Serve` and [`graceful.Stop`](../grpc/graceful/stop.go). LLM ingress
+  uses `ServeHTTP` on its shared TLS HTTP/2 listener alongside provider-native inference HTTP,
+  with separate application authentication for each protocol. Other HTTP routes use a separate
+  listener and Service port that stops before gRPC, so facade calls can finish.
+- Python uses [`serving`](../grpc/serving.py) to bind, start, and stop registered servicers.
+  Tests bind `127.0.0.1:0` and use zero grace. Use five seconds of grace on service shutdown.
+- Use standard gRPC Health. Native Kubernetes probes call plaintext health listeners, and
+  [`healthprobe`](../grpc/healthprobe/main.go) verifies the server SVID for TLS listeners.
+  Separate health-only listeners expose no application methods. HTTP application listeners own
+  their own health routes, such as [LLM ingress's public `/healthz`](../llm_ingress/README.md).
 
 ## HTTP/JSON facades
 
@@ -195,7 +127,8 @@ does not require an HTTP facade.
   own loopback listener; a browser gateway targets the configured backend. The servicer's
   authentication runs on every call: the gateway sends `Authorization` as `authorization` metadata,
   and a gRPC status becomes its HTTP status with a `{"code", "message"}` body. The app supplies the
-  request-bound operator or rotating service credential, never browser-supplied upstream authority.
+  approved request-bound credential or its configured service SVID. Browser credentials authenticate
+  to the app.
   Each gateway passes an explicit unary timeout; zero delegates bounds to the servicer. A unary
   timeout never limits a server stream, which ends with its request/session lifetime. Gateway clients
   disable retries so mutations cannot be replayed by the transport.
@@ -207,9 +140,8 @@ does not require an HTTP facade.
   through its standard stream encoder. Calls to other services remain native gRPC, and remotely
   callable gRPC service APIs use a native listener.
 - **Exposure:** only an RPC with a rule is on HTTP, so the full-duplex
-  `SessionJournalIngress.Push` and the private `Runner` service stay native gRPC. Operator and workload
-  callers get separate proto services (`OperatorActionService` beside `ActionService`,
-  `NotificationsOperator` beside `Notifications`), each authenticating its own audience. HTTP exposure is a separate choice from the service's implementation language.
+  `SessionJournalIngress.Push` and the private `EnvironmentRuntime` service stay native gRPC. Operator and workload
+  callers get separate proto services (`OperatorActionService` beside `ActionService`), each authenticating its own audience. HTTP exposure is a separate choice from the service's implementation language.
 - **Wire form:** stock gRPC-Gateway. Fields are camelCase, enums their names, unpopulated fields
   present. A server stream is newline-delimited JSON, one `{"result": <message>}` per line.
 - **Browser:** the app serves `/upstream/<service>/v1/` through generated gateway handlers or typed
@@ -217,7 +149,7 @@ does not require an HTTP facade.
   makes an HTTP call to a backend RPC facade.
   The browser decodes ProtoJSON into protobuf-es messages from `ts_proto_library`, which for an
   annotated proto needs the root [`//google/api`](../../google/api/BUILD.bazel) package, and follows a
-  stream with [`followWatch`](../app/frontend/watch_stream.ts).
+  stream with [`followWatch`](../app/frontend/transport/watch_stream.ts).
 - **Not RPCs, so hand-written HTTP:** OIDC login, callback and logout; `GET /sw.js`; the Electric shape
   proxy; the Sandbox console's WebSocket bridge; the MCP endpoint, OAuth metadata and MCP linkage
   callback; the signed GitHub webhook; LLM ingress; Prometheus metrics.

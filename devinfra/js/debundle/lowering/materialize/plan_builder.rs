@@ -6,44 +6,37 @@
 
 use super::outcome_sink::OutcomeSink;
 use crate::anonymous::ResolvedAnonymousStatement;
-use crate::exports::PublicExportSurface;
 use crate::imports::{ArtifactSourceImportResolutionCache, resolve_imported_binding};
-use crate::ownership_subset::SelectedModule;
 use crate::plans::ModulePlan;
-use crate::util::target_file_for_request;
-use analysis::assignment_assembly::assemble_assignment_with_source_unit_claims;
+use crate::target_paths::target_file_for_request;
 use analysis::{
-    BindingCatalogue, BindingKind, DependencyGraphAndAtomicGroups, DestructuringDeclaratorGroup,
-    DestructuringGroupOwnerClassification, EntryDestination, ModuleId, ModuleRole,
-    NestedVarDestinationClassification, NestedVarStatement, SourceUnitClass, SourceUnitLayout,
-    chunk_constraining_module_edges, classify_destructuring_group_owners,
-    classify_nested_var_placement, top_level_id,
+    BindingCatalogue, BindingKind, EntryDestination, ImportedSourceTarget, ModuleId, ModuleRole,
 };
 use anyhow::{Context, Result, bail, ensure};
-use frontend_elaboration::MemberClaimProjection;
-use frontend_elaboration::chunk_ast::{SourceExportIdentity, TopLevelDecl, binding_declaration};
-use frontend_elaboration::source_ast::RuntimeImportFacts;
-use gate::simulated_evaluation_post_order;
+use graph::SourceUnitClass;
+use graph::assignment_assembly::assemble_assignment_with_source_unit_claims;
+use graph::atomic_groups::DependencyGraphAndAtomicGroups;
+use graph::placement_projection::{
+    DestructuringGroupOwnerClassification, NestedVarDestinationClassification, SourceUnitLayout,
+    classify_destructuring_group_owners, classify_nested_var_placement,
+};
+use js_ast::top_level_id;
+use ownership_subset::SelectedModule;
 use selector_outcome::{
     Declaration, Entity, EntityRef, Outcome, ResolvedBy, SelectorOutcome, SelectorOutcomeReport,
 };
+use selector_ownership::MemberClaimProjection;
+use selector_ownership::chunk_ast::{TopLevelDecl, binding_declaration};
+use selector_ownership::source_ast::RuntimeImportFacts;
 use selector_resolve::{EntityIndex, EntityOutcome, MemberSelector, Resolution};
 use source_identity::ChunkId;
-use source_identity::SourceUnitId;
 use source_identity::StatementId;
-use spec::MemberSelectorSpec;
+use source_identity::{SourceUnitId, SourceUnitOrdinal};
+use source_layout::{DestructuringDeclaratorGroup, NestedVarStatement};
+use spec::member_selectors::MemberSelectorSpec;
 use spec_resolution::{LogicalRequest, MemberRequest, reject_duplicate_member_bindings};
-use std::collections::VecDeque;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use swc_ecma_ast::*;
-
-/// The module path of a `<chunk>::<path>` logical module id.
-fn logical_module_path(request_id: &str) -> String {
-    request_id
-        .split_once("::")
-        .map(|(_, path)| path.to_string())
-        .unwrap_or_else(|| panic!("logical module id {request_id:?} is not `<chunk>::<path>`"))
-}
 
 fn member_outcome(
     chunk_id: &str,
@@ -82,10 +75,7 @@ pub(super) struct AtomicGroupOwnerCompletion {
     pub(super) adopted_source_unit_ids: Vec<SourceUnitId>,
 }
 
-struct CoarseResidualBucket {
-    source_units: BTreeSet<SourceUnitId>,
-    export_surface: PublicExportSurface,
-}
+mod atomic_groups;
 
 /// Per-explicit-request inputs the builder reads but does not own.
 pub(super) struct ExplicitRequestContext<'a> {
@@ -131,11 +121,7 @@ pub(super) struct ChunkPlanBuilder {
     /// caller fails the pipeline at the end with the rolled-up list.
     unmatched_spec_claims: Vec<crate::UnmatchedSpecClaim>,
     /// Name-keyed index into `bindings_catalogue` for the
-    /// duplicate-claim check inside `add_explicit_request`. The
-    /// previous shape — a linear scan of the entire `bindings_catalogue`
-    /// HashMap on every member of every request — was the dominant
-    /// cost in `build_module_plans` on chunks with thousands of spec
-    /// modules (O(N^2) over the growing catalogue). Every catalogue
+    /// duplicate-claim check inside `add_explicit_request`. Every catalogue
     /// key is constructed via `top_level_id(name,
     /// chunk_top_level_mark)`, so the `name` alone uniquely
     /// identifies the catalogue entry within a chunk; we mirror
@@ -360,8 +346,8 @@ impl ChunkPlanBuilder {
     /// claim each member that does not need chunk-analysis facts, and append a
     /// `ModulePlan`.
     /// Solver-resolved members and anonymous statement selectors are left
-    /// unclaimed until `resolve_and_claim_global_selectors` runs over chunk
-    /// analysis facts. Duplicate-claim detection across all explicit requests is
+    /// unclaimed until `claim_resolution` applies the selector resolution.
+    /// Duplicate-claim detection across all explicit requests is
     /// keyed by binding-name via the builder's scratch indexes.
     pub(super) fn add_explicit_request(
         &mut self,
@@ -369,9 +355,13 @@ impl ChunkPlanBuilder {
         request: &mut LogicalRequest,
         ctx: &ExplicitRequestContext<'_>,
         imported_binding_resolver: &mut ArtifactSourceImportResolutionCache<'_>,
-        imported_from_by_src: &mut BTreeMap<String, String>,
+        imported_source_by_src: &mut BTreeMap<String, ImportedSourceTarget>,
     ) -> Result<()> {
-        reject_duplicate_member_bindings("logical_module", &request.id, &request.members)?;
+        reject_duplicate_member_bindings(
+            selector_outcome::ClaimOperation::LogicalModule,
+            &request.id,
+            &request.members,
+        )?;
         let mut bindings = HashMap::<String, String>::new();
         let dest_target_file = target_file_for_request(ctx.target_dir, &request.target_path)?;
         let module_id = ModuleId(index);
@@ -436,8 +426,9 @@ impl ChunkPlanBuilder {
                         );
                         self.unmatched_spec_claims.push(crate::UnmatchedSpecClaim {
                             chunk_id: ctx.chunk_id.to_string(),
-                            module_path: spec::ModulePath::parse(&request.target_path, "")
-                                .expect("request target_path is a canonical module path"),
+                            module_path: spec::ModulePath::from_pipeline_target(
+                                &request.target_path,
+                            ),
                             binding_name: member.binding.clone(),
                             export_name: member.export_name.clone(),
                         });
@@ -456,13 +447,13 @@ impl ChunkPlanBuilder {
                 continue;
             }
             if member.selector.is_import_specifier() {
-                let (imported_name, imported_from) = resolve_imported_binding(
+                let (imported_name, imported_source) = resolve_imported_binding(
                     imported_binding_resolver,
                     ctx.runtime_import_facts,
                     ctx.chunk_id,
                     ctx.target_file,
                     &member.binding,
-                    imported_from_by_src,
+                    imported_source_by_src,
                 )?;
                 self.outcomes.record_selector_result(
                     ctx.chunk_id,
@@ -472,7 +463,7 @@ impl ChunkPlanBuilder {
                 );
                 let kind = BindingKind::Imported {
                     imported_name: imported_name.into(),
-                    imported_from,
+                    imported_source,
                     re_exporter: module_id,
                     public_name: member.export_name.as_str().into(),
                 };
@@ -493,10 +484,7 @@ impl ChunkPlanBuilder {
                 self.bindings_catalogue.insert(binding_id, kind);
             } else {
                 // The spec claimed a binding name that does not
-                // appear as a top-level declaration in this chunk —
-                // the previous behavior silently dropped the claim,
-                // leaving the destination module short one export
-                // and the binding falling into the residual sweep.
+                // appear as a top-level declaration in this chunk.
                 // Record it so the pipeline can fail at the end
                 // with the full list across every chunk; meanwhile
                 // keep lowering as if the spec had not claimed the
@@ -504,8 +492,7 @@ impl ChunkPlanBuilder {
                 // resolve, so the missing claim is a no-op here).
                 self.unmatched_spec_claims.push(crate::UnmatchedSpecClaim {
                     chunk_id: ctx.chunk_id.to_string(),
-                    module_path: spec::ModulePath::parse(&request.target_path, "")
-                        .expect("request target_path is a canonical module path"),
+                    module_path: spec::ModulePath::from_pipeline_target(&request.target_path),
                     binding_name: binding.clone(),
                     export_name: export_name.clone(),
                 });
@@ -518,6 +505,7 @@ impl ChunkPlanBuilder {
             .filter(|member| !duplicate_bindings.contains(member.binding.as_str()))
             .filter_map(|member| {
                 member
+                    .annotation
                     .comment
                     .as_ref()
                     .map(|c| (member.binding.clone(), c.clone()))
@@ -607,10 +595,14 @@ impl ChunkPlanBuilder {
     }
 
     /// Claims what `resolution` resolved of `selectors`, and records every
-    /// other outcome.
+    /// other outcome. A later, independently resolved ownership layer applies to
+    /// the existing plans: resolution indices and frontend claim indices stay
+    /// local to that layer; only concrete output-plan destinations receive
+    /// `module_offset`.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn claim_resolution(
+    pub(super) fn claim_resolution_at_offset(
         &mut self,
+        module_offset: usize,
         explicit_requests: &[LogicalRequest],
         resolution: Resolution,
         resolved_members: Vec<Vec<usize>>,
@@ -653,7 +645,7 @@ impl ChunkPlanBuilder {
                         body_index,
                     );
                     self.claim_anonymous_statement(
-                        index,
+                        module_offset + index,
                         &request.id,
                         &ResolvedAnonymousStatement {
                             selector_index: statement_index,
@@ -679,7 +671,7 @@ impl ChunkPlanBuilder {
                         request,
                         member,
                         &binding,
-                        index,
+                        module_offset + index,
                         chunk_top_level_mark,
                         chunk_id,
                         body,
@@ -756,7 +748,7 @@ impl ChunkPlanBuilder {
                 binding: binding.to_string(),
                 declaration,
                 claimed_by: EntityRef {
-                    logical_module: logical_module_path(&self.module_plans[plan_index].id),
+                    logical_module: self.module_plans[plan_index].target_path.clone(),
                     entity: export_name.map(Entity::Export),
                 },
             },
@@ -825,8 +817,7 @@ impl ChunkPlanBuilder {
             // end with the full list, rather than half-claiming it here.
             self.unmatched_spec_claims.push(crate::UnmatchedSpecClaim {
                 chunk_id: chunk_id.to_string(),
-                module_path: spec::ModulePath::parse(&request.target_path, "")
-                    .expect("request target_path is a canonical module path"),
+                module_path: spec::ModulePath::from_pipeline_target(&request.target_path),
                 binding_name: binding.to_string(),
                 export_name: member.export_name.clone(),
             });
@@ -881,7 +872,7 @@ impl ChunkPlanBuilder {
         }
         plan.binding_claim_origins
             .insert(binding.to_string(), member.claim_origin.clone());
-        if let Some(comment) = &member.comment {
+        if let Some(comment) = &member.annotation.comment {
             plan.binding_comments
                 .insert(binding.to_string(), comment.clone());
         }
@@ -894,6 +885,69 @@ impl ChunkPlanBuilder {
     pub(super) fn drop_explicit_request_scratch(&mut self) {
         self.catalogue_index_by_name = HashMap::new();
         self.deferred_binding_claims_by_name = HashMap::new();
+    }
+
+    /// Prepare an additional fresh-owner layer after retained ownership has
+    /// applied its normal destructuring and anonymous-statement placement.
+    /// Occupancy comes from the shared complete source-unit assignment, not
+    /// from a second interpretation of named selector hits. The checked layout
+    /// converts graph IDs into the selector resolver's source ordinal domain.
+    pub(super) fn begin_placement_layer(
+        &mut self,
+        precomputed: &DependencyGraphAndAtomicGroups,
+        layout: &SourceUnitLayout,
+    ) -> Result<(usize, BTreeSet<SourceUnitOrdinal>)> {
+        ensure!(
+            self.residual_plan_index.is_none(),
+            "placement claims must precede residual routing"
+        );
+        ensure!(
+            layout.issues().is_empty(),
+            "cannot project selected placement with an invalid source-unit layout: {:?}",
+            layout.issues()
+        );
+        let offset = self.module_plans.len();
+        let entry = ModuleId(offset);
+        let mut source_unit_claims = Vec::new();
+        for (&statement, &module) in &self.whole_statement_assignment {
+            let locations = layout.for_statement(statement);
+            ensure!(
+                locations.len() != 0,
+                "selected anonymous statement {} has no canonical source unit",
+                statement.0
+            );
+            source_unit_claims
+                .extend(locations.map(|location| (location.source_unit, ModuleId(module))));
+        }
+        let assembled = assemble_assignment_with_source_unit_claims(
+            &precomputed.dependency_graph,
+            &precomputed.atomic_groups,
+            &self.bindings_catalogue,
+            &source_unit_claims,
+            EntryDestination::from_module_id(entry),
+        )?;
+        ensure!(
+            assembled.conflicts.is_empty(),
+            "retained selected ownership splits an atomic group before placement"
+        );
+        let occupied = assembled
+            .assignment
+            .iter()
+            .filter(|(_, owner)| *owner != entry)
+            .map(|(unit, _)| {
+                layout
+                    .by_source_unit(unit)
+                    .expect("checked layout contains every graph unit")
+                    .ordinal
+            })
+            .collect();
+        self.catalogue_index_by_name = self
+            .bindings_catalogue
+            .keys()
+            .map(|binding| (binding.0.to_string(), binding.clone()))
+            .collect();
+        self.deferred_binding_claims_by_name.clear();
+        Ok((offset, occupied))
     }
 
     /// Apply the shared placement-kernel decision to each retained
@@ -1004,7 +1058,8 @@ impl ChunkPlanBuilder {
                 continue;
             };
             let module = ModuleId(plan_index);
-            for (name, id) in &decl.bindings {
+            for id in &decl.bindings {
+                let name = id.0.as_str();
                 let existing = owned_destination(&self.bindings_catalogue, id);
                 let already_adopted_here = self.module_plans[plan_index]
                     .anonymous_binding_statement_origins
@@ -1017,7 +1072,7 @@ impl ChunkPlanBuilder {
                     } else if existing == plan_index && already_adopted_here {
                         self.module_plans[plan_index]
                             .anonymous_binding_statement_origins
-                            .entry(name.clone())
+                            .entry(name.to_owned())
                             .or_default()
                             .insert(decl.statement);
                         continue;
@@ -1030,14 +1085,14 @@ impl ChunkPlanBuilder {
                     .contains_key(name);
                 self.module_plans[plan_index]
                     .bindings
-                    .entry(name.clone())
-                    .or_insert_with(|| name.clone());
+                    .entry(name.to_owned())
+                    .or_insert_with(|| name.to_owned());
                 self.bindings_catalogue
                     .insert(id.clone(), BindingKind::Owned { module });
                 if !has_explicit_claim {
                     self.module_plans[plan_index]
                         .anonymous_binding_statement_origins
-                        .entry(name.clone())
+                        .entry(name.to_owned())
                         .or_default()
                         .insert(decl.statement);
                 }
@@ -1107,7 +1162,7 @@ impl ChunkPlanBuilder {
         let unclaimed: Vec<_> = declarations
             .iter()
             .flat_map(|declaration| &declaration.bindings)
-            .filter(|(_, binding)| owned_destination(&self.bindings_catalogue, binding).is_none())
+            .filter(|binding| owned_destination(&self.bindings_catalogue, binding).is_none())
             .collect();
         let owner_index = match self
             .module_plans
@@ -1140,7 +1195,8 @@ impl ChunkPlanBuilder {
         };
         let owner_plan = &mut self.module_plans[owner_index];
         owner_plan.role = ModuleRole::Unassigned;
-        for (name, binding) in unclaimed {
+        for binding in unclaimed {
+            let name = binding.0.to_string();
             owner_plan
                 .bindings
                 .entry(name.clone())
@@ -1287,593 +1343,6 @@ impl ChunkPlanBuilder {
             self.module_plans[index]
                 .anonymous_statements
                 .push(body_index);
-        }
-        Ok(())
-    }
-
-    /// `PerAtomicGroup` mode: every unclaimed atomic factor group gets
-    /// its own synthesized plan at `__auto/atomic_groups/NNNN`. Run after the
-    /// residual sweep has settled which atomic groups are still unclaimed. Bindings
-    /// previously parked at the residual plan are moved out into the
-    /// synthesized plan; the residual plan's `bindings` map is
-    /// pruned to match.
-    pub(super) fn synthesize_per_atomic_group(
-        &mut self,
-        precomputed: &DependencyGraphAndAtomicGroups,
-        layout: &SourceUnitLayout,
-        target_dir: &str,
-    ) -> Result<()> {
-        let groups = self.wholly_unclaimed_atomic_groups(precomputed, layout)?;
-        self.synthesize_source_unit_groups(
-            groups,
-            precomputed,
-            layout,
-            target_dir,
-            "__auto/atomic_groups",
-            false,
-        )
-    }
-
-    /// Complete a partially claimed atomic group only for an explicitly
-    /// opted-in authored owner. This runs after ownership subset filtering. Groups with zero or multiple current owners, and
-    /// groups whose sole owner is not listed, remain untouched for ordinary
-    /// residual routing and the complete-assignment gate.
-    pub(super) fn route_partial_atomic_groups_to_named_owners(
-        &mut self,
-        precomputed: &DependencyGraphAndAtomicGroups,
-        layout: &SourceUnitLayout,
-        opted_in_owner_paths: &[String],
-        single_authored_owner_groups: &BTreeMap<Vec<SourceUnitId>, String>,
-    ) -> Result<()> {
-        if opted_in_owner_paths.is_empty() {
-            return Ok(());
-        }
-
-        let dependency_graph = &precomputed.dependency_graph;
-        let mut source_unit_declared_names: HashMap<SourceUnitId, Vec<Id>> = HashMap::new();
-        let mut source_unit_statements = HashMap::<SourceUnitId, StatementId>::new();
-        for node in dependency_graph.iter_nodes() {
-            source_unit_declared_names.insert(node.id, node.declared.iter().cloned().collect());
-            let location = layout.by_source_unit(node.id).with_context(|| {
-                format!("source unit {} has no checked syntax location", node.id.0)
-            })?;
-            source_unit_statements.insert(node.id, location.statement);
-        }
-
-        let opted_in_owner_paths: BTreeSet<String> = opted_in_owner_paths.iter().cloned().collect();
-        let mut atomic_groups: Vec<&BTreeSet<SourceUnitId>> = precomputed
-            .atomic_groups
-            .iter()
-            .map(|atomic_group| &atomic_group.members)
-            .collect();
-        atomic_groups.sort_by_key(|members| members.iter().next().copied());
-
-        for members in atomic_groups {
-            let member_key: Vec<_> = members.iter().copied().collect();
-            // Ownership subsets must not turn a two-owner authored atom into
-            // an eligible one-owner atom by removing one of its owners.
-            if !single_authored_owner_groups.contains_key(&member_key) {
-                continue;
-            }
-            let mut current_owners = BTreeSet::<usize>::new();
-            let mut unowned_bindings = Vec::<(SourceUnitId, Id)>::new();
-            let mut unowned_anonymous = Vec::<(SourceUnitId, StatementId)>::new();
-            let mut has_imported_binding = false;
-
-            for &source_unit_id in members {
-                let names = source_unit_declared_names
-                    .get(&source_unit_id)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
-                if names.is_empty() {
-                    let body_index = *source_unit_statements
-                        .get(&source_unit_id)
-                        .expect("every graph node was checked against the source-unit layout");
-                    match self.whole_statement_assignment.get(&body_index).copied() {
-                        Some(owner) => {
-                            current_owners.insert(owner);
-                        }
-                        None => unowned_anonymous.push((source_unit_id, body_index)),
-                    }
-                    continue;
-                }
-
-                for name in names {
-                    match self.bindings_catalogue.get(name) {
-                        Some(BindingKind::Owned { module }) => {
-                            current_owners.insert(module.0);
-                        }
-                        Some(BindingKind::Imported { .. }) => {
-                            // Imported re-exports are not declarations that
-                            // this chunk can adopt into an authored owner.
-                            has_imported_binding = true;
-                        }
-                        None => unowned_bindings.push((source_unit_id, name.clone())),
-                    }
-                }
-            }
-
-            if has_imported_binding || current_owners.len() != 1 {
-                continue;
-            }
-            let owner_index = *current_owners
-                .iter()
-                .next()
-                .expect("the owner count was checked above");
-            let Some((owner_role, owner_path)) = self
-                .module_plans
-                .get(owner_index)
-                .map(|plan| (plan.role, plan.target_path.clone()))
-            else {
-                bail!("atomic group owner index {owner_index} is outside the module plan");
-            };
-            if owner_role != ModuleRole::Specified
-                || !opted_in_owner_paths.contains(&owner_path)
-                || single_authored_owner_groups.get(&member_key) != Some(&owner_path)
-            {
-                continue;
-            }
-            if unowned_bindings.is_empty() && unowned_anonymous.is_empty() {
-                continue;
-            }
-
-            let owner_module = ModuleId(owner_index);
-            let mut adopted_source_unit_ids = BTreeSet::new();
-            for (source_unit_id, binding) in unowned_bindings {
-                let name = binding.0.to_string();
-                let owner_plan = &mut self.module_plans[owner_index];
-                owner_plan
-                    .bindings
-                    .entry(name.clone())
-                    .or_insert_with(|| name.clone());
-                self.bindings_catalogue.insert(
-                    binding,
-                    BindingKind::Owned {
-                        module: owner_module,
-                    },
-                );
-                adopted_source_unit_ids.insert(source_unit_id);
-            }
-            for (source_unit_id, body_index) in unowned_anonymous {
-                self.whole_statement_assignment
-                    .insert(body_index, owner_index);
-                self.module_plans[owner_index]
-                    .anonymous_statements
-                    .push(body_index);
-                adopted_source_unit_ids.insert(source_unit_id);
-            }
-            let anonymous_statements = &mut self.module_plans[owner_index].anonymous_statements;
-            anonymous_statements.sort_unstable();
-            anonymous_statements.dedup();
-
-            self.atomic_group_owner_completions
-                .push(AtomicGroupOwnerCompletion {
-                    owner_path,
-                    atomic_group_source_unit_ids: members.iter().copied().collect(),
-                    adopted_source_unit_ids: adopted_source_unit_ids.into_iter().collect(),
-                });
-        }
-        Ok(())
-    }
-
-    /// Snapshot which atoms had exactly one opted-in authored owner before an
-    /// ownership subset can remove plans or claims. Completion itself runs
-    /// later, after subset filtering.
-    pub(super) fn single_authored_owner_atomic_groups(
-        &self,
-        precomputed: &DependencyGraphAndAtomicGroups,
-        layout: &SourceUnitLayout,
-        opted_in_owner_paths: &[String],
-    ) -> Result<BTreeMap<Vec<SourceUnitId>, String>> {
-        if opted_in_owner_paths.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-
-        let dependency_graph = &precomputed.dependency_graph;
-        let mut source_unit_declared_names: HashMap<SourceUnitId, Vec<Id>> = HashMap::new();
-        let mut source_unit_statements = HashMap::<SourceUnitId, StatementId>::new();
-        for node in dependency_graph.iter_nodes() {
-            source_unit_declared_names.insert(node.id, node.declared.iter().cloned().collect());
-            let location = layout.by_source_unit(node.id).with_context(|| {
-                format!("source unit {} has no checked syntax location", node.id.0)
-            })?;
-            source_unit_statements.insert(node.id, location.statement);
-        }
-
-        let opted_in_owner_paths: BTreeSet<&str> =
-            opted_in_owner_paths.iter().map(String::as_str).collect();
-        let mut atomic_groups: Vec<&BTreeSet<SourceUnitId>> = precomputed
-            .atomic_groups
-            .iter()
-            .map(|atomic_group| &atomic_group.members)
-            .collect();
-        atomic_groups.sort_by_key(|members| members.iter().next().copied());
-
-        let mut eligible_groups = BTreeMap::new();
-        for members in atomic_groups {
-            let mut current_owners = BTreeSet::<usize>::new();
-            let mut has_imported_binding = false;
-            for &source_unit_id in members {
-                let names = source_unit_declared_names
-                    .get(&source_unit_id)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
-                if names.is_empty() {
-                    let body_index = *source_unit_statements
-                        .get(&source_unit_id)
-                        .expect("every graph node was checked against the source-unit layout");
-                    if let Some(owner) = self.whole_statement_assignment.get(&body_index) {
-                        current_owners.insert(*owner);
-                    }
-                    continue;
-                }
-                for name in names {
-                    match self.bindings_catalogue.get(name) {
-                        Some(BindingKind::Owned { module }) => {
-                            current_owners.insert(module.0);
-                        }
-                        Some(BindingKind::Imported { .. }) => has_imported_binding = true,
-                        None => {}
-                    }
-                }
-            }
-
-            if has_imported_binding || current_owners.len() != 1 {
-                continue;
-            }
-            let owner_index = *current_owners
-                .iter()
-                .next()
-                .expect("the owner count was checked above");
-            let Some(owner_plan) = self.module_plans.get(owner_index) else {
-                bail!("atomic group owner index {owner_index} is outside the module plan");
-            };
-            if owner_plan.role == ModuleRole::Specified
-                && opted_in_owner_paths.contains(owner_plan.target_path.as_str())
-            {
-                eligible_groups.insert(
-                    members.iter().copied().collect(),
-                    owner_plan.target_path.clone(),
-                );
-            }
-        }
-        Ok(eligible_groups)
-    }
-
-    /// Coarse residual routing merges wholly-unclaimed atomic groups when
-    /// their strict constraining-edge reachability to existing owners agrees
-    /// within one interval between fixed owners' fine-plan evaluations. This
-    /// signature/interval partition is only a candidate heuristic: alternating
-    /// source-order edges across distinct signatures can still form a cycle.
-    /// The materializer checks the resulting actual gate SCCs and may contract
-    /// a whole SCC only when every member has generated-residual provenance.
-    pub(super) fn synthesize_coarse_atomic_groups(
-        &mut self,
-        precomputed: &DependencyGraphAndAtomicGroups,
-        layout: &SourceUnitLayout,
-        source_exports_by_statement: &HashMap<StatementId, Vec<SourceExportIdentity>>,
-        target_dir: &str,
-    ) -> Result<()> {
-        let atomic_groups = self.wholly_unclaimed_atomic_groups(precomputed, layout)?;
-        if atomic_groups.is_empty() {
-            return Ok(());
-        }
-        let groups = self.coarse_residual_groups(
-            precomputed,
-            layout,
-            &atomic_groups,
-            source_exports_by_statement,
-        )?;
-        self.synthesize_source_unit_groups(
-            groups.iter(),
-            precomputed,
-            layout,
-            target_dir,
-            "__auto/residual_groups",
-            true,
-        )
-    }
-
-    fn wholly_unclaimed_atomic_groups<'a>(
-        &self,
-        precomputed: &'a DependencyGraphAndAtomicGroups,
-        layout: &SourceUnitLayout,
-    ) -> Result<Vec<&'a BTreeSet<SourceUnitId>>> {
-        let dependency_graph = &precomputed.dependency_graph;
-        let mut source_unit_declared_names: HashMap<SourceUnitId, Vec<Id>> = HashMap::new();
-        let mut source_unit_statements = HashMap::<SourceUnitId, StatementId>::new();
-        for node in dependency_graph.iter_nodes() {
-            let ids: Vec<Id> = node.declared.iter().cloned().collect();
-            source_unit_declared_names.insert(node.id, ids);
-            let location = layout.by_source_unit(node.id).with_context(|| {
-                format!("source unit {} has no checked syntax location", node.id.0)
-            })?;
-            source_unit_statements.insert(node.id, location.statement);
-        }
-
-        let residual_plan_index = self.residual_plan_index;
-        let bindings_catalogue = &self.bindings_catalogue;
-        let whole_statement_assignment = &self.whole_statement_assignment;
-        // An atomic-group member counts as unclaimed iff every declared binding
-        // has no owned destination in `bindings_catalogue` or is assigned to
-        // the residual plan (if any); anonymous statements must similarly
-        // be unassigned or routed via residual. If any member is
-        // claimed by an explicit (non-residual) plan, the spec author
-        // already named the atomic group's destination — leave the existing
-        // claim intact (and let downstream validation flag an
-        // atomic group conflict if the claims disagree).
-        let is_source_unit_unclaimed = |source_unit: SourceUnitId| -> bool {
-            let names = source_unit_declared_names
-                .get(&source_unit)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-            for id in names {
-                match owned_destination(bindings_catalogue, id) {
-                    None => continue,
-                    Some(idx) if Some(idx) == residual_plan_index => continue,
-                    Some(_) => return false,
-                }
-            }
-            if names.is_empty() {
-                let body_idx = source_unit_statements
-                    .get(&source_unit)
-                    .expect("every graph node was checked against the source-unit layout");
-                match whole_statement_assignment.get(body_idx).copied() {
-                    None => return true,
-                    Some(idx) if Some(idx) == residual_plan_index => return true,
-                    Some(_) => return false,
-                }
-            }
-            true
-        };
-
-        let mut unclaimed_atomic_groups: Vec<&BTreeSet<SourceUnitId>> = precomputed
-            .atomic_groups
-            .iter()
-            .filter(|atomic_group| {
-                atomic_group
-                    .members
-                    .iter()
-                    .copied()
-                    .all(is_source_unit_unclaimed)
-            })
-            .map(|atomic_group| &atomic_group.members)
-            .collect();
-        // Stable iteration order: smallest SourceUnitId first.
-        unclaimed_atomic_groups.sort_by_key(|members| members.iter().next().copied());
-        Ok(unclaimed_atomic_groups)
-    }
-
-    fn coarse_residual_groups(
-        &self,
-        precomputed: &DependencyGraphAndAtomicGroups,
-        layout: &SourceUnitLayout,
-        atomic_groups: &[&BTreeSet<SourceUnitId>],
-        source_exports_by_statement: &HashMap<StatementId, Vec<SourceExportIdentity>>,
-    ) -> Result<Vec<BTreeSet<SourceUnitId>>> {
-        let dependency_graph = &precomputed.dependency_graph;
-        // Match fine lowering's ID domain, including its tie breaks: generated
-        // plans follow explicit plans, and entry follows every generated plan.
-        let first_virtual_module = self.module_plans.len();
-        let entry_module = ModuleId(
-            self.module_plans
-                .len()
-                .checked_add(atomic_groups.len())
-                .context("residual entry module ID overflowed")?,
-        );
-        let mut source_unit_claims = Vec::<(SourceUnitId, ModuleId)>::new();
-        for (statement, destination) in &self.whole_statement_assignment {
-            for location in layout.for_statement(*statement) {
-                source_unit_claims.push((location.source_unit, ModuleId(*destination)));
-            }
-        }
-
-        let mut source_unit_export_surfaces = HashMap::<SourceUnitId, PublicExportSurface>::new();
-        for node in dependency_graph.iter_nodes() {
-            let location = layout.by_source_unit(node.id).with_context(|| {
-                format!("source unit {} has no checked syntax location", node.id.0)
-            })?;
-            let mut surface = PublicExportSurface::default();
-            for name in &node.declared {
-                surface.add_binding(name.0.to_string(), name.clone());
-            }
-            if let Some(exports) = source_exports_by_statement.get(&location.statement) {
-                surface.add_source_identities(exports);
-            }
-            source_unit_export_surfaces.insert(node.id, surface);
-        }
-
-        let mut virtual_modules = BTreeSet::new();
-        let mut candidate_modules =
-            Vec::<(ModuleId, &BTreeSet<SourceUnitId>, PublicExportSurface)>::new();
-        for (idx, members) in atomic_groups.iter().enumerate() {
-            let module_id = ModuleId(
-                first_virtual_module
-                    .checked_add(idx)
-                    .context("temporary residual module IDs overflowed")?,
-            );
-            virtual_modules.insert(module_id);
-            let mut export_surface = PublicExportSurface::default();
-            for source_unit in members.iter() {
-                let unit_surface =
-                    source_unit_export_surfaces
-                        .get(source_unit)
-                        .with_context(|| {
-                            format!("source unit {} has no export surface", source_unit.0)
-                        })?;
-                export_surface.merge(unit_surface);
-            }
-            candidate_modules.push((module_id, *members, export_surface));
-            for source_unit in members.iter() {
-                source_unit_claims.push((*source_unit, module_id));
-            }
-        }
-
-        let assignment = assemble_assignment_with_source_unit_claims(
-            dependency_graph,
-            &precomputed.atomic_groups,
-            &self.bindings_catalogue,
-            &source_unit_claims,
-            EntryDestination::from_module_id(entry_module),
-        )?
-        .assignment;
-        let canonical_edges = chunk_constraining_module_edges(dependency_graph, &assignment);
-        let evaluation_order =
-            simulated_evaluation_post_order(&canonical_edges, dependency_graph, &assignment);
-        let mut successors = BTreeMap::<ModuleId, BTreeSet<ModuleId>>::new();
-        for &(from, to) in canonical_edges.edges.keys() {
-            successors.entry(from).or_default().insert(to);
-        }
-        drop(canonical_edges);
-
-        // A destination is fixed when it already owns at least one source
-        // unit outside the candidate atomic groups. This includes a retained
-        // residual placeholder and includes entry only when entry actually
-        // owns units. Empty planned destinations cannot influence reachability.
-        let fixed_destinations: BTreeSet<ModuleId> = assignment
-            .iter()
-            .map(|(_, destination)| destination)
-            .filter(|destination| !virtual_modules.contains(destination))
-            .collect();
-        let mut fixed_positions: Vec<usize> = fixed_destinations
-            .iter()
-            .filter_map(|destination| evaluation_order.get(destination).copied())
-            .collect();
-        fixed_positions.sort_unstable();
-        let mut groups_by_signature =
-            BTreeMap::<(usize, BTreeSet<ModuleId>), Vec<CoarseResidualBucket>>::new();
-        let mut groups = Vec::new();
-        for (virtual_module, members, export_surface) in candidate_modules {
-            // Entry imports every assigned destination, so source-aware
-            // simulation includes isolated candidate modules in the same
-            // evaluation order as the emitted tree. Every virtual module has
-            // at least one assigned source unit and must therefore appear.
-            let position = *evaluation_order
-                .get(&virtual_module)
-                .expect("assigned virtual residual module is imported from entry");
-            let interval = fixed_positions.partition_point(|fixed| *fixed < position);
-            let mut reachable = BTreeSet::new();
-            let mut visited = BTreeSet::from([virtual_module]);
-            let mut pending = VecDeque::from([virtual_module]);
-            while let Some(from) = pending.pop_front() {
-                for to in successors.get(&from).into_iter().flatten() {
-                    if fixed_destinations.contains(to) {
-                        reachable.insert(*to);
-                    }
-                    if visited.insert(*to) {
-                        pending.push_back(*to);
-                    }
-                }
-            }
-            let buckets = groups_by_signature
-                .entry((interval, reachable))
-                .or_default();
-            let existing_bucket = buckets
-                .iter_mut()
-                .find(|bucket| bucket.export_surface.is_compatible_with(&export_surface));
-            if let Some(bucket) = existing_bucket {
-                bucket.source_units.extend(members.iter().copied());
-                bucket.export_surface.merge(&export_surface);
-            } else {
-                buckets.push(CoarseResidualBucket {
-                    source_units: members.iter().copied().collect(),
-                    export_surface,
-                });
-            }
-        }
-
-        groups.extend(
-            groups_by_signature
-                .into_values()
-                .flatten()
-                .map(|bucket| bucket.source_units),
-        );
-        groups.sort_by_key(|members| members.iter().next().copied());
-        Ok(groups)
-    }
-
-    fn synthesize_source_unit_groups<'a>(
-        &mut self,
-        groups: impl IntoIterator<Item = &'a BTreeSet<SourceUnitId>>,
-        precomputed: &DependencyGraphAndAtomicGroups,
-        layout: &SourceUnitLayout,
-        target_dir: &str,
-        path_prefix: &str,
-        generated_residual: bool,
-    ) -> Result<()> {
-        let dependency_graph = &precomputed.dependency_graph;
-        let mut source_unit_declared_names: HashMap<SourceUnitId, Vec<Id>> = HashMap::new();
-        let mut source_unit_statements = HashMap::<SourceUnitId, StatementId>::new();
-        for node in dependency_graph.iter_nodes() {
-            source_unit_declared_names.insert(node.id, node.declared.iter().cloned().collect());
-            let location = layout.by_source_unit(node.id).with_context(|| {
-                format!("source unit {} has no checked syntax location", node.id.0)
-            })?;
-            source_unit_statements.insert(node.id, location.statement);
-        }
-
-        let residual_plan_index = self.residual_plan_index;
-        for (idx, members) in groups.into_iter().enumerate() {
-            let synthetic_idx = self.module_plans.len();
-            let synthetic_module_id = ModuleId(synthetic_idx);
-            let target_path = format!("{path_prefix}/{idx:04}");
-            let target_file = target_file_for_request(target_dir, &target_path)?;
-            let mut bindings = HashMap::<String, String>::new();
-            let mut anonymous_statements = Vec::<StatementId>::new();
-            for source_unit in members {
-                let names = source_unit_declared_names
-                    .get(source_unit)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
-                if names.is_empty() {
-                    let body_idx = source_unit_statements
-                        .get(source_unit)
-                        .expect("every graph node was checked against the source-unit layout");
-                    self.whole_statement_assignment
-                        .insert(*body_idx, synthetic_idx);
-                    anonymous_statements.push(*body_idx);
-                    continue;
-                }
-                for name in names {
-                    let name_str = name.0.to_string();
-                    bindings.insert(name_str.clone(), name_str.clone());
-                    // Move the binding out of the residual plan (if it
-                    // was staged there by the sweep above) into the
-                    // synthesized plan. The residual plan's bindings are
-                    // pruned so it doesn't double-claim members.
-                    if let Some(prev) = owned_destination(&self.bindings_catalogue, name)
-                        && Some(prev) == residual_plan_index
-                        && let Some(residual_idx) = residual_plan_index
-                    {
-                        self.module_plans[residual_idx].bindings.remove(&name_str);
-                    }
-                    self.bindings_catalogue.insert(
-                        name.clone(),
-                        BindingKind::Owned {
-                            module: synthetic_module_id,
-                        },
-                    );
-                }
-            }
-            anonymous_statements.sort_unstable();
-            self.module_plans.push(ModulePlan {
-                id: target_path.clone(),
-                target_file,
-                target_path,
-                role: ModuleRole::Unassigned,
-                bindings,
-                spec_named_bindings: BTreeSet::new(),
-                anonymous_statements,
-                anonymous_statement_selector_indices: BTreeMap::new(),
-                anonymous_binding_statement_origins: BTreeMap::new(),
-                anonymous_statement_comments: BTreeMap::new(),
-                comment: None,
-                binding_comments: BTreeMap::new(),
-                binding_claim_origins: BTreeMap::new(),
-            });
-            if generated_residual {
-                self.generated_residual_plans.insert(synthetic_idx);
-            }
         }
         Ok(())
     }

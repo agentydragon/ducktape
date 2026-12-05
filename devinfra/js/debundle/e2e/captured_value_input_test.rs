@@ -41,10 +41,11 @@ fn fixture_opts(inputs: Vec<ValueInputContract>) -> FixtureOpts<'static> {
     let opts = FixtureOpts::new(
         source,
         vec![
-            logical_module("queue", &[Member::new("queue"), Member::new("readLater")]),
+            logical_module("queue", &binding_members(["queue", "readLater"])),
             logical_module("later", &[Member::new("Later")]),
         ],
     )
+    .with_import_order(&["queue", "later", "residual"])
     .with_extra_chunks(PROVIDER_CHUNKS)
     .with_extra_files(OPAQUE_FILES);
     if inputs.is_empty() {
@@ -71,14 +72,15 @@ fn run_array_descendant_mutation(flow_source: &str) -> Fixture {
         ("static/opaque.js", OPAQUE_ARRAY_CHILD),
         ("static/app/opaque.js", OPAQUE_ARRAY_CHILD),
     ];
-    run_fixture(
+    run_fixture_with_graphs(
         FixtureOpts::new(
             "import './opaque.js';\nimport { factory } from './peer.js';\nexport function readLater() { return Later; }\nconst queue = factory();\nclass Later {}\nconst copied = [...[1, 2]];\nconsole.log(queue.size, queue.label(), copied.length);\nexport { queue, Later };\n",
             vec![
-                logical_module("queue", &[Member::new("queue"), Member::new("readLater")]),
+                logical_module("queue", &binding_members(["queue", "readLater"])),
                 logical_module("later", &[Member::new("Later")]),
             ],
         )
+        .with_import_order(&["queue", "later", "residual"])
         .with_extra_chunks(&chunks)
         .with_extra_files(&opaque_files)
         .with_value_inputs("static/peer", vec![captured_input(&provider)]),
@@ -89,7 +91,7 @@ fn run_array_descendant_mutation(flow_source: &str) -> Fixture {
 fn unmaterialized_provider_value_input_restores_only_the_captured_receiver() {
     expect_atomic_conflict_rejection(fixture_opts(Vec::new()), &["queue", "later"], &[]);
 
-    let fixture = run_fixture(fixture_opts(vec![captured_input(PROVIDER)]));
+    let fixture = run_fixture_with_graphs(fixture_opts(vec![captured_input(PROVIDER)]));
     assert_preserved_entry_output(&fixture, "0 Later 0 2 capture,getter\n");
 
     let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
@@ -214,7 +216,7 @@ fn unmaterialized_provider_value_input_restores_only_the_captured_receiver() {
 fn captured_primitive_predicate_return_preserves_cli_runtime() {
     let provider = "var captured = globalThis.runtimeSettings.state;\nObject.assign(captured, { ready: true });\nexport function isReady() { if (captured.ready) return false; return true; }\n";
     let chunks = [("static/peer", provider)];
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             "import './opaque.js';\nimport { isReady } from './peer.js';\nconsole.log(isReady(), globalThis.runtimeSettings.events.join(','));\n",
             vec![],
@@ -255,7 +257,7 @@ fn captured_member_return_runs_through_the_real_cli_without_derived_writes() {
             "globalThis.runtimeSettings = { events: [], get state() { this.events.push('capture'); return { get child() { globalThis.runtimeSettings.events.push('child'); return new Map(); } }; } };\n",
         ),
     ];
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             "import './opaque.js';\nimport { childSize } from './peer.js';\nconsole.log(childSize(), globalThis.runtimeSettings.events.join(','));\n",
             vec![],
@@ -321,8 +323,9 @@ fn captured_fluent_and_derived_array_values_share_cli_analysis() {
     let fluent = [ChunkExportPurityBuilder::new("static/peer")
         .with_fluent_exports(&["e4"])
         .build()];
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(source, vec![])
+            .with_import_order(&["residual"])
             .with_extra_chunks(&chunks)
             .with_extra_files(OPAQUE_FILES)
             .with_chunk_export_purity(&fluent)
@@ -533,10 +536,10 @@ fn mixed_primitive_and_recursive_return_producers_do_not_close_the_capture_flow(
 
 #[test]
 fn unrelated_object_literal_native_fields_do_not_create_no_input_aliases() {
-    let fixture = run_fixture(FixtureOpts::new(
+    let fixture = run_fixture_with_graphs(FixtureOpts::new(
         "const receiver = { child: Array.prototype };\nreceiver[Symbol.iterator] = function evil() { return 0; };\nconsole.log('ready');\n",
         vec![],
-    ));
+    ).with_import_order(&["residual"]));
     assert_preserved_entry_output(&fixture, "ready\n");
 
     let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
@@ -562,6 +565,8 @@ fn returned_descendant_alias_wrapper_and_container_keep_array_iterator_barriers(
         "function getChild() { return captured.child; }\nconst receiver = getChild();",
         "function getChild() { return captured.child; }\nconst child = getChild();\nconst receiver = child;",
         "function wrap(param) { const result = get(param); return result; }\nconst receiver = wrap('child');",
+        "const holder = { state: captured };\nconst receiver = holder.state.child;",
+        "const holder = { child: get('child') };\nconst receiver = holder.child;",
         "function wrap() { return { child: get('child') }; }\nconst receiver = wrap().child;",
         "function makeReader() { return function readChild() { return captured.child; }; }\nconst reader = makeReader();\nconst receiver = reader();",
     ] {
@@ -638,14 +643,15 @@ fn descendants_and_early_alias_observations_keep_unknown_global_barriers() {
     let descendant = "import { readLater } from './app.js';\nvar captured = globalThis.runtimeSettings.state;\nObject.assign(captured.child, {});\nfunction getCaptured() { return captured; }\nObject.assign(getCaptured(), {});\nexport function factory() { const state = new Map(); return { get size() { return state.size; }, label() { return readLater().name; } }; }\n";
     let chunks = [("static/peer", descendant)];
     let input = captured_input(descendant);
-    let rejected = run_rejection_fixture(
+    let rejected = run_rejection_fixture_with_graphs(
         FixtureOpts::new(
             "import './opaque.js';\nimport { factory } from './peer.js';\nexport function readLater() { return Later; }\nconst queue = factory();\nclass Later {}\nconsole.log(queue.size, queue.label(), Later.name);\nexport { queue, Later };\n",
             vec![
-                logical_module("queue", &[Member::new("queue"), Member::new("readLater")]),
+                logical_module("queue", &binding_members(["queue", "readLater"])),
                 logical_module("later", &[Member::new("Later")]),
             ],
         )
+        .with_import_order(&["queue", "later"])
         .with_extra_chunks(&chunks)
         .with_extra_files(OPAQUE_FILES)
         .with_value_inputs("static/peer", vec![input]),
@@ -694,7 +700,7 @@ fn descendants_and_early_alias_observations_keep_unknown_global_barriers() {
     let before_init = "import { readLater } from './app.js';\nconst alias = captured;\nconst captured = globalThis.runtimeSettings.state;\nObject.assign(alias, {});\nexport function factory() { const state = new Map(); return { get size() { return state.size; }, label() { return readLater().name; } }; }\n";
     let chunks = [("static/peer", before_init)];
     let input = captured_input(before_init);
-    let rejected = run_rejection_fixture(
+    let rejected = run_rejection_fixture_with_graphs(
         FixtureOpts::new(
             "import './opaque.js';\nimport { factory } from './peer.js';\nexport function readLater() { return Later; }\nconst queue = factory();\nclass Later {}\nconsole.log(queue.size, queue.label(), Later.name);\nexport { queue, Later };\n",
             vec![
@@ -702,6 +708,7 @@ fn descendants_and_early_alias_observations_keep_unknown_global_barriers() {
                 logical_module("later", &[Member::new("Later")]),
             ],
         )
+        .with_import_order(&["queue", "later", "residual"])
         .with_extra_chunks(&chunks)
         .with_extra_files(OPAQUE_FILES)
         .with_value_inputs("static/peer", vec![input]),
@@ -740,7 +747,7 @@ fn native_constructor_instance_does_not_inherit_constructor_root() {
         "static/peer",
         "const instance = new Map();\nObject.assign(instance, {});\n",
     )];
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new("import './peer.js';\nconsole.log('ready');\n", vec![])
             .with_extra_chunks(&instance),
     );
@@ -769,11 +776,11 @@ fn actual_native_mutation_in_another_chunk_still_blocks_map_capability() {
         ("static/peer", PROVIDER),
         ("static/native-mutation", mutation),
     ];
-    let rejected = run_rejection_fixture(
+    let rejected = run_rejection_fixture_with_graphs(
         FixtureOpts::new(
             "import './opaque.js';\nimport './native-mutation.js';\nimport { factory } from './peer.js';\nexport function readLater() { return Later; }\nconst queue = factory();\nclass Later {}\nconsole.log(queue.size, queue.label().name);\nexport { queue, Later };\n",
             vec![
-                logical_module("queue", &[Member::new("queue"), Member::new("readLater")]),
+                logical_module("queue", &binding_members(["queue", "readLater"])),
                 logical_module("later", &[Member::new("Later")]),
             ],
         )
@@ -812,8 +819,9 @@ fn prototype_absence_keeps_captured_census_provenance() {
     let source = "import './opaque.js';\nimport { marker } from './peer.js';\nclass Box { constructor(config) { this.value = config.value ?? 3; } }\nconst result = new Box({});\nconsole.log(result.value, marker);\n";
     let chunks = [("static/peer", provider)];
     let inputs = vec![captured_input(provider)];
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(source, vec![])
+            .with_import_order(&["residual"])
             .with_extra_chunks(&chunks)
             .with_extra_files(OPAQUE_FILES)
             .with_value_inputs("static/peer", inputs),
@@ -856,12 +864,14 @@ fn checked_record_factory_purity_keeps_captured_prototype_census_dependencies() 
     let chunks = [("static/peer", provider)];
     let base_opts = || {
         FixtureOpts::new(source, vec![])
+            .with_import_order(&["residual"])
             .with_extra_chunks(&chunks)
             .with_extra_files(OPAQUE_FILES)
     };
 
-    let fixture =
-        run_fixture(base_opts().with_value_inputs("static/peer", vec![captured_input(provider)]));
+    let fixture = run_fixture_with_graphs(
+        base_opts().with_value_inputs("static/peer", vec![captured_input(provider)]),
+    );
     assert_preserved_entry_output(&fixture, "barrier\n3 42 1\n");
     let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
     let command = graph["nodes"]
@@ -907,7 +917,7 @@ fn checked_record_factory_purity_keeps_captured_prototype_census_dependencies() 
         "this path is proved from source and native census evidence, not an annotation: {command}"
     );
 
-    let control = run_fixture(base_opts());
+    let control = run_fixture_with_graphs(base_opts());
     assert_preserved_entry_output(&control, "barrier\n3 42 1\n");
     let control_graph = serde_json::to_value(control.dependency_graph()).unwrap();
     let control_command = control_graph["nodes"]
@@ -928,6 +938,62 @@ fn checked_record_factory_purity_keeps_captured_prototype_census_dependencies() 
         control_command["purity"]["dependencies"].is_null(),
         "without the selected capture input, the call stays conservative: {control_command}"
     );
+}
+
+#[test]
+fn recursive_imported_purity_retains_evidence_with_fresh_and_saved_analysis() {
+    use debundle_e2e_support::saved_analysis::{assert_same_invocation_trees, staged};
+
+    let provider = "var captured = globalThis.runtimeSettings.state;\nObject.assign(captured, { ready: true });\nexport function first(stop) { return stop ? null : second(true); }\nexport function second(stop) { const collection = new Set(['ready']); return stop ? collection : first(true); }\n";
+    let source = "import './opaque.js';\nimport { first } from './peer.js';\nconst result = first(false);\nconsole.log(result.size);\nexport { result };\n";
+    let chunks = [("static/peer", provider)];
+    let opts = || {
+        FixtureOpts::new(
+            source,
+            vec![logical_module("result", &[Member::new("result")])],
+        )
+        .with_extra_chunks(&chunks)
+        .with_extra_files(OPAQUE_FILES)
+        .with_value_inputs("static/peer", vec![captured_input(provider)])
+    };
+    let (staged, _fixture) = staged(opts());
+    assert_node_output(&staged.root().join("snapshot/static/app.js"), "1\n", "");
+    let direct = staged.run(&[]);
+    let saved = staged.run_saved(&[]);
+    for invocation in [&direct, &saved] {
+        assert!(
+            invocation.result.status.success(),
+            "{}",
+            invocation.result.stderr
+        );
+        invocation.install_runtime_files(OPAQUE_FILES);
+        assert_node_output(
+            &invocation.output_root().join("app/static/app/entry.js"),
+            "1\n",
+            "",
+        );
+        let graph: Value = read_gzip_json(
+            &invocation
+                .output_root()
+                .join("reports/tree/static/app/dependency_graph.json.gz"),
+        );
+        let result = graph["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|node| {
+                node["declared_bindings"]
+                    .as_array()
+                    .is_some_and(|names| names.iter().any(|name| name["binding"] == "result"))
+            })
+            .expect("result declaration");
+        assert_eq!(result["purity"]["kind"], "pure", "{result}");
+        assert!(
+            input_refs(&result["purity"]["dependencies"]["value_inputs"]),
+            "the recursive call proof must keep the provider's captured census premise: {result}"
+        );
+    }
+    assert_same_invocation_trees(&direct, &saved);
 }
 
 #[test]
@@ -952,7 +1018,7 @@ fn primitive_set_split_keeps_the_same_input_in_purity_and_callback_timing() {
         &["collection", "value"],
         &[],
     );
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(source, modules())
             .with_extra_chunks(&chunks)
             .with_extra_files(OPAQUE_FILES)
@@ -998,23 +1064,27 @@ fn captured_input_cannot_override_a_set_replacement_that_calls_a_later_callback(
         "import './opaque.js';\nimport {{ ready }} from './peer.js';\nglobalThis.saved = () => later;\n{replacement}\nconst unique = new Set(['a', 'b']);\nconst later = 42;\nconsole.log(ready, unique.observed);\n"
     );
     let chunks = [("static/peer", provider)];
-    let opts = |modules| {
+    let opts = |modules, import_order: &[&str]| {
         FixtureOpts::new(&source, modules)
+            .with_import_order(import_order)
             .with_extra_chunks(&chunks)
             .with_extra_files(OPAQUE_FILES)
             .with_value_inputs("static/peer", vec![captured_input(provider)])
     };
-    let fixture = run_fixture(opts(vec![]));
+    let fixture = run_fixture(opts(vec![], &["residual"]));
     assert_preserved_entry_output(&fixture, "true ReferenceError\n");
     expect_atomic_conflict_rejection(
-        opts(vec![
-            logical_module_with_anon(
-                "collection",
-                &[Member::new("unique")],
-                &["globalThis.saved = () => later;", replacement],
-            ),
-            logical_module("value", &[Member::new("later")]),
-        ]),
+        opts(
+            vec![
+                logical_module_with_anon(
+                    "collection",
+                    &[Member::new("unique")],
+                    &["globalThis.saved = () => later;", replacement],
+                ),
+                logical_module("value", &[Member::new("later")]),
+            ],
+            &["collection", "value"],
+        ),
         &["collection", "value"],
         &[],
     );
@@ -1025,11 +1095,11 @@ fn inferred_pure_imports_keep_captured_inputs_through_two_modules() {
     let provider = "var captured = globalThis.runtimeSettings.state;\nObject.assign(captured, { ready: true });\nexport function make() { return new Set(['ready']); }\n";
     let middle = "import { make } from './peer.js';\nexport function forward() { return make(); }\nexport function unrelated() { return 7; }\n";
     let chunks = [("static/peer", provider), ("static/middle", middle)];
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             "import './opaque.js';\nimport { forward, unrelated } from './middle.js';\nconst collection = forward();\nconst number = unrelated();\nconsole.log(collection.size, number);\n",
             vec![],
-        )
+        ).with_import_order(&["residual"])
         .with_extra_chunks(&chunks)
         .with_extra_files(OPAQUE_FILES)
         .with_value_inputs("static/peer", vec![captured_input(provider)]),

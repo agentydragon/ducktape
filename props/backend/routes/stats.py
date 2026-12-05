@@ -20,6 +20,7 @@ from props.core.agent_types import AgentType
 from props.core.ids import SnapshotSlug
 from props.core.models.examples import ExampleKind, ExampleSpec, SingleFileSetExample, WholeSnapshotExample
 from props.core.splits import Split
+from props.db.column_types import StatsWithCI
 from props.db.examples import Example, count_available_examples_by_scope_all
 from props.db.models import (
     AgentDefinition,
@@ -27,7 +28,6 @@ from props.db.models import (
     FileSetMember,
     RecallByDefinitionExample,
     RecallByDefinitionSplitKind,
-    StatsWithCI,
     TpOccurrenceCredit,
 )
 from props.db.query_builders import query_recall_by_example
@@ -189,7 +189,7 @@ def get_definition_detail(image_digest: str, caller_db: CallerDb) -> DefinitionD
         return DefinitionDetailResponse(
             image_digest=definition.digest,
             display_name=definition.display_name,
-            agent_type=AgentType(definition.agent_type),
+            agent_type=definition.agent_type,
             created_at=definition.created_at,
             stats=dict(stats),
             examples=examples,
@@ -308,9 +308,6 @@ def get_example_detail(
         )
 
 
-# --- Occurrence stats ---
-
-
 class OccurrenceStatsRow(BaseModel):
     snapshot_slug: SnapshotSlug
     split: Split
@@ -383,9 +380,6 @@ def get_occurrences(
         ]
 
         return OccurrenceStatsResponse(occurrences=occurrences, total=total)
-
-
-# --- Coverage heatmap ---
 
 
 class CoverageExample(BaseModel):

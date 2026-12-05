@@ -1,15 +1,16 @@
 //! `debundle scc` / `debundle cluster`: module-quotient SCC listing
 //! and per-binding neighbor queries over a generated dependency graph.
 
-use analysis::DependencyGraphInput;
 use analysis_model::DepKind;
 use anyhow::{Context, Result};
 use clap::Args as ClapArgs;
-use peel::plan::{LimitReport, apply_limit_with_metadata};
-use peel::{
-    CommonArgs as PeelCommonArgs, DEFAULT_DESCRIBE_LIMIT, ExplainDirection, OutputFormat,
-    print_ndjson_list, print_report, resolve_binding_source_units,
-};
+use command_output::{infallible, write_ndjson_list, write_report};
+use graph::DependencyGraphInput;
+use peel::explain::{DEFAULT_DESCRIBE_LIMIT, ExplainDirection};
+use peel::output_format::OutputFormat;
+use peel::plan::CommonArgs as PeelCommonArgs;
+use peel::plan::LimitReport;
+use peel::selection::resolve_binding_source_units;
 
 /// Args for `debundle scc`.
 #[derive(Debug, ClapArgs)]
@@ -105,7 +106,7 @@ pub struct SccEntry {
     pub modules: Vec<String>,
     pub labels: Vec<String>,
     pub is_cycle: bool,
-    pub realizable: bool,
+    pub constraining_module_edge_ids: Vec<String>,
 }
 
 /// A module-quotient node as both its interned `logical:N` id and its
@@ -129,9 +130,9 @@ pub struct ClusterReport {
 /// These queries need one home module, unlike multi-source unit selection commands.
 /// Never prefer a minified spelling over another source unit's readable spelling.
 fn resolve_one_binding_source_unit<'a>(
-    graph: &'a analysis::DependencyGraphReport,
+    graph: &'a graph::report::DependencyGraphReport,
     sym: &str,
-) -> Result<&'a analysis::SourceUnitReport> {
+) -> Result<&'a graph::report::SourceUnitReport> {
     let source_units = resolve_binding_source_units(graph, sym);
     match source_units.as_slice() {
         [source_unit] => Ok(source_unit),
@@ -147,14 +148,14 @@ fn resolve_one_binding_source_unit<'a>(
     }
 }
 
-pub fn run_scc(args: SccArgs) -> Result<()> {
+pub fn run_scc(args: SccArgs, output: &mut dyn std::io::Write) -> Result<()> {
     let input = DependencyGraphInput::read(&args.common.dependency_graph_path)?;
     let graph = input.report();
     // If a binding was supplied, find its source unit -> destination module
     // first; we restrict SCCs to ones containing that destination.
     // Uses the shared `resolve_binding_source_units` helper so minified and
     // readable name forms both resolve.
-    let restrict_to_module: Option<analysis::ModuleKey> = if let Some(sym) = &args.binding {
+    let restrict_to_module: Option<graph::report::ModuleKey> = if let Some(sym) = &args.binding {
         let source_unit = resolve_one_binding_source_unit(graph, sym)?;
         Some(source_unit.destination.clone())
     } else {
@@ -197,23 +198,23 @@ pub fn run_scc(args: SccArgs) -> Result<()> {
             modules: scc.modules.iter().map(|k| k.as_str().to_string()).collect(),
             labels,
             is_cycle,
-            realizable: scc.realizable,
+            constraining_module_edge_ids: scc.constraining_module_edge_ids.clone(),
         });
     }
     let report = SccReport { sccs: entries };
     let format = OutputFormat::resolve(args.format);
-    if print_ndjson_list(&report.sccs, format)? {
+    if write_ndjson_list(&report.sccs, format, output)? {
         return Ok(());
     }
-    print_report(&report, format, render_scc_text).context("writing scc output")
+    write_report(&report, format, output, infallible(render_scc_text)).context("writing scc output")
 }
 
 fn render_scc_text(report: &SccReport, out: &mut String) {
     out.push_str(&format!("{} scc(s)\n", report.sccs.len()));
     for scc in &report.sccs {
-        let flags = match (scc.is_cycle, scc.realizable) {
-            (true, true) => "[cycle,realizable]",
-            (true, false) => "[cycle,UNREALIZABLE]",
+        let flags = match (scc.is_cycle, scc.constraining_module_edge_ids.is_empty()) {
+            (true, true) => "[cycle]",
+            (true, false) => "[cycle,initialization_constraints]",
             (false, _) => "",
         };
         out.push_str(&format!(
@@ -225,10 +226,8 @@ fn render_scc_text(report: &SccReport, out: &mut String) {
     }
 }
 
-pub fn run_cluster(args: ClusterArgs) -> Result<()> {
-    if args.limit == Some(0) {
-        anyhow::bail!("--limit must be greater than zero; use --all for exhaustive results");
-    }
+pub fn run_cluster(args: ClusterArgs, output: &mut dyn std::io::Write) -> Result<()> {
+    crate::ensure_explicit_limit(args.limit, args.all)?;
     let limit = if args.all {
         0
     } else {
@@ -273,35 +272,26 @@ pub fn run_cluster(args: ClusterArgs) -> Result<()> {
     }
     let mut incoming_modules = incoming.into_values().collect::<Vec<_>>();
     let mut outgoing_modules = outgoing.into_values().collect::<Vec<_>>();
-    let mut sections = std::collections::BTreeMap::new();
-    apply_limit_with_metadata(
-        &mut incoming_modules,
-        limit,
-        &mut sections,
-        "incoming_modules",
-    );
-    apply_limit_with_metadata(
-        &mut outgoing_modules,
-        limit,
-        &mut sections,
-        "outgoing_modules",
-    );
+    let mut limits = LimitReport::new(limit);
+    limits.apply("incoming_modules", &mut incoming_modules);
+    limits.apply("outgoing_modules", &mut outgoing_modules);
     let report = ClusterReport {
         binding: sym.to_string(),
         home_module: resolve_module_ref(graph, home_key),
         incoming_modules,
         outgoing_modules,
-        limits: LimitReport { limit, sections },
+        limits,
     };
     let format = OutputFormat::resolve(args.format);
-    print_report(&report, format, render_cluster_text).context("writing cluster output")
+    write_report(&report, format, output, infallible(render_cluster_text))
+        .context("writing cluster output")
 }
 
 /// Pair an interned module key with its human path label, falling back
 /// to the raw key string when the module table has no entry for it.
 fn resolve_module_ref(
-    graph: &analysis::DependencyGraphReport,
-    key: &analysis::ModuleKey,
+    graph: &graph::report::DependencyGraphReport,
+    key: &graph::report::ModuleKey,
 ) -> ModuleRef {
     ModuleRef {
         id: key.as_str().to_string(),

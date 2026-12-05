@@ -21,11 +21,12 @@ type RoleRef struct {
 
 // Rule is shared by policy consumers; each consumer handles its own Type.
 // +kubebuilder:validation:XValidation:rule="!has(self.hosts) || !self.hosts.exists(h, h == '*') || (!has(self.credentialRef) && (!has(self.clusterInternal) || !self.clusterInternal))",message="A blanket host rule cannot set clusterInternal or credentialRef."
-// +kubebuilder:validation:XValidation:rule="self.type == 'kubernetes_role_binding' ? (has(self.role) && has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy)) : self.type == 'kubernetes_cluster_role_binding' ? (has(self.clusterRole) && !has(self.role) && !has(self.namespaces) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy)) : self.type == 'egress' ? (has(self.hosts) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.policy)) : self.type == 'session_inbox_access' ? (!has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy)) : has(self.policy) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef)",message="Rule fields must match type."
-// +kubebuilder:validation:XValidation:rule="self.type == 'session_inbox_access' ? (has(self.operations) && has(self.targets)) : (!has(self.operations) && !has(self.targets))",message="Rule fields must match type."
+// +kubebuilder:validation:XValidation:rule="self.type == 'kubernetes_role_binding' ? (has(self.role) && has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type == 'kubernetes_cluster_role_binding' ? (has(self.clusterRole) && !has(self.role) && !has(self.namespaces) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type == 'egress' ? (has(self.hosts) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : (self.type == 'session_inbox_access' || self.type == 'environment') ? (!has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy)) : has(self.policy) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.targets) && !has(self.environments)",message="Rule fields must match type."
+// +kubebuilder:validation:XValidation:rule="self.type == 'session_inbox_access' ? (has(self.operations) && has(self.targets) && !has(self.environments) && self.operations.all(o, o == 'send_message')) : self.type == 'environment' ? (has(self.operations) && has(self.environments) && !has(self.targets) && self.operations.all(o, o == 'resume' || o == 'bind_session')) : (!has(self.operations) && !has(self.targets) && !has(self.environments))",message="Rule fields must match type."
+// +kubebuilder:validation:XValidation:rule="self.type != 'environment' || !self.operations.exists(o, o == 'bind_session') || self.environments.all(e, !has(e.sandbox) || has(e.boundIdentity))",message="bind_session on a named Sandbox must name its bound Identity."
 type Rule struct {
 	// Type selects the consumer that handles this rule.
-	// +kubebuilder:validation:Enum=kubernetes_role_binding;kubernetes_cluster_role_binding;egress;action_auto_approve;session_inbox_access
+	// +kubebuilder:validation:Enum=kubernetes_role_binding;kubernetes_cluster_role_binding;egress;action_auto_approve;session_inbox_access;environment
 	Type string `json:"type" proto:"1"`
 	// Role names the Role or ClusterRole to bind; the named object must already exist.
 	Role *RoleRef `json:"role,omitempty" proto:"2"`
@@ -58,13 +59,19 @@ type Rule struct {
 	ClusterInternal bool `json:"clusterInternal,omitempty" proto:"9"`
 	// Policy configures the Action evaluator for an action_auto_approve rule.
 	Policy *ActionPolicy `json:"policy,omitempty" proto:"10"`
-	// Operations lists what a session_inbox_access rule allows on its targets' Session inboxes.
+	// Operations lists what a session_inbox_access or environment rule allows on its targets.
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:items:Enum=send_message
+	// +kubebuilder:validation:MaxItems=2
+	// +kubebuilder:validation:items:Enum=send_message;resume;bind_session
 	Operations []string `json:"operations,omitempty" proto:"11"`
 	// Targets names the Sandboxes whose Session inboxes a session_inbox_access rule covers.
 	Targets *SandboxTargets `json:"targets,omitempty" proto:"12"`
+	// Environments lists what an environment rule covers: a Sandbox matching every field of at least
+	// one selector.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=256
+	Environments []EnvironmentSelector `json:"environments,omitempty" proto:"13"`
 }
 
 // SandboxTargets names Sandboxes in the PolicySet's namespace by name, by inbox tag, or all of them. The fields
@@ -95,6 +102,26 @@ type SandboxTarget struct {
 	// UID pins the target to one incarnation of the Sandbox.
 	// +kubebuilder:validation:Format=uuid
 	UID types.UID `json:"uid,omitempty" proto:"2"`
+}
+
+// EnvironmentSelector matches a Sandbox when every field it names matches. Rules match when any
+// one of their selectors matches.
+// +kubebuilder:validation:XValidation:rule="has(self.sandbox) || has(self.boundIdentity)",message="Name a Sandbox or a bound Identity."
+type EnvironmentSelector struct {
+	// Sandbox matches one Sandbox by name, optionally pinned to one incarnation by UID.
+	Sandbox *SandboxTarget `json:"sandbox,omitempty" proto:"1"`
+	// BoundIdentity matches a Sandbox whose spec.identity names this Identity when the rule is checked.
+	BoundIdentity *BoundIdentitySelector `json:"boundIdentity,omitempty" proto:"2"`
+}
+
+// BoundIdentitySelector matches a Sandbox bound to one named Identity or to the rule's subject.
+// +kubebuilder:validation:XValidation:rule="has(self.name) != (has(self.self) && self.self)",message="Set exactly one of name or self."
+type BoundIdentitySelector struct {
+	// Name is the exact name of the Sandbox's bound Identity.
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name,omitempty" proto:"1"`
+	// Self names the Identity of the binding's subject, resolved for each lookup.
+	Self bool `json:"self,omitempty" proto:"2"`
 }
 
 // CredentialRef names an EgressCredential in the PolicySet's namespace.
@@ -190,11 +217,8 @@ type IdentityRef struct {
 	Name string `json:"name" proto:"1"`
 }
 
-// Subject is who a binding grants to: a ServiceAccount by namespace and name, or an Identity. Only
-// the shared policy reader's Identity lookup resolves an Identity subject, and no enforcing service
-// makes one yet; to every other lookup such a binding names no caller.
-// CLEANUP(added 2026-11-08): remove the ServiceAccount variant (namespace, name) in IDENTITY_CUTOVER
-// (agentplane/plans/task_dag.md), which rewrites every binding to an Identity subject.
+// Subject is who a binding grants to: a ServiceAccount by namespace and name, or an Identity
+// in the binding's namespace.
 // +kubebuilder:validation:XValidation:rule="has(self.identity) ? !has(self.namespace) && !has(self.name) : has(self.namespace) && has(self.name)",message="Name either a ServiceAccount (namespace and name) or an identity."
 type Subject struct {
 	// +kubebuilder:validation:MinLength=1
@@ -224,7 +248,7 @@ type PolicyBindingSpec struct {
 // +kubebuilder:printcolumn:name="Subject",type=string,JSONPath=".spec.subject.name"
 // +kubebuilder:printcolumn:name="Expires",type=string,JSONPath=".spec.expiresAt"
 // +kubebuilder:printcolumn:name="Kubernetes",type=string,JSONPath=".status.conditions[?(@.type==\"KubernetesReady\")].status"
-// +kubebuilder:printcolumn:name="Egress",type=string,JSONPath=".status.conditions[?(@.type==\"EgressReady\")].status"
+// +kubebuilder:printcolumn:name="Environment",type=string,JSONPath=".status.conditions[?(@.type==\"EnvironmentReady\")].status"
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 type PolicyBinding struct {
 	metav1.TypeMeta   `json:",inline"`
@@ -238,33 +262,6 @@ type PolicyBindingList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []PolicyBinding `json:"items"`
-}
-
-type IdentitySpec struct {
-	// Description says who this agent is, for the operator. An identity is a subject only; it holds no harness,
-	// model or environment configuration.
-	// +kubebuilder:validation:MinLength=1
-	Description string `json:"description" proto:"1"`
-}
-
-// Identity is who an agent is: the subject of PolicyBindings, independent of any environment it runs in.
-// Nothing in Kubernetes owns an identity; its creator deletes it.
-// +genclient
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Namespaced,path=identities,singular=identity
-// +kubebuilder:printcolumn:name="Description",type=string,JSONPath=".spec.description"
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
-type Identity struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              IdentitySpec `json:"spec"`
-}
-
-// +kubebuilder:object:root=true
-type IdentityList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []Identity `json:"items"`
 }
 
 // KubernetesRule is one native RBAC binding the Policy Controller provisions for a granted account.
@@ -293,21 +290,10 @@ type KubernetesRoleSetSpec struct {
 // KubernetesRoleSet is a reusable, named set of Kubernetes RBAC rules that grants attach to ServiceAccounts.
 // A set names no apiserver by design: the Policy Controller resolves its roles where each grant's ServiceAccount
 // is, reporting any that do not exist there as missing.
-// +genclient
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Namespaced,path=kubernetesrolesets,singular=kubernetesroleset
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 type KubernetesRoleSet struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	Spec              KubernetesRoleSetSpec `json:"spec"`
-}
-
-// +kubebuilder:object:root=true
-type KubernetesRoleSetList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []KubernetesRoleSet `json:"items"`
 }
 
 // ServiceAccountTarget names a ServiceAccount by namespace and name.
@@ -343,26 +329,11 @@ type ServiceAccountGrantStatus struct {
 }
 
 // ServiceAccountGrant attaches KubernetesRoleSets to one ServiceAccount.
-// +genclient
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Namespaced,path=serviceaccountgrants,singular=serviceaccountgrant
-// +kubebuilder:subresource:status
-// +kubebuilder:printcolumn:name="Namespace",type=string,JSONPath=".spec.serviceAccount.namespace"
-// +kubebuilder:printcolumn:name="ServiceAccount",type=string,JSONPath=".spec.serviceAccount.name"
-// +kubebuilder:printcolumn:name="Expires",type=string,JSONPath=".spec.expiresAt"
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 type ServiceAccountGrant struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	Spec              ServiceAccountGrantSpec   `json:"spec"`
 	Status            ServiceAccountGrantStatus `json:"status,omitempty"`
-}
-
-// +kubebuilder:object:root=true
-type ServiceAccountGrantList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []ServiceAccountGrant `json:"items"`
 }
 
 // The ServiceAccount is created on the apiserver the egress proxy and the Policy Controller themselves authenticate to: impersonation
@@ -392,23 +363,9 @@ type ManagedServiceAccountStatus struct {
 
 // ManagedServiceAccount is a ServiceAccount Agentplane creates and deletes, holding the expiry and owner the
 // ServiceAccount itself cannot carry across namespaces or apiservers.
-// +genclient
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Namespaced,path=managedserviceaccounts,singular=managedserviceaccount
-// +kubebuilder:subresource:status
-// +kubebuilder:printcolumn:name="ServiceAccount",type=string,JSONPath=".status.serviceAccount.name"
-// +kubebuilder:printcolumn:name="Expires",type=string,JSONPath=".spec.expiresAt"
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 type ManagedServiceAccount struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	Spec              ManagedServiceAccountSpec   `json:"spec"`
 	Status            ManagedServiceAccountStatus `json:"status,omitempty"`
-}
-
-// +kubebuilder:object:root=true
-type ManagedServiceAccountList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []ManagedServiceAccount `json:"items"`
 }

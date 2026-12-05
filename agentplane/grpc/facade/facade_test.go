@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -13,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/runner_gateway/dispatcher/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -93,17 +93,12 @@ func serve(t *testing.T) (*dispatcher, string) {
 
 func serveWithUnaryTimeout(t *testing.T, unaryTimeout time.Duration, servicer *dispatcher) (*dispatcher, string) {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, servicer)
-	go server.Serve(listener)
-	t.Cleanup(server.Stop)
+	serverAddr := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServer(server, servicer)
+	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	handler, err := NewHandler(ctx, listener.Addr().String(), unaryTimeout, dispatcherpb.RegisterSessionDispatcherHandlerFromEndpoint)
+	handler, err := NewHandler(ctx, serverAddr, unaryTimeout, dispatcherpb.RegisterSessionDispatcherHandlerFromEndpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,5 +299,19 @@ func TestCommandWithOnlyAPathParameterTakesAnEmptyBody(t *testing.T) {
 	defer servicer.mu.Unlock()
 	if servicer.cancelled != "command-2" {
 		t.Fatalf("servicer cancelled %q", servicer.cancelled)
+	}
+}
+
+func TestCommandRejectsTrailingJSONBeforeCallingServicer(t *testing.T) {
+	servicer, facade := serve(t)
+	response := send(t, http.MethodPost, facade+"/v1/sessions/session-1:submitInput", "Bearer token-1",
+		`{"commandId": "command-1", "text": "hello"} {}`)
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d, want %d", response.StatusCode, http.StatusBadRequest)
+	}
+	servicer.mu.Lock()
+	defer servicer.mu.Unlock()
+	if servicer.submitted != nil {
+		t.Fatalf("servicer received %v for a malformed request", servicer.submitted)
 	}
 }

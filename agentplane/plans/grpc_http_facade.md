@@ -16,21 +16,17 @@ agent and service callers use native gRPC at the owning backend.
   [task DAG](task_dag.md#app_api_grpc_facade--uniform-app-grpc-apis-with-generated-http-facades)
   covers the remaining app views, mutations and streams. Logical Session creation uses the app-owned
   generated `AppService` facade, retaining preset composition and Thread metadata creation before
-  Dispatcher `CreateSession` admission. Decide which checks each remaining wrapper needs,
-  at its owning boundary, rather than preserve them as transport requirements.
-- **Error codes in the browser.** `connections/management.tsx` still branches on HTTP status
-  (three times); move it to the body's gRPC `code`, which `HttpError` carries. Session-creation recovery uses gRPC codes with an HTTP-status fallback for overlapping app replicas.
+  Dispatcher `CreateSession` admission. Inventory the remaining wrappers at their owning
+  boundaries. The App's typed Thread metadata watch uses an HTTP adapter because in-process
+  grpc-gateway registration only supports unary calls; the Sandbox console has its own stream.
 - **Typed Session overrides.** Replace `AppService.CreateSession`'s `Struct` spec and
   `Value` setup script with a typed contract, such as an override message or field mask with an
   explicit setup-clear operation. Preserve preset inheritance, explicit zero/empty/null behavior,
   strict validation and the caller-minted ID; plan the HTTP, cached-client and rollback migration.
-- **Session-opening browser compatibility.** Consolidate handwritten URL, request and gRPC error
-  decoding with the shared browser facade transport. Remove the legacy Huma status fallback and
-  wire-format workarounds only after old app replicas, cached browser bundles and the supported
-  rollback window are gone; preserve uncertain-outcome reconciliation throughout.
-- **Non-JSON Session-opening errors.** Preserve HTTP status and useful diagnostics when an app
-  proxy or other intermediary returns a non-JSON failure; keep unknown outcomes reconcilable
-  without automatically replaying the opening or setup.
+- **Session-create browser route binding.** The server uses the generated grpc-gateway handler.
+  The [browser client](../app/frontend/sessions/session_client.ts) uses generated codecs and
+  constructs the URL itself. Use a generated client route when available, preserving JSON presence
+  semantics and reconciliation by Session ID for uncertain responses.
 - **Attribution.** Services see the app, not the operator; the Dispatcher's per-caller wake budget is
   per app. Per-operator attribution is the separate delegated-caller question.
 - **Git index.** Its `/search` gets a facade with its Go port, if an agent needs it.
@@ -51,7 +47,7 @@ only the proxy hop and the credential change. A service takes it only once these
   The cost is the one federation names: the token is readable by script for its lifetime, where the
   `__Host-` cookie never is, and revocation is lifetime-bounded rather than immediate.
 - **Operator admission in each service.** Each service validates issuer, audience and signature
-  beside its ServiceAccount TokenReview, as `action_service/api/operator_oidc.go` does. Each target
+  beside its ServiceAccount TokenReview, using `identity/operator/verifier.go`. Each target
   needs its own Authentik provider, application and policy under `tf/gitops/sso-providers`, or all
   share one operator audience, which makes one bearer acceptable everywhere. Choose between them when
   the first service goes direct.

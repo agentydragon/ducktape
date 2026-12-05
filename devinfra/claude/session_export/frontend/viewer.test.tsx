@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 
-import { MantineProvider } from "@mantine/core";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { cleanupMounted, mountWithMantine, renderWithMantine } from "../../../../util/frontend/testing/react";
 import { getSession, listSessionEvents, listSessions, watchSessions } from "./api";
 import { SessionViewer } from "./viewer";
-import { narrationSession, narrationSessionEvents, noisySession, noisySessionEvents } from "./fixtures/noisy-session";
+import { narrationSession, narrationSessionEvents, noisySession, noisySessionEvents } from "./testing/noisy-session";
+import type { SessionEventPage } from "./schema";
 
 vi.mock("./api", () => ({
   ApiError: class extends Error {},
@@ -15,6 +15,10 @@ vi.mock("./api", () => ({
   listSessionEvents: vi.fn(),
   listSessions: vi.fn(),
   watchSessions: vi.fn(),
+}));
+
+vi.mock("../../../../util/frontend/transcript/text_block", () => ({
+  TextBlock: ({ label, text }: { label: string; text: string }) => <div data-text-block={label}>{text}</div>,
 }));
 
 const session = {
@@ -77,27 +81,19 @@ function assistantEvent(sequence: number) {
   };
 }
 
-function eventRange(start: number, end: number, descending: boolean) {
-  const firstSequence = descending ? end : start;
-  const lastSequence = descending ? start : end;
-  return {
-    data: Array.from({ length: end - start + 1 }, (_, index) =>
-      assistantEvent(descending ? end - index : start + index)
-    ),
-    has_more: false,
-    first_id: `event-${firstSequence}`,
-    last_id: `event-${lastSequence}`,
-  };
+function eventPage(data: SessionEventPage["data"], hasMore = false): SessionEventPage {
+  return { data, has_more: hasMore, first_id: data[0]?.event_id ?? null, last_id: data.at(-1)?.event_id ?? null };
 }
 
-let root: ReturnType<typeof createRoot> | null = null;
+function eventRange(start: number, end: number, descending: boolean, hasMore = false) {
+  const sequences = Array.from({ length: end - start + 1 }, (_, index) => (descending ? end - index : start + index));
+  return eventPage(sequences.map(assistantEvent), hasMore);
+}
+
 let container: HTMLDivElement | null = null;
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
 afterEach(async () => {
-  if (root) await act(async () => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
+  await cleanupMounted();
   window.localStorage.removeItem("claude-session-sidebar-visible");
   window.localStorage.removeItem("claude-session-sidebar-width");
   if (originalMatchMedia === undefined)
@@ -109,18 +105,8 @@ afterEach(async () => {
 });
 
 // Returns the container so the calling test keeps it narrowed to non-null.
-async function renderViewer(): Promise<HTMLDivElement> {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () =>
-    root?.render(
-      <MantineProvider env="test">
-        <SessionViewer />
-      </MantineProvider>
-    )
-  );
-  return container;
+function renderViewer(): Promise<HTMLDivElement> {
+  return renderWithMantine(<SessionViewer />);
 }
 
 function mockWatchStream() {
@@ -136,12 +122,41 @@ function mockWatchStream() {
   return stream;
 }
 
+const TRANSCRIPT_VIEWPORT = '[aria-label="Session transcript"] .mantine-ScrollArea-viewport';
+
+function findButton(container: HTMLElement, text: string): HTMLButtonElement | undefined {
+  return [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+    button.textContent?.includes(text)
+  );
+}
+
+async function typeInto(input: HTMLInputElement, value: string): Promise<void> {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function changedFrame(sessionId: string): MessageEvent {
+  return new MessageEvent("changed", { data: JSON.stringify({ session_ids: [sessionId] }) });
+}
+
+/** happy-dom has no layout: gives the viewport a size and a scroll position short of its end. */
+async function scrollTranscriptUp(container: HTMLElement, scrollHeight: number): Promise<HTMLElement> {
+  const viewport = container.querySelector<HTMLElement>(TRANSCRIPT_VIEWPORT)!;
+  Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: scrollHeight });
+  Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 400 });
+  viewport.scrollTop = 100;
+  await act(async () => viewport.dispatchEvent(new Event("scroll")));
+  return viewport;
+}
+
 it("recovers an initial session-list network failure by retrying on its own", async () => {
   vi.useFakeTimers();
   vi.mocked(listSessions)
     .mockRejectedValueOnce(new TypeError("temporary network failure"))
     .mockResolvedValueOnce({ data: [session], next_cursor: null, resume_token: null });
-  vi.mocked(listSessionEvents).mockResolvedValue({ data: [], has_more: false, first_id: null, last_id: null });
+  vi.mocked(listSessionEvents).mockResolvedValue(eventPage([]));
   container = await renderViewer();
   await act(async () => vi.advanceTimersByTimeAsync(500));
   expect(listSessions).toHaveBeenCalledTimes(2);
@@ -154,12 +169,7 @@ it("keeps the selected session when the session list is hidden and shown", async
     next_cursor: null,
     resume_token: null,
   });
-  vi.mocked(listSessionEvents).mockResolvedValue({
-    data: [],
-    has_more: false,
-    first_id: null,
-    last_id: null,
-  });
+  vi.mocked(listSessionEvents).mockResolvedValue(eventPage([]));
   container = await renderViewer();
   await vi.waitFor(() => expect(container?.querySelector("#session-sidebar")).not.toBeNull());
 
@@ -179,9 +189,7 @@ it("keeps the selected session when the session list is hidden and shown", async
   expect(container.querySelector('[aria-label="Session transcript"]')?.textContent).toContain(
     "Selected after toggling"
   );
-  const showButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes("Show session list")
-  );
+  const showButton = findButton(container, "Show session list");
   expect(showButton).toBeDefined();
   await act(async () => showButton?.click());
   expect(container.querySelector('#session-sidebar button[aria-pressed="true"]')?.textContent).toContain(
@@ -191,12 +199,7 @@ it("keeps the selected session when the session list is hidden and shown", async
 
 it("shows signed narration as prose while ordinary thinking remains collapsed", async () => {
   vi.mocked(listSessions).mockResolvedValue({ data: [narrationSession], next_cursor: null, resume_token: null });
-  vi.mocked(listSessionEvents).mockResolvedValue({
-    data: narrationSessionEvents,
-    has_more: false,
-    first_id: narrationSessionEvents[0]?.event_id ?? null,
-    last_id: narrationSessionEvents.at(-1)?.event_id ?? null,
-  });
+  vi.mocked(listSessionEvents).mockResolvedValue(eventPage(narrationSessionEvents));
   container = await renderViewer();
 
   await vi.waitFor(() => expect(container?.querySelector('[data-fold-kind="narration"]')).not.toBeNull());
@@ -219,12 +222,7 @@ it("shows signed narration as prose while ordinary thinking remains collapsed", 
 
 it("clamps pointer and keyboard resizing and restores the width after collapsing", async () => {
   vi.mocked(listSessions).mockResolvedValue({ data: [session], next_cursor: null, resume_token: null });
-  vi.mocked(listSessionEvents).mockResolvedValue({
-    data: [],
-    has_more: false,
-    first_id: null,
-    last_id: null,
-  });
+  vi.mocked(listSessionEvents).mockResolvedValue(eventPage([]));
   container = await renderViewer();
   await vi.waitFor(() => expect(container?.querySelector('[role="separator"]')).not.toBeNull());
 
@@ -285,12 +283,7 @@ it("opens the mobile session drawer and keeps the chosen session after it closes
     next_cursor: null,
     resume_token: null,
   });
-  vi.mocked(listSessionEvents).mockResolvedValue({
-    data: [],
-    has_more: false,
-    first_id: null,
-    last_id: null,
-  });
+  vi.mocked(listSessionEvents).mockResolvedValue(eventPage([]));
   container = await renderViewer();
   await vi.waitFor(() =>
     expect(container?.querySelector('button[aria-controls="session-sidebar-mobile"]')).not.toBeNull()
@@ -336,12 +329,7 @@ it("renders message Markdown and preserves the exact source in the raw event str
     },
   };
   vi.mocked(listSessions).mockResolvedValue({ data: [session], next_cursor: null, resume_token: null });
-  vi.mocked(listSessionEvents).mockResolvedValue({
-    data: [userEvent, assistantEventWithMarkdown],
-    has_more: false,
-    first_id: userEvent.event_id,
-    last_id: assistantEventWithMarkdown.event_id,
-  });
+  vi.mocked(listSessionEvents).mockResolvedValue(eventPage([userEvent, assistantEventWithMarkdown]));
   container = await renderViewer();
 
   await vi.waitFor(() => expect(container?.querySelectorAll('[data-fold-kind="message"]')).toHaveLength(2));
@@ -380,53 +368,38 @@ it("applies committed session and transcript changes without restarting the watc
       },
     },
   };
-  let finishRefresh: ((value: Awaited<ReturnType<typeof listSessionEvents>>) => void) | undefined;
+  let finishRefresh: ((value: SessionEventPage) => void) | undefined;
   vi.mocked(listSessionEvents)
-    .mockResolvedValueOnce({ data: [toolCall, first], has_more: false, first_id: "event-2", last_id: "event-1" })
+    .mockResolvedValueOnce(eventPage([toolCall, first]))
     .mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           finishRefresh = resolve;
         })
     )
-    .mockResolvedValueOnce({ data: [second], has_more: false, first_id: "event-3", last_id: "event-3" });
+    .mockResolvedValueOnce(eventPage([second]));
 
   container = await renderViewer();
   await vi.waitFor(() => expect(container?.querySelectorAll('[data-fold-kind="message"]')).toHaveLength(1));
   const article = container.querySelector('[data-fold-kind="message"]')!;
   const list = container.querySelector('[aria-label="Session list"] button')!;
-  const viewport = container.querySelector(
-    '[aria-label="Session transcript"] .mantine-ScrollArea-viewport'
-  ) as HTMLElement;
-  Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1000 });
-  Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 400 });
-  viewport.scrollTop = 100;
-  await act(async () => viewport.dispatchEvent(new Event("scroll")));
+  const viewport = await scrollTranscriptUp(container, 1000);
   const toolRun = container.querySelector('[data-fold-kind="tool-run"]')!;
-  const control = toolRun.querySelector<HTMLButtonElement>("[data-tool-run-toggle]")!;
+  const control = toolRun.querySelector<HTMLButtonElement>("button")!;
   await act(async () => control.click());
   expect(control.getAttribute("aria-expanded")).toBe("true");
 
-  await act(async () =>
-    stream.dispatchEvent(new MessageEvent("changed", { data: JSON.stringify({ session_ids: [session.id] }) }))
-  );
+  await act(async () => stream.dispatchEvent(changedFrame(session.id)));
   expect(finishRefresh).toBeDefined();
   expect(container.querySelector('[data-fold-kind="message"]')).toBe(article);
   expect(container.querySelector('[data-fold-kind="tool-run"]')).toBe(toolRun);
   expect(container.querySelector('[aria-label="Session list"] button')).toBe(list);
-  expect(container.querySelector('[aria-label="Session transcript"] .mantine-ScrollArea-viewport')).toBe(viewport);
+  expect(container.querySelector(TRANSCRIPT_VIEWPORT)).toBe(viewport);
   expect(viewport.scrollTop).toBe(100);
   expect(control.getAttribute("aria-expanded")).toBe("true");
   await vi.waitFor(() => expect(container?.querySelector("h4")?.textContent).toBe("Renamed live session"));
   expect(container.querySelector('[aria-label="Session list"]')?.textContent).toContain("paused");
-  await act(async () =>
-    finishRefresh?.({
-      data: [second, refreshedToolCall, first],
-      has_more: false,
-      first_id: "event-3",
-      last_id: "event-1",
-    })
-  );
+  await act(async () => finishRefresh?.(eventPage([second, refreshedToolCall, first])));
   expect(container.querySelector('[data-fold-kind="message"]')).toBe(article);
   expect(container.querySelectorAll('[data-fold-kind="message"]')).toHaveLength(2);
   expect(viewport.scrollTop).toBe(100);
@@ -456,7 +429,7 @@ it("updates an older loaded session into and out of the active filter across a s
     }
     return Promise.resolve({ data: [session], next_cursor: "older-sessions", resume_token: "watch-1" });
   });
-  vi.mocked(listSessionEvents).mockResolvedValue({ data: [], has_more: false, first_id: null, last_id: null });
+  vi.mocked(listSessionEvents).mockResolvedValue(eventPage([]));
   vi.mocked(getSession)
     .mockResolvedValueOnce({ session: olderActive })
     .mockResolvedValueOnce({ session: olderPaused })
@@ -464,9 +437,7 @@ it("updates an older loaded session into and out of the active filter across a s
 
   container = await renderViewer();
   await vi.waitFor(() => expect(container?.textContent).toContain(session.title));
-  const loadMore = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes("Load more sessions")
-  )!;
+  const loadMore = findButton(container, "Load more sessions")!;
   await act(async () => loadMore.click());
   await vi.waitFor(() => expect(container?.textContent).toContain(olderArchived.title));
 
@@ -483,9 +454,7 @@ it("updates an older loaded session into and out of the active filter across a s
   await act(async () => activeOption.click());
   await vi.waitFor(() => expect(finishActiveFilter).toBeDefined());
 
-  await act(async () =>
-    stream.dispatchEvent(new MessageEvent("changed", { data: JSON.stringify({ session_ids: [olderArchived.id] }) }))
-  );
+  await act(async () => stream.dispatchEvent(changedFrame(olderArchived.id)));
   await vi.waitFor(() => expect(container?.textContent).toContain(olderActive.title));
   await act(async () => finishActiveFilter?.({ data: [], next_cursor: null, resume_token: "watch-1" }));
   expect(container?.querySelector('#session-sidebar button[aria-pressed="true"]')?.textContent).toContain(
@@ -493,29 +462,19 @@ it("updates an older loaded session into and out of the active filter across a s
   );
 
   const search = container.querySelector<HTMLInputElement>('input[type="search"]')!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "renamed older");
-    search.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await typeInto(search, "renamed older");
   expect(container.querySelector('#session-sidebar button[aria-pressed="true"]')?.textContent).toContain(
     olderActive.title
   );
 
-  await act(async () =>
-    stream.dispatchEvent(new MessageEvent("changed", { data: JSON.stringify({ session_ids: [olderArchived.id] }) }))
-  );
+  await act(async () => stream.dispatchEvent(changedFrame(olderArchived.id)));
   await vi.waitFor(() => expect(getSession).toHaveBeenCalledTimes(2));
   await vi.waitFor(() => {
     const rows = [...(container?.querySelectorAll<HTMLButtonElement>("#session-sidebar button[aria-pressed]") ?? [])];
     expect(rows.some((button) => button.textContent?.includes(olderActive.title))).toBe(false);
   });
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "");
-    search.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await act(async () =>
-    stream.dispatchEvent(new MessageEvent("changed", { data: JSON.stringify({ session_ids: [newSession.id] }) }))
-  );
+  await typeInto(search, "");
+  await act(async () => stream.dispatchEvent(changedFrame(newSession.id)));
   await vi.waitFor(() => expect(container?.textContent).toContain(newSession.title));
   expect(watchSessions).toHaveBeenCalledTimes(1);
 });
@@ -525,41 +484,27 @@ it("coalesces a burst of selected-session changes without abandoning an in-fligh
   const stream = mockWatchStream();
   vi.mocked(listSessions).mockResolvedValue({ data: [session], next_cursor: null, resume_token: "watch-1" });
   vi.mocked(getSession).mockResolvedValue({ session });
-  let finishFirstCatchup: ((page: Awaited<ReturnType<typeof listSessionEvents>>) => void) | undefined;
+  let finishFirstCatchup: ((page: SessionEventPage) => void) | undefined;
   let eventReads = 0;
   vi.mocked(listSessionEvents).mockImplementation((_sessionId, cursor, order) => {
     eventReads += 1;
-    if (eventReads === 1)
-      return Promise.resolve({ data: [first], has_more: false, first_id: first.event_id, last_id: first.event_id });
+    if (eventReads === 1) return Promise.resolve(eventPage([first]));
     if (eventReads === 2) {
       return new Promise((resolve) => {
         finishFirstCatchup = resolve;
       });
     }
-    if (cursor === first.event_id) {
-      return Promise.resolve({ data: [second], has_more: false, first_id: second.event_id, last_id: second.event_id });
-    }
-    if (order === "desc") {
-      return Promise.resolve({
-        data: [third, second, first],
-        has_more: false,
-        first_id: third.event_id,
-        last_id: first.event_id,
-      });
-    }
-    return Promise.resolve({ data: [third], has_more: false, first_id: third.event_id, last_id: third.event_id });
+    if (cursor === first.event_id) return Promise.resolve(eventPage([second]));
+    if (order === "desc") return Promise.resolve(eventPage([third, second, first]));
+    return Promise.resolve(eventPage([third]));
   });
 
   container = await renderViewer();
   await vi.waitFor(() => expect(container?.textContent).toContain("First message"));
-  const changedFrame = (): MessageEvent =>
-    new MessageEvent("changed", { data: JSON.stringify({ session_ids: [session.id] }) });
-  await act(async () => stream.dispatchEvent(changedFrame()));
+  await act(async () => stream.dispatchEvent(changedFrame(session.id)));
   await vi.waitFor(() => expect(finishFirstCatchup).toBeDefined());
-  await act(async () => stream.dispatchEvent(changedFrame()));
-  await act(async () =>
-    finishFirstCatchup?.({ data: [second, first], has_more: false, first_id: second.event_id, last_id: first.event_id })
-  );
+  await act(async () => stream.dispatchEvent(changedFrame(session.id)));
+  await act(async () => finishFirstCatchup?.(eventPage([second, first])));
 
   await vi.waitFor(() => expect(container?.textContent).toContain("Message 4"));
   expect(container.querySelectorAll('[data-fold-kind="message"]')).toHaveLength(3);
@@ -571,20 +516,17 @@ it("coalesces a burst of selected-session changes without abandoning an in-fligh
 it("aborts per-session live detail reads when the viewer unmounts", async () => {
   const stream = mockWatchStream();
   vi.mocked(listSessions).mockResolvedValue({ data: [session], next_cursor: null, resume_token: "watch-1" });
-  vi.mocked(listSessionEvents).mockResolvedValue({ data: [], has_more: false, first_id: null, last_id: null });
+  vi.mocked(listSessionEvents).mockResolvedValue(eventPage([]));
   let detailSignal: AbortSignal | undefined;
   vi.mocked(getSession).mockImplementation((_sessionId, signal) => {
     detailSignal = signal;
     return new Promise(() => {});
   });
-  container = await renderViewer();
+  const viewer = await mountWithMantine(<SessionViewer />);
   await vi.waitFor(() => expect(watchSessions).toHaveBeenCalledTimes(1));
-  await act(async () =>
-    stream.dispatchEvent(new MessageEvent("changed", { data: JSON.stringify({ session_ids: [session.id] }) }))
-  );
+  await act(async () => stream.dispatchEvent(changedFrame(session.id)));
   await vi.waitFor(() => expect(detailSignal).toBeDefined());
-  await act(async () => root?.unmount());
-  root = null;
+  await viewer.unmount();
   expect(detailSignal?.aborted).toBe(true);
   expect(stream.close).toHaveBeenCalledTimes(1);
 });
@@ -613,18 +555,8 @@ it("loads newest events first, prepends older pages without duplication, and fol
   const olderToolCall = { ...toolCall, sequence_num: "2" };
   vi.mocked(listSessions).mockResolvedValue({ data: [session], next_cursor: null, resume_token: null });
   vi.mocked(listSessionEvents)
-    .mockResolvedValueOnce({
-      data: [latest, toolResult],
-      has_more: true,
-      first_id: latest.event_id,
-      last_id: toolResult.event_id,
-    })
-    .mockResolvedValueOnce({
-      data: [olderToolCall, first],
-      has_more: false,
-      first_id: olderToolCall.event_id,
-      last_id: first.event_id,
-    });
+    .mockResolvedValueOnce(eventPage([latest, toolResult], true))
+    .mockResolvedValueOnce(eventPage([olderToolCall, first]));
 
   container = await renderViewer();
   await vi.waitFor(() => expect(container?.textContent).toContain("Latest message"));
@@ -638,9 +570,7 @@ it("loads newest events first, prepends older pages without duplication, and fol
     latestRawEvent.open = true;
     latestRawEvent.dispatchEvent(new Event("toggle"));
   });
-  const loadOlder = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes("Load older events")
-  )!;
+  const loadOlder = findButton(container, "Load older events")!;
   await act(async () => loadOlder.click());
   await vi.waitFor(() => expect(container?.querySelectorAll("[data-raw-event]")).toHaveLength(4));
 
@@ -656,8 +586,10 @@ it("loads newest events first, prepends older pages without duplication, and fol
   await act(async () => container?.querySelector<HTMLButtonElement>('[aria-label="Show folded transcript"]')!.click());
   const toolRun = container.querySelector('[data-fold-kind="tool-run"]')!;
   expect(toolRun.getAttribute("data-history-sequences")).toBe("2 3");
-  await act(async () => toolRun.querySelector<HTMLButtonElement>("[data-tool-run-toggle]")!.click());
-  expect(container.textContent).toContain("Earlier file contents");
+  await act(async () => toolRun.querySelector<HTMLButtonElement>("button")!.click());
+  expect(toolRun.querySelector('[data-tool-file-content] [data-text-block="File contents"]')?.textContent).toBe(
+    "Earlier file contents"
+  );
 });
 
 it("catches up every page after a reconnect without dropping the selected older session or moving an older reader", async () => {
@@ -671,32 +603,22 @@ it("catches up every page after a reconnect without dropping the selected older 
     .mockResolvedValueOnce({ data: [olderSession], next_cursor: null, resume_token: "watch-1" })
     .mockResolvedValueOnce({ data: [session], next_cursor: "older-sessions", resume_token: "watch-1" });
   vi.mocked(listSessionEvents)
-    .mockResolvedValueOnce({ ...eventRange(1, 1, true), has_more: false })
-    .mockResolvedValueOnce({ ...eventRange(901, 1000, true), has_more: true })
-    .mockResolvedValueOnce({ ...eventRange(1151, 1250, true), has_more: true })
-    .mockResolvedValueOnce({ ...eventRange(1001, 1100, false), has_more: true })
-    .mockResolvedValueOnce({ ...eventRange(1101, 1200, false), has_more: true })
-    .mockResolvedValueOnce({ ...eventRange(1201, 1250, false), has_more: false });
+    .mockResolvedValueOnce(eventRange(1, 1, true))
+    .mockResolvedValueOnce(eventRange(91, 95, true, true))
+    .mockResolvedValueOnce(eventRange(103, 107, true, true))
+    .mockResolvedValueOnce(eventRange(96, 100, false, true))
+    .mockResolvedValueOnce(eventRange(101, 105, false, true))
+    .mockResolvedValueOnce(eventRange(106, 107, false));
 
   container = await renderViewer();
   await vi.waitFor(() => expect(container?.textContent).toContain("Message 1"));
-  const loadMoreSessions = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes("Load more sessions")
-  )!;
+  const loadMoreSessions = findButton(container, "Load more sessions")!;
   await act(async () => loadMoreSessions.click());
-  const olderSessionButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes(olderSession.title)
-  )!;
+  const olderSessionButton = findButton(container, olderSession.title)!;
   await act(async () => olderSessionButton.click());
-  await vi.waitFor(() => expect(container?.textContent).toContain("Message 1000"));
+  await vi.waitFor(() => expect(container?.textContent).toContain("Message 95"));
 
-  const viewport = container.querySelector(
-    '[aria-label="Session transcript"] .mantine-ScrollArea-viewport'
-  ) as HTMLElement;
-  Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 5000 });
-  Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 400 });
-  viewport.scrollTop = 100;
-  await act(async () => viewport.dispatchEvent(new Event("scroll")));
+  const viewport = await scrollTranscriptUp(container, 5000);
   await act(async () => {
     stream.onerror?.();
   });
@@ -706,22 +628,22 @@ it("catches up every page after a reconnect without dropping the selected older 
     stream.dispatchEvent(new Event("reset"));
   });
 
-  await vi.waitFor(() => expect(container?.querySelectorAll('[data-fold-kind="message"]')).toHaveLength(350));
+  const expectedSequences = Array.from({ length: 17 }, (_, index) => String(91 + index));
+  await vi.waitFor(() => {
+    const renderedSequences = Array.from(container!.querySelectorAll('[data-fold-kind="message"]'), (element) =>
+      element.getAttribute("data-history-sequences")
+    );
+    expect(renderedSequences).toEqual(expectedSequences);
+  });
   expect(container.querySelector('[aria-label="Session transcript"] h4')?.textContent).toBe(olderSession.title);
-  expect(container.querySelectorAll('[data-fold-kind="message"]')[0]?.getAttribute("data-history-sequences")).toBe(
-    "901"
-  );
-  expect(container.querySelectorAll('[data-fold-kind="message"]')[349]?.getAttribute("data-history-sequences")).toBe(
-    "1250"
-  );
   expect(viewport.scrollTop).toBe(100);
   expect(vi.mocked(listSessionEvents).mock.calls.map((call) => call.slice(0, 3))).toEqual([
     [session.id, undefined, "desc"],
     [olderSession.id, undefined, "desc"],
     [olderSession.id, undefined, "desc"],
-    [olderSession.id, "event-1000", "asc"],
-    [olderSession.id, "event-1100", "asc"],
-    [olderSession.id, "event-1200", "asc"],
+    [olderSession.id, "event-95", "asc"],
+    [olderSession.id, "event-100", "asc"],
+    [olderSession.id, "event-105", "asc"],
   ]);
   expect(container.textContent).not.toContain("Could not load transcript");
   expect(getSession).toHaveBeenCalledWith(session.id, expect.any(AbortSignal));
@@ -740,21 +662,14 @@ it("keeps older-page pagination available when the newest loaded page contains o
   };
   vi.mocked(listSessions).mockResolvedValue({ data: [session], next_cursor: null, resume_token: null });
   vi.mocked(listSessionEvents)
-    .mockResolvedValueOnce({
-      data: [suppressed],
-      has_more: true,
-      first_id: suppressed.event_id,
-      last_id: suppressed.event_id,
-    })
-    .mockResolvedValueOnce({ data: [first], has_more: false, first_id: first.event_id, last_id: first.event_id });
+    .mockResolvedValueOnce(eventPage([suppressed], true))
+    .mockResolvedValueOnce(eventPage([first]));
 
   container = await renderViewer();
   await vi.waitFor(() => expect(container?.querySelectorAll("[data-event-strip]")).toHaveLength(1));
   expect(container.querySelectorAll("[data-event-dot]")).toHaveLength(1);
   expect(container.querySelector("[data-event-json]")).toBeNull();
-  const loadOlder = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes("Load older events")
-  );
+  const loadOlder = findButton(container, "Load older events");
   expect(loadOlder).toBeDefined();
   await act(async () => loadOlder?.click());
   await vi.waitFor(() => expect(container?.textContent).toContain("First message"));
@@ -764,12 +679,7 @@ it("keeps older-page pagination available when the newest loaded page contains o
 
 it("keeps suppressed events inspectable without expanding JSON or hook noise by default", async () => {
   vi.mocked(listSessions).mockResolvedValue({ data: [noisySession], next_cursor: null, resume_token: null });
-  vi.mocked(listSessionEvents).mockResolvedValue({
-    data: noisySessionEvents,
-    has_more: false,
-    first_id: noisySessionEvents[0]!.event_id,
-    last_id: noisySessionEvents.at(-1)!.event_id,
-  });
+  vi.mocked(listSessionEvents).mockResolvedValue(eventPage(noisySessionEvents));
   container = await renderViewer();
   await vi.waitFor(() => expect(container?.querySelector('[data-message-role="assistant"]')).not.toBeNull());
   expect(container.querySelector("[data-event-json]")).toBeNull();
@@ -796,15 +706,9 @@ it("keeps suppressed events inspectable without expanding JSON or hook noise by 
 
   // Search within a payload field, including records omitted from the folded view.
   const search = container.querySelector<HTMLInputElement>('[aria-label="Search event data"]')!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "fixture-pre-0");
-    search.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await typeInto(search, "fixture-pre-0");
   expect(container.querySelectorAll("[data-raw-event]")).toHaveLength(1);
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "not-in-this-fixture");
-    search.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await typeInto(search, "not-in-this-fixture");
   expect(container.textContent).toContain("No loaded events match these filters.");
   await act(async () => container?.querySelector<HTMLButtonElement>('[aria-label="Show folded transcript"]')!.click());
   expect(container.querySelector('[data-message-role="assistant"]')).not.toBeNull();
@@ -823,30 +727,18 @@ it("keeps an open tool disclosure when older history extends its activity group"
   };
   vi.mocked(listSessions).mockResolvedValue({ data: [session], next_cursor: null, resume_token: null });
   vi.mocked(listSessionEvents)
-    .mockResolvedValueOnce({
-      data: [toolCall],
-      has_more: true,
-      first_id: toolCall.event_id,
-      last_id: toolCall.event_id,
-    })
-    .mockResolvedValueOnce({
-      data: [olderTool],
-      has_more: false,
-      first_id: olderTool.event_id,
-      last_id: olderTool.event_id,
-    });
+    .mockResolvedValueOnce(eventPage([toolCall], true))
+    .mockResolvedValueOnce(eventPage([olderTool]));
   container = await renderViewer();
-  await vi.waitFor(() => expect(container?.querySelector("[data-tool-run-toggle]")).not.toBeNull());
-  await act(async () => container?.querySelector<HTMLButtonElement>("[data-tool-run-toggle]")!.click());
-  const loadOlder = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes("Load older events")
-  )!;
+  await vi.waitFor(() => expect(container?.querySelector('[data-fold-kind="tool-run"] button')).not.toBeNull());
+  await act(async () => container?.querySelector<HTMLButtonElement>('[data-fold-kind="tool-run"] button')!.click());
+  const loadOlder = findButton(container, "Load older events")!;
   await act(async () => loadOlder.click());
   await vi.waitFor(() =>
-    expect(container?.querySelector('[data-tool-group-toggle][aria-expanded="true"]')).not.toBeNull()
+    expect(container?.querySelector('[data-fold-kind="tool-group"] button[aria-expanded="true"]')).not.toBeNull()
   );
   const retained = container.querySelector<HTMLElement>('[data-fold-kind="tool-run"][data-history-sequences="2"]')!;
-  expect(retained.querySelector('[data-tool-run-toggle][aria-expanded="true"]')).not.toBeNull();
+  expect(retained.querySelector('button[aria-expanded="true"]')).not.toBeNull();
   expect(retained.textContent).toContain("README.md");
 });
 
@@ -861,27 +753,22 @@ it("toggles activity from header labels and status badges without collapsing on 
     },
   };
   vi.mocked(listSessions).mockResolvedValue({ data: [session], next_cursor: null, resume_token: null });
-  vi.mocked(listSessionEvents).mockResolvedValue({
-    data: [anotherTool, toolCall, first],
-    has_more: false,
-    first_id: "another-tool",
-    last_id: "event-1",
-  });
+  vi.mocked(listSessionEvents).mockResolvedValue(eventPage([anotherTool, toolCall, first]));
   container = await renderViewer();
   const group = await vi.waitFor(() => {
-    const button = container!.querySelector<HTMLButtonElement>("[data-tool-group-toggle]");
+    const button = container!.querySelector<HTMLButtonElement>('[data-fold-kind="tool-group"] button');
     expect(button).not.toBeNull();
     return button!;
   });
   expect(group.tagName).toBe("BUTTON");
   expect(group.getAttribute("aria-expanded")).toBe("false");
-  await act(async () => group.querySelector<HTMLElement>(".mantine-Text-root:nth-child(2)")!.click());
+  await act(async () => group.querySelector<HTMLElement>(".transcript-step-preview")!.click());
   expect(group.getAttribute("aria-expanded")).toBe("true");
-  const tool = container.querySelector<HTMLButtonElement>("[data-tool-run-toggle]")!;
+  const tool = container.querySelector<HTMLButtonElement>('[data-fold-kind="tool-run"] button')!;
   expect(tool.tagName).toBe("BUTTON");
   await act(async () => tool.querySelector<HTMLElement>(".mantine-Badge-root:last-child")!.click());
   expect(tool.getAttribute("aria-expanded")).toBe("true");
-  const body = tool.nextElementSibling as HTMLElement;
+  const body = tool.closest(".ui-disclosure-item")?.querySelector(".mantine-Accordion-panel") as HTMLElement;
   await act(async () => body.click());
   expect(tool.getAttribute("aria-expanded")).toBe("true");
   expect(group.getAttribute("aria-expanded")).toBe("true");

@@ -1,20 +1,13 @@
 """Planner for archiving old USPS Informed Delivery emails."""
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 
-from pydantic import BaseModel
-
-from gmail_api.labels import SystemLabel
 from gmail_archiver.date_patterns import DAYS_OF_WEEK, MONTHS
 from gmail_archiver.inbox import GmailInbox
 from gmail_archiver.models import Email
-from gmail_archiver.plan import LABEL_AUTO_CLEANED, Plan
-
-
-class USPSDelivery(BaseModel):
-    expected_delivery_date: datetime | None = None
-
+from gmail_archiver.plan import Plan
+from gmail_archiver.planners.age_archive import plan_age_archive
 
 # Subject patterns:
 #   - "USPS® Expected Delivery by Thursday, December 18, 2025 arriving by 9:00pm"
@@ -22,22 +15,14 @@ class USPSDelivery(BaseModel):
 _DATE_PATTERN = re.compile(rf"(?:by|on)\s+({DAYS_OF_WEEK},\s+{MONTHS}\s+\d+,\s+\d{{4}})", re.IGNORECASE)
 
 
-def parse_usps(email: Email) -> USPSDelivery | None:
-    if not email.subject:
+def parse_delivery_date(email: Email) -> datetime | None:
+    if not (match := _DATE_PATTERN.search(email.subject)):
         return None
-
-    match = _DATE_PATTERN.search(email.subject)
-    if not match:
-        return None
-
-    date_str = match.group(1)  # e.g., "Thursday, December 18, 2025"
 
     try:
-        expected_delivery_date = datetime.strptime(date_str, "%A, %B %d, %Y")
+        return datetime.strptime(match.group(1), "%A, %B %d, %Y")  # e.g., "Thursday, December 18, 2025"
     except ValueError:
         return None
-
-    return USPSDelivery(expected_delivery_date=expected_delivery_date)
 
 
 class UspsPlanner:
@@ -47,43 +32,12 @@ class UspsPlanner:
     DAYS_THRESHOLD = 7
 
     def plan(self, inbox: GmailInbox) -> Plan:
-        plan = Plan(planner=self)
-
-        # Fetch messages with batch/usps-informed-delivery label that are in inbox
-        messages = inbox.fetch_messages("label:batch/usps-informed-delivery label:INBOX")
-
-        cutoff_date = datetime.now(UTC) - timedelta(days=self.DAYS_THRESHOLD)
-
-        for message in messages:
-            parsed = parse_usps(message)
-
-            if not parsed or not parsed.expected_delivery_date:
-                plan.add_action(
-                    message=message, labels_to_add=[], labels_to_remove=[], reason="Could not parse delivery date"
-                )
-                continue
-
-            # Make date timezone-aware for comparison
-            delivery_date = parsed.expected_delivery_date
-            if delivery_date.tzinfo is None:
-                delivery_date = delivery_date.replace(tzinfo=UTC)
-
-            if delivery_date >= cutoff_date:
-                plan.add_action(
-                    message=message,
-                    labels_to_add=[],
-                    labels_to_remove=[],
-                    reason=f"Too recent (within {self.DAYS_THRESHOLD} days)",
-                )
-            else:
-                plan.add_action(
-                    message=message,
-                    labels_to_add=[LABEL_AUTO_CLEANED],
-                    labels_to_remove=[SystemLabel.INBOX],
-                    reason=f"Old enough (> {self.DAYS_THRESHOLD} days)",
-                )
-
-        # Count actual archive operations
-        archive_count = sum(1 for pa in plan.actions.values() if SystemLabel.INBOX in pa.action.labels_to_remove)
-        plan.add_message(f"Archiving {archive_count} old deliveries (> {self.DAYS_THRESHOLD} days)")
-        return plan
+        return plan_age_archive(
+            inbox,
+            planner=self,
+            query="label:batch/usps-informed-delivery label:INBOX",
+            days_threshold=self.DAYS_THRESHOLD,
+            date_of=parse_delivery_date,
+            missing_date_reason="Could not parse delivery date",
+            archive_item_plural="deliveries",
+        )

@@ -1,0 +1,4 @@
+[
+  { "source": "entry.mjs", "target": "table.mjs", "units": [0, 1] },
+  { "source": "entry.mjs", "target": "registrations.mjs", "units": [2, 3], "importOrder": ["table.mjs"] }
+]

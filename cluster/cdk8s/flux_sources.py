@@ -12,12 +12,11 @@ import textwrap
 from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, App, Chart
-from flux_gitrepository_crds.io.fluxcd.toolkit.source import GitRepositorySpecRef
+from flux_gitrepository_crds.io.fluxcd.toolkit.source import GitRepository, GitRepositorySpec, GitRepositorySpecRef
 
 from cluster.cdk8s.flux import NAMESPACE
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
-from cluster.cdk8s.providers.flux.git_repository import GitRepository
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/flux/sources"
 
@@ -31,23 +30,20 @@ def _source(
         metadata=ApiObjectMetadata(
             name=name, namespace=NAMESPACE, annotations={"description": description} if description else None
         ),
-        interval="1h",
-        url=url,
-        ref=GitRepositorySpecRef(tag=tag),
-        ignore=ignore,
+        spec=GitRepositorySpec(interval="1h", url=url, ref=GitRepositorySpecRef(tag=tag), ignore=ignore),
     )
 
 
 def chart(app: App) -> Chart:
     chart = Chart(app, "git-repositories", disable_resource_name_hashes=True)
     _source(
-        chart, "external-secrets-source", url="https://github.com/external-secrets/external-secrets.git", tag="v2.10.0"
+        chart, "external-secrets-source", url="https://github.com/external-secrets/external-secrets.git", tag="v2.15.0"
     )
     _source(
         chart,
         "prometheus-operator-source",
         url="https://github.com/prometheus-operator/prometheus-operator.git",
-        tag="v0.94.0",
+        tag="v0.95.2",
         description="Prometheus Operator CRDs, split out of the kube-prometheus-stack HelmRelease so a "
         "ServiceMonitor's dependency is the CRD and not Prometheus being healthy. The tag tracks "
         "kube-prometheus-stack's appVersion - bump both together.",
@@ -56,13 +52,13 @@ def chart(app: App) -> Chart:
         chart,
         "external-snapshotter-source",
         url="https://github.com/kubernetes-csi/external-snapshotter.git",
-        tag="v8.6.0",
+        tag="v8.7.1",
     )
     _source(
         chart,
         "sshpiper-source",
         url="https://github.com/tg123/sshpiper.git",
-        tag="v1.6.1",
+        tag="v1.6.2",
         # Keep only the CRD. In particular, plugin/kubernetes/sample.yaml is an example
         # Pipe, not a production route to apply. Flux generates a kustomization.yaml for
         # this plain-YAML path.

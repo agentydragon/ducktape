@@ -16,62 +16,19 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack
 from typing import Any
-from uuid import uuid4
 
 import pytest
 import pytest_bazel
-from pydantic import BaseModel
 
-from agentplane.native.codex import driver, scenarios, wire
+from agentplane.native.codex import scenarios, wire
 from agentplane.native.codex.testing import responses_sse
 from agentplane.native.codex.testing.harness import CodexHarness
 from agentplane.native.codex.testing.model import EFFORT, MODEL
+from agentplane.native.codex.testing.probe_support import native_probe_thread_start_params, rpc, server
 from agentplane.native.codex.testing.responses import OpenAIResponses
 from agentplane.native.testing.async_process import AsyncNativeProcess
-
-
-class ProbeRequest(BaseModel):
-    """Experimental RPCs retain their full response in the native trace."""
-
-    id: str
-    method: str
-    params: dict[str, Any]
-
-
-async def rpc(process: AsyncNativeProcess, method: str, **params: Any) -> dict[str, Any]:
-    request = ProbeRequest(id=str(uuid4()), method=method, params=params)
-    receipt = await process.request(request, matches=lambda frame: frame.get("id") == request.id)
-    assert "error" not in receipt.frame, receipt.frame
-    result = receipt.frame["result"]
-    assert isinstance(result, dict)
-    return result
-
-
-@asynccontextmanager
-async def server(codex: CodexHarness, model: OpenAIResponses, incarnation: str) -> AsyncIterator[AsyncNativeProcess]:
-    endpoint = f"{model.origin}/v1"
-    logs = codex.logs / incarnation
-    logs.mkdir()
-    async with AsyncNativeProcess(
-        logs,
-        scenarios.command(codex.binary, endpoint=endpoint, max_retries=scenarios.MAX_RETRIES),
-        cwd=codex.workspace,
-        environment={
-            **codex.base_environment,
-            **scenarios.environment(endpoint=endpoint, token="test-key", codex_home=str(codex.codex_home)),
-        },
-    ) as process:
-        await rpc(
-            process,
-            "initialize",
-            clientInfo={"name": "agentplane-v2-probe", "version": "0.1"},
-            capabilities={"experimentalApi": True},
-        )
-        await process.send(driver.initialized())
-        yield process
 
 
 async def listed(process: AsyncNativeProcess, method: str, **params: Any) -> list[Any]:
@@ -97,17 +54,12 @@ async def test_v2_child_discovery_and_resume(
                 await rpc(
                     process,
                     "thread/start",
-                    cwd=str(codex.workspace),
-                    model=MODEL,
-                    approvalPolicy="never",
-                    sandbox="danger-full-access",
-                    ephemeral=False,
-                    baseInstructions=scenarios.BASE_INSTRUCTIONS,
-                    config={
-                        "model_reasoning_effort": EFFORT,
-                        "features.multi_agent": True,
-                        "features.multi_agent_v2": True,
-                    },
+                    **native_probe_thread_start_params(
+                        codex,
+                        scenarios.BASE_INSTRUCTIONS,
+                        ephemeral=False,
+                        config_overrides={"features.multi_agent": True, "features.multi_agent_v2": True},
+                    ),
                 )
             )["thread"]
             root_id = root["id"]
@@ -130,14 +82,8 @@ async def test_v2_child_discovery_and_resume(
                         model=MODEL,
                     ).events
                 )
-            async with AsyncExitStack() as exchanges:
-                # Keep both requests open until their native identities are known. Arrival
-                # order is not a parent/child discriminator.
-                first = await exchanges.enter_async_context(await openai_responses.await_next_request())
-                second = await exchanges.enter_async_context(await openai_responses.await_next_request())
-                parent, child = (
-                    (first, second) if first.request.client_metadata.thread_id == root_id else (second, first)
-                )
+            # Both requests stay open until their native identities are known.
+            async with openai_responses.await_parent_and_child(root_id) as (parent, child):
                 assert parent.request.client_metadata.thread_id == root_id
                 child_id = child.request.client_metadata.thread_id
                 assert child_id != root_id
@@ -239,17 +185,12 @@ async def test_concurrent_child_transcripts_and_recovery(
                 await rpc(
                     process,
                     "thread/start",
-                    cwd=str(codex.workspace),
-                    model=MODEL,
-                    approvalPolicy="never",
-                    sandbox="danger-full-access",
-                    ephemeral=False,
-                    baseInstructions=scenarios.BASE_INSTRUCTIONS,
-                    config={
-                        "model_reasoning_effort": EFFORT,
-                        "features.multi_agent": True,
-                        "features.multi_agent_v2": v2,
-                    },
+                    **native_probe_thread_start_params(
+                        codex,
+                        scenarios.BASE_INSTRUCTIONS,
+                        ephemeral=False,
+                        config_overrides={"features.multi_agent": True, "features.multi_agent_v2": v2},
+                    ),
                 )
             )["thread"]
             root_id = root["id"]
@@ -275,10 +216,8 @@ async def test_concurrent_child_transcripts_and_recovery(
                         ).events
                     )
                     await parent.close()
-                    first = await exchanges.enter_async_context(await openai_responses.await_next_request())
-                    second = await exchanges.enter_async_context(await openai_responses.await_next_request())
-                    parent, child = (
-                        (first, second) if first.request.client_metadata.thread_id == root_id else (second, first)
+                    parent, child = await exchanges.enter_async_context(
+                        openai_responses.await_parent_and_child(root_id)
                     )
                     assert parent.request.client_metadata.thread_id == root_id
                     child_id = child.request.client_metadata.thread_id
@@ -409,6 +348,7 @@ async def test_nested_child_ancestry_and_terminal_recovery(
 ) -> None:
     """V1 grandchildren and v2's fresh-child delegation boundary, through failure and crash."""
     namespace = "collaboration" if v2 else "multi_agent_v1"
+    thread_start_config = {"features.multi_agent": True, "features.multi_agent_v2": v2, "agents.max_depth": 2}
     ancestry: dict[str, str] = {}
     async with asyncio.timeout(90):
         async with server(codex, openai_responses, "nested") as process:
@@ -416,18 +356,9 @@ async def test_nested_child_ancestry_and_terminal_recovery(
                 await rpc(
                     process,
                     "thread/start",
-                    cwd=str(codex.workspace),
-                    model=MODEL,
-                    approvalPolicy="never",
-                    sandbox="danger-full-access",
-                    ephemeral=False,
-                    baseInstructions=scenarios.BASE_INSTRUCTIONS,
-                    config={
-                        "model_reasoning_effort": EFFORT,
-                        "features.multi_agent": True,
-                        "features.multi_agent_v2": v2,
-                        "agents.max_depth": 2,
-                    },
+                    **native_probe_thread_start_params(
+                        codex, scenarios.BASE_INSTRUCTIONS, ephemeral=False, config_overrides=thread_start_config
+                    ),
                 )
             )["thread"]
             root_id = root["id"]
@@ -456,10 +387,8 @@ async def test_nested_child_ancestry_and_terminal_recovery(
                         ).events
                     )
                     await current.close()
-                    first = await exchanges.enter_async_context(await openai_responses.await_next_request())
-                    second = await exchanges.enter_async_context(await openai_responses.await_next_request())
-                    parent, current = (
-                        (first, second) if first.request.client_metadata.thread_id == parent_id else (second, first)
+                    parent, current = await exchanges.enter_async_context(
+                        openai_responses.await_parent_and_child(parent_id)
                     )
                     assert parent.request.client_metadata.thread_id == parent_id
                     assert parent.request.function_call_outputs[-1].call_id == f"spawn_{name}"

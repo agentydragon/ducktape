@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"testing"
 
-	store "github.com/agentydragon/ducktape/agentplane/action_service/store"
+	store "github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/runner_gateway/dispatcher/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -25,10 +25,9 @@ func TestObserveActionPreservesQueuedWakeAssessment(t *testing.T) {
 		},
 	}}
 	executor := newDelegatedExecutor(t, backend)
-	uid := testCallerUID
 	outcome, err := executor.attempt(t.Context(), requestFor("observe_input", map[string]any{
 		"session_id": testSessionID, "command_id": testCommandID, "wait_seconds": 0,
-	}, &uid))
+	}))
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}

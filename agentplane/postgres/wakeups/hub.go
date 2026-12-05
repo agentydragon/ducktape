@@ -1,6 +1,6 @@
 // Package wakeups tells replica-local readers that the rows they follow may have changed.
 //
-// A NOTIFY carries nothing and the committed rows stay the authority: a woken reader re-reads what it follows,
+// A NOTIFY carries a routing key and the committed rows stay the authority: a woken reader re-reads what it follows,
 // so commits on any replica, and commits made while the LISTEN connection was down, are read from the tables.
 // Re-establishing the connection wakes every channel for the same reason.
 package wakeups
@@ -13,27 +13,60 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/lib/pq"
 )
 
 // Hub follows NOTIFY channels on one LISTEN connection and fans each out to its subscribers.
 type Hub struct {
-	listener  *pq.Listener
-	connected atomic.Bool
-	mu        sync.Mutex
-	// subscribers holds each listened channel's subscribers' signals.
-	subscribers map[string]map[chan struct{}]struct{}
-	keyed       map[string]map[string]map[chan struct{}]struct{}
+	listener   *pq.Listener
+	connected  atomic.Bool
+	generation atomic.Uint64
+	mu         sync.Mutex
+	channels   map[string]*channelSubscribers
+}
+
+type channelSubscribers struct {
+	all      signals
+	byKey    map[string]signals
+	payloads map[*payloadSubscription]struct{}
+}
+
+type signals map[chan struct{}]struct{}
+
+func (s signals) wake() {
+	for signal := range s {
+		select {
+		case signal <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func newHub(channels ...string) *Hub {
+	h := &Hub{channels: make(map[string]*channelSubscribers, len(channels))}
+	for _, name := range channels {
+		h.channels[name] = &channelSubscribers{
+			all:      make(signals),
+			byKey:    make(map[string]signals),
+			payloads: make(map[*payloadSubscription]struct{}),
+		}
+	}
+	return h
+}
+
+func (h *Hub) channel(name string) (*channelSubscribers, error) {
+	if subscribers := h.channels[name]; subscribers != nil {
+		return subscribers, nil
+	}
+	return nil, fmt.Errorf("not listening to channel %q", name)
 }
 
 // Listen opens the LISTEN connection to dsn and returns once it listens to every channel, or fails when ctx
 // ends first. It reconnects by itself after that; Close ends it.
 func Listen(ctx context.Context, dsn string, channels ...string) (*Hub, error) {
-	hub := &Hub{subscribers: make(map[string]map[chan struct{}]struct{}, len(channels)), keyed: make(map[string]map[string]map[chan struct{}]struct{}, len(channels))}
-	for _, channel := range channels {
-		hub.subscribers[channel] = map[chan struct{}]struct{}{}
-	}
-	hub.listener = pq.NewListener(dsn, time.Second, 30*time.Second, func(event pq.ListenerEventType, err error) {
+	hub := newHub(channels...)
+	hub.listener = pq.NewListener(postgres.DriverURL(dsn), time.Second, 30*time.Second, func(event pq.ListenerEventType, err error) {
 		hub.observeConnectionEvent(event)
 		if err != nil {
 			// The error text can carry the connection string; the type and SQLSTATE name the failure.
@@ -65,28 +98,48 @@ func Listen(ctx context.Context, dsn string, channels ...string) (*Hub, error) {
 	return hub, nil
 }
 
+type payloadSubscription struct{ enqueue func(string) }
+
+// SubscribePayload calls enqueue synchronously for every committed payload on channel.
+// enqueue must return promptly (for example, workqueue.Add), and must not call Hub methods.
+// Unlike a bounded channel, this hands off every key without dropping distinct payloads.
+// Use Subscribe and Generation on the same channel to recover connection gaps.
+func (h *Hub) SubscribePayload(channel string, enqueue func(string)) (func(), error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	subs, err := h.channel(channel)
+	if err != nil {
+		return nil, err
+	}
+	sub := &payloadSubscription{enqueue: enqueue}
+	subs.payloads[sub] = struct{}{}
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		delete(subs.payloads, sub)
+	}, nil
+}
+
 // SubscribeKey receives notifications whose payload is exactly key. On listener loss or reconnect
 // it is also woken so the reader can discard stale state and establish a fresh snapshot.
 func (h *Hub) SubscribeKey(channel, key string) (<-chan struct{}, func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if _, ok := h.subscribers[channel]; !ok {
-		return nil, nil, fmt.Errorf("not listening to channel %q", channel)
+	subs, err := h.channel(channel)
+	if err != nil {
+		return nil, nil, err
 	}
-	if h.keyed[channel] == nil {
-		h.keyed[channel] = make(map[string]map[chan struct{}]struct{})
-	}
-	if h.keyed[channel][key] == nil {
-		h.keyed[channel][key] = make(map[chan struct{}]struct{})
+	if subs.byKey[key] == nil {
+		subs.byKey[key] = make(signals)
 	}
 	signal := make(chan struct{}, 1)
-	h.keyed[channel][key][signal] = struct{}{}
+	subs.byKey[key][signal] = struct{}{}
 	return signal, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		delete(h.keyed[channel][key], signal)
-		if len(h.keyed[channel][key]) == 0 {
-			delete(h.keyed[channel], key)
+		delete(subs.byKey[key], signal)
+		if len(subs.byKey[key]) == 0 {
+			delete(subs.byKey, key)
 		}
 	}, nil
 }
@@ -94,9 +147,11 @@ func (h *Hub) SubscribeKey(channel, key string) (<-chan struct{}, func(), error)
 func (h *Hub) observeConnectionEvent(event pq.ListenerEventType) {
 	switch event {
 	case pq.ListenerEventConnected, pq.ListenerEventReconnected:
+		h.generation.Add(1)
 		h.connected.Store(true)
 	case pq.ListenerEventDisconnected, pq.ListenerEventConnectionAttemptFailed:
 		h.connected.Store(false)
+		h.generation.Add(1)
 		// Readers must show that their view may be stale during the reconnect gap,
 		// rather than waiting for lib/pq's post-reconnect notification.
 		h.wakeAll()
@@ -106,6 +161,10 @@ func (h *Hub) observeConnectionEvent(event pq.ListenerEventType) {
 // Connected reports the last connection state reported by lib/pq. It is suitable for live status
 // frames, while Ping provides an active health check when a caller needs one.
 func (h *Hub) Connected() bool { return h.connected.Load() }
+
+// Generation changes on connection loss and establishment. A reader compares it before each
+// read to distinguish ordinary keyed wakeups from a reconnect requiring a full snapshot.
+func (h *Hub) Generation() uint64 { return h.generation.Load() }
 
 func sqlState(err error) string {
 	if failure, ok := err.(*pq.Error); ok {
@@ -120,20 +179,23 @@ func sqlState(err error) string {
 func (h *Hub) Subscribe(channels ...string) (<-chan struct{}, func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, channel := range channels {
-		if _, listening := h.subscribers[channel]; !listening {
-			return nil, nil, fmt.Errorf("not listening to channel %q", channel)
+	groups := make([]signals, 0, len(channels))
+	for _, name := range channels {
+		subs, err := h.channel(name)
+		if err != nil {
+			return nil, nil, err
 		}
+		groups = append(groups, subs.all)
 	}
 	signal := make(chan struct{}, 1)
-	for _, channel := range channels {
-		h.subscribers[channel][signal] = struct{}{}
+	for _, group := range groups {
+		group[signal] = struct{}{}
 	}
 	return signal, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		for _, channel := range channels {
-			delete(h.subscribers[channel], signal)
+		for _, group := range groups {
+			delete(group, signal)
 		}
 	}, nil
 }
@@ -152,51 +214,29 @@ func (h *Hub) fanOut() {
 			h.wakeAll()
 			continue
 		}
-		h.wake(notification.Channel)
-		h.wakeKey(notification.Channel, notification.Extra)
+		h.notify(notification.Channel, notification.Extra)
 	}
 }
 
-func (h *Hub) wakeKey(channel, key string) {
+func (h *Hub) notify(channel, key string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for signal := range h.keyed[channel][key] {
-		select {
-		case signal <- struct{}{}:
-		default:
+	if subs := h.channels[channel]; subs != nil {
+		subs.all.wake()
+		for sub := range subs.payloads {
+			sub.enqueue(key)
 		}
-	}
-}
-
-func (h *Hub) wake(channels ...string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, channel := range channels {
-		for signal := range h.subscribers[channel] {
-			select {
-			case signal <- struct{}{}:
-			default:
-			}
-		}
+		subs.byKey[key].wake()
 	}
 }
 
 func (h *Hub) wakeAll() {
 	h.mu.Lock()
-	channels := make([]string, 0, len(h.subscribers))
-	for channel := range h.subscribers {
-		channels = append(channels, channel)
-	}
-	for _, byKey := range h.keyed {
-		for _, subscribers := range byKey {
-			for signal := range subscribers {
-				select {
-				case signal <- struct{}{}:
-				default:
-				}
-			}
+	defer h.mu.Unlock()
+	for _, subs := range h.channels {
+		subs.all.wake()
+		for _, group := range subs.byKey {
+			group.wake()
 		}
 	}
-	h.mu.Unlock()
-	h.wake(channels...)
 }

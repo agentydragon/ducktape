@@ -1,7 +1,9 @@
 //! Export bindings become externally reachable according to their ESM initialization timing.
 
-use analysis::reports::schema::{BindingEffectAuthorityReport, SynchronousExecutionReport};
 use analysis_model::DepKind;
+use analysis_vocabulary::report_schema::{
+    BindingEffectAuthorityReport, SynchronousExecutionReport,
+};
 use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
 use debundle_e2e_support::*;
 
@@ -39,17 +41,18 @@ fn split_fixture(source: &'static str) -> FixtureOpts<'static> {
     FixtureOpts::new(
         source,
         vec![
-            logical_module(
-                "values/dynamic",
-                &[Member::new("dynamic"), Member::new("prefix")],
-            ),
+            logical_module("values/dynamic", &binding_members(["dynamic", "prefix"])),
             logical_module("values/later", &[Member::new("later")]),
         ],
     )
 }
 
 fn assert_split_preserved(source: &'static str) {
-    let fixture = run_fixture(split_fixture(source));
+    let fixture = run_fixture(split_fixture(source).with_import_order(&[
+        "residual",
+        "values/dynamic",
+        "values/later",
+    ]));
     assert_preserved_entry_output(&fixture, "1\n");
     assert_module_exports(
         &fixture.out_root,
@@ -73,10 +76,12 @@ fn assert_split_rejected_with_peer(
     source: &'static str,
     peer: &'static str,
     admission_overrides: &'static [&'static str],
+    import_order: &[&str],
 ) {
     let peer_chunks = [("static/peer", peer)];
     assert_split_rejected(
         split_fixture(source)
+            .with_import_order(import_order)
             .with_extra_chunks(&peer_chunks)
             .with_admission_overrides(admission_overrides),
     );
@@ -116,7 +121,7 @@ console.log(later);
 
 #[test]
 fn normal_sequel_reads_the_stored_value_after_an_incomplete_initializer() {
-    let fixture = run_fixture(split_fixture(
+    let fixture = run_fixture_with_graphs(split_fixture(
         r#"const prefix = new globalThis.Date();
 const dynamic = ((object) => {
   object[(object.key = 0)] = "value";
@@ -142,7 +147,9 @@ fn throw_only_initializer_does_not_supply_a_normal_stored_value() {
     ] {
         let source =
             format!("const dynamic = {initializer}; const later = dynamic; console.log(later);\n");
-        let fixture = run_fixture(FixtureOpts::new(&source, vec![]));
+        let fixture = run_fixture_with_graphs(
+            FixtureOpts::new(&source, vec![]).with_import_order(&["residual"]),
+        );
         assert_preserved_entry_error(&fixture, "TypeError");
         let sequel = binding_execution(&fixture, "later");
         assert!(
@@ -173,6 +180,7 @@ readLater();
 export {};
 "#,
         &[],
+        &["residual", "values/dynamic", "values/later"],
     );
 }
 
@@ -194,6 +202,7 @@ readLater();
 export {};
 "#,
         &[],
+        &["values/dynamic", "values/later"],
     );
 }
 
@@ -215,6 +224,7 @@ readLater();
 export {};
 "#,
         &[],
+        &["residual", "values/dynamic", "values/later"],
     );
 }
 
@@ -237,6 +247,7 @@ opaque();
 export {};
 "#,
         &[],
+        &["residual", "values/dynamic", "values/later"],
     );
 }
 
@@ -259,13 +270,15 @@ evaluate();
 export {};
 "#,
         &["a1_eval"],
+        &["residual", "values/dynamic", "values/later"],
     );
 }
 
 #[test]
 fn opaque_export_without_private_capture_does_not_widen_to_all_source_units() {
-    let fixture = run_fixture(FixtureOpts::new(
-        r#"export function opaque(callback) { callback?.(); }
+    let fixture = run_fixture(
+        FixtureOpts::new(
+            r#"export function opaque(callback) { callback?.(); }
 const prefix = new globalThis.Date();
 const dynamic = ((object) => {
   object[(object.key = 0)] = "value";
@@ -275,36 +288,17 @@ const later = dynamic;
 function readLater() { return later; }
 console.log(later);
 "#,
-        vec![
-            logical_module(
-                "values/dynamic",
-                &[Member::new("dynamic"), Member::new("prefix")],
-            ),
-            logical_module(
-                "values/later",
-                &[Member::new("later"), Member::new("readLater")],
-            ),
-        ],
-    ));
+            unescaped_local_callable_modules(),
+        )
+        .with_import_order(&["values/dynamic", "values/later", "residual"]),
+    );
 
-    assert_preserved_entry_output(&fixture, "1\n");
-    assert_module_exports(
-        &fixture.out_root,
-        "static/app/modules/values/dynamic.js",
-        &["dynamic"],
-        &[],
-    );
-    assert_module_exports(
-        &fixture.out_root,
-        "static/app/modules/values/later.js",
-        &["later"],
-        &[],
-    );
+    assert_unescaped_local_callable_split(&fixture);
 }
 
 #[test]
 fn terminal_call_completion_preserves_abrupt_and_callback_reach_boundaries() {
-    let throw_only = run_fixture(FixtureOpts::new(
+    let throw_only = run_fixture_with_graphs(FixtureOpts::new(
         r#"function stop() { throw new TypeError("stopped"); }
 const dynamic = stop();
 const sequel = dynamic(() => later);
@@ -313,12 +307,7 @@ console.log(sequel);
 "#,
         vec![logical_module(
             "all",
-            &[
-                Member::new("stop"),
-                Member::new("dynamic"),
-                Member::new("sequel"),
-                Member::new("later"),
-            ],
+            &binding_members(["stop", "dynamic", "sequel", "later"]),
         )],
     ));
     assert_preserved_entry_error(&throw_only, "stopped");
@@ -327,7 +316,7 @@ console.log(sequel);
         "a call after the throw-only initializer must not acquire callback reach"
     );
 
-    let normal_return = run_fixture(FixtureOpts::new(
+    let normal_return = run_fixture_with_graphs(FixtureOpts::new(
         r#"function returnCallback() { return callback => callback(); }
 const dynamic = returnCallback();
 const sequel = dynamic(() => later);
@@ -336,12 +325,7 @@ console.log(sequel);
 "#,
         vec![logical_module(
             "all",
-            &[
-                Member::new("returnCallback"),
-                Member::new("dynamic"),
-                Member::new("sequel"),
-                Member::new("later"),
-            ],
+            &binding_members(["returnCallback", "dynamic", "sequel", "later"]),
         )],
     ));
     assert_preserved_entry_error(
@@ -353,7 +337,7 @@ console.log(sequel);
         "a normal returned callable must retain callback reach at its later invocation"
     );
 
-    let incomplete_throw_only = run_fixture(FixtureOpts::new(
+    let incomplete_throw_only = run_fixture_with_graphs(FixtureOpts::new(
         r#"function stopAfterCallback(callback) {
   callback();
   foreignTag`unreached`;
@@ -365,11 +349,7 @@ console.log(dynamic);
 "#,
         vec![logical_module(
             "all",
-            &[
-                Member::new("stopAfterCallback"),
-                Member::new("dynamic"),
-                Member::new("later"),
-            ],
+            &binding_members(["stopAfterCallback", "dynamic", "later"]),
         )],
     ));
     assert_preserved_entry_error(

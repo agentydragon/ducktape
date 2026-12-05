@@ -7,10 +7,16 @@ import (
 	"io"
 	"time"
 
+	systemdops "github.com/agentydragon/ducktape/agentplane/env/runtime/supervision/internal/systemd"
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/google/uuid"
 )
+
+// ErrFencedLaunch marks an interrupted launch whose exact process attempt has
+// finished cleanup. The original error remains available through errors.Is; this
+// proof is never returned when stopping or releasing the attempt fails.
+var ErrFencedLaunch = errors.New("native launch was fenced")
 
 // ManagedProcess exposes native streams while COSI owns launch, exit observation,
 // and fencing. Protocol workers may wait on it without driving backend operations.
@@ -18,6 +24,10 @@ type ManagedProcess struct {
 	host   *Host
 	id     string
 	native *Process
+}
+
+type systemdObserver interface {
+	Observe(func(systemdops.Observation))
 }
 
 // Launch publishes a native process attempt and waits for its start observation.
@@ -42,8 +52,16 @@ func (h *Host) Launch(ctx context.Context, owner string, generation uint64, supe
 	err = h.requestNative(ctx, p.id, DesiredState{
 		SystemdScope: supervisor.systemdScope, Owner: owner, Generation: generation, StartDeadline: deadline, StopTimeout: stopTimeout,
 	}, func(startCtx context.Context) (*Instance, error) {
-		native.ObserveSystemd(func(observation SystemdObservation) { h.observeSystemd(p.id, observation) })
-		if err := native.Start(startCtx); err != nil {
+		var handle processHandle
+		err := native.start(startCtx, func(started processHandle) {
+			handle = started
+			if observer, ok := started.(systemdObserver); ok {
+				observer.Observe(func(observation systemdops.Observation) {
+					h.observeSystemd(p.id, observation)
+				})
+			}
+		})
+		if handle == nil {
 			return nil, err
 		}
 		done := make(chan error, 1)
@@ -53,7 +71,7 @@ func (h *Host) Launch(ctx context.Context, owner string, generation uint64, supe
 			_, err := native.Wait(h.ctx)
 			done <- err
 		}()
-		return &Instance{PID: native.PID(), Done: done, Stop: native.Stop}, nil
+		return &Instance{PID: native.PID(), Done: done, Stop: native.Stop}, err
 	})
 	if err != nil {
 		return nil, err
@@ -76,7 +94,10 @@ func (h *Host) Launch(ctx context.Context, owner string, generation uint64, supe
 	if err != nil {
 		// Cancellation ends admission, but cannot abandon an uncertain launch.
 		// Teardown joins the start and fences any process it returns late.
-		return nil, errors.Join(err, p.Stop(context.WithoutCancel(ctx)))
+		if stopErr := p.Stop(context.WithoutCancel(ctx)); stopErr != nil {
+			return nil, errors.Join(err, stopErr)
+		}
+		return nil, errors.Join(ErrFencedLaunch, err)
 	}
 	return p, nil
 }

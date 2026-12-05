@@ -6,64 +6,106 @@ import (
 	"regexp"
 	"strings"
 
-	providerpb "github.com/agentydragon/ducktape/platform_sessions/provider/v1/providerpb"
+	providerpb "github.com/agentydragon/ducktape/platform_sessions/provider/providerpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var validID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 func timestampValid(t *timestamppb.Timestamp) bool { return t == nil || t.CheckValid() == nil }
-func probeValid(p *providerpb.ProbeResult) bool {
-	if p == nil || p.GetCompletedAt() == nil || !timestampValid(p.GetCompletedAt()) ||
-		(p.GetSource() != providerpb.ProbeSource_PROBE_SOURCE_MANUAL && p.GetSource() != providerpb.ProbeSource_PROBE_SOURCE_SCHEDULED) ||
-		p.GetOutcome() == providerpb.ProbeOutcome_PROBE_OUTCOME_UNSPECIFIED {
+
+func upstreamStatusValid(reason int32, status *uint32, upstreamReason int32) bool {
+	return status == nil || (reason == upstreamReason && *status >= 100 && *status <= 599)
+}
+
+func probeSourceValid(source providerpb.ProbeSource) bool {
+	switch source {
+	case providerpb.ProbeSource_PROBE_SOURCE_MANUAL, providerpb.ProbeSource_PROBE_SOURCE_SCHEDULED,
+		providerpb.ProbeSource_PROBE_SOURCE_VERIFY, providerpb.ProbeSource_PROBE_SOURCE_STARTUP,
+		providerpb.ProbeSource_PROBE_SOURCE_OTHER:
+		return true
+	default:
 		return false
 	}
-	if p.GetOutcome() == providerpb.ProbeOutcome_PROBE_OUTCOME_UNKNOWN {
-		return p.GetOutcomeUnknown() != nil
+}
+
+func probeValid(p *providerpb.ProbeResult) bool {
+	if p == nil || p.GetCompletedAt() == nil || !timestampValid(p.GetCompletedAt()) ||
+		!probeSourceValid(p.GetSource()) ||
+		p.GetOutcome() == nil {
+		return false
 	}
-	if p.GetOutcome() == providerpb.ProbeOutcome_PROBE_OUTCOME_FAILURE {
-		return p.GetFailure() != nil && p.GetFailure().GetReason() != providerpb.ProbeFailureReason_PROBE_FAILURE_REASON_UNSPECIFIED
+	switch outcome := p.GetOutcome().(type) {
+	case *providerpb.ProbeResult_Verified:
+		return outcome.Verified != nil
+	case *providerpb.ProbeResult_ReauthenticationRequired:
+		return outcome.ReauthenticationRequired != nil
+	case *providerpb.ProbeResult_ChallengeRequired:
+		return outcome.ChallengeRequired != nil
+	case *providerpb.ProbeResult_UpstreamUnavailable:
+		return outcome.UpstreamUnavailable != nil
+	case *providerpb.ProbeResult_OutcomeUnknown:
+		return outcome.OutcomeUnknown != nil && upstreamStatusValid(
+			int32(outcome.OutcomeUnknown.GetReason()), outcome.OutcomeUnknown.UpstreamHttpStatus,
+			int32(providerpb.UnknownOutcomeReason_UNKNOWN_OUTCOME_REASON_UPSTREAM_HTTP_ERROR),
+		)
+	case *providerpb.ProbeResult_NoSession:
+		return outcome.NoSession != nil
+	case *providerpb.ProbeResult_Failure:
+		return outcome.Failure != nil && outcome.Failure.GetReason() != providerpb.ProbeFailureReason_PROBE_FAILURE_REASON_UNSPECIFIED
+	default:
+		return false
 	}
-	return true
 }
 
 func snapshotValid(s *providerpb.SessionSnapshot) bool {
-	return s != nil && s.GetState() != providerpb.SessionState_SESSION_STATE_UNSPECIFIED &&
-		timestampValid(s.GetStateChangedAt()) && timestampValid(s.GetLastVerifiedAt()) && timestampValid(s.GetImportedAt()) &&
-		(s.GetLastProbe() == nil || probeValid(s.GetLastProbe()))
-}
-
-func importValid(r *providerpb.ImportSessionResponse) bool {
-	switch r.GetOutcome() {
-	case providerpb.ImportOutcome_IMPORT_OUTCOME_UNSPECIFIED:
+	if s == nil || !timestampValid(s.GetLastVerifiedAt()) || !timestampValid(s.GetImportedAt()) ||
+		(s.GetLastProbe() != nil && !probeValid(s.GetLastProbe())) {
 		return false
-	case providerpb.ImportOutcome_IMPORT_OUTCOME_UNKNOWN:
-		return r.GetOutcomeUnknown() != nil
-	case providerpb.ImportOutcome_IMPORT_OUTCOME_REJECTED:
-		return r.GetRejected() != nil && r.GetRejected().GetReason() != providerpb.CandidateRejectionReason_CANDIDATE_REJECTION_REASON_UNSPECIFIED
-	case providerpb.ImportOutcome_IMPORT_OUTCOME_FAILURE:
-		return r.GetFailure() != nil && r.GetFailure().GetReason() != providerpb.ImportFailureReason_IMPORT_FAILURE_REASON_UNSPECIFIED
+	}
+	switch status := s.GetStatus().(type) {
+	case *providerpb.SessionSnapshot_Known:
+		return status.Known != nil && status.Known.GetState() != providerpb.SessionState_SESSION_STATE_UNSPECIFIED &&
+			status.Known.GetStateChangedAt() != nil && timestampValid(status.Known.GetStateChangedAt())
+	case *providerpb.SessionSnapshot_StorageError:
+		return status.StorageError != nil && timestampValid(status.StorageError.GetStateChangedAt())
 	default:
-		return true
+		return false
 	}
 }
 
-func verifyValid(r *providerpb.VerifyCandidateResponse) bool {
-	switch r.GetOutcome() {
-	case providerpb.VerifyOutcome_VERIFY_OUTCOME_UNSPECIFIED:
+func importValid(r *providerpb.ImportSessionResponse) bool {
+	if r == nil || r.GetOutcome() == nil {
 		return false
-	case providerpb.VerifyOutcome_VERIFY_OUTCOME_UNKNOWN:
-		return r.GetOutcomeUnknown() != nil
-	case providerpb.VerifyOutcome_VERIFY_OUTCOME_REJECTED:
-		return r.GetRejected() != nil && r.GetRejected().GetReason() != providerpb.CandidateRejectionReason_CANDIDATE_REJECTION_REASON_UNSPECIFIED
+	}
+	switch outcome := r.GetOutcome().(type) {
+	case *providerpb.ImportSessionResponse_Installed:
+		return outcome.Installed != nil
+	case *providerpb.ImportSessionResponse_Rejected:
+		return outcome.Rejected != nil && outcome.Rejected.GetReason() != providerpb.CandidateRejectionReason_CANDIDATE_REJECTION_REASON_UNSPECIFIED
+	case *providerpb.ImportSessionResponse_ReauthenticationRequired:
+		return outcome.ReauthenticationRequired != nil
+	case *providerpb.ImportSessionResponse_ChallengeRequired:
+		return outcome.ChallengeRequired != nil
+	case *providerpb.ImportSessionResponse_UpstreamUnavailable:
+		return outcome.UpstreamUnavailable != nil
+	case *providerpb.ImportSessionResponse_OutcomeUnknown:
+		return outcome.OutcomeUnknown != nil && upstreamStatusValid(
+			int32(outcome.OutcomeUnknown.GetReason()), outcome.OutcomeUnknown.UpstreamHttpStatus,
+			int32(providerpb.UnknownOutcomeReason_UNKNOWN_OUTCOME_REASON_UPSTREAM_HTTP_ERROR),
+		)
+	case *providerpb.ImportSessionResponse_Failure:
+		return outcome.Failure != nil && outcome.Failure.GetReason() != providerpb.ImportFailureReason_IMPORT_FAILURE_REASON_UNSPECIFIED && upstreamStatusValid(
+			int32(outcome.Failure.GetReason()), outcome.Failure.UpstreamHttpStatus,
+			int32(providerpb.ImportFailureReason_IMPORT_FAILURE_REASON_UPSTREAM_HTTP_ERROR),
+		)
 	default:
-		return true
+		return false
 	}
 }
 
 func providerInfoValid(p *providerpb.ProviderInfo) bool {
-	if p == nil || !validID.MatchString(p.GetProviderId()) || p.GetDisplayName() == "" || p.GetVersion() == "" {
+	if p == nil || !validID.MatchString(p.GetProviderId()) || p.GetDisplayName() == "" {
 		return false
 	}
 	seen := map[string]bool{}
@@ -79,17 +121,14 @@ func providerInfoValid(p *providerpb.ProviderInfo) bool {
 		}
 		formats := map[string]bool{}
 		for _, f := range i.GetAcceptedSessionImportFormats() {
-			if f == nil || f.GetMediaType() == "" || f.GetVersion() == "" {
+			if f == nil || f.GetMediaType() == "" {
 				return false
 			}
-			key := f.GetMediaType() + "\x00" + f.GetVersion()
+			key := f.GetMediaType()
 			if formats[key] {
 				return false
 			}
 			formats[key] = true
-		}
-		if i.GetSupportsCandidateVerification() && len(formats) == 0 {
-			return false
 		}
 	}
 	return true
@@ -103,6 +142,9 @@ func validateHTTPConfig(service *Service, config HTTPConfig) error {
 		_, ok := service.providers[id]
 		if !ok || provider.ID != id {
 			return errors.New("HTTP provider identity mismatch")
+		}
+		if provider.OperationTimeout <= 0 || provider.OperationTimeout > maxProviderTimeout {
+			return errors.New("invalid HTTP provider operation deadline")
 		}
 		origin, err := url.Parse(provider.Origin)
 		if err != nil || origin.Scheme != "https" || origin.Host == "" || origin.User != nil || (origin.Path != "" && origin.Path != "/") || origin.RawQuery != "" || origin.Fragment != "" {

@@ -12,13 +12,14 @@ from agentplane.app.testing.history import SessionHistory
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.grpc.calls import ServiceError
-from agentplane.history_service import history_service_pb2
-from agentplane.proto import command_pb2, session_pb2
-from agentplane.runner_gateway.client import SandboxControlClient
-from agentplane.runner_gateway.dispatcher import session_dispatcher_pb2
-from agentplane.runner_gateway.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
-from agentplane.runner_gateway.testing.gateway_process import GatewayProcess
+from agentplane.harness_host import harness_host_pb2
+from agentplane.history_service.api.history import history_service_pb2
+from agentplane.proto import command_pb2, identity_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
+from agentplane.session_dispatcher.client import SandboxControlClient
+from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
+from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
 from agentplane.testing.scripted_model import ScriptedModel, Text
 
 # gazelle:include_dep @pypi//protobuf
@@ -26,8 +27,9 @@ from agentplane.testing.scripted_model import ScriptedModel, Text
 # gazelle:include_dep @pypi//grpcio
 
 
-# gazelle:include_dep //agentplane/app:integration_fixtures
-pytest_plugins = ("agentplane.app.integration_fixtures",)
+# gazelle:include_dep //agentplane/app/testing:integration_fixtures
+# gazelle:include_dep //agentplane/app/testing:runtime_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.app.testing.runtime_fixtures")
 
 
 def _exact_session_spec(spec: session_pb2.SessionSpec, sandbox: str, sandbox_uid: str) -> session_pb2.SessionSpec:
@@ -54,20 +56,31 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     exact_spec = _exact_session_spec(spec, SANDBOX, sandbox.uid)
     response = await http.post(
         f"/sandboxes/{SANDBOX}/sessions",
-        json={"session_id": str(uuid4()), "sandbox_uid": sandbox.uid, "spec": MessageToDict(exact_spec)},
+        json={
+            "session_id": str(uuid4()),
+            "sandbox_uid": sandbox.uid,
+            "identity_name": sandbox.execution_identity_name,
+            "spec": MessageToDict(exact_spec),
+        },
     )
     assert response.status_code == 201, response.text
     session = ParseDict(response.json(), session_dispatcher_pb2.Session())
     await accepted_session(session_dispatcher, UUID(session.session_id))
     (runner_session,) = await sandbox_control.runner(sandbox.destination).list_sessions()
     assert runner_session.session_id == session.session_id
-    assert launches.PLATFORM_INSTRUCTIONS in runner_session.spec.instructions
+    async for attempt in AsyncRetrying(
+        stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
+    ):
+        with attempt:
+            attached = await runner.history_snapshot(session.session_id)
+            assert launches.PLATFORM_INSTRUCTIONS in attached.spec.instructions
     thread = UUID(session.session_id)
     runner_client = sandbox_control.runner(sandbox.destination)
     status = await runner_client.status()
     assert not status.processes
-    (dormant,) = [row for row in status.sessions if row.session_id == str(thread)]
-    assert dormant.execution_state == session_pb2.SESSION_EXECUTION_STATE_DORMANT
+    (dormant,) = [row for row in await runner_client.list_sessions() if row.session_id == str(thread)]
+    assert dormant.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
+    assert not dormant.active_turn_id
     first = command_pb2.Command(command_id="remote-first", submit_input=command_pb2.SubmitInput(text="first"))
     receipt = await admitted(
         session_dispatcher,
@@ -100,19 +113,18 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     summary = await event_logs.reader.get_session_summary(str(thread))
     assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE
     active = await runner_client.status()
-    (active_session,) = [row for row in active.sessions if row.session_id == str(thread)]
-    native_session_id = active_session.native_session_id
-    assert native_session_id
+    (active_session,) = [row for row in await runner_client.list_sessions() if row.session_id == str(thread)]
+    assert active_session.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
     assert len(active.processes) == 1
     starts = [entry for entry in first_turn if entry.event.WhichOneof("observation") == "harness_started"]
     assert starts[-1].event.harness_started.resumed is False
     await runner.restart()
-    await gateway_service.wait_for_runner(sandbox_control, sandbox.destination)
+    await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox.destination)
     stopped = await runner_client.status()
     assert not stopped.processes
-    (stopped_session,) = [row for row in stopped.sessions if row.session_id == str(thread)]
-    assert stopped_session.execution_state == session_pb2.SESSION_EXECUTION_STATE_DORMANT
-    assert stopped_session.native_session_id == native_session_id
+    (stopped_session,) = [row for row in await runner_client.list_sessions() if row.session_id == str(thread)]
+    assert stopped_session.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
+    assert not stopped_session.active_turn_id
     second = command_pb2.Command(command_id="remote-second", submit_input=command_pb2.SubmitInput(text="second"))
     next_receipt = await admitted(
         session_dispatcher,
@@ -148,11 +160,11 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
             ]
             assert second_turn
     resumed = await runner_client.status()
-    (resumed_session,) = [row for row in resumed.sessions if row.session_id == str(thread)]
-    assert resumed_session.native_session_id == native_session_id
+    (resumed_session,) = [row for row in await runner_client.list_sessions() if row.session_id == str(thread)]
+    assert resumed_session.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
     assert len(resumed.processes) == 1
     await runner.restart()
-    await gateway_service.wait_for_runner(sandbox_control, sandbox.destination)
+    await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox.destination)
     async for attempt in AsyncRetrying(
         stop=stop_after_delay(15), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
     ):
@@ -163,7 +175,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
             assert any(entry.event.HasField("harness_exited") for entry in archived)
 
 
-async def test_runner_client_does_not_fall_back_after_gateway_stops(
+async def test_runtime_proxy_is_independent_of_dispatcher_and_never_bypasses_environments(
     sandbox: SandboxCluster,
     sandbox_control: SandboxControlClient,
     gateway_service: GatewayProcess,
@@ -171,8 +183,17 @@ async def test_runner_client_does_not_fall_back_after_gateway_stops(
 ) -> None:
     assert await sandbox_control.runner(sandbox.destination).list_sessions() == []
     await gateway_service.stop()
-    with pytest.raises(ServiceError):
-        await sandbox_control.runner(sandbox.destination).list_sessions()
+    assert await sandbox_control.runner(sandbox.destination).list_sessions() == []
+
+    async def check_proxy_unavailable() -> None:
+        assert runner.process.exit_code is None
+        client = gateway_service.environment_runtime_client(request_timeout_s=0.25)
+        with pytest.raises((ServiceError, TimeoutError)):
+            await client.runner(sandbox.destination).list_sessions()
+
+    await gateway_service.environment_service.restart(while_stopped=check_proxy_unavailable)
+    await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox.destination)
+    assert await sandbox_control.runner(sandbox.destination).list_sessions() == []
 
 
 async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
@@ -188,7 +209,11 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     exact_spec = _exact_session_spec(spec, SANDBOX, sandbox.uid)
     await session_dispatcher.unary(
         session_dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(session_id=session_id, spec=exact_spec),
+        session_dispatcher_pb2.CreateSessionRequest(
+            session_id=session_id,
+            spec=exact_spec,
+            identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
+        ),
     )
     await accepted_session(session_dispatcher, UUID(session_id))
     await admitted(
@@ -204,25 +229,24 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
             assert summary.session_id == session_id
             assert not summary.active_turn_id
     status = await client.status()
-    (active,) = [row for row in status.sessions if row.session_id == session_id]
-    native_session_id = active.native_session_id
-    assert native_session_id
+    (active,) = [row for row in await client.list_sessions() if row.session_id == session_id]
+    assert active.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
     assert len(status.processes) == 1
     # This exercises orderly runner shutdown and recovery. Killing the harness
     # directly is a process-loss failure, which is reported as FAILED.
     await runner.restart()
-    await gateway_service.wait_for_runner(sandbox_control, sandbox.destination)
+    await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox.destination)
     async for attempt in AsyncRetrying(
         stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
     ):
         with attempt:
             (summary,) = await client.list_sessions()
-            assert summary.harness_state == session_pb2.HARNESS_STATE_STOPPED
+            assert summary.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
     status = await client.status()
     assert not status.processes
-    (dormant,) = [row for row in status.sessions if row.session_id == session_id]
-    assert dormant.execution_state == session_pb2.SESSION_EXECUTION_STATE_DORMANT
-    assert dormant.native_session_id == native_session_id
+    (dormant,) = [row for row in await client.list_sessions() if row.session_id == session_id]
+    assert dormant.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
+    assert not dormant.active_turn_id
 
     receipt = await admitted(
         session_dispatcher,
@@ -251,8 +275,8 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
                 for entry in entries
             )
     status = await client.status()
-    (resumed,) = [row for row in status.sessions if row.session_id == session_id]
-    assert resumed.native_session_id == native_session_id
+    (resumed,) = [row for row in await client.list_sessions() if row.session_id == session_id]
+    assert resumed.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
     assert len(status.processes) == 1
     summaries = await client.list_sessions()
     assert [summary.session_id for summary in summaries] == [str(session_id)]

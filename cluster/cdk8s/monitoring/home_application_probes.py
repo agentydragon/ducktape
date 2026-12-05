@@ -6,26 +6,22 @@ import yaml
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import k8s
 from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
+    PodMonitor,
+    PodMonitorSpec,
     PodMonitorSpecPodMetricsEndpoints,
     PodMonitorSpecPodMetricsEndpointsRelabelings,
     PodMonitorSpecSelector,
 )
 
 from cluster.cdk8s import pod_policy
-from cluster.cdk8s.flux import (
-    ConfigMapArgs,
-    Kustomization,
-    RenderedDirectory,
-    flux_kustomization,
-    flux_kustomization_depends_on,
-)
+from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.monitoring import blackbox_exporter
+from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.node_scheduling import Placement
-from cluster.cdk8s.providers.prometheus_operator.pod_monitor import PodMonitor
 
 NAME = "home-application-probes"
-NAMESPACE = "monitoring"
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/{NAME}"
 _LABELS = {"app.kubernetes.io/part-of": NAME}
 _SOURCES = ("optiplex", "wyrm2")
@@ -114,13 +110,7 @@ def _deployment(chart: Chart, source: str) -> k8s.KubeDeployment:
                             ),
                             security_context=k8s.SecurityContext(read_only_root_filesystem=True),
                             volume_mounts=[k8s.VolumeMount(name="config", mount_path=_CONFIG_DIR, read_only=True)],
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("10m"),
-                                    "memory": k8s.Quantity.from_string("32Mi"),
-                                },
-                                limits={"memory": k8s.Quantity.from_string("64Mi")},
-                            ),
+                            resources=container_resources(cpu="10m", memory="32Mi", memory_limit="64Mi"),
                         )
                     ],
                     volumes=[k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=CONFIG_MAP.name))],
@@ -156,21 +146,9 @@ def chart(app: App) -> Chart:
         chart,
         "pod-monitor",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
-        selector=PodMonitorSpecSelector(match_labels=_LABELS),
-        pod_metrics_endpoints=[_endpoint(target, module) for target, module in TARGETS],
+        spec=PodMonitorSpec(
+            selector=PodMonitorSpecSelector(match_labels=_LABELS),
+            pod_metrics_endpoints=[_endpoint(target, module) for target, module in TARGETS],
+        ),
     )
     return chart
-
-
-def home_application_probes(
-    flux_chart: Chart, directory: RenderedDirectory, monitoring_crds: Kustomization
-) -> Kustomization:
-    return flux_kustomization(
-        flux_chart,
-        f"{NAMESPACE}-{NAME}",
-        directory,
-        timeout="5m",
-        # The PodMonitor CRD is owned by monitoring-crds.
-        depends_on=[flux_kustomization_depends_on(monitoring_crds)],
-        description="Direct TCP and HTTPS connectivity probes from optiplex and wyrm2.",
-    )

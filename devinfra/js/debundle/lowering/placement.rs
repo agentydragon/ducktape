@@ -3,9 +3,10 @@
 use source_identity::StatementId;
 use std::collections::{BTreeMap, HashMap};
 
-use analysis::{ModuleId, PlacementProjection, PlacementProjectionViolation};
+use analysis::ModuleId;
 use anyhow::{Context, Result, ensure};
 use gate::AssignmentAnalysis;
+use graph::placement_projection::{PlacementProjection, PlacementProjectionViolation};
 use swc_ecma_ast::Id;
 
 /// Immutable placement instructions tied to the exact assignment the shared
@@ -72,10 +73,9 @@ fn diagnostic_with_destination_context(
         PlacementProjectionViolation::BindingDestinationMismatch { destinations, .. }
         | PlacementProjectionViolation::DestructuringDestinationSplit { destinations, .. }
         | PlacementProjectionViolation::NestedVarDestinationSplit { destinations, .. }
-        | PlacementProjectionViolation::StatementSourceDestinationSplit { destinations, .. }
-        | PlacementProjectionViolation::StableSetIntervalDestinationSplit {
-            destinations, ..
-        } => destinations.clone(),
+        | PlacementProjectionViolation::StatementSourceDestinationSplit { destinations, .. } => {
+            destinations.clone()
+        }
         PlacementProjectionViolation::OwnedBindingDestinationMismatch {
             declared_destination,
             source_destination,
@@ -99,15 +99,12 @@ fn diagnostic_with_destination_context(
         | PlacementProjectionViolation::DeclaratorGroupBindingsMismatch { .. }
         | PlacementProjectionViolation::NestedVarMissingOwner { .. }
         | PlacementProjectionViolation::NestedVarMissingSourceProjection { .. }
-        | PlacementProjectionViolation::NestedVarMissingWholeStatementClaim { .. }
-        | PlacementProjectionViolation::StableSetIntervalMissingSourceProjection { .. } => {
-            Vec::new()
-        }
+        | PlacementProjectionViolation::NestedVarMissingWholeStatementClaim { .. } => Vec::new(),
     };
     destinations.sort_unstable();
     destinations.dedup();
 
-    let diagnostic = violation.diagnostic();
+    let diagnostic = format!("{violation:?}");
     if destinations.is_empty() {
         return diagnostic;
     }

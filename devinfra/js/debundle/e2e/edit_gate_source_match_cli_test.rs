@@ -8,7 +8,7 @@ const GAMMA: (&str, &str) = (
     "solo/gamma.yaml",
     "members: [{selector: {binding: {name: gamma}}}]\n",
 );
-const MEMBER: &str = "members: [{selector: {binding: {name: beta}}}]\n";
+const MEMBER: &str = "members: [{selector: {binding: {name: beta, kind: function_declaration}}}]\n";
 const MATCH: &str =
     "source_matches: [{match: 'let alpha = 0;', bindings: [{local: alpha, name: Alpha}]}]\n";
 
@@ -47,7 +47,7 @@ fn missing_sources_are_a_hard_error_without_writes() {
 #[test]
 fn relational_member_still_counts_when_editing_an_anchor_module() {
     let fixture = GraphFixture::new(
-        "class Anchor { value() { return 1; } }\nconst helper = Anchor;\nconsole.log(new helper().value());\nexport { Anchor, helper };\n",
+        "class Anchor { value() { return 1; } }\nconst helper = Anchor.prototype;\nconsole.log(helper.value());\nexport { Anchor, helper };\n",
         &[
             (
                 "anchor.yaml",
@@ -55,7 +55,7 @@ fn relational_member_still_counts_when_editing_an_anchor_module() {
             ),
             (
                 "helper.yaml",
-                "members: [{name: Helper, selector: {cross_ref: {aliases: AnchorClass}}}]\n",
+                "members: [{name: Helper, selector: {reads_member: {member: prototype, object: AnchorClass, kind: variable_declarator}}}]\n",
             ),
         ],
     );

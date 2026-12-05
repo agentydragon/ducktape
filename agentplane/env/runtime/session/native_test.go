@@ -1,9 +1,11 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,24 +13,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/bootstrap"
-	codexadapter "github.com/agentydragon/ducktape/agentplane/env/runtime/codex"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
+	codexadapter "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/harnesses/codex"
+	lifecycle "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/scripts"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/workspace"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/journal"
-	lifecycle "github.com/agentydragon/ducktape/agentplane/env/runtime/lifecycle"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/retained"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/workspace"
-	"github.com/agentydragon/ducktape/agentplane/env/scripts"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	"github.com/cosi-project/runtime/pkg/controller"
 	cosiruntime "github.com/cosi-project/runtime/pkg/controller/runtime"
 	"github.com/cosi-project/runtime/pkg/resource"
-	"github.com/cosi-project/runtime/pkg/resource/typed"
-	"github.com/cosi-project/runtime/pkg/safe"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -39,6 +38,60 @@ import (
 type frameTestAdapter struct {
 	harness.Adapter
 	onFrame func(context.Context, json.RawMessage, uint64) error
+}
+
+func TestCodexDelayedTurnStartNotificationDoesNotFailJournal(t *testing.T) {
+	for _, completed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("completed=%t", completed), func(t *testing.T) {
+			var gate sync.Mutex
+			s, _, m := frameTestSessionWithControllerGate(t, []string{"/bin/cat"}, true, &gate)
+			ctx := context.Background()
+			withSessionControllerGate(t, s, &gate, func() {
+				setLifecycleStatusReady(t, m, s)
+				threadID := "thread-1"
+				s.mu.Lock()
+				s.record.NativeSessionId = &threadID
+				s.mu.Unlock()
+				updateLifecycleStatus(t, s, func(status *LifecycleStatus) { status.Resuming = true })
+			})
+			if err := s.Emit(ctx, harness.Observation(&eventpb.TurnStarted{TurnId: "known-turn"}), nil); err != nil {
+				t.Fatal(err)
+			}
+			if completed {
+				if err := s.Emit(ctx, harness.Observation(&eventpb.TurnCompleted{TurnId: "known-turn", Status: eventpb.TurnStatus_TURN_STATUS_PROCESS_LOST}), nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.Emit(ctx, harness.Observation(&eventpb.TurnStarted{TurnId: "current-turn"}), nil); err != nil {
+				t.Fatal(err)
+			}
+			// A fresh adapter must consult durable boundaries, including a known turn
+			// whose delayed notification follows a newer turn/start reply.
+			adapter := codexadapter.New(s)
+			before := s.journal.LastCursor()
+			frame := []byte(`{"method":"turn/started","params":{"threadId":"thread-1","turn":{"id":"known-turn","status":"inProgress"}}}`)
+			if err := s.receive(ctx, frame, adapter); err != nil {
+				t.Fatal(err)
+			}
+			entries, err := s.journal.Since(ctx, before, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 || entries[0].Event.GetNative().GetLine() != string(frame) {
+				t.Fatalf("duplicate start must retain only its native frame: %v", entries)
+			}
+			if s.Session().ActiveTurnID != "current-turn" || s.journal.RecoveryState().ActiveTurnID != "current-turn" {
+				t.Fatal("duplicate start replaced the current turn")
+			}
+			frame = []byte(`{"method":"turn/started","params":{"threadId":"thread-1","turn":{"id":"new-turn","status":"inProgress"}}}`)
+			if err := s.receive(ctx, frame, adapter); err != nil {
+				t.Fatal(err)
+			}
+			if s.Session().ActiveTurnID != "new-turn" {
+				t.Fatal("new turn notification did not start its turn")
+			}
+		})
+	}
 }
 
 func TestStaleNativeCodexCompletionRetainsFrameAndSuccessor(t *testing.T) {
@@ -52,19 +105,13 @@ func TestStaleNativeCodexCompletionRetainsFrameAndSuccessor(t *testing.T) {
 		s.mu.Lock()
 		s.record.NativeSessionId = &threadID
 		s.mu.Unlock()
-		ptr := lifecycle.ResourceFor(s.id, LifecycleStatus{}).Metadata()
-		if _, err := safe.StateUpdateWithConflicts(ctx, s.deps.state, ptr, func(value *typed.Resource[LifecycleStatus, lifecycle.Extension[LifecycleStatus]]) error {
-			value.TypedSpec().Resuming = true
-			return nil
-		}, state.WithUpdateOwner(ControllerName)); err != nil {
-			t.Fatal(err)
-		}
+		updateLifecycleStatus(t, s, func(status *LifecycleStatus) { status.Resuming = true })
 		adapter = codexadapter.New(s)
 	})
-	if err := s.Emit(ctx, observation(&eventpb.TurnStarted{TurnId: "finished-turn"}), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(&eventpb.TurnStarted{TurnId: "finished-turn"}), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Emit(ctx, observation(&eventpb.TurnCompleted{TurnId: "finished-turn", Status: eventpb.TurnStatus_TURN_STATUS_COMPLETED}), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(&eventpb.TurnCompleted{TurnId: "finished-turn", Status: eventpb.TurnStatus_TURN_STATUS_COMPLETED}), nil); err != nil {
 		t.Fatal(err)
 	}
 	successorFrame := []byte(`{"method":"turn/started","params":{"threadId":"thread-1","turn":{"id":"active-successor"}}}`)
@@ -94,7 +141,7 @@ func TestStaleNativeCodexCompletionRetainsFrameAndSuccessor(t *testing.T) {
 func TestStaleTurnCompletionsHaveNoSessionSideEffects(t *testing.T) {
 	s, _, _ := frameTestSession(t, []string{"/bin/cat"})
 	ctx := context.Background()
-	if err := s.Emit(ctx, observation(&eventpb.TurnStarted{TurnId: "active-successor"}), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(&eventpb.TurnStarted{TurnId: "active-successor"}), nil); err != nil {
 		t.Fatal(err)
 	}
 	s.mu.Lock()
@@ -104,11 +151,11 @@ func TestStaleTurnCompletionsHaveNoSessionSideEffects(t *testing.T) {
 	s.mu.Unlock()
 	before := s.journal.LastCursor()
 	staleInterrupt := &eventpb.TurnCompleted{TurnId: "finished-turn", Status: eventpb.TurnStatus_TURN_STATUS_INTERRUPTED}
-	if err := s.Emit(ctx, observation(staleInterrupt), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(staleInterrupt), nil); err != nil {
 		t.Fatal(err)
 	}
 	staleLoss := &eventpb.TurnCompleted{TurnId: "unknown-turn", Status: eventpb.TurnStatus_TURN_STATUS_PROCESS_LOST}
-	if err := s.Emit(ctx, observation(staleLoss), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(staleLoss), nil); err != nil {
 		t.Fatal(err)
 	}
 	if s.journal.LastCursor() != before {
@@ -139,7 +186,7 @@ func TestStaleTurnCompletionsHaveNoSessionSideEffects(t *testing.T) {
 func TestConcurrentCompletionAndSuccessorStartPreserveSuccessor(t *testing.T) {
 	s, _, _ := frameTestSession(t, []string{"/bin/cat"})
 	ctx := context.Background()
-	if err := s.Emit(ctx, observation(&eventpb.TurnStarted{TurnId: "current"}), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(&eventpb.TurnStarted{TurnId: "current"}), nil); err != nil {
 		t.Fatal(err)
 	}
 	start := make(chan struct{})
@@ -149,12 +196,12 @@ func TestConcurrentCompletionAndSuccessorStartPreserveSuccessor(t *testing.T) {
 	go func() {
 		defer workers.Done()
 		<-start
-		errs <- s.Emit(ctx, observation(&eventpb.TurnCompleted{TurnId: "current", Status: eventpb.TurnStatus_TURN_STATUS_COMPLETED}), nil)
+		errs <- s.Emit(ctx, harness.Observation(&eventpb.TurnCompleted{TurnId: "current", Status: eventpb.TurnStatus_TURN_STATUS_COMPLETED}), nil)
 	}()
 	go func() {
 		defer workers.Done()
 		<-start
-		errs <- s.Emit(ctx, observation(&eventpb.TurnStarted{TurnId: "successor"}), nil)
+		errs <- s.Emit(ctx, harness.Observation(&eventpb.TurnStarted{TurnId: "successor"}), nil)
 	}()
 	close(start)
 	workers.Wait()
@@ -189,16 +236,16 @@ func TestTurnStartedReceiveBatchDoesNotDeadlockCompletion(t *testing.T) {
 	}()
 	s := newSession(sessionDependencies{
 		environmentState: func() Environment { return Environment{IncarnationUID: "test-incarnation"} },
-		ctx:              ctx, publish: func(*Session, bool) {}, changed: func() {}, fail: func(err error) { t.Error(err) },
+		ctx:              ctx, publish: func(*Session, bool) {}, changed: func() {}, summaryChanged: func() {}, fail: func(err error) { t.Error(err) },
 	}, "session", &retained.Record{}, j)
-	if err := s.Emit(ctx, observation(&eventpb.TurnStarted{TurnId: "current"}), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(&eventpb.TurnStarted{TurnId: "current"}), nil); err != nil {
 		t.Fatal(err)
 	}
 	inAdapter, resumeAdapter := make(chan struct{}), make(chan struct{})
 	adapter := frameTestAdapter{onFrame: func(batchCtx context.Context, _ json.RawMessage, sequence uint64) error {
 		close(inAdapter)
 		<-resumeAdapter
-		return s.Emit(batchCtx, observation(&eventpb.TurnStarted{TurnId: "successor"}), []uint64{sequence})
+		return s.Emit(batchCtx, harness.Observation(&eventpb.TurnStarted{TurnId: "successor"}), []uint64{sequence})
 	}}
 	frame := []byte(`{"type":"turn/started"}`)
 	receiveDone := make(chan error, 1)
@@ -311,13 +358,15 @@ func (c *gatedSessionController) Reconcile(ctx context.Context, logger *zap.Logg
 
 func frameTestSessionWithControllerGate(t *testing.T, command []string, withController bool, gate *sync.Mutex) (*Session, *supervision.ManagedProcess, *Manager) {
 	t.Helper()
+	return frameTestSessionWithHarness(t, command, withController, gate, sessionpb.Harness_HARNESS_CLAUDE)
+}
+
+func frameTestSessionWithHarness(t *testing.T, command []string, withController bool, gate *sync.Mutex, kind sessionpb.Harness) (*Session, *supervision.ManagedProcess, *Manager) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
-	store, err := retained.NewStore(filepath.Join(root, "sessions"), resources)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resources := state.WrapCore(inmem.NewState())
+	store := newTestStore(t, root, resources)
 	engine, err := cosiruntime.NewRuntime(resources, zap.L())
 	if err != nil {
 		t.Fatal(err)
@@ -385,10 +434,7 @@ func frameTestSessionWithControllerGate(t *testing.T, command []string, withCont
 			t.Error(err)
 		}
 	}()
-	record, err := retained.NewRecord(&sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "sandbox-uid"}, Harness: sessionpb.Harness_HARNESS_CLAUDE}}}, Cwd: root, Model: "test"}, "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	record := newTestRecord(t, kind, root, "")
 	s, err := m.ReserveFresh(ctx, "session", func() error { return store.Write("session", record) })
 	if err != nil {
 		t.Fatal(err)
@@ -425,7 +471,7 @@ func TestNativeReplyWaitsForTranslationCommit(t *testing.T) {
 		if s.journal.LastCursor() != 1 {
 			t.Errorf("outbound frame was not committed before native delivery: cursor %d", s.journal.LastCursor())
 		}
-		if err := s.Emit(ctx, observation(&eventpb.HarnessStderr{Text: "translated"}), []uint64{sequence}); err != nil {
+		if err := s.Emit(ctx, harness.Observation(&eventpb.HarnessStderr{Data: []byte("translated")}), []uint64{sequence}); err != nil {
 			return err
 		}
 		close(received)
@@ -436,8 +482,7 @@ func TestNativeReplyWaitsForTranslationCommit(t *testing.T) {
 			return ctx.Err()
 		}
 	}}
-	s.connection.readers.Add(1)
-	go s.connection.readStdout(p, func(ctx context.Context, line []byte) error { return s.receive(ctx, line, adapter) })
+	s.connection.startStdout(p, func(ctx context.Context, line []byte) error { return s.receive(ctx, line, adapter) })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	done := make(chan nativeResult, 1)
@@ -474,8 +519,35 @@ func TestNativeReplyWaitsForTranslationCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 3 || entries[2].GetEvent().GetHarnessStderr().Text != "translated" || entries[2].GetEvent().SourceSequences[0] != 2 {
+	if len(entries) != 3 || string(entries[2].GetEvent().GetHarnessStderr().Data) != "translated" || entries[2].GetEvent().SourceSequences[0] != 2 {
 		t.Fatalf("reply did not carry its committed translation: %v", entries)
+	}
+}
+
+// Stderr reaches History byte for byte: a character split across writes and bytes that are not UTF-8
+// are recorded as the harness wrote them, not decoded.
+func TestHarnessStderrRecordsExactBytes(t *testing.T) {
+	s, p, _ := frameTestSession(t, []string{"/bin/sh", "-c", `printf 'a\342\202' >&2; sleep 0.2; printf '\254\377b' >&2; exec cat`})
+	s.connection.startStderr(p)
+	want := []byte("a\u20ac\xffb")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var got []byte
+	for cursor := uint64(0); len(got) < len(want); {
+		if err := s.journal.WaitBeyond(ctx, cursor); err != nil {
+			t.Fatalf("stderr so far %q: %v", got, err)
+		}
+		entries, err := s.journal.Since(ctx, cursor, 128)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			got = append(got, entry.GetEvent().GetHarnessStderr().GetData()...)
+			cursor = entry.Cursor
+		}
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("recorded stderr = %q, want %q", got, want)
 	}
 }
 
@@ -519,7 +591,7 @@ func TestDispatchKeepsUncertainNativeWritePendingAndDoesNotResend(t *testing.T) 
 func TestRecoveryKeepsDispatchedInterruptPending(t *testing.T) {
 	s, _, _ := frameTestSession(t, []string{"/bin/cat"})
 	ctx := context.Background()
-	if err := s.Emit(ctx, observation(&eventpb.TurnStarted{TurnId: "turn-1"}), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(&eventpb.TurnStarted{TurnId: "turn-1"}), nil); err != nil {
 		t.Fatal(err)
 	}
 	command := &commandpb.Command{
@@ -554,14 +626,13 @@ func TestNativeHandshakeWaitCancellationLeavesLateResponseJournaled(t *testing.T
 			close(received)
 			return nil
 		}
-		if err := s.Emit(ctx, observation(&eventpb.HarnessStderr{Text: string(raw)}), []uint64{sequence}); err != nil {
+		if err := s.Emit(ctx, harness.Observation(&eventpb.HarnessStderr{Data: raw}), []uint64{sequence}); err != nil {
 			return err
 		}
 		close(lateReplyReceived)
 		return nil
 	}}
-	s.connection.readers.Add(1)
-	go s.connection.readStdout(p, func(ctx context.Context, line []byte) error { return s.receive(ctx, line, adapter) })
+	s.connection.startStdout(p, func(ctx context.Context, line []byte) error { return s.receive(ctx, line, adapter) })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -596,7 +667,7 @@ func TestNativeHandshakeWaitCancellationLeavesLateResponseJournaled(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 4 || entries[3].GetEvent().GetHarnessStderr() == nil || entries[3].GetEvent().GetHarnessStderr().Text != `{"request":"echo"}` {
+	if len(entries) != 4 || entries[3].GetEvent().GetHarnessStderr() == nil || string(entries[3].GetEvent().GetHarnessStderr().Data) != `{"request":"echo"}` {
 		t.Fatalf("late response journal = %v", entries)
 	}
 }
@@ -613,8 +684,7 @@ while IFS= read -r line; do
 done`
 	s, p, _ := frameTestSession(t, []string{"/bin/sh", "-c", script, stdin})
 	adapter := codexadapter.New(s)
-	s.connection.readers.Add(1)
-	go s.connection.readStdout(p, func(ctx context.Context, line []byte) error { return s.receive(ctx, line, adapter) })
+	s.connection.startStdout(p, func(ctx context.Context, line []byte) error { return s.receive(ctx, line, adapter) })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := adapter.Interrupt(ctx, "turn-1"); err != nil {
@@ -650,8 +720,7 @@ done`
 func TestStdoutRetainsFinalFrameWithoutNewline(t *testing.T) {
 	s, p, _ := frameTestSession(t, []string{"/bin/sh", "-c", `printf '{"final":true}\r'`})
 	adapter := frameTestAdapter{onFrame: func(context.Context, json.RawMessage, uint64) error { return nil }}
-	s.connection.readers.Add(1)
-	go s.connection.readStdout(p, func(ctx context.Context, line []byte) error { return s.receive(ctx, line, adapter) })
+	s.connection.startStdout(p, func(ctx context.Context, line []byte) error { return s.receive(ctx, line, adapter) })
 	s.connection.readers.Wait()
 	entries, err := s.journal.Since(context.Background(), 0, 128)
 	if err != nil {
@@ -665,10 +734,10 @@ func TestStdoutRetainsFinalFrameWithoutNewline(t *testing.T) {
 func TestHarnessExitPublishesTurnRecoveryBeforeTerminalEvent(t *testing.T) {
 	ctx := context.Background()
 	s, p, _ := frameTestSession(t, []string{"/bin/cat"})
-	if err := s.Emit(ctx, observation(&eventpb.TurnStarted{TurnId: "lost-turn"}), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(&eventpb.TurnStarted{TurnId: "lost-turn"}), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Emit(ctx, observation(&eventpb.ItemStarted{ItemId: "unfinished-tool", Kind: eventpb.ItemKind_ITEM_KIND_TOOL_CALL, ToolName: "Bash"}), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(&eventpb.ItemStarted{ItemId: "unfinished-tool", Kind: eventpb.ItemKind_ITEM_KIND_TOOL_CALL, ToolName: "Bash"}), nil); err != nil {
 		t.Fatal(err)
 	}
 	adapter := frameTestAdapter{onFrame: func(context.Context, json.RawMessage, uint64) error { return nil }}
@@ -705,16 +774,13 @@ func TestHarnessExitPublishesTurnRecoveryBeforeTerminalEvent(t *testing.T) {
 func TestConfirmationReplayKeepsTerminalReceipt(t *testing.T) {
 	ctx := context.Background()
 	journal := openTestJournal(t)
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	store, err := retained.NewStore(t.TempDir(), resources)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record, err := retained.NewRecord(&sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "sandbox-uid"}, Harness: sessionpb.Harness_HARNESS_CLAUDE}}}, Cwd: t.TempDir(), Model: "test-model"}, "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	deps := sessionDependencies{environmentState: func() Environment { return Environment{IncarnationUID: "test-incarnation"} }, ctx: ctx, state: resources, store: store, publish: func(*Session, bool) {}, changed: func() {}, fail: func(err error) { t.Error(err) }}
+	record := newTestRecord(t, sessionpb.Harness_HARNESS_CLAUDE, t.TempDir(), "")
+	deps := sessionDependencies{environmentState: func() Environment { return Environment{IncarnationUID: "test-incarnation"} }, ctx: ctx, state: resources, store: store, publish: func(*Session, bool) {}, changed: func() {}, summaryChanged: func() {}, fail: func(err error) { t.Error(err) }}
 	s := newSession(deps, "session-1", record, journal)
 	command := &commandpb.Command{CommandId: "input-1", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "hello"}}}
 	if _, _, err := journal.Admit(ctx, command, ""); err != nil {
@@ -738,11 +804,56 @@ type rpcReconciliationAdapter struct {
 	session *Session
 }
 
+type inputRecoveryAdapter struct {
+	harness.Adapter
+	called  chan struct{}
+	session *Session
+}
+
+func (*inputRecoveryAdapter) BlocksCommandDispatch() bool { return false }
+func (*inputRecoveryAdapter) NeedsInputRecovery() bool    { return true }
+func (a *inputRecoveryAdapter) RecoverInputs(ctx context.Context) error {
+	if a.session != nil {
+		_, err := a.session.RequestNativeHandshake(ctx, json.RawMessage(`{"history":true}`), func(raw json.RawMessage) bool { return string(raw) == `{"history":true}` })
+		if err != nil {
+			return err
+		}
+	}
+	close(a.called)
+	return nil
+}
+
+func TestCompletedTurnSchedulesInputRecoveryOutsideReader(t *testing.T) {
+	var gate sync.Mutex
+	s, process, manager := frameTestSessionWithControllerGate(t, []string{"/bin/cat"}, true, &gate)
+	adapter := &inputRecoveryAdapter{called: make(chan struct{}), session: s}
+	withSessionControllerGate(t, s, &gate, func() {
+		setLifecycleStatusReady(t, manager, s)
+		s.mu.Lock()
+		s.adapter = adapter
+		s.mu.Unlock()
+	})
+	reader := frameTestAdapter{onFrame: func(context.Context, json.RawMessage, uint64) error { return nil }}
+	s.connection.startStdout(process, func(ctx context.Context, line []byte) error { return s.receive(ctx, line, reader) })
+	ctx := context.Background()
+	if err := s.Emit(ctx, harness.Observation(&eventpb.TurnStarted{TurnId: "turn"}), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Emit(ctx, harness.Observation(&eventpb.TurnCompleted{TurnId: "turn", Status: eventpb.TurnStatus_TURN_STATUS_COMPLETED}), nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-adapter.called:
+	case <-time.After(lifecycleTestTimeout):
+		t.Fatal("input history recovery did not run")
+	}
+}
+
 func (*rpcReconciliationAdapter) BlocksCommandDispatch() bool { return false }
 
 func (a *rpcReconciliationAdapter) OnFrame(ctx context.Context, raw json.RawMessage, sequence uint64) error {
 	if string(raw) == `{"interrupt":true}` {
-		return a.session.Emit(ctx, observation(&eventpb.TurnCompleted{TurnId: "turn", Status: eventpb.TurnStatus_TURN_STATUS_INTERRUPTED}), []uint64{sequence})
+		return a.session.Emit(ctx, harness.Observation(&eventpb.TurnCompleted{TurnId: "turn", Status: eventpb.TurnStatus_TURN_STATUS_INTERRUPTED}), []uint64{sequence})
 	}
 	return nil
 }
@@ -772,11 +883,10 @@ func TestInterruptedReconciliationLeavesStdoutFreeForHistoryRPC(t *testing.T) {
 		s.adapter = adapter
 		s.mu.Unlock()
 	})
-	if err := s.Emit(context.Background(), observation(&eventpb.TurnStarted{TurnId: "turn"}), nil); err != nil {
+	if err := s.Emit(context.Background(), harness.Observation(&eventpb.TurnStarted{TurnId: "turn"}), nil); err != nil {
 		t.Fatal(err)
 	}
-	s.connection.readers.Add(1)
-	go s.connection.readStdout(p, func(ctx context.Context, line []byte) error { return s.receive(ctx, line, adapter) })
+	s.connection.startStdout(p, func(ctx context.Context, line []byte) error { return s.receive(ctx, line, adapter) })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := s.SendNative(ctx, json.RawMessage(`{"interrupt":true}`)); err != nil {
@@ -818,36 +928,21 @@ func openTestJournal(t *testing.T) *journal.Journal {
 // live Session controller must pause it for the fixture mutation.
 func setLifecycleStatusReady(t *testing.T, m *Manager, s *Session) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	ptr := lifecycle.ResourceFor(s.id, LifecycleStatus{}).Metadata()
 	if m == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), lifecycleTestTimeout)
+		defer cancel()
 		if err := s.deps.state.Create(ctx, lifecycle.ResourceFor(s.id, LifecycleStatus{Phase: Ready, ProcessID: s.processID}), state.WithCreateOwner(ControllerName)); err != nil {
 			t.Fatal(err)
 		}
-		s.mu.Lock()
-		s.processState = sessionpb.ProcessState_PROCESS_STATE_RUNNING
-		s.mu.Unlock()
-		return
-	}
-	_, err := safe.StateWatchFor[*typed.Resource[LifecycleStatus, lifecycle.Extension[LifecycleStatus]]](ctx, s.deps.state, ptr, state.WithEventTypes(state.Created, state.Updated))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = safe.StateUpdateWithConflicts(ctx, s.deps.state, ptr, func(value *typed.Resource[LifecycleStatus, lifecycle.Extension[LifecycleStatus]]) error {
-		value.TypedSpec().Phase = Ready
-		value.TypedSpec().ProcessID = s.processID
-		return nil
-	}, state.WithUpdateOwner(ControllerName))
-	if err != nil {
-		t.Fatal(err)
+	} else {
+		setSessionPhase(t, s, Ready)
 	}
 	s.mu.Lock()
 	s.processState = sessionpb.ProcessState_PROCESS_STATE_RUNNING
 	s.mu.Unlock()
 }
 
-// The test aggregate publishes only the Runner-wide gate needed by Session.
+// The test aggregate publishes only the Runtime-wide gate needed by Session.
 type testAggregateController struct{}
 
 func (*testAggregateController) Name() string { return "test-aggregate" }

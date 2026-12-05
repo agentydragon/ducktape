@@ -16,8 +16,7 @@
   --aiquota-border: var(--mantine-color-default-border);
   --aiquota-bg: var(--mantine-color-body);
   --aiquota-text: var(--mantine-color-text);
-  --aiquota-muted: var(--mantine-color-dimmed);
-  --aiquota-accent: var(--mantine-primary-color-filled);
+  --aiquota-muted: color-mix(in srgb, var(--mantine-color-text) 70%, var(--mantine-color-body));
   --aiquota-track: var(--mantine-color-gray-light);
   --aiquota-tick: var(--mantine-color-dimmed);
   --aiquota-cool: var(--mantine-color-blue-text);
@@ -60,18 +59,28 @@
 .aiquota-board {
   color: var(--aiquota-text);
   display: grid;
-  gap: 18px;
+  gap: 24px;
 }
 
 .aiquota-board-help {
   color: var(--aiquota-muted);
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   margin: 0;
+}
+
+.aiquota-board-help summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.aiquota-board-help p {
+  max-width: 42rem;
+  margin: 6px 0 0;
 }
 
 .aiquota-provider-group {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .aiquota-group-title {
@@ -96,6 +105,7 @@
   flex-direction: column;
   gap: 12px;
   overflow: hidden;
+  background: color-mix(in srgb, var(--aiquota-surface) 96%, var(--aiquota-text));
 }
 
 /* Tinted spine: the card's state is legible before any text is read. */
@@ -144,12 +154,6 @@
   justify-content: flex-end;
   /* Stays in the corner even when it is too wide to share the title's line and wraps below it. */
   margin-left: auto;
-}
-
-.aiquota-error {
-  color: var(--aiquota-error);
-  font-size: 0.8rem;
-  margin: 0;
 }
 
 .aiquota-error-details,
@@ -239,7 +243,7 @@
 
 .aiquota-reading-list {
   display: grid;
-  gap: 4px;
+  gap: 0;
   margin: 0;
 }
 
@@ -248,7 +252,11 @@
   column-gap: 8px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  padding: 4px 0;
+  padding: 8px 0;
+}
+
+.aiquota-reading-row + .aiquota-reading-row {
+  border-top: 1px solid var(--aiquota-border);
 }
 
 .aiquota-reading-row dt {
@@ -273,13 +281,31 @@
 
 .aiquota-reading-note {
   color: var(--aiquota-muted);
-  font-size: 0.7rem;
+  font-size: 0.76rem;
+}
+
+.aiquota-grant-row > .aiquota-reading-note {
+  grid-column: 1;
+}
+
+.aiquota-grant-row > .aiquota-details {
+  grid-column: 2;
+  justify-self: end;
+}
+
+.aiquota-grant-row > .aiquota-details[open] {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+}
+
+.aiquota-grant-row > .aiquota-details summary {
+  margin-left: auto;
 }
 
 .aiquota-detail-list {
   display: grid;
   gap: 3px 8px;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   margin: 6px 0 0;
 }
 
@@ -290,10 +316,10 @@
 .aiquota-detail-list dd {
   color: var(--aiquota-text);
   margin: 0;
-  text-align: right;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
-.aiquota-aside,
 .aiquota-empty {
   color: var(--aiquota-muted);
   font-size: 0.78rem;
@@ -322,7 +348,7 @@
 }
 
 .aiquota-window-used {
-  font-size: 1.1rem;
+  font-size: 1.35rem;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -381,14 +407,14 @@
   color: var(--aiquota-muted);
   display: flex;
   flex-wrap: wrap;
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
   gap: 10px;
 }
 
-.aiquota-pace {
+.aiquota-forecast {
   color: var(--aiquota-tint);
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .aiquota-exhausted {
@@ -399,10 +425,9 @@
 }
 
 /*
- * A provider fact that is not a quota window — banked resets, peak-burn hours, the over-plan
- * notice — is a strip: a headline and, where there is one, a detail line under it. One shape
- * so they read as a set, and so a single fact is never split between a status pill and a
- * loose line of grey text.
+ * A provider fact that is not a quota window — banked resets, peak-burn hours — is a strip: a
+ * headline and, where there is one, a detail line under it. One shape so they read as a set,
+ * and so a single fact is never split between a status pill and a loose line of grey text.
  */
 .aiquota-strip {
   background: var(--aiquota-surface-sunken);
@@ -426,35 +451,11 @@
   white-space: pre-wrap;
 }
 
-/* Whole intervals wrap as units; a range broken across lines is unreadable. */
-.aiquota-strip-note.aiquota-strip-intervals {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 10px;
-}
-
-.aiquota-strip-note.aiquota-strip-intervals span {
-  white-space: nowrap;
-}
-
-/* Credits in hand are headroom, so they are tinted only when there are actually some. */
-.aiquota-strip-resets {
-  background: color-mix(in srgb, var(--aiquota-cool) 12%, transparent);
-}
-
+/* Credits in hand are headroom, so their headline is set in the text color only when there are actually some. */
 .aiquota-strip-resets .aiquota-strip-line {
-  color: var(--aiquota-cool);
+  color: var(--aiquota-text);
 }
 
 .aiquota-strip-peak {
   background: color-mix(in srgb, var(--aiquota-warn) 14%, transparent);
-}
-
-.aiquota-strip-over-plan {
-  background: color-mix(in srgb, var(--aiquota-hot) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--aiquota-hot) 28%, transparent);
-}
-
-.aiquota-strip-over-plan .aiquota-strip-line {
-  color: var(--aiquota-hot);
 }

@@ -1,0 +1,556 @@
+package ingress
+
+import (
+	"context"
+	"database/sql"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+
+	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
+	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	policyservice "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/exporttest"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+)
+
+type samplerExportPlan struct {
+	holdAckCursor       uint64
+	holdInitialAck      bool
+	holdIncomingCursor  uint64
+	failAfterCleanClose bool
+
+	ackHeld          chan struct{}
+	releaseAck       chan struct{}
+	incomingHeld     chan struct{}
+	releaseInput     chan struct{}
+	ackSignalOnce    sync.Once
+	ackReleaseOnce   sync.Once
+	inputSignalOnce  sync.Once
+	inputReleaseOnce sync.Once
+
+	mu          sync.Mutex
+	entryFrames int
+}
+
+func newSamplerExportPlan(holdAckCursor, holdIncomingCursor uint64, failAfterCleanClose bool) *samplerExportPlan {
+	return &samplerExportPlan{
+		holdAckCursor:       holdAckCursor,
+		holdIncomingCursor:  holdIncomingCursor,
+		failAfterCleanClose: failAfterCleanClose,
+		ackHeld:             make(chan struct{}),
+		releaseAck:          make(chan struct{}),
+		incomingHeld:        make(chan struct{}),
+		releaseInput:        make(chan struct{}),
+	}
+}
+
+func (p *samplerExportPlan) releaseAcknowledgement() {
+	p.ackReleaseOnce.Do(func() { close(p.releaseAck) })
+}
+
+func (p *samplerExportPlan) releaseIncoming() {
+	p.inputReleaseOnce.Do(func() { close(p.releaseInput) })
+}
+
+func (p *samplerExportPlan) entriesReceived() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.entryFrames
+}
+
+type samplerExportIngressServer struct {
+	session_ingresspb.UnimplementedSessionJournalIngressServer
+	service *Service
+	plans   []*samplerExportPlan
+	pushes  atomic.Int32
+	// admissions records how the middleware admitted each push, in call order.
+	mu         sync.Mutex
+	admissions []auth.Admission
+}
+
+func (s *samplerExportIngressServer) Push(stream grpc.BidiStreamingServer[session_ingresspb.PushFrame, session_ingresspb.Acknowledgement]) error {
+	admission, err := auth.Admitted(stream.Context())
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.admissions = append(s.admissions, admission)
+	s.mu.Unlock()
+	index := int(s.pushes.Add(1)) - 1
+	if index >= len(s.plans) {
+		return status.Error(codes.Internal, "unexpected sampler export call")
+	}
+	plan := s.plans[index]
+	err = s.service.Push(&samplerExportStream{BidiStreamingServer: stream, plan: plan})
+	if err == nil && plan.failAfterCleanClose {
+		return status.Error(codes.Unavailable, "test interrupted completion after History accepted the snapshot")
+	}
+	return err
+}
+
+type samplerExportStream struct {
+	grpc.BidiStreamingServer[session_ingresspb.PushFrame, session_ingresspb.Acknowledgement]
+	plan *samplerExportPlan
+}
+
+func (s *samplerExportStream) Send(ack *session_ingresspb.Acknowledgement) error {
+	if (s.plan.holdInitialAck && ack.GetCursor() == 0) || (s.plan.holdAckCursor > 0 && ack.GetCursor() == s.plan.holdAckCursor) {
+		s.plan.ackSignalOnce.Do(func() { close(s.plan.ackHeld) })
+		select {
+		case <-s.plan.releaseAck:
+		case <-s.Context().Done():
+			return s.Context().Err()
+		}
+	}
+	return s.BidiStreamingServer.Send(ack)
+}
+
+func (s *samplerExportStream) Recv() (*session_ingresspb.PushFrame, error) {
+	frame, err := s.BidiStreamingServer.Recv()
+	if err != nil || frame == nil {
+		return frame, err
+	}
+	if frame.GetEntry() != nil {
+		s.plan.mu.Lock()
+		s.plan.entryFrames++
+		s.plan.mu.Unlock()
+		if s.plan.holdIncomingCursor > 0 && frame.GetEntry().GetCursor() == s.plan.holdIncomingCursor {
+			s.plan.inputSignalOnce.Do(func() { close(s.plan.incomingHeld) })
+			select {
+			case <-s.plan.releaseInput:
+			case <-s.Context().Done():
+				return nil, s.Context().Err()
+			}
+		}
+	}
+	return frame, err
+}
+
+type samplerExportFixture struct {
+	history   *storage.Store
+	historyDB *sql.DB
+	source    *exporttest.Source
+	target    string
+	tls       *transport.ClientTLS
+	// identity is a live Identity the sampler may act for; ingress records how each push was admitted.
+	identity workloadauthtesting.IdentityWorkload
+	// policy serves the Identity view the ingress resolves through.
+	policy  *policyservice.Fixture
+	ingress *samplerExportIngressServer
+}
+
+const samplerExportPolicyNamespace = "test-sampler-export-policies"
+
+func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerExportFixture {
+	t.Helper()
+	ctx := t.Context()
+
+	historyDB := postgres.Open(t, integrationDatabase.Clone(t))
+	history := storage.NewStore(historyDB, storage.Options{SettleDeltas: true})
+
+	// The package fixture is migrated for History. Give Sampler its own clone and remove that clone's
+	// public schema so its clean-database migration does not mistake History relations for old Sampler data.
+	samplerDB := postgres.Open(t, integrationDatabase.Clone(t))
+	if _, err := samplerDB.ExecContext(ctx, "DROP SCHEMA public CASCADE"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := samplerDB.ExecContext(ctx, "CREATE SCHEMA public"); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.Up(ctx, samplerDB); err != nil {
+		t.Fatal(err)
+	}
+	samplerSource := exporttest.New(samplerDB, 30*time.Second)
+
+	ca := transporttesting.NewCA(t)
+	serverCredentials := ca.Issue(t, transport.HistoryIngressURI)
+	serverTLS, err := serverCredentials.WorkloadServerTLSConfigWithServices(transport.HistoryIngressURI, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientCredentials := ca.Issue(t, transport.CentralSamplerURI)
+	exportTLS := &transport.ClientTLS{
+		CAFile: serverCredentials.CAFile, ServerURI: transport.HistoryIngressURI,
+		CertFile: clientCredentials.CertFile, KeyFile: clientCredentials.KeyFile, ClientURI: transport.CentralSamplerURI,
+	}
+	service := &Service{
+		History: history, Timing: Timing{IdleAck: 10 * time.Second, SilenceLimit: 30 * time.Second},
+		SamplerServiceActor: transport.CentralSamplerURI,
+	}
+	// Push as deployed: runners use live workload SVIDs and the central sampler is an exact service
+	// SVID that may delegate the live Identity a Session executes as.
+	policy := policyservice.NewFromConfig(t, kube.Config, samplerExportPolicyNamespace, transport.SessionsURI)
+	named := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "test-export-identity-"+uuid.NewString()[:8])
+	identities := policy.View()
+	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, identities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pushRule, err := auth.AnySubject(svids).AllowServiceCallers([]string{transport.CentralSamplerURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pushRule, err = pushRule.AllowServiceDelegationFrom([]auth.ServiceDelegator{{SPIFFEID: transport.CentralSamplerURI}}, identities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := auth.Methods{session_ingresspb.SessionJournalIngress_Push_FullMethodName: pushRule}
+	server := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	ingressServer := &samplerExportIngressServer{service: service, plans: plans}
+	session_ingresspb.RegisterSessionJournalIngressServer(server, ingressServer)
+	address := grpcserver.Serve(t, server)
+
+	return samplerExportFixture{
+		history: history, historyDB: historyDB, source: samplerSource, target: address, tls: exportTLS,
+		identity: named, policy: policy, ingress: ingressServer,
+	}
+}
+
+func (f samplerExportFixture) openSession(t *testing.T) string {
+	t.Helper()
+	return f.openSessionExecutingAs(t, &identitypb.Identity{Name: f.identity.Identity.Name, Uid: string(f.identity.Identity.UID)})
+}
+
+// openSessionExecutingAs opens a Session the Dispatcher recorded as executing as identity.
+func (f samplerExportFixture) openSessionExecutingAs(t *testing.T, identity *identitypb.Identity) string {
+	t.Helper()
+	return f.openSessionWithAPI(t, identity, protocol.APIStyleResponses)
+}
+
+func (f samplerExportFixture) openSessionWithAPI(t *testing.T, identity *identitypb.Identity, api protocol.APIStyle) string {
+	t.Helper()
+	platformInstructions := "Fixture Agentplane platform guidance."
+	executorUID := uuid.NewString()
+	sessionID, err := f.source.CreateSession(t.Context(), &samplerpb.CreateSessionRequest{
+		SessionId: uuid.NewString(),
+		Spec: &sessionpb.SessionSpec{
+			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
+				ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "test-execution-sandbox", Uid: executorUID},
+			}}},
+			Model: "test-model-initial",
+			Cwd:   "/test-workspace",
+		},
+		ExecutionIdentity: identity,
+	}, testNamespace, api, &platformInstructions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sessionID
+}
+
+var samplerTestPaging = historyexport.Paging{PageEntries: 16, PagesPerTurn: 16}
+
+func startSamplerExport(ctx context.Context, f samplerExportFixture, sessionID string) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		done <- historyexport.ExportSession(ctx, f.source.Outbox(), sessionID, f.target, "", f.tls, samplerTestPaging)
+	}()
+	return done
+}
+
+func waitSamplerExportSignal(t *testing.T, signal <-chan struct{}, name string) {
+	t.Helper()
+	timer := time.NewTimer(callDeadline)
+	defer timer.Stop()
+	select {
+	case <-signal:
+	case <-timer.C:
+		t.Fatalf("timed out waiting for %s", name)
+	}
+}
+
+func samplerExportResult(t *testing.T, done <-chan error) error {
+	t.Helper()
+	timer := time.NewTimer(callDeadline)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timer.C:
+		t.Fatal("sampler export did not finish before its deadline")
+		return nil
+	}
+}
+
+func exportSamplerHistoryThrough(t *testing.T, f samplerExportFixture, sessionID string, sourceCursor uint64) {
+	t.Helper()
+	id, err := uuid.Parse(sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Each call sends at most one configured scheduling quantum.
+	// Bound retries from the expected source cursor and require each call to move
+	// History forward so a broken exporter cannot leave this test looping.
+	eventsPerExportQuantum := uint64(samplerTestPaging.PageEntries * samplerTestPaging.PagesPerTurn)
+	maxQuanta := int((sourceCursor+eventsPerExportQuantum-1)/eventsPerExportQuantum) + 1
+	var retainedCursor uint64
+	for quantum := 0; quantum < maxQuanta; quantum++ {
+		if retainedCursor == sourceCursor {
+			return
+		}
+		if retainedCursor > sourceCursor {
+			t.Fatalf("History retained cursor %d beyond sampler source cursor %d", retainedCursor, sourceCursor)
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
+		t.Cleanup(cancel)
+		err = samplerExportResult(t, startSamplerExport(ctx, f, sessionID))
+		cancel()
+		if err != nil {
+			t.Fatalf("export sampler history through cursor %d (quantum %d): %v", sourceCursor, quantum+1, err)
+		}
+		after, err := f.history.ReadPage(t.Context(), id, 0, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.GetLastCursor() <= retainedCursor {
+			t.Fatalf("sampler export quantum %d made no History progress: cursor %d", quantum+1, retainedCursor)
+		}
+		retainedCursor = after.GetLastCursor()
+	}
+	page, err := f.history.ReadPage(t.Context(), id, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Fatalf("History retained cursor %d after %d export quanta, want sampler source cursor %d", page.GetLastCursor(), maxQuanta, sourceCursor)
+}
+
+func samplerExportContext(t *testing.T) (context.Context, context.CancelFunc) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
+	t.Cleanup(cancel)
+	return ctx, cancel
+}
+
+func assertSamplerHistoryMatchesSource(t *testing.T, f samplerExportFixture, sessionID string, model string) uint64 {
+	t.Helper()
+	id, err := uuid.Parse(sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := f.source.Outbox()
+	cursor, err := source.CurrentCursor(t.Context(), sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := source.Events(t.Context(), sessionID, 0, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := f.history.ReadPage(t.Context(), id, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.GetEntries()) != len(events) {
+		t.Fatalf("History has %d events, Sampler has %d", len(page.GetEntries()), len(events))
+	}
+	for index, entry := range events {
+		if entry.GetCursor() != uint64(index+1) || !proto.Equal(entry, page.GetEntries()[index]) {
+			t.Fatalf("History event %d = %v, want exact Sampler event %v", index+1, page.GetEntries()[index], entry)
+		}
+	}
+	attached := page.GetFeedState().GetAttached()
+	if attached == nil || attached.GetLastCursor() != cursor || attached.GetSpec().GetModel() != model {
+		t.Fatalf("History attachment = %v, want cursor %d and model %q", attached, cursor, model)
+	}
+	return cursor
+}
+
+func assertSamplerExportCheckpoint(t *testing.T, f samplerExportFixture, sessionID string, want *uint64) {
+	t.Helper()
+	got, err := f.source.Outbox().Checkpoint(t.Context(), sessionID, f.target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if (got == nil) != (want == nil) || (got != nil && *got != *want) {
+		t.Fatalf("export checkpoint = %v, want %v", got, want)
+	}
+}
+
+func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string, want bool) {
+	t.Helper()
+	ids, err := f.source.Outbox().PendingSessionIDs(t.Context(), f.target, "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, id := range ids {
+		found = found || id == sessionID
+	}
+	if found != want {
+		t.Fatalf("session pending=%t, want %t; pending IDs %q", found, want, ids)
+	}
+}
+
+func TestConcurrentSamplerExportsKeepNewestSnapshotAndAcceptCumulativeAcknowledgement(t *testing.T) {
+	first := newSamplerExportPlan(0, 0, false)
+	first.holdInitialAck = true
+	fixture := newSamplerExportFixture(t, first, newSamplerExportPlan(0, 0, false), newSamplerExportPlan(0, 0, false))
+	defer first.releaseAcknowledgement()
+	session := fixture.openSession(t)
+
+	firstContext, _ := samplerExportContext(t)
+	firstDone := startSamplerExport(firstContext, fixture, session)
+	waitSamplerExportSignal(t, first.ackHeld, "the old export's initial History acknowledgement")
+	if err := fixture.source.ChangeModels(t.Context(), session, 10, "test-model-latest"); err != nil {
+		t.Fatal(err)
+	}
+	secondContext, _ := samplerExportContext(t)
+	if err := samplerExportResult(t, startSamplerExport(secondContext, fixture, session)); err != nil {
+		t.Fatalf("new export: %v", err)
+	}
+	first.releaseAcknowledgement()
+	if err := samplerExportResult(t, firstDone); err != nil {
+		t.Fatalf("old export after the new export committed: %v", err)
+	}
+
+	cursor := assertSamplerHistoryMatchesSource(t, fixture, session, "test-model-latest")
+	assertSamplerExportCheckpoint(t, fixture, session, &cursor)
+	assertSamplerPending(t, fixture, session, false)
+}
+
+func TestSamplerExporterContinuesConsecutivelyAfterAnAheadOfPageAcknowledgement(t *testing.T) {
+	bootstrap := newSamplerExportPlan(0, 0, false)
+	first := newSamplerExportPlan(0, 17, false)
+	peer := newSamplerExportPlan(36, 37, false)
+	fixture := newSamplerExportFixture(t, bootstrap, first, peer)
+	session := fixture.openSession(t)
+
+	if err := fixture.source.ChangeModels(t.Context(), session, 7, "test-model-bootstrap"); err != nil {
+		t.Fatal(err)
+	}
+	bootstrapContext, _ := samplerExportContext(t)
+	if err := samplerExportResult(t, startSamplerExport(bootstrapContext, fixture, session)); err != nil {
+		t.Fatalf("bootstrap export: %v", err)
+	}
+	checkpoint := uint64(16)
+	assertSamplerExportCheckpoint(t, fixture, session, &checkpoint)
+	if err := fixture.source.ChangeModels(t.Context(), session, 16, "test-model-latest"); err != nil {
+		t.Fatal(err)
+	}
+
+	firstContext, _ := samplerExportContext(t)
+	firstDone := startSamplerExport(firstContext, fixture, session)
+	waitSamplerExportSignal(t, first.incomingHeld, "the old export's first entry after the bootstrap cursor")
+	peerContext, cancelPeer := samplerExportContext(t)
+	peerDone := startSamplerExport(peerContext, fixture, session)
+	waitSamplerExportSignal(t, peer.ackHeld, "the peer's committed cursor 36")
+	if got := committedCursor(t, fixture.history, session); got != 36 {
+		t.Fatalf("peer committed through %d while its acknowledgement was gated, want 36", got)
+	}
+	cancelPeer()
+	if err := samplerExportResult(t, peerDone); status.Code(err) != codes.Canceled {
+		t.Fatalf("interrupted peer export error = %v, want Canceled", err)
+	}
+	assertSamplerExportCheckpoint(t, fixture, session, &checkpoint)
+
+	first.releaseIncoming()
+	if err := samplerExportResult(t, firstDone); err != nil {
+		t.Fatalf("export continuing after cumulative cursor 36: %v", err)
+	}
+	cursor := assertSamplerHistoryMatchesSource(t, fixture, session, "test-model-latest")
+	if cursor != 48 || first.entriesReceived() != 32 {
+		t.Fatalf("source cursor=%d, old stream sent %d entries; want 48 and two consecutive 16-entry pages", cursor, first.entriesReceived())
+	}
+	assertSamplerExportCheckpoint(t, fixture, session, &cursor)
+	assertSamplerPending(t, fixture, session, false)
+}
+
+func TestSamplerExportRequiresCleanFinalStatusAndRetriesAfterAllEventsWereCommitted(t *testing.T) {
+	failed := newSamplerExportPlan(0, 0, true)
+	retry := newSamplerExportPlan(0, 0, false)
+	fixture := newSamplerExportFixture(t, failed, retry)
+	session := fixture.openSession(t)
+	if err := fixture.source.ChangeModels(t.Context(), session, 2, "test-model-final"); err != nil {
+		t.Fatal(err)
+	}
+
+	failedContext, _ := samplerExportContext(t)
+	err := samplerExportResult(t, startSamplerExport(failedContext, fixture, session))
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("export after the server's accepted snapshot returned %v, want Unavailable", err)
+	}
+	cursor := assertSamplerHistoryMatchesSource(t, fixture, session, "test-model-final")
+	if failed.entriesReceived() == 0 {
+		t.Fatal("the failed export sent no event data")
+	}
+	assertSamplerExportCheckpoint(t, fixture, session, nil)
+	assertSamplerPending(t, fixture, session, true)
+
+	retryContext, _ := samplerExportContext(t)
+	if err := samplerExportResult(t, startSamplerExport(retryContext, fixture, session)); err != nil {
+		t.Fatalf("retry after all event data was committed: %v", err)
+	}
+	if retry.entriesReceived() != 0 {
+		t.Fatalf("retry resent %d committed events, want metadata-only reconciliation", retry.entriesReceived())
+	}
+	assertSamplerExportCheckpoint(t, fixture, session, &cursor)
+	assertSamplerPending(t, fixture, session, false)
+}
+
+func TestCancelingOneSamplerExporterDoesNotStopItsPeer(t *testing.T) {
+	canceled := newSamplerExportPlan(0, 0, false)
+	canceled.holdInitialAck = true
+	peer := newSamplerExportPlan(16, 0, false)
+	fixture := newSamplerExportFixture(t, canceled, peer)
+	defer canceled.releaseAcknowledgement()
+	session := fixture.openSession(t)
+	if err := fixture.source.ChangeModels(t.Context(), session, 9, "test-model-final"); err != nil {
+		t.Fatal(err)
+	}
+
+	canceledContext, cancelCanceled := samplerExportContext(t)
+	canceledDone := startSamplerExport(canceledContext, fixture, session)
+	waitSamplerExportSignal(t, canceled.ackHeld, "the canceled export's initial History acknowledgement")
+	peerContext, _ := samplerExportContext(t)
+	peerDone := startSamplerExport(peerContext, fixture, session)
+	waitSamplerExportSignal(t, peer.ackHeld, "the peer's committed first page")
+	cancelCanceled()
+	if err := samplerExportResult(t, canceledDone); status.Code(err) != codes.Canceled {
+		t.Fatalf("canceled export error = %v, want Canceled", err)
+	}
+	peer.releaseAcknowledgement()
+	if err := samplerExportResult(t, peerDone); err != nil {
+		t.Fatalf("peer export after the other exporter was canceled: %v", err)
+	}
+	cursor := assertSamplerHistoryMatchesSource(t, fixture, session, "test-model-final")
+	if cursor != 20 {
+		t.Fatalf("source cursor %d, want 20", cursor)
+	}
+	assertSamplerExportCheckpoint(t, fixture, session, &cursor)
+	assertSamplerPending(t, fixture, session, false)
+}
+
+func committedCursor(t *testing.T, history *storage.Store, sessionID string) uint64 {
+	t.Helper()
+	id, err := uuid.Parse(sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := history.ReadPage(t.Context(), id, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page.GetLastCursor()
+}

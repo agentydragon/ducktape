@@ -1,87 +1,193 @@
-load("@rules_rust//rust:defs.bzl", "rust_library")
-load(":defs.bzl", "debundle_e2e_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load(":corpus.bzl", "corpus_files")
+load(":defs.bzl", "debundle_e2e_test", "debundle_graph_e2e_test")
 
 package(default_testonly = True)
 
+exports_files(
+    ["fixtures/default_export_wrapper.js"],
+    visibility = ["//devinfra/js/debundle/e2e/bench:__pkg__"],
+)
+
 debundle_e2e_test(
-    name = "ordered_own_data_field_test",
+    name = "class_provenance_cli_test",
+    saved_analysis_tools = True,
+)
+
+debundle_e2e_test(
+    name = "selected_placement_cli_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+        "@crates//:tempfile",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "module_proposals_test",
+    srcs = glob(
+        ["module_proposals/*.rs"],
+        exclude = ["module_proposals/mod.rs"],
+    ),
+    source = "module_proposals/mod.rs",
+    deps = [
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "modules_constraints_cli_test",
+    deps = [
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
-    name = "compressed_graph_reports_test",
+debundle_graph_e2e_test(
+    name = "modules_placement_order_test",
     deps = [
-        ":graph_support",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+    ],
+)
+
+debundle_e2e_test(
+    name = "metrics_cli_test",
+    saved_analysis_tools = True,
+    deps = [
         "@crates//:serde_json",
         "@crates//:tempfile",
     ],
 )
 
+debundle_graph_e2e_test(
+    name = "modules_baseline_insertion_test",
+    deps = [
+        "@crates//:serde_json",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "modules_apply_assignments_test",
+    srcs = [
+        "modules/apply/assignments.rs",
+        "modules/apply/source_unit_cli.rs",
+        "modules/apply/support.rs",
+    ],
+    source = "modules/apply/mod.rs",
+    deps = [
+        "//devinfra/js/debundle/graph",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+        "@crates//:tempfile",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "modules_assignment_oracle_test",
+    deps = [
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "modules_constructive_oracle_test",
+    timeout = "long",
+    deps = [
+        "@crates//:serde_json",
+    ],
+)
+
 debundle_e2e_test(
+    name = "bun_loader_runtime_test",
+    data = ["@debundle_bun_1_3_10//:bun"],
+    env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
+    source = "runtime/bun_loader_runtime_test.rs",
+    deps = ["@crates//:tempfile"],
+)
+
+debundle_e2e_test(
+    name = "bun_loader_cycle_test",
+    data = ["@debundle_bun_1_3_10//:bun"],
+    env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
+)
+
+debundle_graph_e2e_test(
+    name = "ordered_own_data_field_test",
+    deps = [
+        "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "//devinfra/js/debundle/graph",
+        "@crates//:serde_json",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "compressed_graph_reports_test",
+    source = "reports/compressed_graph_reports_test.rs",
+    deps = [
+        "@crates//:serde_json",
+        "@crates//:tempfile",
+    ],
+)
+
+debundle_graph_e2e_test(
     name = "describe_batch_cli_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
-# End-to-end tests treating the debundler as a black-box binary.
-
-debundle_e2e_test(
-    name = "wrapper_argument_native_integrity_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-    ],
-)
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "captured_value_input_test",
+    saved_analysis_tools = True,
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "native_operation_input_test",
+    srcs = glob(
+        ["native_operation_input/*.rs"],
+        exclude = ["native_operation_input/mod.rs"],
+    ),
+    source = "native_operation_input/mod.rs",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle:js_ast",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
-    name = "native_own_data_read_test",
-    deps = [
-        ":graph_support",
-        "@crates//:serde_json",
-        "@crates//:serde_yaml",
-    ],
-)
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "intrinsics_never_written_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "argument_input_test",
+    saved_analysis_tools = True,
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
+    ],
+)
+
+debundle_e2e_test(
+    name = "apply_projection_test",
+    saved_analysis_tools = True,
+    deps = [
+        "//devinfra/js/debundle:apply_projection_wire_rust_proto",
+        "//devinfra/js/debundle:graph_provenance",
+        "//devinfra/js/debundle/spec",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+        "@rules_rust_prost//private/3rdparty/crates:prost",
     ],
 )
 
@@ -89,21 +195,22 @@ debundle_e2e_test(
     name = "saved_analysis_parity_test",
     saved_analysis_tools = True,
     deps = [
-        "@crates//:rmp-serde",
+        "//devinfra/js/debundle:analysis_projection",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "saved_analysis_identity_test",
     saved_analysis_tools = True,
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
-        "//devinfra/js/debundle:staged_analysis",
+        "//devinfra/js/debundle:analysis_projection",
+        "//devinfra/js/debundle/graph",
+        "//devinfra/js/debundle/staged_analysis",
         "@crates//:rmp-serde",
+        "@crates//:serde_json",
         "@crates//:serde_yaml",
     ],
 )
@@ -111,9 +218,19 @@ debundle_e2e_test(
 debundle_e2e_test(
     name = "saved_analysis_resolved_member_test",
     saved_analysis_tools = True,
+    source = "staged_identity/saved_analysis_resolved_member_test.rs",
     deps = [
         "@crates//:serde_json",
         "@crates//:serde_yaml",
+    ],
+)
+
+debundle_e2e_test(
+    name = "ownership_subset_contract_test",
+    deps = [
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+        "@crates//:tempfile",
     ],
 )
 
@@ -129,7 +246,7 @@ debundle_e2e_test(
     name = "bindings_candidate_assessment_test",
     saved_analysis_tools = True,
     deps = [
-        "//devinfra/js/debundle:staged_analysis",
+        "//devinfra/js/debundle/staged_analysis",
         "@crates//:rmp-serde",
         "@crates//:serde_json",
     ],
@@ -147,149 +264,105 @@ debundle_e2e_test(
     name = "initializer_source_only_test",
     saved_analysis_tools = True,
     deps = [
-        "//devinfra/js/debundle:spec",
+        "//devinfra/js/debundle/spec",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "commuting_statements_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_yaml",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "effect_tv_global_provenance_test",
-    data = ["@debundle_bun_1_3_10//:bun"],
-    env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "effect_tv_bounded_reports_test",
-    data = ["@debundle_bun_1_3_10//:bun"],
-    env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "effect_tv_local_call_receipts_test",
     data = ["@debundle_bun_1_3_10//:bun"],
     env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
-# 820 debundler runs, each followed by two Node runs.
 debundle_e2e_test(
     name = "foreign_state_node_differential_sweep_test",
-    timeout = "moderate",
+    args = ["--test-threads=12"],
+    use_libtest_harness = False,
+    deps = ["@crates//:libtest-mimic"],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "foreign_cell_read_order_test",
-    deps = [
-        ":graph_support",
-    ],
+    saved_analysis_tools = True,
 )
 
-debundle_e2e_test(
-    name = "provider_summary_effect_test",
-    deps = [
-        ":graph_support",
-    ],
-)
+debundle_graph_e2e_test(name = "provider_summary_effect_test")
 
-debundle_e2e_test(
-    name = "effect_tv_local_declarations_test",
-    data = ["@debundle_bun_1_3_10//:bun"],
-    env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
-    deps = [
-        ":graph_support",
-    ],
-)
+debundle_graph_e2e_test(name = "effect_tv_local_declarations_test")
 
-debundle_e2e_test(
+debundle_graph_e2e_test(name = "effect_tv_local_rebinding_test")
+
+debundle_graph_e2e_test(
     name = "effect_tv_initializer_coverage_test",
-    data = ["@debundle_bun_1_3_10//:bun"],
-    env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "effect_tv_native_owners_test",
-    data = ["@debundle_bun_1_3_10//:bun"],
-    env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
-    name = "effect_tv_descriptor_rows_test",
-    deps = [
-        ":graph_support",
-        "@crates//:serde_json",
-    ],
-)
+debundle_graph_e2e_test(name = "effect_tv_descriptor_rows_test")
 
 debundle_e2e_test(
     name = "effect_tv_class_owners_test",
-    data = ["@debundle_bun_1_3_10//:bun"],
-    env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
     deps = [
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
-    name = "effect_tv_class_construction_test",
-    deps = [":graph_support"],
-)
+debundle_graph_e2e_test(name = "effect_tv_class_construction_test")
 
-debundle_e2e_test(
-    name = "effect_tv_array_spread_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis_model",
-    ],
-)
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "effect_tv_conditional_logical_test",
+    srcs = glob(
+        ["effect_tv_conditional_logical/*.rs"],
+        exclude = ["effect_tv_conditional_logical/mod.rs"],
+    ),
+    source = "effect_tv_conditional_logical/mod.rs",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
-    name = "effect_tv_root_statements_test",
+debundle_graph_e2e_test(
+    name = "effect_tv_root_stores_test",
+    srcs = glob(
+        ["effect_tv/root_stores/*.rs"],
+        exclude = ["effect_tv/root_stores/mod.rs"],
+    ),
+    source = "effect_tv/root_stores/mod.rs",
     deps = [
-        ":graph_support",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(
-    name = "effect_tv_root_binding_stores_test",
-    deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
@@ -299,77 +372,37 @@ debundle_e2e_test(
     deps = ["@crates//:serde_json"],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "commuting_statements_gate_test",
     deps = [
-        ":graph_support",
         "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "//devinfra/js/debundle/graph",
         "@crates//:serde_json",
     ],
 )
 
 debundle_e2e_test(
     name = "spec_lint_test",
+    srcs = glob(
+        ["cli/spec_lint/*.rs"],
+        exclude = ["cli/spec_lint/mod.rs"],
+    ),
+    source = "cli/spec_lint/mod.rs",
     deps = [
         "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:spec",
+        "//devinfra/js/debundle/purity",
+        "//devinfra/js/debundle/spec",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
-    name = "spec_lint_probe_test",
-    deps = [
-        "//devinfra/js/debundle:analysis",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(
-    name = "spec_lint_host_provenance_test",
-    deps = [
-        "//devinfra/js/debundle:analysis",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(
-    name = "spec_lint_trusted_summary_test",
-    deps = [
-        "//devinfra/js/debundle:analysis",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(
-    name = "spec_lint_loader_keys_test",
-    deps = [
-        "//devinfra/js/debundle:analysis",
-        "@crates//:serde_json",
-    ],
-)
-
-# Large synthetic graph: run explicitly when checking proposal performance.
-debundle_e2e_test(
-    name = "propose_commutations_budget_test",
-    timeout = "moderate",
-    tags = [
-        "manual",
-        "scale",
-    ],
-    deps = [
-        "//devinfra/js/debundle:spec",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "propose_commutations_cli_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:spec",
+        "//devinfra/js/debundle/graph",
+        "//devinfra/js/debundle/spec",
         "@crates//:serde",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
@@ -381,7 +414,7 @@ debundle_e2e_test(name = "rejection_fixture_report_test")
 debundle_e2e_test(
     name = "atomic_group_conflict_witness_test",
     deps = [
-        "//devinfra/js/debundle:spec",
+        "//devinfra/js/debundle/spec",
         "@crates//:serde_json",
     ],
 )
@@ -405,9 +438,18 @@ rust_library(
     name = "support",
     srcs = [
         "support/ast_assertions.rs",
+        "support/case_commands.rs",
+        "support/failure_workspace.rs",
         "support/fixture_spec.rs",
         "support/mod.rs",
+        "support/process.rs",
+        "support/runtime.rs",
         "support/saved_analysis.rs",
+        "support/serialized.rs",
+        "support/source_record_namespace.rs",
+        "support/tree_assertions.rs",
+        "support/unescaped_local_callable.rs",
+        "support/workspace.rs",
     ],
     crate_name = "debundle_e2e_support",
     crate_root = "support/mod.rs",
@@ -415,14 +457,17 @@ rust_library(
         "@nodejs_linux_amd64//:bin/node",
     ],
     edition = "2024",
-    visibility = ["//devinfra/js/debundle/excalidraw:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/e2e/bench:__pkg__",
+        "//devinfra/js/debundle/excalidraw:__pkg__",
+    ],
     deps = [
-        "//devinfra/js/debundle:artifact",
         "//devinfra/js/debundle:binding_targets",
         "//devinfra/js/debundle:graph_provenance",
-        "//devinfra/js/debundle:output_layout",
         "//devinfra/js/debundle:report_io",
-        "//devinfra/js/debundle:spec",
+        "//devinfra/js/debundle/artifacts:artifact",
+        "//devinfra/js/debundle/artifacts:output_layout",
+        "//devinfra/js/debundle/spec",
         "@crates//:serde",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
@@ -432,6 +477,15 @@ rust_library(
         "@crates//:tempfile",
         "@rules_rust//tools/runfiles",
     ],
+)
+
+rust_test(
+    name = "process_runner_test",
+    srcs = ["support/process.rs"],
+    crate_name = "debundle_e2e_process_runner_test",
+    crate_root = "support/process.rs",
+    edition = "2024",
+    deps = [":support"],
 )
 
 rust_library(
@@ -447,10 +501,13 @@ rust_library(
     edition = "2024",
     deps = [
         ":support",
-        "//devinfra/js/debundle:analysis",
+        "//devinfra/js/debundle:analysis_model",
         "//devinfra/js/debundle:graph_provenance",
+        "//devinfra/js/debundle/graph",
+        "//devinfra/js/debundle/peel",
+        "//devinfra/js/debundle/spec",
         "@crates//:serde_json",
-        "@crates//:tempfile",
+        "@crates//:serde_yaml",
     ],
 )
 
@@ -459,15 +516,14 @@ debundle_e2e_test(name = "chunk_admission_test")
 debundle_e2e_test(
     name = "purity_hint_diagnostics_test",
     deps = [
-        "//devinfra/js/debundle:analysis",
+        "//devinfra/js/debundle/purity",
         "@crates//:serde",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "graph_provenance_test",
     deps = [
-        ":graph_support",
         "//devinfra/js/debundle:report_io",
         "@crates//:serde_json",
         "@crates//:tempfile",
@@ -487,25 +543,28 @@ debundle_e2e_test(
     deps = ["@crates//:serde_yaml"],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "imported_primitive_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/analysis_vocabulary",
     ],
 )
 
-debundle_e2e_test(name = "soundness_at_init_value_flow_test")
-
-debundle_e2e_test(name = "unknown_call_unescaped_callable_test")
-
 debundle_e2e_test(
+    name = "soundness_at_init_value_flow_test",
+    srcs = glob(
+        ["soundness_at_init_value_flow/*.rs"],
+        exclude = ["soundness_at_init_value_flow/mod.rs"],
+    ),
+    source = "soundness_at_init_value_flow/mod.rs",
+)
+
+debundle_graph_e2e_test(
     name = "unknown_call_export_reachability_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/analysis_vocabulary",
     ],
 )
 
@@ -513,79 +572,113 @@ debundle_e2e_test(name = "unknown_call_export_reentry_test")
 
 debundle_e2e_test(name = "native_browser_reentry_test")
 
-debundle_e2e_test(
-    name = "global_membership_reentry_test",
+debundle_graph_e2e_test(
+    name = "callbacks_test",
+    srcs = glob(
+        ["callbacks/*.rs"],
+        exclude = ["callbacks/mod.rs"],
+    ),
+    source = "callbacks/mod.rs",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/analysis_vocabulary",
     ],
 )
 
-debundle_e2e_test(name = "optional_call_timing_test")
+debundle_graph_e2e_test(
+    name = "callback_availability_test",
+    srcs = glob(
+        ["callbacks/availability/*.rs"],
+        exclude = ["callbacks/availability/mod.rs"],
+    ),
+    saved_analysis_tools = True,
+    source = "callbacks/availability/mod.rs",
+    deps = [
+        "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/spec",
+        "@crates//:serde_json",
+    ],
+)
 
-debundle_e2e_test(name = "no_reentry_callback_test")
+debundle_graph_e2e_test(
+    name = "collections_test",
+    srcs = glob(
+        ["collections/*.rs"],
+        exclude = ["collections/mod.rs"],
+    ),
+    source = "collections/mod.rs",
+    deps = [
+        "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "//devinfra/js/debundle/graph",
+        "//devinfra/js/debundle/spec",
+        "@crates//:serde_json",
+    ],
+)
 
-debundle_e2e_test(name = "empty_collection_timing_test")
+debundle_graph_e2e_test(
+    name = "collection_effect_tv_test",
+    srcs = glob(
+        ["collections/effect_tv/*.rs"],
+        exclude = ["collections/effect_tv/mod.rs"],
+    ),
+    source = "collections/effect_tv/mod.rs",
+    deps = [
+        "//devinfra/js/debundle:analysis_model",
+        "@crates//:serde_json",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "native_integrity_test",
+    srcs = glob(
+        ["native_integrity/*.rs"],
+        exclude = ["native_integrity/mod.rs"],
+    ),
+    source = "native_integrity/mod.rs",
+    deps = [
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "@crates//:serde_json",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "native_integrity_saved_analysis_test",
+    srcs = glob(
+        ["native_integrity/saved_analysis/*.rs"],
+        exclude = ["native_integrity/saved_analysis/mod.rs"],
+    ),
+    saved_analysis_tools = True,
+    source = "native_integrity/saved_analysis/mod.rs",
+    deps = [
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "global_membership_reentry_test",
+    deps = [
+        "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/analysis_vocabulary",
+    ],
+)
 
 debundle_e2e_test(
     name = "final_global_resolution_test",
     deps = ["@crates//:serde_json"],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "bundle_owned_globals_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
-    name = "native_construction_row_test",
-    deps = [
-        ":graph_support",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(
-    name = "native_slot_integrity_test",
-    deps = [
-        ":graph_support",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(name = "native_constructor_identity_order_test")
-
-debundle_e2e_test(
-    name = "local_array_push_order_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-        "//devinfra/js/debundle:spec",
-    ],
-)
-
-debundle_e2e_test(name = "fresh_freeze_callback_timing_test")
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "native_call_identity_input_test",
     deps = [
-        ":graph_support",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(name = "math_round_timing_test")
-
-debundle_e2e_test(
-    name = "native_call_summary_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "@crates//:serde_json",
     ],
 )
@@ -596,224 +689,138 @@ debundle_e2e_test(
 )
 
 debundle_e2e_test(
-    name = "loader_closed_reentry_test",
+    name = "loader_reentry_test",
+    srcs = glob(
+        ["loader_reentry/*.rs"],
+        exclude = ["loader_reentry/mod.rs"],
+    ),
+    data = ["@debundle_bun_1_3_10//:bun"],
+    env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
+    source = "loader_reentry/mod.rs",
     deps = [
+        "//devinfra/js/debundle:analysis",
+        "//devinfra/js/debundle/analysis_vocabulary",
         "@crates//:serde_json",
         "@crates//:tempfile",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "reentry_free_operations_test",
     data = ["@debundle_bun_1_3_10//:bun"],
     env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "retained_callback_factory_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
         "@crates//:serde_json",
         "@crates//:shlex",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "foreign_call_summary_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
+        "//devinfra/js/debundle/analysis_vocabulary",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "initializer_call_effect_input_test",
+    saved_analysis_tools = True,
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:spec",
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "//devinfra/js/debundle/spec",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
         "@crates//:tempfile",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "retained_constructor_callback_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(name = "prototype_property_integrity_test")
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "local_record_factory_contract_test",
+    srcs = glob(
+        ["local_record_factory_contract/*.rs"],
+        exclude = ["local_record_factory_contract/mod.rs"],
+    ),
+    source = "local_record_factory_contract/mod.rs",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "//devinfra/js/debundle/graph",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "retained_instance_class_publication_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "//devinfra/js/debundle/graph",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(name = "map_entry_callbacks_test")
-
-debundle_e2e_test(name = "from_entries_callback_storage_test")
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "export_reentry_report_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
 debundle_e2e_test(name = "unknown_call_intermediate_availability_test")
 
-debundle_e2e_test(name = "unknown_call_callback_storage_test")
-
-debundle_e2e_test(name = "set_iterable_reentry_test")
-
-debundle_e2e_test(
-    name = "stable_array_spread_test",
-    deps = [
-        ":graph_support",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(
-    name = "imported_primitive_array_spread_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:spec",
-    ],
-)
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "imported_callback_timing_test",
+    srcs = glob(
+        ["imported_callback_timing/*.rs"],
+        exclude = ["imported_callback_timing/mod.rs"],
+    ),
+    source = "imported_callback_timing/mod.rs",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "//devinfra/js/debundle/graph",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(name = "own_descriptor_inspection_test")
+debundle_e2e_test(name = "own_data_object_spread_test")
 
-debundle_e2e_test(
-    name = "own_data_object_spread_test",
-    deps = ["@crates//:serde_json"],
-)
-
-debundle_e2e_test(
-    name = "descriptor_copy_factory_test",
-    deps = [":graph_support"],
-)
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "namespace_wrapper_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-    ],
-)
-
-debundle_e2e_test(
-    name = "own_property_names_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-    ],
-)
-
-debundle_e2e_test(name = "class_callback_reachability_test")
-
-# These synthetic scale regressions are opt-in: `manual` keeps them out of CI,
-# while `scale` groups them for targeted runs. Unoptimized RBE runs approach a
-# minute even without a regression, so larger cases need a moderate timeout.
-debundle_e2e_test(
-    name = "opaque_callback_scale_test",
-    timeout = "moderate",
-    tags = [
-        "manual",
-        "scale",
-    ],
-)
-
-debundle_e2e_test(
-    name = "cross_module_purity_scale_test",
-    timeout = "short",
-    tags = [
-        "manual",
-        "scale",
-    ],
-)
-
-debundle_e2e_test(
-    name = "conflict_diagnostics_scale_test",
-    timeout = "moderate",
-    tags = [
-        "manual",
-        "scale",
-    ],
-    deps = ["//devinfra/js/debundle:spec"],
-)
-
-# Full-size stress regression; run explicitly when checking value-set sharing.
-debundle_e2e_test(
-    name = "value_flow_sharing_scale_test",
-    timeout = "moderate",
-    tags = [
-        "manual",
-        "scale",
+        "//devinfra/js/debundle/analysis_vocabulary",
     ],
 )
 
 debundle_e2e_test(name = "soundness_dynamic_scope_test")
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "soundness_plain_data_escape_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
-    name = "plain_data_escape_scale_test",
-    timeout = "short",
-    tags = [
-        "manual",
-        "scale",
-    ],
-)
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "impure_call_reason_growth_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "//devinfra/js/debundle/graph",
         "@crates//:serde_json",
     ],
 )
@@ -821,14 +828,9 @@ debundle_e2e_test(
 debundle_e2e_test(name = "comma_list_owner_split_test")
 
 debundle_e2e_test(
-    name = "lowering_test",
-    deps = ["@crates//:serde_json"],
-)
-
-debundle_e2e_test(
     name = "per_atomic_group_test",
     deps = [
-        "//devinfra/js/debundle:spec",
+        "//devinfra/js/debundle/spec",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
         "@crates//:tempfile",
@@ -837,34 +839,22 @@ debundle_e2e_test(
 
 debundle_e2e_test(
     name = "coarse_atomic_groups_test",
-    deps = ["//devinfra/js/debundle:spec"],
+    deps = ["//devinfra/js/debundle/spec"],
 )
-
-debundle_e2e_test(name = "naturalization_test")
-
-debundle_e2e_test(name = "naturalize_cross_scope_params_test")
-
-debundle_e2e_test(name = "object_plain_data_calls_test")
-
-debundle_e2e_test(name = "metadata_decorator_timing_test")
-
-debundle_e2e_test(name = "three_argument_metadata_test")
-
-debundle_e2e_test(name = "proxy_constructor_purity_test")
-
-debundle_e2e_test(name = "url_rebase_test")
 
 debundle_e2e_test(
     name = "vendor_swap_test",
+    srcs = glob(
+        ["vendor_swap/*.rs"],
+        exclude = ["vendor_swap/mod.rs"],
+    ),
+    source = "vendor_swap/mod.rs",
     deps = [
-        "//devinfra/js/debundle:spec",
+        "//devinfra/js/debundle/spec",
         "@crates//:serde",
         "@crates//:serde_json",
-        "@crates//:tempfile",
     ],
 )
-
-debundle_e2e_test(name = "global_selector_assignment_test")
 
 debundle_e2e_test(
     name = "standalone_binary_test",
@@ -881,95 +871,29 @@ debundle_e2e_test(
     deps = ["@crates//:serde_json"],
 )
 
-debundle_e2e_test(
-    name = "chunk_rename_cross_module_test",
-    deps = ["@crates//:serde_json"],
-)
+debundle_e2e_test(name = "missing_binding_member_test")
 
-debundle_e2e_test(
-    name = "chunk_renames_test",
-    deps = ["@crates//:serde_json"],
-)
+debundle_e2e_test(name = "purity_test")
 
-debundle_e2e_test(name = "rename_shadowed_inner_binding_test")
-
-debundle_e2e_test(name = "rename_shorthand_destructure_test")
-
-debundle_e2e_test(
-    name = "rename_target_capture_test",
-    deps = ["//devinfra/js/debundle:artifact"],
-)
-
-debundle_e2e_test(name = "member_comment_rename_test")
-
-debundle_e2e_test(name = "export_local_heuristic_remap_test")
-
-debundle_e2e_test(
-    name = "missing_binding_member_test",
-    deps = ["@crates//:serde_json"],
-)
-
-debundle_e2e_test(name = "residual_member_rename_test")
-
-debundle_e2e_test(
-    name = "purity_test",
-    deps = ["@crates//:serde_json"],
-)
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "local_class_construction_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "//devinfra/js/debundle/graph",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
-    name = "initializer_purity_test",
+debundle_e2e_test(name = "initializer_purity_test")
+
+debundle_graph_e2e_test(
+    name = "explicit_import_order_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-    ],
-)
-
-debundle_e2e_test(
-    name = "fresh_returned_record_destructuring_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-    ],
-)
-
-debundle_e2e_test(name = "object_literal_return_shorthand_drops_import_test")
-
-debundle_e2e_test(name = "return_object_residual_alias_import_test")
-
-debundle_e2e_test(name = "duplicate_export_test")
-
-debundle_e2e_test(name = "catchall_duplicate_export_repro_test")
-
-debundle_e2e_test(name = "at_init_promotion_nested_closure_test")
-
-debundle_e2e_test(name = "hoisted_var_declaration_test")
-
-debundle_e2e_test(name = "export_default_purity_test")
-
-debundle_e2e_test(name = "auto_grown_export_alias_collision_test")
-
-debundle_e2e_test(name = "reserved_word_mint_test")
-
-debundle_e2e_test(name = "runtime_tdz_on_imported_class_test")
-
-debundle_e2e_test(
-    name = "accepted_spec_runs_under_node_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle:report_io",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+        "@crates//:tempfile",
     ],
 )
 
@@ -980,16 +904,6 @@ debundle_e2e_test(
 
 debundle_e2e_test(name = "lemma_one_linker_post_order_test")
 
-debundle_e2e_test(name = "lemma_two_rescued_asymmetric_cycle_test")
-
-debundle_e2e_test(name = "lemma_three_at_init_read_test")
-
-debundle_e2e_test(name = "lemma_five_side_effect_order_test")
-
-debundle_e2e_test(name = "asymmetric_non_residual_cycle_test")
-
-debundle_e2e_test(name = "mediator_reaches_asymmetric_cycle_test")
-
 debundle_e2e_test(name = "namespace_aggregator_split_tdz_test")
 
 debundle_e2e_test(
@@ -998,61 +912,30 @@ debundle_e2e_test(
 )
 
 debundle_e2e_test(
-    name = "pass_two_tdz_cut_diagnosis_test",
-    deps = ["@crates//:serde_json"],
-)
-
-debundle_e2e_test(
-    name = "cut_edge_explanation_test",
-    deps = [
-        ":graph_support",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(name = "cross_ref_lowering_test")
-
-debundle_e2e_test(
-    name = "anonymous_statement_test",
+    name = "emission_test",
     size = "small",
-)
-
-debundle_e2e_test(
-    name = "cross_module_emission_test",
-    size = "small",
+    srcs = glob(
+        ["emission/*.rs"],
+        exclude = ["emission/mod.rs"],
+    ),
+    source = "emission/mod.rs",
     deps = [
+        "//devinfra/js/debundle/artifacts:artifact",
         "@crates//:serde_json",
         "@crates//:swc_ecma_ast",
     ],
 )
 
-debundle_e2e_test(
-    name = "cross_chunk_readable_imports_test",
-    size = "small",
-)
-
-debundle_e2e_test(
-    name = "duplicate_top_level_declaration_test",
-    size = "small",
-)
-
-debundle_e2e_test(
-    name = "repeated_var_purity_test",
-    size = "small",
+debundle_graph_e2e_test(
+    name = "cut_edge_explanation_test",
+    deps = [
+        "@crates//:serde_json",
+    ],
 )
 
 debundle_e2e_test(
     name = "repeated_var_loop_test",
     size = "small",
-)
-
-debundle_e2e_test(
-    name = "import_coalescing_test",
-    size = "small",
-    deps = [
-        "@crates//:serde_json",
-        "@crates//:swc_ecma_ast",
-    ],
 )
 
 debundle_e2e_test(
@@ -1082,22 +965,15 @@ debundle_e2e_test(
 )
 
 debundle_e2e_test(
-    name = "sibling_declarator_steal_test",
-    size = "small",
-    deps = ["@crates//:serde_json"],
-)
-
-debundle_e2e_test(
     name = "spec_comments_test",
     size = "small",
     deps = ["@crates//:serde_json"],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "selector_commands_agree_test",
     size = "small",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
         "@crates//:tempfile",
@@ -1109,144 +985,80 @@ debundle_e2e_test(
     size = "small",
     deps = [
         "@crates//:serde_json",
-        "@crates//:tempfile",
     ],
 )
 
-debundle_e2e_test(
-    name = "syntactic_holes_test",
-    size = "small",
-)
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "realizability_test",
+    srcs = glob(
+        ["realizability/*.rs"],
+        exclude = ["realizability/mod.rs"],
+    ),
+    source = "realizability/mod.rs",
     deps = [
-        ":graph_support",
         "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(
-    name = "dependency_graph_purity_reason_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(
-    name = "at_init_promotion_fndecl_direct_read_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-    ],
-)
-
-debundle_e2e_test(
-    name = "at_init_cross_module_call_body_reads_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-    ],
-)
-
-debundle_e2e_test(
-    name = "at_init_s_chain_dataflow_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-    ],
-)
-
-debundle_e2e_test(
-    name = "at_init_unresolved_callee_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-    ],
-)
-
-debundle_e2e_test(
-    name = "pure_members_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-        "//devinfra/js/debundle:spec",
-    ],
-)
-
-debundle_e2e_test(
-    name = "s_chain_dataflow_soundness_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-    ],
-)
-
-debundle_e2e_test(
-    name = "simulator_node_differential_sweep_test",
-    deps = [
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:gate",
         "//devinfra/js/debundle:raw_js_test_support",
-    ],
-)
-
-debundle_e2e_test(
-    name = "peel_factorize_landability_test",
-    size = "small",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-        "//devinfra/js/debundle:peel",
-        "//devinfra/js/debundle:spec",
+        "//devinfra/js/debundle/analysis_vocabulary",
+        "//devinfra/js/debundle/analyze",
+        "//devinfra/js/debundle/graph",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
-    name = "peel_factorize_extend_anonymous_test",
-    size = "small",
+debundle_graph_e2e_test(
+    name = "dependency_graph_purity_reason_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:peel",
-        "//devinfra/js/debundle:spec",
+        "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(name = "reads_member_lowering_test")
-
-debundle_e2e_test(name = "member_of_module_lowering_test")
-
-debundle_e2e_test(name = "passed_to_call_lowering_test")
-
-debundle_e2e_test(
-    name = "makes_decorate_call_lowering_test",
-    deps = ["@crates//:serde_json"],
+debundle_graph_e2e_test(
+    name = "at_init_promotion_fndecl_direct_read_test",
+    deps = [
+        "//devinfra/js/debundle:analysis_model",
+    ],
 )
 
-debundle_e2e_test(name = "intrinsic_alias_lowering_test")
-
-debundle_e2e_test(
-    name = "invalid_member_selector_test",
-    deps = [":graph_support"],
+debundle_graph_e2e_test(
+    name = "at_init_s_chain_dataflow_test",
+    deps = [
+        "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/graph",
+    ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
+    name = "at_init_unresolved_callee_test",
+    deps = [
+        "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/graph",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "pure_members_test",
+    deps = [
+        "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/graph",
+        "//devinfra/js/debundle/spec",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "s_chain_dataflow_soundness_test",
+    deps = [
+        "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/graph",
+    ],
+)
+
+debundle_graph_e2e_test(name = "invalid_member_selector_test")
+
+debundle_graph_e2e_test(
     name = "module_merge_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
     ],
@@ -1259,83 +1071,47 @@ debundle_e2e_test(
     ],
 )
 
-debundle_e2e_test(
-    name = "modules_gate_cli_test",
-    deps = [":graph_support"],
-)
+debundle_graph_e2e_test(name = "modules_gate_cli_test")
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "edit_gate_direct_claims_cli_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
         "//devinfra/js/debundle:report_io",
     ],
 )
 
-debundle_e2e_test(
-    name = "module_decomposition_cli_test",
+debundle_graph_e2e_test(
+    name = "modules_check_cli_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "@crates//:serde_json",
-        "@crates//:tempfile",
-    ],
-)
-
-debundle_e2e_test(
-    name = "proposal_consumer_metadata_test",
-    deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-        "@crates//:serde_json",
-    ],
-)
-
-debundle_e2e_test(
-    name = "modules_apply_cli_test",
-    deps = [
-        ":graph_support",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
-        "@crates//:tempfile",
     ],
 )
 
-debundle_e2e_test(
-    name = "modules_refine_cli_test",
+debundle_graph_e2e_test(
+    name = "modules_check_plan_contract_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
-        "@crates//:serde_yaml",
-        "@crates//:tempfile",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "bindings_assign_gate_cli_test",
-    deps = [":graph_support"],
+    source = "cli/bindings_assign_gate_cli_test.rs",
 )
 
-debundle_e2e_test(
-    name = "bindings_unassign_gate_cli_test",
-    deps = [":graph_support"],
-)
+debundle_graph_e2e_test(name = "bindings_unassign_gate_cli_test")
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "cli_mutation_outcome_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
+        "@crates//:serde_yaml",
     ],
 )
 
-debundle_e2e_test(
-    name = "edit_gate_source_match_cli_test",
-    deps = [":graph_support"],
-)
+debundle_graph_e2e_test(name = "edit_gate_source_match_cli_test")
 
 debundle_e2e_test(
     name = "modules_list_cli_test",
@@ -1369,10 +1145,7 @@ debundle_e2e_test(
 
 debundle_e2e_test(
     name = "selector_anchor_inference_desiderata_test",
-    deps = [
-        "@crates//:serde_json",
-        "@crates//:tempfile",
-    ],
+    deps = ["@crates//:tempfile"],
 )
 
 debundle_e2e_test(
@@ -1380,28 +1153,25 @@ debundle_e2e_test(
     deps = ["@crates//:serde_json"],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "scc_cluster_cli_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "invocation_cli_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
         "@crates//:shlex",
         "@crates//:tempfile",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "top_level_query_cli_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
@@ -1411,28 +1181,25 @@ debundle_e2e_test(
     deps = ["@crates//:serde_json"],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "query_failures_cli_test",
     deps = [
-        ":graph_support",
         "//devinfra/js/debundle:report_io",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "binding_name_resolution_cli_test",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:peel",
+        "//devinfra/js/debundle/peel",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "comment_cli_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_yaml",
     ],
 )
@@ -1445,99 +1212,265 @@ debundle_e2e_test(
     name = "match_selector_cli_test",
     deps = [
         "@crates//:serde_json",
-        "@crates//:tempfile",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "bindings_assign_cli_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "selector_conflict_witness_test",
     size = "small",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
-        "@crates//:tempfile",
     ],
 )
 
 debundle_e2e_test(name = "initializer_placement_test")
 
-debundle_e2e_test(name = "intrinsic_array_iteration_test")
-
-debundle_e2e_test(name = "member_chain_callback_write_test")
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "source_match_coalescing_cli_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
     ],
 )
 
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "synchronous_precision_report_test",
+    srcs = glob(
+        ["synchronous_precision_report/*.rs"],
+        exclude = ["synchronous_precision_report/mod.rs"],
+    ),
+    source = "synchronous_precision_report/mod.rs",
     deps = [
-        ":graph_support",
-        "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
+        "//devinfra/js/debundle/graph",
         "@crates//:serde_json",
     ],
 )
 
-debundle_e2e_test(name = "callback_pool_order_test")
+debundle_e2e_test(name = "candidate_object_escape_test")
 
-debundle_e2e_test(name = "opaque_receiver_callbacks_test")
-
-debundle_e2e_test(
-    name = "opaque_callback_publication_test",
-    deps = [":graph_support"],
-)
-
-debundle_e2e_test(name = "bounded_callback_fallback_heap_test")
-
-debundle_e2e_test(name = "callback_future_availability_test")
-
-debundle_e2e_test(
+debundle_graph_e2e_test(
     name = "explain_integrity_cli_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
     ],
 )
 
 debundle_e2e_test(
-    name = "native_iterable_operation_test",
-    deps = [
-        ":graph_support",
-        "@crates//:serde_json",
-    ],
+    name = "export_availability_test",
+    saved_analysis_tools = True,
 )
-
-debundle_e2e_test(name = "export_availability_test")
 
 debundle_e2e_test(
     name = "runtime_resource_closure_test",
     deps = ["@crates//:serde_json"],
 )
 
+debundle_graph_e2e_test(name = "call_initializer_seal_test")
+
 debundle_e2e_test(
-    name = "effect_tv_array_iteration_test",
+    name = "residual_atomic_groups_test",
     deps = [
-        ":graph_support",
         "@crates//:serde_json",
+        "@crates//:tempfile",
     ],
 )
 
 debundle_e2e_test(
-    name = "call_initializer_seal_test",
-    deps = [":graph_support"],
+    name = "diagnostic_boundaries_test",
+    saved_analysis_tools = True,
+    deps = ["@crates//:serde_json"],
+)
+
+debundle_e2e_test(
+    name = "synthesis_diagnostics_test",
+    deps = [
+    ],
+)
+
+debundle_e2e_test(name = "fixture_workspace_test")
+
+debundle_e2e_test(
+    name = "failure_workspace_test",
+    saved_analysis_tools = True,
+    deps = ["@crates//:serde_json"],
+)
+
+rust_binary(
+    name = "replay_fixture",
+    srcs = ["replay_fixture.rs"],
+    edition = "2024",
+    deps = [
+        ":support",
+        "@crates//:clap",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "replay_fixture_test",
+    saved_analysis_tools = True,
+    deps = [
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+    ],
+)
+
+debundle_graph_e2e_test(
+    name = "return_summary_test",
+    saved_analysis_tools = True,
+)
+
+debundle_e2e_test(
+    name = "audited_factory_return_test",
+    saved_analysis_tools = True,
+)
+
+debundle_e2e_test(
+    name = "guarded_member_projection_test",
+    saved_analysis_tools = True,
+    deps = ["@crates//:serde_json"],
+)
+
+debundle_e2e_test(
+    name = "numeric_member_projection_test",
+    saved_analysis_tools = True,
+    deps = ["@crates//:serde_json"],
+)
+
+debundle_graph_e2e_test(
+    name = "program_value_flow_test",
+    compile_data = ["fixtures/default_export_wrapper.js"],
+    saved_analysis_tools = True,
+)
+
+debundle_e2e_test(
+    name = "program_call_effects_test",
+    saved_analysis_tools = True,
+)
+
+corpus_files(
+    name = "corpus_files",
+    srcs = glob(["cases/**"]),
+    visibility = [
+        "//devinfra/js/debundle:__pkg__",
+        "//devinfra/js/debundle/lean/debundle_cases:__pkg__",
+        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
+    ],
+)
+
+rust_library(
+    name = "corpus_runner",
+    srcs = [
+        "corpus/case.rs",
+        "corpus/mod.rs",
+        "corpus/run.rs",
+        "corpus/tests.rs",
+    ],
+    crate_name = "debundle_e2e_corpus",
+    crate_root = "corpus/mod.rs",
+    edition = "2024",
+    deps = [
+        ":support",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:serde_yaml",
+        "@rules_rust//tools/runfiles",
+    ],
+)
+
+debundle_e2e_test(
+    name = "corpus_test",
+    data = [":corpus_files"],
+    env = {"DEBUNDLE_TEST_CORPUS_MANIFEST": "$(rlocationpath :corpus_files)"},
+    source = "corpus/main.rs",
+    use_libtest_harness = False,
+    deps = [
+        ":corpus_runner",
+        "@crates//:libtest-mimic",
+    ],
+)
+
+rust_test(
+    name = "corpus_runner_test",
+    crate = ":corpus_runner",
+    data = [
+        ":corpus_files",
+        "//devinfra/js/debundle:debundle-run",
+        "//devinfra/js/debundle:debundle_e2e",
+    ],
+    edition = "2024",
+    env = {
+        "DEBUNDLE_TEST_CORPUS_MANIFEST": "$(rlocationpath :corpus_files)",
+        "DEBUNDLE_TEST_DEBUNDLER": "$(rlocationpath //devinfra/js/debundle:debundle_e2e)",
+        "DEBUNDLE_TEST_RUNNER": "$(rlocationpath //devinfra/js/debundle:debundle-run)",
+        "DEBUNDLE_TV_ORACLE": "1",
+    },
+)
+
+debundle_e2e_test(
+    name = "initialization_test",
+    srcs = glob(
+        ["initialization/*.rs"],
+        exclude = ["initialization/mod.rs"],
+    ),
+    source = "initialization/mod.rs",
+)
+
+debundle_e2e_test(
+    name = "context_read_retained_test",
+    saved_analysis_tools = True,
+)
+
+exports_files(
+    [
+        "cases/emission/catchall_exports/main.js",
+        "cases/emission/catchall_exports/read.probe.mjs",
+    ],
+    visibility = ["//devinfra/js/debundle/lean/approaches/ordered_plan/linked:__pkg__"],
+)
+
+exports_files(
+    [
+        "cases/emission/catchall_export_consumer/app.js",
+        "cases/emission/catchall_export_consumer/read.probe.mjs",
+        "cases/emission/return_object_provider_import/main.js",
+        "cases/emission/return_object_provider_import/provider_module.js",
+    ],
+    visibility = ["//devinfra/js/debundle/lean/debundle_cases:__pkg__"],
+)
+
+debundle_e2e_test(
+    name = "no_elimination_test",
+    size = "small",
+    deps = [
+        "@crates//:serde_json",
+        "@crates//:tempfile",
+    ],
+)
+
+debundle_e2e_test(
+    name = "resolve_placement_test",
+    data = [
+        "//devinfra/js/debundle:debundle_resolve_placement",
+        "//devinfra/js/debundle/pipeline_rule_test:placement",
+        "//devinfra/js/debundle/pipeline_rule_test:placements",
+    ],
+    env = {"DEBUNDLE_TEST_RESOLVER": "$(rlocationpath //devinfra/js/debundle:debundle_resolve_placement)"},
+    deps = ["@crates//:serde_json"],
+)
+
+exports_files(
+    [
+        "cases/emission/syntactic_holes/memoized_sequence_tail/static/app.js",
+        "cases/realizability/await_in_instance_class_field_is_allowed/static/app.js",
+    ],
+    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
 )

@@ -1,9 +1,10 @@
+use artifact::paths::is_path_specifier;
 use artifact::runtime_resources::{RuntimeResourceKind, RuntimeResourceUse};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
-use analysis::facts::abstract_domain::primitive::{NoBindings, evaluate};
-use analysis::facts::module_has_top_level_await;
+use analysis_domain::lazy_boundary::module_has_top_level_await;
+use analysis_domain::primitive::{NoBindings, evaluate};
 use analysis_model::PrimKinds;
 use analysis_model::StableExportValue;
 use swc_common::{Span, Spanned, SyntaxContext};
@@ -20,59 +21,46 @@ use artifact::reports::{
 };
 use binding_targets::{
     DeclShape, TargetAccessRecorder, binding_names, decl_shape, declaration_name_strings,
-    member_root_sym, module_export_name, record_assign_target, record_pat_write,
-    record_update_target,
+    imported_export_name, module_export_name, public_export_name, record_assign_target,
+    record_pat_write, record_update_target,
 };
-use js_ast::{ParsedGlobalUses, ParsedJsModule, SourceLineIndex, str_value};
+use js_ast::{
+    ParsedGlobalUses, ParsedJsModule, SourceLineIndex, is_dotted_import_meta_property,
+    is_worker_constructor, item_decl, str_value,
+};
 
 mod loader_phase;
 mod loader_reach;
 
-/// True when a specifier string is a relative module path that the
-/// pass-through emission rewriter could canonicalize (any `.` / `/`
-/// prefix). Kept in sync with the gate in
-/// `vendor::passthrough`'s `SourceCanonicalizer::rewrite_source`.
-fn is_relative_specifier(source: &str) -> bool {
-    source.starts_with('.') || source.starts_with('/')
+fn unspread_string_argument(arg: &ExprOrSpread) -> Option<String> {
+    if arg.spread.is_some() {
+        return None;
+    }
+    match arg.expr.unwrap_parens() {
+        Expr::Lit(Lit::Str(value)) => Some(str_value(value)),
+        _ => None,
+    }
 }
 
-/// If `node` is `import("literal")` and the literal is a relative
-/// module path, return it; otherwise `None`.
-fn dynamic_import_relative_specifier(node: &CallExpr) -> Option<String> {
-    if !matches!(node.callee, Callee::Import(_)) {
-        return None;
-    }
-    let first = node.args.first()?;
-    if first.spread.is_some() {
-        return None;
-    }
-    let Expr::Lit(Lit::Str(s)) = &*first.expr else {
+/// Loader calls require exactly one argument; dynamic imports may also
+/// carry an options argument and use `unspread_string_argument` directly.
+fn single_string_argument(call: &CallExpr) -> Option<String> {
+    let [argument] = call.args.as_slice() else {
         return None;
     };
-    let v = str_value(s);
-    is_relative_specifier(&v).then_some(v)
+    unspread_string_argument(argument)
 }
 
-/// If `node` is `new Worker("literal")` / `new SharedWorker("literal")`
-/// and the literal is a relative module path, return it; otherwise `None`.
-fn worker_relative_specifier(node: &NewExpr) -> Option<String> {
-    let callee_is_worker = matches!(
-        &*node.callee,
-        Expr::Ident(ident) if ident.sym == *"Worker" || ident.sym == *"SharedWorker"
-    );
-    if !callee_is_worker {
-        return None;
-    }
-    let args = node.args.as_ref()?;
-    let first = args.first()?;
-    if first.spread.is_some() {
-        return None;
-    }
-    let Expr::Lit(Lit::Str(s)) = &*first.expr else {
-        return None;
-    };
-    let v = str_value(s);
-    is_relative_specifier(&v).then_some(v)
+fn is_path_literal(value: &Str) -> bool {
+    is_path_specifier(&value.value.to_string_lossy())
+}
+
+/// The passthrough rewriter accepts an unspread string literal in the first argument.
+fn has_path_argument(call: &CallExpr) -> bool {
+    call.args.first().is_some_and(|arg| {
+        arg.spread.is_none()
+            && matches!(&*arg.expr, Expr::Lit(Lit::Str(value)) if is_path_literal(value))
+    })
 }
 
 fn member_is_named(member: &MemberExpr, name: &str) -> bool {
@@ -121,10 +109,7 @@ fn fold_string(expr: &Expr) -> Option<String> {
             Some(fold_string(&bin.left)? + &fold_string(&bin.right)?)
         }
         Expr::Call(call) => {
-            let Callee::Expr(callee) = &call.callee else {
-                return None;
-            };
-            let Expr::Member(member) = callee.unwrap_parens() else {
+            let Some(Expr::Member(member)) = js_ast::callee_expr(call) else {
                 return None;
             };
             if !member_is_named(member, "replace") {
@@ -205,26 +190,19 @@ pub struct ProgramAnalysis {
     pub imports: Vec<ImportRecord>,
     pub import_local_names: HashSet<String>,
     pub export_aliases: Vec<ExportAliasRecord>,
-    pub declarations: Vec<DeclarationRecord>,
+    pub declarations: Vec<KeptTopLevelDeclarationRecord>,
     pub side_effect_count: usize,
     pub dynamic_import_count: usize,
-    pub observable_module_effect: bool,
     /// True when the module body contains any specifier that the
     /// pass-through emission rewriter could canonicalize (any `import`,
     /// `export … from`, `import(...)`, or `new Worker(...)` /
     /// `new SharedWorker(...)` whose source is a relative path
     /// starting with `.` or `/`). Collected during the same module
-    /// walk as `dynamic_import_count` / `observable_module_effect` so
+    /// walk as `dynamic_import_count` so
     /// `prepare_js_chunks` can decide AST retention without a second
     /// full-tree visit.
     pub has_rewritable_specifier: bool,
     pub runtime_facts: ChunkRuntimeFacts,
-}
-
-pub struct DeclarationRecord {
-    pub line: Option<usize>,
-    pub names: Vec<String>,
-    pub kind: TopLevelDeclarationKind,
 }
 
 enum PrimitiveExportSource {
@@ -257,12 +235,7 @@ fn primitive_value(expression: &Expr) -> Option<PrimitiveValue> {
             kinds: PrimKinds::NONE,
             copies: BTreeSet::from([id.to_id()]),
         }),
-        Expr::Bin(binary)
-            if matches!(
-                binary.op,
-                BinaryOp::LogicalAnd | BinaryOp::LogicalOr | BinaryOp::NullishCoalescing
-            ) =>
-        {
+        Expr::Bin(binary) if binary.op.may_short_circuit() => {
             Some(primitive_value(&binary.left)?.join(primitive_value(&binary.right)?))
         }
         Expr::Cond(cond) => Some(primitive_value(&cond.cons)?.join(primitive_value(&cond.alt)?)),
@@ -317,11 +290,7 @@ fn collect_primitive_export_candidates(
     bindings: &mut BTreeMap<Id, PrimitiveValue>,
     exports: &mut BTreeMap<String, Vec<Option<PrimitiveExportSource>>>,
 ) {
-    let declaration = match item {
-        ModuleItem::Stmt(Stmt::Decl(decl)) => Some(decl),
-        ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(decl)) => Some(&decl.decl),
-        _ => None,
-    };
+    let declaration = item_decl(item);
     if let Some(Decl::Var(var)) = declaration
         && matches!(var.kind, VarDeclKind::Const | VarDeclKind::Var)
     {
@@ -360,9 +329,7 @@ fn collect_primitive_export_candidates(
                         if specifier.is_type_only {
                             continue;
                         }
-                        let name = module_export_name(
-                            specifier.exported.as_ref().unwrap_or(&specifier.orig),
-                        );
+                        let name = public_export_name(specifier);
                         let source = if let Some(source) = &named.src {
                             named
                                 .with
@@ -461,7 +428,6 @@ pub fn analyze_program_shallow(parsed: &ParsedJsModule) -> ProgramAnalysis {
     }
     let ModuleScanVisitor {
         dynamic_import_count,
-        observable_module_effect,
         has_rewritable_specifier,
         has_cjs_interop: visitor_has_cjs_interop,
         has_own_cjs_export_surface: visitor_has_own_cjs_export_surface,
@@ -496,20 +462,7 @@ pub fn analyze_program_shallow(parsed: &ParsedJsModule) -> ProgramAnalysis {
                 ModuleItem::ModuleDecl(ModuleDecl::TsExportAssignment(_))
             )
         });
-    for (item_index, item) in parsed.module.body.iter().enumerate() {
-        let kind = match item {
-            ModuleItem::ModuleDecl(ModuleDecl::TsImportEquals(_)) => {
-                Some(InteropUseKind::TsImportEquals)
-            }
-            ModuleItem::ModuleDecl(ModuleDecl::TsExportAssignment(_)) => {
-                Some(InteropUseKind::TsExportAssignment)
-            }
-            _ => None,
-        };
-        if let Some(kind) = kind {
-            interop_uses.push((item_index, item.span(), kind, None));
-        }
-    }
+    push_ts_interop_uses(&parsed.module.body, &mut interop_uses);
 
     let census_sites = interop_uses
         .iter()
@@ -684,12 +637,7 @@ pub fn analyze_program_shallow(parsed: &ParsedJsModule) -> ProgramAnalysis {
             for specifier in &named.specifiers {
                 if let ExportSpecifier::Named(named_specifier) = specifier {
                     export_aliases.push(ExportAliasRecord {
-                        exported: module_export_name(
-                            named_specifier
-                                .exported
-                                .as_ref()
-                                .unwrap_or(&named_specifier.orig),
-                        ),
+                        exported: public_export_name(named_specifier),
                         line: line_index.line_for_span(named.span),
                         local: Some(module_export_name(&named_specifier.orig)),
                     });
@@ -717,7 +665,7 @@ pub fn analyze_program_shallow(parsed: &ParsedJsModule) -> ProgramAnalysis {
         }
 
         if let Some((kind, names)) = classify_top_level_decl(item) {
-            declarations.push(DeclarationRecord {
+            declarations.push(KeptTopLevelDeclarationRecord {
                 line: item_line(&line_index, item),
                 names,
                 kind,
@@ -732,35 +680,15 @@ pub fn analyze_program_shallow(parsed: &ParsedJsModule) -> ProgramAnalysis {
         && !runtime_facts.has_own_cjs_export_surface
         && !dynamic_scope
     {
-        let stable_bindings = primitive_bindings
-            .into_iter()
-            .filter(|(id, _)| {
-                binding_declarations.get(id) == Some(&1) && !binding_writes.contains(id)
-            })
-            .collect::<BTreeMap<_, _>>();
-        let mut resolver = StableValueResolver {
-            bindings: &stable_bindings,
-            imported_bindings: &primitive_imported_bindings,
-            resolved: BTreeMap::new(),
-        };
-        for (name, sources) in primitive_exports {
-            let [Some(source)] = sources.as_slice() else {
-                continue;
-            };
-            let value = match source {
-                PrimitiveExportSource::Value(value) => {
-                    let Some((kinds, imports)) = resolver.resolve(value) else {
-                        continue;
-                    };
-                    StableExportValue::Local { kinds, imports }
-                }
-                PrimitiveExportSource::ReExport { source, export } => StableExportValue::ReExport {
-                    source: source.clone(),
-                    export: export.clone(),
-                },
-            };
-            runtime_facts.stable_export_values.insert(name, value);
-        }
+        runtime_facts
+            .stable_export_values
+            .extend(stable_export_values(
+                primitive_bindings,
+                &primitive_imported_bindings,
+                primitive_exports,
+                &binding_declarations,
+                &binding_writes,
+            ));
     }
 
     ProgramAnalysis {
@@ -770,17 +698,77 @@ pub fn analyze_program_shallow(parsed: &ParsedJsModule) -> ProgramAnalysis {
         declarations,
         side_effect_count,
         dynamic_import_count,
-        observable_module_effect,
         has_rewritable_specifier,
         runtime_facts,
     }
+}
+
+/// TypeScript `import =` / `export =` items as interop uses.
+fn push_ts_interop_uses(
+    body: &[ModuleItem],
+    interop_uses: &mut Vec<(usize, Span, InteropUseKind, Option<String>)>,
+) {
+    for (item_index, item) in body.iter().enumerate() {
+        let kind = match item {
+            ModuleItem::ModuleDecl(ModuleDecl::TsImportEquals(_)) => {
+                Some(InteropUseKind::TsImportEquals)
+            }
+            ModuleItem::ModuleDecl(ModuleDecl::TsExportAssignment(_)) => {
+                Some(InteropUseKind::TsExportAssignment)
+            }
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            interop_uses.push((item_index, item.span(), kind, None));
+        }
+    }
+}
+
+/// Exported names whose value is a primitive stable for the whole program:
+/// a once-declared, never-written local or a single re-export.
+fn stable_export_values(
+    primitive_bindings: BTreeMap<Id, PrimitiveValue>,
+    primitive_imported_bindings: &BTreeMap<Id, String>,
+    primitive_exports: BTreeMap<String, Vec<Option<PrimitiveExportSource>>>,
+    binding_declarations: &BTreeMap<Id, usize>,
+    binding_writes: &BTreeSet<Id>,
+) -> BTreeMap<String, StableExportValue> {
+    let mut values = BTreeMap::new();
+    let stable_bindings = primitive_bindings
+        .into_iter()
+        .filter(|(id, _)| binding_declarations.get(id) == Some(&1) && !binding_writes.contains(id))
+        .collect::<BTreeMap<_, _>>();
+    let mut resolver = StableValueResolver {
+        bindings: &stable_bindings,
+        imported_bindings: primitive_imported_bindings,
+        resolved: BTreeMap::new(),
+    };
+    for (name, sources) in primitive_exports {
+        let [Some(source)] = sources.as_slice() else {
+            continue;
+        };
+        let value = match source {
+            PrimitiveExportSource::Value(value) => {
+                let Some((kinds, imports)) = resolver.resolve(value) else {
+                    continue;
+                };
+                StableExportValue::Local { kinds, imports }
+            }
+            PrimitiveExportSource::ReExport { source, export } => StableExportValue::ReExport {
+                source: source.clone(),
+                export: export.clone(),
+            },
+        };
+        values.insert(name, value);
+    }
+    values
 }
 
 pub fn build_chunk_manifest_from_analysis(
     chunk_id: &str,
     entry_file: &str,
     source_path: &str,
-    analysis: &ProgramAnalysis,
+    analysis: ProgramAnalysis,
 ) -> ChunkAnalysisReport {
     let declared_names: HashSet<&String> = analysis
         .declarations
@@ -797,16 +785,6 @@ pub fn build_chunk_manifest_from_analysis(
         })
         .cloned()
         .collect::<Vec<_>>();
-    let kept_top_level_declarations = analysis
-        .declarations
-        .iter()
-        .map(|declaration| KeptTopLevelDeclarationRecord {
-            line: declaration.line,
-            names: declaration.names.clone(),
-            kind: declaration.kind,
-        })
-        .collect::<Vec<_>>();
-
     ChunkAnalysisReport {
         chunk_id: chunk_id.to_string(),
         source_path: source_path.to_string(),
@@ -829,11 +807,11 @@ pub fn build_chunk_manifest_from_analysis(
             file: entry_file.to_string(),
             role: FileRole::Entry,
         }],
-        imports: analysis.imports.clone(),
-        export_aliases: analysis.export_aliases.clone(),
+        imports: analysis.imports,
+        export_aliases: analysis.export_aliases,
         unresolved_exports,
-        kept_top_level_declarations,
-        runtime_facts: analysis.runtime_facts.clone(),
+        kept_top_level_declarations: analysis.declarations,
+        runtime_facts: analysis.runtime_facts,
     }
 }
 
@@ -858,13 +836,7 @@ fn describe_import(line_index: &SourceLineIndex, decl: &ImportDecl) -> ImportRec
                 },
                 ImportSpecifier::Named(named) => ImportSpecifierRecord {
                     kind: ImportSpecifierKind::Named,
-                    imported: Some(
-                        named
-                            .imported
-                            .as_ref()
-                            .map(module_export_name)
-                            .unwrap_or_else(|| named.local.sym.to_string()),
-                    ),
+                    imported: Some(imported_export_name(named)),
                     local: named.local.sym.to_string(),
                 },
             })
@@ -890,25 +862,17 @@ fn item_line(line_index: &SourceLineIndex, item: &ModuleItem) -> Option<usize> {
 ///
 /// - `dynamic_import_count`: number of `import(...)` call expressions
 ///   anywhere in the module.
-/// - `observable_module_effect`: any `new …(…)` or any `window.*` /
-///   `document.*` member access; matches the previous
-///   `ObservableTopLevelEffectCollector` exactly.
 /// - `has_rewritable_specifier`: any `import`, `export … from`,
-///   `import(…literal)`, or `new Worker(…literal)` /
-///   `new SharedWorker(…literal)` whose source literal is a relative
-///   module path (`.` / `/` prefix). Mirrors `rewrite_source`'s gate
-///   so `prepare_js_chunks` can drop the AST when no rewrite is
-///   possible.
+///   `import(…literal)`, direct literal `import.meta.require(…literal)`,
+///   or `new Worker(…literal)` / `new SharedWorker(…literal)` whose
+///   source literal is a relative module path (`.` / `/` prefix).
+///   Mirrors the pass-through rewriter's gate so `prepare_js_chunks`
+///   can drop the AST when no rewrite is possible.
 ///
-/// Replaces three independent module-level `Visit` impls that each
-/// walked the full module — one `visit_with` per concern. Concerns
-/// here are independent: their hooks set distinct fields and never
-/// short-circuit each other.
 #[derive(Default)]
 struct ModuleScanVisitor {
     resources: Vec<RuntimeResourceUse>,
     dynamic_import_count: usize,
-    observable_module_effect: bool,
     has_rewritable_specifier: bool,
     has_cjs_interop: bool,
     has_own_cjs_export_surface: bool,
@@ -965,18 +929,13 @@ impl Visit for ModuleScanVisitor {
         node.visit_children_with(self);
     }
 
-    fn visit_for_in_stmt(&mut self, node: &ForInStmt) {
-        if let ForHead::Pat(pattern) = &node.left {
+    /// A destructuring loop head writes the bindings it names; declarator heads
+    /// bind through their own declarator visits.
+    fn visit_for_head(&mut self, head: &ForHead) {
+        if let ForHead::Pat(pattern) = head {
             record_pat_write(pattern, self);
         }
-        node.visit_children_with(self);
-    }
-
-    fn visit_for_of_stmt(&mut self, node: &ForOfStmt) {
-        if let ForHead::Pat(pattern) = &node.left {
-            record_pat_write(pattern, self);
-        }
-        node.visit_children_with(self);
+        head.visit_children_with(self);
     }
 
     fn visit_with_stmt(&mut self, node: &WithStmt) {
@@ -1024,14 +983,10 @@ impl Visit for ModuleScanVisitor {
             && let Expr::Member(member) = callee.unwrap_parens()
             && is_import_meta_require_member(member)
         {
+            self.has_rewritable_specifier =
+                self.has_rewritable_specifier || has_path_argument(node);
             self.direct_call_members.insert(member.span.lo.0);
-            let literal = match node.args.as_slice() {
-                [arg] if arg.spread.is_none() => match arg.expr.unwrap_parens() {
-                    Expr::Lit(Lit::Str(value)) => Some(str_value(value)),
-                    _ => None,
-                },
-                _ => None,
-            };
+            let literal = single_string_argument(node);
             let kind = if literal.is_some() {
                 InteropUseKind::ImportMetaRequireLiteralCall
             } else {
@@ -1044,13 +999,7 @@ impl Visit for ModuleScanVisitor {
             && let Expr::Call(inner) = callee.unwrap_parens()
             && is_eval_of_require(inner, self.unresolved_context)
         {
-            let literal = match node.args.as_slice() {
-                [arg] if arg.spread.is_none() => match arg.expr.unwrap_parens() {
-                    Expr::Lit(Lit::Str(value)) => Some(str_value(value)),
-                    _ => None,
-                },
-                _ => None,
-            };
+            let literal = single_string_argument(node);
             let kind = if literal.is_some() {
                 InteropUseKind::EvaluatedRequireLiteralCall
             } else {
@@ -1081,13 +1030,7 @@ impl Visit for ModuleScanVisitor {
         }
         if matches!(node.callee, Callee::Import(_)) {
             self.dynamic_import_count += 1;
-            let literal = match node.args.first() {
-                Some(arg) if arg.spread.is_none() => match arg.expr.unwrap_parens() {
-                    Expr::Lit(Lit::Str(value)) => Some(str_value(value)),
-                    _ => None,
-                },
-                _ => None,
-            };
+            let literal = node.args.first().and_then(unspread_string_argument);
             self.resources.push(RuntimeResourceUse {
                 kind: RuntimeResourceKind::DynamicImport,
                 specifier: literal.clone(),
@@ -1098,36 +1041,36 @@ impl Visit for ModuleScanVisitor {
                 InteropUseKind::DynamicImport,
                 literal,
             ));
-            if !self.has_rewritable_specifier && dynamic_import_relative_specifier(node).is_some() {
-                self.has_rewritable_specifier = true;
-            }
+            self.has_rewritable_specifier =
+                self.has_rewritable_specifier || has_path_argument(node);
         }
         node.visit_children_with(self);
     }
 
     fn visit_new_expr(&mut self, node: &NewExpr) {
-        self.observable_module_effect = true;
-        if let Expr::Ident(callee) = &*node.callee {
-            let args = node.args.as_deref().unwrap_or_default();
-            let kind = if callee.sym == *"Worker" || callee.sym == *"SharedWorker" {
-                Some(RuntimeResourceKind::Worker)
-            } else if callee.sym == *"URL" && args.get(1).is_some_and(|arg| {
-                matches!(&*arg.expr, Expr::Member(member)
-                    if matches!(&*member.obj, Expr::MetaProp(meta) if meta.kind == MetaPropKind::ImportMeta)
-                    && matches!(&member.prop, MemberProp::Ident(property) if property.sym == *"url"))
-            }) {
-                Some(RuntimeResourceKind::Url)
-            } else { None };
-            if let Some(kind) = kind {
-                let specifier = args.first().and_then(|arg| match &*arg.expr {
-                    Expr::Lit(Lit::Str(value)) if arg.spread.is_none() => Some(str_value(value)),
-                    _ => None,
-                });
-                self.resources.push(RuntimeResourceUse { kind, specifier });
+        let args = node.args.as_deref().unwrap_or_default();
+        let kind = if is_worker_constructor(node) {
+            Some(RuntimeResourceKind::Worker)
+        } else if matches!(&*node.callee, Expr::Ident(callee) if callee.sym == *"URL")
+            && args
+                .get(1)
+                .is_some_and(|arg| is_dotted_import_meta_property(&arg.expr, "url"))
+        {
+            Some(RuntimeResourceKind::Url)
+        } else {
+            None
+        };
+        if let Some(kind) = kind {
+            let specifier = args.first().and_then(|arg| match &*arg.expr {
+                Expr::Lit(Lit::Str(value)) if arg.spread.is_none() => Some(str_value(value)),
+                _ => None,
+            });
+            if kind == RuntimeResourceKind::Worker
+                && specifier.as_deref().is_some_and(is_path_specifier)
+            {
+                self.has_rewritable_specifier = true;
             }
-        }
-        if !self.has_rewritable_specifier && worker_relative_specifier(node).is_some() {
-            self.has_rewritable_specifier = true;
+            self.resources.push(RuntimeResourceUse { kind, specifier });
         }
         node.visit_children_with(self);
     }
@@ -1164,11 +1107,6 @@ impl Visit for ModuleScanVisitor {
                     .push((self.item_index, node.span, kind, None));
             }
         }
-        if !self.observable_module_effect
-            && member_root_sym(&node.obj).is_some_and(|sym| sym == "window" || sym == "document")
-        {
-            self.observable_module_effect = true;
-        }
         if matches!(&*node.obj, Expr::MetaProp(meta) if meta.kind == MetaPropKind::ImportMeta) {
             if !member_is_named(node, "require") {
                 // Keep unknown computed access distinct from a fixed other
@@ -1202,7 +1140,7 @@ impl Visit for ModuleScanVisitor {
     }
 
     fn visit_import_decl(&mut self, node: &ImportDecl) {
-        if !self.has_rewritable_specifier && is_relative_specifier(&str_value(&node.src)) {
+        if !self.has_rewritable_specifier && is_path_literal(&node.src) {
             self.has_rewritable_specifier = true;
         }
         // Import specifiers only name the provider interface and establish
@@ -1212,7 +1150,7 @@ impl Visit for ModuleScanVisitor {
     fn visit_named_export(&mut self, node: &NamedExport) {
         if !self.has_rewritable_specifier
             && let Some(src) = &node.src
-            && is_relative_specifier(&str_value(src))
+            && is_path_literal(src)
         {
             self.has_rewritable_specifier = true;
         }
@@ -1230,7 +1168,7 @@ impl Visit for ModuleScanVisitor {
     }
 
     fn visit_export_all(&mut self, node: &ExportAll) {
-        if !self.has_rewritable_specifier && is_relative_specifier(&str_value(&node.src)) {
+        if !self.has_rewritable_specifier && is_path_literal(&node.src) {
             self.has_rewritable_specifier = true;
         }
     }
@@ -1240,6 +1178,24 @@ impl Visit for ModuleScanVisitor {
 mod tests {
     use super::*;
     use swc_common::GLOBALS;
+
+    #[test]
+    fn dynamic_import_keeps_literal_with_options() {
+        GLOBALS.set(&Default::default(), || {
+            let parsed = js_ast::parse_js_module(
+                "fixture.js",
+                "import(('./data.json'), { with: { type: 'json' } });",
+            )
+            .expect("parse import options");
+            let facts = analyze_program_shallow(&parsed).runtime_facts;
+            let import = facts
+                .interop_uses
+                .iter()
+                .find(|use_| use_.kind == InteropUseKind::DynamicImport)
+                .expect("dynamic import site");
+            assert_eq!(import.specifier.as_deref(), Some("./data.json"));
+        });
+    }
 
     #[test]
     fn folds_constant_string_expressions() {
@@ -1256,7 +1212,7 @@ mod tests {
         ] {
             GLOBALS.set(&Default::default(), || {
                 let parsed =
-                    js_ast::parse_js_module("fixture.js", &format!("({source});")).expect("parse");
+                    js_ast::parse_js_module("fixture.js", format!("({source});")).expect("parse");
                 let ModuleItem::Stmt(Stmt::Expr(statement)) = &parsed.module.body[0] else {
                     panic!("expression statement");
                 };

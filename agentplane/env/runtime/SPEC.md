@@ -1,11 +1,10 @@
 # Environment Runtime
 
 Environment Runtime owns one Sandbox environment lifetime: identity, bootstrap, environment lock,
-incarnation seal, Gateway-facing control, Session management, retained records, journals, native
+incarnation seal, proxy-facing control, Session management, retained records, journals, native
 harness controllers, History delivery and Execution. Components have direct dependencies and
-independent COSI observations inside Runtime's single engine. The public `EnvironmentRuntime` API
-retains both environment and Session operations. A future independent Session domain and storage
-model remain separate design work.
+independent COSI observations inside Runtime's single engine. The `EnvironmentRuntime` API carries
+Sandbox lifecycle and process diagnostics; `HarnessHost` carries Session creation, commands and status.
 
 ## Durable state and recovery
 
@@ -34,6 +33,14 @@ retain their existing paths, and Codex shares `StateDir/codex/`. Journal transac
 publication or corresponding native writes. Model/reasoning changes, terminal receipts and the
 effective configuration checkpoint commit together. Native adapters read committed configuration.
 Dispatched commands without a committed outcome remain uncertain and are not replayed.
+Codex `turn/start` can accept an input into a running turn without delivering it. Runtime supplies
+the command ID as `clientUserMessageId` and confirms delivery from the matching user-message item
+or paginated native history. Incomplete, ambiguous or legacy history without that identity does
+not settle an input.
+
+Codex turn-start replies and notifications share one durable turn boundary per native turn ID.
+A delayed notification for a recorded turn retains its native evidence without starting that
+turn again, including after another turn becomes active or the adapter is replaced.
 
 Startup reconstructs retained records and journals before exposing schedulable Session state.
 An unsuccessful Session reservation write revokes admission and fails Runtime while holding the
@@ -90,15 +97,34 @@ At the exact Sealing barrier, each Session closes admission for all new command 
 same lock as journal admission and sealing. The Session lifecycle status reports
 `AdmissionClosed` for its observed environment generation only after this live gate closes and
 accepted commands are settled.
+A seal worker checks its exact shutdown revision under this lock before closing the gate;
+obsolete shutdown work cannot close or seal a reopened successor.
 An exact-turn interrupt may enter during halt before that cutoff; an identical admitted command
 can return its original receipt afterward. A failed settlement or seal leaves the gate closed.
 The live gate reopens only after a successor journal reopen and its acknowledgement and seal
 publication succeed for the current Running incarnation; same-incarnation re-entry stays closed.
 
-External authentication, Sandbox/incarnation authorization and Gateway epochs remain in
-`runtime/control`. Direct Session admission uses that authority and Runtime's gate. `CreateSession`
-acknowledges a durable reservation, without promising process readiness. Model lookup occurs outside
-the gate; the reservation rechecks the epoch and accepted revision before its retained write.
+External authentication and Sandbox/incarnation/boot authorization remain in `runtime/control`.
+The Sandbox Controller's authenticated `observe_only` state watch is the source of the Runtime's
+workload incarnation UID. It must name the current Pod or virt-launcher Pod;
+the Runtime reserves that UID and completes its ordinary lifecycle adoption before sending the
+first facts snapshot. The Runtime listener serves before this observation, and each Runtime
+process creates a fresh boot ID. Once bound, the UID cannot change during that process lifetime,
+including after a failed or uncertain adoption callback; reconnects may settle only the same UID.
+This lets a replacement workload restore retained state without allowing a proxy to select or
+advance the workload identity. The Controller can open only passive watches with its exact SPIFFE
+identity; every control and Executor call requires the exact
+`spiffe://agentplane/runtime-proxy` service SVID. The retired
+`spiffe://agentplane/runner-gateway` and the Sessions SVID have no direct Runtime grant.
+
+Proxy calls authorize against the Controller-bound incarnation and this Runtime boot,
+independently of proxy state-watch lifetime. Any authenticated Environments proxy replica may call;
+watch loss and same-incarnation observer replacement do not revoke that authority or cancel
+Runtime-owned admitted work. A changed Sandbox UID, incarnation UID, or boot ID invalidates it.
+Proxy watches may observe only the already-bound incarnation and cannot establish or replace it.
+Direct Session admission uses that authority and Runtime's gate. `CreateSession` acknowledges a durable
+reservation, without promising process readiness. Model lookup occurs outside the gate; the
+reservation rechecks its authorization and accepted revision before its retained write.
 Claude model lookup uses the local gRPC `model_config_target` without a bearer; the egress
 sidecar authenticates the upstream connection with the Sandbox's SVID.
 Accepted setup may finish after new admission closes. Canceling a setup's bootstrap waiter does
@@ -116,8 +142,10 @@ Adoption and conditional Quiesce pass a typed in-process request to the Runtime-
 coordinator and wait for that operation's completion. Close observes the coordinator's live COSI
 status for its exact closing generation. Transition requests and completions remain private handoffs.
 Each blocking boundary runs in an owned worker so component observation continues.
-A canceled watch epoch ends future adoption stages but does not release a successor until accepted
-Execution starts and their fences settle. Repeated Quiesce preserves a healthy desired generation;
+A canceled observation stream ends future adoption stages but does not release a successor until accepted
+Execution starts and their fences settle. During first-incarnation startup, a canceled native launch
+that has joined and fenced its exact process attempt can be retried for that same incarnation;
+an unproved or failed fence keeps admission closed. Repeated Quiesce preserves a healthy desired generation;
 only a failure for that exact generation can trigger retry.
 
 Quiesce selects the durable incarnation seal before publishing the draining revision. Native-stop
@@ -136,24 +164,26 @@ cannot complete the environment barrier.
 The journal remains the durable seal authority, so recovery rechecks it and the fresh cleanup
 proofs before publishing status. History sends final entries and seals, persists the
 acknowledgements, and satisfies delivery only at each exact sealed cursor. The Session lifecycle
-controller observes the retained acknowledgement and reports `Delivered` for the matching committed
-seal UID, cursor and environment generation. The environment aggregate completes only when every
-Session in the inventory reports delivery for that generation.
+controller reports the retained acknowledgement alongside the seal in its generation-qualified
+status. The environment aggregate completes only when that status proves a sealed acknowledgement
+at the exact cursor of each Session's current seal.
 
 Ordinary Close without a seal drains local work and creates no seal. Close preserving a seal waits
 for exact durable acknowledgements. Runtime first settles any accepted transition and fence before
 publishing Closing; it joins History before journals close, stops/joins the engine, joins workers,
 closes journals, fences the Pod PID namespace when applicable and releases its owner last.
-The Runtime Close status reports the ordered stage and any failure; it is never persisted.
-`ReadyToJoin` is permission to finish those steps, not successful owner release. Coordinator exit
-wakes callers before joining workers, preventing a shutdown worker from waiting on a transition
-caller that is itself waiting for engine exit. Joined workers and exact fences still determine
-whether cleanup is proved; coordinator restart never replays accepted work.
+The Close worker reads the generation-qualified component status and returns its result after
+cleanup. The lifecycle guard propagates engine cancellation to the operation coordinator before
+COSI joins its controllers. The coordinator wakes callers before joining its worker so Close can
+take the transition mutex and return on engine failure. Joined workers and exact fences determine whether
+cleanup is proved. Controller restart never replays accepted work.
 
 Concurrent Close callers share one accepted worker. Caller cancellation ends only that wait.
 Session recovery or History failure closes admission and starts cleanup without manufacturing a
-seal. Failed native cleanup, engine failure or failed sealed delivery retains ownership. A terminal
-bootstrap error is a settled durable outcome and does not by itself mean cleanup failed.
+seal. During shutdown, a control-command lookup against a failed journal does not block native halt
+and process cleanup. The journal remains failed for durable writes and sealing. Failed native
+cleanup, engine failure or failed sealed delivery retains ownership. A terminal bootstrap error is
+a settled durable outcome and does not by itself mean cleanup failed.
 
 The [lifecycle contract](docs/lifecycle.md) and [COSI map](docs/cosi.md) describe the barriers and
 resource writers. The [public control contract](docs/control.md) describes caller-visible behavior.
@@ -198,3 +228,43 @@ VM service configuration is mounted at `/run/agentplane/config/environment-runti
 launch identity at `/run/agentplane/sandbox/launch.json`. `--vm-resource-properties` remains the
 systemd prestart interface for calculating the resource envelope. Native protocol probing and the
 live Execution owner determine readiness independently of a previously published observation.
+
+`codex.turn_diff_notifications` controls aggregate diff notifications on the shared Codex
+app-server connection. It defaults to disabled; explicit `true` enables capture for all
+Codex Sessions in the environment. This startup setting takes effect when Runtime initializes
+the connection. Disabled notifications never enter the Session journal or History.
+
+`log_level` is an optional startup log threshold (`debug`, `info`, `warn`, or `error`); omission
+keeps `info`. The first latched Session journal failure emits an error record with its transaction
+phase, SQLite error code when available, source ID, path, PID, and path device/inode observations
+at open and failure. Debug level adds the caller stack. Later calls reporting the same failed
+journal do not repeat these diagnostics. Path observations do not identify a lock holder or prove
+which inode an existing SQLite descriptor references. Diagnostics do not include event payloads
+or SQL arguments and do not alter failure, retry, admission or cleanup policy.
+
+## HarnessHost
+
+The Runtime serves `agentplane.harness_host.HarnessHost` on its existing control listener with
+its existing peer, Sandbox incarnation and boot authorization. Session RPCs are served only by
+HarnessHost, sharing durable creation, command admission and lifecycle fences: quiesce drains
+admissions before stopping native work,
+and successful prepare-suspend excludes in-flight admissions and refuses new ones.
+
+`HarnessHost.ListSessions` returns `agentplane.harness_host.Session`. Each hosted Session reports
+its active turn ID,
+count of host-admitted commands not yet applied or otherwise settled, setup state, and harness
+attachment (detached, starting or attached). Attachment is per Session even when a native process
+is shared. Its optional failure cursor names the last launch failure or unexpected exit since the
+last `HarnessStarted`; setup failures remain in setup state. The failure survives Runtime restart.
+
+`WatchSessions` begins with snapshot upserts and `CaughtUp`, then emits changed Sessions and
+checkpoints from Runtime change notifications. Intermediate states may coalesce; there is no
+polling or historical replay. A reconnect rebuilds the small per-Sandbox inventory from a fresh
+snapshot, without a resume token. Harness process diagnostics remain in `EnvironmentRuntime.GetStatus`.
+
+Both status RPCs send `x-agentplane-harness-host-session-version: 1` in initial metadata. Readers
+must require this version before accepting status, and before receiving any watch frame: earlier
+Runtimes used incompatible `SessionSummary` fields at the same numbers. The Environments proxy
+checks the upstream watch header before decoding frames and forwards the version to its callers.
+Missing, duplicate or unsupported versions fail with `FailedPrecondition`. An older proxy does not
+forward the marker, so a reader must treat that route as unobserved too.

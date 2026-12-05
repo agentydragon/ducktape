@@ -1,0 +1,289 @@
+syntax = "proto3";
+
+package platform_sessions.provider;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// Control-plane operations for a provider process. A process can serve one or more configured
+// instances of one provider. Provider routes themselves use the separate private HTTP data plane.
+service SessionProviderControl {
+  // Returns process identity, all configured instances, their capabilities and accepted
+  // session-import formats. This reads local configuration and does not contact upstreams.
+  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+
+  // Returns locally known durable session state. This does not contact the upstream or imply that
+  // the session is currently usable; callers use Probe for a fresh verification.
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+
+  // Validates and installs a provider-specific exported session candidate. Implementations must
+  // validate the candidate with the upstream before persisting it. Candidate bytes are write-only:
+  // never echo them in any result, status snapshot, log, or metric.
+  // This operation can exchange or rotate upstream credentials. A caller that loses the response
+  // after dispatch must obtain a fresh export before another import. No result history or replay
+  // protection is provided: each explicit submission can consume the candidate again.
+  rpc ImportSession(ImportSessionRequest) returns (ImportSessionResponse);
+
+  // Performs one provider-defined session verification. A successful result means the provider
+  // confirmed authentication, not merely that an HTTP request succeeded. A probe may rotate
+  // credentials, which the provider must persist before returning a completed result.
+  // A caller must not automatically repeat a call whose outcome was lost after dispatch.
+  rpc Probe(ProbeRequest) returns (ProbeResponse);
+
+  // Completes an owner-operated graphical sign-in. The provider verifies the resulting
+  // upstream session and persists it before reporting success. The gateway never retries a
+  // call whose outcome was lost; the owner can request a fresh status and finish again.
+  rpc FinishInteractiveSignIn(FinishInteractiveSignInRequest) returns (FinishInteractiveSignInResponse);
+}
+
+message InstanceRef {
+  // Stable provider identifier, such as "blueshield".
+  string provider_id = 1;
+  // Stable configured instance identifier within this provider process.
+  string instance_id = 2;
+}
+
+message GetInfoRequest {}
+
+message GetInfoResponse {
+  // Stable process-level identity and the complete set of currently configured instances.
+  ProviderInfo provider = 1;
+}
+
+message ProviderInfo {
+  string provider_id = 1;
+  string display_name = 2;
+  repeated ProviderInstanceInfo instances = 4;
+}
+
+message ProviderInstanceInfo {
+  string instance_id = 1;
+  reserved 2;
+  reserved "routes";
+  // Origin-relative HTTP data-plane path serving this instance's OpenAPI document, when available.
+  optional string openapi_document_path = 3;
+  repeated SessionImportFormat accepted_session_import_formats = 4;
+  // Provider-authored owner guidance for exporting and importing a session. Text is presentation
+  // only and must not contain credentials, upstream response bodies, or member data.
+  repeated ExportInstruction instructions = 6;
+  // Optional public sign-in page for this instance. Must be an absolute HTTPS URL without
+  // userinfo or credentials. Owner UIs omit unsafe URLs.
+  optional string login_url = 7;
+  // Presence advertises an owner-operated browser on the fixed provider path
+  // /internal/interactive-sign-in/{instance_id}. No provider-selected URL is accepted.
+  InteractiveSignIn interactive_sign_in = 8;
+}
+
+message InteractiveSignIn {}
+
+message FinishInteractiveSignInRequest {
+  InstanceRef instance = 1;
+}
+
+message FinishInteractiveSignInResponse {
+  InstanceRef instance = 1;
+  // Source is PROBE_SOURCE_VERIFY. A verified result requires durable provider state.
+  ProbeResult result = 2;
+}
+
+message ExportInstruction {
+  // Owner guidance for exporting a session.
+  string text = 1;
+  // Optional export command for the owner to copy. The service must never execute it.
+  optional string command = 2;
+}
+
+message SessionImportFormat {
+  // MIME type of the submitted candidate bytes, such as application/json.
+  string media_type = 1;
+}
+
+message GetSessionRequest {
+  InstanceRef instance = 1;
+}
+
+message GetSessionResponse {
+  InstanceRef instance = 1;
+  SessionSnapshot snapshot = 2;
+}
+
+// Snapshot of durable, locally known state. It is not a lease, fencing token, or promise that a
+// remote session remains valid beyond the time of the last successful verification.
+message SessionSnapshot {
+  oneof status {
+    KnownSession known = 1;
+    SessionStorageError storage_error = 2;
+  }
+  // Absent until this process has completed a probe. A failed RPC transport is not a completed
+  // probe and therefore does not create a ProbeResult.
+  ProbeResult last_probe = 3;
+  // Most recent successful authentication verification, even if a later probe failed.
+  google.protobuf.Timestamp last_verified_at = 4;
+  // Time at which the current session candidate was durably imported, when known.
+  google.protobuf.Timestamp imported_at = 5;
+  // Optional provider-authored owner guidance. It is presentation only; typed state and probe
+  // results remain authoritative. Never put credentials, upstream bodies, or member data here.
+  OwnerPresentation owner_presentation = 6;
+}
+
+message KnownSession {
+  // UNSPECIFIED is invalid; callers must treat unknown future states conservatively.
+  SessionState state = 1;
+  // Required time at which the provider last changed this locally known state.
+  google.protobuf.Timestamp state_changed_at = 2;
+}
+
+message SessionStorageError {
+  // The transition time may be unavailable when the provider cannot read its state.
+  google.protobuf.Timestamp state_changed_at = 1;
+}
+
+message OwnerPresentation {
+  // Owner-facing status text.
+  string message = 1;
+  // Optional owner-facing help text.
+  optional string help = 2;
+}
+
+enum SessionState {
+  SESSION_STATE_UNSPECIFIED = 0;
+  SESSION_STATE_NO_SESSION = 1;
+  SESSION_STATE_UNVERIFIED = 2;
+  SESSION_STATE_VERIFIED = 3;
+  SESSION_STATE_REAUTHENTICATION_REQUIRED = 4;
+  SESSION_STATE_CHALLENGE_REQUIRED = 5;
+  // Use when an ambiguous upstream interaction may have changed credentials and local state
+  // cannot establish which session is current. Do not infer that retrying is safe.
+  SESSION_STATE_OUTCOME_UNKNOWN = 6;
+}
+
+message ImportSessionRequest {
+  InstanceRef instance = 1;
+  // All fields are required. An undeclared but complete format or a well-formed candidate rejected
+  // by the provider uses the typed CandidateRejected result. An invalid request envelope uses the
+  // INVALID_ARGUMENT gRPC status.
+  string media_type = 2;
+  // May contain reusable credentials, up to 65,536 bytes. Never include this field in logs,
+  // errors, or telemetry.
+  bytes candidate = 4;
+}
+
+message ImportSessionResponse {
+  InstanceRef instance = 1;
+  oneof outcome {
+    google.protobuf.Empty installed = 2;
+    CandidateRejected rejected = 3;
+    google.protobuf.Empty reauthentication_required = 4;
+    google.protobuf.Empty challenge_required = 5;
+    UpstreamUnavailable upstream_unavailable = 6;
+    OperationOutcomeUnknown outcome_unknown = 7;
+    ImportFailure failure = 8;
+  }
+}
+
+// A definite import failure. An operation with unresolved credential rotation must instead
+// return OperationOutcomeUnknown. Never include response bodies or member data.
+message ImportFailure {
+  ImportFailureReason reason = 1;
+  // Present only for UPSTREAM_HTTP_ERROR and restricted to HTTP status codes 100 through 599.
+  optional uint32 upstream_http_status = 2;
+}
+
+enum ImportFailureReason {
+  IMPORT_FAILURE_REASON_UNSPECIFIED = 0;
+  IMPORT_FAILURE_REASON_INVALID_RESPONSE = 1;
+  IMPORT_FAILURE_REASON_UPSTREAM_HTTP_ERROR = 2;
+  IMPORT_FAILURE_REASON_STORAGE_ERROR = 3;
+}
+
+message CandidateRejected {
+  CandidateRejectionReason reason = 1;
+}
+
+enum CandidateRejectionReason {
+  CANDIDATE_REJECTION_REASON_UNSPECIFIED = 0;
+  CANDIDATE_REJECTION_REASON_UNSUPPORTED_FORMAT = 1;
+  CANDIDATE_REJECTION_REASON_MALFORMED = 2;
+  CANDIDATE_REJECTION_REASON_NOT_ACCEPTED = 3;
+}
+
+message ProbeRequest {
+  InstanceRef instance = 1;
+  // Required. Only SCHEDULED and MANUAL are accepted for an RPC request.
+  ProbeSource source = 2;
+}
+
+enum ProbeSource {
+  PROBE_SOURCE_UNSPECIFIED = 0;
+  // Started by the provider's configured background schedule.
+  PROBE_SOURCE_SCHEDULED = 1;
+  // Started by an explicit gateway or operator request.
+  PROBE_SOURCE_MANUAL = 2;
+  // A verification initiated by the provider or its integration.
+  PROBE_SOURCE_VERIFY = 3;
+  // A check performed during provider startup.
+  PROBE_SOURCE_STARTUP = 4;
+  // A completed check whose initiator is not otherwise classified.
+  PROBE_SOURCE_OTHER = 5;
+}
+
+message ProbeResponse {
+  InstanceRef instance = 1;
+  ProbeResult result = 2;
+}
+
+message ProbeResult {
+  google.protobuf.Timestamp completed_at = 1;
+  ProbeSource source = 2;
+  // A transport error is not a completed probe and must never trigger automatic replay.
+  oneof outcome {
+    google.protobuf.Empty verified = 3;
+    google.protobuf.Empty reauthentication_required = 4;
+    google.protobuf.Empty challenge_required = 5;
+    UpstreamUnavailable upstream_unavailable = 6;
+    OperationOutcomeUnknown outcome_unknown = 7;
+    google.protobuf.Empty no_session = 8;
+    ProbeFailure failure = 9;
+  }
+}
+
+message ProbeFailure {
+  ProbeFailureReason reason = 1;
+}
+
+// Bounded, non-sensitive categories for completed checks that cannot be reported as verified.
+// Use OperationOutcomeUnknown when a possibly credential-rotating upstream call has an ambiguous
+// outcome; do not collapse that case into one of these failure categories.
+enum ProbeFailureReason {
+  PROBE_FAILURE_REASON_UNSPECIFIED = 0;
+  PROBE_FAILURE_REASON_INVALID_RESPONSE = 1;
+  PROBE_FAILURE_REASON_UPSTREAM_HTTP_ERROR = 2;
+  PROBE_FAILURE_REASON_STORAGE_ERROR = 3;
+  PROBE_FAILURE_REASON_SUPERSEDED = 4;
+  PROBE_FAILURE_REASON_PROVIDER_INTERNAL = 5;
+}
+
+message UpstreamUnavailable {
+  // Providers may return this only when no credential-changing effect is unresolved. If the
+  // upstream may have processed the request and credential rotation is uncertain, use
+  // OperationOutcomeUnknown. This optional guidance does not authorize request replay.
+  google.protobuf.Duration retry_after = 1;
+}
+
+message OperationOutcomeUnknown {
+  // True when an upstream request may have rotated credentials before its outcome was lost.
+  bool credential_rotation_may_have_occurred = 1;
+  // Optional sanitized diagnostic; this does not make retrying safe.
+  UnknownOutcomeReason reason = 2;
+  // Present only for UPSTREAM_HTTP_ERROR and restricted to HTTP status codes 100 through 599.
+  optional uint32 upstream_http_status = 3;
+}
+
+enum UnknownOutcomeReason {
+  UNKNOWN_OUTCOME_REASON_UNSPECIFIED = 0;
+  UNKNOWN_OUTCOME_REASON_TIMEOUT = 1;
+  UNKNOWN_OUTCOME_REASON_UPSTREAM_UNREACHABLE = 2;
+  UNKNOWN_OUTCOME_REASON_INVALID_RESPONSE = 3;
+  UNKNOWN_OUTCOME_REASON_UPSTREAM_HTTP_ERROR = 4;
+}

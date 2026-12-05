@@ -76,6 +76,14 @@
   font-feature-settings: "tnum";
 }
 
+.popup-inactive-menu-item.quota-popup-read-only:insensitive {
+  color: inherit;
+}
+
+.popup-separator-menu-item.quota-popup-provider-header {
+  color: inherit;
+}
+
 .quota-popup-content {
   width: 28em;
   max-width: 28em;
@@ -168,9 +176,4 @@
 
 .quota-stream-status.quota-stream-live {
   color: #888;
-}
-
-.quota-popup-forecast {
-  color: #888;
-  font-size: 0.9em;
 }

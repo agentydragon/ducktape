@@ -2,23 +2,47 @@
 
 from __future__ import annotations
 
-from cdk8s import ApiObjectMetadata, App, Chart
-from cdk8s_plus_34 import k8s
+from pathlib import PurePosixPath
+
+from cdk8s import ApiObject, ApiObjectMetadata, App, Chart, Duration, JsonPatch, Size
+from cdk8s_plus_34 import (
+    ContainerResources,
+    ContainerSecurityContextProps,
+    Cpu,
+    CpuResources,
+    Deployment,
+    DeploymentStrategy,
+    EnvValue,
+    ImagePullPolicy,
+    LabelSelector,
+    MemoryResources,
+    Pods as PodSelector,
+    PodSecurityContextProps,
+    Probe,
+    Service,
+    k8s,
+)
 from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecPostgresql
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
-from cluster.cdk8s import cilium, node_scheduling, pod_policy, session_backup
+from ai_session_archive.web_settings import WebSettings
+from cluster.cdk8s import cilium, disruption_budget, node_scheduling, pod_policy, probes, session_backup
 from cluster.cdk8s.cnpg import cluster
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
+from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.flux import (
+    Kustomization,
+    RenderedDirectory,
+    SecretGeneratorArgs,
+    flux_kustomization,
+    flux_kustomization_depends_on_many,
+)
 from cluster.cdk8s.forgejo_registry import pull_credentials
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
-from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from util.settings_contract import env_name
-from x.ai_session_archive.web_settings import WebSettings
 
 NAME = "ai-session-archive"
 NAMESPACE = session_backup.NAMESPACE
@@ -29,12 +53,17 @@ DATABASE = cluster.PostgresRef.generated(name="session-archive-db-hdd", namespac
 _WEB_IMAGE = "git.allegedly.works/ducktape-ci/ai-session-archive-web:unset"
 _IMPORTER_IMAGE = "git.allegedly.works/ducktape-ci/ai-session-archive-importer:unset"
 _OIDC = SecretRef(namespace=NAMESPACE, name="ai-session-archive-oidc")
-_RESTIC_CREDENTIALS_PATH = session_backup.IMPORTER_CREDENTIALS_PATH
-_WEB_PORT = 8080
-_WEB_LABELS = {"app.kubernetes.io/name": NAME}
-_WEB = ServiceRef(name=NAME, port=Port(name="http", number=_WEB_PORT), pods=Pods(NAMESPACE, tuple(_WEB_LABELS.items())))
-_IMPORTER_LABELS = session_backup.IMPORTER_LABELS
-_IMPORTER_ENDPOINT = cilium.endpoint_labels(NAMESPACE, _IMPORTER_LABELS["app.kubernetes.io/name"])
+_CREDENTIALS_PATH = PurePosixPath("/run/session-backup/session-backup.yaml")
+CREDENTIALS_SOURCE = "session-backup.sops.yaml"
+CREDENTIALS = SecretGeneratorArgs(
+    name="session-backup-importer-credentials",
+    namespace=NAMESPACE,
+    files=[f"{_CREDENTIALS_PATH.name}={CREDENTIALS_SOURCE}"],
+)
+_WEB = ServiceRef(
+    name=NAME, port=Port(name="http", number=8080), pods=Pods(NAMESPACE, (("app.kubernetes.io/name", NAME),))
+)
+IMPORTER = Pods(NAMESPACE, (("app.kubernetes.io/name", f"{NAME}-importer"),))
 _CLAUDE_ROOT = "/.claude"
 _CODEX_ROOT = "/.codex"
 _SOURCE_HOSTS = (
@@ -66,17 +95,6 @@ def _database(chart: Chart) -> None:
         # The Restic snapshots are the durable backup; this database is a rebuildable projection.
         wal_archive=False,
     )
-    # Keep IAM writers until the backup bucket's Delete finalizer completes.
-    retired_bucket = "session-backup-db-backups"
-    s3.identity(chart, "retired-backup-identity", name=retired_bucket, namespace=NAMESPACE)
-    s3.credentials(
-        chart,
-        "retired-backup-credentials",
-        identity=retired_bucket,
-        namespace=NAMESPACE,
-        secret=f"{retired_bucket}-s3-credentials",
-        key_fields=s3.AWS_ENV_KEY_FIELDS,
-    )
 
 
 def _migration_container() -> k8s.Container:
@@ -86,20 +104,17 @@ def _migration_container() -> k8s.Container:
         args=["--migrate-database"],
         image_pull_policy="IfNotPresent",
         env=[DATABASE.app_secret.key("uri").env_var("DATABASE_URL")],
-        resources=k8s.ResourceRequirements(
-            requests={"cpu": k8s.Quantity.from_string("50m"), "memory": k8s.Quantity.from_string("128Mi")},
-            limits={"memory": k8s.Quantity.from_string("512Mi")},
-        ),
+        resources=container_resources(cpu="50m", memory="128Mi", memory_limit="512Mi"),
     )
 
 
-def _web_environment() -> list[k8s.EnvVar]:
-    return [
-        DATABASE.app_secret.key("uri").env_var(env_name(WebSettings, "database_url")),
-        k8s.EnvVar(name=env_name(WebSettings, "public_base_url"), value=f"https://{HOSTNAME}"),
-        k8s.EnvVar(name=env_name(WebSettings, "port"), value=str(_WEB_PORT)),
-        *(
-            _OIDC.key(env_name(WebSettings, field)).env_var(env_name(WebSettings, field))
+def _web_environment(chart: Chart) -> dict[str, EnvValue]:
+    return {
+        env_name(WebSettings, "database_url"): DATABASE.app_secret.key("uri").env_value(chart, "database-url-ref"),
+        env_name(WebSettings, "public_base_url"): EnvValue.from_value(f"https://{HOSTNAME}"),
+        env_name(WebSettings, "port"): EnvValue.from_value(str(_WEB.pod_port)),
+        **{
+            env_name(WebSettings, field): _OIDC.key(env_name(WebSettings, field)).env_value(chart, f"{field}-ref")
             for field in (
                 "oidc_issuer",
                 "oidc_client_id",
@@ -107,80 +122,57 @@ def _web_environment() -> list[k8s.EnvVar]:
                 "oidc_session_secret",
                 "oidc_allowed_subject",
             )
-        ),
-    ]
+        },
+    }
 
 
 def _web(chart: Chart) -> None:
-    workload = k8s.KubeDeployment(
+    workload = Deployment(
         chart,
         "web-deployment",
-        metadata=k8s.ObjectMeta(
+        metadata=ApiObjectMetadata(
             name=NAME,
             namespace=NAMESPACE,
-            labels=_WEB_LABELS,
+            labels=_WEB.pods.selector,
             annotations={"description": "Owner-authenticated browser and API for the session archive."},
         ),
-        spec=k8s.DeploymentSpec(
-            replicas=2,
-            selector=k8s.LabelSelector(match_labels=_WEB_LABELS),
-            strategy=k8s.DeploymentStrategy(type="RollingUpdate"),
-            template=k8s.PodTemplateSpec(
-                metadata=k8s.ObjectMeta(labels=_WEB_LABELS),
-                spec=k8s.PodSpec(
-                    automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
-                    security_context=k8s.PodSecurityContext(
-                        run_as_non_root=True,
-                        run_as_user=_UID,
-                        run_as_group=_UID,
-                        fs_group=_UID,
-                        seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault"),
-                    ),
-                    init_containers=[_migration_container()],
-                    containers=[
-                        k8s.Container(
-                            name=NAME,
-                            image=_WEB_IMAGE,
-                            image_pull_policy="IfNotPresent",
-                            env=_web_environment(),
-                            ports=[_WEB.port.k8s_container_port()],
-                            readiness_probe=k8s.Probe(
-                                http_get=k8s.HttpGetAction(
-                                    path="/healthz", port=k8s.IntOrString.from_number(_WEB_PORT)
-                                ),
-                                period_seconds=10,
-                            ),
-                            liveness_probe=k8s.Probe(
-                                http_get=k8s.HttpGetAction(
-                                    path="/healthz", port=k8s.IntOrString.from_number(_WEB_PORT)
-                                ),
-                                initial_delay_seconds=30,
-                                period_seconds=20,
-                            ),
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("50m"),
-                                    "memory": k8s.Quantity.from_string("256Mi"),
-                                },
-                                limits={"memory": k8s.Quantity.from_string("1Gi")},
-                            ),
-                            # The Aspect launcher materializes its runtime venv under runfiles at startup.
-                            security_context=k8s.SecurityContext(read_only_root_filesystem=False),
-                        )
-                    ],
-                ),
-            ),
-        ),
+        pod_metadata=ApiObjectMetadata(labels=_WEB.pods.selector),
+        replicas=2,
+        strategy=DeploymentStrategy.rolling_update(),
+        select=False,
+        enable_service_links=True,
+        docker_registry_auth=pull_credentials.forgejo_images_creds_secret_ref(chart, "forgejo-images-creds-ref"),
+        security_context=PodSecurityContextProps(ensure_non_root=True, user=_UID, group=_UID, fs_group=_UID),
     )
+    # Deployment selectors are immutable, so keep the existing labels.
+    workload.select(LabelSelector.of(labels=_WEB.pods.selector))
+    workload.add_container(
+        name=NAME,
+        image=_WEB_IMAGE,
+        image_pull_policy=ImagePullPolicy.IF_NOT_PRESENT,
+        env_variables=_web_environment(chart),
+        ports=[_WEB.container_port()],
+        readiness=Probe.from_http_get("/healthz", port=_WEB.pod_port, period_seconds=Duration.seconds(10)),
+        liveness=probes.http_probe("/healthz", port=_WEB.pod_port, initial_delay_seconds=30, period_seconds=20),
+        resources=ContainerResources(
+            cpu=CpuResources(request=Cpu.millis(50)),
+            memory=MemoryResources(request=Size.mebibytes(256), limit=Size.gibibytes(1)),
+        ),
+        # The Aspect launcher materializes its runtime venv under runfiles at startup.
+        security_context=ContainerSecurityContextProps(read_only_root_filesystem=False),
+    )
+    # This core typed container is also shared by the importer CronJobs below.
+    ApiObject.of(workload).add_json_patch(JsonPatch.add("/spec/template/spec/initContainers", [_migration_container()]))
     pod_policy.harden(workload)
     pod_policy.place(workload, node_scheduling.HIL_OVH)
+    disruption_budget.add_disruption_budget(chart, "web-disruption-budget", name=_WEB.name, pods=_WEB.pods)
 
-    k8s.KubeService(
+    Service(
         chart,
         "web-service",
-        metadata=k8s.ObjectMeta(name=_WEB.name, namespace=NAMESPACE, labels=_WEB.labels),
-        spec=k8s.ServiceSpec(selector=_WEB.pods.selector, ports=[_WEB.port.k8s_service_port()], type="ClusterIP"),
+        metadata=ApiObjectMetadata(name=_WEB.name, namespace=NAMESPACE, labels=_WEB.labels),
+        selector=PodSelector.select(chart, "web-pods", labels=_WEB.pods.selector),
+        ports=[_WEB.service_port()],
     )
     https_route(
         chart,
@@ -193,20 +185,16 @@ def _web(chart: Chart) -> None:
     )
 
 
-def _restic_credentials_volume() -> k8s.Volume:
-    return k8s.Volume(
+def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> k8s.KubeCronJob:
+    labels = {**IMPORTER.selector, "app.kubernetes.io/instance": host}
+    credentials_volume = k8s.Volume(
         name="restic-credentials",
         secret=k8s.SecretVolumeSource(
-            secret_name=session_backup.IMPORTER_CREDENTIALS_SECRET,
+            secret_name=CREDENTIALS.name,
             default_mode=0o440,
-            items=[k8s.KeyToPath(key="session-backup.yaml", path="session-backup.yaml")],
+            items=[k8s.KeyToPath(key=_CREDENTIALS_PATH.name, path=_CREDENTIALS_PATH.name)],
         ),
     )
-
-
-def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> k8s.KubeCronJob:
-    labels = {**_IMPORTER_LABELS, "app.kubernetes.io/instance": host}
-    credentials_volume = _restic_credentials_volume()
     job = k8s.KubeCronJob(
         chart,
         f"import-{host}-cronjob",
@@ -255,7 +243,7 @@ def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> 
                                         "--codex-root",
                                         _CODEX_ROOT,
                                         "--credentials-file",
-                                        _RESTIC_CREDENTIALS_PATH,
+                                        str(_CREDENTIALS_PATH),
                                     ],
                                     env=[
                                         DATABASE.app_secret.key("uri").env_var("DATABASE_URL"),
@@ -264,20 +252,13 @@ def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> 
                                         ),
                                         k8s.EnvVar(name="RESTIC_CACHE_DIR", value="/tmp/restic-cache"),
                                     ],
-                                    resources=k8s.ResourceRequirements(
-                                        requests={
-                                            "cpu": k8s.Quantity.from_string("250m"),
-                                            "memory": k8s.Quantity.from_string("512Mi"),
-                                        },
-                                        limits={
-                                            "cpu": k8s.Quantity.from_string("2"),
-                                            "memory": k8s.Quantity.from_string("2Gi"),
-                                        },
+                                    resources=container_resources(
+                                        cpu="250m", memory="512Mi", cpu_limit="2", memory_limit="2Gi"
                                     ),
                                     volume_mounts=[
                                         k8s.VolumeMount(
                                             name=credentials_volume.name,
-                                            mount_path="/run/session-backup",
+                                            mount_path=str(_CREDENTIALS_PATH.parent),
                                             read_only=True,
                                         )
                                     ],
@@ -314,7 +295,7 @@ def _network_policies(chart: Chart) -> None:
         chart,
         "importer-network-policy",
         metadata=ApiObjectMetadata(name=f"{NAME}-importer", namespace=NAMESPACE),
-        endpoint_selector=_IMPORTER_ENDPOINT,
+        endpoint_selector=IMPORTER.cilium,
         ingress=[],
         egress=[
             cilium.dns_egress(resolves=["*"]),
@@ -343,7 +324,6 @@ def archive(
     external_secrets_operator: Kustomization,
     forgejo_images: Kustomization,
     sso_providers: Kustomization,
-    seaweedfs_operator: Kustomization,
     forgejo_image_automation: Kustomization,
 ) -> Kustomization:
     return flux_kustomization(
@@ -358,7 +338,6 @@ def archive(
             external_secrets_operator,
             forgejo_images,
             sso_providers,
-            seaweedfs_operator,
             forgejo_image_automation,
         ),
         deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,

@@ -1,0 +1,66 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/environments/internal/service:__pkg__"])
+
+go_library(
+    name = "management",
+    srcs = [
+        "access.go",
+        "errors.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/service/management",
+    deps = [
+        "//agentplane/environments/internal/recordstore",
+        "//agentplane/environments/internal/sandboxclaims",
+        "//agentplane/environments/internal/service/view",
+        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/identity/auth",
+        "//agentplane/policy/identityclaims",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/sandboxes/api",
+        "//agentplane/sandboxes/sandboxreader",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
+        "@io_k8s_client_go//util/retry",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)
+
+go_test(
+    name = "unit_test",
+    size = "medium",
+    srcs = [
+        "access_test.go",
+        "claims_test.go",
+    ],
+    embed = [":management"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/environments/internal/sandboxclaims",
+        "//agentplane/environments/internal/service/view",
+        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
+        "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy/identitycache",
+        "//agentplane/policy/identityclaims",
+        "//agentplane/policy/identityclaims/testing",
+        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/sandboxes/api",
+        "//agentplane/testing/testscheme",
+        "@io_k8s_apimachinery//pkg/api/errors",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@io_k8s_sigs_controller_runtime//pkg/client/fake",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)

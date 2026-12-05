@@ -10,14 +10,15 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/catalog"
-	transporttesting "github.com/agentydragon/ducktape/agentplane/environment_runtime_transport/testing"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
-	"github.com/agentydragon/ducktape/agentplane/workload_auth/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/workload_identity/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/workload_identity/requester"
-	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/workload_identity/testing"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -29,7 +30,7 @@ const testTemplate = "test-template"
 
 var (
 	server     *kubeapiserver.Server
-	objects    client.Client
+	objects    client.WithWatch
 	namespaces atomic.Int32
 )
 
@@ -42,40 +43,54 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	os.Exit(kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
-		server = started
-		scheme := runtime.NewScheme()
-		for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, workloadapi.AddToScheme, policyapi.AddToScheme} {
-			if err := add(scheme); err != nil {
-				return err
+	os.Exit(policyservicetesting.RunTests(func() int {
+		return kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
+			server = started
+			scheme := runtime.NewScheme()
+			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, workloadapi.AddToScheme, policyapi.AddToScheme} {
+				if err := add(scheme); err != nil {
+					return err
+				}
 			}
-		}
-		objects, err = client.New(started.Config, client.Options{Scheme: scheme})
-		return err
-	}, certificates))
+			objects, err = client.NewWithWatch(started.Config, client.Options{Scheme: scheme})
+			return err
+		}, certificates)
+	}))
 }
 
-// fixture is a namespace holding the test template, and a caller of its own.
+// fixture is a namespace holding the test template and its delegated workload Identity.
 type fixture struct {
-	binding  catalog.PodBinding
-	caller   Account
-	exec     *recordingExec
-	issuance workloadidentitytesting.Issuance
+	binding           catalog.PodBinding
+	identityNamespace string
+	// identities serves the policy namespace's Identities; tests change them only through its helpers.
+	identities *policyservicetesting.Fixture
+	caller     Identity
+	exec       *recordingExec
+	issuance   workloadidentitytesting.Issuance
 }
 
-// newFixture makes the namespace, the caller's ServiceAccount and the test template. edit changes the template's
+// newFixture makes the box namespace, policy namespace, workload Identity, and test template. edit changes the template's
 // Pod before it is stored.
 func newFixture(t *testing.T, edit func(*corev1.PodSpec)) fixture {
 	t.Helper()
 	namespace := fmt.Sprintf("sandbox-test-%d", namespaces.Add(1))
+	identityNamespace := namespace + "-policy"
+	for _, name := range []string{namespace, identityNamespace} {
+		if err := objects.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	identities := policyservicetesting.New(t, objects, identityNamespace, peertls.ActionsURI)
 	f := fixture{
 		binding: catalog.PodBinding{
 			Description: "test sandboxes", Namespace: namespace, Templates: map[string]string{testTemplate: "the test box"},
 			MaxTimeoutSeconds: 60, MaxOutputBytes: 1000,
 		},
-		caller:   account(t, namespace, "test-caller"),
-		exec:     &recordingExec{run: localExec},
-		issuance: workloadidentitytesting.Issuance{Objects: objects, CA: transporttesting.NewCA(t), Namespace: namespace},
+		identityNamespace: identityNamespace,
+		identities:        identities,
+		caller:            workloadIdentity(t, identities, "test-agent"),
+		exec:              &recordingExec{run: localExec},
+		issuance:          workloadidentitytesting.Issuance{Objects: objects, CA: transporttesting.NewCA(t), Namespace: namespace},
 	}
 	spec := corev1.PodSpec{
 		AutomountServiceAccountToken: new(false),
@@ -100,13 +115,11 @@ func newFixture(t *testing.T, edit func(*corev1.PodSpec)) fixture {
 	return f
 }
 
-// account is a ServiceAccount of that name, created with its namespace.
-func account(t *testing.T, namespace, name string) Account {
+// workloadIdentity creates an Identity through identities and returns its pinned incarnation.
+func workloadIdentity(t *testing.T, identities *policyservicetesting.Fixture, name string) Identity {
 	t.Helper()
-	if _, err := server.ServiceAccount(t.Context(), auth.Account{Namespace: namespace, Name: name}); err != nil {
-		t.Fatal(err)
-	}
-	return Account{Namespace: namespace, Name: name}
+	identity := identities.CreateIdentityAndWait(t, name)
+	return Identity{Name: identity.Name, UID: identity.UID}
 }
 
 func (f fixture) inventory() *Inventory {
@@ -124,7 +137,7 @@ type created struct {
 }
 
 // create is Create, with the box's credential issued as it waits.
-func (f fixture) create(t *testing.T, inventory *Inventory, caller Caller, name, template string) (Info, error) {
+func (f fixture) create(t *testing.T, inventory *Inventory, caller Identity, name, template string) (Info, error) {
 	t.Helper()
 	result := workloadidentitytesting.While(t, f.issuance, func() created {
 		info, err := inventory.Create(t.Context(), caller, name, template)
@@ -167,7 +180,7 @@ func one[T any](t *testing.T, items []T, matches func(T) bool) T {
 }
 
 // record is the box's WorkloadCredential.
-func (f fixture) record(t *testing.T, caller Caller, name string) *workloadapi.WorkloadCredential {
+func (f fixture) record(t *testing.T, caller Identity, name string) *workloadapi.WorkloadCredential {
 	t.Helper()
 	var record workloadapi.WorkloadCredential
 	if err := objects.Get(t.Context(), types.NamespacedName{Namespace: f.binding.Namespace, Name: objectName(caller, name)}, &record); err != nil {
@@ -176,7 +189,7 @@ func (f fixture) record(t *testing.T, caller Caller, name string) *workloadapi.W
 	return &record
 }
 
-func (f fixture) pod(t *testing.T, caller Caller, name string) *corev1.Pod {
+func (f fixture) pod(t *testing.T, caller Identity, name string) *corev1.Pod {
 	t.Helper()
 	pod, err := server.Clientset.CoreV1().Pods(f.binding.Namespace).Get(t.Context(), objectName(caller, name), metav1.GetOptions{})
 	if err != nil {
@@ -186,7 +199,7 @@ func (f fixture) pod(t *testing.T, caller Caller, name string) *corev1.Pod {
 }
 
 // report writes the status Kubernetes would to the caller's box of that name.
-func (f fixture) report(t *testing.T, caller Caller, name string, status corev1.PodStatus) {
+func (f fixture) report(t *testing.T, caller Identity, name string, status corev1.PodStatus) {
 	t.Helper()
 	pod := f.pod(t, caller, name)
 	pod.Status = status

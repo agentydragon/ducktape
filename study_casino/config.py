@@ -52,8 +52,7 @@ class Settings(BaseSettings):
     frontend_dist_dir: Path | None = Field(
         default=None,
         description=(
-            "Directory containing the built frontend bundle (index.html, main.js, "
-            "sw.js, manifest.webmanifest, icon.svg). Defaults to `./frontend/dist` "
+            "Directory containing the built frontend bundle. Defaults to `./frontend/dist` "
             "next to this module; override for tests or alternate layouts."
         ),
     )
@@ -62,7 +61,8 @@ class Settings(BaseSettings):
         default_factory=frozenset,
         description=(
             "Comma-separated list of usernames with admin privileges. Admins can "
-            "manage prize catalogs for other users via `/admin/*`."
+            "manage prize catalogs, their own and other users', via `POST /actions/prize/*` "
+            "(`target_user`); `/admin/*` is read-only."
         ),
     )
     rng_secret: str | None = Field(

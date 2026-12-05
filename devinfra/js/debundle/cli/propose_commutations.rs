@@ -5,7 +5,7 @@
 //! The command reads `cycles.json` and `dependency_graph.json.gz`, classifies
 //! each constraining `sequenced` edge between an SCC's modules with the
 //! verdict the graph build retained on it
-//! (`edges[].premise_verdict`, decided by `graph/build.rs::premise_verdict`,
+//! (`edges[].premise_verdict`, decided by `graph/build/commuting.rs::premise_verdict`,
 //! the same value the gate applies), synthesizes a proven selector for each
 //! endpoint, and emits a YAML draft plus a report. It writes only the draft
 //! (`--out`); applying an entry is the author's step, after which the gate's
@@ -15,25 +15,28 @@ use analysis_model::DepKind;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use synthesis_failure::SynthesisSkipReason;
 
 use ::gate::{BlockingSccEntry, CycleEdge};
-use analysis::graph::{
-    CommutationOrder, EndpointView, TemporalConstraint, TemporalEdge, assignment_endpoints,
-};
-use analysis::{
-    DependencyEdgeId, DependencyEdgeReport, DependencyGraph, DependencyGraphInput,
-    DependencyGraphReport, EntryDestination, KnownConflict, ModuleAssignment,
-    ModuleDestinationKind, ModuleId, ModuleKey, PremiseVerdict, SequencedCause, SourceLocation,
-    SourceUnitReport,
-};
+use analysis::{EntryDestination, ModuleId};
+use analysis_vocabulary::execution_evidence::SourceLocation;
 use anyhow::{Context, Result, bail};
 use clap::Args as ClapArgs;
+use graph::module_assignment::ModuleAssignment;
+use graph::report::{
+    DependencyEdgeReport, DependencyGraphReport, ModuleDestinationKind, ModuleKey, SourceUnitReport,
+};
+use graph::{CommutationOrder, EndpointView, assignment_endpoints};
+use graph::{
+    DependencyEdgeId, DependencyGraph, DependencyGraphInput, KnownConflict, PremiseVerdict,
+    SequencedCause,
+};
 use graph_provenance::VerifiedGraphSourceContext;
-use peel::OutputFormat;
+use peel::output_format::OutputFormat;
 use petgraph::algo::{is_cyclic_directed, tarjan_scc};
 use petgraph::graphmap::DiGraphMap;
 use petgraph::visit::EdgeFiltered;
-use selector_codemod::{
+use selector_codemod::source_unit::{
     SourceUnitSelectorRequest, SourceUnitSelectorSynthesis, SourceUnitSelectorSynthesizer,
     with_source_unit_selector_synthesizer,
 };
@@ -41,11 +44,13 @@ use serde::Serialize;
 use source_identity::SourceUnitId;
 use source_identity::SourceUnitOrdinal;
 use source_inspection::PreparedSource;
-use spec::{CommutingStatementsContract, ModulePath, ResolvedMemberSelector, SourceUnitSelector};
+use spec::input_contracts::{CommutingStatementsContract, SourceUnitSelector};
+use spec::{ModulePath, ResolvedMemberSelector};
 use spec_modules::{collect_module_files, module_path_from_file};
 use swc_atoms::Atom;
 
-use crate::{GraphCompatibilityScope, emit_report};
+use crate::emit_report;
+use graph_compatibility::GraphCompatibilityScope;
 use graph_provenance::CurrentRoots;
 
 /// Args for `debundle spec propose-commutations`.
@@ -100,7 +105,7 @@ impl ProposeCommutationsArgs {
             Some(_) => GraphCompatibilityScope::AuthoredModuleTree { tree_config: None },
             None => GraphCompatibilityScope::ExactSourceUnit,
         };
-        crate::verify_graph_compatibility_with_scope(
+        graph_compatibility::verify_graph_compatibility_with_scope(
             &self.graph,
             self.modules.as_deref(),
             Some(self.source_root.as_path()),
@@ -172,14 +177,24 @@ pub struct CommutationProposal {
     pub inerted_edges: Vec<InertedEdge>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, strum::Display)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum RankReason {
     /// This pair alone breaks the SCC.
     SinglePairCut,
     /// The SCC stays cyclic; ranked by the parallel edges left on its
     /// module pair.
     PartialCut,
+}
+
+impl RankReason {
+    fn explanation(self) -> &'static str {
+        match self {
+            Self::SinglePairCut => "single-pair cut",
+            Self::PartialCut => "partial cut",
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -252,7 +267,10 @@ pub enum RejectionReason {
     /// The graph predates retained verdicts; regenerate it.
     VerdictNotRecorded { edge: String },
     /// No selector proves `endpoint` alone; `detail` is the nearest miss.
-    NoUniqueSelector { endpoint: String, detail: String },
+    NoUniqueSelector {
+        endpoint: String,
+        detail: EndpointSelectorFailure,
+    },
     /// `cycles.json` and `dependency_graph.json.gz` disagree.
     CutEdgeNotInGraph,
 }
@@ -315,8 +333,9 @@ pub struct BlockingEdgeCount {
     pub count: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, strum::Display)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum BlockingReason {
     /// A third-statement ordering survives the proposed pair assertions.
     PreservedOrder,
@@ -334,9 +353,23 @@ pub enum BlockingReason {
     NoUniqueSelector,
 }
 
+impl BlockingReason {
+    fn explanation(self) -> &'static str {
+        match self {
+            Self::PreservedOrder => "third-statement ordering survives the proposed pairs",
+            Self::KindNotInertable => "no premise inerts this kind; co-locate",
+            Self::KnownConflict => "the pair's premise contradicts a source fact",
+            Self::Summarized => "summarized effects; a premise inerts nothing",
+            Self::VerdictNotRecorded => "no retained premise verdict; regenerate the graph",
+            Self::NoUniqueSelector => "an endpoint has no unique selector",
+        }
+    }
+}
+
 pub(super) fn run(
     args: ProposeCommutationsArgs,
     context: &VerifiedGraphSourceContext,
+    output: &mut dyn std::io::Write,
 ) -> Result<()> {
     let cycles_path = args.resolved_cycles_path();
     let sccs = crate::gate::load_blocking_sccs(&cycles_path)?;
@@ -375,7 +408,7 @@ pub(super) fn run(
         }
         None => None,
     };
-    let output = ProposeCommutationsReport {
+    let report = ProposeCommutationsReport {
         chunk: report.chunk_id.clone(),
         graph: args.graph.clone(),
         cycles: cycles_path,
@@ -388,8 +421,9 @@ pub(super) fn run(
         draft_written,
     };
     emit_report(
+        output,
         args.format,
-        &output,
+        &report,
         render_text,
         "writing propose-commutations output",
     )
@@ -450,7 +484,38 @@ impl RankedCandidate {
 }
 
 /// An endpoint's selector and how it was made, or why it has none.
-type EndpointSelector = Result<(SourceUnitSelector, SelectorOrigin), String>;
+type EndpointSelector = Result<(SourceUnitSelector, SelectorOrigin), EndpointSelectorFailure>;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum EndpointSelectorFailure {
+    OutsideParsedSource {
+        source_unit: String,
+        statement_ordinal: usize,
+    },
+    WrongBodyIndex {
+        actual: usize,
+        expected: Option<usize>,
+    },
+    Synthesis {
+        reason: SynthesisSkipReason<selector_outcome::InvalidSelectorReport>,
+    },
+}
+
+fn endpoint_failure_text(failure: &EndpointSelectorFailure) -> String {
+    match failure {
+        EndpointSelectorFailure::OutsideParsedSource {
+            source_unit,
+            statement_ordinal,
+        } => format!(
+            "source unit {source_unit} ordinal {statement_ordinal} is outside the parsed source; regenerate the dependency graph"
+        ),
+        EndpointSelectorFailure::WrongBodyIndex { actual, expected } => format!(
+            "the synthesized selector proves body index {actual} but the source unit is body index {expected:?}"
+        ),
+        EndpointSelectorFailure::Synthesis { reason } => reason.explanation().to_string(),
+    }
+}
 
 /// How an endpoint will be written.
 enum EndpointPlan {
@@ -581,37 +646,12 @@ impl<'a> Analysis<'a> {
             .iter()
             .map(|premise| (premise.a, premise.b))
             .collect();
-        let temporal_order = CommutationOrder::new(
+        let temporal_order = CommutationOrder::from_edges(
             graph.num_nodes(),
-            graph.iter_edges().filter_map(|edge| {
-                if !matches!(edge.reason.kind(), DepKind::EagerUse | DepKind::Sequenced) {
-                    return None;
-                }
-                let constraint = if let Some(reference) = edge.reason.commuting_premise() {
-                    TemporalConstraint::Commuting(
-                        existing
-                            .iter()
-                            .position(|premise| &premise.reference == reference)
-                            .expect("every inert edge has a retained premise"),
-                    )
-                } else if edge.reason.constrains_init_order() {
-                    if matches!(
-                        input.edge_report(edge.id).premise_verdict,
-                        Some(PremiseVerdict::Inertable)
-                    ) {
-                        TemporalConstraint::Inertable
-                    } else {
-                        TemporalConstraint::Fixed
-                    }
-                } else {
-                    return None;
-                };
-                Some(TemporalEdge {
-                    from: edge.from,
-                    to: edge.to,
-                    constraint,
-                })
-            }),
+            graph
+                .iter_edges()
+                .map(|edge| (edge, input.edge_report(edge.id).premise_verdict.as_ref())),
+            existing,
         );
         Ok(Self {
             report,
@@ -866,7 +906,7 @@ impl<'a> Analysis<'a> {
         PairVerdict::Inertable(inerted)
     }
 
-    fn endpoint_plan(&self, node_index: usize) -> Result<EndpointPlan, String> {
+    fn endpoint_plan(&self, node_index: usize) -> Result<EndpointPlan, EndpointSelectorFailure> {
         let node = self.node(node_index);
         if let Some(binding) = node.declared_bindings.first() {
             let member = self.authored_modules.and_then(|authored| {
@@ -886,10 +926,10 @@ impl<'a> Analysis<'a> {
             });
         }
         let body_index = self.body_indices[node_index].ok_or_else(|| {
-            format!(
-                "source unit {} ordinal {} is outside the parsed source; regenerate the dependency graph",
-                node.id, node.statement_ordinal.0
-            )
+            EndpointSelectorFailure::OutsideParsedSource {
+                source_unit: node.id.clone(),
+                statement_ordinal: node.statement_ordinal.0,
+            }
         })?;
         Ok(EndpointPlan::Synthesize(
             SourceUnitSelectorRequest::AnonymousStatement { body_index },
@@ -1104,11 +1144,17 @@ impl<'a> Analysis<'a> {
                         SelectorOrigin::SynthesizedSourceMatch,
                     ))
                 }
-                SourceUnitSelectorSynthesis::Synthesized(selector) => Err(format!(
-                    "the synthesized selector proves body index {} but the source unit is body index {:?}",
-                    selector.body_index, self.body_indices[node_index]
-                )),
-                SourceUnitSelectorSynthesis::Skipped { reason } => Err(reason),
+                SourceUnitSelectorSynthesis::Synthesized(selector) => {
+                    Err(EndpointSelectorFailure::WrongBodyIndex {
+                        actual: selector.body_index,
+                        expected: self.body_indices[node_index],
+                    })
+                }
+                SourceUnitSelectorSynthesis::Skipped { reason } => {
+                    Err(EndpointSelectorFailure::Synthesis {
+                        reason: reason.to_report(),
+                    })
+                }
             },
         };
         selectors.insert(node_index, selector.clone());
@@ -1439,10 +1485,7 @@ fn render_draft(chunk: &str, proposals: &[CommutationProposal]) -> Result<String
         let mut comments = vec![format!(
             "rank {} ({}) in SCC {}",
             proposal.rank,
-            match proposal.rank_reason {
-                RankReason::SinglePairCut => "single-pair cut",
-                RankReason::PartialCut => "partial cut",
-            },
+            proposal.rank_reason.explanation(),
             proposal.scc_id,
         )];
         for edge in &proposal.inerted_edges {
@@ -1476,7 +1519,7 @@ fn render_draft(chunk: &str, proposals: &[CommutationProposal]) -> Result<String
     Ok(out)
 }
 
-fn render_text(report: &ProposeCommutationsReport, out: &mut String) {
+fn render_text(report: &ProposeCommutationsReport, out: &mut String) -> Result<()> {
     out.push_str(&format!(
         "chunk {}: {} of {} proposal(s), {} of {} cut edge(s) needing co-location, {} of {} rejected candidate(s) shown\n",
         report.chunk,
@@ -1534,7 +1577,7 @@ fn render_text(report: &ProposeCommutationsReport, out: &mut String) {
                         "    {} {} edge(s): {}\n",
                         row.count,
                         row.kind,
-                        blocking_reason_text(row.reason)
+                        row.reason.explanation()
                     ));
                 }
             }
@@ -1545,10 +1588,7 @@ fn render_text(report: &ProposeCommutationsReport, out: &mut String) {
             "  #{} SCC {} [{}] remaining module-pair edges: {}\n    a: {}\n    b: {}\n",
             proposal.rank,
             proposal.scc_id,
-            match proposal.rank_reason {
-                RankReason::SinglePairCut => "single-pair cut",
-                RankReason::PartialCut => "partial cut",
-            },
+            proposal.rank_reason.explanation(),
             proposal.remaining_module_pair_edges,
             location_text(&proposal.a),
             location_text(&proposal.b),
@@ -1585,17 +1625,7 @@ fn render_text(report: &ProposeCommutationsReport, out: &mut String) {
     }
     out.push_str("---\n");
     out.push_str(&report.draft_yaml);
-}
-
-fn blocking_reason_text(reason: BlockingReason) -> &'static str {
-    match reason {
-        BlockingReason::PreservedOrder => "third-statement ordering survives the proposed pairs",
-        BlockingReason::KindNotInertable => "no premise inerts this kind; co-locate",
-        BlockingReason::KnownConflict => "the pair's premise contradicts a source fact",
-        BlockingReason::Summarized => "summarized effects; a premise inerts nothing",
-        BlockingReason::VerdictNotRecorded => "no retained premise verdict; regenerate the graph",
-        BlockingReason::NoUniqueSelector => "an endpoint has no unique selector",
-    }
+    Ok(())
 }
 
 impl RejectionReason {
@@ -1629,7 +1659,10 @@ fn rejection_text(reason: &RejectionReason) -> String {
             format!("{edge} has no retained premise verdict; regenerate the graph")
         }
         RejectionReason::NoUniqueSelector { endpoint, detail } => {
-            format!("no unique selector for {endpoint}: {detail}")
+            format!(
+                "no unique selector for {endpoint}: {}",
+                endpoint_failure_text(detail)
+            )
         }
         RejectionReason::CutEdgeNotInGraph => {
             "the cut edge matches no graph edge; regenerate both reports".to_owned()

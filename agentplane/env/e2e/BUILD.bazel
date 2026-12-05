@@ -1,9 +1,7 @@
-load(
-    "//agentplane/env/e2e/testing:exec_properties.bzl",
-    "NATIVE_RUNNER_DOCKER_ENV",
-    "NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES",
-)
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library")
+load(":defs.bzl", "runtime_integration_test")
+
+# gazelle:map_kind py_test runtime_integration_test //agentplane/env/e2e:defs.bzl
 
 package(
     default_testonly = True,
@@ -19,12 +17,15 @@ py_library(
         "//agentplane/env/e2e/testing:fixtures",
         "//agentplane/env/e2e/testing:process_fixtures",
         "//agentplane/history_service/testing:fixtures",
+        "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
-        "//util/testing:postgres_fixtures",
+        "//agentplane/testing:sandbox_fixtures",
+        "//testing:postgres_fixtures",
+        "@pypi//pytest",
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_attach",
     size = "large",
     srcs = ["test_attach.py"],
@@ -32,20 +33,13 @@ py_test(
         "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
         "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        # keep: the pinned native harnesses are Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         ":conftest",
         "//:conftest",
         "//agentplane/env/e2e/testing:driver",
         "//agentplane/env/e2e/testing:events",
         "//agentplane/env/e2e/testing:process",
+        "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:scripted_model",
@@ -56,7 +50,7 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_native_resources",
     size = "medium",
     srcs = ["test_native_resources.py"],
@@ -64,15 +58,8 @@ py_test(
         "@agentplane_codex_cli_linux_x64//:files",  # keep: actual pinned native harness process
         "@claude_code_cli_linux_x64//:claude",  # keep: actual pinned native harness process
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
     shard_count = 2,
     tags = ["manual"],
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",  # keep: pinned harness binaries
-        "@platforms//os:linux",  # keep: kernel process accounting
-    ],
     deps = [
         ":conftest",
         "//:conftest",
@@ -91,7 +78,7 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_restart",
     size = "large",
     srcs = ["test_restart.py"],
@@ -100,22 +87,16 @@ py_test(
         "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
         "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        # keep: the pinned native harnesses are Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         ":conftest",
         "//:conftest",
+        "//agentplane/env/e2e/testing:claude_transcript",
         "//agentplane/env/e2e/testing:driver",
         "//agentplane/env/e2e/testing:events",
         "//agentplane/env/e2e/testing:failure_journal",
         "//agentplane/env/e2e/testing:gateway",
         "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/native/codex/testing:model_catalog",
         "//agentplane/native/codex/testing:responses",
@@ -128,7 +109,7 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_codex_shared_process",
     # Cold RBE setup for real History's Postgres DB and TokenReview API server exceeds the small budget.
     size = "medium",
@@ -136,22 +117,16 @@ py_test(
     data = [
         "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harness the runner drives
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        # keep: the pinned native harnesses are Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         ":conftest",
         "//:conftest",
         "//agentplane/env/e2e/testing:driver",
         "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:gateway",
         "//agentplane/env/e2e/testing:process",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/testing:scripted_model",
         "@pypi//protobuf",
         "@pypi//pytest",
@@ -159,21 +134,13 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_turns",
     size = "large",
     srcs = ["test_turns.py"],
     data = [
         "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
         "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        # keep: the pinned native harnesses are Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
     ],
     deps = [
         ":conftest",
@@ -190,20 +157,12 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_codex_code_mode",
     size = "medium",
     srcs = ["test_codex_code_mode.py"],
     data = [
         "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harness the runner drives
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        # keep: the pinned native harness is Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
     ],
     deps = [
         ":conftest",
@@ -222,20 +181,12 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_codex_catalog",
     size = "medium",
     srcs = ["test_codex_catalog.py"],
     data = [
         "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harness the runner drives
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        # keep: the pinned native harness is Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
     ],
     deps = [
         ":conftest",
@@ -255,7 +206,7 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_initialize",
     # Cold RBE runs load the real History test's Postgres image before the 8-case suite.
     size = "medium",
@@ -264,20 +215,13 @@ py_test(
         "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
         "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        # keep: the pinned native harnesses are Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         ":conftest",
         "//:conftest",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:driver",
         "//agentplane/env/e2e/testing:gateway",
+        "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/proto:session_pb2",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
@@ -285,7 +229,7 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_instructions",
     # Two launches per agent harness; 16s on an idle worker.
     size = "medium",
@@ -293,14 +237,6 @@ py_test(
     data = [
         "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
         "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        # keep: the pinned native harnesses are Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
     ],
     deps = [
         ":conftest",
@@ -321,20 +257,13 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_subagents",
     size = "medium",
     srcs = ["test_subagents.py"],
     data = [
         "@agentplane_codex_cli_linux_x64//:files",
         "@claude_code_cli_linux_x64//:claude",
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
     ],
     deps = [
         ":conftest",
@@ -354,7 +283,7 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_executor_container",
     size = "medium",
     srcs = ["test_executor_container.py"],
@@ -362,16 +291,10 @@ py_test(
         "//agentplane/env/runtime/execution/cmd:agentplane-execution-service",  # keep: the companion PID-1 process
         "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned Codex executor
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         ":conftest",
         "//:conftest",
+        "//agentplane/env:config",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:driver",
         "//agentplane/env/e2e/testing:events",
@@ -383,14 +306,15 @@ py_test(
         "//agentplane/env/runtime/execution:executor_pb2_grpc",
         "//agentplane/env/runtime/execution/companion/control:control_pb2",
         "//agentplane/env/runtime/execution/companion/control:control_pb2_grpc",
-        "//agentplane/env/runtime/execution/testing:codex_exec_server_container",
+        "//agentplane/env/runtime/execution/testing:executor_companion",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/testing:scripted_model",
         "//devinfra/oci",
+        "//testing:container_logs",
         "//third_party/containers:debian_slim",
-        "//util/testing:container_logs",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
@@ -400,40 +324,43 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_pid1_container",
+    size = "medium",
     srcs = ["test_pid1_container.py"],
+    args = [
+        "-p",
+        "agentplane.env.e2e.testing.pid1_diagnostics",
+    ],
     data = [
         "//agentplane/env/runtime/cmd:agentplane-environment-runtime",
         "//agentplane/env/runtime/supervision:runner_pid1_fixture",
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
     shard_count = 4,
+    uses_pinned_cli = False,
     deps = [
         ":conftest",
         "//:conftest",
         "//agentplane/env:config",
         "//agentplane/env/e2e/testing:gateway",
         "//agentplane/env/e2e/testing:launches",
+        "//agentplane/env/e2e/testing:pid1_diagnostics",
         "//agentplane/env/e2e/testing:process_fixtures",
-        "//agentplane/env/runtime/control:environment_runtime_pb2",
-        "//agentplane/environment_runtime_transport:config",
-        "//agentplane/history_service:session_ingress_pb2",
-        "//agentplane/history_service:session_ingress_pb2_grpc",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service/api/ingress:session_ingress_pb2",
+        "//agentplane/history_service/api/ingress:session_ingress_pb2_grpc",
+        "//agentplane/net/peertls:config",
         "//agentplane/proto:session_pb2",
         "//devinfra/oci",
         "//devinfra/testing:undeclared_outputs",
+        "//testing:container_logs",
+        "//testing:ryuk",
         "//third_party/containers:debian_slim",
-        "//third_party/containers:ryuk",
-        "//util/testing:container_logs",
         "@pypi//grpcio",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//tenacity",
-        "@pypi//testcontainers",
         "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
         "@rules_python//python/runfiles",
     ],

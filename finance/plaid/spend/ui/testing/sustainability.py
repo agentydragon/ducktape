@@ -6,11 +6,10 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
+from finance.plaid.spend.account_history import AccountOpening, DocumentedHistory
 from finance.plaid.spend.portfolio_models import PortfolioView, SourceValuation
 from finance.plaid.spend.reconciliation import ReportStatus
 from finance.plaid.spend.sustainability import (
-    AccountOpening,
-    DocumentedHistory,
     SpendingAccountCoverage,
     SustainabilityDashboard,
     SustainabilityHistoryPoint,
@@ -203,6 +202,11 @@ def window(days: int, *, history: list[SustainabilityHistoryPoint] | None = None
             "history": history_points,
         }
     )
+
+
+def single_point_windows() -> list[SustainabilityView]:
+    windows = (window(days) for days in (30, 90, 365))
+    return [with_history(view, view.history[-1:]) for view in windows]
 
 
 def partial_window() -> SustainabilityView:

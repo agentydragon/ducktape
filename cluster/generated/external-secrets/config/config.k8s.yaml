@@ -134,6 +134,8 @@ spec:
         - agentplane-staging
         - agents-infra
         - airlock
+        - attendant
+        - buildbuddy-executor
         - claude-session-sync
         - cli-proxy-api
         - cpap-sync
@@ -151,11 +153,13 @@ spec:
         - matrix
         - monitoring
         - nix-cache
+        - ollama
         - plaid-mcp
         - platform-sessions
         - props
         - public-coder-agent
         - quest-diagnostics
+        - roaming-node-controller
         - sdr
         - session-backup
         - ssh-mcp

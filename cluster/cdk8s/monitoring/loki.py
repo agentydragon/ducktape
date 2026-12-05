@@ -1,71 +1,39 @@
-"""Loki (SimpleScalable) with its SeaweedFS bucket, identity and credentials, the two promtail
-DaemonSets shipping pod logs and the NixOS journal, and Loki's CiliumNetworkPolicy.
+"""Loki (SimpleScalable) with its SeaweedFS bucket, identity, credentials and CiliumNetworkPolicy.
 
-External access goes through the Authentik proxy outpost (native blueprint in
-cluster/k8s/authentik/app/blueprints/): Gateway → ak-outpost-loki-outpost (auth) → loki
-backend. Grafana reaches Loki internally via the cluster Service.
+Grafana reaches Loki internally via the cluster Service.
 """
 
 from __future__ import annotations
 
 from cdk8s import ApiObjectMetadata, App, Chart
-from cilium_crds.io.cilium import (
-    CiliumNetworkPolicySpecEgress,
-    CiliumNetworkPolicySpecEgressToEndpoints,
-    CiliumNetworkPolicySpecEgressToEntities,
-    CiliumNetworkPolicySpecEgressToPorts,
-    CiliumNetworkPolicySpecEgressToPortsPorts,
-    CiliumNetworkPolicySpecEgressToPortsPortsProtocol,
-    CiliumNetworkPolicySpecIngress,
-    CiliumNetworkPolicySpecIngressFromEndpoints,
-    CiliumNetworkPolicySpecIngressFromEntities,
-    CiliumNetworkPolicySpecIngressToPorts,
-    CiliumNetworkPolicySpecIngressToPortsPorts,
-    CiliumNetworkPolicySpecIngressToPortsPortsProtocol,
-)
-from flux_helm.io.fluxcd.toolkit.helm import HelmReleaseSpecUpgrade
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
-from python.runfiles import Runfiles
 
-from cluster.cdk8s import cilium, namespaces, node_scheduling
+from cluster.cdk8s import cilium, namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
-from cluster.cdk8s.monitoring import grafana_helmrepository
-from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
+from cluster.cdk8s.monitoring import alloy_endpoints, grafana_helmrepository
+from cluster.cdk8s.monitoring.loki_endpoints import HTTP, NAME
+from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.seaweedfs import s3
+from cluster.cdk8s.seaweedfs.endpoints import S3, S3_HTTP_URL
+from cluster.cdk8s.vpa_policy import (
+    VPA_RESOURCE_POLICY_ANNOTATION,
+    ContainerPolicy,
+    ControlledValues,
+    resource_policy_annotation,
+)
 
-NAME = "loki"
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/loki"
-_SEAWEEDFS = "seaweedfs"
 # Written by the tenant-local S3Credentials; what the Loki pods read.
 _CREDENTIALS_SECRET = "loki-seaweedfs-credentials"
-WRITE_URL = "http://loki-write.loki.svc.cluster.local:3100"
-READ_URL = "http://loki-read.loki.svc.cluster.local:3100"
-PUSH_URL = f"{WRITE_URL}/loki/api/v1/push"
 _CREDENTIALS_ENV_FROM = [{"secretRef": {"name": _CREDENTIALS_SECRET}}]
 _GOLDILOCKS_OFF = {"goldilocks.fairwinds.com/enabled": "false"}
-_TOLERATE_NO_SCHEDULE = [{"effect": "NoSchedule", "operator": "Exists"}]
-# `maxUnavailable` must exceed the roaming-node count: an offline pod can hold the
-# rollout budget indefinitely. `//cluster/cdk8s/monitoring:test_roaming_daemonset_capacity`
-# derives that count from `nebula-mesh.json`; see
-# `cluster/docs/lessons_learned/2026_07_31_promtail_daemonset_roaming_deadlock.md`.
-_ROAMING_SAFE_UPDATE_STRATEGY = {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 3}}
 
 
 def _storage(chart: Chart) -> None:
-    namespaces.namespace(
-        chart,
-        "namespace",
-        name=NAME,
-        vpa=Vpa.INITIAL,
-        labels={
-            "pod-security.kubernetes.io/enforce": "privileged",
-            "pod-security.kubernetes.io/audit": "privileged",
-            "pod-security.kubernetes.io/warn": "privileged",
-        },
-    )
+    namespaces.namespace(chart, "namespace", name=NAME, vpa=Vpa.INITIAL, labels=PRIVILEGED_POD_SECURITY)
     # Single bucket "loki" carrying chunks, ruler, and admin sub-paths
     # (Loki splits them internally by key prefix). See the HelmRelease's
     # `storage.bucketNames` — all three point at the same bucket.
@@ -88,12 +56,7 @@ def _loki_values() -> dict[str, object]:
             "commonConfig": {"replication_factor": 2},
             "storage": {
                 "type": "s3",
-                "s3": {
-                    "endpoint": "http://seaweedfs-s3.seaweedfs.svc:8333",
-                    "region": "us-east-1",
-                    "s3ForcePathStyle": True,
-                    "insecure": True,
-                },
+                "s3": {"endpoint": S3_HTTP_URL, "region": "us-east-1", "s3ForcePathStyle": True, "insecure": True},
                 "bucketNames": {"chunks": NAME, "ruler": NAME, "admin": NAME},
             },
             "schemaConfig": {
@@ -143,21 +106,29 @@ def _loki_values() -> dict[str, object]:
             # cgroup limit aligned with GOMEMLIMIT and WAL replay while VPA sizes
             # requests for scheduling, including enough memory for recovery.
             "annotations": {
-                "goldilocks.fairwinds.com/vpa-resource-policy": (
-                    '{"containerPolicies":[{"containerName":"loki","controlledValues":"RequestsOnly",'
-                    '"minAllowed":{"memory":"1Gi"},"maxAllowed":{"memory":"2Gi"}}]}'
+                VPA_RESOURCE_POLICY_ANNOTATION: resource_policy_annotation(
+                    ContainerPolicy(
+                        container_name="loki",
+                        controlled_values=ControlledValues.REQUESTS_ONLY,
+                        min_allowed={"memory": "1Gi"},
+                        max_allowed={"memory": "2Gi"},
+                    ),
+                    compact=True,  # Preserve the Helm values byte for byte.
                 )
             },
             "nodeSelector": node_scheduling.HIL_OVH_NODE_SELECTOR,
             "affinity": node_scheduling.PREFER_WORKERS,
-            "persistence": {"storageClass": "piraeus-hdd-local", "size": "10Gi"},
+            "persistence": {"storageClass": piraeus_storage.HDD_LOCAL, "size": "10Gi"},
             "extraEnvFrom": _CREDENTIALS_ENV_FROM,
             "extraEnv": [{"name": "GOMEMLIMIT", "value": "1536MiB"}],
             "resources": {"requests": {"cpu": "100m", "memory": "1Gi"}, "limits": {"cpu": "500m", "memory": "2Gi"}},
         },
         "read": {
-            "replicas": 2,
-            "annotations": _GOLDILOCKS_OFF,
+            # The chart rolls one unavailable Pod at a time. Keep two reads available
+            # through rollouts and voluntary evictions across the three OVH workers.
+            "replicas": 3,
+            "maxUnavailable": 1,
+            "annotations": {**_GOLDILOCKS_OFF, namespaces.VPA_UPDATE_MODE_LABEL: Vpa.AUTO},
             "nodeSelector": node_scheduling.HIL_OVH_NODE_SELECTOR,
             "affinity": node_scheduling.PREFER_WORKERS,
             "extraEnvFrom": _CREDENTIALS_ENV_FROM,
@@ -223,77 +194,6 @@ def _loki_values() -> dict[str, object]:
     }
 
 
-def _promtail_values() -> dict[str, object]:
-    return {
-        "updateStrategy": _ROAMING_SAFE_UPDATE_STRATEGY,
-        "config": {
-            "clients": [
-                # SimpleScalable writes through loki-write; the old single-binary
-                # `loki` Service no longer exists.
-                {"url": PUSH_URL}
-            ],
-            "snippets": {
-                # Drop the default `filename` label: its per-Pod UID churns streams,
-                # growing the retained index; cardinality, not ingest volume, drives
-                # that cost, while namespace/pod/container already identify the source.
-                # Drop it in a pipeline stage because Promtail
-                # adds it after relabeling. `pipelineStages` replaces chart defaults,
-                # so keep the `cri` stage here too.
-                "pipelineStages": [{"cri": {}}, {"labeldrop": ["filename"]}]
-            },
-        },
-        "resources": {
-            "requests": {
-                "cpu": "50m",
-                # cgroup v2 charges tailed-file page cache here; a 128Mi cap caused
-                # eviction/re-read thrash that starved etcd. Keep ample headroom above
-                # the tail working set; measurements are in
-                # `cluster/docs/lessons_learned/2026_06_19_etcd_hdd_io_contention.md`.
-                "memory": "256Mi",
-            },
-            "limits": {"cpu": "500m", "memory": "1Gi"},
-        },
-        "tolerations": _TOLERATE_NO_SCHEDULE,
-    }
-
-
-def _promtail_journal_values() -> dict[str, object]:
-    return {
-        # Restrict to systemd/journald nodes; label set in nix/nixos/hosts/*/default.nix.
-        "nodeSelector": {"node-vendor": "nixos"},
-        "tolerations": _TOLERATE_NO_SCHEDULE,
-        # The NixOS-only selector includes offline roaming laptops; the shared
-        # rollout budget must exceed their count so they cannot block an update.
-        "updateStrategy": _ROAMING_SAFE_UPDATE_STRATEGY,
-        "config": {
-            "clients": [{"url": PUSH_URL}],
-            "snippets": {
-                # Main Promtail already collects pod logs on every node; avoid duplicates.
-                "scrapeConfigs": "",
-                "extraScrapeConfigs": (
-                    Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/monitoring/journal-scrape.yaml"
-                ).read_text(),
-            },
-        },
-        "extraVolumes": [
-            {"name": "journal", "hostPath": {"path": "/var/log/journal"}},
-            {"name": "machine-id", "hostPath": {"path": "/etc/machine-id"}},
-        ],
-        "extraVolumeMounts": [
-            {"name": "journal", "mountPath": "/var/log/journal", "readOnly": True},
-            {"name": "machine-id", "mountPath": "/etc/machine-id", "readOnly": True},
-        ],
-        "resources": {
-            "requests": {
-                "cpu": "50m",
-                # Same cgroup page-cache/etcd I/O constraint as pod-log Promtail above.
-                "memory": "256Mi",
-            },
-            "limits": {"cpu": "500m", "memory": "512Mi"},
-        },
-    }
-
-
 def _helm_releases(chart: Chart) -> None:
     helm_release(
         chart,
@@ -307,75 +207,11 @@ def _helm_releases(chart: Chart) -> None:
         install=RETRY_FAILED_INSTALL,
         values=_loki_values(),
     )
-    helm_release(
-        chart,
-        "promtail",
-        NAME,
-        repository=grafana_helmrepository.SOURCE_REF,
-        chart="promtail",
-        version="6.x",
-        interval="30m",
-        chart_interval="12h",
-        install=RETRY_FAILED_INSTALL,
-        upgrade=HelmReleaseSpecUpgrade(
-            # Helm otherwise waits on Pending/Terminating pods at offline roaming nodes;
-            # this is separate from the DaemonSet rollout budget above.
-            disable_wait=True
-        ),
-        values=_promtail_values(),
-    )
-    # Journal-only deviation: keep NixOS kernel events (including GPU Xid 79) in
-    # cluster-retained Loki logs beyond local journal retention. Talos uses
-    # `cluster/cdk8s/vector_talos_logs.py`; pod-log Promtail remains the all-node collector.
-    helm_release(
-        chart,
-        "promtail-journal",
-        NAME,
-        repository=grafana_helmrepository.SOURCE_REF,
-        chart="promtail",
-        version="6.x",
-        interval="30m",
-        chart_interval="12h",
-        install=RETRY_FAILED_INSTALL,
-        upgrade=HelmReleaseSpecUpgrade(
-            # Same Helm-wait issue as pod-log Promtail above.
-            disable_wait=True
-        ),
-        values=_promtail_journal_values(),
-    )
-
-
-def _ingress_tcp(*ports: str) -> list[CiliumNetworkPolicySpecIngressToPorts]:
-    return [
-        CiliumNetworkPolicySpecIngressToPorts(
-            ports=[
-                CiliumNetworkPolicySpecIngressToPortsPorts(
-                    port=port, protocol=CiliumNetworkPolicySpecIngressToPortsPortsProtocol.TCP
-                )
-                for port in ports
-            ]
-        )
-    ]
-
-
-def _from_pods(labels: dict[str, str]) -> list[CiliumNetworkPolicySpecIngressFromEndpoints]:
-    return [CiliumNetworkPolicySpecIngressFromEndpoints(match_labels=labels)]
-
-
-def _egress_ports(
-    *ports: tuple[str, CiliumNetworkPolicySpecEgressToPortsPortsProtocol],
-) -> list[CiliumNetworkPolicySpecEgressToPorts]:
-    return [
-        CiliumNetworkPolicySpecEgressToPorts(
-            ports=[CiliumNetworkPolicySpecEgressToPortsPorts(port=port, protocol=protocol) for port, protocol in ports]
-        )
-    ]
 
 
 def _network_policy(chart: Chart) -> None:
+    http_port = HTTP.number
     namespace_label = "k8s:io.kubernetes.pod.namespace"
-    tcp = CiliumNetworkPolicySpecEgressToPortsPortsProtocol.TCP
-    udp = CiliumNetworkPolicySpecEgressToPortsPortsProtocol.UDP
     loki_pods = {"app.kubernetes.io/name": NAME, namespace_label: NAME}
     # Loki has auth disabled: any pod reaching port 3100 can read, write, or delete
     # every cluster log. These per-consumer rules are its network access boundary.
@@ -385,106 +221,53 @@ def _network_policy(chart: Chart) -> None:
         metadata=ApiObjectMetadata(name="ingress", namespace=NAME),
         endpoint_selector={"app.kubernetes.io/name": NAME},
         ingress=[
-            # Promtail → Loki (log push)
-            CiliumNetworkPolicySpecIngress(
-                from_endpoints=_from_pods({"app.kubernetes.io/name": "promtail", namespace_label: NAME}),
-                to_ports=_ingress_tcp("3100"),
-            ),
-            # Vector Talos-log receiver → Loki (Talos node logs). The receiver runs in
+            # Alloy Talos-log receiver → Loki (Talos node logs). The receiver runs in
             # hostNetwork so it can bind only 127.0.0.1:13333; Cilium represents it as
             # host on the local node and remote-node after a cross-node service hop.
-            CiliumNetworkPolicySpecIngress(
-                from_entities=[
-                    CiliumNetworkPolicySpecIngressFromEntities.HOST,
-                    CiliumNetworkPolicySpecIngressFromEntities.REMOTE_HYPHEN_NODE,
-                ],
-                to_ports=_ingress_tcp("3100"),
-            ),
+            IngressRule.from_entities(Entity.HOST, Entity.REMOTE_NODE, ports=(http_port,)),
             # Grafana → Loki (log queries)
-            CiliumNetworkPolicySpecIngress(
-                from_endpoints=_from_pods({"app": "grafana", namespace_label: "monitoring"}),
-                to_ports=_ingress_tcp("3100"),
-            ),
+            IngressRule.from_endpoints({"app": "grafana", namespace_label: "monitoring"}, ports=(http_port,)),
             # Props backend → Loki (GET /api/runs/{id}/logs reads agent container logs)
-            CiliumNetworkPolicySpecIngress(
-                from_endpoints=_from_pods(
-                    {
-                        "app.kubernetes.io/component": "backend",
-                        "app.kubernetes.io/instance": "props",
-                        namespace_label: "props",
-                    }
-                ),
-                to_ports=_ingress_tcp("3100"),
+            IngressRule.from_endpoints(
+                {
+                    "app.kubernetes.io/component": "backend",
+                    "app.kubernetes.io/instance": "props",
+                    namespace_label: "props",
+                },
+                ports=(http_port,),
             ),
             # Central Alloy → Loki (OTel log forwarding), the syslog Alloy → Loki (the home switch's
             # logs); the per-node Alloys scrape the components' metrics on the same port.
-            CiliumNetworkPolicySpecIngress(
-                from_endpoints=[
-                    *_from_pods({"app.kubernetes.io/name": "alloy", namespace_label: "monitoring"}),
-                    *_from_pods({"app.kubernetes.io/name": "alloy-node", namespace_label: "monitoring"}),
-                    *_from_pods({"app.kubernetes.io/name": "alloy-syslog", namespace_label: "monitoring"}),
-                ],
-                to_ports=_ingress_tcp("3100"),
+            IngressRule.from_endpoints(
+                alloy_endpoints.CENTRAL.cilium,
+                alloy_endpoints.NODE.cilium,
+                alloy_endpoints.SYSLOG.cilium,
+                alloy_endpoints.JOURNAL.cilium,
+                ports=(http_port,),
             ),
             # Per-node Alloy → Loki canary metrics (ServiceMonitor scraping)
-            CiliumNetworkPolicySpecIngress(
-                from_endpoints=_from_pods({"app.kubernetes.io/name": "alloy-node", namespace_label: "monitoring"}),
-                to_ports=_ingress_tcp("3500"),
-            ),
+            alloy_endpoints.NODE.admit(3500),
             # Gatus → Loki (health checks)
-            CiliumNetworkPolicySpecIngress(
-                from_endpoints=_from_pods(cilium.PROBER.cilium), to_ports=_ingress_tcp("3100")
-            ),
+            cilium.PROBER.admit(http_port),
             # Authentik proxy outpost → Loki (SSO-protected external access)
-            CiliumNetworkPolicySpecIngress(
-                from_endpoints=_from_pods({namespace_label: "authentik"}), to_ports=_ingress_tcp("3100")
-            ),
+            IngressRule.from_endpoints({namespace_label: "authentik"}, ports=(http_port,)),
             # Haku's read-only, namespace-filtered proxy queries `loki-read` directly,
             # enforcing its validator/allowlist without the gateway resolver path (#4750).
-            CiliumNetworkPolicySpecIngress(
-                from_endpoints=_from_pods(
-                    {"app.kubernetes.io/name": "loki-read-proxy", namespace_label: "loki-read-proxy"}
-                ),
-                to_ports=_ingress_tcp("3100"),
+            IngressRule.from_endpoints(
+                {"app.kubernetes.io/name": "loki-read-proxy", namespace_label: "loki-read-proxy"}, ports=(http_port,)
             ),
             # Loki ↔ Loki (SimpleScalable read/write/backend, gateway, and canary)
-            CiliumNetworkPolicySpecIngress(
-                from_endpoints=_from_pods(loki_pods), to_ports=_ingress_tcp("80", "8080", "3100", "9095", "7946")
-            ),
+            IngressRule.from_endpoints(loki_pods, ports=(80, 8080, http_port, 9095, 7946)),
         ],
         egress=[
             # Loki → kube-apiserver (sc-rules sidecar watches secrets)
-            CiliumNetworkPolicySpecEgress(
-                to_entities=[CiliumNetworkPolicySpecEgressToEntities.KUBE_HYPHEN_APISERVER],
-                to_ports=_egress_ports(("443", tcp), ("6443", tcp)),
-            ),
+            EgressRule.to_entities(Entity.KUBE_APISERVER, ports=(443, 6443)),
             # Loki → kube-dns (DNS resolution)
-            CiliumNetworkPolicySpecEgress(
-                to_endpoints=[
-                    CiliumNetworkPolicySpecEgressToEndpoints(
-                        match_labels={namespace_label: "kube-system", "k8s-app": "kube-dns"}
-                    )
-                ],
-                to_ports=_egress_ports(("53", udp), ("53", tcp)),
-            ),
+            cilium.dns_egress(),
             # Loki → SeaweedFS S3 (S3 chunk/index storage)
-            CiliumNetworkPolicySpecEgress(
-                to_endpoints=[
-                    CiliumNetworkPolicySpecEgressToEndpoints(
-                        match_labels={
-                            "app.kubernetes.io/component": "s3",
-                            "app.kubernetes.io/name": _SEAWEEDFS,
-                            namespace_label: _SEAWEEDFS,
-                        }
-                    )
-                ],
-                to_ports=_egress_ports(("8333", tcp)),
-            ),
+            S3.egress(),
             # Loki ↔ Loki (SimpleScalable read/write/backend, gateway, and canary)
-            CiliumNetworkPolicySpecEgress(
-                to_endpoints=[CiliumNetworkPolicySpecEgressToEndpoints(match_labels=loki_pods)],
-                to_ports=_egress_ports(("80", tcp), ("8080", tcp), ("7946", tcp), ("9095", tcp), ("3100", tcp)),
-            ),
+            EgressRule.to_endpoints(loki_pods, 80, 8080, 7946, 9095, http_port),
         ],
     )
 
@@ -498,24 +281,19 @@ def chart(app: App) -> Chart:
 
 
 def loki(
-    chart: Chart, directory: RenderedDirectory, seaweedfs_operator: Kustomization, monitoring_crds: Kustomization
+    chart: Chart,
+    directory: RenderedDirectory,
+    seaweedfs_operator: Kustomization,
+    monitoring_crds: Kustomization,
+    *,
+    health_checks: list[KustomizationSpecHealthChecks],
 ) -> Kustomization:
     return flux_kustomization(
         chart,
         "loki",
         directory,
         wait=None,
-        health_checks=[
-            KustomizationSpecHealthChecks(
-                api_version="helm.toolkit.fluxcd.io/v2", kind="HelmRelease", name="loki", namespace="loki"
-            ),
-            KustomizationSpecHealthChecks(
-                api_version="seaweed.seaweedfs.com/v1", kind="Bucket", name="loki", namespace="loki"
-            ),
-            KustomizationSpecHealthChecks(
-                api_version="seaweed.seaweedfs.com/v1", kind="S3Credentials", name="loki", namespace="loki"
-            ),
-        ],
+        health_checks=health_checks,
         timeout="10m",
         depends_on=flux_kustomization_depends_on_many(
             seaweedfs_operator,

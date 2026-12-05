@@ -1,23 +1,21 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
-import { MantineProvider } from "@mantine/core";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import { IdentitySchema, PolicyBindingSchema } from "../../../policy/v1/policy_service_pb";
 import { IdentityList } from "./list";
 
-const mocks = vi.hoisted(() => ({ identities: vi.fn(), resources: vi.fn() }));
+const mocks = vi.hoisted(() => ({ identities: vi.fn(), resources: vi.fn(), remove: vi.fn(), check: vi.fn() }));
 vi.mock("../policy/watch", () => ({ useIdentities: mocks.identities, usePolicyResources: mocks.resources }));
-vi.mock("../bindings/credential_watch", () => ({ useCredentialMetadata: () => new Map() }));
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-let root: ReturnType<typeof createRoot>;
+vi.mock("../egress/credential_watch", () => ({ useCredentialMetadata: () => new Map() }));
+vi.mock("./client", () => ({ deleteIdentity: mocks.remove, checkIdentityDelete: mocks.check }));
 let container: HTMLDivElement;
 afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
+  vi.clearAllMocks();
 });
 
 const identities = ["referenced-identity", "unreferenced-identity"].map((name) =>
@@ -31,17 +29,10 @@ const standingGrant = create(PolicyBindingSchema, {
 async function render(route: string): Promise<void> {
   mocks.identities.mockReturnValue({ identities, error: null });
   mocks.resources.mockReturnValue({ resources: { bindings: [standingGrant], sets: [] }, error: null });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () =>
-    root.render(
-      <MantineProvider env="test">
-        <MemoryRouter initialEntries={[route]}>
-          <IdentityList onOpen={() => {}} />
-        </MemoryRouter>
-      </MantineProvider>
-    )
+  container = await renderWithMantine(
+    <MemoryRouter initialEntries={[route]}>
+      <IdentityList onOpen={() => {}} />
+    </MemoryRouter>
   );
 }
 function listed(): string[] {
@@ -59,4 +50,39 @@ it.each([
 ])("lists %s as %j", async (route, names) => {
   await render(route);
   expect(listed()).toEqual(names);
+});
+
+function trash(name: string): HTMLButtonElement {
+  const found = container.querySelector<HTMLButtonElement>(`button[aria-label='Delete ${name}']`);
+  if (!found) throw new Error(`no delete control for ${name}`);
+  return found;
+}
+
+function confirmButton(): HTMLButtonElement {
+  const found = [...document.querySelectorAll("button")].find((item) => item.textContent === "Delete");
+  if (!found) throw new Error("no Delete confirm button");
+  return found;
+}
+
+it("deletes from its row after the dry run and confirmation", async () => {
+  mocks.check.mockResolvedValue({ case: "allowed" });
+  mocks.remove.mockResolvedValue({ case: "deleted" });
+  await render("/identities");
+  await act(async () => trash("unreferenced-identity").click());
+  expect(mocks.check).toHaveBeenCalledWith(identities[1]);
+  expect(mocks.remove).not.toHaveBeenCalled();
+  await act(async () => confirmButton().click());
+  expect(mocks.remove).toHaveBeenCalledWith(identities[1]);
+});
+
+it("keeps every row's trash enabled and withholds the confirm when the dry run refuses", async () => {
+  mocks.check.mockResolvedValue({
+    case: "referenced",
+    references: [{ kind: "PolicyBinding", name: "standing-grant" }],
+  });
+  await render("/identities");
+  expect(trash("referenced-identity").disabled).toBe(false);
+  await act(async () => trash("referenced-identity").click());
+  expect(confirmButton().disabled).toBe(true);
+  expect(mocks.remove).not.toHaveBeenCalled();
 });

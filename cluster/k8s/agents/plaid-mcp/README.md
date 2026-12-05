@@ -17,7 +17,7 @@ Browser -> https://plaid-mcp.allegedly.works/link
 Plaid -> https://plaid-mcp.allegedly.works/webhooks/plaid
   Gateway -> plaid-mcp webhook receiver (:8080) -> authenticated sync queue
 
-GNOME panel app -> https://plaid-spend.allegedly.works/api/v1/view and `/api/v1/events`
+GNOME panel app -> https://plaid-spend.allegedly.works/api/v2/view and `/api/v2/events`
   Gateway -> separate plaid-spend Deployment -> Plaid CNPG database
     - validates Authentik public OIDC access tokens from the desktop PKCE client
     - computes one shared view from the `plaid-spend-policy` Secret copied into `plaid-mcp`
@@ -100,23 +100,10 @@ reach it (the `plaid-pgweb` network policy).
 
 ## Link And Sync
 
-Use `https://plaid-mcp.allegedly.works/link` to add or remove links. Pick the institution
-in the typeahead; the UI looks up what that institution supports and offers exactly the
-products this app can mirror, so Link is never opened requesting a product the bank
-lacks — which would fail the whole session.
-
-Plaid posts signed webhooks to `https://plaid-mcp.allegedly.works/webhooks/plaid`,
-on the same Gateway route as the Link UI. The app verifies Plaid's JWT signature
-and request-body hash, durably queues
-`TRANSACTIONS / SYNC_UPDATES_AVAILABLE`, then applies the `/transactions/sync`
-delta and cursor in the background. New Items receive the webhook URL through
-Link token creation; the next daily/manual sync updates existing Items.
-
-The `sync` CronJob runs daily as a missed-webhook catch-up and refreshes every
-active Item. It uses `/transactions/sync` for transaction deltas and retains
-date-window `/investments/transactions/get` for investment history. It does not
-call real-time balance endpoints; cached balances from product responses are
-snapshotted into Postgres.
+Add or remove links at `https://plaid-mcp.allegedly.works/link`. Plaid posts signed webhooks
+to `https://plaid-mcp.allegedly.works/webhooks/plaid`, on the same Gateway route; the daily
+`sync` CronJob is the missed-webhook catch-up. The Link UI, webhook verification, queued
+event kinds and sync reads are in <../../../../finance/plaid/link/README.md>.
 
 The app's `PLAID_MCP_WEBHOOK_URL` must match the public HTTPS Gateway route.
 The route and network policy are generated from
@@ -137,6 +124,6 @@ Expected external behavior:
 - `plaid-mcp.allegedly.works` redirects unauthenticated browser requests to the app's Authentik OIDC login.
 - The UI and its `/api/*` endpoints require a valid signed app session; only `/healthz` and OIDC endpoints are public.
 - `plaid-spend.allegedly.works/` redirects to Authentik when the browser has no valid session. Its
-  view and event routes use that session; `/api/v1/view` and `/api/v1/events` independently require
+  view and event routes use that session; `/api/v2/view` and `/api/v2/events` independently require
   a valid desktop Bearer token.
 - The Plaid database has no public MCP endpoint; SQL access stays on the configured pgweb and in-cluster paths.

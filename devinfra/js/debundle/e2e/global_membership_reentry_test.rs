@@ -13,7 +13,7 @@ fn probe_opts<'a>(source: &'a str) -> FixtureOpts<'a> {
                 &[Member::new("supported")],
                 &["globalThis.addEventListener('neutral', read);"],
             ),
-            logical_module("state/value", &[Member::new("read"), Member::new("later")]),
+            logical_module("state/value", &binding_members(["read", "later"])),
         ],
     );
     opts.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
@@ -36,10 +36,10 @@ const SOURCE: &str = "import './prelude.js';\nfunction read() { return later; }\
 fn listed_host_membership_can_preserve_deferred_callback_initialization() {
     for root in ["globalThis", "window"] {
         let source = SOURCE.replace("in globalThis;", &format!("in {root};"));
-        let mut opts = probe_opts(&source);
+        let mut opts = probe_opts(&source).with_import_order(&["state/value", "startup/probe"]);
         let assertions = [(root, "feature")];
         opts.non_reentrant_global_membership = &assertions;
-        let fixture = run_fixture(opts);
+        let fixture = run_fixture_with_graphs(opts);
         assert_preserved_entry_output(&fixture, "42\n");
         assert_probe_read(&fixture, false);
         let graph = fixture.dependency_graph();
@@ -51,7 +51,7 @@ fn listed_host_membership_can_preserve_deferred_callback_initialization() {
                 .find(|node| node.id == probe)
                 .unwrap()
                 .purity,
-            analysis::Purity::NotPure { .. }
+            analysis_vocabulary::purity::Purity::NotPure { .. }
         ));
         assert_all_emitted_js_checks(&fixture);
     }
@@ -70,20 +70,15 @@ fn descendant_record_writes_do_not_mutate_the_global_root() {
     let mut opts = probe_opts(&source);
     opts.logical_modules[0] = logical_module_with_anon(
         "startup/probe",
-        &[
-            Member::new("supported"),
-            Member::new("key"),
-            Member::new("store"),
-            Member::new("Holder"),
-            Member::new("save"),
-        ],
+        &binding_members(["supported", "key", "store", "Holder", "save"]),
         &[
             "globalThis.neutralCache = {};",
             "globalThis.addEventListener('neutral', read);",
         ],
     );
     opts.non_reentrant_global_membership = &[("globalThis", "feature")];
-    let fixture = run_fixture(opts);
+    let fixture =
+        run_fixture_with_graphs(opts.with_import_order(&["state/value", "startup/probe"]));
     assert_preserved_entry_output(&fixture, "42\n7\n");
     assert_probe_read(&fixture, false);
 }
@@ -173,16 +168,12 @@ fn descendant_write_calls_keep_ordinary_callback_reads() {
         vec![
             logical_module_with_anon(
                 "startup/probe",
-                &[
-                    Member::new("key"),
-                    Member::new("store"),
-                    Member::new("supported"),
-                ],
+                &binding_members(["key", "store", "supported"]),
                 &["globalThis.neutralCache = {};", "store();"],
             ),
             logical_module_with_anon(
                 "state/value",
-                &[Member::new("read"), Member::new("later")],
+                &binding_members(["read", "later"]),
                 &["later = 42;"],
             ),
         ],
@@ -232,7 +223,7 @@ fn assert_conservative_probe(
     );
     colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
     colocated.non_reentrant_global_membership = &assertions;
-    let fixture = run_fixture(colocated);
+    let fixture = run_fixture_with_graphs(colocated);
     assert_preserved_entry_output(&fixture, expected);
     assert_probe_read(&fixture, true);
     let mut callback_statements = statements.to_vec();
@@ -347,7 +338,8 @@ fn confined_earlier_alias_does_not_publish_or_modify_probe_surface() {
         &[prefix, "globalThis.addEventListener('neutral', read);"],
     );
     opts.non_reentrant_global_membership = &[("globalThis", "feature")];
-    let fixture = run_fixture(opts);
+    let fixture =
+        run_fixture_with_graphs(opts.with_import_order(&["state/value", "startup/probe"]));
     assert_preserved_entry_output(&fixture, "42\n");
     assert_probe_read(&fixture, false);
 }

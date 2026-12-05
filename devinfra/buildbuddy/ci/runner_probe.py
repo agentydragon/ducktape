@@ -302,6 +302,18 @@ def capture_proc_snapshot(paths: ProbePaths, phase: str, servers: list[dict[str,
     return {"root": str(root), "global_files": files, "processes": processes}
 
 
+def summarize_servers(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "pid": p.get("pid"),
+            "start_time": p.get("start_time"),
+            "age_seconds": p.get("age_seconds"),
+            "cmdline_sha256": p.get("cmdline_sha256"),
+        }
+        for p in entry.get("bazel_servers", [])
+    ]
+
+
 def summarize_jsonl(path: Path, *, tail: int = 5, max_bytes: int = 5_000_000) -> dict[str, Any]:
     if not path.exists():
         return {"exists": False, "path": str(path)}
@@ -318,10 +330,10 @@ def summarize_jsonl(path: Path, *, tail: int = 5, max_bytes: int = 5_000_000) ->
             entries.append({"raw": line})
     phases = [entry.get("phase") for entry in entries if isinstance(entry, dict)]
     last = entries[-1] if entries else None
-    tail_summaries = []
+    tail_summaries: list[dict[str, Any]] = []
     for entry in entries[-tail:]:
         if not isinstance(entry, dict):
-            tail_summaries.append({"raw": entry.get("raw") if isinstance(entry, dict) else str(entry)})
+            tail_summaries.append({"raw": str(entry)})
             continue
         tail_summaries.append(
             {
@@ -329,15 +341,7 @@ def summarize_jsonl(path: Path, *, tail: int = 5, max_bytes: int = 5_000_000) ->
                 "timestamp": entry.get("timestamp"),
                 "boot_id": entry.get("boot_id"),
                 "uptime_seconds": entry.get("uptime_seconds"),
-                "bazel_servers": [
-                    {
-                        "pid": p.get("pid"),
-                        "start_time": p.get("start_time"),
-                        "age_seconds": p.get("age_seconds"),
-                        "cmdline_sha256": p.get("cmdline_sha256"),
-                    }
-                    for p in entry.get("bazel_servers", [])
-                ],
+                "bazel_servers": summarize_servers(entry),
                 "git_head": entry.get("git", {}).get("head", {}).get("stdout"),
             }
         )
@@ -352,17 +356,7 @@ def summarize_jsonl(path: Path, *, tail: int = 5, max_bytes: int = 5_000_000) ->
         "first_timestamp_in_sample": entries[0].get("timestamp") if entries else None,
         "last_timestamp_in_sample": last.get("timestamp") if isinstance(last, dict) else None,
         "last_phase": last.get("phase") if isinstance(last, dict) else None,
-        "last_bazel_servers": [
-            {
-                "pid": p.get("pid"),
-                "start_time": p.get("start_time"),
-                "age_seconds": p.get("age_seconds"),
-                "cmdline_sha256": p.get("cmdline_sha256"),
-            }
-            for p in (last or {}).get("bazel_servers", [])
-        ]
-        if isinstance(last, dict)
-        else [],
+        "last_bazel_servers": summarize_servers(last) if isinstance(last, dict) else [],
         "tail_summaries": tail_summaries,
     }
 
@@ -466,16 +460,15 @@ def print_summary(data: dict[str, Any], out: Path) -> None:
         )
 
 
-def cmd_snapshot(args: argparse.Namespace) -> int:
+def cmd_snapshot(args: argparse.Namespace) -> None:
     paths = probe_paths(Path(args.dir))
     previous_run_log, stale_current = prepare_current(paths, args.phase)
     data = snapshot(args.phase, paths, previous_run_log, stale_current)
     append_snapshot(paths.probes_jsonl, data)
     print_summary(data, paths.probes_jsonl)
-    return 0
 
 
-def make_archive(paths: ProbePaths) -> dict[str, Any]:
+def make_archive(paths: ProbePaths, *, selected_test_labels: Path | None = None) -> dict[str, Any]:
     paths.current.mkdir(parents=True, exist_ok=True)
     manifest = {
         "schema": SCHEMA,
@@ -483,6 +476,7 @@ def make_archive(paths: ProbePaths) -> dict[str, Any]:
         "probe_dir": str(paths.root),
         "probes_jsonl": str(paths.probes_jsonl),
         "probes_jsonl_exists": paths.probes_jsonl.exists(),
+        "selected_test_labels_included": selected_test_labels is not None and selected_test_labels.is_file(),
     }
     manifest_path = paths.current / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
@@ -497,6 +491,8 @@ def make_archive(paths: ProbePaths) -> dict[str, Any]:
         previous_proc_dir = paths.latest / "proc"
         if previous_proc_dir.exists():
             tar.add(previous_proc_dir, arcname="previous/proc")
+        if selected_test_labels is not None and selected_test_labels.is_file():
+            tar.add(selected_test_labels, arcname="selected-test-labels.json")
         tar.add(manifest_path, arcname="manifest.json")
     return {"path": str(paths.archive), "size": paths.archive.stat().st_size, "sha256": sha256_file(paths.archive)}
 
@@ -530,9 +526,9 @@ def output_tail(text: str, *, max_bytes: int = 500) -> str:
     return text[-max_bytes:]
 
 
-def cmd_finalize(args: argparse.Namespace) -> int:
+def cmd_finalize(args: argparse.Namespace) -> None:
     paths = probe_paths(Path(args.dir))
-    archive_info = make_archive(paths)
+    archive_info = make_archive(paths, selected_test_labels=args.selected_test_labels)
     persist_latest(paths)
     print(
         f"CI_VM_PROBE_ARCHIVE path={archive_info['path']} size={archive_info['size']} sha256={archive_info['sha256']}"
@@ -542,6 +538,7 @@ def cmd_finalize(args: argparse.Namespace) -> int:
         if upload.get("attempted") and upload["result"]["returncode"] == 0 and upload.get("digest"):
             digest = upload["digest"]
             print(f"CI_VM_PROBE_CAS digest={digest}")
+            print(f"CI_VM_PROBE_CAS_DOWNLOAD=bb download {digest}")
         elif upload.get("attempted") and upload["result"]["returncode"] == 0:
             result = upload["result"]
             print(
@@ -559,7 +556,6 @@ def cmd_finalize(args: argparse.Namespace) -> int:
             )
         else:
             print(f"CI_VM_PROBE_CAS unavailable={json.dumps(upload, sort_keys=True)}")
-    return 0
 
 
 def parser() -> argparse.ArgumentParser:
@@ -573,6 +569,7 @@ def parser() -> argparse.ArgumentParser:
 
     final = sub.add_parser("finalize")
     final.add_argument("--dir", default=str(DEFAULT_DIR))
+    final.add_argument("--selected-test-labels", type=Path)
     final.add_argument("--upload", action="store_true")
     final.set_defaults(func=cmd_finalize)
     return p
@@ -580,7 +577,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     args = parser().parse_args()
-    raise SystemExit(args.func(args))
+    args.func(args)
 
 
 if __name__ == "__main__":

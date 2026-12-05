@@ -1,8 +1,12 @@
-"""Inline OpenTofu roots from native HCL files shipped as Bazel runfiles."""
+"""Inline OpenTofu roots from native HCL files shipped as Bazel runfiles.
 
+Design, source-change path and Kubernetes identities: cluster/docs/crossplane-opentofu-artifact-triggers.md.
+"""
+
+import json
 from collections.abc import Sequence
 
-from cdk8s import ApiObjectMetadata, Chart
+from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ApiResource, Role, RolePolicyRule, Secret, ServiceAccount
 from constructs import Construct
 from flux_kustomize.io.fluxcd.toolkit.kustomize import (
@@ -20,10 +24,12 @@ from opentofu_workspace_crds.io.upbound.opentofu import (
     WorkspaceSpecForProviderVars,
     WorkspaceSpecProviderConfigRef,
 )
+from pydantic import BaseModel
 from python.runfiles import Runfiles
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from cluster.cdk8s import flux, terraform
+from cluster.cdk8s import flux, tofu_state
+from cluster.cdk8s.api_resource import as_api_resource
 from cluster.cdk8s.flux import (
     Kustomization,
     RenderedDirectory,
@@ -37,8 +43,8 @@ NAMESPACE = "crossplane-system"
 RUNTIME_SERVICE_ACCOUNT = "crossplane-opentofu"
 KUBECONFIG_DIRECTORY = "/etc/opentofu/kubernetes"
 WORKSPACE_HEALTH_CHECK_EXPR = KustomizationSpecHealthCheckExprs(
-    api_version="opentofu.upbound.io/v1beta1",
-    kind="Workspace",
+    api_version=Workspace.GVK.api_version,
+    kind=Workspace.GVK.kind,
     current=(
         "has(status.conditions) && "
         "status.conditions.exists(c, has(c.type) && c.type == 'Synced' && "
@@ -75,15 +81,16 @@ def gitops_workspace(
     *,
     name: str,
     provider_config_name: str,
-    schema: str,
-    directory: str,
+    schema: str | None = None,
     management_policies: Sequence[str],
     external_name: str = "default",
     kubernetes_identity: str | None = None,
-    variables: Sequence[WorkspaceSpecForProviderVars] = (),
+    variables: BaseModel | None = None,
     env: Sequence[WorkspaceSpecForProviderEnv] = (),
 ) -> Workspace:
     """Use PostgreSQL state; callers choose the workspace, lifecycle and Kubernetes identity."""
+    if schema is None:
+        schema = tofu_state.gitops_state_schema(name)
     configuration = 'terraform {\n  backend "pg" {}\n}\n'
     if kubernetes_identity is not None:
         configuration += (
@@ -95,7 +102,7 @@ def gitops_workspace(
         metadata=ApiObjectMetadata(name=provider_config_name),
         spec=ProviderConfigSpec(
             configuration=configuration,
-            backend_file=f'conn_str = "{terraform.STATE_DATABASE_CONNECTION_STRING}"\nschema_name = "{schema}"\n',
+            backend_file=f'conn_str = "{tofu_state.STATE_CONNECTION_STRING}"\nschema_name = "{schema}"\n',
         ),
     )
     return Workspace(
@@ -108,10 +115,15 @@ def gitops_workspace(
             provider_config_ref=WorkspaceSpecProviderConfigRef(name=provider_config_name),
             for_provider=WorkspaceSpecForProvider(
                 source="Inline",
-                module=inline_module(directory),
+                module=inline_module(f"tf/gitops/{name}"),
                 plan_args=["-lock-timeout=5m"],
-                vars=list(variables) or None,
-                env=[secret_env("PGPASSWORD", terraform.STATE_DATABASE_PASSWORD), *env],
+                vars=[
+                    WorkspaceSpecForProviderVars(key=key, value=value if isinstance(value, str) else json.dumps(value))
+                    for key, value in variables.model_dump(mode="json").items()
+                ]
+                if variables is not None
+                else None,
+                env=[secret_env("PGPASSWORD", tofu_state.STATE_PASSWORD), *env],
             ),
         ),
     )
@@ -162,31 +174,70 @@ def secret_access(
                 )
                 for name in write
             ],
-            *([RolePolicyRule(resources=[ApiResource.SECRETS], verbs=["create"])] if write else []),
+            *([RolePolicyRule(resources=[as_api_resource(ApiResource.SECRETS)], verbs=["create"])] if write else []),
         ],
     )
     role.bind(identity)
+
+
+def gitops_workspace_chart(
+    app: App,
+    *,
+    module_name: str,
+    identity_name: str,
+    schema: str | None = None,
+    secret_accesses: Sequence[tuple[str, str, Sequence[str], Sequence[str]]],
+) -> Chart:
+    """Build the standard crossplane-prefixed chart for a managed GitOps Workspace.
+
+    The module name supplies the chart and ProviderConfig names and the `tf/gitops/` path.
+    The Workspace uses Observe/Create/Update; callers provide its identity, exact Secret grants and any historical schema override.
+    """
+    chart_name = f"crossplane-{module_name}"
+    chart = Chart(app, chart_name, disable_resource_name_hashes=True)
+    identity = kubernetes_service_account(chart, identity_name)
+    for access_id, namespace, reads, writes in secret_accesses:
+        secret_access(chart, access_id, identity=identity, namespace=namespace, read=reads, write=writes)
+    gitops_workspace(
+        chart,
+        "workspace",
+        name=module_name,
+        provider_config_name=chart_name,
+        schema=schema,
+        management_policies=["Observe", "Create", "Update"],
+        kubernetes_identity=identity_name,
+    )
+    return chart
 
 
 def workspace_kustomization(
     chart: Chart,
     name: str,
     directory: RenderedDirectory,
-    source: ArtifactGeneratorSpecArtifacts,
+    source: ArtifactGeneratorSpecArtifacts | None = None,
     *,
     depends_on: Sequence[Kustomization],
     timeout: str = "20m",
+    description: str | None = None,
 ) -> Kustomization:
-    """Create a Workspace Kustomization that consumes its ExternalArtifact path."""
+    """Use the directory's artifact unless a shared parent artifact supplies it."""
+    source_ref: RenderedDirectory | KustomizationSpecSourceRef = directory
+    path = None
+    decryption = None
+    if source is not None:
+        source_ref = KustomizationSpecSourceRef(
+            kind=KustomizationSpecSourceRefKind.EXTERNAL_ARTIFACT, name=source.name, namespace=flux.NAMESPACE
+        )
+        path = f"./{artifact_directory(directory.artifact)}"
+        decryption = directory.decryption
     return flux_kustomization(
         chart,
         name,
-        KustomizationSpecSourceRef(
-            kind=KustomizationSpecSourceRefKind.EXTERNAL_ARTIFACT, name=source.name, namespace=flux.NAMESPACE
-        ),
-        path=f"./{artifact_directory(directory.artifact)}",
-        decryption=directory.decryption,
+        source_ref,
+        path=path,
+        decryption=decryption,
         timeout=timeout,
         depends_on=flux_kustomization_depends_on_many(*depends_on),
         health_check_exprs=[WORKSPACE_HEALTH_CHECK_EXPR],
+        description=description,
     )

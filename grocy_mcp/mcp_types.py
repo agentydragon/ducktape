@@ -7,29 +7,23 @@ modelling Grocy's API surface, see ``grocy_types.py``.
 
 from __future__ import annotations
 
-import os
 from datetime import date
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict, YamlConfigSettingsSource
+from pydantic_settings import SettingsConfigDict
 
-from grocy_mcp.grocy_types import ReadableEntityType, WriteableEntityType
+from grocy_mcp.grocy_types import GettableEntityType, WriteableEntityType
 from mcp_infra.authentik_auth.config import AuthentikAuthConfig
 from mcp_infra.persistence import FilePersistence, PersistenceConfig
-
-# YamlConfigSettingsSource loads yaml lazily inside pydantic-settings; gazelle
-# cannot see the dependency.
-# gazelle:include_dep @pypi//pyyaml
+from util.yaml_file_settings import YamlFileSettings
 
 MAX_BATCH_SIZE = 100
 CONFIG_FILE_ENV = "GROCY_MCP_CONFIG_FILE"
 
-# ── Server settings ─────────────────────────────────────────────────────────
 
-
-class ServerSettings(BaseSettings):
+class ServerSettings(YamlFileSettings):
     """Config for the Grocy MCP server.
 
     Non-secret structured config (grocy_url, auth issuer/URLs/direct_jwt_trusts,
@@ -39,6 +33,7 @@ class ServerSettings(BaseSettings):
     (``auth``) draws its non-secret fields from YAML and its secret fields from env.
     """
 
+    config_file_env: ClassVar[str] = CONFIG_FILE_ENV
     model_config = SettingsConfigDict(env_prefix="GROCY_MCP_", env_nested_delimiter="__")
 
     auth: AuthentikAuthConfig | None = Field(
@@ -61,24 +56,6 @@ class ServerSettings(BaseSettings):
     retry_base_delay: float = Field(default=0.5, description="Initial retry delay in seconds; doubles each attempt.")
     persistence: PersistenceConfig = Field(default=FilePersistence(), description="OAuth state storage backend.")
 
-    @classmethod
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: PydanticBaseSettingsSource,
-        env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,
-        file_secret_settings: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
-        """Insert an optional YAML file source (below env) when ``GROCY_MCP_CONFIG_FILE`` is set."""
-        sources: list[PydanticBaseSettingsSource] = [init_settings, env_settings, dotenv_settings]
-        if config_file := os.environ.get(CONFIG_FILE_ENV):
-            sources.append(YamlConfigSettingsSource(settings_cls, yaml_file=config_file))
-        sources.append(file_secret_settings)
-        return tuple(sources)
-
-
-# ── Shared field descriptions ───────────────────────────────────────────────
 
 # Reused field descriptions for stock-mutation item fields. Stating the QU
 # constraint in one place keeps `stock_add` / `stock_consume` /
@@ -117,7 +94,7 @@ DUE_TYPE_DESC = (
 PARENT_PRODUCT_DESC = (
     "Parent product. Name or ID. Marks this product as a **variant / sub-product** of the "
     "parent — e.g. two brands of milk both sharing a generic `Milk` parent. This unlocks: "
-    "(a) stock aggregation — `stock_get` and the overview roll every variant's amount (with "
+    "(a) stock aggregation — Grocy's product overview rolls every variant's amount (with "
     "QU conversion) into the parent's row; (b) substitution on consume — `stock_consume` "
     "with `allow_subproduct_substitution=True` on the parent falls back to any variant "
     "when the parent itself is short (FIFO across variants); (c) shared low-stock rules "
@@ -126,9 +103,6 @@ PARENT_PRODUCT_DESC = (
     "nesting only — a variant cannot itself have variants, and a product that already has "
     "variants cannot become a variant."
 )
-
-
-# ── Shared input/output types ──────────────────────────────────────────────
 
 
 class CreateItem(BaseModel):
@@ -159,13 +133,20 @@ class CreateError(BaseModel):
 
 
 class GetResultBase(BaseModel):
-    entity_type: ReadableEntityType
+    entity_type: GettableEntityType
     object_id: int
+
+
+class ShoppingItemNames(BaseModel):
+    product_name: str | None = None
+    list_name: str | None = None
+    unit_name: str | None = Field(default=None, description="Product stock unit for the raw shopping-list amount.")
 
 
 class GetOk(GetResultBase):
     kind: Literal["ok"] = "ok"
     data: dict[str, Any]
+    shopping_item_names: ShoppingItemNames | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class GetError(GetResultBase):
@@ -173,22 +154,16 @@ class GetError(GetResultBase):
     error: str
 
 
-# ── Stock overview response ────────────────────────────────────────────────
-
-
 class StockEntry(BaseModel):
-    """Compact stock overview entry. Names always included, no nested dicts."""
+    """On-hand stock for one product at one physical location."""
 
     product_id: int
     product_name: str
-    amount: float = Field(description="Total on-hand in the stock QU, including the opened subset.")
+    amount: float = Field(description="On-hand at this location in the stock QU, including the opened subset.")
     amount_opened: float = Field(description="Subset of `amount` already marked opened; do not add it to `amount`.")
     qu_name: str
     location_name: str
     best_before_date: date | None = None
-
-
-# ── Stock mutation input/output ────────────────────────────────────────────
 
 
 class AddItem(BaseModel):
@@ -299,9 +274,6 @@ class StockOpError(BaseModel):
     error: str
 
 
-# ── Stock entry input/output ──────────────────────────────────────────────
-
-
 class StockEntryDetail(BaseModel):
     """Detailed stock entry with names."""
 
@@ -323,7 +295,13 @@ class StockEntryOk(BaseModel):
     entry: StockEntryDetail
 
 
-class StockEntryEditOk(StockEntryOk):
+class StockEntryEditOk(BaseModel):
+    kind: Literal["ok"] = "ok"
+    entry_id: int = Field(description="Original stock entry ID recorded by this edit.")
+    transaction_id: str
+    entry: StockEntryDetail | None = Field(
+        default=None, description="Current lot when readable. Grocy can merge matching lots during an edit."
+    )
     changes: dict[str, dict[str, Any]] | None = Field(
         default=None, description="For edits: {field: {old: ..., new: ...}} diff of changed fields."
     )
@@ -375,9 +353,6 @@ class EditStockEntryItem(BaseModel):
             "Grocy's schema; everything else is NOT NULL and must be assigned a value if changed."
         ),
     )
-
-
-# ── Reference data create types ────────────────────────────────────────────
 
 
 class CreateProductItem(BaseModel):
@@ -460,9 +435,6 @@ class CreateProductGroupItem(BaseModel):
     description: str | None = Field(default=None, description="Free-text description.")
 
 
-# ── Product edit types ─────────────────────────────────────────────────────
-
-
 class EditProductField(StrEnum):
     """Nullable product fields that ``products_edit.clear_fields`` can null out.
 
@@ -502,9 +474,6 @@ class EditProductItem(BaseModel):
             "Grocy's schema; everything else is NOT NULL."
         ),
     )
-
-
-# ── Shopping list types ────────────────────────────────────────────────────
 
 
 class ShoppingItem(BaseModel):
@@ -555,9 +524,6 @@ class EditShoppingListField(StrEnum):
     """
 
     NOTE = "note"
-
-
-# ── Reference-data list result shapes ──────────────────────────────────────
 
 
 class BriefListItem(BaseModel):

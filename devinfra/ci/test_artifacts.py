@@ -10,7 +10,7 @@ def test_live_artifact_packages_are_unique() -> None:
 
 
 def test_release_artifacts_use_the_release_tag_prefix() -> None:
-    projected = artifacts.artifacts_from_json(
+    projected = artifacts.parse_artifacts(
         json.dumps(
             {
                 "pins": {
@@ -19,7 +19,7 @@ def test_release_artifacts_use_the_release_tag_prefix() -> None:
                 }
             }
         ),
-        json.dumps({"skills": []}),
+        '{"skills": []}',
     )
 
     assert [(item.pkg, item.filename, item.release_tag_prefix) for item in projected] == [
@@ -29,8 +29,8 @@ def test_release_artifacts_use_the_release_tag_prefix() -> None:
 
 
 def test_skill_artifacts_include_only_nix_enabled_skills() -> None:
-    projected = artifacts.artifacts_from_json(
-        json.dumps({"pins": {}}),
+    projected = artifacts.parse_artifacts(
+        '{"pins": {}}',
         json.dumps(
             {
                 "skills": [

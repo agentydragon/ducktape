@@ -1,5 +1,4 @@
-//! Shared outcome schema for the five spec-mutating CLI verbs
-//! (`bindings {assign,unassign,rename}`, `modules {merge,delete}`).
+//! Shared outcome schema for spec-mutating CLI verbs.
 //!
 //! Every mutating verb prints one [`MutationOutcome`]-carrying object
 //! on stdout when a JSON format is selected (explicit `--format
@@ -15,10 +14,44 @@
 //! non-zero. See docs/cli.md § "Rejection diagnostics".
 
 use anyhow::Result;
-use peel::OutputFormat;
+use peel::output_format::OutputFormat;
 use serde::Serialize;
 
-use crate::edit_gate::{GateRejection, GateRejectionReport};
+use edit_gate::{Gate, GateRejection, GateRejectionReport};
+
+/// A spec-mutating CLI operation represented in mutation and rejection outcomes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, strum::Display)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum MutationVerb {
+    Assign,
+    Unassign,
+    Rename,
+    Apply,
+    Merge,
+    Delete,
+}
+
+/// The externally reported result of a mutation command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, strum::Display)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum MutationAction {
+    Applied,
+    #[serde(rename = "dry-run")]
+    #[strum(serialize = "dry-run")]
+    DryRun,
+    Noop,
+    Unchanged,
+    Rejected,
+}
+
+impl MutationAction {
+    /// The action of an edit with changes to write: `--dry-run` only previews them.
+    pub fn for_write(dry_run: bool) -> Self {
+        if dry_run { Self::DryRun } else { Self::Applied }
+    }
+}
 
 /// How a mutating verb's edit was validated, reported in the outcome
 /// so machine readers can tell a gate-checked apply from a
@@ -63,16 +96,25 @@ impl GateOutcome {
     }
 }
 
+/// The label a successful edit reports for its validation mode.
+impl From<&Gate<'_>> for GateOutcome {
+    fn from(gate: &Gate<'_>) -> Self {
+        match gate {
+            Gate::Run { .. } => Self::ClaimsChecked,
+            Gate::Skip => Self::Skipped,
+        }
+    }
+}
+
 /// The shared outcome core. Verb-specific outcome structs embed this
-/// via `#[serde(flatten)]` so all five mutating verbs share one JSON
+/// via `#[serde(flatten)]` so mutating verbs share one JSON
 /// schema family.
 #[derive(Debug, Clone, Serialize)]
 pub struct MutationOutcome {
-    /// Which mutating verb produced the outcome:
-    /// `assign` | `unassign` | `rename` | `merge` | `delete` | `apply`.
-    pub verb: &'static str,
-    /// `applied` | `dry-run` | `noop` | `unchanged`.
-    pub action: &'static str,
+    /// Which mutating verb produced the outcome.
+    pub verb: MutationVerb,
+    /// The command result, including `rejected` for gate rejection outcomes.
+    pub action: MutationAction,
     pub gate: GateOutcome,
     /// The edit passed only graph-backed claim checks; no full candidate
     /// assessment (`--analysis`) ran. Such writes are still permitted while
@@ -87,12 +129,12 @@ pub struct MutationOutcome {
 
 impl MutationOutcome {
     /// The shared core for an ownership edit (`assign`, `unassign`, `apply`,
-    /// `refine`, `merge`, `delete`). `checks` is the label the graph-backed
+    /// `merge`, `delete`). `checks` is the label the graph-backed
     /// checks produced; `assessment` is the full candidate assessment, when
     /// `--analysis` supplied one.
     pub fn ownership_edit(
-        verb: &'static str,
-        action: &'static str,
+        verb: MutationVerb,
+        action: MutationAction,
         checks: GateOutcome,
         assessment: Option<&gate::CandidateRelocationAssessmentReport>,
         files_written: Vec<String>,
@@ -110,13 +152,17 @@ impl MutationOutcome {
 
     /// Warn on stderr when this outcome wrote ownership changes that only
     /// graph-backed claim checks covered.
-    pub fn warn_if_unassessed_write(&self) {
-        if self.needs_full_assessment && self.action == "applied" {
-            eprintln!(
-                "warning: {}: write passed graph claim checks but was not assessed against the full candidate (needs_full_assessment; preview with --dry-run --analysis)",
-                self.verb
-            );
+    fn warn_if_unassessed_write(&self, stderr: &mut (dyn std::io::Write + Send)) -> Result<()> {
+        if self.needs_full_assessment && self.action == MutationAction::Applied {
+            command_diagnostics::write_diagnostic(
+                stderr,
+                format_args!(
+                    "warning: {}: write passed graph claim checks but was not assessed against the full candidate (needs_full_assessment; preview with --dry-run --analysis)",
+                    self.verb
+                ),
+            )?;
         }
+        Ok(())
     }
 }
 
@@ -126,43 +172,48 @@ impl MutationOutcome {
 /// projections.
 #[derive(Debug, Serialize)]
 pub struct GateRejectionOutcome<'a> {
-    pub verb: &'static str,
-    pub action: &'static str,
+    pub verb: MutationVerb,
+    pub action: MutationAction,
     pub rejection: &'a GateRejectionReport,
 }
 
-/// Print `value` as JSON on stdout: pretty for `json`, one line for
-/// `ndjson`. Callers handle `text` themselves.
-pub fn print_outcome_json<T: Serialize>(value: &T, format: OutputFormat) -> Result<()> {
-    match format {
-        OutputFormat::Json => println!("{}", serde_json::to_string_pretty(value)?),
-        OutputFormat::Ndjson => println!("{}", serde_json::to_string(value)?),
-        OutputFormat::Text => unreachable!("text outcomes are rendered per verb"),
-    }
+/// Print a graph-backed edit's result: a gate rejection as its JSON envelope
+/// (then the error), otherwise the unassessed-write warning and the report.
+pub fn report_edit<R: Serialize>(
+    output: &mut dyn std::io::Write,
+    stderr: &mut (dyn std::io::Write + Send),
+    verb: MutationVerb,
+    format: Option<OutputFormat>,
+    report: Result<R>,
+    outcome: impl FnOnce(&R) -> &MutationOutcome,
+    text: impl FnOnce(&R, &mut String) -> Result<()>,
+) -> Result<()> {
+    let report = report.map_err(|err| emit_gate_rejection_json(output, verb, format, err))?;
+    outcome(&report).warn_if_unassessed_write(stderr)?;
+    command_output::write_report(&report, OutputFormat::resolve(format), output, text)?;
     Ok(())
 }
 
-/// If `err` is a realizability-gate rejection and a JSON format is
-/// selected (explicitly or because stdout is a pipe), mirror the
-/// stderr blame report as a structured [`GateRejectionOutcome`] on
-/// stdout so machine readers don't have to scrape prose. The error
-/// still propagates — the command exits non-zero either way.
-pub fn emit_gate_rejection_json(
-    verb: &'static str,
+/// Attach any rejection-report failure to the original typed gate rejection.
+fn emit_gate_rejection_json(
+    output: &mut dyn std::io::Write,
+    verb: MutationVerb,
     format: Option<OutputFormat>,
-    err: &anyhow::Error,
-) {
+    err: anyhow::Error,
+) -> anyhow::Error {
     let Some(rejection) = err.downcast_ref::<GateRejection>() else {
-        return;
+        return err;
     };
     let format = OutputFormat::resolve(format);
     if format == OutputFormat::Text {
-        return;
+        return err;
     }
     let outcome = GateRejectionOutcome {
         verb,
-        action: "rejected",
+        action: MutationAction::Rejected,
         rejection: &rejection.report,
     };
-    print_outcome_json(&outcome, format).expect("rejection outcome serializes");
+    let emission = command_output::write_report(&outcome, format, output, |_, _| Ok(()))
+        .map_err(anyhow::Error::from);
+    command_output::retain_operation_error(err, emission)
 }

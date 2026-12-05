@@ -1,17 +1,16 @@
 import { Code, Stack, Text } from "@mantine/core";
 import { Fragment, type JSX } from "react";
 import { z } from "zod";
+import { resourceApplyArguments } from "../../schemas/kubernetes_admin/arguments";
 
 import type { ActionPresentation } from "../presentation";
 import { definePreview, type ArgumentsPreview } from "../entry";
-import { KubernetesManifestText, kubernetesResourcesResult } from "./resources";
+import { KubernetesManifestText, kubernetesResourcesResult, kubernetesResourcesSchema } from "./resources";
 import {
   type KubernetesResource,
   kubernetesResourceTarget,
   parseKubernetesYaml,
 } from "../../schemas/kubernetes_admin/manifest";
-
-const resourceApplyArguments = z.strictObject({ resource: z.string().min(1) });
 
 // Malformed or non-resource YAML fails here, so the label falls back and the manifest is shown verbatim.
 const appliedResources = resourceApplyArguments.transform((args, context) => {
@@ -112,6 +111,8 @@ export const resourcesApplyLabel: ArgumentsPreview = definePreview(appliedResour
 export const resourcesApplyPresentation: ActionPresentation = {
   fallbackLabel: "Apply Kubernetes resource",
   label: resourcesApplyLabel,
+  outcome: (value) =>
+    kubernetesResourcesSchema.safeParse(value).success ? { label: "Resources applied", failed: false } : undefined,
   pane: { collapsed: resourcesApplyCollapsed, opened: resourcesApplyManifest },
   details: { arguments: resourcesApplyManifest, result: kubernetesResourcesResult },
 };

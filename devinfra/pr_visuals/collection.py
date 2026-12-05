@@ -8,7 +8,6 @@ can compare digests without downloading bytes.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import re
 import subprocess
@@ -19,13 +18,20 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
-from devinfra.pr_visuals.artifacts import ListedArtifact, Runner, list_ci_artifacts
-from devinfra.testing.output_records import OutputRecord
+from devinfra.pr_visuals.artifacts import (
+    BESTestSummary,
+    Download,
+    ListedArtifact,
+    Runner,
+    download_blobs,
+    list_ci_artifacts,
+)
+from devinfra.testing.output_records import RECORDS_DIR, TEST_OUTPUTS_DIR, OutputRecord, is_canonical_output_path
 
 logger = logging.getLogger(__name__)
 
-_PREFIX = "test.outputs/test-outputs/"
-_RECORDS = _PREFIX + "records/"
+_PREFIX = f"test.outputs/{TEST_OUTPUTS_DIR}/"
+_RECORDS = f"{_PREFIX}{RECORDS_DIR}/"
 
 
 @dataclass(frozen=True)
@@ -53,7 +59,6 @@ class CollectionIssue:
     result: ResultKey | None = None
     related_results: tuple[ResultKey, ...] = ()
     output: OutputKey | None = None
-    artifact: str | None = None
     record: str | None = None
     invocation: str | None = None
     target: str | None = None
@@ -106,40 +111,19 @@ class SourceFile:
 
 
 @dataclass(frozen=True)
-class SourceSummary:
-    overall_status: str | None
-    run_count: int | None
-    shard_count: int | None
-    attempt_count: int | None
-    total_run_count: int | None
-
-
-@dataclass(frozen=True)
 class SourceResult:
     key: ResultKey
     status: str | None
-    summary: SourceSummary | None
+    summary: BESTestSummary | None
     files: tuple[SourceFile, ...]
     issues: tuple[str, ...] = ()
-
-
-def _relative_path(value: str) -> PurePosixPath:
-    if not value or "\\" in value or "\x00" in value:
-        raise ValueError(f"invalid output path {value!r}")
-    path = PurePosixPath(value)
-    if path.is_absolute() or any(part in ("", ".", "..") for part in value.split("/")):
-        raise ValueError(f"output path is not canonical and relative: {value!r}")
-    return path
 
 
 def _record_name(name: str) -> bool:
     if not name.startswith(_RECORDS):
         return False
-    try:
-        relative = _relative_path(name.removeprefix(_RECORDS))
-    except ValueError:
-        return False
-    return len(relative.parts) == 1 and relative.suffix == ".json"
+    relative = name.removeprefix(_RECORDS)
+    return "/" not in relative and is_canonical_output_path(relative) and PurePosixPath(relative).suffix == ".json"
 
 
 def _trusted_digest(file: SourceFile) -> bool:
@@ -175,10 +159,8 @@ def _validate_scope(repository: str, target: str) -> None:
         raise ValueError(f"invalid canonical target {target!r}")
 
 
-def _result_key(listed: ListedArtifact) -> ResultKey | None:
+def _result_key(listed: ListedArtifact) -> ResultKey:
     source = listed.artifact.id.test_result
-    if source is None:
-        return None
     return ResultKey(
         listed.invocation_id,
         source.label,
@@ -189,37 +171,9 @@ def _result_key(listed: ListedArtifact) -> ResultKey | None:
     )
 
 
-def _download_records(
-    downloads: list[tuple[ListedArtifact, Path]], *, destination: Path, bbapi: Path, run: Runner
-) -> str | None:
-    if not downloads:
-        return None
-    destination.mkdir(parents=True, exist_ok=True)
-    manifest = [
-        {"uri": listed.artifact.file.uri, "destination": str(path), "invocation_id": listed.invocation_id}
-        for listed, path in downloads
-    ]
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination, delete=False) as stream:
-        json.dump(manifest, stream)
-        manifest_path = Path(stream.name)
-    try:
-        result = run(
-            [bbapi, "--timeout", "30s", "blob", "download", "--manifest", str(manifest_path)],
-            check=False,
-            text=True,
-            capture_output=True,
-        )
-        if result.returncode != 0:
-            return f"bbapi record download failed: {result.stderr.strip()}"
-    finally:
-        manifest_path.unlink(missing_ok=True)
-    return None
-
-
 def collect_outputs(
     invocations: list[str],
     repository: str,
-    destination: Path,
     *,
     targets: Iterable[str] | None = None,
     bbapi: Path = Path("bbapi"),
@@ -227,57 +181,52 @@ def collect_outputs(
 ) -> CollectedOutputs:
     """List test artifacts once per invocation, then collect their output records."""
     logger.info("Listing test artifacts from %d invocation(s)", len(invocations))
-    listed = list_ci_artifacts(invocations, bbapi=bbapi, run=run, require_all=True)
-    return collect_listed_outputs(listed, repository, destination, targets=targets, bbapi=bbapi, run=run)
-
-
-def collect_listed_outputs(
-    listed: list[ListedArtifact],
-    repository: str,
-    destination: Path,
-    *,
-    targets: Iterable[str] | None = None,
-    bbapi: Path = Path("bbapi"),
-    run: Runner = subprocess.run,
-) -> CollectedOutputs:
-    """Adapt a native BES listing into materialized, result-scoped records."""
-    record_labels = {
-        item.artifact.label
-        for item in listed
-        if item.artifact.id.test_result is not None and item.artifact.file.name.startswith(_RECORDS)
-    }
-    included = set(targets) if targets is not None else record_labels
+    listed = list_ci_artifacts(invocations, bbapi=bbapi, run=run)
+    expected = set(targets) if targets is not None else None
+    included = (
+        expected
+        if expected is not None
+        else {item.artifact.id.test_result.label for item in listed if item.artifact.file.name.startswith(_RECORDS)}
+    )
     by_result: dict[ResultKey, list[ListedArtifact]] = defaultdict(list)
     for item in listed:
-        if item.artifact.id.test_result is not None and item.artifact.label in included:
-            key = _result_key(item)
-            if key is not None:
-                by_result[key].append(item)
-    downloads: list[tuple[ListedArtifact, Path]] = []
-    destination.mkdir(parents=True, exist_ok=True)
-    staging_root = Path(tempfile.mkdtemp(prefix="records-", dir=destination))
-    for key, items in by_result.items():
-        for index, item in enumerate(items):
-            if _record_name(item.artifact.file.name):
-                staged = staging_root / hashlib.sha256(repr(key).encode()).hexdigest() / f"{index}.json"
-                staged.parent.mkdir(parents=True, exist_ok=True)
-                downloads.append((item, staged))
-    logger.info("Listed %d artifacts; downloading %d output records", len(listed), len(downloads))
-    download_error = _download_records(downloads, destination=destination, bbapi=bbapi, run=run)
-    logger.info("Selecting outputs from %d records", len(downloads))
-    contents = {id(item): path.read_bytes() for item, path in downloads if path.is_file()}
+        key = _result_key(item)
+        if key.target in included:
+            by_result[key].append(item)
+    records = [item for items in by_result.values() for item in items if _record_name(item.artifact.file.name)]
+    logger.info("Listed %d artifacts; downloading %d output records", len(listed), len(records))
+    contents: dict[int, bytes] = {}
+    download_issue: str | None = None
+    if records:
+        with tempfile.TemporaryDirectory(prefix="test-output-records-") as directory:
+            downloads = [
+                Download(item.artifact.file.uri, item.invocation_id, Path(directory) / f"{index}.json")
+                for index, item in enumerate(records)
+            ]
+            try:
+                download_blobs(downloads, bbapi=bbapi, run=run)
+            except subprocess.CalledProcessError as error:
+                detail = (error.stderr or "").strip() or str(error)
+                download_issue = f"bbapi record download failed: {detail}"
+            # Keep materialized records for diagnostics even when the batch fails.
+            contents = {
+                id(item): download.destination.read_bytes()
+                for item, download in zip(records, downloads, strict=True)
+                if download.destination.is_file()
+            }
+    logger.info("Selecting outputs from %d records", len(contents))
     sources: list[SourceResult] = []
     for key, items in by_result.items():
         statuses = {item.artifact.status for item in items}
-        summaries = {repr(item.artifact.test_summary) for item in items}
+        summary = items[0].artifact.test_summary
         source_issues: list[str] = []
         if len(statuses) != 1:
             source_issues.append(f"conflicting statuses {sorted(str(s) for s in statuses)}")
-        if len(summaries) != 1:
+        if any(item.artifact.test_summary != summary for item in items):
             source_issues.append("missing or inconsistent test summary")
-        if download_error is not None and any(item.artifact.file.name.startswith(_RECORDS) for item in items):
-            source_issues.append(download_error)
-        summary = items[0].artifact.test_summary
+            summary = None
+        if download_issue is not None and any(item.artifact.file.name.startswith(_RECORDS) for item in items):
+            source_issues.append(download_issue)
         files = []
         for item in items:
             digest, size = _cas_digest(item.artifact.file.uri) or (None, None)
@@ -286,62 +235,10 @@ def collect_listed_outputs(
             )
         sources.append(
             SourceResult(
-                key,
-                next(iter(statuses)) if len(statuses) == 1 else None,
-                SourceSummary(
-                    summary.overall_status,
-                    summary.run_count,
-                    summary.shard_count,
-                    summary.attempt_count,
-                    summary.total_run_count,
-                )
-                if summary is not None and len(summaries) == 1
-                else None,
-                tuple(files),
-                tuple(source_issues),
+                key, next(iter(statuses)) if len(statuses) == 1 else None, summary, tuple(files), tuple(source_issues)
             )
         )
-    return collect_materialized_outputs(sources, repository, targets=targets)
-
-
-def local_output_result(root: Path, *, result: ResultKey, status: str | None, summary: SourceSummary) -> SourceResult:
-    """Read one completed undeclared-output tree without Bazel or pytest imports.
-
-    The caller supplies execution provenance and status explicitly. File URIs point
-    to local materialized payloads, while digest and size come from their bytes.
-    """
-    if root.is_symlink():
-        raise ValueError("output root must not be a symlink")
-    output_root = root / "test-outputs"
-    if output_root.is_symlink() or not output_root.is_dir():
-        raise ValueError("test-outputs/ must be a real directory")
-    files: list[SourceFile] = []
-    for part in ("records", "files"):
-        folder = output_root / part
-        if folder.is_symlink():
-            raise ValueError(f"{part}/ must not be a symlink")
-        if not folder.exists():
-            continue
-        if not folder.is_dir():
-            raise ValueError(f"{part}/ must be a directory")
-        for file in sorted(folder.rglob("*")):
-            if file.is_symlink() or any(parent.is_symlink() for parent in file.parents if parent != output_root):
-                raise ValueError(f"symlink in test output path: {file}")
-            if not file.is_file():
-                continue
-            relative = file.relative_to(output_root).as_posix()
-            _relative_path(relative)
-            data = file.read_bytes()
-            files.append(
-                SourceFile(
-                    _PREFIX + relative,
-                    file.resolve().as_uri(),
-                    hashlib.sha256(data).hexdigest(),
-                    len(data),
-                    data if part == "records" else None,
-                )
-            )
-    return SourceResult(result, status, summary, tuple(files))
+    return collect_materialized_outputs(sources, repository, targets=expected)
 
 
 def collect_materialized_outputs(
@@ -385,15 +282,12 @@ def collect_materialized_outputs(
         message: str,
         *,
         output: OutputKey | None = None,
-        artifact: str | None = None,
         record: str | None = None,
         related_results: tuple[ResultKey, ...] = (),
     ) -> None:
         nonlocal fatal
         fatal = True
-        issue = CollectionIssue(
-            message, result=key, related_results=related_results, output=output, artifact=artifact, record=record
-        )
+        issue = CollectionIssue(message, result=key, related_results=related_results, output=output, record=record)
         errors.append(issue)
         per_result[key].append(issue)
 
@@ -520,18 +414,22 @@ def collect_materialized_outputs(
         if total_run_count != len(keys):
             issue(representative, f"listed {len(keys)} result attempts but summary reports {total_run_count}")
             incomplete_configurations.add(configured)
-        if {key.run for key in keys} != set(range(1, run_count + 1)):
+        by_run: dict[int | None, list[ResultKey]] = defaultdict(list)
+        for key in keys:
+            by_run[key.run].append(key)
+
+        expected_runs = range(1, run_count + 1)
+        if by_run.keys() != set(expected_runs):
             issue(representative, f"missing or unexpected runs (expected 1..{run_count})")
             incomplete_configurations.add(configured)
-        for run_number in range(1, run_count + 1):
-            shards = {key.shard for key in keys if key.run == run_number}
-            if shards != set(range(1, shard_count + 1)):
+        expected_shards = set(range(1, shard_count + 1))
+        observed_attempt_count = 0
+        for run_number in expected_runs:
+            run_results = by_run.get(run_number, [])
+            if {key.shard for key in run_results} != expected_shards:
                 issue(representative, f"run {run_number} has missing or unexpected shards (expected 1..{shard_count})")
                 incomplete_configurations.add(configured)
-        observed_attempt_count = sum(
-            max(((key.attempt or 0) for key in keys if key.run == run_number), default=0)
-            for run_number in range(1, run_count + 1)
-        )
+            observed_attempt_count += max((key.attempt or 0 for key in run_results), default=0)
         if observed_attempt_count != attempt_count:
             issue(
                 representative,

@@ -7,16 +7,20 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from agentplane_egresscredential_crds.works.allegedly.agentplane import (
-    EgressCredentialSpecTargets,
-    EgressCredentialSpecTargetsMethod,
+from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
+    EgressCredentialSpecForProvider,
+    EgressCredentialSpecForProviderTargets,
+    EgressCredentialSpecForProviderTargetsMethod,
 )
-from agentplane_policyset_crds.works.allegedly.agentplane import (
-    PolicySetSpecRules,
-    PolicySetSpecRulesCredentialRef,
-    PolicySetSpecRulesMethods,
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
+    PolicySet,
+    PolicySetSpec,
+    PolicySetSpecForProvider,
+    PolicySetSpecForProviderRules,
+    PolicySetSpecForProviderRulesCredentialRef,
+    PolicySetSpecForProviderRulesMethods,
 )
-from cdk8s import ApiObject, ApiObjectMetadata, Duration, JsonPatch, Size
+from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import (
     ConfigMap,
     ContainerResources,
@@ -36,9 +40,10 @@ from cdk8s_plus_34 import (
     TaintEffect,
     Volume,
 )
-from cert_manager_crds.io.cert_manager import CertificateSpecPrivateKeyRotationPolicy, CertificateSpecUsages
 from constructs import Construct
 from trust_manager_crds.io.cert_manager.trust import (
+    Bundle,
+    BundleSpec,
     BundleSpecSources,
     BundleSpecSourcesConfigMap,
     BundleSpecTarget,
@@ -51,16 +56,20 @@ from trust_manager_crds.io.cert_manager.trust import (
 )
 
 from agentplane.crd_group import GROUP
-from agentplane.egress.kubernetes_audience import KUBERNETES_AUDIENCE
-from agentplane.egress.resources import placeholder_of
-from agentplane.egress.settings import Settings
-from agentplane.environment_runtime_transport.config import EGRESS_PROXY_URI
-from agentplane.subjects import ServiceAccountRef
-from agentplane.workload_auth.listener import TLS, Listener, SPIFFEAuth
-from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import actions, database, llm_ingress, notifications, runner_gateway
+from agentplane.egress.settings import APIServer, Settings
+from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
+from cluster.cdk8s import cilium, node_scheduling, public_web_pki
+from cluster.cdk8s.agentplane import (
+    actions,
+    database,
+    environment_service,
+    llm_ingress,
+    notifications,
+    policy_controller,
+    runner_gateway,
+    workload_tls,
+)
 from cluster.cdk8s.agentplane.egress_credentials import BUILDBUDDY_API_KEY_SECRET, GITHUB_PAT_SECRET
-from cluster.cdk8s.agentplane.egress_policies import add_egress_policy
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
@@ -70,38 +79,35 @@ from cluster.cdk8s.cert_manager.interception_ca import interception_root_ca
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.forgejo import app as forgejo  # a bare `app.HTTP` would not say whose
 from cluster.cdk8s.home_assistant import app as home_assistant  # a bare `app.SERVICE` would not say whose
-from cluster.cdk8s.litellm import proxy as litellm_proxy
+from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.litellm.credentials import CHEAP_EXPERIMENTS_KEY
 from cluster.cdk8s.ollama import app as ollama
-from cluster.cdk8s.probes import tls_grpc_probe
+from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
-from cluster.cdk8s.providers.cert_manager.bundle import Bundle
-from cluster.cdk8s.providers.cert_manager.certificate import Certificate, CertificatePrivateKey
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
-from cluster.cdk8s.token_reviewer_rbac import token_reviewer_cluster_rbac
-from util.settings_contract import checked_value, env_name, validate_settings_fragment
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "egress"
 _PROXY_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-proxy"
 _LABELS = {"app.kubernetes.io/name": NAME}
 PROXY_PORT = 8888
+# The server idle timeout outlasts the sidecar's upstream connection pool (60 seconds).
+IDLE_TIMEOUT_SECONDS = 120
+READ_HEADER_TIMEOUT_SECONDS = 30
+CONNECT_HANDSHAKE_TIMEOUT_SECONDS = 10
+MAX_CONNECT_REFUSAL_BODY_BYTES = 64 * 1024
 PROXY_MTLS_SECRET = "agentplane-egress-proxy-tls"
 # The health service whose verdict is "the process answers", whatever the index says; keep equal to
-# `LivenessService` in agentplane/egress/admin/grpc_health.go.
+# `LivenessService` in agentplane/postgres/probes/probes.go.
 _LIVENESS_HEALTH_SERVICE = "livez"
-# Only the app's authenticated admin gRPC caller receives this audience.
-ADMIN_GRPC_AUDIENCE = "agentplane-egress-admin"
 # Where a sandbox's kubectl sends everything. Cluster-internal by definition, hence the rule below.
-# Must equal localAPIServerHost in agentplane/policy_controller/account_use.go; the managed account
+# Must equal localAPIServerHost in agentplane/policy_controller/internal/controller/account_use.go; the managed account
 # admission policy refuses that controller's use sets naming any other host, which the controller's
 # TestManagedAccountUseIsAdmitted envtest checks.
 KUBERNETES_HOST = "kubernetes.default.svc.cluster.local"
-# The credential substituted there; agents discover its usage through the rules endpoint.
-KUBERNETES_CREDENTIAL = "kubernetes-workload"
 # The in-cluster Forgejo, plain HTTP, so the proxy reads the request without bumping TLS.
 # It is the name to prefer: the public name below would hairpin out through the Gateway and back
 # for a Service one hop away.
@@ -118,6 +124,11 @@ HOME_ASSISTANT_HOST = home_assistant.SERVICE.fqdn
 CA_BUNDLE_KEY = "ca-certificates.crt"
 # The workload CA, which verifies the forward listener's client SVIDs and the proxy's own SVID.
 _SVID_CA_FILE = f"/etc/agentplane-egress/svid-ca/{cluster_ca.BUNDLE_KEY}"
+_SVID_DIR = "/etc/agentplane-egress/svid"
+# The proxy's own SVID: its forward listener's serving leaf and its client certificate to PolicyService.
+_SVID = workload_tls.MountedCertificate(
+    cert_file=f"{_SVID_DIR}/tls.crt", key_file=f"{_SVID_DIR}/tls.key", ca_file=_SVID_CA_FILE
+)
 # The sandbox bundle's roots again, as the PKCS12 trust store a JVM reads.
 JAVA_TRUST_STORE_KEY = "ca-certificates.p12"
 _UPSTREAM_CA_DIR = "/etc/agentplane-egress/upstream-ca"
@@ -127,7 +138,7 @@ _API_SERVER_TOKEN_FILE = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 # The egress PolicySets created below that every environment ships. A name is exported
 # because a preset or an explicit grant refers to the policy by name; each lives with the
 # construct that creates it, so renaming or dropping a policy is a change in one file.
-BASIC_POLICY = "basic"
+BASIC_POLICY = "basic-identity"
 PACKAGES_POLICY = "packages"
 INFERENCE_EXPERIMENTS_POLICY = "inference-experiments"
 GITHUB_AGENTYDRAGON_AGENT_POLICY = "github-agentydragon-agent"
@@ -166,15 +177,13 @@ def add_runner_egress_network_policy(scope: Construct, *, policy: str, endpoint:
     NetworkPolicy(
         scope,
         f"{policy}-proxy-egress",
-        metadata=ApiObjectMetadata(
-            name=f"{endpoint.name.removeprefix('agentplane-')}-{policy}-proxy", namespace=namespace
-        ),
+        metadata=ApiObjectMetadata(name=f"{endpoint.name}-{policy}-proxy", namespace=namespace),
         endpoint_selector=proxy(namespace).pods.selector,
         egress=[endpoint.egress()],
     )
 
 
-def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecRules:
+def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecForProviderRules:
     """The API server, acting as `account` by impersonation: an account's one-rule use set.
 
     No method or path list: what an agent may read or write is the API server's answer for the
@@ -183,63 +192,68 @@ def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecRules
     return Rule.egress(
         hosts=[KUBERNETES_HOST],
         cluster_internal=True,
-        credential_ref=PolicySetSpecRulesCredentialRef(name=account.credential_name),
+        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=account.credential_name),
     )
 
 
-def _egress_credentials(scope: Construct, *, namespace: str, projected_kubernetes_token: bool) -> None:
-    """`projected_kubernetes_token` renders the credential `basic` presents to the API server."""
+def _egress_credentials(scope: Construct, *, namespace: str) -> None:
     EgressCredential(
         scope,
         "egresscredential-github-pat",
         metadata=ApiObjectMetadata(name="github-pat", namespace=namespace),
-        description=(
-            "A GitHub personal access token belonging to the bot account agentydragon-agent. "
-            "Requests carrying it act as that account and are attributable to it. The proxy does "
-            "not narrow what the token itself may do — the rule's hosts and methods are the only "
-            "limit it adds, so treat anything the token can reach on those hosts as reachable."
+        definition=EgressCredentialSpecForProvider(
+            description=(
+                "A GitHub personal access token belonging to the bot account agentydragon-agent. "
+                "Requests carrying it act as that account and are attributable to it. The proxy does "
+                "not narrow what the token itself may do — the rule's hosts and methods are the only "
+                "limit it adds, so treat anything the token can reach on those hosts as reachable."
+            ),
+            source=Source.secret_ref(name=GITHUB_PAT_SECRET, key="token"),
+            targets=[
+                EgressCredentialSpecForProviderTargets(
+                    header="Authorization",
+                    method=EgressCredentialSpecForProviderTargetsMethod.SCHEME_TOKEN,
+                    scheme="Bearer",
+                ),
+                EgressCredentialSpecForProviderTargets(
+                    header="Authorization", method=EgressCredentialSpecForProviderTargetsMethod.BASIC_PASSWORD
+                ),
+            ],
         ),
-        source=Source.secret_ref(name=GITHUB_PAT_SECRET, key="token"),
-        targets=[
-            EgressCredentialSpecTargets(
-                header="Authorization", method=EgressCredentialSpecTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
-            ),
-            EgressCredentialSpecTargets(
-                header="Authorization", method=EgressCredentialSpecTargetsMethod.BASIC_PASSWORD
-            ),
-        ],
     )
 
     EgressCredential(
         scope,
         "egresscredential-buildbuddy",
         metadata=ApiObjectMetadata(name=BUILDBUDDY_POLICY, namespace=namespace),
-        description=(
-            "The shared BuildBuddy API key, copied into this environment's isolated egress-credentials "
-            "namespace by ESO. BuildBuddy uses this key for its JSON-over-HTTP API and gRPC services, "
-            "presented as the literal value of the `x-buildbuddy-api-key` header/metadata entry. Its "
-            "authority is the account's BuildBuddy permissions; the egress policy limits where it is sent."
+        definition=EgressCredentialSpecForProvider(
+            description=(
+                "The shared BuildBuddy API key, copied into this environment's isolated egress-credentials "
+                "namespace by ESO. BuildBuddy uses this key for its JSON-over-HTTP API and gRPC services, "
+                "presented as the literal value of the `x-buildbuddy-api-key` header/metadata entry. Its "
+                "authority is the account's BuildBuddy permissions; the egress policy limits where it is sent."
+            ),
+            source=Source.secret_ref(name=BUILDBUDDY_API_KEY_SECRET, key="api-key"),
+            targets=[
+                EgressCredentialSpecForProviderTargets(
+                    header="x-buildbuddy-api-key", method=EgressCredentialSpecForProviderTargetsMethod.WHOLE_VALUE
+                )
+            ],
         ),
-        source=Source.secret_ref(name=BUILDBUDDY_API_KEY_SECRET, key="api-key"),
-        targets=[
-            EgressCredentialSpecTargets(
-                header="x-buildbuddy-api-key", method=EgressCredentialSpecTargetsMethod.WHOLE_VALUE
-            )
-        ],
     )
 
     for name, source, description in (
         (
             "ollama",
             ollama.DIRECT_TOKEN,
-            f"Direct Ollama inference and model metadata at http://{ollama.AUTH_PROXY.fqdn}:{ollama.AUTH_PROXY.port.number}. "
+            f"Direct Ollama inference and model metadata at http://{ollama.AUTH_PROXY.authority}. "
             "Uses the existing token-authenticated proxy, not the unauthenticated Ollama port. "
             "Shared local GPUs; avoid unbounded or concurrent load experiments.",
         ),
         (
             "litellm-cheap-experiments",
             CHEAP_EXPERIMENTS_KEY,
-            "The shared LiteLLM cheap-experiments virtual key at http://litellm.litellm.svc.cluster.local:4000. "
+            f"The shared LiteLLM cheap-experiments virtual key at {litellm.API_BASE}. "
             "LiteLLM enforces its model allowlist and shared spending budget; this is not an admin key.",
         ),
     ):
@@ -247,302 +261,299 @@ def _egress_credentials(scope: Construct, *, namespace: str, projected_kubernete
             scope,
             f"egresscredential-{name}",
             metadata=ApiObjectMetadata(name=name, namespace=namespace),
-            description=description,
-            source=Source.secret_ref(name=source.secret.name, key=source.key),
-            targets=[
-                EgressCredentialSpecTargets(
-                    header="Authorization", method=EgressCredentialSpecTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
-                )
-            ],
-        )
-
-    if projected_kubernetes_token:
-        EgressCredential(
-            scope,
-            "egresscredential-kubernetes-workload",
-            metadata=ApiObjectMetadata(name=KUBERNETES_CREDENTIAL, namespace=namespace),
-            description=(
-                f"Kubernetes API server: https://{KUBERNETES_HOST}. This credential acts as the caller's "
-                "own ServiceAccount, which only an Action command box running as its caller has; a Sandbox "
-                "has none. Use "
-                f"kubectl --server https://{KUBERNETES_HOST} --token {placeholder_of(KUBERNETES_CREDENTIAL)} "
-                "for Kubernetes commands; the proxy substitutes the box's projected "
-                "Kubernetes-audience token. Check agentplane egress rules for the live host and placeholder."
+            definition=EgressCredentialSpecForProvider(
+                description=description,
+                source=Source.secret_ref(name=source.secret.name, key=source.key),
+                targets=[
+                    EgressCredentialSpecForProviderTargets(
+                        header="Authorization",
+                        method=EgressCredentialSpecForProviderTargetsMethod.SCHEME_TOKEN,
+                        scheme="Bearer",
+                    )
+                ],
             ),
-            source=Source.projected_workload_token(audience=KUBERNETES_AUDIENCE),
-            targets=[
-                EgressCredentialSpecTargets(
-                    header="Authorization", method=EgressCredentialSpecTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
-                )
-            ],
         )
 
 
-def _egress_policies(
-    scope: Construct,
-    *,
-    namespace: str,
-    litellm_host: str,
-    litellm_cluster_internal: bool,
-    projected_kubernetes_token: bool,
-) -> None:
-    add_egress_policy(
+def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, litellm_cluster_internal: bool) -> None:
+    PolicySet(
         scope,
         "egresspolicy-inference-experiments",
         metadata=ApiObjectMetadata(name=INFERENCE_EXPERIMENTS_POLICY, namespace=namespace),
-        rules=[
-            Rule.egress(
-                hosts=[ollama.AUTH_PROXY.fqdn],
-                cluster_internal=True,
-                methods=[PolicySetSpecRulesMethods.GET],
-                paths=["/api/tags", "/api/ps", "/api/version", "/v1/models"],
-                credential_ref=PolicySetSpecRulesCredentialRef(name="ollama"),
-            ),
-            Rule.egress(
-                hosts=[ollama.AUTH_PROXY.fqdn],
-                cluster_internal=True,
-                methods=[PolicySetSpecRulesMethods.POST],
-                paths=[
-                    "/api/show",
-                    "/api/chat",
-                    "/api/generate",
-                    "/api/embed",
-                    "/api/embeddings",
-                    "/v1/chat/completions",
-                    "/v1/completions",
-                    "/v1/responses",
-                    "/v1/embeddings",
-                ],
-                credential_ref=PolicySetSpecRulesCredentialRef(name="ollama"),
-            ),
-            Rule.egress(
-                hosts=[litellm_host],
-                cluster_internal=litellm_cluster_internal,
-                methods=[PolicySetSpecRulesMethods.GET],
-                paths=["/v1/models", "/models", "/model/info"],
-                credential_ref=PolicySetSpecRulesCredentialRef(name="litellm-cheap-experiments"),
-            ),
-            Rule.egress(
-                hosts=[litellm_host],
-                cluster_internal=litellm_cluster_internal,
-                methods=[PolicySetSpecRulesMethods.POST],
-                paths=[
-                    "/v1/chat/completions",
-                    "/v1/completions",
-                    "/v1/responses",
-                    "/v1/messages",
-                    "/v1/messages/count_tokens",
-                    "/v1/embeddings",
-                    "/v1/audio/transcriptions",
-                ],
-                credential_ref=PolicySetSpecRulesCredentialRef(name="litellm-cheap-experiments"),
-            ),
-        ],
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=[ollama.AUTH_PROXY.fqdn],
+                        cluster_internal=True,
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/api/tags", "/api/ps", "/api/version", "/v1/models"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="ollama"),
+                    ),
+                    Rule.egress(
+                        hosts=[ollama.AUTH_PROXY.fqdn],
+                        cluster_internal=True,
+                        methods=[PolicySetSpecForProviderRulesMethods.POST],
+                        paths=[
+                            "/api/show",
+                            "/api/chat",
+                            "/api/generate",
+                            "/api/embed",
+                            "/api/embeddings",
+                            "/v1/chat/completions",
+                            "/v1/completions",
+                            "/v1/responses",
+                            "/v1/embeddings",
+                        ],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="ollama"),
+                    ),
+                    Rule.egress(
+                        hosts=[litellm_host],
+                        cluster_internal=litellm_cluster_internal,
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/v1/models", "/models", "/model/info"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="litellm-cheap-experiments"),
+                    ),
+                    Rule.egress(
+                        hosts=[litellm_host],
+                        cluster_internal=litellm_cluster_internal,
+                        methods=[PolicySetSpecForProviderRulesMethods.POST],
+                        paths=[
+                            "/v1/chat/completions",
+                            "/v1/completions",
+                            "/v1/responses",
+                            "/v1/messages",
+                            "/v1/messages/count_tokens",
+                            "/v1/embeddings",
+                            "/v1/audio/transcriptions",
+                        ],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="litellm-cheap-experiments"),
+                    ),
+                ]
+            )
+        ),
     )
     # Available for explicit grants only: no defaults, presets or standing bindings opt in.
-    add_egress_policy(
+    PolicySet(
         scope,
         "public-internet-policy",
         metadata=ApiObjectMetadata(name=PUBLIC_INTERNET_POLICY, namespace=namespace),
-        rules=[Rule.egress(hosts=["*"])],
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.egress(hosts=["*"])])),
     )
-    add_egress_policy(
+    basic_action_rules = [
+        # These caller-authorized Action adapters use the same Dispatcher/Discovery APIs at the
+        # effective caller's own authority. The receivers check the caller UID and resource
+        # ownership; this exact list grants no provisioning, broker or unrelated Actions.
+        AutoApproveIf.exact_actions(
+            actions={
+                "environments": ["get", "list", "resume"],
+                "sessions": [
+                    "cancel_input",
+                    "create",
+                    "get",
+                    "interrupt_turn",
+                    "observe_input",
+                    "read_turns",
+                    "submit_input",
+                ],
+            }
+        )
+    ]
+    PolicySet(
         scope,
         "egresspolicy-basic",
         metadata=ApiObjectMetadata(name=BASIC_POLICY, namespace=namespace),
-        rules=[
-            # The proxy matches a request's host on the exact string, so the in-cluster hosts are the
-            # full names their clients spell.
-            #
-            # These caller-authorized Action adapters use the same Dispatcher/Discovery APIs at the
-            # effective caller's own authority. The receivers check the caller UID and resource
-            # ownership; this exact list grants no provisioning, broker or unrelated Actions.
-            AutoApproveIf.exact_actions(
-                actions={
-                    "environments": ["get", "list", "resume"],
-                    "sessions": [
-                        "cancel_input",
-                        "create",
-                        "get",
-                        "interrupt_turn",
-                        "observe_input",
-                        "read_turns",
-                        "submit_input",
-                    ],
-                }
-            ),
-            # The API server, inside `basic` rather than behind a policy a launch opts into: every
-            # agent talks to Kubernetes, so what decides it is RBAC and not whether a preset or a
-            # caller happened to name a policy. Kubernetes commands carry its placeholder directly;
-            # the proxy substitutes the caller's own projected token, which only a command box
-            # running as its caller carries: a Sandbox has no ServiceAccount, so this rule gives it
-            # nothing. Without `projected_kubernetes_token`, an agent reaches the API server only as
-            # an account whose use set it holds (`kubernetes_account_rule`).
-            #
-            # No method or path list: what a box may read or write is the API server's answer
-            # for its caller's ServiceAccount, and narrowing verbs here would be a second, weaker copy
-            # of RBAC that drifts from it. Upgrade verbs (exec, attach, port-forward) negotiate
-            # SPDY or WebSocket through an intercepting proxy and are not known to work; ordinary
-            # requests and watches are what this admits in practice.
-            *(
-                [
-                    Rule.egress(
-                        hosts=[KUBERNETES_HOST],
-                        cluster_internal=True,
-                        credential_ref=PolicySetSpecRulesCredentialRef(name=KUBERNETES_CREDENTIAL),
-                    )
-                ]
-                if projected_kubernetes_token
-                else []
-            ),
-        ],
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=basic_action_rules)),
     )
-    add_egress_policy(
+    PolicySet(
         scope,
         "egresspolicy-packages",
         metadata=ApiObjectMetadata(name=PACKAGES_POLICY, namespace=namespace),
-        rules=[
-            # The package and toolchain mirrors a box needs to install anything: without them
-            # `pip install`, `npm install`, a cargo fetch, a Go module fetch and every Bazel download fail in a
-            # sandbox whose whole purpose is running commands.
-            #
-            # No credentialRef: these are public, unauthenticated reads, so there is nothing to
-            # substitute and a compromised box gains no identity here. That is also why the
-            # methods are narrowed, unlike the Kubernetes and Forgejo rules -- with no
-            # credential behind it, GET and HEAD genuinely bound what this admits rather than
-            # bounding the request while the authority stays whole. HEAD is here because an OCI
-            # pull checks a manifest with it before fetching.
-            #
-            # Deliberately absent: `codeload.github.com` and the `objects`/`release-assets`
-            # githubusercontent hosts, which are where an `http_archive` of a GitHub tag
-            # actually downloads from. They belong with the GitHub policy below, whose rule
-            # substitutes a PAT on the same hosts; claude-ai's boxes, which are not bound to
-            # it, get them without a credential from `github-downloads`
-            # (actions_staging_policies.py).
-            Rule.egress(
-                hosts=[
-                    # keep-sorted start
-                    "bcr.bazel.build",
-                    "cache.nixos.org",
-                    "channels.nixos.org",
-                    "code.forgejo.org",
-                    "data.forgejo.org",
-                    "dl.google.com",
-                    "files.pythonhosted.org",
-                    "ftp.gnu.org",
-                    "ghcr.io",
-                    "go.dev",
-                    "index.crates.io",
-                    "nixos.org",
-                    "nodejs.org",
-                    # ghcr.io redirects blob reads here, so a pull fails without it. A
-                    # githubusercontent host in this policy rather than the GitHub one because
-                    # it carries container layers, not repository content, and needs no token.
-                    "pkg-containers.githubusercontent.com",
-                    "proxy.golang.org",
-                    "pypi.org",
-                    "registry.npmjs.org",
-                    "releases.bazel.build",
-                    "snapshot.debian.org",
-                    "static.crates.io",
-                    "static.rust-lang.org",
-                    # keep-sorted end
-                ],
-                methods=[PolicySetSpecRulesMethods.GET, PolicySetSpecRulesMethods.HEAD],
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # The package and toolchain mirrors a box needs to install anything: without them
+                    # `pip install`, `npm install`, a cargo fetch, a Go module fetch and every Bazel download fail in a
+                    # sandbox whose whole purpose is running commands.
+                    #
+                    # No credentialRef: these are public, unauthenticated reads, so there is nothing to
+                    # substitute and a compromised box gains no identity here. That is also why the
+                    # methods are narrowed, unlike the Kubernetes and Forgejo rules -- with no
+                    # credential behind it, GET and HEAD genuinely bound what this admits rather than
+                    # bounding the request while the authority stays whole. HEAD is here because an OCI
+                    # pull checks a manifest with it before fetching.
+                    #
+                    # Deliberately absent: `codeload.github.com` and the `objects`/`release-assets`
+                    # githubusercontent hosts, which are where an `http_archive` of a GitHub tag
+                    # actually downloads from. They belong with the GitHub policy below, whose rule
+                    # substitutes a PAT on the same hosts; claude-ai's boxes, which are not bound to
+                    # it, get them without a credential from `github-downloads`
+                    # (actions_staging_policies.py).
+                    Rule.egress(
+                        hosts=[
+                            # keep-sorted start
+                            "bcr.bazel.build",
+                            "cache.nixos.org",
+                            "channels.nixos.org",
+                            "code.forgejo.org",
+                            "data.forgejo.org",
+                            "dl.google.com",
+                            "files.pythonhosted.org",
+                            "ftp.gnu.org",
+                            # Base images Bazel's rules_oci pulls (mirror.gcr.io fronts Docker Hub).
+                            "gcr.io",
+                            "ghcr.io",
+                            "go.dev",
+                            "index.crates.io",
+                            "mirror.gcr.io",
+                            "nixos.org",
+                            "nodejs.org",
+                            # ghcr.io redirects blob reads here, so a pull fails without it. A
+                            # githubusercontent host in this policy rather than the GitHub one because
+                            # it carries container layers, not repository content, and needs no token.
+                            "pkg-containers.githubusercontent.com",
+                            "proxy.golang.org",
+                            "pypi.org",
+                            "registry.npmjs.org",
+                            "releases.bazel.build",
+                            "snapshot.debian.org",
+                            "static.crates.io",
+                            "static.rust-lang.org",
+                            # keep-sorted end
+                        ],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                    ),
+                    # proxy.golang.org answers a module zip with a signed redirect into its own bucket, so
+                    # a Go module fetch fails without it. Only that bucket: the host serves every GCS bucket.
+                    Rule.egress(
+                        hosts=["storage.googleapis.com"],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                        paths=["/proxy-golang-org-prod/**"],
+                    ),
+                ]
             )
-        ],
+        ),
     )
-    add_egress_policy(
+    PolicySet(
         scope,
         "egresspolicy-github-agentydragon-agent",
         metadata=ApiObjectMetadata(name=GITHUB_AGENTYDRAGON_AGENT_POLICY, namespace=namespace),
-        rules=[
-            # The bot across GitHub's REST API and git protocol, including the verbs that let it
-            # finish a change it already opened: PATCH on a pull request's body, PUT on
-            # `update-branch` and `merge`, DELETE on a review comment or a head branch. GET and POST
-            # alone leave a sandbox that can file a PR and cannot correct one; the first time it
-            # mattered it worked around the refusal by commenting beside a stale description instead
-            # of editing it, which costs the reviewer more than the edit (#10625).
-            #
-            # DELETE deserves a look, because it is the verb that destroys. It is here deliberately:
-            # an unpathed rule that substitutes a write-capable PAT does not bound what the bot may
-            # do, only how it asks, so a verb list narrower than the Secret behind it is a second,
-            # weaker copy of that boundary rather than the boundary. A real limit here would be
-            # paths, which this rule has never carried; if one is wanted, add paths, do not trim
-            # verbs.
-            Rule.egress(
-                hosts=["api.github.com", "github.com", "codeload.github.com", "*.githubusercontent.com"],
-                methods=[
-                    PolicySetSpecRulesMethods.GET,
-                    PolicySetSpecRulesMethods.POST,
-                    PolicySetSpecRulesMethods.PUT,
-                    PolicySetSpecRulesMethods.PATCH,
-                    PolicySetSpecRulesMethods.DELETE,
-                ],
-                credential_ref=PolicySetSpecRulesCredentialRef(name="github-pat"),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # The bot across GitHub's REST API and git protocol, including the verbs that let it
+                    # finish a change it already opened: PATCH on a pull request's body, PUT on
+                    # `update-branch` and `merge`, DELETE on a review comment or a head branch. GET and POST
+                    # alone leave a sandbox that can file a PR and cannot correct one; the first time it
+                    # mattered it worked around the refusal by commenting beside a stale description instead
+                    # of editing it, which costs the reviewer more than the edit (#10625).
+                    #
+                    # DELETE deserves a look, because it is the verb that destroys. It is here deliberately:
+                    # an unpathed rule that substitutes a write-capable PAT does not bound what the bot may
+                    # do, only how it asks, so a verb list narrower than the Secret behind it is a second,
+                    # weaker copy of that boundary rather than the boundary. A real limit here would be
+                    # paths, which this rule has never carried; if one is wanted, add paths, do not trim
+                    # verbs.
+                    Rule.egress(
+                        hosts=["api.github.com", "github.com", "codeload.github.com", "*.githubusercontent.com"],
+                        methods=[
+                            PolicySetSpecForProviderRulesMethods.GET,
+                            PolicySetSpecForProviderRulesMethods.POST,
+                            PolicySetSpecForProviderRulesMethods.PUT,
+                            PolicySetSpecForProviderRulesMethods.PATCH,
+                            PolicySetSpecForProviderRulesMethods.DELETE,
+                        ],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="github-pat"),
+                    )
+                ]
             )
-        ],
+        ),
     )
-    add_egress_policy(
+    PolicySet(
         scope,
         "egresspolicy-github-actions-logs",
         metadata=ApiObjectMetadata(name=GITHUB_ACTIONS_LOGS_POLICY, namespace=namespace),
-        rules=[
-            # A workflow run's job logs (`GET .../actions/jobs/{id}/logs`) and artifacts
-            # (`GET .../actions/artifacts/{id}/zip`) answer from api.github.com with a 302 to
-            # a presigned Azure Blob Storage URL rather than the log bytes themselves; without
-            # this, following that redirect fails and a sandbox reviewing its own PR's CI
-            # cannot read why a check failed. The URL's SAS token is in the query string, not
-            # a header, so there is nothing for the PAT substitution to attach and no
-            # credentialRef here -- this is the same shape as `packages` below. GET-only:
-            # retrieving a log or artifact archive, never uploading one.
-            Rule.egress(hosts=["*.blob.core.windows.net"], methods=[PolicySetSpecRulesMethods.GET])
-        ],
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # A workflow run's job logs (`GET .../actions/jobs/{id}/logs`) and artifacts
+                    # (`GET .../actions/artifacts/{id}/zip`) answer from api.github.com with a 302 to
+                    # a presigned Azure Blob Storage URL rather than the log bytes themselves; without
+                    # this, following that redirect fails and a sandbox reviewing its own PR's CI
+                    # cannot read why a check failed. The URL's SAS token is in the query string, not
+                    # a header, so there is nothing for the PAT substitution to attach and no
+                    # credentialRef here -- this is the same shape as `packages` below. GET-only:
+                    # retrieving a log or artifact archive, never uploading one.
+                    Rule.egress(hosts=["*.blob.core.windows.net"], methods=[PolicySetSpecForProviderRulesMethods.GET])
+                ]
+            )
+        ),
     )
-    add_egress_policy(
+    PolicySet(
         scope,
         "egresspolicy-public-coder-pr-visuals",
         metadata=ApiObjectMetadata(name=PUBLIC_CODER_VISUALS_POLICY, namespace=namespace),
-        rules=[
-            # PR visual review publishes public before/after screenshots under this path.
-            # No credential is sent: GET-only for the report and its image assets, not
-            # general access to the S3 host or arbitrary object storage operations.
-            Rule.egress(hosts=["s3.allegedly.works"], methods=[PolicySetSpecRulesMethods.GET], paths=["/pr-visuals/**"])
-        ],
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # PR visual review publishes public before/after screenshots under this path.
+                    # No credential is sent: GET-only for the report and its image assets, not
+                    # general access to the S3 host or arbitrary object storage operations.
+                    Rule.egress(
+                        hosts=["s3.allegedly.works"],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/pr-visuals/**"],
+                    )
+                ]
+            )
+        ),
     )
-    add_egress_policy(
+    PolicySet(
         scope,
         "egresspolicy-buildbuddy",
         metadata=ApiObjectMetadata(name=BUILDBUDDY_POLICY, namespace=namespace),
-        rules=[
-            # app.buildbuddy.io serves the HTTP API (including invocation details and logs);
-            # remote.buildbuddy.io serves Build Event Service, Remote Execution and remote cache.
-            # The API key itself limits BuildBuddy authority to the account's configured access.
-            Rule.egress(
-                hosts=["app.buildbuddy.io", "remote.buildbuddy.io"],
-                credential_ref=PolicySetSpecRulesCredentialRef(name=BUILDBUDDY_POLICY),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # app.buildbuddy.io serves the HTTP API (including invocation details and logs);
+                    # remote.buildbuddy.io serves Build Event Service, Remote Execution and remote cache.
+                    # The API key itself limits BuildBuddy authority to the account's configured access.
+                    Rule.egress(
+                        hosts=["app.buildbuddy.io", "remote.buildbuddy.io"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=BUILDBUDDY_POLICY),
+                    )
+                ]
             )
-        ],
+        ),
     )
-    add_egress_policy(
+    PolicySet(
         scope,
         "egresspolicy-github-clone",
         metadata=ApiObjectMetadata(name=GITHUB_CLONE_POLICY, namespace=namespace),
-        rules=[
-            # `git clone`/`fetch` over the smart-HTTP protocol: ref discovery (GET) then the
-            # pack negotiation and transfer (POST), for a repository addressed with or without
-            # the `.git` suffix. Only github.com serves this protocol -- the CDN hosts in
-            # `github-downloads` never see it. No credentialRef: this is the anonymous surface
-            # any unauthenticated client has for a public repository, so a sandbox holding it
-            # gains no identity, only the ability to attempt the same request GitHub already
-            # answers for a public repo (or 401s/404s for a private one it has no other access
-            # to).
-            Rule.egress(
-                hosts=["github.com"],
-                methods=[PolicySetSpecRulesMethods.GET, PolicySetSpecRulesMethods.POST],
-                paths=["/*/*.git/info/refs", "/*/*.git/git-upload-pack", "/*/*/info/refs", "/*/*/git-upload-pack"],
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # `git clone`/`fetch` over the smart-HTTP protocol: ref discovery (GET) then the
+                    # pack negotiation and transfer (POST), for a repository addressed with or without
+                    # the `.git` suffix. Only github.com serves this protocol -- the CDN hosts in
+                    # `github-downloads` never see it. No credentialRef: this is the anonymous surface
+                    # any unauthenticated client has for a public repository, so a sandbox holding it
+                    # gains no identity, only the ability to attempt the same request GitHub already
+                    # answers for a public repo (or 401s/404s for a private one it has no other access
+                    # to).
+                    Rule.egress(
+                        hosts=["github.com"],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.POST],
+                        paths=[
+                            "/*/*.git/info/refs",
+                            "/*/*.git/git-upload-pack",
+                            "/*/*/info/refs",
+                            "/*/*/git-upload-pack",
+                        ],
+                    )
+                ]
             )
-        ],
+        ),
     )
 
 
@@ -560,7 +571,6 @@ class Egress(Construct):
         *,
         database_url: EnvValue,
         runners: Pods,
-        admin_grpc_callers: Sequence[ServiceAccountRef],
         litellm_host: str | None = None,
         litellm_cluster_internal: bool = True,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
@@ -583,71 +593,61 @@ class Egress(Construct):
         self.memory_request = memory_request
         self.memory_limit = memory_limit
 
-        Certificate(
+        workload_tls.certificate(
             self,
             "svid-listener-certificate",
-            metadata=ApiObjectMetadata(name="agentplane-egress-proxy", namespace=self.env.namespace),
+            env,
+            name="agentplane-egress-proxy",
             secret_name=PROXY_MTLS_SECRET,
-            uris=[EGRESS_PROXY_URI],
-            duration="24h",
-            renew_before="8h",
-            private_key=CertificatePrivateKey.ecdsa_p256(CertificateSpecPrivateKeyRotationPolicy.ALWAYS),
-            usages=[CertificateSpecUsages.DIGITAL_SIGNATURE, CertificateSpecUsages.SERVER_AUTH],
-            issuer_ref=cluster_ca.WORKLOAD_ISSUER,
+            uri=EGRESS_PROXY_URI,
         )
 
-        # Settings this deployment supplies as YAML rather than flags, so a list is a list.
-        content = {
-            "allowed_service_account_namespaces": [env.namespace, *env.egress.external_workload_namespaces],
-            "admin_grpc_audience": ADMIN_GRPC_AUDIENCE,
-            "admin_grpc_callers": [
-                f"{account.namespace}/{account.name}"
-                for account in sorted(admin_grpc_callers, key=lambda account: (account.namespace, account.name))
-            ],
-            "projected_token_audiences": [KUBERNETES_AUDIENCE],
+        settings = Settings(
+            idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,
+            read_header_timeout_seconds=READ_HEADER_TIMEOUT_SECONDS,
+            rules_namespace=env.namespace,
+            credentials_namespace=env.egress.credentials_namespace,
+            allowed_service_account_namespaces=frozenset((env.namespace, *env.egress.external_workload_namespaces)),
+            admin_grpc_service_callers=frozenset({APP_URI}),
+            ca_cert=Path("/etc/agentplane-egress/ca/tls.crt"),
+            ca_key=Path("/etc/agentplane-egress/ca/tls.key"),
+            upstream_ca_file=Path(f"{_UPSTREAM_CA_DIR}/{CA_BUNDLE_KEY}"),
             # Where kubernetesServiceAccount credentials impersonate, with the proxy's own bearer. What
             # it may impersonate there is kubernetes_accounts.py's Role, not this.
-            "local_api_server": {"host": KUBERNETES_HOST, "port": 443, "token_file": _API_SERVER_TOKEN_FILE},
-            "tls_passthrough_targets": [
-                f"{service.fqdn}:{service.port.number}" for service in (self.admin, *tls_passthrough_services)
-            ],
-            "forward": Listener(
-                listen_address=f"0.0.0.0:{self.proxy.pod_port}",
-                tls=TLS(
-                    cert_file=Path("/etc/agentplane-egress/svid/tls.crt"),
-                    key_file=Path("/etc/agentplane-egress/svid/tls.key"),
-                ),
-                auth=[SPIFFEAuth(ca_file=Path(_SVID_CA_FILE))],
-            ).model_dump(mode="json", exclude_none=True),
-        }
-        settings = SettingsFile(
+            local_api_server=APIServer(host=KUBERNETES_HOST, port=443, token_file=Path(_API_SERVER_TOKEN_FILE)),
+            tls_passthrough_targets=[service.authority for service in (self.admin, *tls_passthrough_services)],
+            forward=_SVID.spiffe_listener(self.proxy.pod_port),
+            policy_service=PolicyServicePeer(
+                target=policy_controller.tls_service(env.namespace).authority,
+                tls=_SVID.client_tls(POLICY_CONTROLLER_URI, client_uri=EGRESS_PROXY_URI),
+            ),
+            admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
+            log_levels={},
+        )
+        settings_file = SettingsFile(
             self,
             "settings",
             metadata=ApiObjectMetadata(name=f"{NAME}-go-settings", namespace=env.namespace),
-            content=yaml_config(validate_settings_fragment(Settings, content)),
+            content=yaml_config(settings),
             # A directory of its own: the CA volumes mount under /etc/agentplane-egress, and nothing
             # can mount inside a read-only ConfigMap volume.
             path="/etc/agentplane-egress/settings/settings.yaml",
         )
-        workload = self._add_workload(settings)
+        workload = self._add_workload(settings_file)
         self._add_rbac(workload.account)
         Service(
             self,
             "service-admin",
             metadata=ApiObjectMetadata(name=self.admin.name, namespace=env.namespace),
             selector=workload.deployment,
-            ports=[self.admin.port.service_port()],
+            ports=[self.admin.service_port()],
         )
-        # The identity catalog reaches the API server only as accounts.
-        projected_kubernetes_token = not env.identity_catalog
-        _egress_credentials(self, namespace=env.namespace, projected_kubernetes_token=projected_kubernetes_token)
-        (litellm_spec,) = litellm_proxy.proxy_specs()
+        _egress_credentials(self, namespace=env.namespace)
         _egress_policies(
             self,
             namespace=env.namespace,
-            litellm_host=litellm_host or litellm_proxy.service(litellm_spec).fqdn,
+            litellm_host=litellm_host or litellm.SERVICE.fqdn,
             litellm_cluster_internal=litellm_cluster_internal,
-            projected_kubernetes_token=projected_kubernetes_token,
         )
 
     def add_platform_resources(self) -> None:
@@ -657,66 +657,15 @@ class Egress(Construct):
         self._add_network_policy(self.runners)
 
     def _add_rbac(self, service_account: ServiceAccount) -> None:
-        # TokenReview proves the sidecar's projected, audience-scoped ServiceAccount
-        # token and names the Pod it is bound to. Creating a review grants nothing of
-        # the reviewed identity's authority.
-        token_reviewer_cluster_rbac(
-            self,
-            "token-reviewer",
-            name=f"{self.env.namespace}-egress-token-reviewer",
-            service_account_name=NAME,
-            namespace=self.env.namespace,
-        )
-        # What the proxy reads to decide a request: policy sets, bindings, the Identities
-        # they name, credentials. No Pods (TokenReview already names the subject) and no Secrets (an
-        # EgressCredential names one, but the values live in a separate namespace
-        # this Role doesn't grant). Its one write is its own EgressReady condition.
+        # Credential declarations and the ServiceAccounts behind workload SVIDs are Kubernetes resources.
         role_rules = [
-            RolePolicyRule(
-                resources=[
-                    custom_resource(GROUP, resource)
-                    for resource in ["egresscredentials", "policysets", "policybindings", "identities"]
-                ],
-                verbs=["get", "list", "watch"],
-            ),
-            RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
+            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
+            RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
         ]
-        # A workload SVID names its WorkloadCredential, read live on every request with the
-        # ServiceAccount it names. The proxy does not read runner Pods.
-        role_rules.extend(
-            [
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
-                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-                RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-            ]
-        )
-        Role(
-            self,
-            "role",
-            metadata=ApiObjectMetadata(name=NAME.removeprefix("agentplane-"), namespace=self.env.namespace),
-            rules=role_rules,
-        )
+        role = Role(self, "role", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), rules=role_rules)
         RoleBinding(
-            self,
-            "rolebinding",
-            metadata=ApiObjectMetadata(name=NAME.removeprefix("agentplane-"), namespace=self.env.namespace),
-            role=Role.from_role_name(self, "role-ref", NAME.removeprefix("agentplane-")),
+            self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), role=role
         ).add_subjects(service_account)
-        # A standing workload's record lives in its own namespace; its Identity subject in the policy
-        # namespace, read above.
-        for namespace in self.env.egress.standing_workload_namespaces:
-            standing = Role(
-                self,
-                f"workload-credentials-role-{namespace}",
-                metadata=ApiObjectMetadata(name=f"{NAME}-workload-credentials", namespace=namespace),
-                rules=[RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"])],
-            )
-            RoleBinding(
-                self,
-                f"workload-credentials-rolebinding-{namespace}",
-                metadata=ApiObjectMetadata(name=f"{NAME}-workload-credentials", namespace=namespace),
-                role=standing,
-            ).add_subjects(service_account)
 
     def _add_certificate_and_bundle(self) -> None:
         # The interception root the proxy issues leaves from, separate from the cluster's
@@ -754,28 +703,30 @@ class Egress(Construct):
             self,
             "upstream-bundle",
             metadata=ApiObjectMetadata(name=f"{self.env.namespace}-egress-upstream-ca"),
-            sources=[
-                BundleSpecSources(use_default_c_as=True),
-                BundleSpecSources(config_map=BundleSpecSourcesConfigMap(name="kube-root-ca.crt", key="ca.crt")),
-            ],
-            target=BundleSpecTarget(
-                config_map=BundleSpecTargetConfigMap(
-                    key=CA_BUNDLE_KEY,
-                    metadata=BundleSpecTargetConfigMapMetadata(
-                        annotations={
-                            "description": (
-                                f"Trust bundle the {self.env.namespace} egress proxy verifies "
-                                "destinations with: public roots plus this cluster's CA"
-                            )
-                        }
+            spec=BundleSpec(
+                sources=[
+                    BundleSpecSources(use_default_c_as=True),
+                    BundleSpecSources(config_map=BundleSpecSourcesConfigMap(name="kube-root-ca.crt", key="ca.crt")),
+                ],
+                target=BundleSpecTarget(
+                    config_map=BundleSpecTargetConfigMap(
+                        key=CA_BUNDLE_KEY,
+                        metadata=BundleSpecTargetConfigMapMetadata(
+                            annotations={
+                                "description": (
+                                    f"Trust bundle the {self.env.namespace} egress proxy verifies "
+                                    "destinations with: public roots plus this cluster's CA"
+                                )
+                            }
+                        ),
                     ),
-                ),
-                namespace_selector=BundleSpecTargetNamespaceSelector(
-                    match_expressions=[
-                        BundleSpecTargetNamespaceSelectorMatchExpressions(
-                            key="kubernetes.io/metadata.name", operator="In", values=[self.env.namespace]
-                        )
-                    ]
+                    namespace_selector=BundleSpecTargetNamespaceSelector(
+                        match_expressions=[
+                            BundleSpecTargetNamespaceSelectorMatchExpressions(
+                                key="kubernetes.io/metadata.name", operator="In", values=[self.env.namespace]
+                            )
+                        ]
+                    ),
                 ),
             ),
         )
@@ -798,58 +749,34 @@ class Egress(Construct):
             name="svid-ca",
         )
 
-        values: dict[str, object] = {
-            "rules_namespace": self.env.namespace,
-            "credentials_namespace": self.env.egress.credentials_namespace,
-            "admin_listen_address": f"0.0.0.0:{self.admin.pod_port}",
-            "ca_cert": "/etc/agentplane-egress/ca/tls.crt",
-            "ca_key": "/etc/agentplane-egress/ca/tls.key",
-            "upstream_ca_file": f"{_UPSTREAM_CA_DIR}/{CA_BUNDLE_KEY}",
-        }
-        setting_env = {
-            env_name(Settings, field): EnvValue.from_value(str(checked_value(Settings, field, value)))
-            for field, value in values.items()
-        }
-
         zones = self.env.egress.zones
         extra_ports = [self.admin.container_port()]
+        health = TlsGrpcHealth(
+            port=self.admin.pod_port,
+            ca_file=_SVID_CA_FILE,
+            server_uri=EGRESS_PROXY_URI,
+            liveness_service=_LIVENESS_HEALTH_SERVICE,
+        )
         workload = add_service_workload(
             self,
             self.env,
             serves=[self.proxy],
             container="proxy",
             image=f"{_PROXY_IMAGE}:{_PLACEHOLDER_TAG}",
-            env_variables={**setting_env, env_name(Settings, "database_url"): self.database_url, **self.container_env},
+            env_variables={
+                Settings.database_url_env: self.database_url,
+                "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
+                **self.container_env,
+            },
             extra_ports=extra_ports,
-            readiness=tls_grpc_probe(
-                port=self.admin.pod_port,
-                ca_file=_SVID_CA_FILE,
-                server_uri=EGRESS_PROXY_URI,
-                initial_delay_seconds=3,
-                period_seconds=10,
-            ),
-            liveness=tls_grpc_probe(
-                port=self.admin.pod_port,
-                ca_file=_SVID_CA_FILE,
-                server_uri=EGRESS_PROXY_URI,
-                service=_LIVENESS_HEALTH_SERVICE,
-                initial_delay_seconds=30,
-                period_seconds=30,
-            ),
+            readiness=health.readiness(),
+            liveness=health.liveness(initial_delay_seconds=30),
             resources=ContainerResources(
                 cpu=CpuResources(request=Cpu.millis(50)),
                 memory=MemoryResources(request=self.memory_request, limit=self.memory_limit),
             ),
             termination_grace=Duration.seconds(60),
-            startup=tls_grpc_probe(
-                port=self.admin.pod_port,
-                ca_file=_SVID_CA_FILE,
-                server_uri=EGRESS_PROXY_URI,
-                service=_LIVENESS_HEALTH_SERVICE,
-                initial_delay_seconds=0,
-                period_seconds=5,
-                failure_threshold=60,
-            ),
+            startup=health.startup(),
             tolerate_control_plane=True,
             placement=self.placement if zones is None else None,
             replica_profile=self.env.egress.replicas,
@@ -866,26 +793,21 @@ class Egress(Construct):
                     NodeTaintQuery.exists(node_scheduling.CONTROL_PLANE_TAINT_KEY, effect=TaintEffect.NO_SCHEDULE)
                 )
             )
-            # The fluent scheduling API has no topologySpreadConstraints equivalent.
-            ApiObject.of(workload.deployment).add_json_patch(
-                JsonPatch.add(
-                    "/spec/template/spec/topologySpreadConstraints", [node_scheduling.zone_spread(zones, _LABELS)]
-                )
-            )
+            node_scheduling.set_topology_spread(workload.deployment, node_scheduling.zone_spread(zones, _LABELS))
         workload.container.mount("/etc/agentplane-egress/ca", ca_volume, read_only=True)
         workload.container.mount(_UPSTREAM_CA_DIR, upstream_ca_volume, read_only=True)
-        workload.container.mount("/etc/agentplane-egress/svid", svid_volume, read_only=True)
+        public_web_pki.mount(self, workload.container)
+        workload.container.mount(_SVID_DIR, svid_volume, read_only=True)
         workload.container.mount("/etc/agentplane-egress/svid-ca", svid_ca_volume, read_only=True)
         settings.mount_into(workload.container, env=Settings.config_file_env)
         return workload
 
     def _add_network_policy(self, runners: Pods) -> None:
         namespace = self.env.namespace
-        (litellm_spec,) = litellm_proxy.proxy_specs()
         NetworkPolicy(
             self,
             "networkpolicy",
-            metadata=ApiObjectMetadata(name=NAME.removeprefix("agentplane-"), namespace=namespace),
+            metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             endpoint_selector=self.proxy.pods.selector,
             ingress=[
                 # Runner Pods, and the sandbox Actions' command boxes. command_sandbox.py imports this
@@ -902,11 +824,13 @@ class Egress(Construct):
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 llm_ingress.service(namespace).egress(),
                 actions.service(namespace).egress(),
-                runner_gateway.service(namespace).egress(),
+                runner_gateway.sessions_service(namespace).egress(),
+                environment_service.environments_service(namespace).egress(),
                 notifications.service(namespace).egress(),
+                policy_controller.tls_service(namespace).egress(),
                 forgejo.HTTP.egress(),
                 ollama.AUTH_PROXY.egress(),
-                litellm_proxy.service(litellm_spec).egress(),
+                litellm.SERVICE.egress(),
                 # hostNetwork: Cilium sees the node, not an endpoint.
                 EgressRule.to_entities(Entity.REMOTE_NODE, Entity.HOST, ports=[home_assistant.SERVICE.port.number]),
                 # Local Gateway requests also need backend identity/target-port grants: keep those

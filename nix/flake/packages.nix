@@ -20,6 +20,10 @@
 ducktapePkgs
 // gafferPkgs
 // {
+  github-actions-ci-image = import ../../devinfra/ci/github_actions_image.nix {
+    inherit pkgs;
+    inherit (ducktapePkgs) bb bbapi;
+  };
   # Focused PATH for running .pre-commit-config.yaml hooks via `nix shell` or CI.
   precommit = pkgs.symlinkJoin {
     name = "ducktape-precommit";
@@ -79,7 +83,7 @@ ducktapePkgs
       pkgs.tea
     ];
   };
-  # home-manager CLI, pinned to our flake input (release-26.05). Used by
+  # home-manager CLI, pinned to our flake input. Used by
   # web_setup.sh's home-manager install mode so activation does not pull
   # an unpinned home-manager from the registry:
   #   nix run .#home-manager -- switch --impure --flake .#claude-web
@@ -93,7 +97,16 @@ ducktapePkgs
   # Experimental Nix-based RBE container image (plain Docker, no NixOS/systemd).
   # Build: nix build .#nix-rbe-container-image
   # Load:  docker load < result
-  nix-rbe-container-image = import ../../devinfra/buildbuddy/images/rbe/x/nix { inherit pkgs; };
+  nix-rbe-container-image = import ../../devinfra/buildbuddy/images/rbe/x/nix {
+    inherit pkgs;
+    runnerTools = self.packages.${system}.buildbuddy-remote-runner-tools;
+  };
+  # Prebuilt KVM worker VM for the isolated bootstrap-free image qualification.
+  buildbuddy-kvm-worker-spike-container-disk =
+    import ../../devinfra/buildbuddy/kvm/x/nixos_worker/container-disk.nix
+      {
+        inherit pkgs self;
+      };
   # agentplane's sandbox image: a box's command-line tools, as one list
   # (agentplane/env/images/sandbox.nix).
   # Build: nix build .#agentplane-sandbox-image
@@ -117,12 +130,13 @@ ducktapePkgs
   # Shared by the image and its Nix check, so validation cannot drift to another tool list.
   # Size reference: environment-tools:devel-20261008225612-c58bc67 measured 5.93 GiB
   # unpacked (whole image, not just these tools), with a 1.86 GiB Kubernetes image size.
-  # Unpacked: Rust/Cargo/rustfmt/LLVM 2,242 MiB; Ansible/core 703 MiB; Codex 547 MiB;
+  # Historical snapshot before the Fenix rustfmt switch: Rust/Cargo/rustfmt/LLVM
+  # 2,242 MiB; Ansible/core 703 MiB; Codex 547 MiB;
   # Python interpreters 419 MiB; Claude Code 230 MiB; other tools/libraries 1,929 MiB.
-  # rustfmt retains rustc -> LLVM and cargo -> cargo-bootstrap -> rustc-bootstrap.
   environment-tools = pkgs.buildEnv {
     name = "environment-tools";
-    paths = preCommitPackages;
+    # bbr reports bbapi commands for logs and target history; ship the client beside it.
+    paths = preCommitPackages ++ [ ducktapePkgs.bbapi ];
     pathsToLink = [ "/bin" ];
   };
   # Same harnesses, with the shared repository hook/build clients preinstalled.
@@ -178,6 +192,8 @@ ducktapePkgs
     inherit self;
   };
   # Pre-built UEFI qcow2 VM images for Proxmox deployment.
+  # Minimal image for first-boot VM provisioning.
+  bootstrap-image = self.nixosConfigurations.bootstrap.config.system.build.images.qemu-efi;
   # Build: nix build .#wyrm2-image
   # Uses built-in system.build.images.qemu-efi (nixos-generators upstreamed in 25.05+).
   wyrm2-image = self.nixosConfigurations.wyrm2.config.system.build.images.qemu-efi;

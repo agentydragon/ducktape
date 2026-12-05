@@ -1,5 +1,5 @@
 //! The per-entity selector outcome record, shared by every command that
-//! resolves selectors: `debundle run --dry-run` (per-chunk
+//! resolves selectors: `debundle-run --dry-run` (per-chunk
 //! `selector_diagnostics.json` and its stderr report), `debundle spec validate`
 //! (both modes) and `debundle spec match-selector`. Each command emits a
 //! [`SelectorOutcomeReport`], and every human line comes from
@@ -10,13 +10,19 @@
 //! resolved-by-elimination warnings; `match-selector` reports its one
 //! entity's outcome, resolved or not.
 
+mod selector_invalid;
+pub use selector_invalid::{
+    BindingClaimant, ClaimOperation, ClaimValidationError, DuplicateBinding, InvalidSelectorError,
+    InvalidSelectorReport, ProjectionError,
+};
+
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
-use spec::MemberSelectorSpec;
+use spec::member_selectors::MemberSelectorSpec;
 
 /// A selector the shape matcher places at more than this many places is
 /// [`Outcome::TooBroad`], rejected without a solve: a selector that loose names
@@ -27,8 +33,8 @@ pub const MAX_CANDIDATES_PER_SELECTOR: usize = 100;
 /// enumerating alternatives at the same bound.
 pub const MAX_LISTED_CANDIDATES: usize = 5;
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-pub struct SelectorOutcome {
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SelectorOutcome<E = InvalidSelectorError> {
     /// Chunk id (`run`, keep-going `validate`) or the chunk path the command
     /// was given (source-only `validate`, `match-selector`).
     pub chunk: String,
@@ -45,7 +51,7 @@ pub struct SelectorOutcome {
     /// entity has no parsed selector.
     #[serde(default)]
     pub selector_preview: Option<String>,
-    pub outcome: Outcome,
+    pub outcome: Outcome<E>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -80,29 +86,15 @@ pub struct EntityRef {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SelectorKind {
-    #[serde(rename = "source_matches")]
     SourceMatches,
-    #[serde(rename = "anonymous_statements.source_match")]
     AnonymousStatement,
-    #[serde(rename = "members.binding")]
     Binding,
-    #[serde(rename = "members.cross_ref")]
-    CrossRef,
-    #[serde(rename = "members.reads_member")]
     ReadsMember,
-    #[serde(rename = "members.member_of_module")]
-    MemberOfModule,
-    #[serde(rename = "members.passed_to_call")]
-    PassedToCall,
-    #[serde(rename = "members.makes_decorate_call")]
     MakesDecorateCall,
-    #[serde(rename = "members.intrinsic_alias")]
-    IntrinsicAlias,
     /// A member whose selector did not parse, so its kind is unknown.
-    #[serde(rename = "members.selector")]
     UnparsedMember,
-    #[serde(rename = "annotations")]
     Annotations,
 }
 
@@ -161,7 +153,7 @@ pub struct NearMiss {
     /// The bindings it declares.
     pub bindings: Vec<String>,
     pub score: usize,
-    pub reason: String,
+    pub reason: source_mismatch::MismatchReason,
 }
 
 impl NearMiss {
@@ -179,7 +171,9 @@ impl NearMiss {
         };
         format!(
             "body[{}]{declares} (score {}): {}",
-            self.body_index, self.score, self.reason
+            self.body_index,
+            self.score,
+            self.reason.display()
         )
     }
 }
@@ -193,7 +187,7 @@ pub struct Differentiator {
     /// The statement the anchor is in: the candidate itself, or the one just
     /// before or after it when the candidate has none.
     pub anchor_body_index: usize,
-    pub anchor: String,
+    pub anchor: selector_candidate_index::SelectorFeature,
 }
 
 impl Differentiator {
@@ -229,7 +223,7 @@ pub struct ConflictSourceUnit {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Outcome {
+pub enum Outcome<E = InvalidSelectorError> {
     Resolved {
         body_index: usize,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -278,12 +272,12 @@ pub enum Outcome {
     /// The selector could not be evaluated: it does not parse, uses an
     /// unsupported construct, or its matches do not map to source units.
     Invalid {
-        error: String,
+        error: E,
     },
     /// The solver stopped (a time limit) before proving the entity unique or
     /// listing its alternatives.
     Undecided {
-        reason: String,
+        reason: selector_ir::SolverStopReason,
     },
 }
 
@@ -334,7 +328,7 @@ pub enum Severity {
     Error,
 }
 
-impl Outcome {
+impl<E: std::fmt::Display> Outcome<E> {
     pub fn no_match() -> Self {
         Self::NoMatch {
             nearest_unclaimed: Vec::new(),
@@ -530,7 +524,7 @@ impl Outcome {
                     _ => "<unnamed>",
                 },
             ),
-            Self::Invalid { error } => error.clone(),
+            Self::Invalid { error } => error.to_string(),
             Self::Undecided { reason } => {
                 format!("was not decided: the solver stopped before deciding it ({reason})")
             }
@@ -566,12 +560,8 @@ impl From<&MemberSelectorSpec> for SelectorKind {
     fn from(selector: &MemberSelectorSpec) -> Self {
         match selector {
             MemberSelectorSpec::Binding(_) => Self::Binding,
-            MemberSelectorSpec::CrossRef(_) => Self::CrossRef,
             MemberSelectorSpec::ReadsMember(_) => Self::ReadsMember,
-            MemberSelectorSpec::MemberOfModule(_) => Self::MemberOfModule,
-            MemberSelectorSpec::PassedToCall(_) => Self::PassedToCall,
             MemberSelectorSpec::MakesDecorateCall(_) => Self::MakesDecorateCall,
-            MemberSelectorSpec::IntrinsicAlias(_) => Self::IntrinsicAlias,
         }
     }
 }
@@ -584,19 +574,15 @@ impl SelectorKind {
             (Self::SourceMatches, None) => "source_matches[]".to_string(),
             (Self::AnonymousStatement, _) => "anonymous_statements[]".to_string(),
             (Self::Binding, _) => "members[].selector.binding".to_string(),
-            (Self::CrossRef, _) => "members[].selector.cross_ref".to_string(),
             (Self::ReadsMember, _) => "members[].selector.reads_member".to_string(),
-            (Self::MemberOfModule, _) => "members[].selector.member_of_module".to_string(),
-            (Self::PassedToCall, _) => "members[].selector.passed_to_call".to_string(),
             (Self::MakesDecorateCall, _) => "members[].selector.makes_decorate_call".to_string(),
-            (Self::IntrinsicAlias, _) => "members[].selector.intrinsic_alias".to_string(),
             (Self::UnparsedMember, _) => "members[].selector".to_string(),
             (Self::Annotations, _) => "annotations".to_string(),
         }
     }
 }
 
-impl SelectorOutcome {
+impl<E: std::fmt::Display> SelectorOutcome<E> {
     pub fn severity(&self) -> Severity {
         self.outcome.severity()
     }
@@ -648,7 +634,7 @@ impl SelectorOutcome {
 }
 
 /// Serialized with its derived `severity` alongside the stored fields.
-impl Serialize for SelectorOutcome {
+impl<E: Serialize + std::fmt::Display> Serialize for SelectorOutcome<E> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut record = serializer.serialize_struct("SelectorOutcome", 6)?;
         record.serialize_field("chunk", &self.chunk)?;
@@ -670,7 +656,7 @@ impl Serialize for SelectorOutcome {
     }
 }
 
-/// What one free identifier of a template means (<../SPEC.md> § Matching).
+/// What one free identifier of a template means (SPEC.md § Matching).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum IdentifierMeaning {
@@ -736,9 +722,9 @@ impl TemplateIdentifiers {
 
 /// A list of outcomes, serialized with a count per [`OutcomeKind`], and
 /// optionally what each matched template's free identifiers mean.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-pub struct SelectorOutcomeReport {
-    pub outcomes: Vec<SelectorOutcome>,
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SelectorOutcomeReport<E = InvalidSelectorError> {
+    pub outcomes: Vec<SelectorOutcome<E>>,
     /// Filled only by `spec validate`.
     #[serde(default)]
     pub templates: Vec<TemplateIdentifiers>,
@@ -783,7 +769,7 @@ pub struct SelectorValidationSummary {
     pub matched: usize,
 }
 
-impl SelectorOutcomeReport {
+impl<E: std::fmt::Display> SelectorOutcomeReport<E> {
     pub fn counts(&self) -> BTreeMap<OutcomeKind, usize> {
         let mut counts = BTreeMap::new();
         for outcome in &self.outcomes {
@@ -881,7 +867,7 @@ impl SelectorOutcomeReport {
     }
 }
 
-impl Serialize for SelectorOutcomeReport {
+impl<E: Serialize + std::fmt::Display> Serialize for SelectorOutcomeReport<E> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut report = serializer.serialize_struct("SelectorOutcomeReport", 4)?;
         report.serialize_field("counts", &self.counts())?;
@@ -897,5 +883,134 @@ impl Serialize for SelectorOutcomeReport {
             report.skip_field("validation")?;
         }
         report.end()
+    }
+}
+
+/// A selector rejection retains its outcomes until an error boundary renders it.
+#[derive(Debug)]
+pub enum SelectorFailure {
+    Single(Box<SelectorOutcome>),
+    KeepGoing(SelectorOutcomeReport),
+}
+
+impl std::fmt::Display for SelectorFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Single(outcome) => f.write_str(&outcome.render_line()),
+            Self::KeepGoing(report) => {
+                let mut text = String::from(
+                    "Selector outcome report: in keep-going mode, selectors that did not resolve are \
+                     left unclaimed so the rest of the chunk can still be checked.\n",
+                );
+                report.render_text(&mut text, Some(200));
+                f.write_str(&text)
+            }
+        }
+    }
+}
+
+impl std::error::Error for SelectorFailure {}
+
+impl<E> Default for SelectorOutcomeReport<E> {
+    fn default() -> Self {
+        Self {
+            outcomes: Vec::new(),
+            templates: Vec::new(),
+            validation: None,
+        }
+    }
+}
+
+pub type SelectorIdentity<'a> = (
+    &'a str,
+    &'a Option<Placement>,
+    &'a Option<String>,
+    &'a Option<String>,
+);
+
+impl<E> SelectorOutcome<E> {
+    pub fn identity(&self) -> SelectorIdentity<'_> {
+        (
+            &self.chunk,
+            &self.placement,
+            &self.target_binding,
+            &self.selector_preview,
+        )
+    }
+}
+
+impl SelectorOutcome {
+    pub fn to_report(&self) -> SelectorOutcome<InvalidSelectorReport> {
+        SelectorOutcome {
+            chunk: self.chunk.clone(),
+            placement: self.placement.clone(),
+            target_binding: self.target_binding.clone(),
+            selector_preview: self.selector_preview.clone(),
+            outcome: self.outcome.to_report(),
+        }
+    }
+}
+
+impl SelectorOutcomeReport {
+    pub fn to_report(&self) -> SelectorOutcomeReport<InvalidSelectorReport> {
+        SelectorOutcomeReport {
+            outcomes: self
+                .outcomes
+                .iter()
+                .map(SelectorOutcome::to_report)
+                .collect(),
+            templates: self.templates.clone(),
+            validation: self.validation,
+        }
+    }
+}
+
+impl Outcome {
+    pub fn to_report(&self) -> Outcome<InvalidSelectorReport> {
+        match self {
+            Self::Resolved {
+                body_index,
+                binding,
+                resolved_by,
+            } => Outcome::Resolved {
+                body_index: *body_index,
+                binding: binding.clone(),
+                resolved_by: resolved_by.clone(),
+            },
+            Self::NoMatch { nearest_unclaimed } => Outcome::NoMatch {
+                nearest_unclaimed: nearest_unclaimed.clone(),
+            },
+            Self::Unsatisfiable { group, witness } => Outcome::Unsatisfiable {
+                group: group.clone(),
+                witness: witness.clone(),
+            },
+            Self::Ambiguous {
+                candidates,
+                truncated,
+                differentiators,
+            } => Outcome::Ambiguous {
+                candidates: candidates.clone(),
+                truncated: *truncated,
+                differentiators: differentiators.clone(),
+            },
+            Self::Conflict { with } => Outcome::Conflict { with: with.clone() },
+            Self::TooBroad { count, limit } => Outcome::TooBroad {
+                count: *count,
+                limit: *limit,
+            },
+            Self::DuplicateClaim {
+                binding,
+                declaration,
+                claimed_by,
+            } => Outcome::DuplicateClaim {
+                binding: binding.clone(),
+                declaration: *declaration,
+                claimed_by: claimed_by.clone(),
+            },
+            Self::Invalid { error } => Outcome::Invalid {
+                error: error.to_report(),
+            },
+            Self::Undecided { reason } => Outcome::Undecided { reason: *reason },
+        }
     }
 }

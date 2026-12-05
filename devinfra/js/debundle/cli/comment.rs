@@ -5,17 +5,18 @@
 //! layout and YAML comments are not an editing contract.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args as ClapArgs;
 use serde::Serialize;
-use spec::{BindingAnnotation, LogicalModule, ModulePath};
+use spec::annotations::BindingAnnotation;
+use spec::{LogicalModule, ModulePath};
 use spec_modules::read_module_file;
 
-use crate::binding::resolve_unambiguous;
+use binding::resolve_unambiguous;
 use yaml_edit::write_yaml_atomic;
 
 /// Args for `debundle bindings comment <sym> [...]`.
@@ -60,7 +61,7 @@ struct CommentArgs {
     /// Output format for read mode. Default `text` on tty, `json`
     /// on pipe.
     #[arg(long, value_enum)]
-    format: Option<peel::OutputFormat>,
+    format: Option<peel::output_format::OutputFormat>,
 
     /// Validate (or simulate) but do not modify any file.
     #[arg(long)]
@@ -92,7 +93,10 @@ impl CommentMode {
     }
 }
 
-pub fn run_binding_comment_cmd(args: BindingCommentArgs) -> Result<()> {
+pub fn run_binding_comment_cmd(
+    output: &mut dyn std::io::Write,
+    args: BindingCommentArgs,
+) -> Result<()> {
     let mode = CommentMode::from_flags(args.comment.text, args.comment.edit, args.comment.clear)?;
     let outcome = apply_binding_comment(
         &args.comment.modules_root,
@@ -100,9 +104,8 @@ pub fn run_binding_comment_cmd(args: BindingCommentArgs) -> Result<()> {
         mode,
         args.comment.dry_run,
     )?;
-    let format = peel::OutputFormat::resolve(args.comment.format);
-    print_outcome(&outcome, format);
-    Ok(())
+    let format = peel::output_format::OutputFormat::resolve(args.comment.format);
+    write_comment_outcome(output, &outcome, format)
 }
 
 /// Outcome of a single comment edit / read, suitable for printing.
@@ -118,10 +121,20 @@ pub struct CommentOutcome {
     /// `Some("")` is an explicit empty comment — the two are distinct
     /// (CLI_DOGFOOD #7), and serialize as `null` vs `""`.
     pub comment: Option<String>,
-    /// One of "read", "set", "cleared", "unchanged", "dry-run".
-    pub action: &'static str,
-    /// Absolute path of the YAML touched (or that would be touched).
-    pub path: PathBuf,
+    /// The comment operation that produced the outcome.
+    pub action: CommentAction,
+}
+
+/// The distinct operations available in the binding and module comment flows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommentAction {
+    Read,
+    Set,
+    Cleared,
+    Unchanged,
+    #[serde(rename = "dry-run")]
+    DryRun,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,7 +144,7 @@ pub enum OutcomeKind {
 }
 
 /// JSON wire shape for a comment read/edit outcome. The locator key is
-/// `sym` for bindings and `module` for modules (`#[serde(flatten)]` on a
+/// `binding` for bindings and `module` for modules (`#[serde(flatten)]` on a
 /// `kind`-discriminated locator), matching the per-binding / per-module
 /// verb namespaces.
 #[derive(Debug, Serialize)]
@@ -140,25 +153,31 @@ struct CommentOutcomeJson<'a> {
     locator: Locator<'a>,
     /// `null` when the comment field is unset, distinct from `""`.
     comment: Option<&'a str>,
-    action: &'a str,
+    action: CommentAction,
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
 enum Locator<'a> {
-    #[serde(rename = "sym")]
     Binding(&'a str),
-    #[serde(rename = "module")]
     Module(&'a str),
 }
 
-fn print_outcome(outcome: &CommentOutcome, format: peel::OutputFormat) {
+fn write_comment_outcome(
+    output: &mut dyn std::io::Write,
+    outcome: &CommentOutcome,
+    format: peel::output_format::OutputFormat,
+) -> Result<()> {
     match format {
-        peel::OutputFormat::Text => {
+        peel::output_format::OutputFormat::Text => {
             // Text keeps the bare-line shape: an unset comment prints an
             // empty line. The null/"" distinction lives in JSON.
-            println!("{}", outcome.comment.as_deref().unwrap_or(""));
+            command_output::write_line(
+                output,
+                format_args!("{}", outcome.comment.as_deref().unwrap_or("")),
+            )?;
         }
-        peel::OutputFormat::Json | peel::OutputFormat::Ndjson => {
+        peel::output_format::OutputFormat::Json | peel::output_format::OutputFormat::Ndjson => {
             let locator = match outcome.kind {
                 OutcomeKind::Binding => Locator::Binding(&outcome.locator),
                 OutcomeKind::Module => Locator::Module(&outcome.locator),
@@ -168,12 +187,15 @@ fn print_outcome(outcome: &CommentOutcome, format: peel::OutputFormat) {
                 comment: outcome.comment.as_deref(),
                 action: outcome.action,
             };
-            println!(
-                "{}",
-                serde_json::to_string(&payload).expect("comment outcome serializes")
-            );
+            command_output::write_report(
+                &payload,
+                peel::output_format::OutputFormat::Ndjson,
+                output,
+                |_, _| Ok(()),
+            )?;
         }
     }
+    Ok(())
 }
 
 /// Find the member matching `sym` and apply `mode`. Returns the
@@ -207,15 +229,13 @@ pub fn apply_binding_comment(
         kind: OutcomeKind::Binding,
         comment,
         action,
-        path: file,
     })
 }
 
-// ---------------------------------------------------------------------
-// Module comment
-// ---------------------------------------------------------------------
-
-pub fn run_module_comment_cmd(args: ModuleCommentArgs) -> Result<()> {
+pub fn run_module_comment_cmd(
+    output: &mut dyn std::io::Write,
+    args: ModuleCommentArgs,
+) -> Result<()> {
     let mode = CommentMode::from_flags(args.comment.text, args.comment.edit, args.comment.clear)?;
     let outcome = apply_module_comment(
         &args.comment.modules_root,
@@ -223,9 +243,8 @@ pub fn run_module_comment_cmd(args: ModuleCommentArgs) -> Result<()> {
         mode,
         args.comment.dry_run,
     )?;
-    let format = peel::OutputFormat::resolve(args.comment.format);
-    print_outcome(&outcome, format);
-    Ok(())
+    let format = peel::output_format::OutputFormat::resolve(args.comment.format);
+    write_comment_outcome(output, &outcome, format)
 }
 
 pub fn apply_module_comment(
@@ -247,34 +266,33 @@ pub fn apply_module_comment(
         kind: OutcomeKind::Module,
         comment,
         action,
-        path: file,
     })
 }
 
 fn edit_comment(
     current: Option<String>,
     mode: CommentMode,
-) -> Result<(&'static str, Option<String>, bool)> {
+) -> Result<(CommentAction, Option<String>, bool)> {
     let replacement = match mode {
-        CommentMode::Read => return Ok(("read", current, false)),
+        CommentMode::Read => return Ok((CommentAction::Read, current, false)),
         CommentMode::Set(text) => Some(text),
         CommentMode::Clear => None,
         CommentMode::Edit => {
             let text = current.as_deref().unwrap_or("");
             let edited = run_editor(text)?;
             if edited == text {
-                return Ok(("unchanged", current, false));
+                return Ok((CommentAction::Unchanged, current, false));
             }
             (!edited.is_empty()).then_some(edited)
         }
     };
     if replacement == current {
-        return Ok(("unchanged", current, false));
+        return Ok((CommentAction::Unchanged, current, false));
     }
     let action = if replacement.is_some() {
-        "set"
+        CommentAction::Set
     } else {
-        "cleared"
+        CommentAction::Cleared
     };
     Ok((action, replacement, true))
 }
@@ -282,15 +300,19 @@ fn edit_comment(
 fn persist_comment(
     file: &Path,
     doc: &LogicalModule,
-    action: &'static str,
+    action: CommentAction,
     dirty: bool,
     dry_run: bool,
-) -> Result<&'static str> {
+) -> Result<CommentAction> {
     // edit_comment already compared the original and replacement metadata.
     if dirty && !dry_run {
         write_yaml_atomic(file, &serde_yaml::to_value(doc)?)?;
     }
-    Ok(if dirty && dry_run { "dry-run" } else { action })
+    Ok(if dirty && dry_run {
+        CommentAction::DryRun
+    } else {
+        action
+    })
 }
 
 /// Resolve a module-path argument to its on-disk YAML through the
@@ -313,43 +335,42 @@ fn run_editor(current: &str) -> Result<String> {
         .or_else(|| std::env::var("VISUAL").ok().filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "vi".to_string());
 
-    let dir = std::env::temp_dir();
-    let pid = std::process::id();
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let path = dir.join(format!("debundle-comment-{pid}-{nanos}.txt"));
-
-    {
-        let mut f = fs::File::create(&path)
-            .with_context(|| format!("creating tempfile {}", path.display()))?;
-        f.write_all(current.as_bytes())
-            .with_context(|| format!("writing tempfile {}", path.display()))?;
-    }
+    let mut draft = tempfile::Builder::new()
+        .prefix("debundle-comment-")
+        .suffix(".txt")
+        .tempfile()
+        .context("creating comment draft")?;
+    draft
+        .write_all(current.as_bytes())
+        .context("writing comment draft")?;
+    // The editor may replace the file when saving. Keep its path until we
+    // have read the new contents; a failed edit leaves the draft recoverable.
+    let path = draft
+        .into_temp_path()
+        .keep()
+        .context("keeping comment draft")?;
 
     // Split editor on whitespace so users can set `EDITOR="code -w"`.
     let mut parts = editor.split_whitespace();
     let prog = parts.next().ok_or_else(|| anyhow!("empty $EDITOR"))?;
-    let extra: Vec<&str> = parts.collect();
     let status = Command::new(prog)
-        .args(&extra)
+        .args(parts)
         .arg(&path)
         .status()
-        .with_context(|| format!("spawning editor {editor}"))?;
+        .with_context(|| format!("spawning editor {editor} for {}", path.display()))?;
     if !status.success() {
-        bail!("editor {editor} exited with status {status}");
+        bail!(
+            "editor {editor} exited with status {status}. Comment draft: {}",
+            path.display()
+        );
     }
 
-    let mut s = String::new();
-    fs::File::open(&path)
-        .with_context(|| format!("reopening tempfile {}", path.display()))?
-        .read_to_string(&mut s)
-        .with_context(|| format!("reading tempfile {}", path.display()))?;
+    let mut s = fs::read_to_string(&path)
+        .with_context(|| format!("reading comment draft {}", path.display()))?;
     let _ = fs::remove_file(&path);
     // Strip a single trailing newline (most editors append one).
-    if let Some(stripped) = s.strip_suffix('\n') {
-        s = stripped.to_string();
+    if s.ends_with('\n') {
+        s.pop();
     }
     Ok(s)
 }

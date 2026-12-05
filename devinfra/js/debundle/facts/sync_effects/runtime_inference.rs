@@ -1,31 +1,32 @@
 //! Position-specific execution facts. A later source prefix consumes the
 //! preceding prefix's settled state and never changes that earlier state.
 
-use super::allocation_transfer::AllocationJudgment;
-use super::effect_coverage::EffectCoverageFragment;
-use super::execution_index::Call;
 use super::interpreter::{
     ExecutionInputs, ExecutionState, Executor, Observations, Outcome, OwnPropertyQuery,
 };
-use super::kernel::frame::{CallableSelection, EvaluatedCallee};
-use super::noninvoking_initialization::{EvaluatedInitializer, OriginalInitializer};
-use super::property_inference::OwnPropertyProof;
 use super::runtime_callbacks::{self, CallbackOperation, CallbackResult};
 use super::runtime_heap::{HeapOperation, HeapResult};
 use super::runtime_models::{self, ModelOperation, ModelResult};
-use super::value_model::{CapturedContext, Context, ValueExpr, Values};
-use crate::analysis_inputs::ProofDependencies;
-use crate::execution_evidence::OrderedCallAdmissionRefusal;
-use crate::facts::evaluation_effects::EvaluationEffects;
-use crate::facts::statement_facts::SynchronousCalls;
-use crate::facts::{
-    CompletedPurity, LocalRecordFactoryPurityCertificate, OwnerInitializationCoverageRefusalReason,
-    PreparedPurity,
-};
-use crate::inference::{FactContext, IterativeInference, IterativeRules};
-use crate::reports::schema::{NativeProgramPointKind, NativeProgramPointStep};
+use analysis::facts::evaluation_effects::EvaluationEffects;
+use analysis::facts::initialization_effects::OwnerInitializationCoverageRefusalReason;
+use analysis::facts::purity_classification::{CompletedPurity, PreparedPurity};
+use analysis::facts::statement_facts::LocalRecordFactoryPurityCertificate;
+use analysis::facts::statement_facts::SynchronousCalls;
+use analysis_vocabulary::execution_evidence::OrderedCallAdmissionRefusal;
+use analysis_vocabulary::inputs::ProofDependencies;
+use analysis_vocabulary::report_schema::{NativeProgramPointKind, NativeProgramPointStep};
+use execution_index::Call;
+use execution_index::noninvoking_initialization::{EvaluatedInitializer, OriginalInitializer};
+use inference::{CompletedTransfer, FactContext, IterativeInference, IterativeRules};
+use kernel::frame::EvaluatedCallee;
 use source_identity::SourceUnitOrdinal;
 use std::cell::{Cell, RefCell};
+use swc_common::Span;
+use value_model::CallableSelection;
+use value_model::property_inference::OwnPropertyProof;
+use value_model::{CapturedContext, Context, ValueExpr, Values};
+use world::allocation_transfer::AllocationJudgment;
+use world::effect_coverage::EffectCoverageFragment;
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum RuntimeKey {
@@ -37,8 +38,6 @@ enum RuntimeKey {
     Effects(SourceUnitOrdinal),
     Request(ProgramPoint),
     Result(ProgramPoint),
-    OwnPropertyRequest(ProgramPoint),
-    OwnPropertyResult(ProgramPoint),
     InvocationMemo(ProgramPoint),
 }
 
@@ -46,7 +45,6 @@ enum RuntimeKey {
 enum RuntimeRule {
     ExecuteOwner(SourceUnitOrdinal),
     Transfer(ProgramPoint),
-    OwnProperty(ProgramPoint),
 }
 
 enum RuntimeFact {
@@ -56,8 +54,6 @@ enum RuntimeFact {
     Effects(Box<SynchronousCalls>),
     Request(Box<RuntimeRequest>),
     Result(Box<RuntimeResult>),
-    OwnPropertyRequest(Box<OwnPropertyQuery>),
-    OwnPropertyResult(Option<Box<OwnPropertyProof>>),
     InvocationMemo(Box<Outcome>),
 }
 
@@ -79,6 +75,9 @@ pub(super) struct CallOperands {
     /// This only admits an existing callback-factory result transfer; the
     /// ordered caller still checks the operation domains.
     pub(super) selected_pure_initializer_call: bool,
+    /// Exact author-pinned provider result for one initialized literal-const
+    /// string argument; carries no later-call or object-shape inference.
+    pub(super) selected_const_factory_result: bool,
 }
 
 pub(super) enum CallTransfer {
@@ -266,7 +265,9 @@ impl RuntimeQueries<'_, '_> {
         &self,
         owner: SourceUnitOrdinal,
         certificate: Option<&LocalRecordFactoryPurityCertificate>,
-    ) -> Option<crate::reports::schema::PurityCompletionDisagreement> {
+        private_own_field_reads: &[Span],
+        read_dependencies: &ProofDependencies,
+    ) -> Option<analysis_vocabulary::report_schema::PurityCompletionDisagreement> {
         assert_eq!(owner, self.point.owner);
         let mut context = self.context.borrow_mut();
         let Some(RuntimeFact::PreparedPurity(prepared)) =
@@ -274,7 +275,8 @@ impl RuntimeQueries<'_, '_> {
         else {
             unreachable!("owner finalization consumes its prepared obligations once");
         };
-        let (completed, disagreement) = prepared.complete(certificate);
+        let (completed, disagreement) =
+            prepared.complete(certificate, private_own_field_reads, read_dependencies);
         context.assume(completed.proof_dependencies());
         context.propose(
             RuntimeKey::CompletedPurity(owner),
@@ -305,22 +307,15 @@ impl RuntimeQueries<'_, '_> {
     }
 
     pub(super) fn project_own_property(&self, query: OwnPropertyQuery) -> Option<OwnPropertyProof> {
-        let point = self.child_point(NativeProgramPointKind::OwnProperty);
-        let mut context = self.context.borrow_mut();
-        context.propose(
-            RuntimeKey::OwnPropertyRequest(point.clone()),
-            RuntimeFact::OwnPropertyRequest(Box::new(query)),
-        );
-        RuntimeRules::project_own_property(self.inputs, &point, &mut **context);
-        let Some(RuntimeFact::OwnPropertyResult(proof)) =
-            context.take_final(RuntimeKey::OwnPropertyResult(point))
-        else {
-            unreachable!("a settled property query produces a terminal optional proof");
-        };
+        // Reserve the occurrence in source/prefix order even though the
+        // completed projection needs no request/result keys in the worklist.
+        self.child_point(NativeProgramPointKind::OwnProperty);
+        let completed = RuntimeRules::project_own_property(self.inputs, query);
+        let proof = completed.consume(&mut **self.context.borrow_mut());
         if let Some(proof) = &proof {
             self.dependencies.borrow_mut().extend(&proof.dependencies);
         }
-        proof.map(|proof| *proof)
+        proof
     }
 
     pub(super) fn request(
@@ -368,19 +363,18 @@ impl IterativeRules for RuntimeRules<'_, '_> {
     type Fact = RuntimeFact;
     type Rule = RuntimeRule;
 
+    type MergeScratch = ();
     fn producers_for(&self, key: &RuntimeKey, _: &RuntimeFact) -> Vec<RuntimeRule> {
         match key {
             RuntimeKey::Prefix(owner) if owner.0 < self.owner_count => {
                 vec![RuntimeRule::ExecuteOwner(*owner)]
             }
             RuntimeKey::Request(point) => vec![RuntimeRule::Transfer(point.clone())],
-            RuntimeKey::OwnPropertyRequest(point) => vec![RuntimeRule::OwnProperty(point.clone())],
             RuntimeKey::Prefix(_)
             | RuntimeKey::PreparedPurity(_)
             | RuntimeKey::CompletedPurity(_)
             | RuntimeKey::Effects(_)
             | RuntimeKey::Result(_)
-            | RuntimeKey::OwnPropertyResult(_)
             | RuntimeKey::InvocationMemo(_) => Vec::new(),
         }
     }
@@ -393,9 +387,6 @@ impl IterativeRules for RuntimeRules<'_, '_> {
         match rule {
             RuntimeRule::ExecuteOwner(owner) => self.execute_owner(*owner, context),
             RuntimeRule::Transfer(point) => Self::transfer(self.inputs, point, context),
-            RuntimeRule::OwnProperty(point) => {
-                Self::project_own_property(self.inputs, point, context)
-            }
         }
     }
 
@@ -429,14 +420,6 @@ impl IterativeRules for RuntimeRules<'_, '_> {
                 RuntimeFact::Result(_),
                 RuntimeFact::Result(_)
             ) | (
-                RuntimeKey::OwnPropertyRequest(_),
-                RuntimeFact::OwnPropertyRequest(_),
-                RuntimeFact::OwnPropertyRequest(_)
-            ) | (
-                RuntimeKey::OwnPropertyResult(_),
-                RuntimeFact::OwnPropertyResult(_),
-                RuntimeFact::OwnPropertyResult(_)
-            ) | (
                 RuntimeKey::InvocationMemo(_),
                 RuntimeFact::InvocationMemo(_),
                 RuntimeFact::InvocationMemo(_)
@@ -449,22 +432,14 @@ impl IterativeRules for RuntimeRules<'_, '_> {
 impl RuntimeRules<'_, '_> {
     fn project_own_property(
         inputs: &ExecutionInputs<'_>,
-        point: &ProgramPoint,
-        context: &mut dyn FactContext<RuntimeKey, RuntimeFact>,
-    ) {
-        let Some(RuntimeFact::OwnPropertyRequest(query)) =
-            context.take_final(RuntimeKey::OwnPropertyRequest(point.clone()))
-        else {
-            return;
-        };
-        let proof = inputs.project_own_property(*query);
-        if let Some(proof) = &proof {
-            context.assume(&proof.dependencies);
-        }
-        context.propose(
-            RuntimeKey::OwnPropertyResult(point.clone()),
-            RuntimeFact::OwnPropertyResult(proof.map(Box::new)),
-        );
+        query: OwnPropertyQuery,
+    ) -> CompletedTransfer<Option<OwnPropertyProof>> {
+        let proof = inputs.project_own_property(query);
+        let dependencies = proof
+            .as_ref()
+            .map(|proof| proof.dependencies.clone())
+            .unwrap_or_default();
+        CompletedTransfer::new(proof, dependencies)
     }
 
     fn execute_owner(
@@ -575,8 +550,8 @@ impl RuntimeRules<'_, '_> {
                 };
                 let covered_operation = operation_source
                     && !values.is_empty()
-                    && !values.contains(&super::value_model::AbstractValue::Value(
-                        crate::facts::abstract_domain::value::Value::Unavailable,
+                    && !values.contains(&value_model::AbstractValue::Value(
+                        analysis_vocabulary::value::Value::Unavailable,
                     ))
                     && operation_coverage
                         .as_ref()
@@ -613,6 +588,7 @@ impl RuntimeRules<'_, '_> {
                 mut outcome,
                 operands,
             } => {
+                executor.promote_importer_cell_reads(&call, &mut outcome);
                 let transfer = match operands {
                     Some(operands) => executor.execute_supplied_call(
                         &call,

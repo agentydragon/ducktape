@@ -12,12 +12,13 @@ MCP endpoint. Manifests: [`cluster/k8s/agents/plaid-mcp/`](../../../cluster/k8s/
 
 ## Configuration
 
-Both use `PlaidWebSettings`:
+Both use shared `PlaidSettings`; the Link UI adds its OIDC fields through
+`PlaidWebSettings`:
 
 - `PLAID_MCP_PLAID_ENV` (`sandbox`|`production`), `PLAID_MCP_CLIENT_ID`,
   `PLAID_MCP_CLIENT_SECRET`.
 - `DATABASE_URL`: writer URL, usually CNPG secret `plaid-mcp-db-app`.
-- `PLAID_MCP_PUBLIC_BASE_URL`: UI origin, default `https://plaid-mcp.allegedly.works`.
+- `PLAID_MCP_PUBLIC_BASE_URL`: UI origin; required. The cluster ConfigMap sets `https://plaid-mcp.allegedly.works`.
 - `PLAID_MCP_WEBHOOK_URL`: set on new Link tokens and updated on existing Items during sync;
   keep it aligned with the `/webhooks/plaid` route.
 - `PLAID_MCP_TRANSACTION_DAYS`: history depth requested when Transactions is first linked.
@@ -33,16 +34,23 @@ reads them.
 
 ## Link UI
 
+The UI in `ui/` uses Mantine and the shared SPA bundle. Its TypeScript API
+types are generated from this service's OpenAPI schema.
+
 - Institution search; product checkboxes are always the full synced set, with products the
   institution lacks greyed out. Link tokens do **not** pin `institution_id`: the SDK model has
   the attribute but Plaid answers `INVALID_INSTITUTION` (it is a response field).
 - Transactions history depth for new Items; recorded or observed history window for active ones.
   Plaid fixes `transactions.days_requested` when Transactions is first added, so existing Items
   cannot be widened; inherited links whose request was not logged show the observed range.
-- Active Items with requested/authorized/billed products, sync time, Secret name; update mode to
-  repair/renew; a widen button (shown only when the institution offers unauthorized products,
-  and naming them); manual sync.
-- Account inventory by Item from the persisted mirror.
+- Each Item shows its accounts, requested/authorized/billed products, transaction history,
+  latest sync and account listing. Item and account IDs and the token Secret name are shortened
+  on screen and can be copied in full.
+- **Update link** opens [Plaid update mode with Account Select](https://plaid.com/docs/link/update-mode/#using-update-mode-to-request-new-accounts)
+  to renew consent or change sharing on the existing Item. Select every account you want to keep
+  sharing. Completing the flow syncs the Item and refreshes its accounts.
+- **Add products** requests consent to the unauthorized products supported by the institution and
+  synced by this app. **Sync data** refreshes the existing link.
 - Detached accounts can have their account row, mirrored transaction/history rows, and
   balance/holding/liability snapshots deleted without removing the Item or its access-token Secret.
   The preview identifies the exact account and shows record counts and history dates; deletion is
@@ -80,11 +88,11 @@ first) and the rest as `required_if_supported_products`, which never fails the f
 
 ## Webhooks and sync
 
-`/webhooks/plaid` (same Gateway route as the UI, the only OIDC-exempt endpoint) verifies Plaid's
-ES256 JWT and raw-body hash, then stores the full body and envelope metadata in
-`plaid_webhook_deliveries` (public schema, readable by `plaid_ro`) before dispatch — inspect it
-for handled, ignored and unrecognized deliveries, including fields the envelope model does not
-know.
+`/webhooks/plaid` shares the Gateway route with the UI. The app's OIDC login gate also exempts
+`/healthz` for cluster probes. The webhook verifies Plaid's ES256 JWT and raw-body hash, then
+stores the full body and envelope metadata in `plaid_webhook_deliveries` (public schema, readable
+by `plaid_ro`) before dispatch — inspect it for handled, ignored and unrecognized deliveries,
+including fields the envelope model does not know.
 
 - Durably queued: `TRANSACTIONS / SYNC_UPDATES_AVAILABLE` (runs `/transactions/sync`), and
   `HOLDINGS`, `INVESTMENTS_TRANSACTIONS`, `LIABILITIES` `/ DEFAULT_UPDATE` (run the full Item

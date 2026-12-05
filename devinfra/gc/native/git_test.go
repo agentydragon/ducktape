@@ -1,0 +1,227 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"charm.land/lipgloss/v2"
+)
+
+func fixtureGit(t *testing.T, path string, args ...string) string {
+	t.Helper()
+	out, err := gitOutput(gitCommand(t.Context(), path, args...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSuffix(out, "\n")
+}
+
+func createGitRepository(t *testing.T) string {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+	root := canonicalTemp(t)
+	fixtureGit(t, root, "init", "-b", "devel")
+	fixtureGit(t, root, "config", "user.email", "workspace-gc-test@example.invalid")
+	fixtureGit(t, root, "config", "user.name", "workspace-gc Test")
+	fixtureGit(t, root, "commit", "--allow-empty", "-m", "initial")
+	setFixtureDefault(t, root)
+	return root
+}
+
+func setFixtureDefault(t *testing.T, path string) {
+	t.Helper()
+	fixtureGit(t, path, "update-ref", "refs/remotes/origin/devel", "HEAD")
+	fixtureGit(t, path, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/devel")
+}
+
+func fixtureWorktree(t *testing.T, repository, branch string) string {
+	t.Helper()
+	path := filepath.Join(canonicalTemp(t), "worktree")
+	fixtureGit(t, repository, "worktree", "add", "-b", branch, "--", path)
+	return path
+}
+
+func TestGitDoesNotDeleteBranchThatMovedAfterInspection(t *testing.T) {
+	path := createGitRepository(t)
+	fixtureGit(t, path, "branch", "changes")
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := gitBranch{"refs/heads/changes", repo.mainTip}
+	finding := findBranch(t.Context(), repo, branch, 0, nil)
+	if finding.verdict != candidate {
+		t.Fatalf("unexpected finding: %+v", finding)
+	}
+	newTip := fixtureGit(t, path, "commit-tree", "-m", "new work", "-p", branch.tip, branch.tip+"^{tree}")
+	fixtureGit(t, path, "update-ref", branch.ref, newTip)
+	removed := gitRemoval(finding, repo.removeBranch(t.Context(), branch))
+	if removed.status != skipped {
+		t.Fatalf("expected skip after branch advanced, got %+v", removed)
+	}
+	if actual := fixtureGit(t, path, "rev-parse", branch.ref); actual != newTip {
+		t.Fatalf("new tip lost: got %s want %s", actual, newTip)
+	}
+}
+
+func TestGitProofOfLandedWork(t *testing.T) {
+	path := createGitRepository(t)
+	wt := fixtureWorktree(t, path, "squashed")
+	writeFixture(t, filepath.Join(wt, "feature"), []byte("feature"))
+	fixtureGit(t, wt, "add", "feature")
+	fixtureGit(t, wt, "commit", "-m", "feature one")
+	writeFixture(t, filepath.Join(wt, "feature"), []byte("feature improved"))
+	fixtureGit(t, wt, "commit", "-am", "feature two")
+	tip := fixtureGit(t, wt, "rev-parse", "HEAD")
+
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := gitBranch{"refs/heads/squashed", tip}
+	closed := []pullRequest{{Number: 1, State: "CLOSED", Head: tip, Base: "devel"}}
+	if finding := findBranch(t.Context(), repo, branch, 0, closed); finding.verdict != review {
+		t.Fatalf("closed PR with unique work should require review: %+v", finding)
+	}
+
+	fixtureGit(t, path, "merge", "--squash", branch.ref)
+	fixtureGit(t, path, "commit", "-m", "features from squash")
+	setFixtureDefault(t, path)
+	repo, err = openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason := repo.landed(t.Context(), tip, nil); !strings.Contains(reason, "tree unchanged") {
+		t.Fatalf("squash merge was not recognized using local proof: %q", reason)
+	}
+}
+
+func TestWorktreeRemovalRejectsNewChanges(t *testing.T) {
+	path := createGitRepository(t)
+	wt := fixtureWorktree(t, path, "changes")
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trees, err := repo.worktrees(t.Context())
+	if err != nil || len(trees) != 2 {
+		t.Fatalf("list worktrees: %v, %v", trees, err)
+	}
+	tree := trees[1]
+	finding := findWorktree(t.Context(), repo, tree, false, worktreeUse{}, nil)
+	if finding.verdict != candidate {
+		t.Fatalf("expected clean worktree to be eligible: %+v", finding)
+	}
+	writeFixture(t, filepath.Join(wt, "unsaved"), []byte("keep this"))
+	if err := repo.removeWorktree(t.Context(), tree); err == nil {
+		t.Fatal("new untracked file did not prevent removal")
+	}
+	if _, err := os.Stat(filepath.Join(wt, "unsaved")); err != nil {
+		t.Fatalf("untracked file was not preserved: %v", err)
+	}
+}
+
+func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
+	root := createGitRepository(t)
+	wt := fixtureWorktree(t, root, "already-landed")
+	fixtureGit(t, root, "config", "branch.already-landed.remote", "origin")
+	output := canonicalTemp(t)
+	ready := createBase(t, output, filepath.Join(output, "missing"))
+	dependent := createBase(t, output, wt)
+	locations := []baseLocation{ready, dependent}
+	report := newReport(io.Discard, io.Discard, true, false, false, locations)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	lookupStarted := make(chan struct{})
+	readyRemoved := make(chan struct{})
+	dependentInspected := make(chan struct{})
+	events := startGitCleanup(ctx, gitPlan{path: root, worktrees: true, branches: true, prune: true, lookup: func(ctx context.Context, _ gitRepository, _ []string) (map[string][]pullRequest, error) {
+		close(lookupStarted)
+		select {
+		case <-readyRemoved:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		select {
+		case <-dependentInspected:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return nil, nil
+	}})
+
+	err := runCleanup(ctx, locations, 2, true, baseOperations{
+		inspect: func(location baseLocation) baseFinding {
+			finding := inspectBase(location, hostState{})
+			if location == dependent {
+				// Test scratch directories may be eligible for removal
+				// even while their workspace exists. Exercise the same
+				// dependency used for a durable worktree.
+				finding.verdict, finding.reason = keep, "workspace still exists"
+				finding.waitsForWorkspace = true
+				close(dependentInspected)
+			}
+			return finding
+		},
+		remove: func(ctx context.Context, finding baseFinding) removalResult {
+			if finding.location == ready {
+				select {
+				case <-lookupStarted:
+				case <-ctx.Done():
+				}
+			}
+			if finding.location == dependent {
+				if _, err := os.Stat(wt); !errors.Is(err, os.ErrNotExist) {
+					return removalResult{path: finding.location.path, status: failed, reason: fmt.Sprintf("worktree still exists: %v", err)}
+				}
+			}
+			result := removeBase(ctx, finding, absentHost)
+			if finding.location == ready && result.status == removed {
+				close(readyRemoved)
+			}
+			return result
+		},
+	}, report, events)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
+	}
+	if report.removals[removed] != 2 || report.gitRows[gitWorktrees].removals[removed] != 1 ||
+		report.gitRows[gitBranches].removals[removed] != 1 {
+		t.Fatalf("expected two bases, one branch and one worktree removed: %+v %+v", report.removals, report.gitRows)
+	}
+	if branches := fixtureGit(t, root, "branch", "--format=%(refname:short)"); branches != "devel" {
+		t.Fatalf("unexpected remaining branches: %q", branches)
+	}
+	if _, err := gitOutput(gitCommand(t.Context(), root, "config", "--get", "branch.already-landed.remote")); err == nil {
+		t.Fatal("deleted branch retained its tracking configuration")
+	}
+}
+
+func TestTerminalProgressFitsAndAligns(t *testing.T) {
+	var out bytes.Buffer
+	report := newReport(&out, &out, true, false, false, nil)
+	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
+	report.addGitInventory(gitInventory{kind: gitBranches, total: 6})
+	report.gitInspected(gitFinding{kind: gitWorktrees, item: "a", verdict: candidate})
+	report.gitFinished(gitOutcome{kind: gitWorktrees, item: "a", status: removed})
+	for _, width := range []int{30, 80} {
+		frame := report.progressFrameWithTitle(width, "Workspace cleanup")
+		if !strings.Contains(frame, "Worktrees") || !strings.Contains(frame, "Branches") || lipgloss.Width(frame) > width {
+			t.Fatalf("bad progress layout at width %d:\n%s", width, frame)
+		}
+	}
+	if out.Len() != 0 {
+		t.Fatalf("unexpected per-item output: %q", out.String())
+	}
+}

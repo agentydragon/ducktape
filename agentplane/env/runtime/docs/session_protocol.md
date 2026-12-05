@@ -18,7 +18,7 @@ public control RPCs are in [Environment Runtime control](../control/environment_
   line and Codex home apply to every Codex Session; each thread carries its own Session's working
   directory, instructions, model, reasoning effort and tool environment, including the notification
   destination. A native frame naming a thread is recorded only in that thread's Session, a
-  sub-agent's in its root's; a frame naming none, and the app-server's stderr, is recorded in every
+  sub-agent's in its root's; a frame naming none, and the app-server's stderr (to the Runtime's own stderr while no Session is hosted), is recorded in every
   Codex Session the app-server hosts. Interrupting one Session's turn leaves the others running. An
   app-server exit ends every hosted Session's harness: each records `HarnessExited` and, with an
   active turn, `PROCESS_LOST`, and resumes its thread when it next needs a harness.
@@ -68,20 +68,10 @@ public control RPCs are in [Environment Runtime control](../control/environment_
 
 ## Event ingress
 
-- The Runtime pushes every session's journal to the
-  [ingress](../../../docs/runner_control.md#event-ingress) at `ingress.target`, one `Push` call per session until the ingress
-  acknowledges the session's seal: at startup, when a session is created, and after a call is lost.
-  Each call announces the session's `Attached` snapshot and sends the journal's entries after the
-  ingress's first acknowledgement, replayed and then live, at most 1024 beyond the latest
-  acknowledgement, then `Sealed` once the journal is sealed.
-- The Runtime records each session's latest acknowledgement as a persistent `IngressAcks` COSI
-  resource and deletes no journal entry. The same resource drives Runtime lifecycle observation.
-  Journal read/wait and acknowledgement persistence failures are local and fail the Runtime; remote
-  stream loss retries with the control stream's backoff. A call the ingress refuses as
-  another writer's, or whose first acknowledgement is beyond the journal, retries at the maximum.
-  These remote failures do not hold up another session, a command or a lifecycle request: the journal is the buffer.
-- The ingress bearer is a placeholder the egress proxy substitutes for the ingress's own audience;
-  it is independent of Environment Runtime control and never authenticates to the Gateway.
+The [Runtime starts one ingress stream per Session](../../../docs/runner_control.md#event-ingress).
+It records each latest acknowledgement in the retained store and publishes it through the
+`IngressAcks` COSI resource for lifecycle observation. A local journal read, wait, or
+acknowledgement persistence failure fails the Runtime.
 
 ## Events
 
@@ -98,7 +88,7 @@ retained verbatim as `Native`.
 
 | Family  | Events                                                                                                                                       |
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| harness | `HarnessStarted` (resumed, pid), `HarnessExited` (exit code, stopped by the Runtime), `HarnessLost`, `HarnessStderr`                         |
+| harness | `HarnessStarted` (resumed, pid), `HarnessExited` (exit code, stopped by the Runtime), `HarnessLost`, `HarnessStderr` (one raw read)          |
 | command | `CommandAdmitted`, `CommandFailed`, `CommandNoop`, `HarnessUserMessageConfirmed`, `ModelChanged`                                             |
 | turn    | `TurnStarted`, `TurnCompleted` (`COMPLETED`, `INTERRUPTED`, `FAILED`, `PROCESS_LOST`)                                                        |
 | item    | `ItemStarted` (assistant text, reasoning, tool call), `TextDelta`, `ToolArgumentsDelta`, `ToolArguments`, `ToolOutputDelta`, `ItemCompleted` |
@@ -116,6 +106,23 @@ Items are the units of assistant output within a turn. Text and reasoning items 
 and complete with their full text; tool calls stream their arguments where the harness does,
 report the complete `ToolArguments`, stream output where the harness does, and complete with the
 harness's outcome. Tool names and argument shapes are the harness's own.
+
+## Native protocol models
+
+[`internal/harnesses/codex/protocol`](../internal/harnesses/codex/protocol/) generates Go models at
+build time with Quicktype from schemas exported by the same pinned Codex executable used by the
+native tests. Requests, responses, notifications, known item payloads and the `thread/items/list`
+pages that reconciliation reads use these models. Method and item dispatch keep a raw JSON boundary
+for unknown variants; recorded native frames are never reconstructed from decoded models. Schema
+export and JavaScript code generation are build dependencies only.
+
+Claude stream events and assistant content blocks use the Anthropic Go SDK's discriminated unions.
+Consumed variants are checked with strict JSON decoding because the SDK's response decoder tolerates
+malformed fields. Tool inputs use the SDK's raw-field metadata to preserve whitespace, numeric tokens
+and explicit `null`. Claude Code control packets use the standard-library-only
+`claude-agent-sdk-go/types` envelopes and matching subtype structs. Local extensions cover
+`appendSystemPrompt`, interrupt metadata, model/effort changes, raw tool inputs and explicit null
+reply fields. User tool results have their own wire type.
 
 ## Commands and effects
 
@@ -135,8 +142,12 @@ harness's outcome. Tool names and argument shapes are the harness's own.
   queued inputs may be newline-joined under that UUID, with bookkeeping replay frames for their
   followers. While a Claude tool is active, later inputs instead join the tool-result continuation
   and Claude emits neither a user echo nor an input UUID: the Runtime reports the tool-result id plus
-  the exact following `started` cohort as the causal evidence. Codex reports each accepted
-  `turn/start` input separately.
+  the exact following `started` cohort as the causal evidence. Codex's `turn/start` response can
+  merely accept input into a running turn; it is not delivery evidence. The Runtime supplies the
+  command ID as `clientUserMessageId` and confirms the input when Codex records the corresponding
+  `userMessage` item. On resume and after a turn ends with unresolved inputs, it checks paginated
+  native history using the same client ID. A missing, incomplete or ambiguous item leaves the
+  command unresolved; legacy items without an ID are not matched by text or replayed.
 - `InterruptTurn` is terminal when the named turn reports `INTERRUPTED`, whose
   `interrupted_by_command_id` names the command. If the turn is already over it is a `CommandNoop`.
 - `ChangeModel` has harness-specific native effects. Claude sends `set_model` and reports
@@ -161,14 +172,11 @@ an uncertain native effect is not retried to reconcile configuration.
 
 - Runtime holds the exclusive lock on `<state_dir>/runtime-resources.db` throughout the environment
   lifetime, including Host native cleanup, worker joins and journal close. Runtime alone owns the
-  `EnvironmentSeals` COSI resource; Host never clears or adopts that resource. It is a hard cutover
-  from `<state_dir>/sessions/sealed`: stop
-  pre-cutover workloads before new binaries reuse their state volumes. Runtime releases the
-  database only after its child domains are fenced. Durable Session IDs
-  and paths do not move.
+  `EnvironmentSeals` COSI resource; Host never clears or adopts that resource. Runtime releases the
+  database only after its child domains are fenced.
 - Production Pods explicitly select PID1 supervision and reject Runtime startup outside container
   PID 1. Embedded Host shares Runtime's PID1 supervisor for native helpers. Normal Host
-  `native_stopped` reports prove its native cleanup; abnormal Runtime exit alone does not prove that
+  `NativeStopped` reports prove its native cleanup; abnormal Runtime exit alone does not prove that
   escaped process groups are gone.
   One reaper owns direct-child exit statuses and adopted orphans; native leaders never compete
   with an `exec.Cmd.Wait` goroutine. Leader exit kills its remaining group; completion waits until

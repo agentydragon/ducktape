@@ -2,11 +2,18 @@
 
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { create } from "@bufbuild/protobuf";
+import { create, toJson } from "@bufbuild/protobuf";
 
-import { ActionIdentitySchema, ActionState } from "../../../action_service/action_service_pb";
-import { STALE_AFTER_MS, streamRegistry } from "../stream_status";
-import { actionCaller, timestampText } from "./presentation";
+import {
+  ActionIdentitySchema,
+  ActionRequestSchema,
+  ActionState,
+} from "../../../action_service/api/contracts/action_service_pb";
+import { IdentitySchema } from "../../../proto/identity_pb";
+import { STALE_AFTER_MS, streamRegistry } from "../transport/stream_status";
+import { timestampText } from "../transport/response_fields";
+import { actionCaller } from "./presentation";
+import { listActionRequests } from "./client";
 import { ActionRequests, stateLabel } from "./requests";
 import {
   ACTION_REQUEST_WATCH,
@@ -15,11 +22,13 @@ import {
   button,
   mount,
   renderLive,
+  reopen,
   request,
   send,
   sshExec,
   unmountLast,
 } from "./testing/harness";
+import { actionRequestUpsertProtoJson, actionRequestsSnapshotProtoJson } from "./testing/proto_fixtures";
 
 describe("ActionRequests", () => {
   it("shows a refused decision's structured error", async () => {
@@ -35,14 +44,77 @@ describe("ActionRequests", () => {
     const row = request(ActionState.DECISION_PENDING, 1);
     const container = await renderLive(<ActionRequests />, [row]);
     const caller = actionCaller(row);
-    const control = button(container, caller.name);
+    if (caller.kind !== "service-account") throw new Error("Expected the fixture's ServiceAccount caller.");
+    const control = button(container, caller.account.name);
     expect(control.getAttribute("aria-expanded")).toBe("false");
     const requested = control.querySelector("time");
     if (!requested) throw new Error("missing the request time in the audit summary");
     expect(Date.parse(requested.dateTime)).toBe(Date.parse(timestampText(row.createdAt) ?? ""));
-    expect(container.textContent).toContain(`Requested by ${caller.namespace}/${caller.name}`);
+    expect(container.textContent).toContain(`Requested by ${caller.account.namespace}/${caller.account.name}`);
     expect(container.textContent).toContain(row.id);
     expect(button(container, "Approve").disabled).toBe(false);
+  });
+
+  it("renders an Identity caller with its UID in the pending list", async () => {
+    const identity = { name: "fake-workload", uid: "fake-workload-uid" };
+    const row = {
+      ...request(ActionState.DECISION_PENDING, 2),
+      caller: undefined,
+      callerIdentity: create(IdentitySchema, identity),
+    };
+    const container = await renderLive(<ActionRequests />, [row]);
+
+    expect(container.textContent).toContain("Pending (1)");
+    const audit = button(container, `Identity ${identity.name}`);
+    expect(audit.getAttribute("aria-expanded")).toBe("false");
+    expect(button(container, "Approve").disabled).toBe(false);
+    expect(button(container, "Deny").disabled).toBe(false);
+    await act(async () => audit.click());
+    expect(container.textContent).toContain(`Requested by Identity ${identity.name} · UID ${identity.uid}`);
+    expect(container.textContent).not.toContain(`agentplane-test/${identity.name}`);
+  });
+
+  it("keeps the ServiceAccount namespace and includes its known caller UID in expanded audit details", async () => {
+    const row = request(ActionState.DECISION_PENDING, 6);
+    row.callerUid = "fake-service-account-uid";
+    const container = await renderLive(<ActionRequests />, [row]);
+
+    await act(async () => button(container, "test-agent").click());
+    expect(container.textContent).toContain("Requested by agentplane-test/test-agent · UID fake-service-account-uid");
+  });
+
+  it("keeps a request with an unrecognized future caller visible", async () => {
+    const row = { ...request(ActionState.DECISION_PENDING, 3), caller: undefined };
+    const container = await renderLive(<ActionRequests />, [row]);
+
+    expect(container.textContent).toContain("Pending (1)");
+    expect(container.textContent).toContain("Unknown caller");
+    expect(button(container, "Approve").disabled).toBe(false);
+    expect(button(container, "Deny").disabled).toBe(false);
+  });
+
+  it.each([
+    ["name", "", "fake-identity-uid"],
+    ["UID", "fake-identity", ""],
+  ])("rejects an Identity caller without a %s", async (field, name, uid) => {
+    const row = request(ActionState.DECISION_PENDING, 4);
+    row.caller = undefined;
+    row.callerIdentity = create(IdentitySchema, { name, uid });
+    const response = toJson(ActionRequestSchema, row);
+
+    await expect(
+      listActionRequests(undefined, async () => Response.json({ actionRequests: [response] }))
+    ).rejects.toThrow(`The Action Service returned an Identity caller without a ${field}.`);
+  });
+
+  it("rejects an ActionRequest that has both known caller kinds", async () => {
+    const row = request(ActionState.DECISION_PENDING, 5);
+    row.callerIdentity = create(IdentitySchema, { name: "fake-identity", uid: "fake-identity-uid" });
+    const response = toJson(ActionRequestSchema, row);
+
+    await expect(
+      listActionRequests(undefined, async () => Response.json({ actionRequests: [response] }))
+    ).rejects.toThrow("The Action Service returned an ActionRequest with multiple callers.");
   });
 
   it("renders every pending request with its arguments", async () => {
@@ -146,6 +218,23 @@ describe("ActionRequests", () => {
     expect(stream?.url).toBe(ACTION_REQUEST_WATCH);
     await unmountLast();
     expect(stream?.signal?.aborted).toBe(true);
+  });
+
+  it("keeps the last snapshot through a reconnect's replay and fails an upsert sent before it completes", async () => {
+    const kept = request(ActionState.DECISION_PENDING, 1);
+    const early = create(ActionRequestSchema, {
+      ...request(ActionState.DECISION_PENDING, 2),
+      title: "test early request",
+    });
+    const container = await renderLive(<ActionRequests />, [kept]);
+    const replay = await reopen(ACTION_REQUEST_WATCH);
+    await act(async () => {
+      replay.sendRaw(JSON.stringify({ result: actionRequestsSnapshotProtoJson([kept]) }));
+      replay.sendRaw(JSON.stringify({ result: actionRequestUpsertProtoJson(early) }));
+    });
+    await vi.waitFor(() => expect(replay.signal?.aborted).toBe(true));
+    expect(container.textContent).toContain("Pending (1)");
+    expect(container.textContent).not.toContain(early.title);
   });
 
   it("keeps a dropped stream's requests without comment until it has been down a minute", async () => {

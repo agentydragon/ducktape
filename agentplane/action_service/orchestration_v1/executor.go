@@ -6,27 +6,28 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
-	"github.com/agentydragon/ducktape/agentplane/action_service/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/worker"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/history_servicepb"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/runner_gateway/dispatcher/session_dispatcherpb"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 )
 
 // Executor runs one orchestration_v1 group's Actions in this process. It acts with this service's own authority over
-// Sandboxes, PolicySets, the Session Dispatcher and the History Service, which a request reaches only once it is decided: the Decision, the
-// operator's or a rule's, is what authorizes it. Launcher grants are bound to ExecutionRequest.Caller, which the
+// Environments through EnvironmentService, PolicySets and Identities through PolicyService, the Session Dispatcher and
+// the History Service, which a request reaches only once it is decided: the Decision, the operator's or a rule's, is
+// what authorizes it. Launcher grants are bound to ExecutionRequest.Caller, which the
 // authenticated admission path sets and no argument can reach.
 type Executor struct {
 	// group is the catalog key the group is configured under, which the launcher grants' rules name.
 	group       string
 	binding     catalog.OrchestrationBinding
 	presets     map[string]Preset
-	kube        client.Client
+	policy      policypb.PolicyServiceClient
 	environment environmentpb.EnvironmentServiceClient
 	dispatcher  dispatcherpb.SessionDispatcherClient
 	history     historypb.HistoryServiceClient
@@ -34,22 +35,23 @@ type Executor struct {
 	readBudget  time.Duration
 }
 
-// NewExecutor is the Executor of the group under key. kube reaches binding.Namespace with a scheme that holds Sandboxes,
-// PolicySets and PolicyBindings.
+// NewExecutor is the Executor of the group under key. environment serves binding.Namespace; policy reads, creates and
+// deletes the Identities launched Sandboxes act as.
 func NewExecutor(
-	group string, binding catalog.OrchestrationBinding, kube client.Client, environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient, directWait time.Duration,
+	group string, binding catalog.OrchestrationBinding, policy policypb.PolicyServiceClient,
+	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
+	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration,
 ) (*Executor, error) {
 	presets, err := parsePresets(binding.Presets)
 	if err != nil {
 		return nil, err
 	}
-	inputs, err := contract.NewInputs()
+	inputs, err := contract.NewInputs(patternBudget)
 	if err != nil {
 		return nil, err
 	}
 	return &Executor{
-		group: group, binding: binding, presets: presets, kube: kube, environment: environment, dispatcher: dispatcher, history: history,
+		group: group, binding: binding, presets: presets, policy: policy, environment: environment, dispatcher: dispatcher, history: history,
 		inputs: inputs, readBudget: directWait - time.Second,
 	}, nil
 }
@@ -69,8 +71,8 @@ func refuse(kind action_servicepb.ExecutionErrorKind, format string, args ...any
 	return &refusal{kind: kind, message: fmt.Sprintf(format, args...)}
 }
 
-// Execute makes one attempt at request, holding the lease for as long as the attempt takes: a few API server, Session
-// Dispatcher and History Service calls, each bounded by its client.
+// Execute makes one attempt at request, holding the lease for as long as the attempt takes: a few EnvironmentService,
+// PolicyService, Session Dispatcher and History Service calls, each bounded by its client.
 func (e *Executor) Execute(ctx context.Context, request store.ExecutionRequest, lease *worker.Lease) (store.ExecutionOutcome, error) {
 	return worker.Hold(ctx, lease, func(ctx context.Context) (store.ExecutionOutcome, error) {
 		return e.attempt(ctx, request)
@@ -95,78 +97,44 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 	action := request.Action.Name
 	switch action {
 	case contract.ActionListLaunchPresets:
-		if _, err := e.inputs.ListLaunchPresets.Decode(request.Arguments); err != nil {
-			return store.ExecutionOutcome{}, err
-		}
-		return worker.Succeeded(PresetList{Presets: e.presets}, nil)
+		return run(ctx, request, e.inputs.ListLaunchPresets, func(context.Context, contract.NoArgs) (PresetList, error) {
+			return PresetList{Presets: e.presets}, nil
+		})
 	case contract.ActionLaunchSandbox:
-		args, err := e.inputs.LaunchSandbox.Decode(request.Arguments)
-		if err != nil {
-			return store.ExecutionOutcome{}, err
-		}
-		caller, ok := request.Caller.(store.ServiceAccountCaller)
-		if !ok {
-			// TODO: refuse an Identity caller at submission, so no operator approves a doomed request.
-			return store.ExecutionOutcome{}, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_NOT_SERVICE_ACCOUNT,
-				"a launch binds its launcher grants to the calling ServiceAccount, and this request's caller is not one")
-		}
-		return worker.Succeeded(e.launch(ctx, caller.Account, args))
+		return run(ctx, request, e.inputs.LaunchSandbox, func(ctx context.Context, args contract.LaunchArgs) (Launched, error) {
+			return e.launch(ctx, request.Caller, args)
+		})
 	case contract.ActionCreateSession:
-		args, err := e.inputs.CreateSession.Decode(request.Arguments)
-		if err != nil {
-			return store.ExecutionOutcome{}, err
-		}
-		return worker.Succeeded(e.createSession(ctx, args))
+		return run(ctx, request, e.inputs.CreateSession, e.createSession)
 	case contract.ActionSubmitInput:
-		args, err := e.inputs.SubmitInput.Decode(request.Arguments)
-		if err != nil {
-			return store.ExecutionOutcome{}, err
-		}
-		return worker.Succeeded(e.submitInput(ctx, args))
+		return run(ctx, request, e.inputs.SubmitInput, e.submitInput)
 	case contract.ActionInterruptTurn:
-		args, err := e.inputs.InterruptTurn.Decode(request.Arguments)
-		if err != nil {
-			return store.ExecutionOutcome{}, err
-		}
-		return worker.Succeeded(e.interruptTurn(ctx, args))
+		return run(ctx, request, e.inputs.InterruptTurn, e.interruptTurn)
 	case contract.ActionChangeModel:
-		args, err := e.inputs.ChangeModel.Decode(request.Arguments)
-		if err != nil {
-			return store.ExecutionOutcome{}, err
-		}
-		return worker.Succeeded(e.changeModel(ctx, args))
+		return run(ctx, request, e.inputs.ChangeModel, e.changeModel)
 	case contract.ActionChangeReasoningEffort:
-		args, err := e.inputs.ChangeReasoningEffort.Decode(request.Arguments)
-		if err != nil {
-			return store.ExecutionOutcome{}, err
-		}
-		return worker.Succeeded(e.changeReasoningEffort(ctx, args))
+		return run(ctx, request, e.inputs.ChangeReasoningEffort, e.changeReasoningEffort)
 	case contract.ActionReadTurns:
-		args, err := e.inputs.ReadTurns.Decode(request.Arguments)
-		if err != nil {
-			return store.ExecutionOutcome{}, err
-		}
-		return worker.Succeeded(e.readTurns(ctx, args))
+		return run(ctx, request, e.inputs.ReadTurns, e.readTurns)
 	case contract.ActionWaitForTurn:
-		args, err := e.inputs.WaitForTurn.Decode(request.Arguments)
-		if err != nil {
-			return store.ExecutionOutcome{}, err
-		}
-		return worker.Succeeded(e.waitForTurn(ctx, args))
+		return run(ctx, request, e.inputs.WaitForTurn, e.waitForTurn)
 	case contract.ActionGetSession:
-		args, err := e.inputs.GetSession.Decode(request.Arguments)
-		if err != nil {
-			return store.ExecutionOutcome{}, err
-		}
-		return worker.Succeeded(e.getSession(ctx, args))
+		return run(ctx, request, e.inputs.GetSession, e.getSession)
 	case contract.ActionListSessions:
-		args, err := e.inputs.ListSessions.Decode(request.Arguments)
-		if err != nil {
-			return store.ExecutionOutcome{}, err
-		}
-		return worker.Succeeded(e.listSessions(ctx, args))
+		return run(ctx, request, e.inputs.ListSessions, e.listSessions)
 	default:
 		// The catalog admitted it, so this is a roster that grew without a branch here.
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, fmt.Sprintf("this executor has no %q", action)), nil
 	}
+}
+
+// run decodes the request's arguments with input and succeeds with what act answers for them.
+func run[Args, Result any](
+	ctx context.Context, request store.ExecutionRequest, input catalog.Input[Args], act func(context.Context, Args) (Result, error),
+) (store.ExecutionOutcome, error) {
+	args, err := input.Decode(ctx, request.Arguments)
+	if err != nil {
+		return store.ExecutionOutcome{}, err
+	}
+	return worker.Succeeded(act(ctx, args))
 }

@@ -1,10 +1,10 @@
 use super::*;
-use crate::facts::abstract_domain::heap;
-use crate::facts::abstract_domain::primitive::{BindingPrims, collect_binding_prims};
-use crate::facts::{
-    DynamicScopeFact, LocalClassConstructionProof, LocalClassConstructionShapes, SetIterableProof,
-    SetIterableShapes,
+use crate::heap;
+use crate::{
+    LocalClassConstructionProof, LocalClassConstructionShapes, SetIterableProof, SetIterableShapes,
 };
+use analysis_domain::dynamic_scope::DynamicScopeFact;
+use analysis_domain::primitive::{BindingPrims, collect_binding_prims};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,8 +22,9 @@ use std::sync::Arc;
 #[derive(Debug, Default, Clone)]
 pub struct ChunkCodeGraph {
     pub(crate) bindings: BTreeMap<String, ChunkBinding>,
-    plain_data_dependencies: BTreeMap<String, crate::analysis_inputs::ProofDependencies>,
-    plain_data_inference_uses: BTreeMap<String, BTreeSet<crate::analysis_provenance::InferenceUse>>,
+    plain_data_dependencies: BTreeMap<String, analysis_vocabulary::inputs::ProofDependencies>,
+    plain_data_inference_uses:
+        BTreeMap<String, BTreeSet<analysis_vocabulary::provenance::InferenceUse>>,
     fresh_record_proofs: BTreeMap<u32, FreshRecordProof>,
     pure_new_constructors: BTreeSet<String>,
     /// Per-binding declared-pure member-call set. Looked up by the
@@ -34,11 +35,11 @@ pub struct ChunkCodeGraph {
     declared_pure_members: BTreeMap<String, BTreeSet<String>>,
     /// Primitive types of chunk-top consts and stable top-level numeric vars,
     /// read by operator classification. See `collect_binding_prims`.
-    pub(crate) binding_prims: BindingPrims,
+    pub binding_prims: BindingPrims,
     /// Projection of `binding_prims`: bindings whose values carry no user
     /// accessors and are never Symbol, so coercing a reference fires no user
     /// code. Init effects remain classified separately.
-    pub(crate) primitive_bindings: BTreeSet<String>,
+    pub primitive_bindings: BTreeSet<String>,
     /// Projection of `binding_prims`: Symbol-valued bindings are safe only for
     /// ToPropertyKey; ToString(Symbol) throws.
     pub(crate) symbol_const_bindings: BTreeSet<String>,
@@ -92,33 +93,33 @@ pub struct ChunkCodeGraph {
 /// Prepared static facts consumed while extracting canonical purity bodies.
 /// Grouping these inputs keeps local and program-wide extraction on the same
 /// gates for native, captured, and shape-based facts.
-pub(crate) struct PurityShapeInputs<'a> {
-    pub(crate) shadowed: &'a BTreeSet<&'static str>,
-    pub(crate) declared_pure_new: &'a BTreeSet<String>,
-    pub(crate) declared_pure_members: &'a BTreeMap<String, BTreeSet<String>>,
-    pub(crate) imported_purities: &'a BTreeMap<String, Arc<Purity>>,
-    pub(crate) fluent_bindings: &'a BTreeSet<String>,
-    pub(crate) set_iterable_proof: &'a SetIterableProof,
-    pub(crate) local_class_construction_proof: &'a LocalClassConstructionProof,
-    pub(crate) plain_data_bindings: &'a [String],
-    pub(crate) plain_data_dependencies:
-        &'a BTreeMap<String, crate::analysis_inputs::ProofDependencies>,
-    pub(crate) plain_data_inference_uses:
-        &'a BTreeMap<String, BTreeSet<crate::analysis_provenance::InferenceUse>>,
-    pub(crate) plain_array_bindings: &'a BTreeSet<String>,
-    pub(crate) stable_var_number_candidates: &'a BTreeSet<Id>,
+pub struct PurityShapeInputs<'a> {
+    pub shadowed: &'a BTreeSet<&'static str>,
+    pub declared_pure_new: &'a BTreeSet<String>,
+    pub declared_pure_members: &'a BTreeMap<String, BTreeSet<String>>,
+    pub imported_purities: &'a BTreeMap<String, Arc<Purity>>,
+    pub fluent_bindings: &'a BTreeSet<String>,
+    pub set_iterable_proof: &'a SetIterableProof,
+    pub local_class_construction_proof: &'a LocalClassConstructionProof,
+    pub plain_data_bindings: &'a [String],
+    pub plain_data_dependencies:
+        &'a BTreeMap<String, analysis_vocabulary::inputs::ProofDependencies>,
+    pub plain_data_inference_uses:
+        &'a BTreeMap<String, BTreeSet<analysis_vocabulary::provenance::InferenceUse>>,
+    pub plain_array_bindings: &'a BTreeSet<String>,
+    pub stable_var_number_candidates: &'a BTreeSet<Id>,
     /// Named and default imports bound to a provider cell that is never
     /// rebound (`AnalysisInputs::stable_imports`).
-    pub(crate) stable_imports: &'a BTreeSet<String>,
+    pub stable_imports: &'a BTreeSet<String>,
 }
 
 /// Source-module identity, policy, and inferred imported function targets for
 /// one batch of body transfers.
-pub(crate) struct PurityCallContext<'a> {
-    pub(crate) module: &'a str,
-    pub(crate) mode: PurityMode,
-    pub(crate) declared_pure: &'a BTreeSet<String>,
-    pub(crate) imported_targets: &'a BTreeMap<String, PurityFunctionKey>,
+pub struct PurityCallContext<'a> {
+    pub module: &'a str,
+    pub mode: PurityMode,
+    pub declared_pure: &'a BTreeSet<String>,
+    pub imported_targets: &'a BTreeMap<String, PurityFunctionKey>,
 }
 
 #[derive(Debug, Clone)]
@@ -131,34 +132,58 @@ pub(crate) enum ChunkBinding {
     /// — `const X = <plain literal>`, or `let`/`var` whose every
     /// re-bind is also a plain literal, or the TS-enum-IIFE shape
     /// (see `is_ts_enum_iife_init_for_binding`) — whose allocations stay
-    /// private and unwritten (`facts/abstract_domain/heap.rs`), so
+    /// private and unwritten (`purity/heap.rs`), so
     /// property reads `X.k` / `X[k]` are pure.
     /// Full soundness write-up: <docs/purity_soundness.md> §
     /// "ChunkBinding::PlainData".
     PlainData,
 }
 
+/// Refines a chunk's structural local-class construction and Set-iterable
+/// shapes into proofs using synchronous-execution evidence under default
+/// analysis inputs. The synchronous interpreter implements it; purity code
+/// graphs built outside full chunk analysis take it as a parameter.
+pub trait ShapeProofRefinement {
+    fn refine(
+        &self,
+        body: &[TopLevelItemView<'_>],
+        value_flow: &value_flow::ChunkValueFlow,
+        plain_array_bindings: &BTreeSet<String>,
+        local_class_construction: &LocalClassConstructionShapes,
+        set_iterable_shapes: SetIterableShapes,
+        shadowed: &BTreeSet<&'static str>,
+    ) -> (LocalClassConstructionProof, SetIterableProof);
+}
+
 impl ChunkCodeGraph {
-    pub(crate) fn fresh_record_proof(&self, key: u32) -> Option<&FreshRecordProof> {
+    pub fn fresh_record_proof(&self, key: u32) -> Option<&FreshRecordProof> {
         self.fresh_record_proofs.get(&key)
     }
 
     /// Build the graph for `body`. Canonical body classification produces
     /// immutable transfer facts and exact inferred call obligations; the
     /// effects worklist closes recursion before projecting final verdicts.
-    pub(crate) fn build(
+    pub fn build(
         body: &[TopLevelItemView<'_>],
         shadowed: &BTreeSet<&'static str>,
         declared_pure: &BTreeSet<String>,
+        refinement: &dyn ShapeProofRefinement,
     ) -> Self {
-        Self::build_with_declared_pure_new(body, shadowed, declared_pure, &BTreeSet::new())
+        Self::build_with_declared_pure_new(
+            body,
+            shadowed,
+            declared_pure,
+            &BTreeSet::new(),
+            refinement,
+        )
     }
 
-    pub(crate) fn build_with_declared_pure_new(
+    pub fn build_with_declared_pure_new(
         body: &[TopLevelItemView<'_>],
         shadowed: &BTreeSet<&'static str>,
         declared_pure: &BTreeSet<String>,
         declared_pure_new: &BTreeSet<String>,
+        refinement: &dyn ShapeProofRefinement,
     ) -> Self {
         Self::build_full(
             body,
@@ -168,32 +193,13 @@ impl ChunkCodeGraph {
             &BTreeMap::new(),
             &BTreeMap::new(),
             &BTreeSet::new(),
-        )
-    }
-
-    pub(crate) fn build_full(
-        body: &[TopLevelItemView<'_>],
-        shadowed: &BTreeSet<&'static str>,
-        declared_pure: &BTreeSet<String>,
-        declared_pure_new: &BTreeSet<String>,
-        declared_pure_members: &BTreeMap<String, BTreeSet<String>>,
-        imported_purities: &BTreeMap<String, Arc<Purity>>,
-        fluent_bindings: &BTreeSet<String>,
-    ) -> Self {
-        Self::build_full_with_stable_vars(
-            body,
-            shadowed,
-            declared_pure,
-            declared_pure_new,
-            declared_pure_members,
-            imported_purities,
-            fluent_bindings,
             &BTreeSet::new(),
+            refinement,
         )
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn build_full_with_stable_vars(
+    pub fn build_full(
         body: &[TopLevelItemView<'_>],
         shadowed: &BTreeSet<&'static str>,
         declared_pure: &BTreeSet<String>,
@@ -202,13 +208,14 @@ impl ChunkCodeGraph {
         imported_purities: &BTreeMap<String, Arc<Purity>>,
         fluent_bindings: &BTreeSet<String>,
         stable_var_number_candidates: &BTreeSet<Id>,
+        refinement: &dyn ShapeProofRefinement,
     ) -> Self {
         // No program summary reaches this path: every import stays an
         // order-dependent cell.
         let stable_imports = BTreeSet::new();
-        let value_flow = crate::facts::ChunkValueFlow::analyze_with_candidates(
+        let value_flow = value_flow::ChunkValueFlow::analyze_with_candidates(
             body,
-            &heap::tracked_allocation_roots(body),
+            &analysis_domain::allocation_roots::tracked_allocation_roots(body),
         );
         let plain_data_bindings = heap::ChunkHeap::analyze(body, shadowed, &value_flow, None)
             .plain_data_bindings()
@@ -224,19 +231,14 @@ impl ChunkCodeGraph {
             &plain_data_bindings,
             dynamic_scope,
         );
-        let prepared_sync_index =
-            crate::facts::sync_effects::interpreter::prepare_synchronous_call_index(
-                body,
-                &value_flow,
-                &crate::analysis_inputs::AnalysisInputs::default(),
-                &plain_array_bindings,
-                &local_class_construction_proof,
-                set_iterable_proof,
-                shadowed,
-            );
-        let local_class_construction_proof =
-            prepared_sync_index.local_class_construction_proof().clone();
-        let set_iterable_proof = prepared_sync_index.set_iterable_proof().clone();
+        let (local_class_construction_proof, set_iterable_proof) = refinement.refine(
+            body,
+            &value_flow,
+            &plain_array_bindings,
+            &local_class_construction_proof,
+            set_iterable_proof,
+            shadowed,
+        );
         Self::build_full_with_prepared_plain_data(
             body,
             shadowed,
@@ -261,7 +263,7 @@ impl ChunkCodeGraph {
     /// the canonical structural analysis. Callers without those candidates pass
     /// an empty set and remain conservative.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn build_full_with_prepared_plain_data(
+    pub fn build_full_with_prepared_plain_data(
         body: &[TopLevelItemView<'_>],
         shadowed: &BTreeSet<&'static str>,
         declared_pure: &BTreeSet<String>,
@@ -272,10 +274,10 @@ impl ChunkCodeGraph {
         set_iterable_proof: &SetIterableProof,
         local_class_construction_proof: &LocalClassConstructionProof,
         plain_data_bindings: &[String],
-        plain_data_dependencies: &BTreeMap<String, crate::analysis_inputs::ProofDependencies>,
+        plain_data_dependencies: &BTreeMap<String, analysis_vocabulary::inputs::ProofDependencies>,
         plain_data_inference_uses: &BTreeMap<
             String,
-            BTreeSet<crate::analysis_provenance::InferenceUse>,
+            BTreeSet<analysis_vocabulary::provenance::InferenceUse>,
         >,
         plain_array_bindings: &BTreeSet<String>,
         stable_var_number_candidates: &BTreeSet<Id>,
@@ -347,7 +349,7 @@ impl ChunkCodeGraph {
     /// Stable identities for every chunk-top function in source order. Export
     /// analysis uses these identities to flatten module boundaries into one
     /// effects closure.
-    pub(crate) fn inferred_function_keys(
+    pub fn inferred_function_keys(
         body: &[TopLevelItemView<'_>],
         module: &str,
         mode: PurityMode,
@@ -372,7 +374,7 @@ impl ChunkCodeGraph {
     /// local/imported function lookups with exact call obligations. All other
     /// precedence, shadowing, argument, native, and captured-input rules stay
     /// in the existing classifier.
-    pub(crate) fn effect_transfers(
+    pub fn effect_transfers(
         body: &[TopLevelItemView<'_>],
         shape_inputs: &PurityShapeInputs<'_>,
         call_context: &PurityCallContext<'_>,
@@ -479,10 +481,7 @@ impl ChunkCodeGraph {
     }
 
     /// The effect of the first order-dependent read `visit` reaches, if any.
-    pub(crate) fn order_dependent_read_effects(
-        &self,
-        visit: impl FnOnce(&mut dyn Visit),
-    ) -> Effects {
+    pub fn order_dependent_read_effects(&self, visit: impl FnOnce(&mut dyn Visit)) -> Effects {
         match self.order_dependent_cells.first_read(visit) {
             Some(read) => Effects::of_detail(
                 Effect::ObservesForeignCell,
@@ -499,7 +498,7 @@ impl ChunkCodeGraph {
     /// Purity of the chunk-local function bound to `name`, if any.
     /// Returns `None` for non-function bindings (imports, vars,
     /// classes) and for names not bound at chunk top.
-    pub(crate) fn function_purity(&self, name: &str) -> Option<&Arc<Purity>> {
+    pub fn function_purity(&self, name: &str) -> Option<&Arc<Purity>> {
         match self.bindings.get(name)? {
             ChunkBinding::Function { purity } => Some(purity),
             ChunkBinding::PlainData => None,
@@ -532,32 +531,32 @@ impl ChunkCodeGraph {
     /// statement in this chunk writes through. Member reads `name.k`
     /// / `name[pure]` on such a binding are pure (see
     /// `ChunkBinding::PlainData`).
-    pub(crate) fn is_plain_data(&self, name: &str) -> bool {
+    pub fn is_plain_data(&self, name: &str) -> bool {
         matches!(self.bindings.get(name), Some(ChunkBinding::PlainData))
     }
 
     pub(crate) fn plain_data_dependencies(
         &self,
         name: &str,
-    ) -> Option<&crate::analysis_inputs::ProofDependencies> {
+    ) -> Option<&analysis_vocabulary::inputs::ProofDependencies> {
         self.plain_data_dependencies.get(name)
     }
 
-    pub(crate) fn plain_data_inference_uses(
+    pub fn plain_data_inference_uses(
         &self,
         name: &str,
-    ) -> Option<&BTreeSet<crate::analysis_provenance::InferenceUse>> {
+    ) -> Option<&BTreeSet<analysis_vocabulary::provenance::InferenceUse>> {
         self.plain_data_inference_uses.get(name)
     }
 
     /// Whether `name` is a static ordinary array binding suitable for
     /// array-method at-init fallback refinement.
-    pub(crate) fn is_plain_array(&self, name: &str) -> bool {
+    pub fn is_plain_array(&self, name: &str) -> bool {
         self.plain_array_bindings.contains(name)
     }
 
     /// Whether `name` is a plain array whose elements are all primitives.
-    pub(crate) fn is_primitive_element_array(&self, name: &str) -> bool {
+    pub fn is_primitive_element_array(&self, name: &str) -> bool {
         self.primitive_element_arrays.contains(name)
     }
 
@@ -565,11 +564,11 @@ impl ChunkCodeGraph {
         self.set_iterable_proof.dependencies_for_constructor(span)
     }
 
-    pub(crate) fn native_iterable_operand(
+    pub fn native_iterable_operand(
         &self,
         span: Span,
     ) -> Option<(
-        &crate::facts::TopLevelNativeIterableOperandProjection,
+        &crate::TopLevelNativeIterableOperandProjection,
         &ProofDependencies,
     )> {
         self.set_iterable_proof.native_iterable_operand(span)
@@ -579,10 +578,7 @@ impl ChunkCodeGraph {
         self.set_iterable_proof.stable_spread_dependencies(span)
     }
 
-    pub(crate) fn stable_array_spread_dependencies(
-        &self,
-        operand: Span,
-    ) -> Option<&ProofDependencies> {
+    pub fn stable_array_spread_dependencies(&self, operand: Span) -> Option<&ProofDependencies> {
         self.set_iterable_proof
             .stable_array_spread_dependencies(operand)
     }
@@ -844,13 +840,11 @@ fn classify_function_body(
         .iter()
         .filter_map(|pat| param_destructuring_purity(pat))
         .fold(Effects::none(), Effects::then);
+    let scope = PurityScope::function_body(shadowed, local_shadowed, declared_pure, graph);
     let mut collector = BodyPurityCollector {
         effects: Effects::none(),
         fresh_record: graph.fresh_record_proof(function.key),
-        shadowed,
-        local_shadowed,
-        declared_pure,
-        graph,
+        scope,
     };
     function.visit_body_with(&mut collector);
     param_purity
@@ -927,15 +921,7 @@ pub(crate) fn param_destructuring_purity(pat: &Pat) -> Option<Effects> {
 struct BodyPurityCollector<'a> {
     effects: Effects,
     fresh_record: Option<&'a FreshRecordProof>,
-    shadowed: &'a BTreeSet<&'static str>,
-    /// Every name bound by the function whose body is being walked
-    /// (its params / body declarations). References to such names
-    /// must not resolve through any global table, chunk-graph
-    /// binding, or spec annotation — the lexical binding is a
-    /// different value than the outer one those describe.
-    local_shadowed: &'a BTreeSet<String>,
-    declared_pure: &'a BTreeSet<String>,
-    graph: &'a ChunkCodeGraph,
+    scope: PurityScope<'a>,
 }
 
 impl Visit for BodyPurityCollector<'_> {
@@ -960,13 +946,7 @@ impl Visit for BodyPurityCollector<'_> {
         } else {
             expr
         };
-        let p = classify_expr_purity(
-            classified,
-            self.shadowed,
-            self.local_shadowed,
-            self.declared_pure,
-            self.graph,
-        );
+        let p = classify_expr_purity(classified, &self.scope);
         self.effects = std::mem::take(&mut self.effects).then(p);
     }
 

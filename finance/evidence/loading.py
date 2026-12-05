@@ -25,7 +25,7 @@ from typing import assert_never
 
 import polars as pl
 
-from finance.calendar_months import is_next_calendar_month as _is_next_calendar_month
+from finance.calendar_months import is_next_calendar_month
 from finance.evidence import sources
 from finance.evidence.sources import EvidenceKind, EvidenceSource
 
@@ -118,7 +118,7 @@ def contiguous_month_segments(months: Sequence[date]) -> tuple[tuple[int, int], 
     segments = []
     start = 0
     for index, (earlier, later) in enumerate(pairwise(months), start=1):
-        if not _is_next_calendar_month(earlier, later):
+        if not is_next_calendar_month(earlier, later):
             segments.append((start, index))
             start = index
     segments.append((start, len(months)))
@@ -160,7 +160,11 @@ def monthly_levels(monthly: pl.DataFrame) -> list[MonthlyLevel]:
 
 
 def fred_series_frame(data: bytes, source: EvidenceSource) -> pl.DataFrame:
-    """Parse a FRED graph CSV down to a sorted, finite `(date, value)` frame."""
+    """Parse a FRED graph CSV down to a sorted, finite `(date, value)` frame.
+
+    Zero and negative values are kept: rates can be nonpositive. Callers that need positive levels
+    check them with `require_positive_levels`.
+    """
     column = source.series_id  # a FRED CSV is headed by its series id
     frame = pl.read_csv(data, infer_schema=False)
     if "observation_date" not in frame.columns or column not in frame.columns:
@@ -314,8 +318,7 @@ def french_factors_frame(data: bytes, source: EvidenceSource) -> pl.DataFrame:
     same file, and its rows look like plausible monthly returns (`29.44` for 1927). Appending
     them would add 99 outliers to 1200 observations and inflate every fitted volatility without
     producing a single malformed value. Rows are therefore taken only where the date field is
-    exactly six digits, and the count is asserted against the date span so a format change that
-    silently drops the monthly section fails here rather than downstream.
+    exactly six digits. The sorted monthly axis must contain one row per calendar month.
     """
 
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -353,12 +356,7 @@ def french_factors_frame(data: bytes, source: EvidenceSource) -> pl.DataFrame:
         schema={"month": pl.Date, "Mkt-RF": pl.Float64, "SMB": pl.Float64, "HML": pl.Float64, "RF": pl.Float64},
     ).sort("month")
 
-    span = (months[-1].year - months[0].year) * 12 + months[-1].month - months[0].month + 1
-    if frame.height != span:
-        raise ValueError(
-            f"{source.provenance_label} has {frame.height} monthly rows spanning {span} months "
-            f"({months[0]}..{months[-1]}); the series must be gapless"
-        )
+    require_contiguous_months(frame.get_column("month").to_list(), series_name=source.provenance_label)
     return frame
 
 
@@ -433,12 +431,7 @@ def french_international_market_frame(data: bytes, source: EvidenceSource) -> pl
             f"{source.provenance_label} marks {FRENCH_INTERNATIONAL_COLUMN} missing in "
             f"{months[percent.index(FRENCH_MISSING)]}"
         )
-    span = (months[-1].year - months[0].year) * 12 + months[-1].month - months[0].month + 1
-    if len(months) != span or any(later <= earlier for earlier, later in pairwise(months)):
-        raise ValueError(
-            f"{source.provenance_label} has {len(months)} monthly rows spanning {span} months "
-            f"({months[0]}..{months[-1]}); the series must be gapless and in order"
-        )
+    require_contiguous_months(months, series_name=source.provenance_label)
     return pl.DataFrame(
         {"month": months, "market_total_return": [value / 100.0 for value in percent]},
         schema={"month": pl.Date, "market_total_return": pl.Float64},
@@ -485,23 +478,4 @@ def read_monthly_levels(evidence_dir: Path, source: EvidenceSource) -> list[Mont
             )
         case _ as unreachable:
             assert_never(unreachable)
-    monthly = monthly_last(raw)
-    return [
-        MonthlyLevel(month=month, value=value)
-        for month, value in zip(monthly["month"].to_list(), monthly["value"].to_list(), strict=True)
-    ]
-
-
-def read_french_market_levels(evidence_dir: Path, source: EvidenceSource) -> list[MonthlyLevel]:
-    """Ken French's CRSP total-market return, compounded into a synthetic level index (base
-    1.0 at the first month) — the level-series form `read_monthly_levels` points FRENCH
-    callers at ("compound the column you want"), fixed to `market_total_return` since there is
-    no `risk_free_rate`-as-a-level need yet.
-    """
-    factors = french_market_returns(french_factors_frame(source_bytes(evidence_dir, source), source))
-    multiplier = 1.0
-    levels: list[MonthlyLevel] = []
-    for month, monthly_return in zip(factors["month"].to_list(), factors["market_total_return"].to_list(), strict=True):
-        multiplier *= 1.0 + monthly_return
-        levels.append(MonthlyLevel(month=month, value=multiplier))
-    return levels
+    return monthly_levels(monthly_last(raw))

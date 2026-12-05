@@ -1,8 +1,8 @@
 """Authentik itself, rendered into `cluster/k8s/authentik/app`: the Helm release, its host
-ConfigMap, the public HTTPRoute, the server's ingress policy and its PodMonitor.
+ConfigMap, the public HTTPRoute, the server's ingress policy and both PodMonitors.
 
 Also its `kustomization.yaml`, listing this file beside the hand-written SOPS Secrets and
-rendering every hand-written `blueprints/*.yaml` into the `authentik-sso-blueprints` ConfigMap.
+rendering every hand-written `blueprints/*.yaml` into the `sso-blueprints` ConfigMap.
 """
 
 from __future__ import annotations
@@ -20,28 +20,27 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecUpgradeStrategyName,
 )
 from gateway_api_crds.io.k8s.networking.gateway import HttpRouteSpecRulesFiltersResponseHeaderModifierSet
-from prometheus_operator_podmonitor_crds.com.coreos.monitoring import PodMonitorSpecSelector
+from prometheus_operator_podmonitor_crds.com.coreos.monitoring import PodMonitor, PodMonitorSpec, PodMonitorSpecSelector
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import cilium, opentofu
+from cluster.cdk8s import cilium, node_scheduling, opentofu
 from cluster.cdk8s.authentik import db
-from cluster.cdk8s.flux import kustomize_kustomization
+from cluster.cdk8s.authentik.db import NAMESPACE
+from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.generation import write_charts, write_yaml
+from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.gateway_api.http_route import RouteFilter
-from cluster.cdk8s.providers.prometheus_operator.pod_monitor import Endpoint, PodMonitor
+from cluster.cdk8s.providers.prometheus_operator.pod_monitor import Endpoint
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 NAME = "authentik"
-NAMESPACE = "authentik"
 HOSTNAME = "auth.allegedly.works"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/authentik/app"
-HOSTNAME = "auth.allegedly.works"
 _HOST_CONFIG_MAP = "host"
-_BLUEPRINTS_CONFIG_MAP = "authentik-sso-blueprints"
+_BLUEPRINTS_CONFIG_MAP = "sso-blueprints"
 _SOPS_SECRETS = (
     "admin-password",
     "secret-key",
@@ -51,6 +50,7 @@ _SOPS_SECRETS = (
     "auragon-google-email",
 )
 _SERVER_LABELS = {"app.kubernetes.io/component": "server", "app.kubernetes.io/name": NAME}
+_WORKER_LABELS = {"app.kubernetes.io/component": "worker", "app.kubernetes.io/name": NAME}
 # Pod ports: 9000 (HTTP), 9443 (HTTPS), 9300 (metrics).
 _HTTP, _HTTPS, _METRICS = 9000, 9443, 9300
 # The chart's server Service, which also serves the embedded proxy outpost.
@@ -89,6 +89,8 @@ def _spread(component: str) -> dict[str, object]:
     occupied node."""
     return {
         "deploymentStrategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}},
+        # Stateless Authentik pods may also use OVH control planes.
+        "tolerations": [node_scheduling.CONTROL_PLANE_TOLERATION],
         "affinity": {
             "podAntiAffinity": {
                 "preferredDuringSchedulingIgnoredDuringExecution": [
@@ -120,12 +122,6 @@ _WORKER_RESOURCES = {"requests": {"cpu": "300m", "memory": "512Mi"}, "limits": {
 
 def _values() -> dict[str, object]:
     return {
-        "global": {
-            "deploymentAnnotations": {
-                "secret.reloader.stakater.com/reload": f"{db.POSTGRES.app_secret.name},authentik-user-password",
-                "configmap.reloader.stakater.com/reload": _BLUEPRINTS_CONFIG_MAP,
-            }
-        },
         # The worker processes the blueprints natively from this ConfigMap.
         "blueprints": {"configMaps": [_BLUEPRINTS_CONFIG_MAP]},
         "authentik": {
@@ -183,7 +179,7 @@ def _helm_release(chart: Chart) -> None:
         NAMESPACE,
         repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://charts.goauthentik.io"),
         chart="authentik",
-        version="2026.8.2",
+        version="2026.8.7",
         interval="15m",
         timeout="15m",
         install=HelmReleaseSpecInstall(
@@ -291,9 +287,20 @@ def _pod_monitor(chart: Chart) -> None:
         chart,
         "server-podmonitor",
         metadata=ApiObjectMetadata(name="server", namespace=NAMESPACE),
-        selector=PodMonitorSpecSelector(match_labels=_SERVER_LABELS),
-        # TODO: Consider adding bearer token auth if Authentik metrics require authentication.
-        pod_metrics_endpoints=[Endpoint.plain(port="metrics")],
+        spec=PodMonitorSpec(
+            selector=PodMonitorSpecSelector(match_labels=_SERVER_LABELS),
+            # TODO: Consider adding bearer token auth if Authentik metrics require authentication.
+            pod_metrics_endpoints=[Endpoint.plain(port="metrics")],
+        ),
+    )
+    PodMonitor(
+        chart,
+        "worker-podmonitor",
+        metadata=ApiObjectMetadata(name="worker", namespace=NAMESPACE),
+        spec=PodMonitorSpec(
+            selector=PodMonitorSpecSelector(match_labels=_WORKER_LABELS),
+            pod_metrics_endpoints=[Endpoint.plain(port="metrics")],
+        ),
     )
 
 
@@ -316,9 +323,7 @@ def chart(app: App) -> Chart:
 
 
 def write_manifests(root: Path) -> None:
-    write_yaml(
-        root / OUTPUT_DIR / "kustomization.yaml",
-        kustomize_kustomization(
-            resources=[write_charts(root, OUTPUT_DIR, chart), *(f"{secret}.sops.yaml" for secret in _SOPS_SECRETS)]
-        ),
+    write_kustomization(
+        root / OUTPUT_DIR,
+        resources=[write_charts(root, OUTPUT_DIR, chart), *(f"{secret}.sops.yaml" for secret in _SOPS_SECRETS)],
     )

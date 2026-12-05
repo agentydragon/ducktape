@@ -9,7 +9,7 @@ inputs:
     description: "Space-separated Bazel targets that produce the release assets"
     required: true
   release_metadata:
-    description: "Upload <pkg>.release.json for a single-asset release"
+    description: "Upload <binary>.release.json for each binary"
     required: false
     default: "false"
   metadata_platform:
@@ -72,14 +72,6 @@ runs:
       run: |
         set -euo pipefail
 
-        # Skip [skip ci] commits
-        subject=$(git log -1 --format=%s)
-        if [[ "$subject" == *"[skip ci]"* ]]; then
-          echo "$PKG: commit has [skip ci], skipping"
-          echo "should_release=false" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
-
         # Where the build put each asset: the SSOT names targets and released
         # filenames; the build's own event stream says where the files landed
         # (and under which configuration — debundle's -c opt included).
@@ -96,16 +88,15 @@ runs:
         echo "artifacts=${artifacts[*]}" >> "$GITHUB_OUTPUT"
 
         # Content-addressed skip check: tag by the complete release asset set.
-        # Single-artifact hashes retain their historical value so this change
-        # does not cause every existing package to be republished.
-        content_sha=$(python3 devinfra/ci/release_content_hash.py "${artifacts[@]}")
-        tag="${PKG}-${content_sha:0:12}"
-        echo "content_sha=${content_sha}" >> "$GITHUB_OUTPUT"
+        # The new tag namespace causes one publication per release group.
+        # Later runs skip the same content using its namespaced tag.
+        tag=$(python3 devinfra/ci/release_content_hash.py --package "$PKG" "${artifacts[@]}")
         echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
         # Use the REST endpoint explicitly: `gh release view` spends one GraphQL
         # point per check, and this action runs once for every changed release.
-        if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" >/dev/null 2>&1; then
+        encoded_tag=$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1], safe=""))' "$tag")
+        if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$encoded_tag" >/dev/null 2>&1; then
           echo "$PKG: unchanged (release $tag exists), skipping"
           echo "should_release=false" >> "$GITHUB_OUTPUT"
           exit 0
@@ -142,33 +133,31 @@ runs:
         done
 
         if [[ "${{ inputs.release_metadata }}" == "true" ]]; then
-          if [[ "${#files[@]}" -ne 1 ]]; then
-            echo "::error::Release metadata requires exactly one release asset"
-            exit 1
-          fi
-          artifact="${files[0]}"
-          metadata="$RUNNER_TEMP/${PKG}.release.json"
           metadata_platform="${{ inputs.metadata_platform }}"
           metadata_platform_args=()
-          artifact_sha=$(sha256sum "$artifact" | awk '{print $1}')
           if [[ -n "$metadata_platform" ]]; then
             metadata_platform_args=(--platform "$metadata_platform")
           fi
-          python3 devinfra/ci/release_metadata.py \
-            --output "$metadata" \
-            --package "$PKG" \
-            --tag "$tag" \
-            --git-commit "$(git rev-parse HEAD)" \
-            --binary "$(basename "$artifact")" \
-            --sha256 "$artifact_sha" \
-            "${metadata_platform_args[@]}"
-          files+=("$metadata")
+          for artifact in "${files[@]}"; do
+            binary=$(basename "$artifact")
+            metadata="$RUNNER_TEMP/${binary}.release.json"
+            artifact_sha=$(sha256sum "$artifact" | awk '{print $1}')
+            python3 devinfra/ci/release_metadata.py \
+              --output "$metadata" \
+              --package "$PKG" \
+              --tag "$tag" \
+              --git-commit "$(git rev-parse HEAD)" \
+              --binary "$binary" \
+              --sha256 "$artifact_sha" \
+              "${metadata_platform_args[@]}"
+            files+=("$metadata")
+          done
         fi
 
         echo "$PKG: content changed, creating release $tag"
 
         gh release create "$tag" "${files[@]}" \
-          --title "$PKG (${tag#"${PKG}"-})" \
+          --title "$PKG (${tag##*/})" \
           --notes "$PKG release" \
           --target "$GITHUB_SHA" \
           --latest=false

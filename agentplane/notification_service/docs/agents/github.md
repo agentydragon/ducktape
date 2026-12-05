@@ -38,24 +38,30 @@ and base and retries pending checks; `github.subject.retryAt` shows the next ref
 the subscription and reading current state, you can end your turn while the service monitors it. This
 selector is available only for pull requests. Use real repository identifiers.
 
-Pull-request defaults continue to report completed `check_run` facts and all `status` facts. The service repairs
-current check-run and commit-status facts using `github.freshness_seconds` (default 600 seconds); worker scheduling,
-GitHub API failures, access errors and rate-limit backoff can extend the interval, and GitHub state propagation has
-no guaranteed settling time. An explicitly unfiltered `--event check_run` follows all observed check-run states.
+Pull-request defaults continue to report completed `check_run` facts and all `status` facts. Webhooks,
+subscription creation/renewal and specific pending/failed jobs trigger source work; successful subscriptions
+go idle. `github.freshness_seconds` bounds cached observations reused by pending work and does not schedule
+periodic reads. Missed webhooks need explicit redelivery or a later source trigger. An explicitly unfiltered
+`--event check_run` follows all observed check-run states.
 Explicit check-run action filters such as `--event check_run:created` select actual webhook actions only; repair
 does not invent or replay actions. A check run whose current state is completed may produce a completed fact for the default
 subscription even when its `created` webhook was missed, without claiming that the created action was recovered.
 The existing subscribe command and default filters stay the same. This reads current facts GitHub exposes for the
 followed PR head, not complete event or action history; facts no longer represented by GitHub cannot be recovered.
-Branch and fixed-commit CI notifications continue to use raw webhook events.
+Branch and fixed-commit CI notifications continue to use receipt-backed webhook facts.
 
 **Subscribe first, then read current GitHub state.** This is live follow from subscription creation,
 not historical webhook replay. Confirm creation before relying on monitoring. After reading current
 state, continue independent work or end your turn; subsequent notices can start another turn while
 the harness remains running.
 
-Webhook entries contain `event.github` (`deliveryId`, `repositoryId`, `event`, `action`) and the actual
-webhook body in `payload`. A generated mergeability entry instead uses `event.githubMergeability`,
+Webhook entries contain `event.github` (`deliveryId`, `repositoryId`, `event`, `action`) and a compact,
+event-specific projection in `payload`. The projection keeps the exact action and repository identity;
+pull-request and issue facts retain their number, title, body, state and relevant refs; comments and reviews retain
+their original text, IDs, author and URLs; and CI activity retains the relevant run/check IDs, status, conclusion,
+steps or context, and full commit SHA. Push facts retain the ref and before/after SHAs. Optional fields are omitted
+when absent and upstream fields outside the projection are not part of the notification contract. Consumers must
+not treat `payload` as the signed GitHub body or expect arbitrary upstream fields. A generated mergeability entry instead uses `event.githubMergeability`,
 identified by `appId`, `repositoryId`, and `pullRequestNumber`, with an `observation` oneof. A subscriber
 joining an already-conflicted PR receives a current snapshot identified by `snapshotVersion`, which
 increases when relevant state changes. A mergeability transition observed after subscription carries a
@@ -80,8 +86,8 @@ delivery ID. A check-run or commit-status payload mirrors the native fact and do
 optional `appId` for the check's owning App, `name`, `status`, optional `conclusion`, `detailsUrl`, optional
 `startedAt` and `completedAt`, and `observedAt`. Check-run statuses are `queued`, `waiting`, `pending`, `requested`,
 `in_progress` and `completed`. A commit-status payload contains `repositoryId`, `sha`, `id`, `context`, `state`,
-`targetUrl`, optional `updatedAt` and `observedAt`; its states are `error`, `failure`, `pending` and `success`.
-The same generated identity deduplicates a normalized fact whether a webhook or periodic repair observes it first.
+`targetUrl`, optional `description` (the poster's summary, e.g. the first failing target) and `updatedAt` and `observedAt`; its states are `error`, `failure`, `pending` and `success`.
+The same generated identity deduplicates a normalized fact whether a webhook or targeted catch-up observes it first.
 
 Retained observations from before the native-resource split keep their original payload: commit statuses used
 `headSha`, `name`, `status` and `detailsUrl`, and either category could include `event`, `action` and `checkAppId`.

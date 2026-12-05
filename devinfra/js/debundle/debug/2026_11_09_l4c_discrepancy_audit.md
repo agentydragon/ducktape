@@ -85,7 +85,7 @@ Every divergence outside the "both refuse" rows:
 | `passed_to_call_lowering_test::{constrains_by_object,constrains_by_arg_index,pins_registry_distinguished_empty_class}` | Class rename changes `Function.prototype.name`; the test asserts the renamed output                                                  | Outside the gate (renames) |
 | `peel_factorize_landability_test::proposer_does_not_emit_binding_only_proposal_for_rebound_split_let`                  | `TypeError: Assignment to constant variable` (cross-module rebind); status `blocked_by_placement`                                    | Agree (placement)          |
 | `unknown_call_intermediate_availability_test::split_is_rejected_when_callback_value_precedes_a_later_var_reassignment` | Same; `cross_destination_rebinds` blocks                                                                                             | Agree (placement)          |
-| `loader_closed_reentry_test::closed_commonjs_request_keeps_the_static_importer_proof`                                  | The probed `static/consumer` verdict is accept/accept; the refusal and the divergence are `static/provider`, where both gates refuse | Agree (probe attribution)  |
+| `loader_reentry_test::closure::closed_commonjs_request_keeps_the_static_importer_proof`                                | The probed `static/consumer` verdict is accept/accept; the refusal and the divergence are `static/provider`, where both gates refuse | Agree (probe attribution)  |
 
 ## Unsafe legacy acceptance
 
@@ -114,7 +114,7 @@ accepted, the effect verdict was `incomplete` (uncovered havoc), and Node
 printed `1 0` for the emitted entry against `1 1` for the source.
 
 Mechanism: the strict S-chain and the dataflow-aware chain order only
-statements whose purity is not `Pure` (`emit_s_chain`, `graph/build.rs`). The
+statements whose purity is not `Pure` (`emit_s_chain`, `graph/build/cell_order.rs`). The
 cross-module purity oracle classified `peek` as `Pure` because its body
 writes nothing, and the importer's graph has no node for `count`, so nothing
 ordered `second` against `first`. The same held for a direct read of an
@@ -172,11 +172,11 @@ Node: every legacy-refused / effect-accepted run probed under
 `--emit-on-rejection` matches its source (152 same, 4 unrunnable) except the
 two placement-blocked rebinds above. Targets: `bundle_owned_globals_test`
 (12), `reentry_free_operations_test` (11), `imported_callback_timing_test`
-(7), `native_slot_integrity_test` (7), `native_call_summary_test` (6),
-`math_round_timing_test` (5), `namespace_wrapper_test` (5),
-`captured_value_input_test` (4), `descriptor_copy_factory_test` (4), and 9
-others with 1–3 each. L4d note: on the flip these tests' refusals become
-acceptances of the _assembled_ candidate, not of the authored split.
+(7), `namespace_wrapper_test` (5), `captured_value_input_test` (4), the
+`native_integrity_test` modules `slot_integrity` (7), `call_summary` (6),
+`math_round_timing` (5) and `descriptor_copy_factory` (4), and 9 others with
+1–3 each. L4d note: on the flip these tests' refusals become acceptances of
+the _assembled_ candidate, not of the authored split.
 
 ## Missing coverage (360 e2e, 38 canonical chunks)
 

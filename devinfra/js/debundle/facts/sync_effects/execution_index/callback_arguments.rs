@@ -1,14 +1,14 @@
 //! Structural callback argument evidence and its shallow native-census consumer.
 
 use super::*;
-use crate::analysis_inputs::CallableSummary;
-use crate::reports::schema::NativeUnreachableBranch;
+use analysis_vocabulary::inputs::CallableSummary;
+use analysis_vocabulary::report_schema::NativeUnreachableBranch;
 
 #[derive(Debug)]
 pub(super) struct InlineCallbackEntry {
-    pub import: Id,
-    pub function: Span,
-    pub call: Span,
+    pub(crate) import: Id,
+    pub(crate) function: Span,
+    pub(crate) call: Span,
 }
 
 #[derive(Debug)]
@@ -64,11 +64,11 @@ impl Predicate {
 
 #[derive(Debug)]
 pub(super) struct GuardedRegion {
-    pub callable: u32,
-    pub guard: Span,
-    pub region: Span,
-    pub expected: bool,
-    pub predicate: Predicate,
+    pub(crate) callable: u32,
+    pub(crate) guard: Span,
+    pub(crate) region: Span,
+    pub(crate) expected: bool,
+    pub(crate) predicate: Predicate,
 }
 
 /// Strengthens a derived callback factory (`key` returning `closure`): no
@@ -158,7 +158,7 @@ impl ExecutionIndex {
         let callable = self
             .callable_spans
             .iter()
-            .filter(|(_, span)| span.lo <= write.lo && write.hi <= span.hi)
+            .filter(|(_, span)| span.contains(write))
             .min_by_key(|(_, span)| span.hi.0 - span.lo.0)?
             .0;
         for region in &self.native_guarded_regions {

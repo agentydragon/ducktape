@@ -3,13 +3,13 @@ module(
     version = "0.1.0",
 )
 
-bazel_dep(name = "package_metadata", version = "0.0.13")
-bazel_dep(name = "rules_oci", version = "2.3.0")
+bazel_dep(name = "package_metadata", version = "0.0.15")
+bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "rules_pkg", version = "1.3.0")
-bazel_dep(name = "rules_shell", version = "0.8.0")
-bazel_dep(name = "aspect_rules_js", version = "3.4.1")
+bazel_dep(name = "rules_shell", version = "0.10.0")
+bazel_dep(name = "aspect_rules_js", version = "3.6.1")
 bazel_dep(name = "rules_nodejs", version = "6.7.5")
-bazel_dep(name = "rules_rust", version = "0.74.0")
+bazel_dep(name = "rules_rust", version = "0.75.0")
 
 # Node.js toolchain
 node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
@@ -56,11 +56,10 @@ npm_activitywatch.npm_translate_lock(
         "axios": [""],
         # webpack loaders and source files rely on npm's flat tree for these
         # packages; select the versions exposed at the root of package-lock.json.
-        "autoprefixer@10.4.27(postcss@8.5.13)": [""],
+        "autoprefixer@10.4.27(postcss@8.5.28)": [""],
         "d3-shape@3.2.0": [""],
-        # vue.config.js imports yargs, but upstream relies on npm's flat tree
-        # to expose this transitive package.
-        "yargs@16.2.0": [""],
+        # Expose the transitive Pinia peer for the Vue 2 integration check.
+        "vue-demi": [""],
     },
     run_lifecycle_hooks = True,
     update_pnpm_lock = False,
@@ -72,7 +71,7 @@ use_repo(npm_activitywatch, "npm_aw_webui")
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
     edition = "2024",
-    versions = ["1.88.0"],
+    versions = ["1.100.1"],
 )
 use_repo(rust, "rust_toolchains")
 
@@ -133,7 +132,7 @@ oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 #   python3 -c "import sys,json; [print(m['digest']) for m in json.load(sys.stdin)['manifests'] if m['platform']['architecture']=='amd64']"
 oci.pull(
     name = "distroless_cc_debian13",
-    digest = "sha256:9b615fff20e1a4fad29c2b30562580b212c7dd5e2225236735cca0070ed11c78",
+    digest = "sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44",
     image = "gcr.io/distroless/cc-debian13",
     platforms = ["linux/amd64"],
     tag = "latest",
@@ -152,19 +151,18 @@ http_archive(
     urls = ["https://github.com/ActivityWatch/media/archive/a45151442aa33ed13d4fff8163bbb9b9e7636cee.tar.gz"],
 )
 
-# aw-webui: frontend for aw-server-rust, pinned to the submodule commit used by
-# aw-server-rust @ c8533a0. BUILD file is overlaid. The patch supplies a Bazel
-# commit hash and retires legacy service-worker registrations; remove those hunks
-# only when the upstream build is hermetic and the migration no longer needs
-# `/sw.js`. The BUILD overlay itself is local integration.
-_AW_WEBUI_COMMIT = "3cbe34999addfb199c4afb3725494e0db26c00f5"
+# ActivityWatch v0.14.3 uses this aw-webui submodule revision. The patch
+# supplies a Bazel commit hash and retires legacy service-worker registrations.
+# Remove those hunks when the upstream build is hermetic and the migration
+# no longer needs `/sw.js`.
+_AW_WEBUI_COMMIT = "911288b3c0d19b48c01c30aa27c8e193ddc4b9de"
 
 http_archive(
     name = "aw_webui",
     build_file = "//:aw-webui.BUILD.bazel",
     patch_args = ["-p1"],
     patches = ["//patches:aw-webui-hermetic-proxy-build.patch"],
-    sha256 = "98cf5b4edbfe2c82de359a0819953bad7694d2cc13e4a09eaabcdd6d08d85c54",
+    sha256 = "28796fca52dec80ef06a3bfde045fb263b5c361f4027a02410012e5f245e32ff",
     strip_prefix = "aw-webui-" + _AW_WEBUI_COMMIT,
     urls = ["https://github.com/ActivityWatch/aw-webui/archive/" + _AW_WEBUI_COMMIT + ".tar.gz"],
 )
@@ -174,7 +172,7 @@ http_archive(
 # upstream source still enables vendored OpenSSL. The service-worker route is a
 # downstream browser migration. Retire either hunk only after the corresponding
 # upstream source and the Bazel build provide the same behavior.
-_AW_SERVER_RUST_COMMIT = "c8533a0019ea86312b9dffc8a0dd3ae8483abae2"
+_AW_SERVER_RUST_COMMIT = "113752ddbf27fd323dc930907b67030c7a647413"
 
 http_archive(
     name = "aw_server_rust",
@@ -184,7 +182,7 @@ http_archive(
         "//patches:aw-server-rust-rustls.patch",
         "//patches:aw-server-rust-sw-route.patch",
     ],
-    sha256 = "7ddbcdbfee7f58c290728a0357a06ca6cedf303a69e5fef8f18dfd5f394e3463",
+    sha256 = "4358a53e1238c466c4199c5fca9d051df4fee34ca22a11def830915b031faea8",
     strip_prefix = "aw-server-rust-" + _AW_SERVER_RUST_COMMIT,
     urls = ["https://github.com/ActivityWatch/aw-server-rust/archive/" + _AW_SERVER_RUST_COMMIT + ".tar.gz"],
 )

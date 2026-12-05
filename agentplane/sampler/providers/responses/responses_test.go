@@ -1,0 +1,948 @@
+package responses
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+)
+
+func testToolSurface(encoding protocol.ExecEncoding) protocol.ToolSurface {
+	description := "Execute JavaScript source."
+	if encoding == protocol.ExecEncodingFreeform {
+		description += " First-line pragma: // @exec: {\"yield_time_ms\": 10000}."
+	}
+	return protocol.ToolSurface{
+		Description:     description,
+		Parameters:      json.RawMessage(`{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`),
+		FreeformGrammar: "start: SOURCE\nSOURCE: /[\\s\\S]+/",
+		WaitDescription: "Waits for a yielded cell.",
+		WaitParameters:  json.RawMessage(`{"type":"object","properties":{"cell_id":{"type":"string"}},"required":["cell_id"]}`),
+	}
+}
+
+func TestCompletedItemTextJoinsReasoningSummaryParts(t *testing.T) {
+	for _, test := range []struct {
+		item string
+		want string
+	}{
+		{`{"type":"reasoning","summary":[{"type":"summary_text","text":"**Plan**"},{"type":"summary_text","text":"Read the file."}]}`, "**Plan**\nRead the file."},
+		{`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"one "},{"type":"output_text","text":"answer"}]}`, "one answer"},
+	} {
+		var item Item
+		if err := json.Unmarshal([]byte(test.item), &item); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Text(item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != test.want {
+			t.Fatalf("Text(%s) = %q, want %q", test.item, got, test.want)
+		}
+	}
+}
+
+func TestProviderKeepsOpaqueLargeJSONNumbersExact(t *testing.T) {
+	stream := strings.Join([]string{
+		`data: {"type":"response.output_item.done","item":{"type":"reasoning","opaque_sequence":9007199254740993}}`,
+		"",
+		`data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":11,"total_tokens":17,"provider_usage":{"cache":3}},"provider_metadata":{"opaque_sequence":9007199254740993},"output":[{"type":"reasoning","opaque_sequence":9007199254740993}]}}`,
+		"",
+		"",
+	}, "\n")
+	response, err := readStream(context.Background(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(wiretest.MustMarshalJSON(t, response.Output)); !strings.Contains(got, `"opaque_sequence":9007199254740993`) {
+		t.Fatalf("opaque provider number changed during decoding: %s", got)
+	}
+	if got := string(wiretest.MustMarshalJSON(t, response.Audit())); strings.Contains(got, `"events"`) {
+		t.Fatalf("successful audit retained transient events: %s", got)
+	} else if !strings.Contains(got, `"opaque_sequence":9007199254740993`) ||
+		!strings.Contains(got, `"total_tokens":17`) || !strings.Contains(got, `"provider_usage":{"cache":3}`) {
+		t.Fatalf("terminal response metadata changed or was omitted from audit evidence: %s", got)
+	}
+	if got := string(wiretest.MustMarshalJSON(t, response.Events)); !strings.Contains(got, `"opaque_sequence":9007199254740993`) {
+		t.Fatalf("transient per-event evidence was lost: %s", got)
+	}
+}
+
+func TestProviderFailureDiagnosticsKeepEvents(t *testing.T) {
+	stream := strings.Join([]string{
+		`data: {"type":"response.failed","response":{"status":"failed","provider_error":{"code":"fixture"}}}`,
+		"",
+		"",
+	}, "\n")
+	response, err := readStream(context.Background(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+	var known *protocol.KnownFailureError
+	if response != nil || !errors.As(err, &known) {
+		t.Fatalf("failed provider response=%+v err=%v; want a known failure", response, err)
+	}
+	if got := string(wiretest.MustMarshalJSON(t, known.Evidence)); !strings.Contains(got, `"events"`) || !strings.Contains(got, `"provider_error":{"code":"fixture"}`) {
+		t.Fatalf("provider failure diagnostics lost streamed events: %s", got)
+	}
+	if got := err.Error(); got != "The Responses API reported an error (fixture)." {
+		t.Fatalf("error = %q", got)
+	}
+}
+
+func TestResponsesStreamFailureMessages(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		terminal string
+		want     string
+	}{
+		{
+			name:     "context window",
+			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":"context_too_large","message":"Your input exceeds the context window of this model. Please adjust your input and try again."}}}`,
+			want:     "Your input exceeds the context window of this model. Please adjust your input and try again. (context_too_large)",
+		},
+		{
+			name:     "top-level error",
+			terminal: `{"type":"error","code":"invalid_request","message":"Invalid input."}`,
+			want:     "Invalid input. (invalid_request)",
+		},
+		{
+			name:     "incomplete",
+			terminal: `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}`,
+			want:     "The Responses API returned an incomplete response (max_output_tokens).",
+		},
+		{
+			name:     "missing diagnostic",
+			terminal: `{"type":"response.failed","response":{"status":"failed"}}`,
+			want:     "The Responses API reported a failed response.",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stream := "data: " + `{"type":"response.created","response":{"instructions":"fixture prompt"}}` + "\n\ndata: " + test.terminal + "\n\n"
+			_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+			var known *protocol.KnownFailureError
+			if !errors.As(err, &known) || err.Error() != test.want {
+				t.Fatalf("error = %v, want known failure %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestResponsesServerAndCapacityErrorsUseExtendedRetry(t *testing.T) {
+	for _, terminal := range []string{
+		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"An error occurred while processing your request. Please include the request ID req-fixture in your message."}}}`,
+		`{"type":"error","code":"server_error","message":"Internal error."}`,
+		`{"type":"error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}`,
+		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}`,
+		`{"type":"error","code":"model_at_capacity","message":"Selected model is at capacity. Please try a different model."}`,
+		`{"type":"error","message":"Selected model is at capacity. Please try a different model."}`,
+	} {
+		stream := "data: " + terminal + "\n\n"
+		_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+		var transient *protocol.ProviderTransientError
+		if !errors.As(err, &transient) || !transient.ExtendedRetry {
+			t.Fatalf("terminal %s: error = %v, want extended retry", terminal, err)
+		}
+	}
+}
+
+func TestProviderRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
+	for _, status := range []int{http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "7")
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, `{"error":"fixture"}`)
+			}))
+			defer server.Close()
+			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, nil, nil, false, protocol.ProviderHooks{})
+			var transient *protocol.ProviderTransientError
+			if !errors.As(err, &transient) || transient.RetryAfter != 7*time.Second {
+				t.Fatalf("HTTP %d error=%v, want transient with Retry-After 7s", status, err)
+			}
+		})
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
+	defer server.Close()
+	_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, nil, nil, false, protocol.ProviderHooks{})
+	var known *protocol.KnownFailureError
+	if !errors.As(err, &known) {
+		t.Fatalf("HTTP 400 error=%v, want a permanent provider rejection", err)
+	}
+}
+
+func TestProviderOmitsAuthorizationHeaderForSVIDAuthentication(t *testing.T) {
+	authorizationPresent := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, authorizationPresent = r.Header[http.CanonicalHeaderKey("Authorization")]
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	_, _ = Sample(t.Context(), server.Client(), server.URL, "", []byte(`{}`), Config{Dialect: DialectLite}, nil, nil, false, protocol.ProviderHooks{})
+	if authorizationPresent {
+		t.Fatal("SVID-authenticated request carried an Authorization header")
+	}
+}
+
+func TestResponsesTruncatedStreamIsProviderTransient(t *testing.T) {
+	response, err := readStream(t.Context(), strings.NewReader("data: {\"type\":\"response.created\"}\n\n"), nil, protocol.ProviderHooks{})
+	var transient *protocol.ProviderTransientError
+	if response != nil || !errors.As(err, &transient) {
+		t.Fatalf("truncated Responses stream=%+v err=%v, want provider-transient failure", response, err)
+	}
+}
+
+func TestProviderAcceptsAntigravityLiteLLMTerminalOutputDifferences(t *testing.T) {
+	// Observed through Antigravity behind LiteLLM's Responses API: item.done carries
+	// a reasoning summary, while completed rewrites it and adds an unstreamed message.
+	stream := strings.Join([]string{
+		`data: {"type":"response.output_item.done","output_index":0,"item":{"id":"rs_fixture","type":"reasoning","summary":[{"type":"summary_text","text":"Inspect the workspace."}]}}`,
+		"",
+		`data: {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","id":"fc_fixture","call_id":"call_fixture","name":"exec","status":"completed","arguments":"{\"code\":\"text(1)\"}"}}`,
+		"",
+		`data: {"type":"response.completed","response":{"id":"resp_fixture","status":"completed","output":[{"type":"reasoning","id":"rs_fixture","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Inspect the workspace."}],"encrypted_content":"fixture-opaque-reasoning"},{"type":"message","id":"msg_fixture","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Terminal-only message."}]},{"type":"function_call","id":"fc_fixture","call_id":"call_fixture","name":"exec","status":"completed","arguments":"{\"code\":\"text(1)\"}"}]}}`,
+		"",
+		"",
+	}, "\n")
+	response, err := readStream(context.Background(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Output) != 2 {
+		t.Fatalf("expected only streamed completed items, got %s", string(wiretest.MustMarshalJSON(t, response.Output)))
+	}
+	reasoning, call := response.Output[0], response.Output[1]
+	text, err := Text(reasoning)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reasoning.Type != ItemReasoning || text != "Inspect the workspace." || reasoning.EncryptedContent != "" || len(reasoning.Content) != 0 {
+		t.Fatalf("streamed reasoning was replaced: %s", string(wiretest.MustMarshalJSON(t, reasoning)))
+	}
+	if call.Type != ItemFunctionCall || call.CallID != "call_fixture" || call.Name != "exec" || call.Arguments != `{"code":"text(1)"}` {
+		t.Fatalf("streamed tool call changed: %s", string(wiretest.MustMarshalJSON(t, call)))
+	}
+	var terminal struct {
+		Output []Item `json:"output"`
+	}
+	if err := json.Unmarshal([]byte(string(wiretest.MustMarshalJSON(t, response.Terminal))), &terminal); err != nil {
+		t.Fatal(err)
+	}
+	if len(terminal.Output) != 3 || terminal.Output[0].EncryptedContent != "fixture-opaque-reasoning" {
+		t.Fatalf("terminal evidence was not retained: %s", string(wiretest.MustMarshalJSON(t, response.Terminal)))
+	}
+}
+
+func TestProviderSemanticProgressResetsIdleBudgetForSamplingAndCompaction(t *testing.T) {
+	for _, compaction := range []bool{false, true} {
+		t.Run(map[bool]string{false: "sampling", true: "compaction"}[compaction], func(t *testing.T) {
+			server := providertest.SSEServer(t, func(stream providertest.SSEStream, r *http.Request) {
+				if got := r.Header.Get("x-codex-beta-features"); (got == "remote_compaction_v2") != compaction {
+					t.Errorf("compaction header=%q, compaction=%t", got, compaction)
+				}
+				stream.Data(`{"type":"response.created"}`)
+				for range 5 {
+					select {
+					case <-r.Context().Done():
+						return
+					case <-time.After(20 * time.Millisecond):
+					}
+					stream.Data(`{"type":"response.output_text.delta","item_id":"item_fixture","delta":"piece"}`)
+				}
+				stream.Data(`{"type":"response.function_call_arguments.delta","item_id":"function_fixture","delta":"{\"code\":"}`)
+				stream.Data(`{"type":"response.custom_tool_call_input.delta","item_id":"custom_fixture","delta":"text(1)"}`)
+				stream.Data(`{"type":"response.completed","response":{"status":"completed","output":[]}}`)
+			})
+
+			ctx, hooks, progress := providertest.IdleBudget(t, 70*time.Millisecond)
+			client := providerio.WithProviderResponseHeaderTimeout(server.Client(), 250*time.Millisecond)
+			recorder := &providertest.EvidenceRecorder{}
+			response, err := Sample(ctx, client, server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, compaction, hooks)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if response == nil || recorder.SemanticProgress != 8 || progress.Load() != 8 {
+				t.Fatalf("response=%v, semantic progress writes=%d, idle callbacks=%d", response, recorder.SemanticProgress, progress.Load())
+			}
+			if !recorder.HeadRecorded {
+				t.Fatal("response head was not persisted before streaming")
+			}
+		})
+	}
+}
+
+func TestRepeatedOutputItemTransitionsAndMissingIdentityDoNotRenewIdleBudget(t *testing.T) {
+	server := providertest.SSEServer(t, func(stream providertest.SSEStream, r *http.Request) {
+		stream.Data(`{"type":"response.output_item.added","item":{"type":"message","role":"assistant","content":[]}}`)
+		const duplicate = `{"type":"response.output_item.added","item":{"id":"item_fixture","type":"message","role":"assistant","content":[]}}`
+		stream.Data(duplicate)
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(8 * time.Millisecond):
+				stream.Data(duplicate)
+			}
+		}
+	})
+
+	ctx, hooks, progress := providertest.IdleBudget(t, 55*time.Millisecond)
+	recorder := &providertest.EvidenceRecorder{}
+	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
+	var timeout *protocol.ProviderPhaseTimeoutError
+	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
+		t.Fatalf("duplicate item transitions error=%v, want semantic-idle timeout", err)
+	}
+	if recorder.SemanticProgress != 1 || progress.Load() != 1 {
+		t.Fatalf("item transitions reported %d progress writes and %d idle callbacks, want one valid transition", recorder.SemanticProgress, progress.Load())
+	}
+	if !strings.Contains(string(recorder.Wire), `"id":"item_fixture"`) {
+		t.Fatalf("timeout lost retained item evidence: %q", recorder.Wire)
+	}
+}
+
+func TestKeepalivesAndEmptyProviderDeltasDoNotResetIdleBudget(t *testing.T) {
+	server := providertest.SSEServer(t, func(stream providertest.SSEStream, r *http.Request) {
+		for index := 0; ; index++ {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(8 * time.Millisecond):
+			}
+			switch index % 3 {
+			case 0:
+				stream.Comment("keepalive")
+			case 1:
+				stream.Data(`{"type":"response.created"}`)
+			case 2:
+				stream.Data(`{"type":"response.output_text.delta","item_id":"item_fixture","delta":""}`)
+			}
+		}
+	})
+
+	ctx, hooks, progress := providertest.IdleBudget(t, 45*time.Millisecond)
+	recorder := &providertest.EvidenceRecorder{}
+	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
+	var timeout *protocol.ProviderPhaseTimeoutError
+	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
+		t.Fatalf("keepalive-only stream error=%v, want semantic-idle timeout", err)
+	}
+	if recorder.SemanticProgress != 0 || progress.Load() != 0 {
+		t.Fatalf("keepalive-only stream reported %d progress writes and %d idle callbacks", recorder.SemanticProgress, progress.Load())
+	}
+	if !recorder.HeadRecorded || !strings.Contains(string(recorder.Wire), "keepalive") {
+		t.Fatalf("timeout lost raw response evidence: head=%t bytes=%q", recorder.HeadRecorded, recorder.Wire)
+	}
+}
+
+func TestEvidenceFailureStopsStreamWithoutReportingProgress(t *testing.T) {
+	want := errors.New("fixture evidence write failure")
+	server := providertest.SSEServer(t, func(stream providertest.SSEStream, _ *http.Request) {
+		stream.Data(`{"type":"response.output_text.delta","item_id":"item_fixture","delta":"piece"}`)
+	})
+
+	ctx, hooks, progress := providertest.IdleBudget(t, 250*time.Millisecond)
+	recorder := &providertest.EvidenceRecorder{Fail: func(evidence protocol.ProviderEvidence) error {
+		if _, ok := evidence.(streamEvent); ok {
+			return want
+		}
+		return nil
+	}}
+	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
+	var persistenceErr *protocol.ProviderEvidencePersistenceError
+	if !errors.As(err, &persistenceErr) || !errors.Is(err, want) || recorder.SemanticProgress != 0 || progress.Load() != 0 {
+		t.Fatalf("evidence failure=%v, semantic progress writes=%d, idle callbacks=%d", err, recorder.SemanticProgress, progress.Load())
+	}
+}
+
+func TestResponsesRequestUsesCodexToolsAndPreservesOpaqueContext(t *testing.T) {
+	var item Item
+	if err := json.Unmarshal([]byte(`{"type":"reasoning","encrypted_content":"opaque","provider_sequence":9007199254740993}`), &item); err != nil {
+		t.Fatal(err)
+	}
+	body, err := BuildRequest(RequestParams{Model: "fixture-model", Attribution: protocol.SessionAttribution{SessionID: "fixture-session"}, Items: []Item{item}, Tools: testToolSurface(protocol.ExecEncodingFreeform)}, Config{Dialect: DialectLite}, protocol.ExecEncodingFreeform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body.Instructions == "" {
+		t.Fatal("request has no Codex base instructions")
+	}
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := map[string]AdditionalTool{}
+	for _, tool := range body.Input[0].(Item).Tools {
+		tools[tool.Name] = tool
+	}
+	if exec := tools["exec"]; exec.Type != "custom" || exec.Format == nil || exec.Format.Type != "grammar" || exec.Format.Syntax != "lark" {
+		t.Fatalf("exec is not a Lark-grammar freeform tool: %+v", exec)
+	}
+	wait := tools["wait"]
+	var parameters struct {
+		Required []string `json:"required"`
+	}
+	if err := json.Unmarshal(wait.Parameters, &parameters); err != nil {
+		t.Fatal(err)
+	}
+	if wait.Type != "function" || !slices.Equal(parameters.Required, []string{"cell_id"}) {
+		t.Fatalf("wait is not a function tool requiring cell_id: %+v", wait)
+	}
+	for _, expected := range []string{
+		`"type":"additional_tools"`,
+		`"include":["reasoning.encrypted_content"]`,
+		`"store":false`,
+		`"stream":true`,
+		// The provider rejects Responses Lite requests without these.
+		`"context":"all_turns"`,
+		`"parallel_tool_calls":false`,
+		`"encrypted_content":"opaque"`,
+		`"provider_sequence":9007199254740993`,
+	} {
+		if !strings.Contains(string(encoded), expected) {
+			t.Fatalf("Responses request lost %s: %s", expected, encoded)
+		}
+	}
+}
+
+func TestResponsesRequestBuildsReasoningAndAttribution(t *testing.T) {
+	for _, dialect := range []Dialect{DialectLite, DialectStandard} {
+		for _, effort := range []string{"", "high"} {
+			t.Run(string(dialect)+"/"+effort, func(t *testing.T) {
+				attribution := protocol.SessionAttribution{SessionID: "session", ThreadID: "thread", TurnID: "turn"}
+				params := RequestParams{Model: "fixture", Effort: effort, Attribution: attribution, Tools: testToolSurface(protocol.ExecEncodingJSON)}
+				config := Config{Dialect: dialect}
+				body, err := BuildRequest(params, config, protocol.ExecEncodingJSON)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if body.PromptCacheKey != attribution.SessionID {
+					t.Fatalf("prompt cache key = %q", body.PromptCacheKey)
+				}
+				if dialect == DialectLite {
+					want := ClientMetadata{SessionID: "session", ThreadID: "thread", TurnID: "turn"}
+					if body.ClientMetadata == nil || *body.ClientMetadata != want {
+						t.Fatalf("client metadata = %+v", body.ClientMetadata)
+					}
+				} else if body.ClientMetadata != nil {
+					t.Fatal("standard request includes private metadata")
+				}
+				if dialect == DialectLite || effort != "" {
+					if body.Reasoning == nil || body.Reasoning.Effort != effort || !slices.Equal(body.Include, []string{"reasoning.encrypted_content"}) {
+						t.Fatalf("reasoning = %+v, include = %v", body.Reasoning, body.Include)
+					}
+					wantContext, wantSummary := "", ""
+					if dialect == DialectLite {
+						wantContext, wantSummary = "all_turns", codexReasoningSummary
+					}
+					if body.Reasoning.Context != wantContext || body.Reasoning.Summary != wantSummary {
+						t.Fatalf("reasoning dialect settings = %+v", body.Reasoning)
+					}
+				} else if body.Reasoning != nil || len(body.Include) != 0 {
+					t.Fatal("standard request without effort includes reasoning configuration")
+				}
+				compaction, err := BuildCompactionRequest(params, config, protocol.ExecEncodingJSON)
+				if dialect == DialectStandard {
+					if err == nil {
+						t.Fatal("standard compaction accepted")
+					}
+				} else {
+					if err != nil {
+						t.Fatal(err)
+					}
+					if compaction.Input[len(compaction.Input)-1].(Item).Type != ItemCompactionTrigger || *compaction.ClientMetadata != *body.ClientMetadata {
+						t.Fatalf("compaction request = %+v", compaction)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestValidateCompactionPreservesOpaqueProviderRecord(t *testing.T) {
+	original := &Context{}
+	if err := original.AppendRecords([]json.RawMessage{
+		[]byte(`{"type":"message","role":"user","content":"a sufficiently long original context"}`),
+		[]byte(`{"type":"message","role":"assistant","content":"old response"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	records := []json.RawMessage{[]byte(`{"type":"compaction","encrypted_content":"opaque","provider_number":9007199254740993}`)}
+	replacement, err := ValidateCompaction(original, records, &Audit{}, nil, "fixture-compaction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replacement.items) != 1 || replacement.items[0].Type != ItemCompaction {
+		t.Fatalf("compacted context has unexpected boundary items: %+v", replacement.items)
+	}
+	if got := string(replacement.items[0].Raw); got != string(records[0]) {
+		t.Fatalf("opaque compaction record changed: %s", got)
+	}
+}
+
+func TestValidateCompactionRejectsUnusableSummary(t *testing.T) {
+	original := &Context{items: []Item{{Type: ItemMessage, Role: "user", Content: json.RawMessage(`"long original context"`)}}}
+	for _, records := range [][]json.RawMessage{
+		{},
+		{[]byte(`{"type":"message","role":"assistant","content":"not a compaction"}`)},
+		{[]byte(`{"type":"compaction"}`)},
+	} {
+		if _, err := ValidateCompaction(original, records, nil, nil, "fixture-compaction"); err == nil {
+			t.Fatalf("accepted unusable summary %s", records)
+		}
+	}
+}
+
+func TestValidateCompactionFailureKeepsTransientEvents(t *testing.T) {
+	original := &Context{items: []Item{{Type: ItemMessage, Role: "user", Content: json.RawMessage(`"long original context"`)}}}
+	var event Event
+	if err := json.Unmarshal([]byte(`{"type":"response.output_item.done","item":{"type":"reasoning","provider_event_marker":"fixture"}}`), &event); err != nil {
+		t.Fatal(err)
+	}
+	audit := &Audit{Response: &Terminal{Raw: json.RawMessage(`{"status":"completed","provider_terminal_marker":"fixture"}`)}}
+	_, err := ValidateCompaction(original, nil, audit, []Event{event}, "fixture-compaction")
+	var known *protocol.KnownFailureError
+	if !errors.As(err, &known) {
+		t.Fatalf("invalid compaction error=%v; want a known rejection", err)
+	}
+	got := string(wiretest.MustMarshalJSON(t, known.Evidence["response"]))
+	if !strings.Contains(got, `"events":[{"type":"response.output_item.done"`) ||
+		!strings.Contains(got, `"provider_event_marker":"fixture"`) || !strings.Contains(got, `"provider_terminal_marker":"fixture"`) {
+		t.Fatalf("compaction failure diagnostics lost transient events or terminal response: %s", got)
+	}
+}
+
+func TestDialectAndExecEncodingAreIndependent(t *testing.T) {
+	for _, mode := range []Dialect{DialectStandard, DialectLite} {
+		for _, encoding := range []protocol.ExecEncoding{protocol.ExecEncodingJSON, protocol.ExecEncodingFreeform} {
+			t.Run(string(mode)+"/"+string(encoding), func(t *testing.T) {
+				config := Config{Dialect: mode}
+				body, err := BuildRequest(RequestParams{Model: "fixture", Attribution: protocol.SessionAttribution{SessionID: "session"}, Tools: testToolSurface(encoding)}, config, encoding)
+				if err != nil {
+					t.Fatal(err)
+				}
+				encoded, err := json.Marshal(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var wire map[string]json.RawMessage
+				if err := json.Unmarshal(encoded, &wire); err != nil {
+					t.Fatal(err)
+				}
+				tools := body.Tools
+				if mode == DialectLite {
+					tools = body.Input[0].(Item).Tools
+					if _, present := wire["tools"]; present {
+						t.Fatal("Lite declares top-level tools")
+					}
+				} else {
+					if string(wire["input"]) != "[]" {
+						t.Fatalf("empty standard input: %s", wire["input"])
+					}
+					for _, private := range []string{"client_metadata", "reasoning", "include"} {
+						if _, present := wire[private]; present {
+							t.Fatalf("standard request includes %s", private)
+						}
+					}
+					if strings.Contains(string(wire["input"]), "additional_tools") {
+						t.Fatal("standard request includes additional_tools")
+					}
+				}
+				execDescription := tools[0].Description
+				if strings.Contains(execDescription, "{{") {
+					t.Fatal("unresolved exec description template")
+				}
+				if strings.Contains(execDescription, "// @exec:") != (encoding == protocol.ExecEncodingFreeform) {
+					t.Fatal("exec description has wrong input contract")
+				}
+				if encoding == protocol.ExecEncodingJSON {
+					if len(tools) != 1 || tools[0].Name != "exec" || tools[0].Type != "function" {
+						t.Fatalf("JSON tools: %+v", tools)
+					}
+					if strings.Contains(tools[0].Description, "Accepts raw JavaScript") {
+						t.Fatal("JSON exec advertises raw input")
+					}
+				} else if len(tools) != 2 || tools[0].Type != "custom" || tools[1].Name != "wait" {
+					t.Fatalf("freeform tools: %+v", tools)
+				}
+				for _, call := range []protocol.ToolInvocation{
+					{Encoding: protocol.ExecEncodingJSON, Name: "exec"},
+					{Encoding: protocol.ExecEncodingFreeform, Name: "exec"},
+					{Encoding: protocol.ExecEncodingJSON, Name: "wait"},
+				} {
+					want := encoding == protocol.ExecEncodingJSON && call.Name == "exec" && call.Encoding == protocol.ExecEncodingJSON ||
+						encoding == protocol.ExecEncodingFreeform && (call.Name == "exec" && call.Encoding == protocol.ExecEncodingFreeform || call.Name == "wait" && call.Encoding == protocol.ExecEncodingJSON)
+					if call.IsModelTool(encoding) != want {
+						t.Fatalf("wrong tool validation: %+v", call)
+					}
+					wantConfiguredName := call.Name == "exec" || encoding == protocol.ExecEncodingFreeform && call.Name == "wait"
+					if call.IsConfiguredToolName(encoding) != wantConfiguredName {
+						t.Fatalf("wrong configured-name validation: %+v", call)
+					}
+				}
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path != "/v1/responses" {
+						t.Errorf("Responses request path: %q", r.URL.Path)
+					}
+					if got := r.Header.Get("x-openai-internal-codex-responses-lite"); (got == "true") != (mode == DialectLite) {
+						t.Errorf("Lite header: %q", got)
+					}
+					_, _ = w.Write([]byte("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"))
+				}))
+				defer server.Close()
+				if _, err := Sample(context.Background(), server.Client(), server.URL, "Bearer fixture", encoded, config, nil, nil, false, protocol.ProviderHooks{}); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func TestStandardResponsesSerializesTextAndAsyncNotifications(t *testing.T) {
+	state := &Context{}
+	if err := state.AppendRecords([]json.RawMessage{[]byte(`{"type":"function_call","name":"exec","call_id":"call","arguments":"{\"code\":\"text(1)\"}"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	call, err := state.FindCall("call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "later"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	items := state.items
+	body, err := BuildRequest(RequestParams{Model: "fixture", Attribution: protocol.SessionAttribution{SessionID: "session"}, Items: items, Tools: testToolSurface(protocol.ExecEncodingJSON)}, Config{Dialect: DialectStandard}, protocol.ExecEncodingJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encodedBytes, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := string(encodedBytes)
+	for _, expected := range []string{`"output":"result"`, `"role":"developer"`, `Asynchronous output from exec call call:\nlater`} {
+		if !strings.Contains(encoded, expected) {
+			t.Fatalf("missing %s in %s", expected, encoded)
+		}
+	}
+	if strings.Contains(encoded, "custom_tool_call_output") {
+		t.Fatal("standard notification became a duplicate tool output")
+	}
+	if items[1].Type != ItemFunctionOutput || items[2].Type != ItemFunctionOutput {
+		t.Fatal("async outputs did not retain the function-call encoding")
+	}
+}
+
+func TestToolInvocationShapeSeparatesUnknownNamesFromMalformedItems(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		item         string
+		wantValid    bool
+		wantEncoding protocol.ExecEncoding
+	}{
+		{
+			name:         "unknown custom tool has an answerable shape",
+			item:         `{"type":"custom_tool_call","call_id":"custom-1","name":"missing_custom","input":"{}"}`,
+			wantValid:    true,
+			wantEncoding: protocol.ExecEncodingFreeform,
+		},
+		{
+			name:         "unknown function has an answerable shape",
+			item:         `{"type":"function_call","call_id":"function-1","name":"missing_function","arguments":"{}"}`,
+			wantValid:    true,
+			wantEncoding: protocol.ExecEncodingJSON,
+		},
+		{
+			name: "custom call without input is malformed",
+			item: `{"type":"custom_tool_call","call_id":"custom-1","name":"missing_custom"}`,
+		},
+		{
+			name: "custom call with null input is malformed",
+			item: `{"type":"custom_tool_call","call_id":"custom-1","name":"missing_custom","input":null}`,
+		},
+		{
+			name: "function call without arguments is malformed",
+			item: `{"type":"function_call","call_id":"function-1","name":"missing_function"}`,
+		},
+		{
+			name: "tool call without call ID is malformed",
+			item: `{"type":"function_call","name":"missing_function","arguments":"{}"}`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var item Item
+			if err := json.Unmarshal([]byte(test.item), &item); err != nil {
+				t.Fatal(err)
+			}
+			if got := item.HasValidToolCallShape(); got != test.wantValid {
+				t.Fatalf("HasValidToolCallShape()=%t, want %t", got, test.wantValid)
+			}
+			if test.wantValid {
+				call, ok := item.ToolCall()
+				if !ok || call.Encoding != test.wantEncoding {
+					t.Fatalf("tool call=%+v, want encoding %s", call, test.wantEncoding)
+				}
+			}
+		})
+	}
+}
+
+func TestContextRetainsNativeRawRecordsAndNumericPrecision(t *testing.T) {
+	state := &Context{}
+	input := json.RawMessage(` {"type":"reasoning","provider_data":{"large":9007199254740993}} `)
+	if err := state.AppendRecords([]json.RawMessage{input}); err != nil {
+		t.Fatal(err)
+	}
+	records, err := state.Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 || !strings.Contains(string(records[0]), `9007199254740993`) || !strings.Contains(string(records[0]), `"provider_data"`) {
+		t.Fatalf("raw provider fields or number precision lost: %s", records)
+	}
+	if !bytes.Contains(records[0], []byte(`"type":"reasoning"`)) {
+		t.Fatalf("native Responses item not retained: %s", records[0])
+	}
+}
+
+func TestContextRejectsMarkersAndUnknownRecordsAtomically(t *testing.T) {
+	for _, typeName := range []string{
+		"anthropic_message", "reasoning_effort", "reasoning_effort_restore", "execution_state",
+		"additional_tools", "compaction_trigger", "unknown_record",
+	} {
+		t.Run(typeName, func(t *testing.T) {
+			state := &Context{}
+			if err := state.AppendRecords([]json.RawMessage{[]byte(`{"type":"message","role":"user","content":[]}`)}); err != nil {
+				t.Fatal(err)
+			}
+			err := state.AppendRecords([]json.RawMessage{
+				[]byte(`{"type":"message","role":"assistant","content":[]}`),
+				[]byte(`{"type":"` + typeName + `"}`),
+			})
+			if err == nil {
+				t.Fatalf("accepted non-native type %q", typeName)
+			}
+			if len(state.items) != 1 {
+				t.Fatalf("failed append partially mutated context: %+v", state.items)
+			}
+		})
+	}
+}
+
+func TestContextTracksPendingCallsAndRepeatedOutputs(t *testing.T) {
+	state := &Context{}
+	if err := state.AppendRecords([]json.RawMessage{
+		[]byte(`{"type":"message","role":"user","content":[]}`),
+		[]byte(`{"type":"function_call","call_id":"call-1","name":"exec","arguments":"{}"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := state.PendingCalls()
+	if err != nil || len(pending) != 1 || pending[0].SourceRecord != 2 || pending[0].Encoding != protocol.ExecEncodingJSON {
+		t.Fatalf("pending calls=%+v, error=%v", pending, err)
+	}
+	call, err := state.FindCall("call-1")
+	if err != nil || call.SourceRecord != 2 {
+		t.Fatalf("found call=%+v, error=%v", call, err)
+	}
+	if _, err := state.FindCall("missing"); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("unknown call error=%v, want protocol.ErrMissing", err)
+	}
+	parts := []protocol.ContentPart{{Type: "input_text", Text: "first"}}
+	if err := state.AppendToolResult(call, parts, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "async"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if state.items[2].Type != ItemFunctionOutput || state.items[3].Type != ItemFunctionOutput {
+		t.Fatalf("tool outputs=%+v", state.items[2:])
+	}
+	if err := state.CheckSettled(); err != nil {
+		t.Fatalf("repeated async output left call unsettled: %v", err)
+	}
+}
+
+func TestContextUsesCustomOutputForFreeformCalls(t *testing.T) {
+	state := &Context{}
+	if err := state.AppendRecords([]json.RawMessage{
+		[]byte(`{"type":"custom_tool_call","call_id":"exec-1","name":"exec","input":"text(1)"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	call, err := state.FindCall("exec-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "1"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.items[1].Type; got != ItemCustomToolOutput {
+		t.Fatalf("freeform result type=%s, want %s", got, ItemCustomToolOutput)
+	}
+}
+
+func TestContextRejectsDuplicateOrOrphanToolRecords(t *testing.T) {
+	call := []byte(`{"type":"function_call","call_id":"call-1","name":"exec","arguments":"{}"}`)
+	functionOutput := []byte(`{"type":"function_call_output","call_id":"call-1","output":[]}`)
+	for _, test := range []struct {
+		name    string
+		records [][]byte
+	}{
+		{name: "duplicate call", records: [][]byte{call, call}},
+		{name: "orphan output", records: [][]byte{functionOutput}},
+		{name: "wrong output encoding", records: [][]byte{call, []byte(`{"type":"custom_tool_call_output","call_id":"call-1","output":[]}`)}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			state := &Context{}
+			records := make([]json.RawMessage, len(test.records))
+			for index, record := range test.records {
+				records[index] = record
+			}
+			if err := state.AppendRecords(records); err == nil {
+				t.Fatalf("accepted invalid call/output pairing: %s", test.name)
+			}
+			if len(state.items) != 0 {
+				t.Fatalf("failed pairing check partially mutated context: %+v", state.items)
+			}
+		})
+	}
+	state := &Context{}
+	if err := state.AppendRecords([]json.RawMessage{call}); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.CheckSettled(); err == nil {
+		t.Fatal("unanswered call was considered settled")
+	}
+}
+
+func TestContextTerminalAndAdapterOnlyState(t *testing.T) {
+	state := &Context{}
+	if err := state.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "question"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if state.TurnComplete() {
+		t.Fatal("user message completed a turn")
+	}
+	if err := state.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: "recovery notice"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if state.items[1].Type != ItemMessage || state.items[1].Role != "developer" || state.TurnComplete() {
+		t.Fatalf("notice did not become a non-terminal developer message: %+v", state.items[1])
+	}
+	if err := state.ChangeEffort("high"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := state.AppendRecords([]json.RawMessage{[]byte(`{"type":"message","role":"assistant","content":[]}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if !state.TurnComplete() {
+		t.Fatal("terminal assistant message did not complete the settled turn")
+	}
+	encoded, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range []string{"anthropic_message", "reasoning_effort", "execution_state", "additional_tools", "compaction_trigger"} {
+		if strings.Contains(string(encoded), marker) {
+			t.Fatalf("Responses context replayed adapter marker %q: %s", marker, encoded)
+		}
+	}
+}
+
+func TestItemRetainsImageAndAudioContent(t *testing.T) {
+	input := []byte(`[{"type":"input_image","image_url":"data:image/png;base64,opaque","detail":"high"},{"type":"input_audio","data":"opaque-audio","format":"wav"}]`)
+	var content []protocol.ContentPart
+	if err := json.Unmarshal(input, &content); err != nil {
+		t.Fatal(err)
+	}
+	item := Item{Type: ItemCustomToolOutput, CallID: "call-1", Output: content}
+	encoded, err := json.Marshal(item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{`"type":"input_image"`, `"image_url":"data:image/png;base64,opaque"`, `"type":"input_audio"`, `"format":"wav"`} {
+		if !strings.Contains(string(encoded), expected) {
+			t.Fatalf("Responses item lost %s: %s", expected, encoded)
+		}
+	}
+}
+
+func TestToolInputStreamingUsesCallIdentity(t *testing.T) {
+	for _, kind := range []ItemType{ItemCustomToolCall, ItemFunctionCall} {
+		t.Run(string(kind), func(t *testing.T) {
+			var projector observationProjector
+			added, err := projector.observations(Event{Type: EventOutputItemAdded, Item: &Item{Type: kind, ID: "provider-item", CallID: "call-id", Name: "exec"}})
+			if err != nil || len(added) != 1 || added[0].GetItemStarted().GetItemId() != "call-id" {
+				t.Fatalf("start: %v %v", added, err)
+			}
+			deltaType := EventCustomToolCallInputDelta
+			if kind == ItemFunctionCall {
+				deltaType = EventFunctionCallArgumentsDelta
+			}
+			text := "hello\nworld"
+			delta, err := projector.observations(Event{Type: deltaType, ItemID: "provider-item", Delta: &text})
+			if err != nil || len(delta) != 1 || delta[0].GetToolArgumentsDelta().GetItemId() != "call-id" || delta[0].GetToolArgumentsDelta().GetPartialJson() != text {
+				t.Fatalf("delta: %v %v", delta, err)
+			}
+			item := &Item{Type: kind, ID: "provider-item", CallID: "call-id", Name: "exec", Input: text, Arguments: `{"x":1}`}
+			done, err := projector.observations(Event{Type: EventOutputItemDone, Item: item})
+			if err != nil || len(done) != 1 || done[0].GetToolArguments().GetItemId() != "call-id" {
+				t.Fatalf("done: %v %v", done, err)
+			}
+		})
+	}
+}
+
+type streamObservations struct{ events []*eventpb.Event }
+
+func (s *streamObservations) Record(_ context.Context, _ protocol.ProviderEvidence, _ bool, events ...*eventpb.Event) error {
+	s.events = append(s.events, events...)
+	return nil
+}
+
+func TestReadStreamPublishesToolInputBeforeCompletion(t *testing.T) {
+	stream := `data: {"type":"response.output_item.added","item":{"type":"custom_tool_call","id":"item-1","call_id":"call-1","name":"exec","input":""}}
+
+data: {"type":"response.custom_tool_call_input.delta","item_id":"item-1","delta":"first "}
+
+data: {"type":"response.custom_tool_call_input.delta","item_id":"item-1","delta":"second"}
+
+data: {"type":"response.output_item.done","item":{"type":"custom_tool_call","id":"item-1","call_id":"call-1","name":"exec","input":"first second"}}
+
+data: {"type":"response.completed","response":{"status":"completed","output":[]}}
+
+`
+	recorder := &streamObservations{}
+	_, err := readStream(context.Background(), strings.NewReader(stream), recorder, protocol.ProviderHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recorder.events) != 4 {
+		t.Fatalf("events: %v", recorder.events)
+	}
+	for i, want := range []string{"first ", "second"} {
+		delta := recorder.events[i+1].GetToolArgumentsDelta()
+		if delta.GetItemId() != "call-1" || delta.GetPartialJson() != want {
+			t.Fatalf("delta: %v", delta)
+		}
+	}
+	if got := recorder.events[3].GetToolArguments().GetArgumentsJson(); got != `{"source":"first second"}` {
+		t.Fatalf("final arguments: %s", got)
+	}
+}

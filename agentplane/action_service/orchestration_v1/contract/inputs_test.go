@@ -1,15 +1,17 @@
 package contract
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 )
 
 func TestFourCommandInputsAdvertiseAndDecodeTheirOwnRequiredFields(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +38,7 @@ func TestFourCommandInputsAdvertiseAndDecodeTheirOwnRequiredFields(t *testing.T)
 }
 
 func TestNumericInputBounds(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,15 +71,15 @@ func TestNumericInputBounds(t *testing.T) {
 }
 
 func TestOptionalPointersRejectNullAndPreserveAbsentDefaults(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	base := `{"sandbox":{"name":"test-worker","uid":"00000000-0000-0000-0000-000000000000"},"session_id":"00000000-0000-0000-0000-000000000000"`
 	spec := `"spec":{"harness":"HARNESS_CODEX","model":"test-model","cwd":"/test"}`
 	input := inputFor(inputs.CreateSession)
-	input.decode = func(raw json.RawMessage) error {
-		args, err := inputs.CreateSession.Decode(raw)
+	input.decode = func(ctx context.Context, raw json.RawMessage) error {
+		args, err := inputs.CreateSession.Decode(ctx, raw)
 		if err == nil && (args.SetupScript != nil || args.Spec.ReasoningEffort != "" || args.Spec.Instructions != "") {
 			t.Errorf("absent optional fields decoded as %+v", args)
 		}
@@ -92,7 +94,7 @@ func TestOptionalPointersRejectNullAndPreserveAbsentDefaults(t *testing.T) {
 }
 
 func TestCentralSamplerEndpointIsNotAnInput(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +105,7 @@ func TestCentralSamplerEndpointIsNotAnInput(t *testing.T) {
 }
 
 func TestLaunchArraysKeepUniquenessItemBoundsAndGrantEnum(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +128,7 @@ func TestLaunchArraysKeepUniquenessItemBoundsAndGrantEnum(t *testing.T) {
 type commandInput struct {
 	name       string
 	definition catalog.ActionDefinition
-	decode     func(json.RawMessage) error
+	decode     func(context.Context, json.RawMessage) error
 }
 
 func checkInputBoundary(t *testing.T, input commandInput, raw string, accepted bool) {
@@ -135,8 +137,8 @@ func checkInputBoundary(t *testing.T, input commandInput, raw string, accepted b
 	if err := json.Unmarshal([]byte(raw), &value); err != nil {
 		t.Fatal(err)
 	}
-	schemaErr := input.definition.CheckArguments(value)
-	decodeErr := input.decode(json.RawMessage(raw))
+	schemaErr := input.definition.CheckArguments(t.Context(), value)
+	decodeErr := input.decode(t.Context(), json.RawMessage(raw))
 	if (schemaErr == nil) != accepted || (decodeErr == nil) != accepted {
 		t.Errorf("%s boundary for %s: schema error %v, decode error %v, accepted=%t", input.name, raw, schemaErr, decodeErr, accepted)
 	}
@@ -144,8 +146,8 @@ func checkInputBoundary(t *testing.T, input commandInput, raw string, accepted b
 
 func inputFor[T any](input catalog.Input[T]) commandInput {
 	return commandInput{
-		name: input.Name(), definition: input.Definition(), decode: func(raw json.RawMessage) error {
-			_, err := input.Decode(raw)
+		name: input.Name(), definition: input.Definition(), decode: func(ctx context.Context, raw json.RawMessage) error {
+			_, err := input.Decode(ctx, raw)
 			return err
 		},
 	}

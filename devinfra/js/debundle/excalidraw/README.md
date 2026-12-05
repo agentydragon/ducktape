@@ -9,10 +9,11 @@ private corpora.
 
 `:bundle` is an esbuild production build (`minify`, ESM, code splitting,
 `NODE_ENV=production`) of `app/main.js`, which mounts `<Excalidraw/>` with
-React 19 as an embedding application would. Everything comes from the npm
-registry through `rules_js`: `@excalidraw/excalidraw` is pinned exactly in the
-root `package.json` and by integrity in `pnpm-lock.yaml`; React, roughjs,
-jotai, radix and the other dependencies resolve through the same lockfile.
+React 19 as an embedding application would. The corpus [package.json](package.json)
+pins Excalidraw, React, React DOM, clsx and Rough.js independently of the
+application workspaces. Bazel resolves these packages and their dependencies
+through `pnpm-lock.yaml`. The workspace records the React peer used by
+`tunnel-rat@0.1.2` so Bazel can resolve that published package’s React import.
 The `app/vendor/` entry points each reach one package but not the editor, so
 esbuild splits that package into its own shared chunk, as an application's
 vendor entries would.
@@ -27,33 +28,27 @@ module it bundles. Every other chunk is `inline_in_entry`.
 
 `:debundle` runs the spec; `:analysis` selects its saved analysis.
 
-- **Modules**, each claimed by a source-anchored selector (property names,
-  self-emitted strings and class names; no minified-name pins):
-  - `editor`: `app_state/defaults` (`getDefaultAppState`), `data/blob`
-    (`blobToArrayBuffer`), `element/text_wrapping` (`isSingleCharacter`,
-    `satisfiesWordInvariant`);
-  - `main`: `components/card` (`Card`), `components/color_picker/labels`
-    (`HotkeyLabel`, `PickerHeading`).
-- **Vendor swaps**: whole-chunk `swap` of the default-only `vendor/clsx` and
-  `vendor/roughjs` entry chunks, and a `partial_swap` of the shared clsx chunk,
-  which rewrites the editor's and `main`'s imports to `"clsx"`. Its symbol key
-  is that chunk's minified export name, which the vendor-mark schema requires.
+The [module specs](spec/modules) use structural source selectors and mirror
+original paths in the pinned
+[`v0.18.1` source tree](https://github.com/excalidraw/excalidraw/tree/v0.18.1/packages).
+Chunk directories identify bundle inputs; paths inside them identify upstream
+source homes. [Vendor marks](spec/vendor_marks.yaml) configure package swaps.
 
-`test_debundle_tree` checks the accepted tree is complete: no `GATE_REJECTED`,
-every input chunk has an accepting gate and translation-validation summary and,
-unless fully swapped, a non-empty emitted entry, and every static chunk import
-names an input chunk. `spec_output_test` asserts the spec's effects through the
-e2e helpers: claimed modules' export specifiers, `blobToArrayBuffer` reading a
-`Blob` under Node, the clsx import rewrite and strip, and the swap report.
-`test_smoke` loads the accepted tree's browser harness in headless Chromium
-from a test-owned server. The server serves `app/`, Excalidraw's fonts from
-the package (`app/index.html` sets `EXCALIDRAW_ASSET_PATH`), and the swapped
-packages from their Bazel package roots, through an import map it builds from
-`reports/vendor_swaps.json`. The test waits for the harness `load` marker and
-the toolbar, draws a rectangle, and asserts that undo becomes enabled, with no
-console or page errors, harness-recorded errors, or failed requests. It
-exercises only what startup and drawing load: no lazy locale, font-subsetting
-or file-system chunk.
+The spec is partial: unmatched code stays in each entry in source order.
+Acceptance of the whole tree does not measure readable extraction coverage.
+Generated `reports/output.json` records named-module size fractions;
+`reports/tree/<chunk>/modules.json` records the actual claimed members. The
+[extraction investigation](../debug/excalidraw_extraction/README.md) records the
+open boundary probes and a dated November 13 coverage checkpoint.
+
+`test_debundle_tree` verifies complete accepted output and resolvable static
+chunk imports. `spec_output_test` checks the spec's emitted contracts through
+the e2e helpers. `test_smoke` loads the emitted tree in Chromium, draws a
+rectangle, exercises undo/redo and runs behavior probes for recovered modules.
+
+The browser harness serves Excalidraw's fonts from the pinned package and
+builds its import map from `reports/vendor_swaps.json`. Startup and drawing do
+not load every lazy locale, font-subsetting or file-system chunk.
 
 Candidates the gate or vendor strip rejected, kept out of the spec:
 `APP_STATE_STORAGE_CONF` and `KEYS`/`isDarwin` (impure initializers on the
@@ -82,7 +77,7 @@ Measured at `@excalidraw/excalidraw` 0.18.1 (2026-11-10):
   `admission_overrides`.
 - `DebundleAnalyze` on RBE: 39.5–43.6 s wall / 59.5–64.9 s CPU / 927–988 MiB
   peak RSS, and 48.6 s / 50.2 s / 808 MiB with `analysis_threads = 1`. With roughjs inlined
-  in the editor chunk it took about 305 s (<../perf/excalidraw_roughjs_analyze.md>).
+  in the editor chunk it took about 305 s (<../perf/analysis_serial_phases.md#workloads>).
   `DebundlePipeline` 10.9–24.5 s.
 
 That is cheap enough to run on every pull request whose affected set includes
@@ -105,7 +100,7 @@ text-to-diagram dialog loads, so that dialog cannot load in this build.
 
 ## Bumping the pin
 
-1. Change the exact `@excalidraw/excalidraw` version in the root `package.json`.
+1. Change the exact `@excalidraw/excalidraw` version in the corpus [package.json](package.json).
 2. Build `//devinfra/js/debundle/excalidraw:bundle` once; it fails after the
    managed lockfile update, then build again and commit `pnpm-lock.yaml`
    (<../../../docs/lockfiles.md>). Never run `pnpm install`.
@@ -113,6 +108,8 @@ text-to-diagram dialog loads, so that dialog cannot load in this build.
    chunks, the clsx chunk's export name in `vendor_marks.yaml`, vendor versions
    in `package.json` matching the ones Excalidraw resolves, and any selector the
    new source no longer matches, validating the new source/spec pair as one.
+   If the pin introduces a `named_from_default`, `named_from_module_default` or
+   `named_from_json_default` vendor wrapper, exercise it in the spec and browser smoke.
 
 ## License
 

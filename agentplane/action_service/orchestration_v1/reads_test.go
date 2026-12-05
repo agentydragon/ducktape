@@ -8,15 +8,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/history_servicepb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/runner_gateway/dispatcher/session_dispatcherpb"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -69,7 +69,7 @@ func TestGetSessionReadsTheLaunchedIncarnationsSession(t *testing.T) {
 		f.dispatcher.hold(nil, &dispatcherpb.Dispatch{
 			CommandId: command, SessionId: session, Sandbox: launched.Name, SandboxUid: string(launched.UID),
 			Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
-			State:     dispatcherpb.DeliveryState_DELIVERY_STATE_HARNESS_CONFIRMED, CreatedAt: at, UpdatedAt: at,
+			State:     dispatcherpb.DeliveryState_DELIVERY_STATE_UNKNOWN, CreatedAt: at, UpdatedAt: at,
 		})
 	}
 	summary := summaryOf(f, session, launched, &testEpoch)
@@ -87,7 +87,7 @@ func TestGetSessionReadsTheLaunchedIncarnationsSession(t *testing.T) {
 
 	state := resultOf[SessionState](f.attempt(t, f.caller, contract.ActionGetSession,
 		fmt.Sprintf(`{"sandbox": {"name": %q, "uid": %q}, "session_id": %q}`, launched.Name, launched.UID, session)))
-	if ready := state.SandboxReady; ready == nil || ready.Status != metav1.ConditionFalse || ready.Reason != "TestStarting" {
+	if ready := state.SandboxReady; ready != (Readiness{Status: metav1.ConditionFalse, Reason: "TestStarting", Message: "test message"}) {
 		t.Errorf("sandbox_ready = %+v, want the Sandbox's Ready condition", ready)
 	}
 	if status := state.Status; status == nil || status.Materialization != "SESSION_MATERIALIZATION_ACCEPTED" {

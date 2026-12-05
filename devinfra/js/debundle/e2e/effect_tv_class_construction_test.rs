@@ -15,30 +15,25 @@ fn construction_source(class: &str, construction: &str, print: &str) -> String {
 }
 
 fn construction_fixture(source: &str) -> Fixture {
-    run_fixture(FixtureOpts::new(
-        source,
-        vec![logical_module(
-            "registry",
-            &[Member::new("Registry"), Member::new("registry")],
-        )],
-    ))
+    run_fixture_with_graphs(
+        FixtureOpts::new(
+            source,
+            vec![logical_module(
+                "registry",
+                &binding_members(["Registry", "registry"]),
+            )],
+        )
+        .with_import_order(&["registry", "residual"]),
+    )
 }
 
 fn assert_construction_proved(fixture: &Fixture, case: &str) {
-    assert_inline_operation_receipt(fixture, "registry", 1, case);
-    let execution = binding_execution_report(fixture, "registry");
+    let execution = assert_inline_operation_receipt(fixture, "registry", 1, case);
     let call = &execution["binding_effect_authority"]["receipt"]["calls"][0];
     assert_eq!(call["target"]["kind"], "constructor", "{case}: {call:#}");
     let report = fixture.effect_translation_validation();
     assert_eq!(report["swapped_pairs"], 1, "{case}: {report:#}");
-    assert_eq!(
-        report["decision"]["status"], "accepted",
-        "{case}: {report:#}"
-    );
-    assert_eq!(
-        report["decision"]["scope"], "statement_order_commutation",
-        "{case}: {report:#}"
-    );
+    assert_commutation_accepted(&report, case);
 }
 
 /// The checked constructor refused this class with `check`; the
@@ -189,17 +184,16 @@ fn a_class_used_outside_construction_keeps_its_refusal() {
 #[test]
 fn a_factory_construction_is_pending_callable_construct_admission() {
     let source = "class Registry { limit = 0; }\nfunction create() { return new Registry(); }\nconst independent = 7;\nvar registry = create();\nconsole.log(independent, registry.limit);\n";
-    let fixture = run_fixture(FixtureOpts::new(
-        source,
-        vec![logical_module(
-            "registry",
-            &[
-                Member::new("Registry"),
-                Member::new("create"),
-                Member::new("registry"),
-            ],
-        )],
-    ));
+    let fixture = run_fixture(
+        FixtureOpts::new(
+            source,
+            vec![logical_module(
+                "registry",
+                &binding_members(["Registry", "create", "registry"]),
+            )],
+        )
+        .with_import_order(&["registry", "residual"]),
+    );
     assert_preserved_entry_output(&fixture, "7 0\n");
     assert_effect_verdict_pending(&fixture, "incomplete", "factory construction");
 }

@@ -2,25 +2,59 @@
 
 from __future__ import annotations
 
-from collections.abc import Set
-from typing import Self
+from collections.abc import Mapping, Set
+from enum import StrEnum
+from typing import ClassVar, Self
 
-from pydantic import Field, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+
+from agentplane.net.peertls.config import ServerTLSListener, ServiceSPIFFEID
 
 
-class Settings(BaseSettings):
-    """Fields are `AGENTPLANE_POLICY_CONTROLLER_*` environment variables; a set is written as its elements joined
-    by commas. Keep them in sync with the keys of `cmd/config.go`."""
+class ClaimOwnerKind(StrEnum):
+    SANDBOX = "sandbox"
+    SESSION = "session"
+    CONNECTION = "connection"
 
-    model_config = SettingsConfigDict(env_prefix="AGENTPLANE_POLICY_CONTROLLER_")
 
-    policy_namespace: str = Field(min_length=1, description="Namespace where the PolicySets and PolicyBindings live.")
-    subject_namespaces: Set[str] = Field(
-        min_length=1, description="Namespaces whose ServiceAccounts a PolicyBinding may bind."
+class WorkloadWriterNamespaces(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sandbox_controller: Set[str] = Field(
+        min_length=1, description="Namespaces the Sandbox Controller may manage workload registrations in."
     )
-    accounts_namespace: str = Field(
+    actions: Set[str] = Field(
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Namespaces in which Actions may manage Action-box registrations.",
+    )
+
+    @field_serializer("sandbox_controller", "actions")
+    def sorted_names(self, names: Set[str]) -> list[str]:
+        return sorted(names)
+
+
+class Settings(BaseModel):
+    """Complete non-secret settings authored in the required YAML file."""
+
+    config_file_env: ClassVar[str] = "AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE"
+    # Runtime Secret input: the URL of the Policy Controller's own PostgreSQL database.
+    database_url_env: ClassVar[str] = "AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL"
+    model_config = ConfigDict(extra="forbid")
+
+    kubernetes_enabled: bool = Field(
+        default=True, exclude_if=lambda value: value, description="Run Kubernetes reconciliation and live target reads."
+    )
+    policy_namespace: str = Field(min_length=1, description="Policy catalog namespace returned by the API.")
+    subject_namespaces: Set[str] = Field(
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Namespaces whose ServiceAccounts a PolicyBinding may bind.",
+    )
+    accounts_namespace: str | None = Field(
+        default=None,
         min_length=1,
+        exclude_if=lambda value: value is None,
         description=(
             "Namespace where ManagedServiceAccounts' ServiceAccounts are created; ServiceAccountGrants may name "
             "accounts here as well as in subject_namespaces."
@@ -28,15 +62,41 @@ class Settings(BaseSettings):
     )
     metrics_bind_address: str = Field(default=":8080", min_length=1, description="Where Prometheus metrics are served.")
     health_probe_bind_address: str = Field(
-        default=":8081", min_length=1, description="Where /healthz and /readyz are served."
+        default=":8081",
+        min_length=1,
+        description='Where /healthz and /readyz are served: a TCP address, or "fd:N" for an inherited listener.',
     )
-    grpc_bind_address: str = Field(default=":8082", min_length=1, description="PolicyService gRPC listener.")
-    grpc_audience: str = Field(default="agentplane-policy", min_length=1, description="PolicyService token audience.")
-    reader_accounts: Set[str] = Field(
-        default_factory=frozenset, description="Accounts allowed to read all policy resources."
+    grpc_tls: ServerTLSListener = Field(description="Server-authenticated TLS listener for PolicyService.")
+    reader_services: Set[ServiceSPIFFEID] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=frozenset,
+        description="Exact service SPIFFE IDs allowed to read all policy resources; requires grpc_tls.client_ca_file.",
     )
-    writer_accounts: Set[str] = Field(
-        default_factory=frozenset, description="Accounts allowed to create and revoke operator PolicyBindings."
+    writer_services: Set[ServiceSPIFFEID] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=frozenset,
+        description="Exact service SPIFFE IDs allowed to create and revoke operator policy resources; requires grpc_tls.client_ca_file.",
+    )
+    policy_manager_services: Set[ServiceSPIFFEID] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=frozenset,
+        description="Exact service SPIFFE IDs allowed to create, update and delete policy sets and bindings.",
+    )
+    claim_owners: Mapping[ServiceSPIFFEID, ClaimOwnerKind] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=dict,
+        description=(
+            "Exact service SPIFFE IDs allowed the Identity claim methods, each with the kind of claim it owns; "
+            "a claim's owner kind is derived from the caller's entry, never from a request; requires grpc_tls.client_ca_file."
+        ),
+    )
+    workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=dict,
+        description="Issuer namespaces in which each exact service SPIFFE ID may resolve workload credentials.",
+    )
+    workload_writer_namespaces: WorkloadWriterNamespaces | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
     workload_issuer: str | None = Field(
         default=None,
@@ -48,8 +108,49 @@ class Settings(BaseSettings):
         description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
     )
 
+    database_max_connections: int = Field(
+        ge=1, le=100, description="Upper bound of the Policy Controller's database connection pool."
+    )
+    binding_sweep_interval_seconds: int = Field(
+        ge=1, le=3600, description="How often to sweep policies for expiry and, in Kubernetes mode, check their owners."
+    )
+
+    @field_serializer(
+        "subject_namespaces", "reader_services", "writer_services", "policy_manager_services", "workload_namespaces"
+    )
+    def sorted_names(self, names: Set[str]) -> list[str]:
+        return sorted(names)
+
+    @field_serializer("workload_reader_namespaces")
+    def sorted_workload_reader_namespaces(self, scopes: Mapping[str, Set[str]]) -> dict[str, list[str]]:
+        return {caller: sorted(scopes[caller]) for caller in sorted(scopes)}
+
     @model_validator(mode="after")
-    def _workload_issuance_is_set_together(self) -> Self:
+    def service_client_trust(self) -> Self:
+        if (
+            self.reader_services
+            or self.writer_services
+            or self.policy_manager_services
+            or self.claim_owners
+            or self.workload_reader_namespaces
+            or self.workload_writer_namespaces
+        ) and self.grpc_tls.client_ca_file is None:
+            raise ValueError("PolicyService service allowlists require grpc_tls.client_ca_file")
+        return self
+
+    @model_validator(mode="after")
+    def kubernetes_settings(self) -> Self:
+        if self.kubernetes_enabled:
+            if not self.subject_namespaces or self.accounts_namespace is None:
+                raise ValueError("Kubernetes mode requires subject_namespaces and accounts_namespace")
+        elif self.subject_namespaces or self.accounts_namespace or self.workload_issuer or self.workload_namespaces:
+            raise ValueError("Kubernetes settings require kubernetes_enabled")
         if (self.workload_issuer is None) != (not self.workload_namespaces):
             raise ValueError("workload_issuer and workload_namespaces are set together")
+        for namespaces in self.workload_reader_namespaces.values():
+            if not namespaces or not namespaces <= self.workload_namespaces:
+                raise ValueError("each workload reader scope requires at least one issuer namespace")
+        writers = self.workload_writer_namespaces
+        if writers and not (writers.sandbox_controller | writers.actions) <= self.workload_namespaces:
+            raise ValueError("workload writer scopes require issuer namespaces")
         return self

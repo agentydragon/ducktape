@@ -6,8 +6,8 @@ from textwrap import dedent
 
 from playwright.async_api import FloatRect, Locator, Page, expect
 
-from util.testing.frontend_visual.capture import VisualPage
-from util.testing.frontend_visual.page_capture import wait_for_stable
+from testing.frontend_visual.capture import VisualPage
+from testing.frontend_visual.page_capture import wait_for_stable
 
 _SCROLL = "[data-disclosure-demo-scroll]"
 
@@ -92,7 +92,7 @@ async def _open_settings(page: Page) -> None:
 async def _select_reconnect(page: Page) -> None:
     connection = page.locator('select[name="connection"]')
     await connection.select_option(index=1)
-    await page.locator('select[name="service_account"]').select_option(label="agentplane-visual/operator-assistant")
+    await page.locator('select[name="identity"]').select_option(value="operator-assistant")
     await expect(page.locator("[data-reconnect-review]")).to_be_visible()
 
 

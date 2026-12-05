@@ -16,7 +16,8 @@ from devinfra.ci.pin_publication import (
     verified_build,
 )
 from devinfra.ci.pin_publication_test_support import RBE, SOURCE, normal, output, own_build, release, run
-from devinfra.ci.plan_releases import Release, content_tag
+from devinfra.ci.release_assets import Release
+from devinfra.ci.release_content_hash import content_tag
 
 
 def test_noop_new_source_cannot_be_overtaken_by_late_older_source_or_feature_run() -> None:

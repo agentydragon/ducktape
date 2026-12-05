@@ -10,15 +10,17 @@ use serde::{Deserialize, Serialize};
 use source_identity::SourceUnitOrdinal;
 
 use super::statement_facts::{
-    ConstructorFacts, FallbackOnlyEffects, HeapContentAccesses, HeapContentCells, SynchronousCalls,
+    CallbackFactoryBarrierFact, CallbackFactoryUseFact, ChunkFactAnalysis, ConstructorFacts,
+    DataflowOpacityCause, EffectCell, FallbackOnlyEffects, HeapContentAccesses, HeapContentCells,
+    LocalRecordFactoryPurityCertificate, ReturnedRecordUseFact, StatementFacts, SynchronousCalls,
 };
 use super::*;
-use crate::facts::sync_effects::SavedBindingEffectCoverage;
-use crate::purity::saved::{PuritySnapshot, RestoredPurities, SavedPurity};
-use crate::reports::saved::{
+use crate::facts::binding_effect_coverage::SavedBindingEffectCoverage;
+use analysis_vocabulary::report_schema::saved::{
     SavedExecutionPrecisionLoss, SavedLocalRecordFactoryRejection, SavedLocalRecordFactoryUse,
     SavedNativeOperationInputUse, SavedReentryFreeOperationUse,
 };
+use purity::saved::{PurityNodeId, PuritySnapshot, RestoredPurities};
 
 fn snapshot_bindings(
     bindings: &BTreeSet<Id>,
@@ -137,7 +139,6 @@ struct SavedHeapContentCells {
     reads: BTreeSet<SavedEffectCell>,
     writes: BTreeSet<SavedEffectCell>,
     opaque: bool,
-    observes_external_heap: bool,
 }
 
 impl SavedHeapContentCells {
@@ -147,7 +148,6 @@ impl SavedHeapContentCells {
             reads: snapshot_effect_cells(&cells.reads, ordinals)?,
             writes: snapshot_effect_cells(&cells.writes, ordinals)?,
             opaque: cells.opaque,
-            observes_external_heap: cells.observes_external_heap,
         })
     }
 
@@ -157,7 +157,6 @@ impl SavedHeapContentCells {
             reads: restore_effect_cells(self.reads, ordinals)?,
             writes: restore_effect_cells(self.writes, ordinals)?,
             opaque: self.opaque,
-            observes_external_heap: self.observes_external_heap,
         })
     }
 }
@@ -206,18 +205,31 @@ fn restore_effect_cells(
 
 #[derive(Serialize, Deserialize)]
 struct SavedFallbackOnlyEffects {
-    reads: BTreeMap<SavedBinding, crate::execution_evidence::AssumedEffectReason>,
-    rebinds: BTreeMap<SavedBinding, crate::execution_evidence::AssumedEffectReason>,
-    uninitialized_reads: BTreeMap<SavedBinding, crate::execution_evidence::AssumedEffectReason>,
+    reads: Vec<(
+        SavedBinding,
+        analysis_vocabulary::execution_evidence::AssumedEffectReason,
+    )>,
+    rebinds: Vec<(
+        SavedBinding,
+        analysis_vocabulary::execution_evidence::AssumedEffectReason,
+    )>,
+    uninitialized_reads: Vec<(
+        SavedBinding,
+        analysis_vocabulary::execution_evidence::AssumedEffectReason,
+    )>,
 }
 
 impl SavedFallbackOnlyEffects {
     fn snapshot(effects: &FallbackOnlyEffects, ordinals: &ContextOrdinals) -> Result<Self> {
         fn snapshot_reasons(
-            reasons: &BTreeMap<Id, crate::execution_evidence::AssumedEffectReason>,
+            reasons: &BTreeMap<Id, analysis_vocabulary::execution_evidence::AssumedEffectReason>,
             ordinals: &ContextOrdinals,
-        ) -> Result<BTreeMap<SavedBinding, crate::execution_evidence::AssumedEffectReason>>
-        {
+        ) -> Result<
+            Vec<(
+                SavedBinding,
+                analysis_vocabulary::execution_evidence::AssumedEffectReason,
+            )>,
+        > {
             reasons
                 .iter()
                 .map(|(binding, reason)| Ok((ordinals.snapshot_binding(binding)?, reason.clone())))
@@ -233,9 +245,13 @@ impl SavedFallbackOnlyEffects {
 
     fn restore(self, ordinals: &ContextOrdinals) -> Result<FallbackOnlyEffects> {
         fn restore_reasons(
-            reasons: BTreeMap<SavedBinding, crate::execution_evidence::AssumedEffectReason>,
+            reasons: Vec<(
+                SavedBinding,
+                analysis_vocabulary::execution_evidence::AssumedEffectReason,
+            )>,
             ordinals: &ContextOrdinals,
-        ) -> Result<BTreeMap<Id, crate::execution_evidence::AssumedEffectReason>> {
+        ) -> Result<BTreeMap<Id, analysis_vocabulary::execution_evidence::AssumedEffectReason>>
+        {
             reasons
                 .into_iter()
                 .map(|(binding, reason)| Ok((ordinals.restore_binding(binding)?, reason)))
@@ -316,6 +332,8 @@ struct SavedStatementFacts<'a> {
     calls: PositionBucketed<BTreeSet<SavedBinding>>,
     constructor: Option<SavedConstructorFacts>,
     synchronous_calls: Option<SavedSynchronousCalls<'a>>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    synchronous_prefix_effects: Option<(BTreeSet<SavedBinding>, BTreeSet<SavedBinding>)>,
     at_init_unresolved_sources: BTreeSet<SavedBinding>,
     at_init_unresolved_inline_fn: bool,
     first_order_unresolved_sources: BTreeSet<SavedBinding>,
@@ -326,10 +344,10 @@ struct SavedStatementFacts<'a> {
     havoc: Cow<'a, BTreeSet<DataflowOpacityCause>>,
     trusted_summary_discharged: Cow<'a, BTreeSet<DataflowOpacityCause>>,
     heap_contents: SavedHeapContentCells,
-    heap_one_shot_allocation: Option<SavedEffectCell>,
+    heap_one_shot_allocations: BTreeSet<SavedEffectCell>,
     deferred_heap_allocations: BTreeSet<SavedEffectCell>,
-    heap_native_integrity_uses: Cow<'a, [crate::reports::schema::NativeIntegrityUse]>,
-    purity: SavedPurity,
+    heap_native_integrity_uses: Cow<'a, [analysis_vocabulary::report_schema::NativeIntegrityUse]>,
+    purity: PurityNodeId,
     kind: StatementKind,
 }
 
@@ -364,6 +382,16 @@ impl<'a> SavedStatementFacts<'a> {
                 .as_ref()
                 .map(|calls| SavedSynchronousCalls::snapshot(calls, ordinals, purities))
                 .transpose()?,
+            synchronous_prefix_effects: fact
+                .synchronous_prefix_effects
+                .as_ref()
+                .map(|(reads, rebinds)| -> Result<_> {
+                    Ok((
+                        snapshot_bindings(reads, ordinals)?,
+                        snapshot_bindings(rebinds, ordinals)?,
+                    ))
+                })
+                .transpose()?,
             at_init_unresolved_sources: snapshot_bindings(
                 &fact.at_init_unresolved_sources,
                 ordinals,
@@ -380,11 +408,11 @@ impl<'a> SavedStatementFacts<'a> {
             havoc: Cow::Borrowed(&fact.havoc),
             trusted_summary_discharged: Cow::Borrowed(&fact.trusted_summary_discharged),
             heap_contents: SavedHeapContentCells::snapshot(&fact.heap_contents, ordinals)?,
-            heap_one_shot_allocation: fact
-                .heap_one_shot_allocation
-                .as_ref()
+            heap_one_shot_allocations: fact
+                .heap_one_shot_allocations
+                .iter()
                 .map(|cell| SavedEffectCell::snapshot(cell, ordinals))
-                .transpose()?,
+                .collect::<Result<_>>()?,
             deferred_heap_allocations: fact
                 .deferred_heap_allocations
                 .iter()
@@ -424,6 +452,15 @@ impl<'a> SavedStatementFacts<'a> {
                 .synchronous_calls
                 .map(|calls| calls.restore(ordinals, purities))
                 .transpose()?,
+            synchronous_prefix_effects: self
+                .synchronous_prefix_effects
+                .map(|(reads, rebinds)| -> Result<_> {
+                    Ok((
+                        restore_bindings(reads, ordinals)?,
+                        restore_bindings(rebinds, ordinals)?,
+                    ))
+                })
+                .transpose()?,
             at_init_unresolved_sources: restore_bindings(
                 self.at_init_unresolved_sources,
                 ordinals,
@@ -440,10 +477,11 @@ impl<'a> SavedStatementFacts<'a> {
             havoc: self.havoc.into_owned(),
             trusted_summary_discharged: self.trusted_summary_discharged.into_owned(),
             heap_contents: self.heap_contents.restore(ordinals)?,
-            heap_one_shot_allocation: self
-                .heap_one_shot_allocation
+            heap_one_shot_allocations: self
+                .heap_one_shot_allocations
+                .into_iter()
                 .map(|cell| cell.restore(ordinals))
-                .transpose()?,
+                .collect::<Result<_>>()?,
             deferred_heap_allocations: self
                 .deferred_heap_allocations
                 .into_iter()
@@ -460,46 +498,52 @@ impl<'a> SavedStatementFacts<'a> {
 #[derive(Serialize, Deserialize)]
 struct SavedSynchronousCalls<'a> {
     initializer_binding_effects:
-        Cow<'a, Option<Box<crate::reports::schema::InitializerBindingEffectsUse>>>,
+        Cow<'a, Option<Box<analysis_vocabulary::report_schema::InitializerBindingEffectsUse>>>,
+    initializer_external_effects:
+        Cow<'a, Option<analysis_vocabulary::report_schema::InitializerExternalEffectsUse>>,
     completed_initialization:
-        Cow<'a, Option<super::sync_effects::noninvoking_initialization::CompletedInitialization>>,
-    initialization_coverage_refusal:
-        Cow<'a, Option<crate::facts::OwnerInitializationCoverageRefusalReason>>,
-    root_attempt: Option<crate::facts::RootAttempt>,
+        Cow<'a, Option<super::initialization_effects::CompletedInitialization>>,
+    initialization_coverage_refusal: Cow<
+        'a,
+        Option<crate::facts::initialization_effects::OwnerInitializationCoverageRefusalReason>,
+    >,
+    root_attempt: Option<crate::facts::initialization_effects::RootAttempt>,
     evaluation_effects: Cow<'a, super::evaluation_effects::EvaluationEffects>,
     local_record_factory_uses: Vec<SavedLocalRecordFactoryUse<'a>>,
     local_record_factory_rejections: Vec<SavedLocalRecordFactoryRejection<'a>>,
-    local_record_factory_purity: Cow<'a, Option<super::LocalRecordFactoryPurityCertificate>>,
-    reads: BTreeSet<(SavedBinding, SourceUnitOrdinal)>,
-    rebinds: BTreeSet<(SavedBinding, SourceUnitOrdinal)>,
+    local_record_factory_purity: Cow<'a, Option<LocalRecordFactoryPurityCertificate>>,
+    proven_private_own_field_reads: Cow<'a, [(SourceUnitOrdinal, swc_common::Span)]>,
+    local_record_factory_heap_call: Option<swc_common::Span>,
+    reads: Vec<(SavedBinding, SourceUnitOrdinal)>,
+    rebinds: Vec<(SavedBinding, SourceUnitOrdinal)>,
     uninitialized_reads: BTreeSet<SavedBinding>,
     fallback_only: SavedFallbackOnlyEffects,
     complete: bool,
     binding_effect_coverage: SavedBindingEffectCoverage,
-    settled_array_elements: BTreeMap<SavedBinding, super::SettledElements>,
     global_object_aliases: Option<BTreeSet<SavedBinding>>,
     heap_contents: SavedHeapContentCells,
     non_assumed_heap_accesses: SavedHeapContentAccesses,
     precision_losses: Vec<SavedExecutionPrecisionLoss<'a>>,
-    native_integrity_checks: Cow<'a, [crate::reports::schema::NativeIntegrityCheck]>,
+    native_integrity_checks: Cow<'a, [analysis_vocabulary::report_schema::NativeIntegrityCheck]>,
     native_prototype_property_checks:
-        Cow<'a, [crate::reports::schema::NativePrototypePropertyCheck]>,
-    native_prefix_observations: Cow<'a, [crate::reports::schema::NativePrefixObservation]>,
-    native_integrity_uses: Cow<'a, [crate::reports::schema::NativeIntegrityUse]>,
+        Cow<'a, [analysis_vocabulary::report_schema::NativePrototypePropertyCheck]>,
+    native_prefix_observations:
+        Cow<'a, [analysis_vocabulary::report_schema::NativePrefixObservation]>,
+    native_integrity_uses: Cow<'a, [analysis_vocabulary::report_schema::NativeIntegrityUse]>,
     native_operation_input_uses: Vec<SavedNativeOperationInputUse<'a>>,
     imported_primitive_array_spread_input_uses:
-        Cow<'a, [crate::analysis_inputs::ImportedPrimitiveArraySpreadInputUse]>,
-    inference_uses: Cow<'a, [crate::analysis_provenance::InferenceUse]>,
-    callback_factory_uses: Cow<'a, [super::CallbackFactoryUseFact]>,
-    returned_record_uses: Cow<'a, [super::ReturnedRecordUseFact]>,
+        Cow<'a, [analysis_vocabulary::inputs::ImportedPrimitiveArraySpreadInputUse]>,
+    inference_uses: Cow<'a, [analysis_vocabulary::provenance::InferenceUse]>,
+    callback_factory_uses: Cow<'a, [CallbackFactoryUseFact]>,
+    returned_record_uses: Cow<'a, [ReturnedRecordUseFact]>,
     author_host_contract_uses: Vec<SavedReentryFreeOperationUse<'a>>,
     purity_disagreement: Option<SavedPurityDisagreement>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct SavedPurityDisagreement {
-    prepared: SavedPurity,
-    completed: SavedPurity,
+    prepared: PurityNodeId,
+    completed: PurityNodeId,
 }
 
 impl<'a> SavedSynchronousCalls<'a> {
@@ -510,6 +554,7 @@ impl<'a> SavedSynchronousCalls<'a> {
     ) -> Result<Self> {
         Ok(Self {
             initializer_binding_effects: Cow::Borrowed(&calls.initializer_binding_effects),
+            initializer_external_effects: Cow::Borrowed(&calls.initializer_external_effects),
             completed_initialization: Cow::Borrowed(&calls.completed_initialization),
             initialization_coverage_refusal: Cow::Borrowed(&calls.initialization_coverage_refusal),
             root_attempt: calls.root_attempt,
@@ -525,6 +570,8 @@ impl<'a> SavedSynchronousCalls<'a> {
                 .map(SavedLocalRecordFactoryRejection::snapshot)
                 .collect(),
             local_record_factory_purity: Cow::Borrowed(&calls.local_record_factory_purity),
+            proven_private_own_field_reads: Cow::Borrowed(&calls.proven_private_own_field_reads),
+            local_record_factory_heap_call: calls.local_record_factory_heap_call,
             reads: calls
                 .reads
                 .iter()
@@ -539,13 +586,6 @@ impl<'a> SavedSynchronousCalls<'a> {
             fallback_only: SavedFallbackOnlyEffects::snapshot(&calls.fallback_only, ordinals)?,
             complete: calls.complete,
             binding_effect_coverage: calls.binding_effect_coverage.snapshot(ordinals)?,
-            settled_array_elements: calls
-                .settled_array_elements
-                .iter()
-                .map(|(binding, elements)| {
-                    Ok((ordinals.snapshot_binding(binding)?, elements.clone()))
-                })
-                .collect::<Result<_>>()?,
             global_object_aliases: calls
                 .global_object_aliases
                 .as_ref()
@@ -599,6 +639,7 @@ impl<'a> SavedSynchronousCalls<'a> {
     ) -> Result<SynchronousCalls> {
         Ok(SynchronousCalls {
             initializer_binding_effects: self.initializer_binding_effects.into_owned(),
+            initializer_external_effects: self.initializer_external_effects.into_owned(),
             completed_initialization: self.completed_initialization.into_owned(),
             initialization_coverage_refusal: self.initialization_coverage_refusal.into_owned(),
             root_attempt: self.root_attempt,
@@ -606,10 +647,12 @@ impl<'a> SavedSynchronousCalls<'a> {
             purity_disagreement: self
                 .purity_disagreement
                 .map(|disagreement| -> Result<_> {
-                    Ok(crate::reports::schema::PurityCompletionDisagreement {
-                        prepared: purities.restore_value(disagreement.prepared)?,
-                        completed: purities.restore_value(disagreement.completed)?,
-                    })
+                    Ok(
+                        analysis_vocabulary::report_schema::PurityCompletionDisagreement {
+                            prepared: purities.restore_value(disagreement.prepared)?,
+                            completed: purities.restore_value(disagreement.completed)?,
+                        },
+                    )
                 })
                 .transpose()?,
             local_record_factory_uses: self
@@ -623,6 +666,8 @@ impl<'a> SavedSynchronousCalls<'a> {
                 .map(SavedLocalRecordFactoryRejection::restore)
                 .collect(),
             local_record_factory_purity: self.local_record_factory_purity.into_owned(),
+            proven_private_own_field_reads: self.proven_private_own_field_reads.into_owned(),
+            local_record_factory_heap_call: self.local_record_factory_heap_call,
             reads: self
                 .reads
                 .into_iter()
@@ -637,11 +682,6 @@ impl<'a> SavedSynchronousCalls<'a> {
             fallback_only: self.fallback_only.restore(ordinals)?,
             complete: self.complete,
             binding_effect_coverage: self.binding_effect_coverage.restore(ordinals)?,
-            settled_array_elements: self
-                .settled_array_elements
-                .into_iter()
-                .map(|(binding, elements)| Ok((ordinals.restore_binding(binding)?, elements)))
-                .collect::<Result<_>>()?,
             global_object_aliases: self
                 .global_object_aliases
                 .map(|aliases| restore_bindings(aliases, ordinals))
@@ -680,9 +720,9 @@ impl<'a> SavedSynchronousCalls<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis_inputs::ProofDependencies;
-    use crate::purity::{PurityReason, PurityRule};
-    use crate::reports::schema::PurityCompletionDisagreement;
+    use analysis_vocabulary::inputs::ProofDependencies;
+    use analysis_vocabulary::purity::{PurityReason, PurityRule};
+    use analysis_vocabulary::report_schema::PurityCompletionDisagreement;
     use std::sync::Arc;
     use swc_common::{BytePos, Span};
 
@@ -693,14 +733,20 @@ mod tests {
         let calls = SynchronousCalls::default();
         let saved = SavedSynchronousCalls::snapshot(&calls, &ordinals, &mut purities)
             .expect("default facts snapshot");
-        let mut encoded = serde_json::to_value(saved).expect("saved facts serialize");
+        let encoded = serde_json::to_value(saved).expect("saved facts serialize");
         serde_json::from_value::<SavedSynchronousCalls<'_>>(encoded.clone())
             .expect("complete saved facts deserialize");
-        encoded
-            .as_object_mut()
-            .expect("saved synchronous facts are a struct")
-            .remove("binding_effect_coverage");
-        assert!(serde_json::from_value::<SavedSynchronousCalls<'_>>(encoded).is_err());
+        for field in ["binding_effect_coverage", "proven_private_own_field_reads"] {
+            let mut missing = encoded.clone();
+            missing
+                .as_object_mut()
+                .expect("saved synchronous facts are a struct")
+                .remove(field);
+            assert!(
+                serde_json::from_value::<SavedSynchronousCalls<'_>>(missing).is_err(),
+                "missing {field}"
+            );
+        }
     }
 
     // A disagreement denotes a classifier invariant failure, so a normal
@@ -727,10 +773,10 @@ mod tests {
                     }],
                 },
             }),
-            precision_losses: vec![crate::execution_evidence::ExecutionPrecisionLoss {
+            precision_losses: vec![analysis_vocabulary::execution_evidence::ExecutionPrecisionLoss {
                 reason:
-                    crate::execution_evidence::ExecutionPrecisionLossReason::RecursiveInvocation,
-                reach: crate::execution_evidence::HavocReach::Bounded,
+                    analysis_vocabulary::execution_evidence::ExecutionPrecisionLossReason::RecursiveInvocation,
+                reach: analysis_vocabulary::execution_evidence::HavocReach::Bounded,
                 statement_ordinal: SourceUnitOrdinal(3),
                 source_location: None,
                 span: precision_loss_span,
@@ -745,13 +791,11 @@ mod tests {
         let saved = SavedSynchronousCalls::snapshot(&calls, &ordinals, &mut snapshot)
             .expect("execution facts snapshot");
         let cause_id = snapshot.snapshot(&cause);
-        let graph = snapshot.finish();
+        let graph = snapshot.encode();
         let bytes = rmp_serde::to_vec_named(&(graph, saved)).expect("ordinary encode");
-        let (graph, saved): (
-            crate::purity::saved::SavedPurityGraph,
-            SavedSynchronousCalls<'_>,
-        ) = rmp_serde::from_slice(&bytes).expect("ordinary decode");
-        let purities = graph.restore().expect("valid graph");
+        let (graph, saved): (Vec<u8>, SavedSynchronousCalls<'_>) =
+            rmp_serde::from_slice(&bytes).expect("ordinary decode");
+        let purities = RestoredPurities::decode(&graph).expect("valid graph");
         let calls = saved
             .restore(&ordinals, &purities)
             .expect("valid execution facts");

@@ -19,10 +19,11 @@ filegroup(
     ),
     visibility = [
         "//agentplane/app/frontend:__pkg__",
+        "//ai_session_archive/frontend:__pkg__",
+        "//aiquota/frontend:__pkg__",
         "//devinfra/claude/session_export/frontend:__pkg__",
         "//finance/plaid/spend/ui:__pkg__",
         "//props/frontend:__pkg__",
-        "//x/ai_session_archive/frontend:__pkg__",
     ],
 )
 
@@ -37,7 +38,6 @@ filegroup(
         "//:node_modules/@codemirror/view",
         "//:node_modules/@lezer/highlight",
         "//:node_modules/@replit/codemirror-lang-nix",
-        "//:node_modules/@types/dompurify",
         "//:node_modules/@uiw/react-codemirror",
         "//:node_modules/dompurify",
         "//:node_modules/happy-dom",
@@ -46,10 +46,10 @@ filegroup(
     ],
     visibility = [
         "//agentplane/app/frontend:__pkg__",
+        "//ai_session_archive/frontend:__pkg__",
         "//devinfra/claude/session_export/frontend:__pkg__",
         "//finance/plaid/spend/ui:__pkg__",
         "//props/frontend:__pkg__",
-        "//x/ai_session_archive/frontend:__pkg__",
     ],
 )
 
@@ -64,6 +64,20 @@ ts_config(
     name = "tsconfig",
     src = "tsconfig.json",
     visibility = ["//util/frontend/transcript:__pkg__"],
+)
+
+ts_library(
+    name = "rfb",
+    srcs = [
+        "novnc.d.ts",
+        "rfb.ts",
+    ],
+    tsconfig = ":tsconfig",
+    visibility = [
+        "//attendant/viewer:__pkg__",
+        "//platform_sessions/frontend:__pkg__",
+    ],
+    deps = ["//:node_modules/@novnc/novnc"],
 )
 
 js_library(
@@ -83,9 +97,9 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = [
         "//agentplane:__subpackages__",
+        "//ai_session_archive/frontend:__pkg__",
         "//props/frontend:__subpackages__",
         "//util/frontend/transcript:__pkg__",
-        "//x/ai_session_archive/frontend:__pkg__",
     ],
     deps = [
         ":code_block_css",
@@ -109,7 +123,8 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = [
         "//agentplane:__subpackages__",
-        "//x/ai_session_archive/frontend:__pkg__",
+        "//ai_session_archive/frontend:__pkg__",
+        "//finance/plaid/spend/ui:__pkg__",
     ],
     deps = [
         "//:node_modules/@types/react",
@@ -146,14 +161,13 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = [
         "//agentplane:__subpackages__",
+        "//ai_session_archive/frontend:__pkg__",
         "//devinfra/claude/session_export/frontend:__pkg__",
-        "//x/ai_session_archive/frontend:__pkg__",
     ],
     deps = [
         ":code_block",
         ":markdown_css",
         "//:node_modules/@mantine/core",
-        "//:node_modules/@types/dompurify",
         "//:node_modules/@types/react",
         "//:node_modules/dompurify",
         "//:node_modules/marked",
@@ -168,8 +182,8 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = [
         "//agentplane:__subpackages__",
+        "//ai_session_archive/frontend:__pkg__",
         "//util/frontend/transcript:__pkg__",
-        "//x/ai_session_archive/frontend:__pkg__",
     ],
     deps = [
         "//:node_modules/@mantine/hooks",
@@ -193,7 +207,7 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = [
         "//agentplane/app/frontend:__pkg__",
-        "//x/ai_session_archive/frontend:__pkg__",
+        "//ai_session_archive/frontend:__pkg__",
     ],
     deps = [":test_intersection_observer"],
 )
@@ -205,13 +219,13 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = [
         "//agentplane/app/frontend/actions:__pkg__",
-        "//agentplane/app/frontend/threads:__pkg__",
+        "//agentplane/app/frontend/sessions:__pkg__",
+        "//ai_session_archive/frontend:__pkg__",
         "//finance/augur/frontend:__pkg__",
         "//finance/plaid/spend/ui:__pkg__",
         "//haku/console/frontend:__pkg__",
         "//props/frontend/src/components:__pkg__",
         "//props/frontend/src/pages:__pkg__",
-        "//x/ai_session_archive/frontend:__pkg__",
     ],
 )
 
@@ -220,7 +234,19 @@ ts_library(
     testonly = True,
     srcs = ["testing/react.tsx"],
     tsconfig = ":tsconfig",
-    visibility = ["//props/frontend/src/pages:__pkg__"],
+    visibility = [
+        "//agentplane/app/frontend/actions:__pkg__",
+        "//agentplane/app/frontend/identities:__pkg__",
+        "//agentplane/app/frontend/sandboxes:__pkg__",
+        "//agentplane/app/frontend/sessions:__pkg__",
+        "//ai_session_archive/frontend:__pkg__",
+        "//aiquota/frontend:__pkg__",
+        "//devinfra/claude/session_export/frontend:__pkg__",
+        "//haku/console/frontend:__pkg__",
+        "//props/frontend/src/components:__pkg__",
+        "//props/frontend/src/pages:__pkg__",
+        "//util/frontend/transcript:__pkg__",
+    ],
     deps = [
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
@@ -273,11 +299,9 @@ vitest_test(
     tsconfig = ":tsconfig",
     deps = [
         ":markdown",
-        "//:node_modules/@mantine/core",
+        ":react_test_utils",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/vitest",
     ],
 )
@@ -334,8 +358,8 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = [
         "//agentplane:__subpackages__",
+        "//ai_session_archive/frontend:__pkg__",
         "//util/frontend/transcript:__pkg__",
-        "//x/ai_session_archive/frontend:__pkg__",
     ],
     deps = [
         ":disclosure_css",
@@ -351,8 +375,8 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = [
         "//agentplane:__subpackages__",
+        "//ai_session_archive/frontend:__pkg__",
         "//util/frontend/transcript:__pkg__",
-        "//x/ai_session_archive/frontend:__pkg__",
     ],
     deps = [
         ":code_block",

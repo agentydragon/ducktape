@@ -1,9 +1,10 @@
 import type { JSX } from "react";
 import { Badge, Code, Group, Stack, Text } from "@mantine/core";
+import { pullRequestCreated, awaitingGitHubSubmission } from "./receipts";
 
 import type { ActionPresentation } from "../presentation";
 import { definePreview, type ArgumentsPreview } from "../entry";
-import { TextBlock } from "../../../text_block";
+import { TextBlock } from "../../../ui/text_block";
 import {
   type CreatePullRequestArguments,
   pullRequestOptions,
@@ -75,9 +76,10 @@ export const createPullRequestCollapsed: ArgumentsPreview = definePreview(
 export const createPullRequestPane: ArgumentsPreview = definePreview(zCreatePullRequestArguments, CreatePullRequest);
 
 export const createPullRequestPresentation: ActionPresentation = {
+  outcome: awaitingGitHubSubmission,
   fallbackLabel: "Open GitHub pull request",
   label: createPullRequestLabel,
   pane: { collapsed: createPullRequestCollapsed, opened: createPullRequestPane },
-  details: { arguments: createPullRequestPane },
+  details: { arguments: createPullRequestPane, result: pullRequestCreated },
   offersCardDecisionButtons: offersCardDecisionButtonsPullRequest,
 };

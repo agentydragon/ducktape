@@ -5,23 +5,24 @@ import (
 	"errors"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/bootstrap"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
+	lifecycle "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/scripts"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/workspace"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/journal"
-	lifecycle "github.com/agentydragon/ducktape/agentplane/env/runtime/lifecycle"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/retained"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/workspace"
-	"github.com/agentydragon/ducktape/agentplane/env/scripts"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	cosiruntime "github.com/cosi-project/runtime/pkg/controller/runtime"
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 )
 
@@ -49,20 +50,9 @@ func TestSessionOwnerReconcilesRetainedRecord(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
-	store, err := retained.NewStore(filepath.Join(root, "sessions"), resources)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record, err := retained.NewRecord(&sessionpb.SessionSpec{
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "sandbox-uid"}, Harness: sessionpb.Harness_HARNESS_CLAUDE}}}, Cwd: root, Model: "test-model",
-	}, "echo interrupted", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Write("retained", record); err != nil {
-		t.Fatal(err)
-	}
+	resources := state.WrapCore(inmem.NewState())
+	store := newTestStore(t, root, resources)
+	writeTestRecord(t, store, "retained", sessionpb.Harness_HARNESS_CLAUDE, root, "echo interrupted")
 	failures := make(chan error, 1)
 	m, err := NewManager(withTestSessionFacilities(t, Config{
 		Context: ctx, State: resources, Store: store, WorkspaceRoot: filepath.Dir(root),
@@ -108,20 +98,9 @@ func TestSessionOwnerReportsRecoveryFailure(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
-	store, err := retained.NewStore(filepath.Join(root, "sessions"), resources)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record, err := retained.NewRecord(&sessionpb.SessionSpec{
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "sandbox-uid"}, Harness: sessionpb.Harness_HARNESS_CLAUDE}}}, Cwd: filepath.Dir(root), Model: "test-model",
-	}, "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Write("invalid", record); err != nil {
-		t.Fatal(err)
-	}
+	resources := state.WrapCore(inmem.NewState())
+	store := newTestStore(t, root, resources)
+	writeTestRecord(t, store, "invalid", sessionpb.Harness_HARNESS_CLAUDE, filepath.Dir(root), "")
 	failures := make(chan error, 1)
 	m, err := NewManager(withTestSessionFacilities(t, Config{
 		Context: ctx, State: resources, Store: store, WorkspaceRoot: root,
@@ -205,20 +184,9 @@ func TestSessionManagerLoadsOneOwnerAndPublishesRecovery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
-	store, err := retained.NewStore(filepath.Join(root, "sessions"), resources)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record, err := retained.NewRecord(&sessionpb.SessionSpec{
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "sandbox-uid"}, Harness: sessionpb.Harness_HARNESS_CLAUDE}}}, Cwd: root, Model: "test-model",
-	}, "echo setup", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Write("one-session", record); err != nil {
-		t.Fatal(err)
-	}
+	resources := state.WrapCore(inmem.NewState())
+	store := newTestStore(t, root, resources)
+	writeTestRecord(t, store, "one-session", sessionpb.Harness_HARNESS_CLAUDE, root, "echo setup")
 	publishErrors := make(chan error, 16)
 	var publicationMu sync.Mutex
 	publications := map[string][]sessionpb.SetupState{}
@@ -308,12 +276,7 @@ func TestSessionManagerLoadsOneOwnerAndPublishesRecovery(t *testing.T) {
 	if len(entries) != 1 || entries[0].GetEvent().GetSetupInterrupted() == nil {
 		t.Fatalf("durable setup recovery not recorded: %v", entries)
 	}
-	freshRecord, err := retained.NewRecord(&sessionpb.SessionSpec{
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "sandbox-uid"}, Harness: sessionpb.Harness_HARNESS_CLAUDE}}}, Cwd: root, Model: "test-model",
-	}, "echo fresh setup", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	freshRecord := newTestRecord(t, sessionpb.Harness_HARNESS_CLAUDE, root, "echo fresh setup")
 	type loadResult struct {
 		session *Session
 		err     error
@@ -350,7 +313,7 @@ func TestSessionManagerLoadsOneOwnerAndPublishesRecovery(t *testing.T) {
 	}
 	waitResult := make(chan error, 1)
 	go func() { waitResult <- fresh.waitSetup(ctx) }()
-	if err := fresh.Emit(ctx, observation(&eventpb.SetupInterrupted{}), nil); err != nil {
+	if err := fresh.Emit(ctx, harness.Observation(&eventpb.SetupInterrupted{}), nil); err != nil {
 		t.Fatal(err)
 	}
 	m.publishSession(fresh, false)
@@ -368,6 +331,170 @@ func TestSessionManagerLoadsOneOwnerAndPublishesRecovery(t *testing.T) {
 	if err := fresh.journal.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestSessionStartupDoesNotSerializeDifferentSessionLoads(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	const slowID, fastID = "a-slow-session", "b-fast-session"
+	manager := newLoadTestManager(t, ctx, slowID, fastID)
+	startSessionOwner(t, ctx, manager.state, manager)
+	openJournal := manager.openJournal
+	slowOpen := make(chan struct{})
+	releaseSlow := make(chan struct{})
+	var releaseOnce sync.Once
+	defer releaseOnce.Do(func() { close(releaseSlow) })
+	var slowOnce sync.Once
+	manager.openJournal = func(ctx context.Context, path, sourceID string) (*journal.Journal, error) {
+		if filepath.Base(filepath.Dir(path)) == slowID {
+			slowOnce.Do(func() { close(slowOpen) })
+			select {
+			case <-releaseSlow:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return openJournal(ctx, path, sourceID)
+	}
+	type result struct {
+		session *Session
+		err     error
+	}
+	startupDone := make(chan error, 1)
+	go func() {
+		startupDone <- manager.Startup(ctx)
+	}()
+	select {
+	case <-slowOpen:
+	case <-ctx.Done():
+		t.Fatal("slow Session did not reach journal open")
+	}
+	fastDone := make(chan result, 1)
+	go func() {
+		s, err := manager.Wait(ctx, fastID)
+		fastDone <- result{session: s, err: err}
+	}()
+	select {
+	case got := <-fastDone:
+		if got.err != nil || got.session == nil {
+			t.Fatalf("fast Session load = (%p, %v)", got.session, got.err)
+		}
+	case <-ctx.Done():
+		t.Fatal("fast Session load waited for the slow Session journal open")
+	}
+	releaseOnce.Do(func() { close(releaseSlow) })
+	select {
+	case err := <-startupDone:
+		if err != nil {
+			t.Fatalf("Session startup = %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("Session startup did not finish after releasing the slow journal")
+	}
+}
+
+func TestConcurrentLoadsOfSameSessionOpenJournalOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	manager := newLoadTestManager(t, ctx, "shared-session")
+	openJournal := manager.openJournal
+	openStarted := make(chan struct{})
+	releaseOpen := make(chan struct{})
+	var releaseOnce sync.Once
+	defer releaseOnce.Do(func() { close(releaseOpen) })
+	var openOnce sync.Once
+	var openCount atomic.Int32
+	manager.openJournal = func(ctx context.Context, path, sourceID string) (*journal.Journal, error) {
+		openCount.Add(1)
+		openOnce.Do(func() { close(openStarted) })
+		select {
+		case <-releaseOpen:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return openJournal(ctx, path, sourceID)
+	}
+
+	const callers = 8
+	start := make(chan struct{})
+	ready := make(chan struct{}, callers)
+	results := make(chan *Session, callers)
+	errs := make(chan error, callers)
+	for range callers {
+		go func() {
+			ready <- struct{}{}
+			<-start
+			s, err := manager.load(ctx, "shared-session")
+			results <- s
+			errs <- err
+		}()
+	}
+	for range callers {
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			t.Fatal("load caller did not reach the start barrier")
+		}
+	}
+	close(start)
+	select {
+	case <-openStarted:
+	case <-ctx.Done():
+		t.Fatal("Session journal open did not start")
+	}
+	releaseOnce.Do(func() { close(releaseOpen) })
+	var owner *Session
+	for range callers {
+		select {
+		case got := <-results:
+			if owner == nil {
+				owner = got
+			} else if got != owner {
+				t.Fatal("concurrent loads returned different Session owners")
+			}
+		case <-ctx.Done():
+			t.Fatal("concurrent Session loads did not finish")
+		}
+		select {
+		case err := <-errs:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal("concurrent Session load returned no result")
+		}
+	}
+	if got := openCount.Load(); got != 1 {
+		t.Fatalf("journal open count = %d, want 1", got)
+	}
+}
+
+func newLoadTestManager(t *testing.T, ctx context.Context, ids ...string) *Manager {
+	t.Helper()
+	root := t.TempDir()
+	resources := state.WrapCore(inmem.NewState())
+	store := newTestStore(t, root, resources)
+	for _, id := range ids {
+		writeTestRecord(t, store, id, sessionpb.Harness_HARNESS_CLAUDE, root, "")
+	}
+	manager, err := NewManager(withTestSessionFacilities(t, Config{
+		Context: ctx, State: resources, Store: store, WorkspaceRoot: filepath.Dir(root),
+		OnChange: func() {}, OnError: func(err error) {
+			if err != nil {
+				t.Errorf("Session manager: %v", err)
+			}
+		},
+		ReconcileConcurrency: 16,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := manager.Close(); err != nil {
+			t.Errorf("close Session manager: %v", err)
+		}
+	})
+	return manager
 }
 
 type failAcknowledgementModifyOnce struct {
@@ -388,20 +515,9 @@ func TestReopenRetryKeepsCOSIIngressAcknowledgementAfterJournalReopened(t *testi
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	resources := &failAcknowledgementModifyOnce{State: state.WrapCore(namespaced.NewState(inmem.Build))}
-	store, err := retained.NewStore(filepath.Join(root, "sessions"), resources)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record, err := retained.NewRecord(&sessionpb.SessionSpec{
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "sandbox-uid"}, Harness: sessionpb.Harness_HARNESS_CLAUDE}}}, Cwd: root, Model: "test-model",
-	}, "echo retained setup", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Write("reopen-session", record); err != nil {
-		t.Fatal(err)
-	}
+	resources := &failAcknowledgementModifyOnce{State: state.WrapCore(inmem.NewState())}
+	store := newTestStore(t, root, resources)
+	record := writeTestRecord(t, store, "reopen-session", sessionpb.Harness_HARNESS_CLAUDE, root, "echo retained setup")
 	directory, err := store.Directory("reopen-session")
 	if err != nil {
 		t.Fatal(err)
@@ -523,20 +639,9 @@ func TestReopenRetryKeepsCOSIIngressAcknowledgementAfterJournalReopened(t *testi
 func TestCodexExitBeforeProcessInstall(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
-	store, err := retained.NewStore(filepath.Join(root, "sessions"), resources)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record, err := retained.NewRecord(&sessionpb.SessionSpec{
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "sandbox-uid"}, Harness: sessionpb.Harness_HARNESS_CODEX}}}, Cwd: root, Model: "test-model",
-	}, "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Write("codex-session", record); err != nil {
-		t.Fatal(err)
-	}
+	resources := state.WrapCore(inmem.NewState())
+	store := newTestStore(t, root, resources)
+	record := writeTestRecord(t, store, "codex-session", sessionpb.Harness_HARNESS_CODEX, root, "")
 	directory, err := store.Directory("codex-session")
 	if err != nil {
 		t.Fatal(err)
@@ -549,7 +654,7 @@ func TestCodexExitBeforeProcessInstall(t *testing.T) {
 	s := newSession(sessionDependencies{
 		environmentState: func() Environment { return Environment{IncarnationUID: "test-incarnation"} },
 		ctx:              ctx, state: resources, store: store,
-		changed: func() {}, fail: func(err error) { t.Error(err) }, publish: func(*Session, bool) {},
+		changed: func() {}, summaryChanged: func() {}, fail: func(err error) { t.Error(err) }, publish: func(*Session, bool) {},
 	}, "codex-session", record, j)
 	attachment := s.appServerAttachment()
 	s.mu.Lock()

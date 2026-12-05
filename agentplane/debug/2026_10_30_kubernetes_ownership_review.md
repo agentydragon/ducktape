@@ -27,17 +27,17 @@ Fix: identify Sandbox lifecycle ownership independently of the controller flag, 
 
 `agentplane/action_service/sandbox/inventory.go:318` checks caller labels, then deletes by name with no UID precondition. `agentplane/app/go/policyaccess/policyaccess.go:215` likewise checks provenance and deletes without UID/resourceVersion guards. A same-name replacement between check and delete is not covered by the ownership decision. A same-UID provenance change also matters for operator revocation.
 
-Fix: UID-bound deletes; use resourceVersion where the authorization depends on mutable labels/provenance. Tests replace or relabel the object between read and delete and require refusal. `agentplane/runner_gateway/environments/internal/management/access.go` demonstrates UID+resourceVersion deletion.
+Fix: UID-bound deletes; use resourceVersion where the authorization depends on mutable labels/provenance. Tests replace or relabel the object between read and delete and require refusal. `agentplane/environments/internal/service/management/access.go` demonstrates UID+resourceVersion deletion.
 
 ### C — Controller reads connection Leases without checking Sandbox ownership
 
-`agentplane/sandbox_controller/controller.go:320` retrieves the expected Lease name and returns annotations without checking its Sandbox owner UID, API or deletion state. Gateway writers reject foreign Leases, but controller lifecycle readers do not. A collision can affect bootstrap, suspend holds, quiescence and verified-contact decisions even while Gateway refuses to adopt it.
+`agentplane/environments/internal/controller/controller.go:320` retrieves the expected Lease name and returns annotations without checking its Sandbox owner UID, API or deletion state. Gateway writers reject foreign Leases, but controller lifecycle readers do not. A collision can affect bootstrap, suspend holds, quiescence and verified-contact decisions even while Gateway refuses to adopt it.
 
 Fix: validate ownership at the common runnerLease read boundary; expose a conflict rather than interpret foreign annotations. Validate pending/expired/verified state separately. Test previous Sandbox UID, foreign API/kind, missing owner and deletion. PR #13040 repairs claim/contact interpretation but does not add this owner check.
 
 ### D — VMI discovery trusts owner name/kind without VM identity
 
-`agentplane/sandbox_controller/vm.go:36` accepts a VMI whose controller owner is named like the Sandbox VM, without verifying API version, VM UID or the VM-to-Sandbox chain. It can publish an unrelated/stale launcher's incarnation and wait on an unrelated VMI during teardown. Gateway's `gateway/peer.go` performs a substantially stronger chain check, so the components can disagree.
+`agentplane/environments/internal/controller/vm.go:36` accepts a VMI whose controller owner is named like the Sandbox VM, without verifying API version, VM UID or the VM-to-Sandbox chain. It can publish an unrelated/stale launcher's incarnation and wait on an unrelated VMI during teardown. Gateway's `gateway/peer.go` performs a substantially stronger chain check, so the components can disagree.
 
 Fix: validate the full chain when the VM exists. Define the orphan/deleting-VM case explicitly using recorded identity; do not recover identity by name alone. Test same-name foreign VM, stale VM UID, wrong API, and VM deletion before VMI disappearance.
 
@@ -49,7 +49,7 @@ Fix: include the observed UID and choose optimistic version checking where requi
 
 ### F — Dispatcher ownership validation is weaker than Gateway's
 
-`agentplane/runner_gateway/dispatcher/ownership.go:45` checks only owner kind and UID, while Gateway's `gateway/records.go:247` checks API version, kind, name and UID. Dispatcher acquisition also does not reject deletionTimestamp before attempting ownership. Kubernetes UID uniqueness reduces accidental aliasing but does not make malformed owner references a valid ownership contract.
+`agentplane/session_dispatcher/dispatcher/ownership.go:45` checks only owner kind and UID, while Gateway's `gateway/records.go:247` checks API version, kind, name and UID. Dispatcher acquisition also does not reject deletionTimestamp before attempting ownership. Kubernetes UID uniqueness reduces accidental aliasing but does not make malformed owner references a valid ownership contract.
 
 Fix: use explicit complete owner validation and reject terminating coordination objects; retain DB-generation fencing. Test wrong API/name, deleting Lease, and recreated Lease UID.
 

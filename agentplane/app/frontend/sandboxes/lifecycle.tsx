@@ -2,23 +2,24 @@ import { type JSX, useEffect, useRef, useState } from "react";
 /**
  * The lifecycle controls the sandbox list and the sandbox page share: the suspend/resume button,
  * and deletion, which the API takes only from a suspended sandbox
- * (`agentplane/runner_gateway/environments/internal/management/access.go`). The rule is restated here so the UI offers the
+ * (`agentplane/environments/internal/service/management/access.go`). The rule is restated here so the UI offers the
  * action when it will be accepted, not so it enforces anything.
  */
 import { ActionIcon, Alert, Button, Checkbox, Group, List, Modal, Stack, Text, Tooltip } from "@mantine/core";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import type { Identity } from "../../../policy/v1/policy_service_pb";
 import type { EnvironmentTarget } from "../../../proto/identity_pb";
-import type { Session } from "../../../runner_gateway/dispatcher/session_dispatcher_pb";
-import { displayableError } from "../client";
-import { deleteIdentity, listIdentitySessions, type DeleteOutcome } from "../identities/client";
+import type { Session } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { displayableError } from "../transport/client";
+import { deleteIdentity, type DeleteOutcome } from "../identities/client";
+import { listIdentitySessions } from "../sessions/session_client";
 import { identityOrigin } from "../identities/origin";
 import { remainingIdentityReferences } from "../identities/references";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
 import { deleteEnvironment } from "./client";
-import { sandboxOperatingMode, sandboxPhase } from "../sandbox_status";
-import { IconPlayerPause, IconPlayerPlay } from "../icons";
+import { sandboxOperatingMode, sandboxPhase } from "./sandbox_status";
+import { IconPlayerPause, IconPlayerPlay } from "../ui/icons";
 
 export const DELETE_NEEDS_SUSPENDED = "Suspend the sandbox before deleting it";
 

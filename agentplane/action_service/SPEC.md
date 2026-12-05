@@ -14,6 +14,18 @@ The public `LinkageService` gRPC API completes MCP OAuth callbacks and returns t
 Document. It requires no bearer: callback state is a single-use, expiring capability and the metadata is public.
 The app and MCP edge present these operations over HTTP at the public protocol boundary.
 
+## Configuration
+
+`AGENTPLANE_ACTIONS_CONFIG_FILE` names the required YAML file. Unknown keys and multiple documents
+are refused; scalar and nested environment variables do not override static settings. The Python
+`Settings` model describes the complete non-secret file rendered by the deployment.
+
+The database URL comes only from `AGENTPLANE_ACTIONS_DATABASE_URL`; the VAPID key comes only from
+`AGENTPLANE_ACTIONS_WEB_PUSH__PRIVATE_KEY_PEM`. MCP OAuth client IDs may use `client_id_file` to
+read an existing projected Secret instead of a literal `client_id`. A server selects exactly one
+of those sources or shared CIMD. Startup reads these inputs and validates the effective configuration
+before serving.
+
 ## Metrics
 
 The Action Service exports an OAuth token-request histogram over OTLP with seconds, operation and
@@ -35,12 +47,17 @@ The service applies Goose migrations before opening listeners or starting worker
 the environment's rolling deployment profile, and a startup probe waits for migration and service
 initialization before normal health checks begin. Goose serializes concurrent starts with its
 PostgreSQL session lock. Schema changes must remain compatible with old and new replicas during a
-roll. Version 7 creates the typed schema for a fresh database or adopts a complete version 6
-schema without rewriting data. Version 8 adds nullable caller UID provenance without rewriting
-requests; NULL means the caller incarnation is unknown. During a rolling update, older writers may
-still insert NULL; new readers preserve it as unknown. Older and incomplete schemas are rejected;
-existing Goose history remains intact. A database created at version 8 requires a version-8-aware
-rollback image or a coordinated restore.
+roll. Version 10 creates the typed schema for a fresh database or adopts a completed version 9
+schema without rewriting data. Older and incomplete schemas are rejected; existing Goose history
+remains intact. A database created at version 10 requires a version-10-aware rollback image or a
+coordinated restore.
+
+Version 12 adds nullable delegated actor snapshots and typed Session or Connection/grant UUID
+columns. It does not backfill or refuse existing receipts. Absence denotes a direct call or an
+admitting writer that predates attribution recording, including older replicas writing NULL during a
+roll; readers never infer missing proof. The migration runs at ordinary service startup. Rollback
+uses the prior image against the additive schema and preserves the new columns and receipts; older
+writers continue inserting NULL. No schema downgrade or data deletion is needed.
 
 ## Built-in input contracts
 
@@ -58,21 +75,33 @@ lowers those maxima. Both profiles derive from the same typed input contract.
 
 Go and Python Sandbox Action names are generated from a shared JSON Schema enum. Externally
 supplied MCP schemas and policy-authored argument schemas retain their own JSON Schema contracts.
+The Action Service compiles `pattern` and `patternProperties` in Unicode-aware ECMAScript mode.
+An MCP tool whose input schema is a JSON object but cannot be compiled remains available with an
+input schema warning: Agentplane forwards object arguments without checking that tool schema at
+admission or execution. The backend may validate them. Policy schemas and built-in input contracts
+remain enforced. Action reads report a typed input-schema validation status: enforced, not enforced
+with a compile-failed reason, or unknown. Missing status means unknown. Group inspection and the MCP
+servers page derive warnings from this status. Warnings clear when discovery observes a usable schema.
+The `argument_pattern_budget_seconds` setting (1 second by default) bounds the pattern matches of
+one schema check. Checks of one schema that has patterns run one at a time; waiting for an earlier
+check is bounded by the caller's own deadline, not by this budget. If a compiled pattern exceeds the
+budget or the matcher fails, Action Service refuses the schema check. Admission returns
+`UNAVAILABLE` and execution records `INTERNAL` before contacting the backend. An evaluation failure
+during compilation makes the MCP tool unavailable.
 
 ## Caller admission and Connection authority
 
-A workload caller is a Kubernetes ServiceAccount carrying the label
-`agentplane.allegedly.works/use-action-service: "true"` in a configured caller namespace, or,
-by SVID only, an `Identity` of the policy namespace.
-The shared TLS RPC listener on 8080 verifies an agentplane Runtime SVID with explicit
-clientAuth against the trust-manager roots. It resolves the exact live Sandbox UID and accepted
-credential to the subject the credential names: a ServiceAccount and its canonical UID, or an
-Identity and its UID, read live and fenced on that UID. The sidecar originates TLS
-through the central proxy's opaque CONNECT; the proxy supplies no identity. Native gRPC runs
-the same Gate. Bearer headers cannot replace the certificate
-peer; deleted Sandboxes, stale credentials and invalid leaves fail before a handler runs.
-ActionService admits SVIDs; operator RPCs on the same listener retain their OIDC verifier and
-refuse Sandbox certificates. Linkage callbacks retain their single-use state authorization.
+The shared TLS listener admits workload Identity SVIDs and exact service SPIFFE IDs. A workload
+certificate resolves to the live Identity incarnation named by its WorkloadCredential, and requires
+a live PolicyBinding. Owned workloads retain their existing incarnation checks; a standing workload
+requires no Sandbox or Pod. The service reads every Identity through PolicyService (required `policy_service`
+setting). Service certificates supply no workload, ServiceAccount or Pod proof.
+Kubernetes bearer tokens are refused, including valid tokens for the former audience. No TokenReview
+client is constructed for receiver admission. `reader_accounts` and `connection_delegation_actor` are
+not accepted receiver settings. The shared listener schema has one authentication mode, `spiffe`, and
+refuses any other mode while decoding, so a `kubernetes_bearer` entry stops startup rather than
+granting nothing.
+Operator RPCs retain their separately verified OIDC contract and explicit service-plus-OIDC exception.
 
 The Gate admits only explicitly listed full gRPC method names; any other method is denied before
 its handler runs. ActionService methods use workload admission, while OperatorActionService,
@@ -81,29 +110,82 @@ Health methods remain public. Linkage methods remain bearer-free because the cal
 single-use state itself and the client metadata document is public. A new RPC stays denied until it
 is assigned an explicit boundary.
 
-On the same listener, a Kubernetes token proves that account directly through TokenReview for the configured audience.
-The resolver requires an allowed namespace and ServiceAccount UID; Actions accepts tokens with or without a Pod binding. A supplied
-Pod binding must have exactly one name and UID. An external MCP bearer proves an active
-Connection grant whose currently bound account is admitted by the same label. Nothing is admitted
-before the ServiceAccount watch has synced. Missing or unlabeled accounts cannot submit Actions.
+Operator integration summaries use only the saved request UUID. GitHub resolves up to eight distinct label names from a recorded issue update through the linked MCP server and returns their colors. Gmail reads thread subjects for
+recorded thread reads, relabeling, draft replies and search results. Its resource summary reads
+draft and message subjects, label names and filter rules. For message and thread receipts, Gmail
+resolves label IDs in the successful saved result after verifying that the current mailbox
+contains the exact message or thread. Draft replacements and deletions, label changes and filter
+deletions look up the target only while approval is pending. Tana reads node and
+workspace names for supported Actions using an allowlist of recorded ID fields. Tana's
+`list_workspaces` has no filter, so the service returns only the workspace named in the saved
+request. The service uses fixed read tools and tries up to eight distinct IDs within its shared
+two-second lookup budget. It omits unavailable results. These reads create no Action request,
+Decision or Execution. Provider metadata can change later. The original IDs stay on the receipt.
 
-The operator can inspect Connections, rename them, rebind them to an eligible ServiceAccount, and
-unbind them. Updates carry the reviewed version; an already-unbound Connection returns unchanged.
-A Connection's UUID survives rename and rebind; names need not be unique. Each grant retains its original caller and immutable grant
-revision, while future requests from its existing token act as the Connection's current bound
-account. Rebinding does not require issuing another token.
+`GetGitHubPushFilesPreview` resolves the recorded target branch of a pending `github.push_files`
+request through the linked GitHub MCP server. It then reads up to eight distinct, unambiguous
+paths at that commit under the same two-second budget. The response includes only verified text
+up to 64 KiB per file. A missing branch or file, unreadable content, or changed approval state
+leaves the comparison unavailable. GitHub can move the branch before execution.
+
+`GetGoogleCalendarEventPreview` takes the UUID of a pending Calendar Action. For an explicit
+calendar ID it requests `list_events` with a one-event limit and returns only the page's calendar
+title and requested ID. A get, update, delete or list-instances request also looks up its event or
+series with one `get_event`, projecting identity, title, provider link, time and scope. Both reads
+use the execution credential and share a two-second budget. IDs come from the stored arguments.
+An unavailable preview leaves the recorded ID visible. Receipts use recorded data, including the
+calendar title that `list_events` returns.
+
+`GetGrocyReferenceSummaries` resolves exact numeric references from pending Grocy SF requests.
+It reads only the types and fields defined for each supported tool, using `entities_get` and
+`stock_entries_list` within the same two-second lookup budget. Product edit and shopping-item
+edit or remove previews include current values for the referenced records. The Grocy server
+resolves shopping-item names from the exact linked product, list and unit during the item read.
+The preview reads up to 32 product-edit items and batches exact IDs by entity type. For those
+product edits it resolves an old linked name only if the Action changes or clears that field.
+Name-only product requests show the supplied name and proposed fields. Once a request leaves
+pending review, the UI uses the names and identifiers in its saved inputs and result.
+
+An external MCP
+bearer is resolved by the edge to an active grant and Connection bound to an exact live Identity;
+the edge delegates as its own component caller and carries typed Connection/grant provenance. It
+does not mint or forward a workload ServiceAccount token. Nothing is admitted before the relevant
+identity watch has synced.
+
+The operator can inspect Connections, rename them, bind or unbind them to an eligible Identity, and
+review their grants. Updates carry the reviewed version; an already-unbound Connection returns
+unchanged. A Connection's UUID survives rename and rebind; names need not be unique. Each grant
+retains its original caller and immutable grant revision, while future requests from its existing
+token act as the Connection's current bound Identity incarnation. Rebinding does not require issuing
+another token.
 
 A grant is created active in the transaction that issues its OAuth tokens. Reconnect revokes the
-previous grants and creates a new revision. Unbind, revocation, or loss of the current account's
+previous grants and creates a new revision. Unbind, revocation, or loss of the bound Identity's live
 admission refuses subsequent MCP authority resolution. Revoking an old grant cannot revoke its
 replacement, and no Connection or grant history is deleted.
 
-The core receives a ServiceAccount principal and has no Connection authority or grant provenance.
-At admission it stores the authentication-verified UID beside the ServiceAccount's namespace and name.
-The UID pins the exact account incarnation in receipts and execution payloads. Requests whose
-admitting writer did not store a UID remain explicitly unknown, including writes by older replicas
-during a roll. The service never looks up a same-name live account to fill it in, and a
-caller-delegating executor must refuse those requests.
+The core receives a direct workload Identity or an explicitly granted service principal. The
+delegated MCP path preserves the edge service actor independently of its effective Identity caller.
+The core retains the authenticated delegating actor and typed Connection/grant provenance on
+its admission receipt, alongside the effective caller incarnation. It does not resolve or own
+Connections, and correlation grants no authority. A service actor is its exact certificate SPIFFE ID;
+historical receipts retain their recorded legacy ServiceAccount incarnation and Pod binding.
+The receipt also supports typed central Session UUID provenance; accepting a Session-delegated call
+requires a separate method grant. The effective caller alone governs policy, ownership and idempotency,
+and is carried into execution payloads. Attribution comes only from the admitted context, never Action
+arguments or the current receipt reader. Direct calls carry no delegated actor or provenance. Requests
+whose admitting writer did not store the required incarnation remain explicitly unknown, including
+writes by older replicas during a roll. The service never looks up a same-name live subject to fill
+it in, and a caller-delegating executor must refuse requests whose required caller proof is absent.
+
+The optional `session_delegation_service` setting admits only the Central Sampler's exact service
+SVID, `spiffe://agentplane/central-sampler`, on `ListActionGroups`, `SubmitActionRequest`,
+`ListActionRequests`, `GetActionRequest`, and `WatchActionRequest`. These calls require typed Session
+provenance and a live effective Identity; the sampler gains no direct read, caller, or operator role.
+Its admitted service actor and Session UUID are retained as optional receipt attribution, while the
+effective Identity remains the owner and policy subject. The setting is disabled by default and
+requires listener SPIFFE client trust. It is a separate admission map: the MCP edge keeps its
+Connection-only methods and cannot use Session provenance.
 
 An Identity caller is admitted while a live `PolicyBinding` of the policy namespace names its
 Identity incarnation, whether or not the binding grants an Action rule; the index answers only
@@ -111,35 +193,39 @@ while that Identity of that UID exists, and a watch rechecks it before every fra
 a service reader. It is recorded by name and UID on its requests and cancellation events, and owns,
 reads, cancels and spends idempotency keys by incarnation: a later Identity of the same name shares
 nothing with it, as it shares none of its bindings. Its policy is the bindings naming its Identity.
-`orchestration_v1` launches, which act as the calling ServiceAccount, refuse an Identity's request
-with `caller_not_service_account`. `session_delegation` forwards it as that Identity incarnation,
-which Dispatcher and History authorize as the Identity's own workload; the Environment Service
-admits no Identity caller and refuses it, and Dispatcher refuses its `sessions/create`. MCP groups
-run it, and a `pod` group gives it boxes of its own. A request a newer release recorded for a caller kind this one does not know names no
-caller in its receipt, is no workload's, and the executors that act as the caller refuse it.
+`orchestration_v1` can launch for an Identity caller and records that caller on the resulting
+resources. `session_delegation` forwards the exact Identity incarnation, which Dispatcher and
+History authorize as the Session's workload. Environment inventory reads admit an Identity caller;
+explicit `ResumeEnvironment` remains limited to the configured direct Pod-bound operator, while
+automatic Identity wake uses the existing `resumePolicy.allowOwnServiceAccount` target setting.
+Dispatcher still refuses an Identity caller's `sessions/create`. MCP groups run for the Identity,
+and the `sandbox` group gives it boxes of its own. A request a newer release recorded for a caller
+kind this one does not know names no caller in its receipt, is no workload's, and the executors that
+act as the caller refuse it.
 
-Ownership reads, PolicySet subject matching, and submission idempotency remain scoped by the
-ServiceAccount namespace and name for a ServiceAccount caller. A same-name replacement therefore shares the existing read and
-idempotency scope: it can read the retained request and reusing its key is refused, while that
-request still carries its original UID and does not become a request from the replacement account.
-Connections acting as the same account share its receipt reads; different accounts remain isolated.
-Rebinding changes only future submissions, not the account identity recorded on an existing Action.
+Ownership reads, PolicySet subject matching and submission idempotency for direct ServiceAccount
+callers remain scoped by the ServiceAccount namespace and name. A same-name replacement therefore
+shares that existing read and idempotency scope: it can read the retained request and reusing its
+key is refused, while that request still carries its original UID and does not become a request
+from the replacement account. MCP Connections resolve to their current effective Identity; callers
+with the same Identity incarnation share receipt reads and idempotency, while a different
+incarnation remains isolated. Rebinding never rewrites the caller recorded on an existing Action.
 Revoking a Connection stops further requests; it does not cancel an Action the core has already
 accepted. Decisions stay linked to their ActionRequest rather than duplicating its caller identity;
 caller-authored event actors record their verified UID when known.
 
 ## Action policies
 
-A `PolicySet` holds typed policies as `action_auto_approve` rules; a `PolicyBinding` joins one
-subject -- a namespaced ServiceAccount, which is what a workload's Pod runs as and what an external
-Connection acts as -- to sets by name, optionally until `expiresAt`. Both are namespaced Kubernetes
-objects the service watches in its configured policy namespace. Labeled caller ServiceAccounts are
-watched independently in configured caller namespaces, so a binding can target an account outside
-the policy namespace. The service reads `spec` only. A set with a rule that does not parse
-contributes nothing; a set a binding names that is missing or refused does not stop its other sets
-from granting. The service reports which in the binding's `ActionsReady` condition, beside the other
-readers' conditions, and never judges a binding's `expiresAt`: the Policy Controller deletes an
-expired binding.
+A `PolicySet` holds typed policies as `action_auto_approve` rules; a `PolicyBinding` joins either
+an Identity or a namespaced ServiceAccount subject to sets by name, optionally until `expiresAt`.
+Both are namespaced Kubernetes objects the service watches in its configured policy namespace.
+Every caller is an Identity: workload and MCP Connection bindings name Identities, and a
+ServiceAccount subject admits no caller. The rule parser reads `PolicySet.spec`. A set with a rule that does
+not parse contributes nothing; a set a binding names that is missing or refused does not stop its other sets
+from granting. The operator's Action policy view reports the missing and refused sets beside the
+resolved sets and effective rules. These diagnostics come from the same current resolution as
+admission; the Action Service does not persist a readiness condition. It never judges a binding's
+`expiresAt`: the Policy Controller deletes an expired binding.
 
 Five policy kinds exist. `exact_actions` matches a listed Action by name alone; `argument_schema`
 also requires the arguments to satisfy a JSON Schema with plain JSON Schema semantics, so
@@ -157,14 +243,15 @@ anything else matches nothing and stays on the human path. This version decides 
 `action_auto_approve` rules only; there is no deny form.
 
 Policies are evaluated once, at admission, against the objects as the service holds them then:
-the caller's bindings, whose subject is matched from the ServiceAccount the bearer
-proved -- the one its Pod runs as, or the one its Connection acts as -- and never from any request
-field, the
-existing valid sets they name, and the first `action_auto_approve` policy that matches. A match
-auto-approves with an Execution; no match leaves the request on the human path; until the watch
-has synced, every caller is human-only. A later edit, expiry or deletion changes the next Action's
-Decision, not this one's; dispatch re-checks only caller authority. The Decision records the
-bindings with their resource versions, the sets with their generations, and the matching policy.
+the caller's bindings, whose subject is matched from the verified direct caller or the effective
+Identity on a delegated MCP request, and never from an untrusted request field; the existing valid
+sets they name; and the first `action_auto_approve` policy that matches. A match
+auto-approves with an Execution. No match leaves the request on the human path. A pattern
+evaluation failure stops the policy chain and leaves the request on the human path, or refuses a
+`decided_only` request before persistence. Until the watch has synced, every caller is human-only.
+A later edit, expiry or deletion changes the next Action's Decision. Dispatch re-checks only caller
+authority. The Decision records bindings with their resource versions, sets with their generations,
+and the matching policy.
 A Decision names exactly one decider: an operator, with the operator's note, or a policy, with its reason code,
 description and evidence. A reason code this release does not name reads as `REASON_CODE_UNKNOWN`.
 The request is persisted only once evaluation has finished, together with any auto-decision, so a
@@ -183,14 +270,14 @@ named subject.
 
 `WatchActionPolicy` uses the same subject and viewer rules as `GetActionPolicy`. It sends the current
 policy followed by changed snapshots, including changes in the index's availability; intermediate
-states may be coalesced. Reconnection starts with a fresh snapshot. The service rechecks the bearer
+states may be coalesced. Reconnection starts with a fresh snapshot. The service rechecks the credentials
 while the stream is idle and before each frame; it does not impose a fixed watch lifetime.
 
 ## External OAuth consent
 
 An enrollment names one validated OAuth authorization and expires within fifteen minutes. Its
 first authenticated preview pins it to that operator's issuer and subject. That operator can
-approve an eligible ServiceAccount and either a new Connection name or an explicitly confirmed
+approve an eligible Identity and either a new Connection name or an explicitly confirmed
 existing Connection and its reviewed version. Denial grants no authority. A different operator
 cannot inspect or decide the enrollment; browser identity does not supply authority.
 
@@ -255,9 +342,9 @@ periodic state-query fallback.
 ## MCP edge request path
 
 The standalone MCP edge serves the external `/mcp` and OAuth protocol endpoints and owns
-ConnectionService. It resolves an external bearer to the Connection's currently bound
-ServiceAccount, then calls Action Service with that workload identity. Action Service does not
-serve the external MCP or OAuth endpoints.
+ConnectionService. It resolves an external bearer to the Connection's current Identity and calls
+Action Service as its own component caller with the delegated Identity and typed Connection/grant
+provenance. Action Service does not serve the external MCP or OAuth endpoints.
 
 The edge exposes a generic MCP frontend backed by Action Service, with the same catalog,
 admission, Decision, Execution, and receipt authority as its gRPC interface. Its fixed tools
@@ -281,17 +368,21 @@ and Connection state; the Action Service separately authenticates the workload i
 its core calls. Operator bearers, unexchanged credential placeholders, and caller-supplied
 identity/policy claims cannot acquire this authority. An Origin header does not grant authority or
 categorically disqualify a caller. Browser cookies are not authentication on this endpoint.
-Clients may use DCR registration or HTTPS Client ID Metadata Documents (CIMD).
-Neither registration nor metadata discovery is authority. Consent binds one labeled caller
-ServiceAccount and named Connection to the validated authorization interaction and approving
-operator; upstream issuer/subject must match the explicit operator mapping before token issuance.
+Clients may use DCR registration or HTTPS Client ID Metadata Documents (CIMD). The edge's
+authorization server metadata advertises CIMD support and public-client token authentication
+(`none`); Claude requires both before it selects CIMD. Neither registration nor metadata discovery
+is authority. Consent binds one eligible Identity and named Connection to the validated
+authorization interaction and approving operator; upstream issuer/subject must match the explicit
+operator mapping before token issuance.
 One consent permits at most one token family. Ambiguous post-claim issuance requires fresh
 authorization.
 
 Refresh and bearer admission resolve current canonical grant validity and the current Connection
-binding. External receipts and idempotency are ServiceAccount-scoped. Connections retain their grant
-history; accepted Actions retain their submitting account independently of later Connection changes.
-In-cluster Actions RPCs use live ServiceAccount authentication; workload tokens
+binding. External receipts and idempotency are scoped to the delegated Identity incarnation.
+Connections retain their grant history; accepted Actions retain their submitting caller
+independently of later Connection changes.
+In-cluster Actions RPCs use exact service SPIFFE ID authentication for component calls and SVID
+Identity authentication or delegated Identity authority for workload calls; workload tokens
 do not authenticate to `/mcp`. Neither path accepts operator credentials as a caller bypass. OAuth protocol state is durable across replacement and replicas. Recoverable upstream refresh
 tokens are stored in the service database; issued opaque token values are stored only as hashes. Enabling these contracts does not imply deployed client acceptance.
 
@@ -324,17 +415,15 @@ Each box has a `WorkloadCredential` of the box Pod's name, subject the caller, b
 once it exists. Create waits for the record's unbound credential, starts the
 Pod with that credential's Secret mounted into its egress sidecar alone, and then binds the Pod,
 which accepts that credential ID. A box made from a template without a sidecar mounts nothing.
-The record is the box Pod's controller owner. A ServiceAccount caller's box runs as it, and the
-record's own owner is the account's controller (a Session Sandbox), else the account. An Identity
-caller's box runs on the group namespace's `default` ServiceAccount, in any group namespace, and its
-record names the Identity incarnation and has no owner: acting as an Identity confers no authority
-over a box's lifecycle, so the box lives until it is disposed of, and deleting the Identity only
-revokes its SVID. Boxes are found by their caller's labels: a later Identity of the same name, or a
-same-named account, reaches none of them, and its create of a box of the same name is refused while
-that box exists. Dispose deletes the record before the Pod, so the
-box's SVID stops resolving before the Pod has stopped; garbage collection of a ServiceAccount caller's
-Sandbox or account removes both. A new box of the same name gets a fresh credential ID, so the earlier box's SVID never
-resolves against it.
+The record is the box Pod's controller owner. A ServiceAccount caller is rejected by the Sandbox
+executor; a box runs on the group namespace's `default`
+ServiceAccount, and its record names the caller's exact Identity incarnation and has no owner:
+acting as an Identity confers no authority over a box's lifecycle, so the box lives until it is
+disposed of, and deleting the Identity only revokes its SVID. Boxes are found by their caller's
+labels: a later Identity of the same name reaches none of them, and its create of a box of the same
+name is refused while that box exists. Dispose deletes the record before the Pod, so the box's SVID
+stops resolving before the Pod has stopped. A new box of the same name gets a fresh credential ID,
+so the earlier box's SVID never resolves against it.
 
 ## Orchestration Actions (v1)
 
@@ -351,32 +440,33 @@ Sandbox owns.
 
 ## Same-principal Session delegation Actions
 
-A `session_delegation` group acts on behalf of the Action caller only when the durable request
-retains its verified ServiceAccount UID. Each outbound call authenticates Actions as the service
-actor and carries the caller account, UID, Action request UUID and Execution UUID in the shared
+A `session_delegation` group forwards the Action caller's exact Identity incarnation; a retained
+ServiceAccount-subject caller is refused. Each outbound call authenticates as the Action Service
+actor and carries the effective Identity, Action request UUID and Execution UUID in the shared
 delegation envelope. Discovery, Dispatcher and History apply their normal resource checks to that
-effective caller; privileged actor membership does not widen the caller's authority. Missing caller
-UIDs fail closed, and ambiguous mutation replies end as `execution_unknown` without replay.
+effective caller; privileged actor membership does not widen the Identity's authority. Missing
+Identity UIDs fail closed, and ambiguous mutation replies end as `execution_unknown` without replay.
 
-The reviewed `environments` group lists, reads and explicitly resumes existing eligible targets.
-Reads return the current snapshot immediately; they neither wait nor resume. The resume Action uses
-`EnvironmentService`, which rechecks the effective caller's current same-ServiceAccount
-`resumePolicy` and exact Sandbox UID/generation; it creates no target or grant. The `sessions` group
-creates Sessions, submits input with caller-minted command IDs, observes input delivery and History
-facts, cancels only a queued input whose durable receipt matches the supplied Session, interrupts
-the exact observed turn, reads the retained Dispatcher Session and History summary, and reads
-paginated retained turns with explicit coverage and source errors. These projections do not look up
-live environments and preserve facts already observed when another source is unavailable. Session creation
-does not start a turn; `additional_instructions` is an additive standing brief and the caller submits
-the task separately. This surface creates no environments or caller grants. Explicit resume uses
-the existing target policy; submitted input follows the separate backend wake-on-send policy.
+The reviewed `environments` group lists and reads eligible targets. These reads admit the current
+Identity's exact self-read and return the current snapshot immediately; they neither wait nor
+resume. Explicit `ResumeEnvironment` remains ServiceAccount-only and is limited to the configured
+Pod-bound operator; it refuses a workload Identity caller and creates no target or grant. Automatic
+Identity wake is separate and follows the existing target `resumePolicy`. The `sessions` group
+exposes creation, input submission with caller-minted command IDs, input-delivery and History
+observation, cancellation of only a queued input whose durable receipt matches the supplied Session,
+interruption of the exact observed turn, retained Dispatcher Session and History-summary reads, and
+paginated retained turns with explicit coverage and source errors. An Identity caller still lacks
+`CreateSession` authority; child-Session creation remains under `SESSION_SUBAGENT_DELEGATION`.
+Projections do not look up live environments and preserve facts already observed when another source
+is unavailable. Session creation does not start a turn; `additional_instructions` is an additive
+standing brief and the caller submits the task separately. This surface creates no environments or
+caller grants. Submitted input follows the separate backend wake-on-send policy.
 
 MCP Edge names direct tools `<group>__<action>` (for example `sessions__submit_input`) while the
 Action catalog retains the reviewed group/action pair. Successful output is structured JSON from
 the owning protobuf or typed Session projection; source-specific partial and unavailable facts stay
-explicit. Existing ServiceAccount and Sandbox PolicyBindings are not rewritten; an Action is
-auto-approved only where a PolicySet already bound to the caller applies. Resume also requires the
-backend's current target policy.
+explicit. An Action is auto-approved only where a PolicySet already bound to the caller applies.
+Resume also requires the backend's current target policy.
 
 ## Optional MCP backends
 

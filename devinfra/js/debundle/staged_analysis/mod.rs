@@ -3,7 +3,7 @@
 //! Everything that computes, encodes or loads saved facts belongs to this
 //! closure. Ownership planning, lowering and output reports depend on it.
 
-use analysis::facts::ExportReentryPolicy;
+use analysis::facts::analyze::ExportReentryPolicy;
 use analysis_artifact::{AnalysisArtifactBody, AnalysisArtifactHeader};
 use analysis_codec::ContextOrdinals;
 use analysis_projection::AnalysisSpec;
@@ -13,7 +13,7 @@ use artifact::{
     ArtifactIndexes, ChunkBundle, JsFile, chunk_runtime_entry, export_policies,
     normalized_chunk_ids, prune_artifact_to_chunk_ids,
 };
-use chunk_facts::analyze_logical_chunk;
+use chunk_facts::{LogicalChunkAnalysisContext, analyze_logical_chunk};
 use graph_provenance::GraphProvenance;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -26,13 +26,11 @@ mod asserted_contracts;
 pub mod chunk_facts;
 pub mod loader_surface;
 pub mod program_summary;
-pub mod progress;
 mod request;
 mod saved_program_summary;
-pub use loader_surface::{
-    ExportReentryLoaderDerivation, ExportReentryLoaderFailure, ExportReentryLoaderRequest,
-    LoaderRequestReportTarget, LoaderSite, LoaderSiteWitness,
-};
+#[cfg(test)]
+mod test_support;
+use loader_surface::ExportReentryLoaderDerivation;
 pub use request::{AnalyzeRequest, analyze_from_projection};
 
 /// Why the unknown-call fallback includes the chunk's export surface.
@@ -126,23 +124,16 @@ pub struct ExportReentryTarget {
 
 /// Hygiene-context ordinals for an analysis artifact: the analysed chunks'
 /// runtime ASTs in analysis order, every retained entry AST in chunk table
-/// order, then the cross-module pass's re-parsed entries in chunk order.
-/// `debundle analyze` and a run that loads its artifact parse the same files,
-/// retain the same ASTs and re-parse the same entries, so both number the same
-/// contexts.
+/// order. `debundle analyze` and a run that loads its artifact retain the same
+/// prepared source closure, so both number the same contexts.
 fn context_ordinals(
     artifact: &ChunkBundle,
     analysed_chunk_ids: &[String],
     file: Option<&str>,
-    reparsed: &BTreeMap<ChunkId, program_summary::ReparsedEntry>,
 ) -> Result<ContextOrdinals> {
     let mut modules = Vec::new();
     for chunk_id in analysed_chunk_ids {
-        let interned = artifact
-            .chunk_table
-            .get(chunk_id)
-            .with_context(|| format!("materialize_logical_modules unknown chunk: {chunk_id}"))?;
-        let (_, _, runtime_ast) = chunk_runtime_entry(artifact, chunk_id, interned, file)?;
+        let (_, _, runtime_ast) = chunk_runtime_entry(artifact, chunk_id, file)?;
         modules.push(&runtime_ast.module);
     }
     for chunk in &artifact.chunks {
@@ -154,7 +145,6 @@ fn context_ordinals(
             modules.push(&ast.module);
         }
     }
-    modules.extend(reparsed.values().map(|entry| &entry.parsed.module));
     Ok(ContextOrdinals::new(modules))
 }
 
@@ -174,7 +164,6 @@ pub fn load_analysis(
     artifact: &ChunkBundle,
     analysed_chunk_ids: &[String],
     file: Option<&str>,
-    reparsed: &BTreeMap<ChunkId, program_summary::ReparsedEntry>,
     provenance: Option<&GraphProvenance>,
     analysis_engine_sha256: &str,
 ) -> Result<(AnalysisArtifactHeader, AnalysisArtifactBody)> {
@@ -203,36 +192,20 @@ pub fn load_analysis(
                 .join(", ")
         );
     }
-    let ordinals = context_ordinals(artifact, analysed_chunk_ids, file, reparsed)?;
+    let ordinals = context_ordinals(artifact, analysed_chunk_ids, file)?;
     let body = analysis_artifact::read_body(body, &ordinals)?;
     Ok((header, body))
 }
 
-/// Inputs to [`analyze_program`] besides the parsed program.
-pub struct AnalyzeProgramInputs<'a> {
-    pub spec: &'a AnalysisSpec,
-    /// Host loader per embedded input file (`inputs.embedded_loaders_path`).
-    pub embedded_loaders: &'a BTreeMap<String, spec::BunLoader>,
-    pub vendor_plan: &'a vendor::VendorResolutionPlan,
-    pub graph_provenance: &'a GraphProvenance,
-    pub analysis_engine_sha256: &'a str,
-}
-
-/// `debundle analyze`: the cross-module pass and every analysed chunk's facts,
-/// from the parsed program and a projection alone, encoded as an analysis
-/// artifact. A run with the same projection, engine and parser inputs reads it
-/// instead of recomputing them.
-pub fn analyze_program(
+/// Compute the facts and context ordinals needed to encode the saved analysis.
+fn analyze_program(
     mut artifact: ChunkBundle,
-    inputs: AnalyzeProgramInputs<'_>,
-) -> Result<Vec<u8>> {
-    let AnalyzeProgramInputs {
-        spec,
-        embedded_loaders,
-        vendor_plan,
-        graph_provenance,
-        analysis_engine_sha256,
-    } = inputs;
+    spec: &AnalysisSpec,
+    embedded_loaders: &BTreeMap<String, spec::BunLoader>,
+    vendor_plan: &vendor::VendorResolutionPlan,
+    graph_provenance: &GraphProvenance,
+    diagnostics: &analysis::diagnostics::Diagnostics<'_>,
+) -> Result<(AnalysisArtifactBody, ContextOrdinals)> {
     let selected_chunk_ids = normalized_chunk_ids(spec.analysed_chunks())?;
     let resolved_export_purity =
         export_policies::resolve_source_export_policies(&artifact, &spec.chunk_export_purity)?;
@@ -257,17 +230,13 @@ pub fn analyze_program(
         .iter()
         .map(|(chunk_id, report)| (*chunk_id, report.policy.clone()))
         .collect();
-    let program_summary_chunk_closure = analysis_projection::selected_static_import_closure(
+    let program_summary_chunk_closure = artifact::selected_static_import_closure(
         &artifact,
         &artifact_indexes,
         &selected_chunk_ids,
     )?;
     let projection = spec.projection(resolved_export_purity.as_ref());
-    let reparsed = program_summary::reparse_unretained_entries(
-        &artifact,
-        Some(&program_summary_chunk_closure),
-    );
-    let program_summary = program_summary::collect_program_summary(
+    let mut program_summary = program_summary::collect_program_summary(
         &artifact,
         &artifact_indexes,
         &projection,
@@ -277,18 +246,9 @@ pub fn analyze_program(
             replacement_packages: &vendor_plan.replacement_packages(),
         },
         Some(&program_summary_chunk_closure),
-        &reparsed,
+        diagnostics,
     )?;
-    // Reparsed entries are no longer needed once cross-module analysis and
-    // context numbering are complete. Build the ordinal table now so those
-    // ASTs can be released before retaining every chunk's analysis facts.
-    let ordinals = context_ordinals(
-        &artifact,
-        &selected_chunk_ids,
-        spec.entry_file.as_deref(),
-        &reparsed,
-    )?;
-    drop(reparsed);
+    let ordinals = context_ordinals(&artifact, &selected_chunk_ids, spec.entry_file.as_deref())?;
     let chunks = GLOBALS
         .with(|globals| {
             selected_chunk_ids
@@ -296,11 +256,14 @@ pub fn analyze_program(
                 .map(|chunk_id| {
                     GLOBALS.set(globals, || {
                         analyze_logical_chunk(
-                            &artifact,
-                            &artifact_indexes,
-                            chunk_id,
-                            spec.entry_file.as_deref(),
-                            &export_reentry_policies,
+                            LogicalChunkAnalysisContext {
+                                artifact: &artifact,
+                                artifact_indexes: &artifact_indexes,
+                                chunk_id,
+                                diagnostics,
+                                file: spec.entry_file.as_deref(),
+                                export_reentry_policies: &export_reentry_policies,
+                            },
                             &projection,
                             &program_summary,
                         )
@@ -311,11 +274,9 @@ pub fn analyze_program(
         })
         .into_iter()
         .collect::<Result<BTreeMap<_, _>>>()?;
-    let header = AnalysisArtifactHeader {
-        analysis_engine_sha256: analysis_engine_sha256.to_string(),
-        projection: spec.encode()?,
-        chunk_sources: chunk_source_digests(graph_provenance),
-    };
+    // All chunk consumers have joined. Only their derived facts are persisted;
+    // retire the transient shared flow before allocating the encoded artifact.
+    program_summary.structural_flows = Default::default();
     let body = AnalysisArtifactBody {
         program_summary,
         export_reentry: export_reentry_reports
@@ -324,11 +285,7 @@ pub fn analyze_program(
             .collect(),
         chunks,
     };
-    // Facts and context ordinals own everything encoding needs. Release the
-    // parsed program and its indexes before allocating the encoded artifact.
-    drop(artifact_indexes);
-    drop(artifact);
-    analysis_artifact::write_artifact(&header, &body, &ordinals)
+    Ok((body, ordinals))
 }
 
 pub fn export_reentry_reports(

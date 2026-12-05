@@ -1,13 +1,13 @@
 import { Alert, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { IconArrowLeft } from "../icons";
+import { IconArrowLeft } from "../ui/icons";
 import { type JSX, useContext, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { actionGroupsQuery, actionRequestQuery, ActionRequestsContext, PendingActionCard } from "./requests";
-import { displayableError } from "../client";
+import { displayableError } from "../transport/client";
 import { ActionHistoryCard } from "./history";
-import { ActionState, ExecutorKind } from "../../../action_service/action_service_pb";
+import { ActionState, ExecutorKind } from "../../../action_service/api/contracts/action_service_pb";
 import { actionIdentity } from "./presentation";
 
 type InAppReturnTo = string | { pathname: string; search?: string; hash?: string };

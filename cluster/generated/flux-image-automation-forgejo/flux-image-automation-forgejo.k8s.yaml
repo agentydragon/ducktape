@@ -176,6 +176,31 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
+  name: agentplane-environments
+  namespace: flux-system
+spec:
+  image: git.allegedly.works/ducktape-ci/agentplane-environments
+  interval: 5m
+  secretRef:
+    name: forgejo-images-creds
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: agentplane-environments
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: agentplane-environments
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
   name: agentplane-firecracker-launcher
   namespace: flux-system
 spec:
@@ -376,31 +401,6 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
-  name: agentplane-runner-gateway
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-runner-gateway
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: agentplane-runner-gateway
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: agentplane-runner-gateway
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
   name: agentplane-sandbox
   namespace: flux-system
 spec:
@@ -451,10 +451,10 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
-  name: agentplane-sandbox-controller
+  name: agentplane-sessions
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-sandbox-controller
+  image: git.allegedly.works/ducktape-ci/agentplane-sessions
   interval: 5m
   secretRef:
     name: forgejo-images-creds
@@ -462,13 +462,13 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
 metadata:
-  name: agentplane-sandbox-controller
+  name: agentplane-sessions
   namespace: flux-system
 spec:
   filterTags:
     pattern: ^devel-\d{14}-[0-9a-f]{7}$
   imageRepositoryRef:
-    name: agentplane-sandbox-controller
+    name: agentplane-sessions
   policy:
     alphabetical:
       order: asc
@@ -494,31 +494,6 @@ spec:
     pattern: ^devel-\d{14}-[0-9a-f]{7}$
   imageRepositoryRef:
     name: ai-session-archive-importer
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
-  name: ai-session-archive-migrator
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/ai-session-archive-migrator
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: ai-session-archive-migrator
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: ai-session-archive-migrator
   policy:
     alphabetical:
       order: asc
@@ -794,6 +769,31 @@ spec:
     pattern: ^devel-\d{14}-[0-9a-f]{7}$
   imageRepositoryRef:
     name: cpap-sync
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: crossplane-provider-agentplane
+  namespace: flux-system
+spec:
+  image: git.allegedly.works/ducktape-ci/crossplane-provider-agentplane
+  interval: 5m
+  secretRef:
+    name: forgejo-images-creds
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: crossplane-provider-agentplane
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: crossplane-provider-agentplane
   policy:
     alphabetical:
       order: asc
@@ -1176,31 +1176,6 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
-  name: osm-mcp
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/osm-mcp
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: osm-mcp
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: osm-mcp
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
   name: plaid-mcp-server
   namespace: flux-system
 spec:
@@ -1401,6 +1376,31 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
+  name: roaming-node-controller
+  namespace: flux-system
+spec:
+  image: git.allegedly.works/ducktape-ci/roaming-node-controller
+  interval: 5m
+  secretRef:
+    name: forgejo-images-creds
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: roaming-node-controller
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: roaming-node-controller
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
   name: rtl-tcp
   namespace: flux-system
 spec:
@@ -1494,6 +1494,31 @@ spec:
     pattern: ^devel-\d{14}-[0-9a-f]{7}$
   imageRepositoryRef:
     name: study-casino
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: tabbyapi
+  namespace: flux-system
+spec:
+  image: git.allegedly.works/ducktape-ci/tabbyapi
+  interval: 5m
+  secretRef:
+    name: forgejo-images-creds
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: tabbyapi
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: tabbyapi
   policy:
     alphabetical:
       order: asc
@@ -1619,6 +1644,31 @@ spec:
     pattern: ^devel-\d{14}-[0-9a-f]{7}$
   imageRepositoryRef:
     name: website
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: attendant
+  namespace: flux-system
+spec:
+  image: git.allegedly.works/ducktape-ci/attendant
+  interval: 5m
+  secretRef:
+    name: forgejo-images-creds
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: attendant
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^main-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: attendant
   policy:
     alphabetical:
       order: asc

@@ -1,10 +1,21 @@
-"""Schemas for published visual-review metadata."""
+"""Schemas and object keys for published visual reviews."""
 
+from collections import Counter
+from collections.abc import Iterator
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+REVIEW_PREFIX = "reviews-test-outputs"
+BASELINE_POINTER_PREFIX = f"baselines/{REVIEW_PREFIX}"
+SHARED_IMAGE_PREFIX = "assets"
+
+
 type ImageDigest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+def shared_image_key(digest: str) -> str:
+    return f"{SHARED_IMAGE_PREFIX}/{digest}.png"
 
 
 class BaselinePointer(BaseModel):
@@ -100,8 +111,24 @@ class ReviewTest(BaseModel):
     base_sha: str | None = None
     merge_base_sha: str | None = None
     baseline_fallback: bool | None = None
-    summary: ClassificationCounts | None = None
-    preview: ReviewAsset | None = None
+
+    def image_digests(self) -> Iterator[str]:
+        """Yield every shared PNG referenced by this test's metadata."""
+        for asset in self.assets:
+            for digest in (asset.candidate_sha256, asset.baseline_sha256, asset.diff_sha256):
+                if digest is not None:
+                    yield digest
+            yield from (variant.sha256 for variant in asset.variants)
+
+    @property
+    def summary(self) -> ClassificationCounts | None:
+        if not self.merge_base_sha:
+            return None
+        counts: Counter[str] = Counter()
+        for asset in self.assets:
+            if asset.classification is not None:
+                counts[asset.classification] += 1
+        return ClassificationCounts(**counts)
 
 
 class ReviewBundleMetadata(BaseModel):

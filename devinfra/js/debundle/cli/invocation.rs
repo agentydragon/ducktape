@@ -2,14 +2,59 @@
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::builder::ArgAction;
 use clap::parser::ValueSource;
-use clap::{ArgMatches, Command};
+use clap::{ArgMatches, Args as ClapArgs, Command};
+use output_format::OutputFormat;
 use serde::Serialize;
+
+#[derive(Debug, Clone, ClapArgs)]
+pub struct InvocationArgs {
+    /// Print the resolved command as JSON and exit without running it.
+    #[arg(long, global = true)]
+    print_invocation: bool,
+
+    /// Write the resolved invocation record before running the command.
+    #[arg(long, global = true, value_name = "PATH")]
+    invocation_out: Option<PathBuf>,
+}
+
+impl InvocationArgs {
+    /// Write the record if requested, returning whether to stop after printing it.
+    pub fn report(
+        &self,
+        command: &Command,
+        matches: &ArgMatches,
+        raw_argv: &[OsString],
+        output: &mut dyn Write,
+    ) -> Result<bool> {
+        if !self.print_invocation && self.invocation_out.is_none() {
+            return Ok(false);
+        }
+        let record = ResolvedInvocation::capture(
+            command,
+            matches,
+            raw_argv,
+            self.print_invocation,
+            self.invocation_out.as_deref(),
+        )?;
+        if let Some(path) = &self.invocation_out {
+            let mut bytes = serde_json::to_vec_pretty(&record)?;
+            bytes.push(b'\n');
+            std::fs::write(path, bytes)
+                .with_context(|| format!("writing invocation record to {}", path.display()))?;
+        }
+        if self.print_invocation {
+            command_output::write_report(&record, OutputFormat::Json, output, |_, _| Ok(()))
+                .context("writing invocation record to stdout")?;
+        }
+        Ok(self.print_invocation)
+    }
+}
 
 /// One parsed argument and the value source that won Clap's CLI-over-env
 /// precedence. Paths remain relative to `cwd`, which is included in the
@@ -72,6 +117,7 @@ pub enum RequestedProof {
     PostEditGateRequested,
     NamesOnlyCheckRequested,
     SelectorValidationRequested,
+    ExecutablePlanCheckRequested,
     SourceValidationRequested,
     SnapshotCreationRequested,
     SnapshotVerificationRequested,
@@ -145,11 +191,15 @@ impl ResolvedInvocation {
         let cwd = std::env::current_dir().context("reading current directory")?;
         let executable = std::env::current_exe().context("resolving debundle executable")?;
         let nodes = command_nodes(command, matches)?;
-        let command_path = nodes
+        let mut command_path = nodes
             .iter()
             .skip(1)
             .map(|node| node.command.get_name().to_string())
             .collect::<Vec<_>>();
+        if command.get_name() == "debundle-run" {
+            // The record keeps the operation name. Only argv is executable syntax.
+            command_path.push("run".to_owned());
+        }
         let arguments = resolved_arguments(&nodes)?;
         let mut argv = raw_argv
             .iter()
@@ -215,7 +265,7 @@ fn resolved_arguments(nodes: &[CommandNode<'_>]) -> Result<Vec<ResolvedArgument>
     for node in nodes {
         for argument in node.command.get_arguments() {
             let name = argument.get_id().as_str();
-            if transform_command::is_inactive_transform_default(node.matches, name) {
+            if transform_inputs::is_inactive_transform_default(node.matches, name) {
                 continue;
             }
             if matches!(
@@ -259,6 +309,18 @@ fn resolved_arguments(nodes: &[CommandNode<'_>]) -> Result<Vec<ResolvedArgument>
                 } else {
                     "json".to_string()
                 }])
+            } else if matches!(name, "package_roots" | "graph_package_roots") {
+                let roots = node
+                    .matches
+                    .try_get_many::<(String, PathBuf)>(name)?
+                    .into_iter()
+                    .flatten()
+                    .map(|(package, path)| PackageRoot {
+                        package: package.clone(),
+                        path: path.clone(),
+                    })
+                    .collect();
+                ArgumentValue::PackageRoots(roots)
             } else {
                 let values = node
                     .matches
@@ -269,21 +331,7 @@ fn resolved_arguments(nodes: &[CommandNode<'_>]) -> Result<Vec<ResolvedArgument>
                     })
                     .transpose()?
                     .unwrap_or_default();
-                if matches!(name, "package_roots" | "graph_package_roots") {
-                    let roots = values
-                        .into_iter()
-                        .map(|value| {
-                            let (package, path) = value.split_once('=').with_context(|| {
-                                format!("Clap accepted malformed package root {value:?}")
-                            })?;
-                            Ok(PackageRoot {
-                                package: package.to_string(),
-                                path: PathBuf::from(path),
-                            })
-                        })
-                        .collect::<Result<Vec<_>>>()?;
-                    ArgumentValue::PackageRoots(roots)
-                } else if is_path_argument(name, argument.get_env()) {
+                if is_path_argument(name, argument.get_env()) {
                     ArgumentValue::Paths(values.into_iter().map(PathBuf::from).collect())
                 } else {
                     ArgumentValue::Values(values)
@@ -433,8 +481,7 @@ fn classify_mode(command: &[String], arguments: &[ResolvedArgument]) -> Invocati
             }
         }
         [modules, verb]
-            if modules == "modules"
-                && ["apply", "refine", "merge", "delete"].contains(&verb.as_str()) =>
+            if modules == "modules" && ["apply", "merge", "delete"].contains(&verb.as_str()) =>
         {
             if flag_value(arguments, "no_verify") {
                 InvocationMode::UnvalidatedEdit
@@ -497,16 +544,12 @@ fn classify_mode(command: &[String], arguments: &[ResolvedArgument]) -> Invocati
         [coverage] if coverage == "coverage" => InvocationMode::ReadOnlyAnalysis,
         [graph_summary] if graph_summary == "graph-summary" => InvocationMode::ReadOnlyAnalysis,
         [describe] if describe == "describe" => InvocationMode::ReadOnlyAnalysis,
-        [inspect] if inspect == "inspect-source" => InvocationMode::ReadOnlyAnalysis,
         [scc] if scc == "scc" => InvocationMode::ReadOnlyAnalysis,
         [cluster] if cluster == "cluster" => InvocationMode::ReadOnlyAnalysis,
         [bindings, list] if bindings == "bindings" && list == "list" => {
             InvocationMode::ReadOnlyAnalysis
         }
-        [modules, verb]
-            if modules == "modules"
-                && ["list", "propose", "decompose"].contains(&verb.as_str()) =>
-        {
+        [modules, verb] if modules == "modules" && ["list", "propose"].contains(&verb.as_str()) => {
             InvocationMode::ReadOnlyAnalysis
         }
         [spec, verb]
@@ -515,18 +558,18 @@ fn classify_mode(command: &[String], arguments: &[ResolvedArgument]) -> Invocati
         {
             InvocationMode::ReadOnlyAnalysis
         }
-        [gate, verb] if gate == "gate" && ["list", "describe", "cut"].contains(&verb.as_str()) => {
-            InvocationMode::ReadOnlyAnalysis
-        }
         _ => InvocationMode::Unclassified,
     }
 }
 
 fn classify_proof(
     command: &[String],
-    _arguments: &[ResolvedArgument],
+    arguments: &[ResolvedArgument],
     mode: InvocationMode,
 ) -> RequestedProof {
+    if command == ["modules", "check"] && !flag_value(arguments, "graph_only") {
+        return RequestedProof::ExecutablePlanCheckRequested;
+    }
     match mode {
         InvocationMode::FreshPipeline => RequestedProof::FullPipelineRequested,
         InvocationMode::SnapshotCreation => RequestedProof::SnapshotCreationRequested,

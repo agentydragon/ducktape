@@ -1,23 +1,23 @@
 //! A known impure callee should explain each call site once. Copying the
 //! callee's full reason list makes a branching call graph grow exponentially.
 
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_binding};
 use debundle_e2e_support::*;
 use std::collections::BTreeSet;
 
 fn reachable_assignments<'a>(
-    graph: &'a analysis::DependencyGraphReport,
-    root: &'a analysis::Purity,
-) -> Vec<&'a analysis::PurityReason> {
+    graph: &'a graph::report::DependencyGraphReport,
+    root: &'a analysis_vocabulary::purity::Purity,
+) -> Vec<&'a analysis_vocabulary::purity::PurityReason> {
     let mut pending = vec![root];
     let mut seen = BTreeSet::new();
     let mut assignments = Vec::new();
     while let Some(purity) = pending.pop() {
-        let analysis::Purity::NotPure { reasons } = purity else {
+        let analysis_vocabulary::purity::Purity::NotPure { reasons } = purity else {
             continue;
         };
         for reason in reasons {
-            if reason.rule == analysis::PurityRule::AssignOrUpdate {
+            if reason.rule == analysis_vocabulary::purity::PurityRule::AssignOrUpdate {
                 assignments.push(reason);
             }
             if let Some(id) = &reason.cause_ref {
@@ -50,21 +50,17 @@ function foo() { e(); e(); return 0; }
 fn local_impure_call_reports_its_own_site_once() {
     let source =
         format!("{FUNCTIONS}const result = foo();\nconsole.log(result);\nexport {{ result }};\n");
-    let fixture = run_fixture(FixtureOpts::new(
-        &source,
-        vec![logical_module("result_module", &[Member::new("result")])],
-    ));
+    let fixture = run_fixture_with_graphs(
+        FixtureOpts::new(
+            &source,
+            vec![logical_module("result_module", &[Member::new("result")])],
+        )
+        .with_import_order(&["result_module", "residual"]),
+    );
+    assert_preserved_entry_output(&fixture, "0\n");
 
     let graph = fixture.dependency_graph();
-    let source_unit = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "result")
-        })
-        .expect("result source_unit");
+    let source_unit = node_declaring(&graph, "result");
     let purity = serde_json::to_value(&source_unit.purity).expect("serialize purity");
     let reasons = purity["reasons"].as_array().expect("impure call reasons");
     assert_eq!(
@@ -91,7 +87,7 @@ fn local_impure_call_reports_its_own_site_once() {
 #[test]
 fn imported_impure_call_reports_its_own_site_once() {
     let lib = format!("{FUNCTIONS}export {{ foo }};\n");
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"import { foo } from "./lib.js";
 const result = foo();
@@ -102,17 +98,10 @@ export { result };
         )
         .with_extra_chunks(&[("static/lib", &lib)]),
     );
+    assert_preserved_entry_output(&fixture, "0\n");
 
     let graph = fixture.dependency_graph();
-    let source_unit = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "result")
-        })
-        .expect("result source_unit");
+    let source_unit = node_declaring(&graph, "result");
     let purity = serde_json::to_value(&source_unit.purity).expect("serialize purity");
     let reasons = purity["reasons"].as_array().expect("impure call reasons");
     assert_eq!(
@@ -151,7 +140,7 @@ fn assert_recursive_import_effects(effect: &str) {
          export function second(stop) {{\n{effect}\n\
          return stop === true ? 8 : first(true);\n}}\n"
     );
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             "import { first } from './first.js';\n\
              const result = first(false);\nconsole.log(result);\nexport { result };\n",

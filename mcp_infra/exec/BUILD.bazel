@@ -3,7 +3,6 @@ load("//openai_utils/testing:testing.bzl", "live_openai_py_test")
 
 # gazelle:exclude test_exec_roundtrip.py
 
-# Image reading utility shared by Ember's direct exec and Docker exec
 py_library(
     name = "read_image",
     srcs = ["read_image.py"],
@@ -14,7 +13,6 @@ py_library(
     ],
 )
 
-# Docker container types (no MCP dependencies)
 py_binary(
     name = "docker_launcher",
     main_module = "mcp_infra.exec.docker.launcher",
@@ -31,9 +29,9 @@ py_test(
         ":conftest",
         "//:conftest",
         "//mcp_infra:conftest",
-        "//mcp_infra:constants",
         "//mcp_infra/exec/docker:server",
         "//mcp_infra/exec/docker:types",
+        "//mcp_infra/testing:fixtures",
         "@pypi//fastmcp_slim",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -83,9 +81,9 @@ py_test(
         ":conftest",
         "//:conftest",
         "//mcp_infra:conftest",
-        "//mcp_infra:constants",
         "//mcp_infra/exec/docker:server",
         "//mcp_infra/exec/docker:types",
+        "//mcp_infra/testing:fixtures",
         "//util/exec:models",
         "@pypi//fastmcp_slim",
         "@pypi//pytest",
@@ -100,17 +98,16 @@ live_openai_py_test(
     deps = [
         ":conftest",
         "//:conftest",  # keep: macro rule — gazelle does not manage the conftest chain here
-        "//agent_core:agent",
-        "//agent_core:loop_control",
-        "//agent_core:mcp_provider",
-        "//agent_core/testing:handlers",
-        "//agent_core/testing:responses",
         "//openai_utils:model",
         "//openai_utils/testing:fixtures",
+        "//openai_utils/testing:responses",
+        "//skills/info_gathering/evals/agent_runtime:agent",
+        "//skills/info_gathering/evals/agent_runtime:loop_control",
+        "//skills/info_gathering/evals/agent_runtime:mcp_provider",
+        "//skills/info_gathering/evals/agent_runtime/testing:handlers",
         "//util/exec:models",
         "@pypi//fastmcp_slim",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",  # keep
         "@pypi//pytest_bazel",
     ],
 )
@@ -125,7 +122,6 @@ py_test(
         "//mcp_infra:conftest",
         "//mcp_infra/exec/docker:server",
         "@pypi//fastmcp_slim",
-        "@pypi//pytest_asyncio",  # keep
         "@pypi//pytest_bazel",
     ],
 )

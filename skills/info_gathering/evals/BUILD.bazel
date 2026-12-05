@@ -3,9 +3,9 @@ load("//devinfra/python:defs.bzl", "py_library")
 py_library(
     name = "harness",
     srcs = ["harness.py"],
+    data = ["//skills/info_gathering:SKILL.md"],
     visibility = ["//skills/info_gathering/evals:__subpackages__"],
     deps = [
-        "//agent_core:events",
         "//openai_utils:client_factory",
         "//openai_utils:model",
         "@pypi//pydantic",
@@ -30,9 +30,9 @@ py_library(
     srcs = ["docker_scratch.py"],
     visibility = ["//skills/info_gathering/evals:__subpackages__"],
     deps = [
-        "//agent_core:mcp_provider",
         "//devinfra/oci",
         "//skills/eval_infra:docker_exec",
+        "//skills/info_gathering/evals/agent_runtime:mcp_provider",
         "//third_party/containers:debian_slim",
         "@pypi//fastmcp_slim",
     ],

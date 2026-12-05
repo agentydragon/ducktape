@@ -18,11 +18,9 @@ py_library(
     srcs = ["anthem_eob.py"],
     visibility = ["//:__subpackages__"],
     deps = [
-        "//gmail_api:labels",
+        ":age_archive",
         "//gmail_archiver:inbox",
-        "//gmail_archiver:models",
         "//gmail_archiver:plan",
-        "@pypi//pydantic",
     ],
 )
 
@@ -31,11 +29,9 @@ py_library(
     srcs = ["anthem_reimbursement.py"],
     visibility = ["//:__subpackages__"],
     deps = [
-        "//gmail_api:labels",
+        ":age_archive",
         "//gmail_archiver:inbox",
-        "//gmail_archiver:models",
         "//gmail_archiver:plan",
-        "@pypi//pydantic",
     ],
 )
 
@@ -44,12 +40,11 @@ py_library(
     srcs = ["anthropic.py"],
     visibility = ["//:__subpackages__"],
     deps = [
-        "//gmail_api:labels",
+        ":age_archive",
         "//gmail_archiver:date_patterns",
         "//gmail_archiver:inbox",
         "//gmail_archiver:models",
         "//gmail_archiver:plan",
-        "@pypi//pydantic",
         "@pypi//python_dateutil",
     ],
 )
@@ -59,12 +54,11 @@ py_library(
     srcs = ["dbsa.py"],
     visibility = ["//:__subpackages__"],
     deps = [
-        "//gmail_api:labels",
+        ":age_archive",
         "//gmail_archiver:event_classifier",
         "//gmail_archiver:inbox",
         "//gmail_archiver:models",
         "//gmail_archiver:plan",
-        "@pypi//pydantic",
     ],
 )
 
@@ -122,12 +116,11 @@ py_library(
     srcs = ["usps.py"],
     visibility = ["//:__subpackages__"],
     deps = [
-        "//gmail_api:labels",
+        ":age_archive",
         "//gmail_archiver:date_patterns",
         "//gmail_archiver:inbox",
         "//gmail_archiver:models",
         "//gmail_archiver:plan",
-        "@pypi//pydantic",
     ],
 )
 
@@ -149,6 +142,7 @@ py_test(
         ":anthropic",
         ":conftest",
         "//:conftest",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -160,6 +154,49 @@ py_test(
         ":conftest",
         ":square",
         "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "age_archive",
+    srcs = ["age_archive.py"],
+    deps = [
+        "//gmail_api:labels",
+        "//gmail_archiver:inbox",
+        "//gmail_archiver:models",
+        "//gmail_archiver:plan",
+    ],
+)
+
+py_test(
+    name = "test_age_archive",
+    srcs = ["test_age_archive.py"],
+    deps = [
+        ":age_archive",
+        ":conftest",
+        "//:conftest",
+        "//gmail_api:labels",
+        "//gmail_archiver:inbox",
+        "//gmail_archiver:models",
+        "//gmail_archiver:plan",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_aliexpress",
+    srcs = ["test_aliexpress.py"],
+    deps = [
+        ":aliexpress",
+        ":conftest",
+        "//:conftest",
+        "//gmail_api:labels",
+        "//gmail_archiver:inbox",
+        "//gmail_archiver:models",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )

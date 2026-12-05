@@ -6,8 +6,8 @@ explicit reason recorded in its design doc, not a silent exception.
 
 ## Composable services, not a platform you sign up for whole
 
-Agentplane is a set of separately deployable services, each useful without the others. Running an
-agent does not require running approvals; using approvals does not require running an agent.
+Operators can deploy the capabilities they use. A hosted agent can run with Actions disabled.
+An external MCP client can use approvals without deploying an Agentplane runner.
 
 - The Action Service is an MCP aggregator with operator approvals and auto-approval policies. The
   standalone MCP edge exposes it to external products (Claude.ai today) over OAuth, without
@@ -19,8 +19,9 @@ agent does not require running approvals; using approvals does not require runni
 - The integration app is a client of the backends, never their dependency
   ([dependency rule](service_boundaries.md)).
 
-Composability is among services on Kubernetes, which is a shared baseline rather than an optional
-piece.
+Staging deploys these services on Kubernetes. The design must also support a useful installation
+with no Kubernetes cluster. A capability that provisions Pods or grants cluster RBAC needs a
+target cluster. For other capabilities, name the operation that would require one.
 
 The integration app exists to serve people: one frontend over Actions, sandboxes, threads and the
 rest. Its ideal form is a thin facade in front of N small services that serves that frontend and
@@ -37,7 +38,7 @@ Agentplane does not have a monolithic "agent" object that silently decides ident
 network reach and approvals together. Each concern is its own visible object, and a configuration
 is a combination of them:
 
-- identity: a Kubernetes ServiceAccount;
+- identity: an `Identity`, which Sandboxes and Sessions name;
 - what may run without a human: `PolicySet`/`PolicyBinding` ([action policies](action_policies.md));
 - network reach and credentials: `PolicySet`/`PolicyBinding` rules of type `egress` ([egress](../egress/SPEC.md));
 - cluster permissions: ordinary RBAC bindings;
@@ -108,10 +109,20 @@ Preserving is the default; storage is mostly cheap. Dropping data happens only a
 design-level decision, such as compacting streamed deltas once a turn completes, never as a side
 effect of a convenient schema.
 
-Errors follow the same rule. There is no `except: return "something went wrong"`: a failure
-propagates with its cause, or is logged with its detail where a fallback is genuinely correct
-([`STYLE.md`](../../STYLE.md) § Exceptions). A failed Thread, Action or request says what failed and
-why.
+Errors follow the same rule. There is no `except: return "something went wrong"`: a failed Thread,
+Action or request tells the operator what failed, why, and what is known about its outcome. Show
+failure and stale-update details where the operator is working, without requiring a hover or a
+log search. Retain enough evidence to inspect the failure after a reload or from another browser.
+Distinguish a confirmed refusal from an unknown outcome; do not present an uncertain operation as
+safe to retry. A fallback logs its cause when it is genuinely correct
+([`STYLE.md`](../../STYLE.md) § Exceptions).
+
+The app user is currently the trusted system operator, not an untrusted tenant. Give that operator
+useful diagnostic context, including the failing component and actionable upstream cause when
+available. This does not grant the same visibility to workload identities or external clients, or
+require exposing credentials and bearer tokens. If a detail cannot cross a boundary, preserve it in
+operator-accessible diagnostics and identify the affected component and operation in the user-facing
+failure.
 
 **Question for a proposal:** what does it discard or summarize, and who decided that? If it fails,
 what will the operator see?

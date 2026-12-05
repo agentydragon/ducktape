@@ -7,12 +7,13 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::fmt;
 
 use spec::{AdmissionCheck, ReentryFreeOperation, ResolvedMemberSelector};
 
-use crate::analysis_inputs::{HostBehaviorKey, ProgramPremiseKey};
-use crate::graph::{CommutingStatementsUnused, UnusedCommutingEndpoint, UnusedPremiseReason};
-use crate::purity::{RedundantPurityHint, RedundantPurityProofBasis, RedundantPurityReason};
+use analysis_vocabulary::execution_evidence::SourceLocation;
+use analysis_vocabulary::inputs::{HostBehaviorKey, ProgramPremiseKey};
+use purity::{RedundantPurityHint, RedundantPurityProofBasis, RedundantPurityReason};
 
 /// A lint rule. Every finding is a warning; no rule fails a spec.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -149,8 +150,9 @@ pub enum InferenceVerdict {
     Inconclusive { reason: InconclusiveReason },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum InferableReason {
     /// No `sequenced` edge joins the entry's endpoints.
     NoSequencedEdge,
@@ -166,6 +168,19 @@ pub enum InferableReason {
     /// No analysis consumed the annotation: every read of it records the use,
     /// and none was recorded (docs/premise_provenance.md).
     NeverConsumed,
+}
+
+impl InferableReason {
+    /// Human explanation shown by `debundle spec lint`.
+    pub fn explanation(self) -> &'static str {
+        match self {
+            Self::NoSequencedEdge => "no sequenced edge joins the endpoints",
+            Self::SummarizedEndpoints => "the endpoints' summarized effects touch disjoint cells",
+            Self::NoAdmissionViolation => "the chunk has no violation to override",
+            Self::WithheldRunUnchanged => "withholding it alone leaves every report unchanged",
+            Self::NeverConsumed => "no analysis consumed it",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,6 +205,27 @@ pub enum InconclusiveReason {
     /// A program-wide annotation, but some chunk was not linted, so its uses
     /// are unknown.
     UnlintedChunks,
+}
+
+impl InconclusiveReason {
+    /// Human explanation shown by `debundle spec lint`.
+    pub fn explanation(&self) -> String {
+        match self {
+            Self::PurityClassification { .. } => {
+                "the binding classifies without the hint; other consumers of the hint were not probed"
+                    .to_owned()
+            }
+            Self::BaselineNotAccepted { error } => {
+                format!("the probe baseline was not accepted: {error}")
+            }
+            Self::ProbeFailed { error } => format!("the withheld run failed to run: {error}"),
+            Self::NotProbed => "not probed: --max-probes reached".to_owned(),
+            Self::Consumed => {
+                "consumed by the analysis; --probe-analysis decides whether it is needed".to_owned()
+            }
+            Self::UnlintedChunks => "some chunk was not linted, so its uses are unknown".to_owned(),
+        }
+    }
 }
 
 impl LintFinding {
@@ -300,5 +336,98 @@ impl LintFinding {
                 },
             },
         }
+    }
+}
+
+/// Why a `commuting_statements` entry inerts nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum UnusedPremiseReason {
+    /// No `sequenced` edge joins the two source units.
+    NoSequencedEdge,
+    /// Every `sequenced` edge between them orders two summarized effects on
+    /// disjoint cells (the strict S-chain's adjacency): the analysis already
+    /// knows the pair commutes and `dataflow_aware_s_chain` drops the edge
+    /// without any premise.
+    SummarizedEndpoints,
+}
+
+impl UnusedPremiseReason {
+    /// Clause completing the diagnostic's endpoint sentence.
+    pub(crate) fn explanation(self) -> &'static str {
+        match self {
+            Self::NoSequencedEdge => "are already unordered",
+            Self::SummarizedEndpoints => {
+                "have summarized effects on disjoint cells, which `dataflow_aware_s_chain` already leaves unordered"
+            }
+        }
+    }
+}
+
+/// A `commuting_statements` entry whose endpoints resolve but which inerts
+/// no edge: the premise buys nothing. A warning, never a failure — an engine
+/// improvement that makes a premise unnecessary must not reject a spec that
+/// passed (SPEC.md § Commuting statements). Identifies the entry by what the
+/// author wrote, not by analysis ordinals or input binding spellings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[error(
+    "{spec_location} inerts no sequenced edge: endpoints {} and {} {}; the entry is \
+     removable — delete it in a reviewed spec edit and revalidate",
+    .a,
+    .b,
+    .reason.explanation()
+)]
+pub struct CommutingStatementsUnused {
+    /// `<spec path>:chunk_analysis_options.<chunk>.commuting_statements[<i>]`.
+    pub spec_location: String,
+    pub a: UnusedCommutingEndpoint,
+    pub b: UnusedCommutingEndpoint,
+    pub reason: UnusedPremiseReason,
+}
+
+/// One endpoint of an unused `commuting_statements` entry, by authored
+/// identity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnusedCommutingEndpoint {
+    /// The endpoint selector exactly as authored.
+    pub selector: spec::input_contracts::SourceUnitSelector,
+    /// Authored module/member assignments that resolve to this endpoint.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logical_members: Vec<spec::ResolvedMemberSelector>,
+    /// Source location of the endpoint in this run's input snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_location: Option<SourceLocation>,
+}
+
+impl fmt::Display for UnusedCommutingEndpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let members = self
+            .logical_members
+            .iter()
+            .map(|member| format!("module `{}` member `{}`", member.module, member.name))
+            .collect::<Vec<_>>();
+        match (members.as_slice(), &self.selector) {
+            ([member], _) => f.write_str(member)?,
+            ([], spec::input_contracts::SourceUnitSelector::ResolvedMember(member)) => {
+                write!(f, "module `{}` member `{}`", member.module, member.name)?;
+            }
+            ([], spec::input_contracts::SourceUnitSelector::SourceMatch(claim)) => {
+                let source = claim.match_source.split_whitespace().collect::<Vec<_>>();
+                let mut preview = source.join(" ");
+                if preview.chars().count() > 60 {
+                    preview = preview.chars().take(57).collect::<String>() + "...";
+                }
+                write!(f, "source_match `{preview}`")?;
+            }
+            (members, _) => write!(f, "members [{}]", members.join(", "))?,
+        }
+        if let Some(location) = &self.source_location {
+            write!(f, " at {}:{}", location.source_path, location.start_line)?;
+            if let Some(column) = location.start_column {
+                write!(f, ":{column}")?;
+            }
+        }
+        Ok(())
     }
 }

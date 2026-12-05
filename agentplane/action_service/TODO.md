@@ -2,6 +2,13 @@
 
 Gaps to close if a workflow needs them; none is committed.
 
+## Provider metadata in historical Action views
+
+Decide what point in time a historical Action should represent. Live provider lookups can return
+names or values that changed after submission. Compare rendering only the recorded arguments and
+result with snapshotting display metadata before the Action enters history, for example when it is
+approved or denied. Decide how to handle automatically decided Actions and missing metadata.
+
 ## Dynamic Client Registration for MCP OAuth linkage
 
 `linkage.Server` requires either a registered `client_id` or the shared Client ID Metadata
@@ -9,7 +16,7 @@ Document, so linkage cannot register a client at link time via RFC 7591.
 
 ## `client_secret_basic` token-endpoint authentication
 
-`linkage/flow.go` configures `oauth2.AuthStyleInParams`, sending a confidential client's secret in
+`internal/linkage/flow.go` configures `oauth2.AuthStyleInParams`, sending a confidential client's secret in
 the form body (`client_secret_post`), so an authorization server requiring HTTP Basic client
 authentication cannot be linked.
 
@@ -21,7 +28,8 @@ discovery and refuse at admission, such as GitHub's Copilot delegation tools.
 ## Expose half-broken group states and their reasons
 
 A group is `available` while it silently lacks tools: `mirror` leaves out each tool the catalog cannot hold
-(invalid input schema, over-long description, duplicate name) and only logs `MCP tools skipped`. Nothing in
+(an input schema that is not a JSON object, a pattern whose evaluation cannot be settled, an over-long description,
+a duplicate name) and only logs `MCP tools skipped`. Nothing in
 `ListActionGroups` says a tool is missing or why, so a group that looks healthy is not told apart from a complete
 one, and the Tana outage's cause was readable only in `McpHealth.detail` and the executor logs. Add the skipped
 tools with their reasons to `McpHealth` (for example a repeated `{tool, reason}`), present for operators only like
@@ -39,7 +47,7 @@ keys against the pinned ha-mcp's `ha_call_service` input schema.
 
 ## Executors that answer as MCP tools
 
-The [standalone MCP edge frontend](../mcp_edge/mcpserver/results.go) renders outcomes per executor kind: it
+The [standalone MCP edge frontend](../mcp_edge/internal/mcpserver/results.go) renders outcomes per executor kind: it
 relays an MCP group's stored `CallToolResult`, and returns a Sandbox group's result object as
 structured content and one text block. Unifying the executors behind MCP, with the Sandbox executor
 answering as an MCP tool and storing a `CallToolResult` too, would leave one result shape and remove

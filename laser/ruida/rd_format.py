@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-# ── Byte-level encoding primitives ────────────────────────────────────────────
+MAX_LAYERS = 128
 
 
 def scramble_byte(b: int) -> int:
@@ -53,12 +53,22 @@ def unscramble_bytes(data: bytes) -> bytes:
 
 
 def encode_number(value_mm: float, length: int = 5, scale: int = 1000) -> bytes:
-    """Encode a value as a multi-byte 7-bit integer.
+    """Encode a non-negative value as an unsigned multi-byte 7-bit integer.
 
     Default: 5 bytes (35-bit), scale x1000 converts mm to micrometers.
     Each byte uses bits 0-6 for data, big-endian order.
     """
+    if length < 1:
+        raise ValueError("length must be positive")
+    if scale <= 0:
+        raise ValueError("scale must be positive")
+    if value_mm < 0:
+        raise ValueError("absolute values must be non-negative")
+
     n = int(value_mm * scale)
+    if n >= 1 << (7 * length):
+        raise ValueError(f"{value_mm} does not fit in {length} 7-bit bytes")
+
     result: list[int] = []
     while n > 0:
         result.append(n & 0x7F)
@@ -90,8 +100,6 @@ def encode_hex(hex_str: str) -> bytes:
     return bytes(int(x, 16) for x in cleaned.split())
 
 
-# ── Layer colors ──────────────────────────────────────────────────────────────
-
 # Default palette matching RDWorks/LightBurn layer colors.
 _LAYER_COLORS: list[tuple[int, int, int]] = [
     (0, 0, 0),  # black
@@ -107,9 +115,6 @@ _LAYER_COLORS: list[tuple[int, int, int]] = [
 
 def _layer_color(index: int) -> tuple[int, int, int]:
     return _LAYER_COLORS[index % len(_LAYER_COLORS)]
-
-
-# ── High-level API ────────────────────────────────────────────────────────────
 
 
 @dataclass
@@ -144,7 +149,30 @@ class RdJob:
     rects: list[RdRect] = field(default_factory=list)
 
     def to_bytes(self) -> bytes:
-        """Serialize to a complete scrambled .rd binary file."""
+        """Serialize to a complete scrambled .rd binary file.
+
+        Ruida serialization currently supports one pass and no layer Z motion.
+        Reject other values rather than silently writing a physically different job.
+        """
+        indices = [layer.index for layer in self.layers]
+        if any(index < 0 or index >= MAX_LAYERS for index in indices):
+            raise ValueError(f"Ruida layer indices must be between 0 and {MAX_LAYERS - 1}")
+        if len(set(indices)) != len(indices):
+            raise ValueError("Ruida layer indices must be unique")
+
+        for layer in self.layers:
+            unsupported = (
+                ("num_passes", layer.num_passes, 1),
+                ("z_offset_mm", layer.z_offset_mm, 0.0),
+                ("z_per_pass_mm", layer.z_per_pass_mm, 0.0),
+            )
+            for name, value, default in unsupported:
+                if value != default:
+                    raise ValueError(
+                        f"Ruida .rd serialization does not support layer {layer.index} "
+                        f"{name}={value!r}; expected {default}"
+                    )
+
         raw = self._header() + self._body() + self._trailer()
         return scramble_bytes(raw)
 

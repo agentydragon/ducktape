@@ -63,11 +63,9 @@ let
   kernel = guest.config.boot.kernelPackages.kernel;
   bootFiles = pkgs.runCommand "agentplane-environment-firecracker-boot-files" { } ''
     mkdir -p "$out"
-    # The kernel dev output's exact layout differs across kernel packages;
-    # locate the installed ELF and fail loudly if there is not exactly one.
-    find -L ${kernel.dev} -type f -name vmlinux -print > "$TMPDIR/vmlinux-candidates"
-    test "$(wc -l < "$TMPDIR/vmlinux-candidates")" -eq 1
-    install -m 0644 "$(cat "$TMPDIR/vmlinux-candidates")" "$out/vmlinux"
+    # Nixpkgs exposes the uncompressed ELF at the kernel dev output root,
+    # where 26.11 links to the copy in the retained build tree.
+    install -m 0644 ${kernel.dev}/vmlinux "$out/vmlinux"
     cp ${rootFilesystem}/rootfs.ext4 "$out/rootfs.ext4"
     printf '%s\n' ${toplevel}/init > "$out/init"
   '';

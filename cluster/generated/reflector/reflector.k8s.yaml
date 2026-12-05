@@ -1,8 +1,11 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-min-replicas: "1"
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "*", "controlledValues": "RequestsOnly"}]}'
   labels:
-    goldilocks.fairwinds.com/vpa-update-mode: "off"
+    goldilocks.fairwinds.com/vpa-update-mode: auto
   name: reflector-system
 spec: {}
 ---
@@ -28,7 +31,7 @@ spec:
         kind: HelmRepository
         name: emberstack
         namespace: reflector-system
-      version: 10.0.65
+      version: 10.0.81
   install:
     remediation:
       retries: 3
@@ -43,7 +46,7 @@ spec:
     image:
       pullPolicy: IfNotPresent
       repository: emberstack/kubernetes-reflector
-      tag: 10.0.65
+      tag: 10.0.81
     nameOverride: reflector
     rbac:
       enabled: true
@@ -51,10 +54,10 @@ spec:
     resources:
       limits:
         cpu: 200m
-        memory: 256Mi
+        memory: 768Mi
       requests:
         cpu: 100m
-        memory: 128Mi
+        memory: 512Mi
     serviceAccount:
       create: true
       name: reflector

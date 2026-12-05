@@ -8,10 +8,9 @@ its construct path (`cdk8s.io/metadata.addr`), and a selector cannot change on a
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from cdk8s import ApiObject, ApiObjectMetadata, Duration, JsonPatch
+from cdk8s import ApiObjectMetadata, Duration
 from cdk8s_plus_34 import (
     Container,
     ContainerPort,
@@ -23,7 +22,6 @@ from cdk8s_plus_34 import (
     PodSecurityContextProps,
     Probe,
     Secret,
-    Service,
     ServiceAccount,
     k8s,
 )
@@ -41,40 +39,6 @@ class ServiceWorkload:
     account: ServiceAccount
     deployment: Deployment
     container: Container
-    # Volume names `project_tokens` has patched in; the Deployment's own `volumes` omit them.
-    _projected: list[str] = field(default_factory=list, init=False)
-
-    def project_tokens(self, volume: str, mount_path: str, audiences: Mapping[str, str]) -> None:
-        """Mounts a rotating workload token for each `{file: audience}` under `mount_path`, apart
-        from the API-server token. cdk8s-plus has no projected ServiceAccount token volume.
-
-        Call it after every other mount of the container: while the container has none, its patches
-        replace the volume and mount arrays, which drops a mount added afterwards."""
-        deployment = ApiObject.of(self.deployment)
-        token_volume = k8s.Volume(
-            name=volume,
-            projected=k8s.ProjectedVolumeSource(
-                sources=[
-                    k8s.VolumeProjection(
-                        service_account_token=k8s.ServiceAccountTokenProjection(
-                            audience=audience, expiration_seconds=3600, path=path
-                        )
-                    )
-                    for path, audience in audiences.items()
-                ]
-            ),
-        )
-        mount = k8s.VolumeMount(name=volume, mount_path=mount_path, read_only=True)
-        # A patch appending to an absent array fails, so with no earlier volume the first one creates the
-        # array. The Pod's volumes come from its containers' mounts, which `container.mounts` lists
-        # (`deployment.volumes` stays empty until synthesis); neither lists these patches.
-        if self._projected or self.container.mounts:
-            deployment.add_json_patch(JsonPatch.add("/spec/template/spec/volumes/-", token_volume))
-            deployment.add_json_patch(JsonPatch.add("/spec/template/spec/containers/0/volumeMounts/-", mount))
-        else:
-            deployment.add_json_patch(JsonPatch.add("/spec/template/spec/volumes", [token_volume]))
-            deployment.add_json_patch(JsonPatch.add("/spec/template/spec/containers/0/volumeMounts", [mount]))
-        self._projected.append(volume)
 
 
 def add_service_workload(
@@ -87,13 +51,12 @@ def add_service_workload(
     readiness: Probe,
     liveness: Probe,
     resources: ContainerResources,
-    termination_grace: Duration,
+    termination_grace: Duration | None = None,
     startup: Probe | None = None,
     extra_ports: list[ContainerPort] | None = None,
     replica_profile: ReplicaProfile | None = None,
-    args: list[str] | None = None,
     env_variables: dict[str, EnvValue] | None = None,
-    annotations: dict[str, str] | None = None,
+    service_account: ServiceAccount | None = None,
     image_pull_policy: ImagePullPolicy = ImagePullPolicy.IF_NOT_PRESENT,
     tolerate_control_plane: bool = False,
     create_service: bool = True,
@@ -114,8 +77,8 @@ def add_service_workload(
     for ref in serves:
         ports.setdefault(ref.pod_port, ref.container_port())
     replicas = replica_profile or env.replicas
-    # API services call TokenReview; static workloads can opt out of both token mounts.
-    account = ServiceAccount(
+    # Kubernetes API clients need a token; other workloads can opt out of both token mounts.
+    account = service_account or ServiceAccount(
         scope,
         "account",
         metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
@@ -124,7 +87,7 @@ def add_service_workload(
     deployment = Deployment(
         scope,
         "deployment",
-        metadata=ApiObjectMetadata(name=name, namespace=env.namespace, labels=labels, annotations=annotations),
+        metadata=ApiObjectMetadata(name=name, namespace=env.namespace, labels=labels),
         pod_metadata=ApiObjectMetadata(
             labels={**labels, **(telemetry.EMITTER_SERVICE_CLASS_LABELS if telemetry_enabled else {})}
         ),
@@ -155,7 +118,6 @@ def add_service_workload(
         name=container,
         image=image,
         image_pull_policy=image_pull_policy,
-        args=args,
         env_variables={**(env_variables or {}), **service_environment},
         ports=[*ports.values(), *(extra_ports or [])],
         readiness=readiness,
@@ -168,18 +130,24 @@ def add_service_workload(
     # With the database (cnpg_conventions R5).
     if placement is not None:
         pod_policy.place(deployment, placement, tolerate_control_plane=tolerate_control_plane)
+    if name in env.hostname_spread_services:
+        if replicas.count < 2:
+            raise ValueError(f"hostname spread requires at least two replicas: {name}")
+        node_scheduling.set_topology_spread(deployment, node_scheduling.hostname_spread(labels))
     pod_policy.harden(deployment)
     if create_service:
-        service = Service(
+        k8s.KubeService(
             scope,
             "service",
-            metadata=ApiObjectMetadata(name=name, namespace=env.namespace, labels=labels),
-            selector=deployment,
-            ports=[ref.service_port() for ref in serves],
+            metadata=k8s.ObjectMeta(name=name, namespace=env.namespace, labels=labels),
+            spec=k8s.ServiceSpec(
+                selector=deployment.match_labels,
+                ports=[ref.k8s_service_port() for ref in serves],
+                traffic_distribution=traffic_distribution,
+                type="ClusterIP",
+                external_i_ps=[],
+            ),
         )
-        if traffic_distribution is not None:
-            # cdk8s-plus-34's Service props do not expose this core Service field.
-            ApiObject.of(service).add_json_patch(JsonPatch.add("/spec/trafficDistribution", traffic_distribution))
     if replicas.pdb_min_available is not None:
         k8s.KubePodDisruptionBudget(
             scope,

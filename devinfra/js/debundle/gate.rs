@@ -7,17 +7,14 @@
 //! per-chunk assignment analysis (`chunk_analysis`,
 //! `assignment_analysis`). The shared ESM import ordering consumed by
 //! both the gate's simulator and the emitter lives in
-//! `esm_import_order`.
+//! the `esm_schedule` crate.
 
-use std::fmt;
 use std::path::PathBuf;
 
 use serde::Serialize;
 
 mod assignment_analysis;
 mod assignment_inputs;
-mod counted_digraph;
-mod esm_import_order;
 mod realizability;
 mod report_builders;
 mod validation;
@@ -25,29 +22,33 @@ mod validation;
 pub use assignment_analysis::{
     AssignmentAnalysis, AssignmentAnalysisBuildError, AtomicGroupPlacementClass,
     AtomicGroupPlacementObligation, CandidateEvaluation, CandidatePreflight,
-    CandidateRelocationAssessment, CandidateRelocationAssessmentReport, CandidateRelocationStatus,
+    CandidateRelocationAssessmentReport, CandidateRelocationStatus,
     CrossDestinationRebindObligation, RejectedAssignment, SemanticOrderSccObligation,
     StructuralPlacementAssessment, StructuralPlacementCoverage, StructuralPlacementStatus,
     ValidatedAssignment, tv_audit_dir,
 };
 pub use assignment_inputs::AssignmentInputs;
-pub use esm_import_order::EsmImportOrder;
 pub use realizability::{
-    CrossRebindEdge, EffectConflictCell, EffectConflictDiagnosticRow, EffectConflictDisposition,
-    EffectConflictRow, EffectCoverageReport, EffectOpacity, EffectRelocationAcceptanceScope,
-    EffectRelocationAssessment, EffectRelocationConflict, EffectRelocationDecision,
-    EffectTranslationValidationReport, EffectTranslationValidationResult, LadderDecision,
-    LegacyEdgeComparisonCounts, ModuleAssignmentDelta, RealizabilityIndex, RealizabilityVerdict,
-    SccDiagnosis, SccRejection, TranslationValidationEvidenceReport, TranslationValidationReport,
-    TranslationValidationResult, check_realizability, check_realizability_touching,
-    simulated_evaluation_post_order,
+    AssignmentConstraints, CrossRebindEdge, EffectConflictCell, EffectConflictDiagnosticRow,
+    EffectConflictDisposition, EffectConflictRow, EffectCoverageReport, EffectOpacity,
+    EffectRelocationAcceptanceScope, EffectRelocationAssessment, EffectRelocationConflict,
+    EffectRelocationDecision, EffectTranslationValidationReport, EffectTranslationValidationResult,
+    LegacyEdgeComparisonCounts, RealizabilityVerdict, SccDiagnosis, SccRejection,
+    TranslationValidationEvidenceReport, TranslationValidationReport, TranslationValidationResult,
+    assignment_constraining_cycles, check_realizability_with_priority,
+    check_realizability_with_schedule, project_assignment_constraints,
 };
-pub use validation::{
+pub use validation::render::{
+    initializer_reason, render_atomic_group_conflict_summary, render_binding_pairs,
+    render_cycle_summary,
+};
+pub use validation::report::{
     AssignmentReport, AssignmentValidation, AtInitReadPosition, BlockingRejection,
     BlockingSccEntry, CutEdgeExplanation, CycleEdge, CycleReport,
-    render_atomic_group_conflict_summary, render_cycle_summary, render_explanations,
-    validate_assignment, validate_assignment_with_verdict,
 };
+pub use validation::validate_assignment_with_priority;
+#[cfg(test)]
+pub use validation::{validate_assignment, validate_assignment_with_verdict};
 
 /// A `define_logical_module` member whose `binding.name` did not
 /// resolve to a top-level declaration in the chunk. Collected across chunks
@@ -62,29 +63,18 @@ pub struct UnmatchedSpecClaim {
 }
 
 /// Which realizability-gate check rejected a chunk's assignment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
 pub enum GateVerdict {
     /// Members of one atomic group were claimed by different modules.
+    #[strum(to_string = "{count} atomic-group conflict(s)")]
     AtomicGroupConflicts { count: usize },
     /// Module-quotient SCCs with at-init / side-effect edges between members.
+    #[strum(to_string = "{count} unrealizable module SCC(s)")]
     UnrealizableCycles { count: usize },
 }
 
-impl fmt::Display for GateVerdict {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::AtomicGroupConflicts { count } => {
-                write!(f, "{count} atomic-group conflict(s)")
-            }
-            Self::UnrealizableCycles { count } => {
-                write!(f, "{count} unrealizable module SCC(s)")
-            }
-        }
-    }
-}
-
 /// A chunk the realizability gate rejected but lowering continued for, under
-/// `debundle run --emit-on-rejection`. Its files are readable, not runnable.
+/// `debundle-run --emit-on-rejection`. Its files are readable, not runnable.
 #[derive(Debug, Clone)]
 pub struct ChunkGateRejection {
     pub chunk_id: String,
@@ -110,6 +100,3 @@ impl ChunkGateRejection {
         )
     }
 }
-
-#[cfg(test)]
-mod analysis_tests;

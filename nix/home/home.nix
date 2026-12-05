@@ -19,7 +19,7 @@ let
     inherit lib pkgs pkgsUnstable;
     artifacts = ducktape-artifacts;
   };
-  # The nixos-26.05 channel still packages the October 2025 Pop Shell snapshot,
+  # The nixos-26.05 channel packaged the October 2025 Pop Shell snapshot,
   # which only declares support through GNOME 49. The already-pinned unstable
   # package carries upstream's GNOME 50 support; keep release packages on older
   # GNOME hosts so this compatibility override is no broader than necessary.
@@ -80,7 +80,7 @@ in
     # TODO(gemini-cli): Gemini CLI integration disabled (unused). home-manager
     # 26.05 renamed `programs.gemini-cli` → `programs.antigravity-cli` (Google
     # rebrand) via mkRenamedOptionModule, and `antigravity-cli` is only in
-    # nixpkgs-unstable, not the nixos-26.05 release wyrm2 pins — so setting
+    # nixpkgs-unstable rather than the former nixos-26.05 release — so setting
     # programs.gemini-cli forces `pkgs.antigravity-cli` and fails eval. Never used
     # it. Later: either migrate the custom module + personal integration to
     # programs.antigravity-cli (once the package is in a release) or delete them.
@@ -166,7 +166,7 @@ in
   sops.secrets =
     lib.optionalAttrs (gatewayEnabled "tana-claude") {
       litellm_tana_key = {
-        sopsFile = ../../tf/gitops/litellm-keys/litellm-tana-clients-key.yaml;
+        sopsFile = ../../secrets/litellm-tana-clients-key.yaml;
         key = "litellm_tana_key";
       };
     }
@@ -220,7 +220,9 @@ in
     text = lib.concatStringsSep "\n" gtkFileChooserBookmarks + "\n";
   };
 
-  nix.package = lib.mkDefault pkgs.nix;
+  # Same Nix as NixOS hosts (base.nix): >= 2.35 avoids copying local flakes to the store.
+  # CLEANUP(added 2026-11-26): back to `pkgs.nix` once the pinned channel's is >= 2.35.
+  nix.package = lib.mkDefault pkgs.nixVersions.latest;
 
   nix.gc = {
     automatic = true;
@@ -329,7 +331,7 @@ in
     enable = true;
     defaultCacheTtl = 28800;
     maxCacheTtl = 86400;
-    pinentry.package = pkgs.pinentry-gtk2;
+    pinentry.package = pkgs.pinentry-gnome3;
   };
 
   services.ssh-agent.enable = true;
@@ -583,6 +585,29 @@ in
         sleep-inactive-ac-type = "nothing";
       };
 
+      "org/gnome/shell/extensions/plaid-spend" = lib.mkIf config.ducktape.plaidSpend.enable {
+        panel-order = [
+          "status"
+          "balance"
+          "pace-window"
+          "pace"
+          "sparkline"
+        ];
+        panel-visible = [
+          "status"
+          "pace"
+          "sparkline"
+        ];
+        # CLEANUP(added 2026-11-22): Remove after the Plaid Spend extension artifact
+        # pin includes the removal of its panel-pace-window migration.
+        panel-pace-window-migrated = true;
+        pace-window = "7d";
+        sparkline-anchor-zero = true;
+        sparkline-show-leash = true;
+        sparkline-leash-color = "";
+        sparkline-history-days = "30";
+      };
+
       "org/gnome/shell/extensions/panel-date-format" = {
         format = "%a %Y-%m-%d %H:%M";
       };
@@ -620,13 +645,7 @@ in
       { package = pkgs.gnomeExtensions.gsconnect; }
       { package = pkgsUnstable.gnomeExtensions.just-perfection; }
       { package = pkgs.gnomeExtensions.user-themes; }
-    ]
-    # display-scale-switcher was removed from nixpkgs after 25.11 (absent in
-    # 26.05 and unstable). Keep it only where it still exists (25.11 hosts); it
-    # drops out on 26.05. TODO(nixpkgs-bump): revisit at the wholesale bump.
-    ++ lib.optional (pkgs.gnomeExtensions ? display-scale-switcher) {
-      package = pkgs.gnomeExtensions.display-scale-switcher;
-    };
+    ];
   };
 
   home.file.".cargo/config.toml".source = toTOML "cargo-config.toml" { };

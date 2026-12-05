@@ -1,17 +1,45 @@
 # MCP edge
 
 The standalone `mcp-edge` binary is the external MCP endpoint and Connection/OAuth authority. It
-owns its PostgreSQL schema, serves the operator [`ConnectionService`](connection_service.proto)
+owns its PostgreSQL schema, serves the operator [`ConnectionService`](api/connection/connection_service.proto)
 over gRPC and HTTP/JSON, and, when OAuth is configured, serves `/mcp` and the OAuth protocol routes.
-It calls the Action Service over gRPC using the currently bound, labeled ServiceAccount identity.
+It calls the Action Service over gRPC with its own service SVID (or a projected workload token where
+`actions_token_file` is configured) and a method-scoped, Connection-backed Identity delegation.
 The Action Service keeps upstream MCP linkage and CIMD, but does not serve external `/mcp`, OAuth,
 or ConnectionService endpoints.
+
+The HTTP listener serves the `/v1/` ConnectionService facade, `/mcp` and OAuth routes, plus
+`GET /healthz` and `GET /readyz`. The generated facade registers against the in-process
+ConnectionService; its wrapper runs the same admission interceptors without a loopback RPC call.
 
 For a failed Action or an unknown execution outcome, `get_action_result` and direct Action tools
 return `isError: true` and structured content containing `request_id`, `state`, and the retained
 execution `error` object when present. These are the same error details included in the text
 fallback and caller-authorized Action receipt; clients can inspect them without parsing text.
 An unknown outcome still requires inspecting effects before requesting another execution.
+
+## Identity claims
+
+With `identity_claims.mode: "on"`, each Connection's `bound_identity` holds a claim in PolicyService
+(owner kind `connection`, from the edge's `spiffe://agentplane/mcp-edge` SVID; key = Connection ID, fenced by the
+Identity UID), so PolicyService refuses to delete an Identity a Connection is bound to. Only `bound_identity` pins
+an incarnation. A grant's `original_identity` is consent history and an enrollment's `caller_identity` a consent not
+yet exchanged (`Activate` re-checks it); neither is claimed. A Connection whose grants are all revoked stays bound,
+so it keeps its claim until an unbind.
+
+- Register before the row commits: consent activation (new Connection, or reconnect to another Identity) and
+  operator rebind. A dead incarnation refuses the bind (`Identity is missing or no longer current`); an unreachable
+  PolicyService refuses it `UNAVAILABLE` (fail closed). Other calls never touch PolicyService.
+- Release after the commit that drops the old incarnation (rebind, reconnect, unbind), and after a failed commit
+  for the claim just registered. A failed release is logged; the sync repairs it.
+- `SyncClaims` runs at startup and every `identity_claims.sync_period_seconds`: it lists `external_connection`
+  after opening the sync stream and replaces the edge's claims with that set. A bind holds the read side of a
+  process-wide lock from its register to its commit; a sync holds the write side, so a sync never sweeps a claim
+  whose row is about to commit. Multiple replicas each sync their own view; each sees every committed row.
+- `mode: "off"` makes no claim call. All three `identity_claims` fields are required in both modes.
+- Roll: the manifest and the image roll separately. A new pod with the new manifest on the old image crash-loops
+  (unknown key), and one with the new image on the old manifest fails validation (required key); the rolling update
+  keeps the old pods serving until the image carrying the setting rolls, which the operator accepts.
 
 ## Agent guides
 
@@ -28,39 +56,61 @@ instructions point to the guide reader, while detailed workflows stay out of sta
 
 ## Authority
 
-The Connection API verifies the app's request-bound operator OIDC bearer independently of MCP
-OAuth. Each MCP request resolves its issued bearer through the current grant and Connection
-binding. The edge offers only ServiceAccounts both labeled as Action callers and named in
-`mintable_accounts`, its explicit TokenRequest scope. It reads the account's current UID and label from
-the caller informer (no live reads; an unhealthy view refuses every call), requests a token for that
-account with the Action Service's `agentplane-egress` audience and a requested ten minute lifetime, caches
-it per account and UID until 80% of its lifetime has passed, and sends it to Actions over gRPC. Actions
-independently reviews the token and current caller label. A watch rechecks the grant, binding, label and
-UID on a five second ticker, not per frame, so revocation latency is informer lag plus the ticker. The operator watch bounds waiting for each stream write to
-clear transport backpressure at five seconds; an exceeded bound ends `DEADLINE_EXCEEDED`. An idle
-drain sends `reconnect_required`; a drain during a write ends that stream without another frame. This
-bound does not guarantee when a queued frame reaches the peer. Tool arguments never name the caller
-identity.
+The MCP edge's admission gate protects the nine `ConnectionService` methods with the configured
+operator OIDC issuer. Native gRPC and the HTTP facade both require one valid operator bearer.
+When `rpc_tls.client_ca_file` and `operator_services` are configured, the listener admits only those
+service SVIDs as an additional peer check. Calls still require a valid operator bearer, which supplies
+the operator authority. Certificate-only calls, other service SVIDs and all delegation metadata are
+refused. `Health.Check`, `Health.List` and `Health.Watch` remain registered on the TLS listener;
+kubelet probes use the HTTP health routes. The gate
+re-verifies the bearer for a watch and requires the same operator. Its drain context ends active watches
+and refuses new protected calls. Each MCP request resolves its issued bearer through
+the current grant and Connection binding. Consent and operator rebind choose a live Identity from
+PolicyService and pin its exact Kubernetes UID. Resolution checks that UID through PolicyService; an
+unavailable, deleted or replaced Identity refuses the request. The operator-facing picker also
+requires a current Identity watch.
+
+For each admitted Action RPC the edge either presents its `spiffe://agentplane/mcp-edge` service SVID,
+pinning `spiffe://agentplane/actions` as the server, or sends the audience token named by
+`actions_token_file`; `actions_tls.ValidateCaller` refuses both at once. It adds typed Connection ID, grant
+ID and effective Identity provenance. The edge resolves the external
+bearer against its live grant and Connection binding and checks the exact Identity UID before
+dispatch. Action middleware separately admits the configured edge actor, accepts typed Connection
+provenance only on explicitly configured methods, and validates the effective Identity; it does not
+re-resolve the edge's grant or Connection. The delegation IDs do not grant authority by themselves.
+The edge does not request or cache tokens for other ServiceAccounts. It rechecks the grant, binding
+and Identity on each call and every five seconds while a stream is active; revocation latency is
+bounded by that interval plus the direct UID lookup. The operator watch bounds waiting for each
+stream write to clear transport backpressure at five seconds; an exceeded bound ends
+`DEADLINE_EXCEEDED`. An idle drain sends `reconnect_required`; a drain during a write ends that
+stream without another frame. This bound does not guarantee when a queued frame reaches the peer.
+Tool arguments never name the caller Identity.
 
 ## Deployment contract
 
-`AGENTPLANE_MCP_EDGE_CONFIG_FILE` names the YAML settings file; `AGENTPLANE_MCP_EDGE_*`
-environment variables override scalar keys, with `__` for nested keys. `database_url` is required
-and can be supplied through `AGENTPLANE_MCP_EDGE_DATABASE_URL`. `actions_target` is the internal
-Action Service gRPC endpoint. `caller_service_account_namespaces` and `mintable_accounts` take JSON
-arrays in the environment; `mintable_accounts` entries are `namespace/name`. The optional
-`connection_identities` object, set only in the YAML file, names the `Identity` objects a Connection
-may be bound to: `policy_namespace` holds them and `names` lists at least one. When absent, Connections
-bind only to `mintable_accounts`; when present, both keys are required. The edge validates it but
-nothing reads it yet. `operator_oidc`
-requires the issuer, audience, JWKS URI and token profile used by the app's operator tokens.
-`oauth` is an optional JSON object in the environment, using the current OAuth Secret's keys; when
-absent, the Connection API remains available and the external protocol routes are absent. The
-secret's `upstream_client_secret_file` must be mounted at the path it names. The gRPC listener
-(`port`) defaults to `0.0.0.0:8080`; the HTTP listener (`http_port`: the facade, `/mcp`, OAuth and metrics) to
-`0.0.0.0:8081`. gRPC health uses the empty service for readiness
-and `livez` for liveness. Readiness requires PostgreSQL, its notification listener and a fresh
-caller label watch.
+`AGENTPLANE_MCP_EDGE_CONFIG_FILE` names the complete YAML settings file. It is the only environment
+input for static settings; `AGENTPLANE_MCP_EDGE_DATABASE_URL` is read explicitly from the PostgreSQL
+Secret and is not part of the file model. `actions_target` is the internal Action Service gRPC
+endpoint. `policy_service` is required: the PolicyService
+endpoint and mutual-TLS caller (the edge's SVID) that supply live Identities. `actions_tls` verifies the Action Service SVID and can also present the edge's service
+SVID. When that client certificate is configured, `actions_token_file` must be absent; there is no
+bearer fallback if the certificate is unavailable. Otherwise, `actions_token_file` selects a
+mounted projected Action audience token. Staging configures the edge's service SVID and has no Action
+audience token mount.
+`operator_oidc` requires the
+issuer, audience, JWKS URI and token profile used by the app's operator tokens. `oauth` is an
+optional typed inline object for synthetic deployments. Staging instead sets `oauth_file` to the
+provider-owned settings file projected from the existing Authentik Secret, keeping its user and
+provider bindings in Terraform. Inline and file-based OAuth settings cannot be combined. When both
+are absent, the Connection API remains available and external protocol routes are absent. The
+provider settings' `upstream_client_secret_file` names the separately mounted OAuth client Secret
+file. `rpc_tls` is required and configures the gRPC listener's `listen`, `cert_file` and `key_file`.
+Staging serves it on `0.0.0.0:8443`. The HTTP listener (`http_port`: the facade, `/mcp`, OAuth, health and metrics)
+defaults to `0.0.0.0:8081`. Setting `operator_services` requires `rpc_tls.client_ca_file`; those exact service
+SVIDs are checked in addition to the operator OIDC bearer. A configured client CA also requires a nonempty
+`operator_services` allowlist. The HTTP health routes map `GET /readyz` to the empty gRPC health service and
+`GET /healthz` to `livez`; gRPC health is also available on the TLS listener. Readiness requires PostgreSQL,
+its notification listener and a synchronized live Identity view.
 
 The published image is `agentplane-mcp-edge`, built from `//agentplane/mcp_edge:service_image`.
 The same binary embeds Goose migrations and applies them before serving. `mcp-edge --migrate-only`
@@ -69,10 +119,13 @@ uses the same lifecycle for explicit initialization; both modes read `AGENTPLANE
 ## Connection and OAuth storage
 
 The MCP edge owns Connection and external OAuth state in its `mcp_edge` database. Its serving
-tables are independent of the Action Service database. Actions migration 9 retires the old copies
-after the operator approved deleting their eight historical records. See the
-[staging investigation](debug/staging_handoff_20261023.md) for the pre-retirement inventory.
-Actions still owns upstream MCP server linkage and OAuth token state for configured Actions.
+tables are independent of the Action Service database. Actions migration 9 retired the old copies
+after the operator approved deleting their eight historical records, and the Actions baseline refuses a
+database that still holds them. Reverting the Actions image cannot restore the deleted rows: recover
+only by restoring a pre-drop Actions backup into an isolated database and copying out the needed state.
+Never overwrite new writes in either live database, and never restart the retired integrated
+Connection/OAuth writer. Actions still owns upstream MCP server linkage and OAuth token state for
+configured Actions.
 
 The operator accepts database-stored secrets without application-level encryption; issued opaque
 tokens are stored only as hashes.

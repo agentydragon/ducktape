@@ -4,17 +4,8 @@
 # (devinfra/buildbuddy/images/rbe/Dockerfile). This experiment builds an alternative
 # action container image with Nix dockerTools. It is NOT production-ready.
 #
-# Known limitations of the dockerTools approach:
-# - NixOS glibc has nix-store paths compiled into its default library search
-#   path and ld.so.cache location. Standard FHS paths (/lib/x86_64-linux-gnu,
-#   /usr/lib, /lib64) are not searched by default.
-# - nix-ld can bridge this gap, but requires NIX_LD and NIX_LD_LIBRARY_PATH
-#   env vars, which BuildBuddy's goinit process does not set.
-# - ld.so.cache can partially work (see fakeRootCommands below), but ldconfig
-#   at build time runs under fakeroot/fakechroot where path resolution is
-#   fragile.
-# - The Ubuntu base image avoids all of this because its glibc natively
-#   searches FHS paths.
+# BuildBuddy Firecracker replaces /run, so nix-ld's usual filesystem defaults
+# must point at the image's permanent /share/nix-ld directory. See README.md.
 #
 # Build:  nix build .#nix-rbe-container-image
 # Load:   docker load < result
@@ -26,9 +17,25 @@
 # - Non-root "buildbuddy" user with passwordless sudo + docker group
 # - /bin/bash must exist (Bazel hardcodes it)
 # - Standard build tools (gcc, binutils, make, git, python3, java)
-{ pkgs }:
+{ pkgs, runnerTools }:
 let
-  packages = import ../../../nix_packages.nix { inherit pkgs; };
+  nixLdImage = import ../../../../../../nix/lib/nix-ld-image.nix { inherit pkgs; };
+  # nix-ld 2.0.6 hardcodes /run/current-system/sw/share/nix-ld as the fallback
+  # when an action clears its environment. Firecracker mounts a fresh /run.
+  nixLd = pkgs.nix-ld.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace src/main.rs \
+        --replace-fail /run/current-system/sw/share/nix-ld/lib /share/nix-ld/lib
+    '';
+  });
+  packages = (import ../../../nix_packages.nix { inherit pkgs; }) ++ [
+    runnerTools
+    # This experimental action image is also used for isolated profiler runs.
+    pkgs.heaptrack
+    pkgs.util-linux
+    pkgs.hostname
+    pkgs.pam
+  ];
 
   # Merged environment with all packages on PATH.
   env = pkgs.buildEnv {
@@ -44,15 +51,12 @@ let
     ];
   };
 
-  # FHS library layout: place the dynamic linker at /lib64/ and shared libs
-  # at Debian multiarch paths. NixOS glibc does NOT search these paths by
-  # default (see file header), so we also generate ld.so.cache in
-  # fakeRootCommands to tell the linker about them.
+  # Use nix-ld as the FHS interpreter for downloaded binaries.
   fhsLibs = pkgs.runCommand "fhs-libs" { } ''
     mkdir -p $out/lib64 $out/lib/x86_64-linux-gnu $out/usr/lib/x86_64-linux-gnu
 
-    # Real glibc dynamic linker
-    ln -s ${pkgs.glibc}/lib/ld-linux-x86-64.so.2 $out/lib64/ld-linux-x86-64.so.2
+    # FHS interpreter with Nix library defaults
+    ln -s ${nixLd}/libexec/nix-ld $out/lib64/ld-linux-x86-64.so.2
 
     # Shared libraries in Debian multiarch paths
     for dir in \
@@ -73,8 +77,10 @@ let
   # Also bazel -> bazelisk (matching Ubuntu base image convention).
   fhsLinks = pkgs.runCommand "fhs-links" { } ''
     mkdir -p $out/bin $out/usr/bin
-    ln -s ${pkgs.bash}/bin/bash $out/bin/bash
-    ln -s ${pkgs.bash}/bin/sh $out/bin/sh
+    ln -s ${pkgs.bashInteractiveFHS}/bin/bash $out/bin/bash
+    ln -s ${pkgs.bashInteractiveFHS}/bin/sh $out/bin/sh
+    ln -s ${pkgs.bashInteractiveFHS}/bin/bash $out/usr/bin/bash
+    ln -s ${pkgs.bashInteractiveFHS}/bin/sh $out/usr/bin/sh
     ln -s ${pkgs.coreutils}/bin/env $out/usr/bin/env
     ln -s ${pkgs.bazelisk}/bin/bazelisk $out/bin/bazel
   '';
@@ -89,6 +95,7 @@ in
 pkgs.dockerTools.buildLayeredImage {
   name = "nix-rbe-container-image";
   tag = "latest";
+  maxLayers = 10;
 
   contents = pkgs.buildEnv {
     name = "rbe-root";
@@ -97,6 +104,7 @@ pkgs.dockerTools.buildLayeredImage {
       fhsLibs
       fhsLinks
       dockerdWrapper
+      nixLdImage.nixLdLibraries
     ];
     pathsToLink = [
       "/bin"
@@ -118,7 +126,20 @@ pkgs.dockerTools.buildLayeredImage {
     chmod 1777 tmp var/tmp
     chown 1000:1000 home/buildbuddy
 
-    mkdir -p etc/sudoers.d etc/ssl/certs etc/pki/tls/certs
+    # Match the standard FHS layout. Firecracker supplies a fresh /run, and
+    # init-dockerd creates its root:docker mode-0660 socket through /var/run.
+    rm -rf var/run
+    ln -s /run var/run
+
+    # BuildBuddy's run-under wrapper calls /bin/sudo as buildbuddy. The
+    # buildEnv entry is a symlink into the immutable Nix store, where it is
+    # neither root-owned nor setuid; replace it with a real rootfs copy.
+    rm -f bin/sudo
+    cp ${pkgs.sudo}/bin/sudo bin/sudo
+    chown 0:0 bin/sudo
+    chmod 4755 bin/sudo
+
+    mkdir -p etc/sudoers.d etc/pam.d etc/ssl/certs etc/pki/tls/certs
 
     cat > etc/passwd <<'PASSWD'
     root:x:0:0:root:/root:/bin/bash
@@ -152,23 +173,27 @@ pkgs.dockerTools.buildLayeredImage {
 
     cat > etc/sudoers <<'SUDOERS'
     root ALL=(ALL:ALL) ALL
+    Defaults secure_path="/bin:/usr/bin"
     %wheel ALL=(ALL:ALL) NOPASSWD: ALL
     SUDOERS
     chmod 440 etc/sudoers
 
+    # Nixpkgs' sudo uses PAM, but this plain dockerTools image has no
+    # NixOS-generated /etc/pam.d/sudo. The sudoers policy grants passwordless
+    # access to wheel members, and this image's wheel group contains only
+    # buildbuddy. PAM handles root and non-root invocations without relying on
+    # an absent OS account stack.
+    cat > etc/pam.d/sudo <<'PAM'
+    #%PAM-1.0
+    auth sufficient ${pkgs.pam}/lib/security/pam_rootok.so
+    auth required ${pkgs.pam}/lib/security/pam_deny.so
+    account required ${pkgs.pam}/lib/security/pam_permit.so
+    session required ${pkgs.pam}/lib/security/pam_permit.so
+    PAM
+
     ln -sf ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt etc/ssl/certs/ca-certificates.crt
     ln -sf ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt etc/ssl/certs/ca-bundle.crt
     ln -sf ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt etc/pki/tls/certs/ca-bundle.crt
-
-    # Generate ld.so.cache so NixOS glibc finds libs at Debian multiarch paths.
-    cat > etc/ld.so.conf <<'LDCONF'
-    /lib/x86_64-linux-gnu
-    /usr/lib/x86_64-linux-gnu
-    LDCONF
-    # fakeRootCommands runs in a fakechroot'd rootfs where /lib/x86_64-linux-gnu
-    # exists from the buildEnv contents. ldconfig can scan these real paths.
-    ${pkgs.glibc.bin}/bin/ldconfig -f etc/ld.so.conf -C etc/ld.so.cache \
-      /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu 2>/dev/null || true
 
     cat > etc/bazel.bazelrc <<'BAZELRC'
     build --shell_executable=/bin/bash
@@ -185,6 +210,7 @@ pkgs.dockerTools.buildLayeredImage {
       "NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
       "GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt"
       "JAVA_HOME=${pkgs.jdk11}/lib/openjdk"
-    ];
+    ]
+    ++ nixLdImage.env;
   };
 }

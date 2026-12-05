@@ -3,14 +3,12 @@
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
-    name = "flux_kustomizations",
-    srcs = ["flux_kustomizations.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
+    name = "endpoints",
+    srcs = ["endpoints.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
-        "//cluster/cdk8s:flux",
-        "//cluster/cdk8s:generation",
-        "//cluster/cdk8s/providers/source_watcher:artifactgenerator",
-        "@pypi//cdk8s",
+        ":namespace",
+        "//cluster/cdk8s:service_ref",
     ],
 )
 
@@ -27,14 +25,16 @@ py_library(
 py_library(
     name = "cluster",
     srcs = ["cluster.py"],
+    data = ["filer.toml"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
+        ":endpoints",
         "//cluster/cdk8s:generation",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s:piraeus_storage",
         "//cluster/cdk8s:stateful_infra",
         "//cluster/cdk8s/providers/seaweedfs:adminscript",
-        "//cluster/cdk8s/providers/seaweedfs:resource_reference_grant",
         "//cluster/cdk8s/providers/seaweedfs:resourcereferencegrant",
         "//cluster/cdk8s/providers/seaweedfs:seaweed",
         "//cluster/cdk8s/seaweedfs:filer_db",
@@ -43,6 +43,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -87,9 +88,10 @@ py_library(
     ],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
-        ":cluster",
+        ":endpoints",
         ":public_s3",
         "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
         "//cluster/cdk8s/seaweedfs:namespace",
         "@pypi//cdk8s",
         "@rules_python//python/runfiles",
@@ -116,7 +118,6 @@ py_library(
     srcs = ["operator_release.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
-        "//cluster/cdk8s:flux",
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s/providers/flux:helmrelease",
@@ -131,7 +132,6 @@ py_library(
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":s3",
-        "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
         "@pypi//cdk8s",
@@ -141,9 +141,7 @@ py_library(
 py_library(
     name = "filer_db",
     srcs = ["filer_db.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
-        "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s/cnpg:cluster",
         "//cluster/cdk8s/providers/cnpg:cluster",
@@ -156,7 +154,6 @@ py_library(
 py_library(
     name = "s3_config",
     srcs = ["s3_config.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         "//cluster/cdk8s/external_secrets:kubernetes_store",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
@@ -172,8 +169,10 @@ py_library(
     srcs = ["public_s3.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
+        ":endpoints",
         ":s3",
-        "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:container_resources",
+        "//cluster/cdk8s:disruption_budget",
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
@@ -182,7 +181,6 @@ py_library(
         "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
         "//cluster/cdk8s/providers/seaweedfs:s3policy",
         "//cluster/cdk8s/providers/seaweedfs:s3policybinding",
-        "//cluster/cdk8s/seaweedfs:cluster",
         "//cluster/cdk8s/seaweedfs:drivefs_artifacts_bucket",
         "//cluster/cdk8s/seaweedfs:external_credentials",
         "//cluster/cdk8s/seaweedfs:loom_gym_bucket",
@@ -198,12 +196,10 @@ py_library(
     srcs = ["s3.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
+        ":endpoints",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s/providers/seaweedfs:bucket",
-        "//cluster/cdk8s/providers/seaweedfs:resource_reference_grant",
         "//cluster/cdk8s/providers/seaweedfs:resourcereferencegrant",
-        "//cluster/cdk8s/providers/seaweedfs:s3_credentials",
-        "//cluster/cdk8s/providers/seaweedfs:s3_identity",
         "//cluster/cdk8s/providers/seaweedfs:s3credentials",
         "//cluster/cdk8s/providers/seaweedfs:s3identity",
         "//cluster/cdk8s/providers/seaweedfs:seaweedfs_bucket",
@@ -221,6 +217,7 @@ py_test(
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
         ":cluster",
+        ":endpoints",
         ":namespace",
         ":s3",
         "//:conftest",
@@ -242,7 +239,6 @@ py_test(
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s:stateful_infra",
         "@pypi//cdk8s",
-        "@pypi//more_itertools",
         "@pypi//pytest_bazel",
     ],
 )

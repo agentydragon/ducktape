@@ -14,33 +14,34 @@
 //! Fixture: `f` lives in `mod_f`; residual reads it eagerly at top level.
 
 use analysis_model::DepKind;
-use debundle_e2e_graph_support::FixtureGraphExt;
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 
 #[test]
 fn eager_use_to_fndecl_is_not_emitted() {
-    let fixture = run_fixture(FixtureOpts::new(
-        r#"function f() { return "from-f"; }
+    let fixture = run_fixture_with_graphs(
+        FixtureOpts::new(
+            r#"function f() { return "from-f"; }
 const x = f();
 console.log(x);
 export { f };
 "#,
-        vec![logical_module("mod_f", &[Member::new("f")])],
-    ));
+            vec![logical_module("mod_f", &[Member::new("f")])],
+        )
+        .with_import_order(&["mod_f", "residual"]),
+    );
 
-    assert_entry_output(&fixture, "from-f\n");
+    assert_preserved_entry_output(&fixture, "from-f\n");
+    assert_module_exports(
+        &fixture.out_root,
+        "static/app/modules/mod_f.js",
+        &["f"],
+        &["x"],
+    );
 
     let graph = fixture.dependency_graph();
 
-    let fndecl_source_unit = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding_report| binding_report.binding == "f")
-        })
-        .expect("FnDecl source_unit for `f` should exist in dependency graph");
+    let fndecl_source_unit = node_declaring(&graph, "f");
 
     let offending_edges: Vec<_> = graph
         .edges

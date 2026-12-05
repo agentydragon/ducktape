@@ -6,12 +6,9 @@ follow-up; fresh provisioning deferred.** The workflow capstone is tracked under
 The implemented surface is the [`session_delegation` Action group](../action_service/session_delegation/README.md)
 (`environments__{list,get,resume}` and seven `sessions__*` tools), the [Session CLI](../docs/agent_cli.md)
 and the maintained [Session delegation guide](../action_service/docs/agents/session_delegation.md),
-over [Dispatcher authorization](../runner_gateway/dispatcher/SPEC.md), [retained History
-access](../history_service/README.md) and the [delegated authorization contract](../docs/delegated_authorization.md).
-Scripted acceptance is `//agentplane/system_tests/suites/mcp:test_delegation` (external MCP, real
-Connection consent, integration app scaled to zero) and
-`//agentplane/system_tests/suites/mcp:test_parent_delegation` (parent CLI). Both prescribe model
-calls; they do not establish unaided natural-agent usability.
+over [Dispatcher authorization](../session_dispatcher/dispatcher/SPEC.md), [retained History
+access](../history_service/README.md) and the [delegated authorization contract](../docs/delegated_authorization.md),
+with scripted [acceptance](../action_service/session_delegation/README.md#acceptance).
 
 ## Remaining usability capstone
 
@@ -46,7 +43,7 @@ blocked-task state. Select a typed `report`/`blocked` tool separately if that pr
 
 The shared [Session instructions composer](../session_instructions/README.md) adds platform guidance,
 the Session ID and the caller's additive `additional_instructions`
-([Runtime](../env/runtime/docs/session_protocol.md), [central sampler](../central_sampler/SPEC.md)).
+([Runtime](../env/runtime/docs/session_protocol.md), [central sampler](../sampler/SPEC.md)).
 Not yet decided or built:
 
 - **Environment context:** the selected target's description and instructions as a backend-added

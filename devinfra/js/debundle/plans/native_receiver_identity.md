@@ -11,7 +11,7 @@ receiver invalidates native slots conservatively; the resulting opaque-call
 fallback can add eager dependencies and atomic groups. A legacy acceptance does
 not prove that an unknown receiver is disjoint from native objects.
 
-Keep the two controls in `e2e/intrinsic_array_iteration_test.rs`:
+Keep the two controls in `e2e/initialization/array_iteration.rs`:
 
 - Assigning `{}` to a global property does not prove read-back identity: a
   setter can discard the value and a getter can return `Array.prototype`.
@@ -25,7 +25,7 @@ Both controls preserve the original program's observed initialization order.
 Failed native premises already expose their defining mutation witnesses (the
 contract is in `SPEC.md` § Native integrity inputs; query behavior is in
 `docs/cli.md#native-integrity-guards`; neutral checks are in
-`e2e/native_operation_input_test.rs`). The open work is to prove receiver
+`e2e/native_operation_input/`). The open work is to prove receiver
 identity for ordinary source-owned global slots. A sound certificate must
 establish:
 

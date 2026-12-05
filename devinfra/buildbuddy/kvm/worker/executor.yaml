@@ -11,10 +11,17 @@ executor:
   # 7 GiB of the VM's 8 GiB; sizing evidence is beside the VM memory in cluster/cdk8s/buildbuddy_kvm_worker.py.
   memory_bytes: 7516192768
   max_concurrent_tasks: 1
+  runner_pool:
+    # Allow 2 GiB of paused runners alongside a KVM test estimated at 5 GiB.
+    # Discard a larger completed runner before it can evict smaller reusable runners.
+    max_runner_memory_usage_bytes: 2147483648
+    max_total_memory_usage_bytes: 2147483648
   max_task_timeout: 24h
   max_termination_grace_period: 1m
   shutdown_cleanup_duration: 15s
   root_directory: /buildbuddy/remotebuilds
+  # Fail readiness when less than one quarter of the shared work filesystem remains.
+  maximum_disk_fullness: 0.75
   local_cache_directory: /buildbuddy/filecache
   local_cache_size_bytes: 40000000000
   docker_socket: /var/run/docker.sock

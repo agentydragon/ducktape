@@ -1,6 +1,8 @@
 //! Original static import reachability is queryable even when authored claims fail.
 
-use debundle_e2e_support::{TreeFixture, debundler_path, run_tree_fixture, tree_spec_args};
+use debundle_e2e_support::{
+    TreeFixture, debundler_path, process, run_tree_fixture, tree_spec_args,
+};
 use serde_json::{Value, json};
 use std::process::Command;
 
@@ -34,45 +36,37 @@ fn query_with_target_source(args: &[&str], target_source: &str) -> Value {
         "fixture must reject authored selector"
     );
     let root = run.root();
-    let output = Command::new(debundler_path())
-        .arg("static-imports")
-        .args(tree_spec_args(root))
-        .arg("--out-root")
-        .arg(&run.out_root)
-        .args(args)
-        .args(["--format", "json"])
-        .output()
-        .expect("run query");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = debundle_e2e_support::process::debundle_output(
+        Command::new(debundler_path())
+            .arg("static-imports")
+            .args(tree_spec_args(root, &run.out_root))
+            .args(args)
+            .args(["--format", "json"]),
+    )
+    .expect("run query");
+    process::assert_success(&output);
     let report: Value = serde_json::from_slice(&output.stdout).expect("JSON report");
-    let relative = Command::new(debundler_path())
-        .current_dir(root)
-        .args([
-            "static-imports",
-            "--tree-config",
-            "spec_config.yaml",
-            "--tree-modules",
-            "modules",
-            "--tree-vendor-marks",
-            "vendor_marks.yaml",
-            "--tree-source-root",
-            ".",
-            "--out-root",
-            "out",
-        ])
-        .args(args)
-        .args(["--format", "json"])
-        .output()
-        .expect("run relative-path query");
-    assert!(
-        relative.status.success(),
-        "{}",
-        String::from_utf8_lossy(&relative.stderr)
-    );
+    let relative = debundle_e2e_support::process::debundle_output(
+        Command::new(debundler_path())
+            .current_dir(root)
+            .args([
+                "static-imports",
+                "--tree-config",
+                "spec_config.yaml",
+                "--tree-modules",
+                "modules",
+                "--tree-vendor-marks",
+                "vendor_marks.yaml",
+                "--tree-source-root",
+                ".",
+                "--out-root",
+                "out",
+            ])
+            .args(args)
+            .args(["--format", "json"]),
+    )
+    .expect("run relative-path query");
+    process::assert_success(&relative);
     assert_eq!(
         serde_json::from_slice::<Value>(&relative.stdout).expect("relative JSON report"),
         report
@@ -154,14 +148,13 @@ fn rejects_target_absent_from_the_input_chunk_table() {
         },
         &[],
     );
-    let output = Command::new(debundler_path())
-        .arg("static-imports")
-        .args(tree_spec_args(run.root()))
-        .arg("--out-root")
-        .arg(&run.out_root)
-        .args(["--from", "main", "--target", "absent", "--format", "json"])
-        .output()
-        .expect("run query");
+    let output = debundle_e2e_support::process::debundle_output(
+        Command::new(debundler_path())
+            .arg("static-imports")
+            .args(tree_spec_args(run.root(), &run.out_root))
+            .args(["--from", "main", "--target", "absent", "--format", "json"]),
+    )
+    .expect("run query");
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("unknown --target chunk"));
 }
@@ -186,19 +179,14 @@ fn conditional_literal_loader_graph_includes_deferred_return_edge() {
         let mut command = Command::new(debundler_path());
         command
             .arg("static-imports")
-            .args(tree_spec_args(run.root()))
-            .arg("--out-root")
-            .arg(&run.out_root)
+            .args(tree_spec_args(run.root(), &run.out_root))
             .args(["--from", "middle", "--target", "main", "--format", "json"]);
         if include {
             command.args(["--include-host-loader-candidates", "--interop-census"]);
         }
-        let output = command.output().expect("query");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let output = debundle_e2e_support::process::debundle_output(&mut command)
+            .unwrap_or_else(|err| panic!("{err}"));
+        process::assert_success(&output);
         serde_json::from_slice::<Value>(&output.stdout).expect("JSON report")
     };
     assert_eq!(command(false)["targets"][0]["from_to_target"], Value::Null);
@@ -234,28 +222,23 @@ fn census_keeps_unknown_loader_forms_and_unresolved_literals_visible() {
         },
         &[],
     );
-    let output = Command::new(debundler_path())
-        .arg("static-imports")
-        .args(tree_spec_args(run.root()))
-        .arg("--out-root")
-        .arg(&run.out_root)
-        .args([
-            "--from",
-            "main",
-            "--target",
-            "target",
-            "--include-host-loader-candidates",
-            "--interop-census",
-            "--format",
-            "json",
-        ])
-        .output()
-        .expect("query");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = debundle_e2e_support::process::debundle_output(
+        Command::new(debundler_path())
+            .arg("static-imports")
+            .args(tree_spec_args(run.root(), &run.out_root))
+            .args([
+                "--from",
+                "main",
+                "--target",
+                "target",
+                "--include-host-loader-candidates",
+                "--interop-census",
+                "--format",
+                "json",
+            ]),
+    )
+    .expect("query");
+    process::assert_success(&output);
     let report: Value = serde_json::from_slice(&output.stdout).expect("JSON report");
     assert_eq!(report["targets"][0]["from_to_target"], Value::Null);
     assert!(

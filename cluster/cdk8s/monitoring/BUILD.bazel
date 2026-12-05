@@ -1,4 +1,7 @@
+# gazelle:resolve py third_party.containers.loki_test //third_party/containers:loki_test
+# gazelle:resolve py third_party.containers.alloy_config //third_party/containers:alloy_config
 # gazelle:resolve py grafana_grafanaserviceaccount_crds //cluster/cdk8s/providers/grafana_operator:grafanaserviceaccount
+# gazelle:resolve py cert_manager_crds //cluster/cdk8s/providers/cert_manager:certificate
 load("@image_pins//:pins.bzl", "BLACKBOX_EXPORTER_DIGEST", "BLACKBOX_EXPORTER_IMAGE")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
@@ -17,14 +20,10 @@ py_library(
     name = "alloy_otlp_bearer_token",
     srcs = ["alloy_otlp_bearer_token.py"],
     data = ["//tf/gitops/alloy-otlp-bearer-token:inline_source"],
-    visibility = [
-        "//cluster/cdk8s:__pkg__",
-        "//cluster/cdk8s/authentik:__pkg__",
-    ],
+    visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:opentofu",
-        "//cluster/cdk8s:terraform",
         "@pypi//cdk8s",
     ],
 )
@@ -34,7 +33,6 @@ py_library(
     srcs = ["namespace.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
-        "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
         "@pypi//cdk8s",
@@ -46,7 +44,6 @@ py_library(
     srcs = ["grafana_helmrepository.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
-        "//cluster/cdk8s:flux",
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
         "@pypi//cdk8s",
@@ -58,6 +55,7 @@ py_library(
     srcs = ["grafana_operator.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
+        ":namespace",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
@@ -72,6 +70,7 @@ py_library(
     srcs = ["cilium_monitoring.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
+        ":namespace",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/providers/prometheus_operator:service_monitor",
         "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
@@ -84,15 +83,16 @@ py_library(
     srcs = ["stack.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
-        "//cluster/cdk8s:cilium",
+        ":namespace",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s:ntfy",
+        "//cluster/cdk8s:piraeus_storage",
         "//cluster/cdk8s/providers/flux:helmrelease",
         "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
     ],
 )
 
@@ -101,7 +101,9 @@ py_library(
     srcs = ["alloy.py"],
     data = [
         "config.alloy",
+        "journal.alloy",
         "node.alloy",
+        "pod-logs.alloy",
         "syslog.alloy",
     ],
     visibility = [
@@ -109,9 +111,11 @@ py_library(
         "//cluster/cdk8s/att_gateway_exporter:__pkg__",
     ],
     deps = [
+        ":alloy_endpoints",
         ":grafana_helmrepository",
-        ":loki",
+        ":loki_endpoints",
         ":mimir",
+        ":namespace",
         ":tempo",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:helm",
@@ -119,7 +123,6 @@ py_library(
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s/agentplane:namespaces",
         "//cluster/cdk8s/agentplane:telemetry",
-        "//cluster/cdk8s/providers/flux:helmrelease",
         "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -128,28 +131,33 @@ py_library(
 )
 
 py_library(
+    name = "loki_endpoints",
+    srcs = ["loki_endpoints.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = ["//cluster/cdk8s:service_ref"],
+)
+
+py_library(
     name = "loki",
     srcs = ["loki.py"],
-    data = ["journal-scrape.yaml"],
-    visibility = [
-        "//cluster/cdk8s:__pkg__",
-        "//cluster/cdk8s/gatus:__pkg__",
-    ],
+    visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
+        ":alloy_endpoints",
         ":grafana_helmrepository",
+        ":loki_endpoints",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s:node_scheduling",
-        "//cluster/cdk8s/providers/cilium:ciliumnetworkpolicy",
+        "//cluster/cdk8s:piraeus_storage",
+        "//cluster/cdk8s:vpa_policy",
         "//cluster/cdk8s/providers/cilium:network_policy",
-        "//cluster/cdk8s/providers/flux:helmrelease",
         "//cluster/cdk8s/providers/flux:kustomization",
+        "//cluster/cdk8s/seaweedfs:endpoints",
         "//cluster/cdk8s/seaweedfs:s3",
         "@pypi//cdk8s",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -159,16 +167,18 @@ py_library(
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         ":grafana_helmrepository",
+        ":namespace",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s:piraeus_storage",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/providers/flux:kustomization",
         "//cluster/cdk8s/providers/seaweedfs:seaweedfs_bucket",
+        "//cluster/cdk8s/seaweedfs:endpoints",
         "//cluster/cdk8s/seaweedfs:s3",
         "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
     ],
 )
 
@@ -179,33 +189,48 @@ py_library(
     deps = [
         ":grafana_helmrepository",
         ":mimir",
+        ":namespace",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s/providers/flux:kustomization",
+        "//cluster/cdk8s/seaweedfs:endpoints",
         "//cluster/cdk8s/seaweedfs:s3",
         "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
     ],
-)
-
-py_library(
-    name = "grafana_dashboard_inputs",
-    srcs = ["grafana_dashboard_inputs.py"],
-    visibility = ["//grafana/skill:__pkg__"],
 )
 
 py_library(
     name = "grafana_instance",
     srcs = ["grafana_instance.py"],
-    data = ["//cluster/cdk8s/monitoring/dashboards"],
+    data = [
+        "//cluster/cdk8s/monitoring/dashboards:authentik.json",
+        "//cluster/cdk8s/monitoring/dashboards:buildbuddy-executor-pool.json",
+        "//cluster/cdk8s/monitoring/dashboards:cilium-agent.json",
+        "//cluster/cdk8s/monitoring/dashboards:cluster-disk-usage.json",
+        "//cluster/cdk8s/monitoring/dashboards:cluster-storage-io.json",
+        "//cluster/cdk8s/monitoring/dashboards:cpap-gateway-disk.json",
+        "//cluster/cdk8s/monitoring/dashboards:etcd.json",
+        "//cluster/cdk8s/monitoring/dashboards:flux-cluster.json",
+        "//cluster/cdk8s/monitoring/dashboards:gpu.json",
+        "//cluster/cdk8s/monitoring/dashboards:home-network-overview.json",
+        "//cluster/cdk8s/monitoring/dashboards:interface-flap-frequency.json",
+        "//cluster/cdk8s/monitoring/dashboards:io-pressure.json",
+        "//cluster/cdk8s/monitoring/dashboards:node-memory.json",
+        "//cluster/cdk8s/monitoring/dashboards:piraeus-storage.json",
+        "//cluster/cdk8s/monitoring/dashboards:rugged-power.json",
+        "//cluster/cdk8s/monitoring/dashboards:s3-operations.json",
+        "//cluster/cdk8s/monitoring/dashboards:storage-service-details.json",
+        "//cluster/cdk8s/monitoring/dashboards:tabbyapi.json",
+        "//cluster/cdk8s/monitoring/dashboards:zot-cache-image-pulls.json",
+    ],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
-        ":grafana_dashboard_inputs",
+        ":loki_endpoints",
         ":mimir",
+        ":namespace",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:gateway",
-        "//cluster/cdk8s:grafana_dashboards",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s:service_ref",
@@ -213,12 +238,10 @@ py_library(
         "//cluster/cdk8s/cnpg:cluster",
         "//cluster/cdk8s/providers/flux:kustomization",
         "//cluster/cdk8s/providers/grafana_operator:grafana",
-        "//cluster/cdk8s/providers/grafana_operator:grafana_dashboard",
-        "//cluster/cdk8s/providers/grafana_operator:grafana_datasource",
-        "//cluster/cdk8s/providers/grafana_operator:grafana_operator_grafana",
         "//cluster/cdk8s/providers/grafana_operator:grafanadashboard",
         "//cluster/cdk8s/providers/grafana_operator:grafanadatasource",
         "@pypi//cdk8s",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -228,7 +251,6 @@ py_test(
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
-        ":grafana_dashboard_inputs",
         ":grafana_instance",
         "//:conftest",
         "//cluster/cdk8s:conftest",
@@ -240,19 +262,18 @@ py_test(
 py_library(
     name = "aiquota_analytics",
     srcs = ["aiquota_analytics.py"],
-    data = ["//cluster/cdk8s/monitoring/dashboards:aiquota-history.json"],
+    data = [
+        "//cluster/cdk8s/monitoring/dashboards:aiquota-history.json",
+    ],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":grafana_instance",
-        "//cluster/cdk8s:flux",
-        "//cluster/cdk8s:grafana_dashboards",
+        ":namespace",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s/clickhouse:client",
-        "//cluster/cdk8s/providers/grafana_operator:grafana_dashboard",
-        "//cluster/cdk8s/providers/grafana_operator:grafana_datasource",
-        "//cluster/cdk8s/providers/grafana_operator:grafanadashboard",
         "//cluster/cdk8s/providers/grafana_operator:grafanadatasource",
         "@pypi//cdk8s",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -267,7 +288,6 @@ py_library(
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s/providers/flux:kustomization",
         "//cluster/cdk8s/providers/grafana_operator:grafana",
-        "//cluster/cdk8s/providers/grafana_operator:grafana_operator_grafana",
         "//cluster/cdk8s/providers/grafana_operator:grafanaserviceaccount",
         "@pypi//cdk8s",
     ],
@@ -277,6 +297,7 @@ py_library(
     name = "rules",
     srcs = ["rules.py"],
     data = [
+        "apiserver-client-certificate-quantile.promql",
         "clickhouse-disk-usage.promql",
         "container-page-cache-thrash-warning.promql",
         "control-plane-lease-put-latency-critical.promql",
@@ -290,14 +311,7 @@ py_library(
         "disk-usage-pvc-path-info.promql",
         "disk-usage-unattributed-bytes.promql",
         "external-secrets-controller-backlogged-warning.promql",
-        "flux-git-repository-not-ready-warning.promql",
-        "flux-helm-release-not-ready-warning.promql",
-        "flux-kustomization-not-ready-warning.promql",
         "github-graphql-quota-observations-missing-warning.promql",
-        "kube-node-not-ready-warning.promql",
-        "kube-node-unreachable-warning.promql",
-        "kube-pod-not-ready-warning.promql",
-        "kubelet-instance-unreachable-warning.promql",
         "node-io-pressure-warning.promql",
         "piraeus-diskful-volume-info.promql",
         "piraeus-diskful-volume-state-info.promql",
@@ -313,31 +327,12 @@ py_library(
     ],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
+        ":alloy_endpoints",
+        ":namespace",
         "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
         "@pypi//cdk8s",
         "@rules_python//python/runfiles",
-    ],
-)
-
-py_test(
-    name = "test_roaming_daemonset_capacity",
-    srcs = ["test_roaming_daemonset_capacity.py"],
-    data = [
-        "//:nebula-mesh.json",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
-    deps = [
-        ":alloy",
-        ":loki",
-        "//:conftest",
-        "//cluster/cdk8s:conftest",
-        "//cluster/cdk8s:node_feature_discovery",
-        "//cluster/scripts:nebula_mesh",
-        "@pypi//cdk8s",
-        "@pypi//more_itertools",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -346,9 +341,12 @@ py_test(
     srcs = ["test_rules.py"],
     data = [
         "testdata/alloy_roaming_rules.yaml",
+        "testdata/client_certificate_rules.yaml",
         "testdata/disk_usage_rules.yaml",
         "testdata/github_quota_rules.yaml",
         "testdata/io_pressure_rules.yaml",
+        "testdata/roaming_node_rules.yaml",
+        "//cluster:generated/platform-monitoring/platform-monitoring.k8s.yaml",
         "@multitool//tools/promtool",
         "@nodejs_linux_amd64//:bin/node",
     ],
@@ -357,10 +355,9 @@ py_test(
         "PROMTOOL_RLOCATION": "$(rlocationpath @multitool//tools/promtool)",
     },
     deps = [
-        ":rules",
         "//:conftest",
         "//cluster/cdk8s:conftest",
-        "@pypi//cdk8s",
+        "//cluster/cdk8s/testing:promtool",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
@@ -384,12 +381,11 @@ py_test(
         ":gateway_probe",
         "//:conftest",
         "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/testing:promtool",
         "//cluster/scripts:nebula_mesh",
         "@pypi//cdk8s",
         "@pypi//more_itertools",
         "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -399,14 +395,16 @@ py_library(
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":alloy",
-        "//cluster/cdk8s:flux",
+        ":namespace",
         "//cluster/cdk8s:home_lan",
         "//cluster/cdk8s:manifest_roots",
+        "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s:terraform",
         "//cluster/cdk8s/cert_manager:cluster_ca",
         "//cluster/cdk8s/external_secrets:minted_secret",
-        "//cluster/cdk8s/providers/cert_manager:cert_manager_certificate",
+        "//cluster/cdk8s/providers/cert_manager:certificate",
+        "//cluster/cdk8s/providers/cert_manager:certificate_private_key",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "//cluster/cdk8s/providers/source_watcher:artifactgenerator",
         "//cluster/cdk8s/providers/tofu_controller:terraform",
@@ -421,10 +419,12 @@ py_library(
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":blackbox_exporter",
+        ":namespace",
+        "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
-        "//cluster/cdk8s/providers/prometheus_operator:pod_monitor",
+        "//cluster/cdk8s:pod_policy",
         "//cluster/cdk8s/providers/prometheus_operator:podmonitor",
         "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
         "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
@@ -438,7 +438,6 @@ py_library(
 py_library(
     name = "blackbox_exporter",
     srcs = ["blackbox_exporter.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
 )
 
 py_library(
@@ -447,11 +446,12 @@ py_library(
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":blackbox_exporter",
+        ":namespace",
+        "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:pod_policy",
-        "//cluster/cdk8s/providers/prometheus_operator:pod_monitor",
         "//cluster/cdk8s/providers/prometheus_operator:podmonitor",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -475,10 +475,11 @@ py_test(
         "//cluster/cdk8s:conftest",
         "//devinfra/oci",
         "//devinfra/testing:undeclared_outputs",
+        "//testing:container_logs",
         "//third_party/containers:blackbox_exporter",
-        "//util/testing:container_logs",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
+        "@pypi//testcontainers",
     ],
 )
 
@@ -492,6 +493,8 @@ py_library(
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":home_switch",
+        ":namespace",
+        "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:home_lan",
         "//cluster/cdk8s:manifest_roots",
@@ -502,7 +505,6 @@ py_library(
         "//cluster/cdk8s/external_secrets:single_secret_store",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
-        "//cluster/cdk8s/providers/prometheus_operator:service_monitor",
         "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -515,15 +517,16 @@ py_library(
     srcs = ["smokeping.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
-        "//cluster/cdk8s:flux",
+        ":namespace",
+        "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:home_lan",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:pod_policy",
         "//cluster/cdk8s:service_ref",
-        "//cluster/cdk8s/providers/prometheus_operator:pod_monitor",
         "//cluster/cdk8s/providers/prometheus_operator:podmonitor",
         "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
         "//cluster/scripts:nebula_mesh",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -546,8 +549,83 @@ py_test(
     deps = [
         "//:conftest",
         "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/testing:promtool",
         "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_alloy_config",
+    size = "medium",
+    srcs = ["test_alloy_config.py"],
+    data = [
+        "journal.alloy",
+        "node.alloy",
+        "pod-logs.alloy",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    requires_docker = True,
+    deps = [
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "//devinfra/oci",
+        "//third_party/containers:alloy_config",
+        "@pypi//docker",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "talos_logs",
+    srcs = ["talos_logs.py"],
+    data = ["talos.alloy"],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+    deps = [
+        ":loki_endpoints",
+        "//cluster/cdk8s:container_resources",
+        "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:manifest_roots",
+        "//cluster/cdk8s:namespaces",
+        "//cluster/cdk8s:pod_policy",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_talos_logs",
+    size = "medium",
+    srcs = ["test_talos_logs.py"],
+    data = [
+        "talos.alloy",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    requires_docker = True,
+    deps = [
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "//devinfra/oci",
+        "//devinfra/testing:undeclared_outputs",
+        "//testing:container_logs",
+        "//third_party/containers:alloy_config",
+        "//third_party/containers:loki_test",
+        "@pypi//pytest_bazel",
+        "@pypi//testcontainers",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "alloy_endpoints",
+    srcs = ["alloy_endpoints.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        ":namespace",
+        "//cluster/cdk8s:service_ref",
     ],
 )

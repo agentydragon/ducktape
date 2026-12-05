@@ -42,12 +42,7 @@ console.log(marker);\n";
         "the class import precedes source unit 0: {report:#}"
     );
     assert_eq!(report["coverage"]["statement_count"], 3, "{report:#}");
-    for domain in ["global_properties", "general_heap", "host_effects"] {
-        assert_eq!(
-            report["coverage"]["unknown_coverage"][domain], 1,
-            "{report:#}"
-        );
-    }
+    assert_unknown_effect_coverage(&report, 1, "");
     assert_eq!(
         report["coverage"]["owner_coverage_refusals"]["unsupported_owner_kind"], 1,
         "only the console call remains outside the initializer subset: {report:#}"
@@ -75,12 +70,11 @@ fn unsupported_class_shapes_remain_uncovered() {
             report["coverage"]["owner_coverage_refusals"]["unsupported_owner_kind"], 1,
             "{declaration}: {report:#}"
         );
-        for domain in ["global_properties", "general_heap", "host_effects"] {
-            assert_eq!(
-                report["coverage"]["unknown_coverage"][domain], 1,
-                "{declaration}: unsupported class shape remains uncovered: {report:#}"
-            );
-        }
+        assert_unknown_effect_coverage(
+            &report,
+            1,
+            format_args!("{declaration}: unsupported class shape remains uncovered"),
+        );
     }
 }
 
@@ -94,10 +88,13 @@ fn class_instance_initializers_stay_lazy_until_constructor_invocation() {
 }\n\
 const queue = new WorkQueue(3);\n\
 console.log(queue.running, queue.pending.length, queue.limit, globalThis.fieldRuns, globalThis.constructed);\n";
-    let fixture = run_fixture(FixtureOpts::new(
-        source,
-        vec![logical_module("work_queue", &[Member::new("WorkQueue")])],
-    ));
+    let fixture = run_fixture(
+        FixtureOpts::new(
+            source,
+            vec![logical_module("work_queue", &[Member::new("WorkQueue")])],
+        )
+        .with_import_order(&["work_queue", "residual"]),
+    );
     assert_preserved_entry_output(&fixture, "1 0 3 1 3\n");
 
     let report = fixture.effect_translation_validation();
@@ -126,7 +123,7 @@ fn class_binding_writes_still_conflict_with_a_tdz_read_when_extraction_reorders_
         source,
         vec![logical_module(
             "all",
-            &[Member::new("earlier"), Member::new("WorkQueue")],
+            &binding_members(["earlier", "WorkQueue"]),
         )],
     ));
     assert_preserved_entry_error(&colocated, "ReferenceError");

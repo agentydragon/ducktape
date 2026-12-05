@@ -7,8 +7,8 @@ import (
 	"sort"
 	"sync"
 
-	managementpb "github.com/agentydragon/ducktape/platform_sessions/management/v1/managementpb"
-	providerpb "github.com/agentydragon/ducktape/platform_sessions/provider/v1/providerpb"
+	managementpb "github.com/agentydragon/ducktape/platform_sessions/management/managementpb"
+	providerpb "github.com/agentydragon/ducktape/platform_sessions/provider/providerpb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -108,11 +108,11 @@ func (s *Service) Probe(ctx context.Context, req *managementpb.InstanceRequest) 
 	return response, nil
 }
 
-func candidateValid(req *managementpb.CandidateRequest) bool {
-	return len(req.GetCandidate()) > 0 && len(req.GetCandidate()) <= maxSessionBytes && req.GetMediaType() != "" && req.GetFormatVersion() != ""
+func candidateValid(req *managementpb.ImportSessionRequest) bool {
+	return len(req.GetCandidate()) > 0 && len(req.GetCandidate()) <= maxSessionBytes && req.GetMediaType() != ""
 }
 
-func (s *Service) ImportSession(ctx context.Context, req *managementpb.CandidateRequest) (*providerpb.ImportSessionResponse, error) {
+func (s *Service) ImportSession(ctx context.Context, req *managementpb.ImportSessionRequest) (*providerpb.ImportSessionResponse, error) {
 	p, err := s.provider(req.GetInstanceId())
 	if err != nil {
 		return nil, err
@@ -120,27 +120,26 @@ func (s *Service) ImportSession(ctx context.Context, req *managementpb.Candidate
 	if !candidateValid(req) {
 		return nil, status.Error(codes.InvalidArgument, "invalid session candidate")
 	}
-	response, err := p.Client.ImportSession(ctx, &providerpb.ImportSessionRequest{Instance: p.Ref, MediaType: req.GetMediaType(), FormatVersion: req.GetFormatVersion(), Candidate: req.GetCandidate()}, grpc.WaitForReady(false))
+	response, err := p.Client.ImportSession(ctx, &providerpb.ImportSessionRequest{Instance: p.Ref, MediaType: req.GetMediaType(), Candidate: req.GetCandidate()}, grpc.WaitForReady(false))
 	if err != nil || response == nil || !sameRef(response.GetInstance(), p.Ref) || !importValid(response) {
-		return nil, status.Error(codes.Unknown, "operation outcome unknown; inspect session state before retrying")
+		return nil, status.Error(codes.Unknown, "operation outcome unknown; obtain a fresh export before importing again")
 	}
 	return response, nil
 }
 
-func (s *Service) VerifyCandidate(ctx context.Context, req *managementpb.CandidateRequest) (*providerpb.VerifyCandidateResponse, error) {
+// FinishInteractiveSignIn asks the provider to verify and persist the browser
+// sign-in. A lost response is ambiguous and must never trigger an automatic retry.
+func (s *Service) FinishInteractiveSignIn(ctx context.Context, req *managementpb.InstanceRequest) (*providerpb.FinishInteractiveSignInResponse, error) {
 	p, err := s.provider(req.GetInstanceId())
 	if err != nil {
 		return nil, err
 	}
-	if !candidateValid(req) {
-		return nil, status.Error(codes.InvalidArgument, "invalid session candidate")
+	response, err := p.Client.FinishInteractiveSignIn(ctx, &providerpb.FinishInteractiveSignInRequest{Instance: p.Ref}, grpc.WaitForReady(false))
+	if status.Code(err) == codes.FailedPrecondition {
+		return nil, status.Error(codes.FailedPrecondition, "interactive sign-in is not active")
 	}
-	response, err := p.Client.VerifyCandidate(ctx, &providerpb.VerifyCandidateRequest{Instance: p.Ref, MediaType: req.GetMediaType(), FormatVersion: req.GetFormatVersion(), Candidate: req.GetCandidate()}, grpc.WaitForReady(false))
-	if status.Code(err) == codes.Unimplemented {
-		return nil, status.Error(codes.Unimplemented, "candidate verification unsupported")
-	}
-	if err != nil || response == nil || !sameRef(response.GetInstance(), p.Ref) || !verifyValid(response) {
-		return nil, status.Error(codes.Unknown, "operation outcome unknown; inspect session state before retrying")
+	if err != nil || response == nil || !sameRef(response.GetInstance(), p.Ref) || !probeValid(response.GetResult()) || response.GetResult().GetSource() != providerpb.ProbeSource_PROBE_SOURCE_VERIFY {
+		return nil, status.Error(codes.Unknown, "sign-in outcome unknown; check session state before retrying")
 	}
 	return response, nil
 }

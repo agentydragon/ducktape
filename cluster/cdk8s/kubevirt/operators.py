@@ -5,9 +5,10 @@ directory's `kustomization.yaml` names the release URL and patches it
 from __future__ import annotations
 
 from cdk8s import App, Chart, Yaml
+from cdk8s_plus_34 import k8s
 
 from cluster.cdk8s import namespaces
-from cluster.cdk8s.flux import Json6902Patch, Kustomization, PatchTarget, RenderedDirectory, flux_kustomization
+from cluster.cdk8s.flux import Json6902Patch, PatchTarget
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 
@@ -43,6 +44,46 @@ def _on_hil(deployment: str, namespace: str) -> Json6902Patch:
 
 VIRT_OPERATOR_ON_HIL = _on_hil("virt-operator", KUBEVIRT_NAMESPACE)
 CDI_OPERATOR_ON_HIL = _on_hil("cdi-operator", _CDI_NAMESPACE)
+# TODO(https://github.com/agentydragon/ducktape/issues/18159): Simplify these availability and placement patches.
+VIRT_OPERATOR_AVAILABILITY = Json6902Patch(
+    patch=Yaml.stringify(
+        [
+            {
+                "op": "add",
+                "path": "/spec/template/spec/affinity/podAntiAffinity/requiredDuringSchedulingIgnoredDuringExecution",
+                "value": [
+                    {
+                        "labelSelector": {"matchLabels": {"kubevirt.io": "virt-operator"}},
+                        "topologyKey": "kubernetes.io/hostname",
+                    }
+                ],
+            },
+            {"op": "test", "path": "/spec/template/spec/containers/0/name", "value": "virt-operator"},
+            {
+                # The metrics readiness probe uses the same serving certificate on a separate port.
+                "op": "add",
+                "path": "/spec/template/spec/containers/0/startupProbe",
+                "value": {"tcpSocket": {"port": 8444}, "periodSeconds": 5, "failureThreshold": 60},
+            },
+        ]
+    ),
+    target=PatchTarget(kind="Deployment", name="virt-operator", namespace=KUBEVIRT_NAMESPACE),
+)
+
+
+def virt_operator_chart(app: App) -> Chart:
+    chart = Chart(app, "virt-operator", disable_resource_name_hashes=True)
+    # The upstream release has two admission-serving replicas and owns their Deployment.
+    k8s.KubePodDisruptionBudget(
+        chart,
+        "disruption-budget",
+        metadata=k8s.ObjectMeta(name="virt-operator", namespace=KUBEVIRT_NAMESPACE),
+        spec=k8s.PodDisruptionBudgetSpec(
+            min_available=k8s.IntOrString.from_number(1),
+            selector=k8s.LabelSelector(match_labels={"kubevirt.io": "virt-operator"}),
+        ),
+    )
+    return chart
 
 
 def virt_operator_namespace_patch(app: App) -> Chart:
@@ -62,11 +103,3 @@ def cdi_operator_namespace_patch(app: App) -> Chart:
     chart = Chart(app, "namespace-patch", disable_resource_name_hashes=True)
     namespaces.namespace_patch(chart, "namespace", name=_CDI_NAMESPACE, vpa=Vpa.DISABLED)
     return chart
-
-
-def kubevirt_operator(chart: Chart, directory: RenderedDirectory) -> Kustomization:
-    return flux_kustomization(chart, "kubevirt-operator", directory, timeout="10m")
-
-
-def cdi_operator(chart: Chart, directory: RenderedDirectory) -> Kustomization:
-    return flux_kustomization(chart, "cdi-operator", directory, timeout="10m")

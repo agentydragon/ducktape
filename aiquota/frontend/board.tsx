@@ -10,6 +10,8 @@ import type { AllQuotasView, BalanceView, BurnStatus, GrantView, ProviderView, W
 import {
   formatAge,
   formatExtraSpend,
+  formatExtraSpendExact,
+  extraSpendHasHiddenFraction,
   refreshWindowTiming,
   showResetCredits,
   quotaActivity,
@@ -42,13 +44,19 @@ export function QuotaBoard({ quotas, now }: { quotas: AllQuotasView; now: number
 
   return (
     <section className="aiquota-scope aiquota-board">
-      <p className="aiquota-board-help">
-        Meter: fill = quota used; tick = time elapsed. Forecasts use average usage since the window started.
-      </p>
       {connectionError && <ConnectionError error={connectionError} />}
       {subscriptions.length > 0 && <ProviderGroup label="Subscriptions" providers={subscriptions} now={now} />}
       {apiBalances.length > 0 && <ProviderGroup label="API balances" providers={apiBalances} now={now} />}
       {quotas.providers.length === 0 && <p className="aiquota-empty">No quota providers are available.</p>}
+      {subscriptions.length > 0 && (
+        <details className="aiquota-board-help">
+          <summary>How to read the meters</summary>
+          <p>
+            Meter: fill = quota used; tick = time elapsed. The hatched section is usage ahead of elapsed time. Forecasts
+            use average usage since the window started.
+          </p>
+        </details>
+      )}
     </section>
   );
 }
@@ -74,7 +82,7 @@ function ProviderGroup({
       </h2>
       <div className="aiquota-provider-grid">
         {providers.map((provider) => (
-          <ProviderCard key={provider.provider} provider={provider} now={now} />
+          <ProviderCard key={`${provider.provider}:${provider.account_id ?? ""}`} provider={provider} now={now} />
         ))}
       </div>
     </section>
@@ -89,14 +97,15 @@ function ProviderCard({ provider, now }: { provider: ProviderView; now: number }
   const label = providerLabel(provider);
   const errorSummary = provider.error_summary ?? (quota.error === null ? null : "Provider update failed");
   const errorDetail = provider.error_detail ?? quota.error;
-  const staleSince = providerStaleSince(provider, quota, now);
+  const staleSince = providerStaleSince(provider, now);
   const isStale = staleSince !== null;
   const windows = quota.windows.map((window) => presentWindow(window, now, isStale));
-  const { resetPending, status } = quotaActivity(
+  const { resetPending, overPlan, status } = quotaActivity(
     windows.map(({ window, resetPending }) => ({ exhausted: window.exhausted, resetPending })),
     isStale,
     provider.currently_over_plan,
-    provider.paid_credits_active
+    provider.paid_credits_active,
+    quota.extraSpend !== null
   );
   const hasReadings =
     quota.windows.length > 0 ||
@@ -141,17 +150,6 @@ function ProviderCard({ provider, now }: { provider: ProviderView; now: number }
       {status && (
         <p className={`aiquota-status-row${!isStale && !resetPending ? " aiquota-status-urgent" : ""}`}>{status}</p>
       )}
-      {(balances.length > 0 || grants.length > 0) && <Readings balances={balances} grants={grants} now={now} />}
-      {quota.resetCredits !== null && (
-        <ResetCredits count={quota.resetCredits} quota={quota} now={new Date(now)} showSummary={showResetSummary} />
-      )}
-      {provider.burn && hasReadings && <BurnSummary burn={provider.burn} now={now} />}
-      {quota.extraSpend && (
-        <p className="aiquota-extra-usage">
-          {formatExtraSpend(quota.extraSpend.used_usd, quota.extraSpend.monthly_limit_usd)}
-        </p>
-      )}
-
       {windows.length > 0
         ? windows.map(({ window, resetPending: windowResetPending }) => (
             <WindowRow
@@ -168,6 +166,24 @@ function ProviderCard({ provider, now }: { provider: ProviderView; now: number }
                 : "No quota, balance, or grant readings are available for this provider."}
             </p>
           )}
+      {(balances.length > 0 || grants.length > 0) && <Readings balances={balances} grants={grants} now={now} />}
+      {quota.resetCredits !== null && (
+        <ResetCredits count={quota.resetCredits} quota={quota} now={new Date(now)} showSummary={showResetSummary} />
+      )}
+      {provider.burn && hasReadings && <BurnSummary burn={provider.burn} now={now} />}
+      {quota.extraSpend && (
+        <>
+          <p className="aiquota-extra-usage">
+            {formatExtraSpend(quota.extraSpend.used_usd, quota.extraSpend.monthly_limit_usd, overPlan)}
+          </p>
+          {extraSpendHasHiddenFraction(quota.extraSpend.used_usd, quota.extraSpend.monthly_limit_usd) && (
+            <details className="aiquota-details">
+              <summary>Extra spend details</summary>
+              <p>Exact: {formatExtraSpendExact(quota.extraSpend.used_usd, quota.extraSpend.monthly_limit_usd)}</p>
+            </details>
+          )}
+        </>
+      )}
     </Paper>
   );
 }
@@ -215,51 +231,88 @@ function Readings({
 }
 
 function BalanceRow({ balance, now }: { balance: BalanceView; now: number }): JSX.Element {
+  const staleSince = staleObservationAt(
+    balance.observed_at ? Date.parse(balance.observed_at) : null,
+    balance.stale_since ? Date.parse(balance.stale_since) : null,
+    balance.stale_at ? Date.parse(balance.stale_at) : null,
+    now
+  );
   return (
     <div className="aiquota-reading-row">
-      <dt>{balance.label}</dt>
+      <dt aria-label={balance.label || "Paid credits"}>{balance.label}</dt>
       <dd>{balance.value}</dd>
-      {balance.stale_since && (
-        <span className="aiquota-reading-note">
-          Balance stale · {formatAge((now - Date.parse(balance.stale_since)) / 1000)}
-        </span>
+      {staleSince !== null && (
+        <span className="aiquota-reading-note">Balance stale · {formatAge((now - staleSince) / 1000)}</span>
       )}
       {balance.error && <ErrorDetails summary="Balance lookup failed" detail={balance.error} />}
+      {(balance.exact_value || balance.pool_detail) && (
+        <details className="aiquota-details">
+          <summary>Balance details</summary>
+          <dl className="aiquota-detail-list">
+            {balance.pool_detail && (
+              <>
+                <dt>Pool</dt>
+                <dd>{balance.pool_detail}</dd>
+              </>
+            )}
+            {balance.exact_value && (
+              <>
+                <dt>Exact balance</dt>
+                <dd>{balance.exact_value}</dd>
+              </>
+            )}
+          </dl>
+        </details>
+      )}
     </div>
   );
 }
 
 function GrantRow({ grant, now }: { grant: GrantView; now: number }): JSX.Element {
   const expiry = grant.expires_at ? formatDeadline(grant.expires_at, new Date(now)) : null;
+  const hasDetails =
+    !grant.original_repeats_remaining || grant.exact_remaining || grant.scope_detail || grant.expires_at;
   const notes = [
     grant.status ?? null,
     grant.scope ? `Scope: ${grant.scope}` : null,
     `Expires ${expiry ?? "unknown"}`,
   ].filter((note): note is string => note !== null);
   return (
-    <div className="aiquota-reading-row">
+    <div className="aiquota-reading-row aiquota-grant-row">
       <dt>{grant.label}</dt>
       <dd>{grant.remaining} remaining</dd>
       <span className="aiquota-reading-note">{notes.join(" · ")}</span>
-      <details className="aiquota-details">
-        <summary>Grant details</summary>
-        <dl className="aiquota-detail-list">
-          <dt>Original amount</dt>
-          <dd>{grant.original}</dd>
-          {grant.scope_detail && (
-            <>
-              <dt>Scope</dt>
-              <dd>{grant.scope_detail}</dd>
-            </>
-          )}
-          {grant.expires_at && (
-            <>
-              <dt>Expiry time</dt>
-              <dd>{formatDeadline(grant.expires_at, new Date(now), true)}</dd>
-            </>
-          )}
-        </dl>
-      </details>
+      {hasDetails && (
+        <details className="aiquota-details">
+          <summary>Grant details</summary>
+          <dl className="aiquota-detail-list">
+            {!grant.original_repeats_remaining && (
+              <>
+                <dt>Original amount</dt>
+                <dd>{grant.original}</dd>
+              </>
+            )}
+            {grant.exact_remaining && (
+              <>
+                <dt>Exact remaining</dt>
+                <dd>{grant.exact_remaining}</dd>
+              </>
+            )}
+            {grant.scope_detail && (
+              <>
+                <dt>Scope</dt>
+                <dd>{grant.scope_detail}</dd>
+              </>
+            )}
+            {grant.expires_at && (
+              <>
+                <dt>Expiry time</dt>
+                <dd>{formatDeadline(grant.expires_at, new Date(now), true)}</dd>
+              </>
+            )}
+          </dl>
+        </details>
+      )}
     </div>
   );
 }
@@ -298,8 +351,8 @@ function presentWindow(window: WindowView, now: number, stale = false): { window
   };
 }
 
-function providerStaleSince(provider: ProviderView, quota: EffectiveQuota, now: number): number | null {
-  const since = provider.stale_since ?? quota.staleSince;
+function providerStaleSince(provider: ProviderView, now: number): number | null {
+  const since = provider.stale_since;
   return staleObservationAt(
     provider.display.observed_at ? Date.parse(provider.display.observed_at) : null,
     since ? Date.parse(since) : null,
@@ -319,7 +372,7 @@ function WindowRow({
 }): JSX.Element {
   const tint = stale ? "stale" : window.tint;
   return (
-    <section className="aiquota-window">
+    <section className={`aiquota-window aiquota-tint-${tint}`}>
       <div className="aiquota-window-head">
         <span className="aiquota-window-label">{window.label}</span>
         <span className="aiquota-window-used">{window.used}%</span>
@@ -332,9 +385,9 @@ function WindowRow({
         label={`${window.label} quota usage`}
       />
       <div className="aiquota-window-meta">
-        <span>{resetPending ? "Awaiting updated usage" : `Resets in ${window.reset}`}</span>
+        <span>{resetPending ? "Awaiting updated usage" : `↻ in ${window.reset}`}</span>
         {window.exhausted && !resetPending && <span className="aiquota-exhausted">exhausted</span>}
-        {window.forecast && !window.exhausted && <span>{window.forecast}</span>}
+        {window.forecast && !window.exhausted && <span className="aiquota-forecast">{window.forecast}</span>}
       </div>
       {window.pace && (
         <details className="aiquota-details">
@@ -440,8 +493,7 @@ function BurnSummary({ burn, now }: { burn: BurnStatus; now: number }): JSX.Elem
 function ConnectionError({ error }: { error: string }): JSX.Element {
   return (
     <div className="aiquota-source-error">
-      <p>Quota data source connection failed.</p>
-      <ErrorDetails summary="Source error details" detail={error} />
+      <p>Quota data source connection failed: {error}</p>
     </div>
   );
 }
@@ -449,7 +501,7 @@ function ConnectionError({ error }: { error: string }): JSX.Element {
 function providerTint(provider: ProviderView, quota: EffectiveQuota, now: number): Tint | "error" {
   if (
     quota.windows.some((window) => presentWindow(window, now).resetPending) ||
-    providerStaleSince(provider, quota, now) !== null
+    providerStaleSince(provider, now) !== null
   ) {
     return "stale";
   }

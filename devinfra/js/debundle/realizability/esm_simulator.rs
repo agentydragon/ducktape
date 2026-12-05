@@ -1,44 +1,17 @@
-//! ECMA-262 Phase-2 evaluation-order simulator for the gate's
-//! Lemma-2 rescue check. The shared import ordering itself lives in
-//! `esm_import_order`.
+//! Exact ESM evaluation over a canonical module graph. Preferred ordering
+//! lives in `esm_import_order`; concrete traversal lives in `esm_schedule`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use petgraph::visit::{DfsPostOrder, GraphBase, GraphRef, IntoNeighbors, Visitable};
-use rustc_hash::FxHashSet;
-
 use analysis::ids::ModuleId;
 
-use crate::esm_import_order::EsmImportOrder;
+use esm_schedule::EsmImportOrder;
+use esm_schedule::EsmImportSchedule;
 
-/// Simulator for ECMA-262 Phase-2 module evaluation order, used to
-/// decide whether Lemma 2's source-import reversal actually rescues
-/// a candidate asymmetric I-SCC at runtime.
-///
-/// The simulator models the graph-constrained import-ordering decisions the
-/// materializer makes, via the shared `EsmImportOrder` (the single
-/// source of truth both sides consume — see `esm_import_order`):
-///   - the chunk's emitted entry file imports **every**
-///     emitted logical module — binding imports for binding-owning
-///     plans, side-effect-only imports for binding-less plans — in
-///     `EsmImportOrder::sort_entry_imports` order (Lemma 2's
-///     source-import order). See `lowering::lower::prepare_candidate_emission_plan`.
-///   - every other module's intra-chunk imports (cross-module
-///     binding imports, phantom side-effect imports, entry-binding
-///     import — one merged list) follow
-///     `EsmImportOrder::sort_module_imports` (dependency-first
-///     linker order). See `lowering::module_output::prepare_module_emission`.
-///
-/// It then walks DFS from entry, records the post-order
-/// evaluation index per module, and verifies every cross-module
-/// constraining edge `(M, X)` evaluates the target `X` before the
-/// source `M`. Equivalent to asking whether the emitted ESM bundle
-/// would actually execute without TDZ on the constraining edges in
-/// the candidate SCC.
-/// Acyclic candidates may prefer source order among entry imports; dependencies
-/// still evaluate first. Cyclic candidates may interleave only entry-only
-/// leaves, which have no outgoing imports or non-entry importers. Thus this
-/// base-order simulation preserves every module-edge ordering check.
+/// Exact evaluation for a canonical module graph. Preserve the preferred
+/// policy when valid; otherwise derive a concrete ESM import schedule. When no
+/// schedule exists, retain the preferred traversal to render a rejection
+/// witness. It has no production caller yet.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(super) struct EsmEvaluationSimulator {
     /// Post-order index per module after DFS from entry. Lower
@@ -54,14 +27,7 @@ pub(super) struct EsmEvaluationSimulator {
 }
 
 impl EsmEvaluationSimulator {
-    /// Build from precomputed adjacency. Used by both the gate's
-    /// canonical-edge-set path (`check_realizability` extracts the
-    /// pairs from a [`ChunkConstrainingEdgeSet`]) and the overlay
-    /// path (`IncrementalQuotient::build_simulator_from_scratch`
-    /// materialises pairs from its own `(i_graph,
-    /// constraining_buckets)` shape). The runtime DFS only needs
-    /// the adjacency map; both callers thread their pairs in
-    /// directly.
+    /// Build from the module import graph and its constraining pairs.
     pub(super) fn build(
         i_successors: &BTreeMap<ModuleId, BTreeSet<ModuleId>>,
         constraining_pairs: &BTreeSet<(ModuleId, ModuleId)>,
@@ -80,10 +46,18 @@ impl EsmEvaluationSimulator {
             nodes.extend(succs.iter().copied());
         }
         let import_order = EsmImportOrder::build(constraining_pairs, i_successors, &nodes);
-        let post_order =
-            simulate_esm_post_order(entry_module_id, i_successors, &nodes, &import_order);
+        let schedule = EsmImportSchedule::construct(
+            entry_module_id,
+            constraining_pairs,
+            i_successors,
+            &nodes,
+            &import_order,
+        )
+        .unwrap_or_else(|_| {
+            EsmImportSchedule::from_policy(entry_module_id, i_successors, &nodes, &import_order)
+        });
         Self {
-            post_order,
+            post_order: schedule.post_order().clone(),
             linker_order_available: constraining_pairs.is_empty()
                 || !import_order.linker_order().is_empty(),
         }
@@ -120,126 +94,5 @@ impl EsmEvaluationSimulator {
                 };
                 to_idx >= from_idx
             })
-    }
-}
-
-/// Simulate ECMA-262 Phase-2 DFS from `entry_module_id`. Returns a
-/// `post_order` map: lower index = earlier post-order = body
-/// evaluates earlier.
-///
-/// Import ordering per visitor (the shared `EsmImportOrder` rules):
-///   - At `entry_module_id`: fan out to **every** module in `nodes`
-///     (the emitted entry imports every logical module), in
-///     `sort_entry_imports` order (Lemma 2-aware).
-///   - Elsewhere: that module's I-successors in
-///     `sort_module_imports` order (dependency-first; mirrors the
-///     merged cross/phantom/entry-binding import list the emitter
-///     renders in `lowering::module_output::prepare_module_emission`).
-///
-/// Cycle no-op: a back-edge to a module already on the link-DFS
-/// stack is skipped. petgraph's `DfsPostOrder` filters neighbors
-/// already in its `discovered` set, which covers both back-edges
-/// (discovered-but-not-finished) and cross-edges (already finished).
-pub(super) fn simulate_esm_post_order(
-    entry_module_id: ModuleId,
-    i_successors: &BTreeMap<ModuleId, BTreeSet<ModuleId>>,
-    nodes: &BTreeSet<ModuleId>,
-    import_order: &EsmImportOrder,
-) -> BTreeMap<ModuleId, usize> {
-    let graph = EsmIGraph {
-        i_successors,
-        entry_module_id,
-        nodes,
-        import_order,
-    };
-    let mut dfs = DfsPostOrder::new(&graph, entry_module_id);
-    let mut post_order: BTreeMap<ModuleId, usize> = BTreeMap::new();
-    while let Some(node) = dfs.next(&graph) {
-        let idx = post_order.len();
-        post_order.insert(node, idx);
-    }
-    post_order
-}
-
-/// Petgraph view over `i_successors` that bakes in the ECMA-262
-/// import-order sort from the shared `EsmImportOrder`: entry fans
-/// out to every module in `nodes` in entry-import order, every other
-/// module to its I-successors in module-import order. Neighbors are
-/// yielded in REVERSE sort-key order so that `DfsPostOrder`'s
-/// push-all-then-pop-top semantics visits the smallest-key successor
-/// first.
-pub(super) struct EsmIGraph<'a> {
-    pub(super) i_successors: &'a BTreeMap<ModuleId, BTreeSet<ModuleId>>,
-    pub(super) entry_module_id: ModuleId,
-    /// The simulator's module universe (see
-    /// `EsmEvaluationSimulator::build`). Entry's neighbor set —
-    /// the emitted entry imports every logical module, not only the
-    /// ones entry's own statements reference.
-    pub(super) nodes: &'a BTreeSet<ModuleId>,
-    pub(super) import_order: &'a EsmImportOrder,
-}
-
-impl GraphBase for &EsmIGraph<'_> {
-    type NodeId = ModuleId;
-    type EdgeId = (ModuleId, ModuleId);
-}
-
-impl GraphRef for &EsmIGraph<'_> {}
-
-impl Visitable for &EsmIGraph<'_> {
-    // FxHash instead of std SipHash: the visit map is the per-node
-    // dedup set for the simulator's DFS, hit once per `simulate_esm_post_order`
-    // call (= once per `build_simulator` rebuild = once per gate
-    // `would_be_cycles_after_contract`). SipHash's DoS resistance is
-    // irrelevant on internal ModuleId data; FxHash is ~5× cheaper per
-    // probe.
-    type Map = FxHashSet<ModuleId>;
-
-    fn visit_map(&self) -> Self::Map {
-        FxHashSet::default()
-    }
-
-    fn reset_map(&self, map: &mut Self::Map) {
-        map.clear();
-    }
-}
-
-impl IntoNeighbors for &EsmIGraph<'_> {
-    type Neighbors = std::vec::IntoIter<ModuleId>;
-
-    fn neighbors(self, node: ModuleId) -> Self::Neighbors {
-        let mut succs: Vec<ModuleId> = if node == self.entry_module_id {
-            // The emitted entry imports EVERY logical module
-            // (binding-owning plans via named imports, binding-less
-            // plans via side-effect-only imports), not just the
-            // modules entry's own statements reference.
-            self.nodes
-                .iter()
-                .copied()
-                .filter(|m| *m != self.entry_module_id)
-                .collect()
-        } else {
-            self.i_successors
-                .get(&node)
-                .map(|succs| succs.iter().copied().collect())
-                .unwrap_or_default()
-        };
-        // Reverse sort: largest key first, smallest key last. petgraph's
-        // DfsPostOrder pushes neighbors in iteration order and visits
-        // the top of the stack next, so the LAST-yielded neighbor is
-        // descended into first.
-        if node == self.entry_module_id {
-            succs.sort_by_key(|m| std::cmp::Reverse(self.import_order.entry_import_sort_key(*m)));
-        } else if succs.len() >= 64 {
-            // Large import lists otherwise repeat the position-map lookup
-            // during every sort comparison. The cached-key sort is stable and
-            // uses the same shared emitter key, computed once per target.
-            succs.sort_by_cached_key(|m| {
-                std::cmp::Reverse(self.import_order.module_import_sort_key(*m))
-            });
-        } else {
-            succs.sort_by_key(|m| std::cmp::Reverse(self.import_order.module_import_sort_key(*m)));
-        }
-        succs.into_iter()
     }
 }

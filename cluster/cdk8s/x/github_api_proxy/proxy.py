@@ -16,6 +16,8 @@ from pathlib import Path
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import k8s
 from cert_manager_crds.io.cert_manager import (
+    Certificate,
+    CertificateSpec,
     CertificateSpecIssuerRef,
     CertificateSpecPrivateKeyRotationPolicy,
     CertificateSpecUsages,
@@ -28,6 +30,8 @@ from cilium_crds.io.cilium import (
 )
 from constructs import Construct
 from gateway_api_gateway_crds.io.k8s.networking.gateway import (
+    Gateway,
+    GatewaySpec,
     GatewaySpecListeners,
     GatewaySpecListenersAllowedRoutes,
     GatewaySpecListenersAllowedRoutesNamespaces,
@@ -42,21 +46,23 @@ from gateway_api_tlsroute_crds.io.k8s.networking.gateway import (
     TlsRouteSpecRules,
     TlsRouteSpecRulesBackendRefs,
 )
-from prometheus_operator_podmonitor_crds.com.coreos.monitoring import PodMonitorSpecSelector
+from prometheus_operator_podmonitor_crds.com.coreos.monitoring import PodMonitor, PodMonitorSpec, PodMonitorSpecSelector
+from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
-from cluster.cdk8s import cilium, namespaces
+from cluster.cdk8s import cilium, namespaces, piraeus_storage
 from cluster.cdk8s.cert_manager.cluster_ca import LONG_LIVED_CA
 from cluster.cdk8s.cert_manager.config import LETSENCRYPT_ISSUER
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
 from cluster.cdk8s.gateway import GATEWAY_CLASS
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.providers.cert_manager.certificate import Certificate, CertificatePrivateKey
+from cluster.cdk8s.providers.cert_manager.certificate import CertificatePrivateKey
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
-from cluster.cdk8s.providers.gateway_api.gateway import Gateway
-from cluster.cdk8s.providers.prometheus_operator.pod_monitor import Endpoint, PodMonitor
-from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import PrometheusRule, Rule, group
+from cluster.cdk8s.providers.prometheus_operator.pod_monitor import Endpoint
+from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 _IDENTITY_DIR = f"{HAND_WRITTEN_ROOT}/github-api-proxy/identity"
@@ -138,11 +144,15 @@ def _certificates(scope: Construct) -> None:
         scope,
         "server",
         metadata=ApiObjectMetadata(name="github-api-proxy-server", namespace=_NAMESPACE),
-        secret_name=_SERVER_TLS_SECRET,
-        dns_names=[_HOSTNAME],
-        private_key=CertificatePrivateKey.ecdsa_p256(rotation_policy=CertificateSpecPrivateKeyRotationPolicy.ALWAYS),
-        usages=[CertificateSpecUsages.SERVER_AUTH],
-        issuer_ref=CertificateSpecIssuerRef(name=LETSENCRYPT_ISSUER, kind="ClusterIssuer"),
+        spec=CertificateSpec(
+            secret_name=_SERVER_TLS_SECRET,
+            dns_names=[_HOSTNAME],
+            private_key=CertificatePrivateKey.ecdsa_p256(
+                rotation_policy=CertificateSpecPrivateKeyRotationPolicy.ALWAYS
+            ),
+            usages=[CertificateSpecUsages.SERVER_AUTH],
+            issuer_ref=CertificateSpecIssuerRef(name=LETSENCRYPT_ISSUER, kind="ClusterIssuer"),
+        ),
     )
     Certificate(
         scope,
@@ -157,14 +167,16 @@ def _certificates(scope: Construct) -> None:
                 )
             },
         ),
-        is_ca=True,
-        common_name="ducktape-github-api-proxy-interception-ca",
-        secret_name=_INTERCEPTION_CA,
-        **LONG_LIVED_CA,
-        # A signing-key rotation requires an explicit client trust migration.
-        private_key=CertificatePrivateKey.ecdsa_p256(rotation_policy=CertificateSpecPrivateKeyRotationPolicy.NEVER),
-        usages=[CertificateSpecUsages.CERT_SIGN, CertificateSpecUsages.CRL_SIGN],
-        issuer_ref=CertificateSpecIssuerRef(name="cluster-ca-bootstrap", kind="ClusterIssuer"),
+        spec=CertificateSpec(
+            is_ca=True,
+            common_name="ducktape-github-api-proxy-interception-ca",
+            secret_name=_INTERCEPTION_CA,
+            **LONG_LIVED_CA,
+            # A signing-key rotation requires an explicit client trust migration.
+            private_key=CertificatePrivateKey.ecdsa_p256(rotation_policy=CertificateSpecPrivateKeyRotationPolicy.NEVER),
+            usages=[CertificateSpecUsages.CERT_SIGN, CertificateSpecUsages.CRL_SIGN],
+            issuer_ref=CertificateSpecIssuerRef(name="cluster-ca-bootstrap", kind="ClusterIssuer"),
+        ),
     )
 
 
@@ -192,7 +204,7 @@ def _capture_claim(scope: Construct) -> None:
         ),
         spec=k8s.PersistentVolumeClaimSpec(
             access_modes=["ReadWriteOnce"],
-            storage_class_name="piraeus-ssd-2-autodiskful",
+            storage_class_name=piraeus_storage.SSD_REPLICATED,
             resources=k8s.VolumeResourceRequirements(requests={"storage": k8s.Quantity.from_string("20Gi")}),
         ),
     )
@@ -208,10 +220,7 @@ def _proxy_container() -> k8s.Container:
         security_context=k8s.SecurityContext(
             allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
         ),
-        resources=k8s.ResourceRequirements(
-            requests={"cpu": k8s.Quantity.from_string("100m"), "memory": k8s.Quantity.from_string("256Mi")},
-            limits={"cpu": k8s.Quantity.from_string("2"), "memory": k8s.Quantity.from_string("2Gi")},
-        ),
+        resources=container_resources(cpu="100m", memory="256Mi", cpu_limit="2", memory_limit="2Gi"),
         readiness_probe=k8s.Probe(
             http_get=k8s.HttpGetAction(path="/healthz", port=k8s.IntOrString.from_string(_METRICS.name)),
             initial_delay_seconds=3,
@@ -307,17 +316,7 @@ def _service(scope: Construct) -> None:
         scope,
         "service",
         metadata=k8s.ObjectMeta(name=_SERVICE.name, namespace=_NAMESPACE),
-        spec=k8s.ServiceSpec(
-            selector=_SERVICE.pods.selector,
-            ports=[
-                k8s.ServicePort(
-                    name=_SERVICE.port.name,
-                    port=_SERVICE.port.number,
-                    target_port=k8s.IntOrString.from_number(_SERVICE.pod_port),
-                    protocol="TCP",
-                )
-            ],
-        ),
+        spec=k8s.ServiceSpec(selector=_SERVICE.pods.selector, ports=[_SERVICE.k8s_service_port()]),
     )
 
 
@@ -330,7 +329,7 @@ def _network_policy(scope: Construct) -> None:
         ingress=[
             IngressRule.from_gateway(_SERVICE.pod_port),
             # Scraped by the Alloy on this pod's node.
-            IngressRule.from_endpoints(cilium.endpoint_labels("monitoring", "alloy-node"), ports=[_METRICS.number]),
+            alloy_endpoints.NODE.admit(_METRICS.number),
         ],
         egress=[*cilium.open_internet_egress(ports=[80, 443], entities=(Entity.WORLD,))],
         # These non-public ranges can be outside Cilium's cluster identity set.
@@ -381,21 +380,23 @@ def _gateway(scope: Construct) -> None:
                 )
             },
         ),
-        gateway_class_name=GATEWAY_CLASS,
-        listeners=[
-            GatewaySpecListeners(
-                name=_TLS_LISTENER,
-                hostname=_HOSTNAME,
-                port=8443,
-                protocol="TLS",
-                tls=GatewaySpecListenersTls(mode=GatewaySpecListenersTlsMode.PASSTHROUGH),
-                allowed_routes=GatewaySpecListenersAllowedRoutes(
-                    namespaces=GatewaySpecListenersAllowedRoutesNamespaces(
-                        from_=GatewaySpecListenersAllowedRoutesNamespacesFrom.SAME
-                    )
-                ),
-            )
-        ],
+        spec=GatewaySpec(
+            gateway_class_name=GATEWAY_CLASS,
+            listeners=[
+                GatewaySpecListeners(
+                    name=_TLS_LISTENER,
+                    hostname=_HOSTNAME,
+                    port=8443,
+                    protocol="TLS",
+                    tls=GatewaySpecListenersTls(mode=GatewaySpecListenersTlsMode.PASSTHROUGH),
+                    allowed_routes=GatewaySpecListenersAllowedRoutes(
+                        namespaces=GatewaySpecListenersAllowedRoutesNamespaces(
+                            from_=GatewaySpecListenersAllowedRoutesNamespacesFrom.SAME
+                        )
+                    ),
+                )
+            ],
+        ),
     )
     TlsRoute(
         scope,
@@ -418,14 +419,16 @@ def _monitoring(scope: Construct) -> None:
         scope,
         "pod-monitor",
         metadata=ApiObjectMetadata(name=_NAME, namespace=_NAMESPACE),
-        selector=PodMonitorSpecSelector(match_labels=_SERVICE.pods.selector),
-        pod_metrics_endpoints=[Endpoint.plain(port=_METRICS.name, scrape_timeout="10s")],
+        spec=PodMonitorSpec(
+            selector=PodMonitorSpecSelector(match_labels=_SERVICE.pods.selector),
+            pod_metrics_endpoints=[Endpoint.plain(port=_METRICS.name, scrape_timeout="10s")],
+        ),
     )
     PrometheusRule(
         scope,
         "prometheus-rule",
         metadata=ApiObjectMetadata(name=_NAME, namespace=_NAMESPACE),
-        groups=[group(_NAME, _RULES)],
+        spec=PrometheusRuleSpec(groups=[group(_NAME, _RULES)]),
     )
 
 

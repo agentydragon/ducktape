@@ -10,12 +10,8 @@
 //! immediately before that one lets the export prune drop the now-unimported
 //! exports as a cascade.
 //!
-//! This is the bundle-wide post-emission analogue of
-//! `lowering::exports::trim_dead_named_specifiers` (which trims a single body
-//! during lowering); its reference collector mirrors that module's
-//! `TargetedRefCollector`. The two are deliberately copies: the lowering one is
-//! private to its crate and gated by a candidate set, while this one runs over
-//! the final artifact and collects the full referenced-sym set per file.
+//! This pass and lowering share the reference walker in `binding_targets`;
+//! this pass collects all symbols rather than stopping at a candidate quota.
 //!
 //! Soundness (a violation breaks the rendered app):
 //! - Only ever removes named import *specifiers* or whole import *statements* —
@@ -37,256 +33,62 @@
 //!   Imports that were ORIGINALLY bare (`import "x";`) are never touched — the
 //!   lowerer emits those intentionally.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+use std::ops::ControlFlow;
 
-use artifact::paths::{join_module_path, module_path_dirname};
-use artifact::{ChunkBundle, JsFile};
+use artifact::ChunkBundle;
+use artifact::paths::{emitted_file_abs_path, resolve_specifier};
+use binding_targets::{ExportReferences, ReferenceCollector};
 use swc_atoms::Atom;
 use swc_ecma_ast::*;
-use swc_ecma_visit::{Visit, VisitWith};
+use swc_ecma_visit::VisitWith;
 
 pub fn prune_dead_import_specifiers(bundle: &mut ChunkBundle) {
-    let mut modules: Vec<_> = bundle
+    for file in bundle
         .chunks
         .iter_mut()
         .flat_map(|chunk| &mut chunk.js.files)
-        .filter_map(|file| {
-            let path = file_abs_path(file);
-            Some((path, &mut file.ast_mut()?.module))
-        })
-        .collect();
-    prune_imports(&mut modules);
-}
-
-/// Operate on a stable, flat list of ASTs; no chunk metadata or analysis reports
-/// participate in import liveness. Paths are rooted in the emitted output tree.
-fn prune_imports(modules: &mut [(String, &mut Module)]) {
-    // PASS 1: per file, trim dead named specifiers in place. Records every
-    // import that originally had named specifiers and is now empty, keyed by
-    // (file, item) so later passes can locate it by stable index — PASS
-    // 1 only edits specifier vectors, never the ModuleItem list.
-    let mut emptied: Vec<EmptiedImport> = Vec::new();
-    for (file_index, (importer_abs, module)) in modules.iter_mut().enumerate() {
-        let referenced = collect_referenced_syms(module);
-        let reexported = collect_local_reexport_origs(module);
-        for (item_index, item) in module.body.iter_mut().enumerate() {
-            let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) = item else {
-                continue;
-            };
-            // Originally-bare imports exist solely to evaluate the target;
-            // never touch them.
-            let had_named = import
-                .specifiers
-                .iter()
-                .any(|spec| matches!(spec, ImportSpecifier::Named(_)));
-            if !had_named {
-                continue;
-            }
-            import.specifiers.retain(|spec| match spec {
-                ImportSpecifier::Default(_) | ImportSpecifier::Namespace(_) => true,
-                ImportSpecifier::Named(named) => {
-                    let local = &named.local.sym;
-                    referenced.contains(local) || reexported.contains(local)
-                }
-            });
-            if import.specifiers.is_empty()
-                && let Some(src) = import.src.value.as_str()
-            {
-                emptied.push(EmptiedImport {
-                    file_index,
-                    item_index,
-                    target_abs: resolve_specifier(src, importer_abs),
-                });
-            }
+    {
+        let path = emitted_file_abs_path(&file.metadata.source_path, &file.path);
+        if let Some(ast) = file.ast_mut() {
+            prune_imports(&mut ast.module, &path);
         }
     }
-
-    if emptied.is_empty() {
-        return;
-    }
-
-    // PASS 2: in each touched file, walk imports in order. An emptied import
-    // whose target an earlier import of the same file still loads is a no-op
-    // request and is dropped; any other emptied import stays as a bare import
-    // and loads its target from here on.
-    let emptied: HashMap<(usize, usize), String> = emptied
-        .into_iter()
-        .map(|entry| ((entry.file_index, entry.item_index), entry.target_abs))
-        .collect();
-    for (file_index, (importer_abs, module)) in modules.iter_mut().enumerate() {
-        let mut loaded: HashSet<String> = HashSet::new();
-        let mut item_index = 0;
-        module.body.retain(|item| {
-            let key = (file_index, item_index);
-            item_index += 1;
-            let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) = item else {
-                return true;
-            };
-            if let Some(target_abs) = emptied.get(&key) {
-                return loaded.insert(target_abs.clone());
-            }
-            if let Some(src) = import.src.value.as_str() {
-                loaded.insert(resolve_specifier(src, importer_abs));
-            }
-            true
-        });
-    }
 }
 
-/// One import that originally had named specifiers and was left empty by
-/// PASS 1, located by stable (file, item) index for PASS 3.
-struct EmptiedImport {
-    file_index: usize,
-    item_index: usize,
-    target_abs: String,
-}
-
-/// Local names re-exported by this body via `export { local … }` (no `from`).
-/// Such a name is the `orig` of a re-export shim whose import must be kept even
-/// when the local is otherwise unreferenced, or the export would be orphaned.
-fn collect_local_reexport_origs(module: &Module) -> HashSet<Atom> {
-    let mut origs = HashSet::new();
-    for item in &module.body {
-        let ModuleItem::ModuleDecl(ModuleDecl::ExportNamed(named)) = item else {
-            continue;
+fn prune_imports(module: &mut Module, importer_abs: &str) {
+    let referenced = collect_referenced_syms(module);
+    let mut loaded = HashSet::new();
+    module.body.retain_mut(|item| {
+        let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) = item else {
+            return true;
         };
-        if named.src.is_some() {
-            continue;
-        }
-        for spec in &named.specifiers {
-            if let ExportSpecifier::Named(n) = spec
-                && let ModuleExportName::Ident(ident) = &n.orig
-            {
-                origs.insert(ident.sym.clone());
-            }
-        }
-    }
-    origs
+        let was_bare = import.specifiers.is_empty();
+        import.specifiers.retain(|spec| match spec {
+            ImportSpecifier::Default(_) | ImportSpecifier::Namespace(_) => true,
+            ImportSpecifier::Named(named) => referenced.contains(&named.local.sym),
+        });
+        let first_request = import
+            .src
+            .value
+            .as_str()
+            .is_none_or(|src| loaded.insert(resolve_specifier(src, importer_abs)));
+        was_bare || !import.specifiers.is_empty() || first_request
+    });
 }
 
-/// Output-tree-rooted path of a file: `<chunk_dir>/<file.path>`, where the
-/// chunk dir is the chunk's source path with the `.js` suffix dropped. Imports
-/// resolve against this same coordinate system (see `resolve_specifier`).
-fn file_abs_path(file: &JsFile) -> String {
-    let source_path = file.metadata.source_path.as_str();
-    let chunk_dir = source_path.strip_suffix(".js").unwrap_or(source_path);
-    join_module_path(&[chunk_dir, file.path.as_str()])
-}
-
-/// Resolve a relative module specifier against the importing file's absolute
-/// path, normalizing `.` / `..` so the result is directly comparable to a
-/// target file's `file_abs_path`.
-fn resolve_specifier(specifier: &str, importer_abs: &str) -> String {
-    let dir = module_path_dirname(importer_abs);
-    join_module_path(&[dir.as_str(), specifier])
-}
-
-/// Every symbol referenced (read or assigned) anywhere in a body, honoring shadowing.
-/// Mirrors `lowering::exports::TargetedRefCollector`'s binding/shadowing rules,
-/// but collects the full referenced set rather than tracking a candidate quota.
+/// Symbols read or assigned in the body and names in export directives,
+/// including local bindings used only by re-export shims.
 fn collect_referenced_syms(module: &Module) -> HashSet<Atom> {
-    let mut collector = ReferencedSymCollector::default();
+    let mut found = HashSet::new();
+    let mut collector = ReferenceCollector::new(ExportReferences::AllNames, |id| {
+        found.insert(id.0.clone());
+        ControlFlow::Continue(())
+    });
     for item in &module.body {
         item.visit_with(&mut collector);
     }
-    collector.found
-}
-
-#[derive(Default)]
-struct ReferencedSymCollector {
-    found: HashSet<Atom>,
-    shadowed_scopes: Vec<HashSet<Atom>>,
-}
-
-impl ReferencedSymCollector {
-    fn is_shadowed(&self, name: &Atom) -> bool {
-        self.shadowed_scopes
-            .iter()
-            .rev()
-            .any(|scope| scope.contains(name))
-    }
-
-    fn with_shadowed_scope<F: FnOnce(&mut Self)>(&mut self, names: HashSet<Atom>, f: F) {
-        self.shadowed_scopes.push(names);
-        f(self);
-        self.shadowed_scopes.pop();
-    }
-}
-
-impl Visit for ReferencedSymCollector {
-    fn visit_ident(&mut self, node: &Ident) {
-        if !self.is_shadowed(&node.sym) {
-            self.found.insert(node.sym.clone());
-        }
-    }
-
-    // Binding sites are not references.
-    fn visit_binding_ident(&mut self, _node: &BindingIdent) {}
-
-    fn visit_assign_expr(&mut self, node: &AssignExpr) {
-        binding_targets::record_assign_target(&node.left, self);
-        node.visit_children_with(self);
-    }
-
-    fn visit_for_head(&mut self, node: &ForHead) {
-        if let ForHead::Pat(pattern) = node {
-            binding_targets::record_pat_write(pattern, self);
-        }
-        node.visit_children_with(self);
-    }
-
-    // Import binding sites (`import { x }`) are not references; the whole
-    // declaration is skipped so the specifier locals never count themselves.
-    fn visit_import_decl(&mut self, _node: &ImportDecl) {}
-
-    fn visit_function(&mut self, node: &Function) {
-        let shadowed = node
-            .params
-            .iter()
-            .flat_map(|param| param_pat_syms(&param.pat))
-            .collect();
-        self.with_shadowed_scope(shadowed, |collector| node.visit_children_with(collector));
-    }
-
-    fn visit_arrow_expr(&mut self, node: &ArrowExpr) {
-        let shadowed = node.params.iter().flat_map(param_pat_syms).collect();
-        self.with_shadowed_scope(shadowed, |collector| node.visit_children_with(collector));
-    }
-
-    fn visit_member_expr(&mut self, node: &MemberExpr) {
-        node.obj.visit_with(self);
-        // `.prop` is a property name, not a binding reference, unless computed.
-        if let MemberProp::Computed(computed) = &node.prop {
-            computed.expr.visit_with(self);
-        }
-    }
-
-    fn visit_prop_name(&mut self, node: &PropName) {
-        if let PropName::Computed(computed) = node {
-            computed.expr.visit_with(self);
-        }
-    }
-
-    // JSX element/attribute names are not value references to imports here.
-    fn visit_jsx_element_name(&mut self, _node: &JSXElementName) {}
-
-    fn visit_jsx_attr_name(&mut self, _node: &JSXAttrName) {}
-}
-
-impl binding_targets::TargetAccessRecorder for ReferencedSymCollector {
-    fn record_binding_write(&mut self, id: &Id) {
-        if !self.is_shadowed(&id.0) {
-            self.found.insert(id.0.clone());
-        }
-    }
-}
-
-/// Binding-identifier syms a parameter pattern introduces, used to shadow
-/// references inside the owning function/arrow body.
-fn param_pat_syms(pat: &Pat) -> Vec<Atom> {
-    binding_targets::binding_names(pat)
-        .map(|(sym, _)| sym)
-        .collect()
+    found
 }
 
 #[cfg(test)]
@@ -298,18 +100,16 @@ mod tests {
     fn pruned_modules(files: &[(&str, &str)]) -> Vec<(String, Module)> {
         let mut modules: Vec<_> = files
             .iter()
-            .map(|(path, source)| {
+            .map(|&(path, source)| {
                 (
-                    (*path).to_string(),
+                    path.to_string(),
                     parse_js_module(path, source).unwrap().module,
                 )
             })
             .collect();
-        let mut views: Vec<_> = modules
-            .iter_mut()
-            .map(|(path, module)| (format!("c/{path}"), module))
-            .collect();
-        prune_imports(&mut views);
+        for (path, module) in &mut modules {
+            prune_imports(module, &format!("c/{path}"));
+        }
         modules
     }
 
@@ -412,7 +212,7 @@ mod tests {
             let modules = pruned_modules(&[
                 (
                     "late.js",
-                    "import { used } from \"./mod.js\";\nimport { dead } from \"./mod.js\";\nexport const x = used;\n",
+                    "import { used } from \"./mod.js\";\nimport { dead } from \"./sub/../mod.js\";\nexport const x = used;\n",
                 ),
                 (
                     "early.js",

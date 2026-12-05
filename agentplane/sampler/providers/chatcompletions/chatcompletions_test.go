@@ -1,0 +1,557 @@
+package chatcompletions
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+)
+
+type observationSink struct {
+	events   []*eventpb.Event
+	progress []bool
+}
+
+func (s *observationSink) Record(_ context.Context, _ protocol.ProviderEvidence, semanticProgress bool, events ...*eventpb.Event) error {
+	s.events = append(s.events, events...)
+	s.progress = append(s.progress, semanticProgress)
+	return nil
+}
+
+const compactionTestPrompt = "Write a handoff."
+
+var compactionTestReplacement = CompactionReplacement{
+	Role: "assistant", Template: "Summary of earlier conversation:\n{{.Summary}}",
+}
+
+func TestStreamingReasoningObservations(t *testing.T) {
+	frames := []string{
+		`{"id":"chat","choices":[{"delta":{"role":"assistant"}}]}`,
+		`{"id":"chat","choices":[{"delta":{"reasoning_content":"First "}}]}`,
+		`{"id":"chat","choices":[{"delta":{"reasoning_content":"thought","content":"Answer"}}]}`,
+		`{"id":"chat","choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		`{"id":"chat","choices":[],"usage":{"total_tokens":251}}`,
+		`[DONE]`,
+	}
+	for _, compact := range []bool{false, true} {
+		sink := &observationSink{}
+		callbacks := 0
+		hooks := protocol.ProviderHooks{Progress: func() error {
+			if len(sink.progress) == 0 || !sink.progress[len(sink.progress)-1] {
+				t.Fatal("idle callback ran before evidence with semantic progress was recorded")
+			}
+			callbacks++
+			return nil
+		}}
+		result, err := readStream(t.Context(), sse(frames...), sink, compact, hooks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(result.Record), `"reasoning_content":"First thought"`) {
+			t.Fatalf("reasoning missing from conversation record: %s", result.Record)
+		}
+		if want := []bool{false, true, true, true, false, false}; !slices.Equal(sink.progress, want) || callbacks != 3 {
+			t.Fatalf("semantic progress by frame=%v, want %v, idle callbacks=%d", sink.progress, want, callbacks)
+		}
+		if compact {
+			if len(sink.events) != 0 {
+				t.Fatalf("compaction published observations: %v", sink.events)
+			}
+			continue
+		}
+		if len(sink.events) != 7 {
+			t.Fatalf("unexpected observations: %v", sink.events)
+		}
+		if start := sink.events[0].GetItemStarted(); start.GetItemId() != "chat#reasoning" || start.GetKind() != eventpb.ItemKind_ITEM_KIND_REASONING {
+			t.Fatalf("reasoning start: %v", start)
+		}
+		for i, want := range []string{"First ", "thought"} {
+			delta := sink.events[i+1].GetTextDelta()
+			if delta.GetItemId() != "chat#reasoning" || delta.GetText() != want {
+				t.Fatalf("reasoning delta: %v", delta)
+			}
+		}
+		if start := sink.events[3].GetItemStarted(); start.GetItemId() != "chat" || start.GetKind() != eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT {
+			t.Fatalf("answer start: %v", start)
+		}
+		if completed := sink.events[5].GetItemCompleted(); completed.GetItemId() != "chat#reasoning" || completed.GetText() != "First thought" {
+			t.Fatalf("reasoning completion: %v", completed)
+		}
+		if completed := sink.events[6].GetItemCompleted(); completed.GetItemId() != "chat" || completed.GetText() != "Answer" {
+			t.Fatalf("answer completion: %v", completed)
+		}
+	}
+}
+
+func sse(frames ...string) *strings.Reader {
+	return strings.NewReader("data: " + strings.Join(frames, "\n\ndata: ") + "\n\n")
+}
+
+func TestStreamingToolCallsAndReplay(t *testing.T) {
+	result, err := readStream(t.Context(), sse(
+		`{"id":"chat","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"checking","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"exec","arguments":"{\"code\":"}}]}}]}`,
+		`{"id":"chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"exec","arguments":"{}"}},{"index":0,"function":{"arguments":"\"return 3\"}"}}]}}]}`,
+		`{"id":"chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+		`{"id":"chat","choices":[],"usage":{"total_tokens":251}}`,
+		`[DONE]`,
+	), nil, false, protocol.ProviderHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ContextTokens == nil || *result.ContextTokens != 251 {
+		t.Fatalf("context tokens: %v", result.ContextTokens)
+	}
+	c := &Context{}
+	if err := c.AppendRecords([]json.RawMessage{result.Record}); err != nil {
+		t.Fatal(err)
+	}
+	calls, err := c.PendingCalls()
+	if err != nil || len(calls) != 2 || calls[0].CallID != "a" || calls[0].Input != `{"code":"return 3"}` || calls[1].CallID != "b" {
+		t.Fatalf("unexpected pending calls: %+v, %v", calls, err)
+	}
+	if err := c.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "3"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.AppendToolResult(calls[1], []protocol.ContentPart{{Type: "input_image"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "updated output"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	records, err := c.Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 4 || !strings.Contains(string(records[0]), `"reasoning_content":"checking"`) ||
+		!strings.Contains(string(records[1]), `"tool_call_id":"a"`) ||
+		!strings.Contains(string(records[2]), "cannot display") ||
+		!strings.Contains(string(records[3]), `"role":"system"`) {
+		t.Fatalf("unexpected native messages: %s", records)
+	}
+	reloaded := &Context{}
+	if err := reloaded.AppendRecords(records); err != nil {
+		t.Fatal(err)
+	}
+	if err := reloaded.CheckSettled(); err != nil || reloaded.TurnComplete() {
+		t.Fatalf("restored context should need another sample: %v", err)
+	}
+}
+
+func TestStreamCompletion(t *testing.T) {
+	const tool = `{"id":"chat","choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"exec","arguments":"{}"}}]}}]}`
+	const callFinish = `{"id":"chat","choices":[{"delta":{},"finish_reason":"tool_calls"}]}`
+	const reasoning = `{"id":"chat","choices":[{"delta":{"reasoning_content":"checking"}}]}`
+	const stop = `{"id":"chat","choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}]}`
+	for _, tc := range []struct {
+		name      string
+		frames    []string
+		transient bool
+		fails     bool
+	}{
+		{name: "clean stop", frames: []string{stop, "[DONE]"}},
+		{name: "truncated after tool delta", frames: []string{tool}, transient: true, fails: true},
+		{name: "truncated after finish reason", frames: []string{tool, callFinish}, transient: true, fails: true},
+		{name: "tool calls finish without tool deltas", frames: []string{reasoning, callFinish, "[DONE]"}, transient: true, fails: true},
+		{name: "contradictory finish reason", frames: []string{tool, stop, "[DONE]"}, fails: true},
+		{name: "output limit", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"Partial"},"finish_reason":"length"}]}`, "[DONE]"}, transient: true, fails: true},
+		{name: "unfinished function arguments", frames: []string{strings.Replace(tool, `"arguments":"{}"`, `"arguments":"{"`, 1), callFinish, "[DONE]"}, transient: true, fails: true},
+		{name: "provider error", frames: []string{`{"error":{"message":"completion aborted"}}`}, fails: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := readStream(t.Context(), sse(tc.frames...), nil, false, protocol.ProviderHooks{})
+			if tc.fails {
+				var transient *protocol.ProviderTransientError
+				if result != nil || err == nil || errors.As(err, &transient) != tc.transient {
+					t.Fatalf("result=%+v error=%v", result, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := &Context{}
+			if err := c.AppendRecords([]json.RawMessage{result.Record}); err != nil || !c.TurnComplete() {
+				t.Fatalf("clean stop should complete the turn: %v", err)
+			}
+		})
+	}
+}
+
+func TestUnsupportedFinishReason(t *testing.T) {
+	const frame = `{"id":"chat","choices":[{"delta":{"content":"partial"},"finish_reason":"vendor_future_stop"}]}`
+	result, err := readStream(t.Context(), sse(frame, "[DONE]"), nil, false, protocol.ProviderHooks{})
+	var failure *protocol.KnownFailureError
+	if result != nil || !errors.As(err, &failure) || failure.Error() != `Chat Completions returned an unsupported finish_reason: "vendor_future_stop"` {
+		t.Fatalf("result=%v error=%v", result, err)
+	}
+}
+
+// Staging LiteLLM 1.103.0 appended this usage-bearing empty choice after a
+// finished TabbyAPI response on 2026-11-20.
+func TestTrailingUsageChoice(t *testing.T) {
+	const stop = `{"id":"chat","choices":[{"index":0,"delta":{"content":"Done"},"finish_reason":"stop"}]}`
+	for _, tc := range []struct {
+		name, trailing string
+		accept         bool
+	}{
+		{name: "empty choice with usage", trailing: `{"id":"chat","choices":[{"index":0,"delta":{}}],"usage":{"total_tokens":251}}`, accept: true},
+		{name: "empty choice and null finish", trailing: `{"id":"chat","choices":[{"index":0,"delta":{},"finish_reason":null}],"usage":{"total_tokens":251}}`, accept: true},
+		{name: "missing usage", trailing: `{"id":"chat","choices":[{"index":0,"delta":{}}]}`},
+		{name: "null usage", trailing: `{"id":"chat","choices":[{"index":0,"delta":{}}],"usage":null}`},
+		{name: "late content", trailing: `{"id":"chat","choices":[{"index":0,"delta":{"content":"late"}}],"usage":{"total_tokens":251}}`},
+		{name: "late tool", trailing: `{"id":"chat","choices":[{"index":0,"delta":{"tool_calls":[{}]}}],"usage":{"total_tokens":251}}`},
+		{name: "unknown delta", trailing: `{"id":"chat","choices":[{"index":0,"delta":{"audio":"late"}}],"usage":{"total_tokens":251}}`},
+		{name: "unknown choice", trailing: `{"id":"chat","choices":[{"index":0,"delta":{},"logprobs":{}}],"usage":{"total_tokens":251}}`},
+		{name: "repeated finish", trailing: `{"id":"chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"total_tokens":251}}`},
+		{name: "wrong index", trailing: `{"id":"chat","choices":[{"index":1,"delta":{}}],"usage":{"total_tokens":251}}`},
+		{name: "null delta", trailing: `{"id":"chat","choices":[{"index":0,"delta":null}],"usage":{"total_tokens":251}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := readStream(t.Context(), sse(stop, tc.trailing, "[DONE]"), nil, false, protocol.ProviderHooks{})
+			if !tc.accept {
+				if err == nil || result != nil {
+					t.Fatalf("accepted invalid trailing choice: %+v", result)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Audit.FinishReason != "stop" || result.ContextTokens == nil || *result.ContextTokens != 251 || !bytes.Contains(result.Audit.Usage, []byte(`"total_tokens":251`)) || !bytes.Contains(result.Record, []byte(`"content":"Done"`)) {
+				t.Fatalf("lost result or usage: %+v", result)
+			}
+		})
+	}
+	if result, err := readStream(t.Context(), sse(stop, `{"id":"chat","choices":[{"index":0,"delta":{}}],"usage":{"total_tokens":251}}`), nil, false, protocol.ProviderHooks{}); err == nil || result != nil {
+		t.Fatalf("accepted stream without DONE: %+v %v", result, err)
+	}
+}
+
+func TestCompactionKeepsOnlyRecentUsers(t *testing.T) {
+	c := &Context{}
+	const recent = "recent task to keep"
+	if err := c.AppendRecords([]json.RawMessage{
+		json.RawMessage(`{"role":"user","content":"` + strings.Repeat("old data ", 100) + `"}`),
+		json.RawMessage(`{"role":"assistant","content":"old answer"}`),
+		json.RawMessage(`{"role":"user","content":"` + recent + `"}`),
+		json.RawMessage(`{"role":"assistant","content":"public progress","reasoning_content":"private reasoning","tool_calls":[{"id":"latest-a","type":"function","function":{"name":"exec","arguments":"{}"}},{"id":"latest-b","type":"function","function":{"name":"exec","arguments":"{}"}}]}`),
+		json.RawMessage(`{"role":"tool","content":"recent result","tool_call_id":"latest-a"}`),
+		json.RawMessage(`{"role":"tool","content":"other recent result","tool_call_id":"latest-b"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !c.CanCompact(10_000) {
+		t.Fatal("assistant and tool messages are compactable even when all users fit")
+	}
+	budget := userMessageTokens(recent)
+	plan, err := c.PrepareCompaction(CompactionConfig{KeepRecentTokens: &budget, Replacement: compactionTestReplacement})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := c.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []struct {
+		finish  string
+		content string
+	}{
+		{finish: "tool_calls", content: "stray call"},
+		{finish: "stop", content: "  "},
+		{finish: "stop", content: strings.Repeat("expanded summary ", 500)},
+	} {
+		raw, err := json.Marshal(message{Role: "assistant", Content: bad.content})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if replacement, err := plan.Apply([]json.RawMessage{raw}, Audit{FinishReason: bad.finish}, "fixture-compaction"); err == nil || replacement != nil {
+			t.Fatalf("invalid summary was accepted with finish reason %q", bad.finish)
+		}
+	}
+	result, err := plan.Apply([]json.RawMessage{json.RawMessage(`{"role":"assistant","reasoning_content":"summary reasoning","content":"useful summary"}`)}, Audit{FinishReason: "stop"}, "fixture-compaction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := result.CheckSettled(); err != nil {
+		t.Fatal(err)
+	}
+	if result.CanCompact(budget) || result.TurnComplete() {
+		t.Fatal("the generated environment and handoff must not trigger another compaction or finish the turn")
+	}
+	projected, err := result.ProjectRecords(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`{"role":"user","content":"recent task to keep"}`,
+		`{"role":"assistant","content":"Summary of earlier conversation:\nuseful summary"}`,
+	}
+	if !slices.EqualFunc(projected, want, func(raw json.RawMessage, expected string) bool { return string(raw) == expected }) {
+		t.Fatalf("unexpected replacement: %s", projected)
+	}
+	after, err := c.MarshalJSON()
+	if err != nil || !bytes.Equal(initial, after) {
+		t.Fatal("compaction mutated the original conversation")
+	}
+}
+
+func TestSecondCompactionReplacesPriorHandoff(t *testing.T) {
+	state := &Context{}
+	if err := state.AppendRecords([]json.RawMessage{
+		json.RawMessage(`{"role":"user","content":"` + strings.Repeat("old data ", 100) + `"}`),
+		json.RawMessage(`{"role":"user","content":"recent task"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	config := CompactionConfig{
+		MaxTokens: 100, KeepRecentTokens: new(16),
+		Replacement: CompactionReplacement{Role: "user", Template: "Handoff: {{.Summary}}"},
+	}
+	plan, err := state.PrepareCompaction(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := plan.Apply([]json.RawMessage{json.RawMessage(`{"role":"assistant","content":"useful summary"}`)}, Audit{FinishReason: "stop"}, "fixture-compaction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := result.Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := &Context{}
+	items := protocol.ContextRecords(records, protocol.RecordOrigin{})
+	items[len(items)-1].Origin = result.OriginAt(len(items) - 1)
+	if err := restored.AppendContextRecords(items); err != nil {
+		t.Fatal(err)
+	}
+	if restored.CanCompact(config.RecentTokenBudget()) {
+		t.Fatal("reloaded user summary triggered compaction by itself")
+	}
+	if err := restored.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: strings.Repeat("new work ", 100)}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := restored.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "newest request"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	next, err := restored.PrepareCompaction(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := next.Apply([]json.RawMessage{json.RawMessage(`{"role":"assistant","content":"updated summary"}`)}, Audit{FinishReason: "stop"}, "fixture-compaction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	projected, err := replacement.ProjectRecords(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projected) != 2 || string(projected[0]) != `{"role":"user","content":"newest request"}` ||
+		string(projected[1]) != `{"role":"user","content":"Handoff: updated summary"}` {
+		t.Fatalf("unexpected second replacement: %s", projected)
+	}
+}
+
+func TestCompactionPreservesAuthorshipAcrossRestore(t *testing.T) {
+	state := &Context{}
+	const identical = "<environment_context>\n  <cwd>/fixture</cwd>\n</environment_context>"
+	parts := []protocol.ContentPart{{Type: "input_text", Text: identical}}
+	if err := state.AppendUser(parts, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.AddEnvironment(parts, false, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.AddEnvironment(parts, true, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	records, err := state.Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := &Context{}
+	if err := restored.AppendRecords(records); err != nil {
+		t.Fatal(err)
+	}
+	budget := userMessageTokens(identical)
+	if restored.CanCompact(budget) {
+		t.Fatal("generated environments alone must not trigger compaction")
+	}
+	projected, err := restored.ProjectRecords(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, raw := range projected {
+		var m message
+		if err := json.Unmarshal(raw, &m); err != nil || m.Content != identical || m.CompactionGenerated {
+			t.Fatalf("unexpected wire message %d: %s (%v)", i, raw, err)
+		}
+		if (i == 0) != (m.Role == "user") {
+			t.Fatalf("unexpected role for message %d: %s", i, raw)
+		}
+	}
+	if err := restored.AppendRecords([]json.RawMessage{json.RawMessage(`{"role":"assistant","content":"` + strings.Repeat("old answer ", 100) + `"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := restored.PrepareCompaction(CompactionConfig{KeepRecentTokens: &budget, Replacement: compactionTestReplacement})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := plan.Apply([]json.RawMessage{json.RawMessage(`{"role":"assistant","content":"updated summary"}`)}, Audit{FinishReason: "stop"}, "fixture-compaction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := result.AddEnvironment([]protocol.ContentPart{{Type: "input_text", Text: "refreshed environment"}}, true, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.CheckReduction(result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.messages) != 3 ||
+		result.messages[2].Content != "refreshed environment" || result.messages[2].Role != "system" ||
+		result.messages[0].Content != identical || !result.messages[0].isAuthoredUser() {
+		t.Fatal("compaction must retain the authored message and refresh the generated environment")
+	}
+	if err := result.AddEnvironment([]protocol.ContentPart{{Type: "input_text", Text: strings.Repeat("expanded environment ", 100)}}, true, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.CheckReduction(result); err == nil {
+		t.Fatal("expanded environment must count against the whole replacement")
+	}
+}
+
+func TestCompactionTruncatesOversizeUserWithinBudget(t *testing.T) {
+	user := "HEAD " + strings.Repeat("🧪", 100) + " TAIL"
+	for _, budget := range []int{9, 13, 32} {
+		context := &Context{}
+		if err := context.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: user}}, protocol.RecordOrigin{}); err != nil {
+			t.Fatal(err)
+		}
+		config := CompactionConfig{
+			MaxTokens: 64, KeepRecentTokens: &budget,
+			SummaryPromptTemplate: compactionTestPrompt, Replacement: compactionTestReplacement,
+		}
+		if err := config.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		plan, err := context.PrepareCompaction(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := plan.Apply([]json.RawMessage{json.RawMessage(`{"role":"assistant","content":"user provided input data"}`)}, Audit{FinishReason: "stop"}, "fixture-compaction")
+		if err != nil {
+			t.Fatal(err)
+		}
+		truncated := result.messages[0].Content
+		if !utf8.ValidString(truncated) || !strings.Contains(truncated, userTruncationMarker) ||
+			userMessageTokens(truncated) > budget || truncated == user {
+			t.Fatalf("budget %d produced invalid partial user message %q", budget, truncated)
+		}
+		if budget == 32 && (!strings.HasPrefix(truncated, "HEAD ") || !strings.HasSuffix(truncated, " TAIL")) {
+			t.Fatalf("middle truncation lost text at a retained boundary: %q", truncated)
+		}
+		if context.messages[0].Content != user || result.RecordCount() != 2 || result.CanCompact(budget) {
+			t.Fatal("summary must preserve the original and continue without retriggering compaction")
+		}
+	}
+}
+
+func TestCompactionBudgetSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tokens *int
+		want   int
+	}{
+		{name: "explicit token budget", tokens: new(200), want: 200},
+		{name: "missing budget"},
+		{name: "zero token budget", tokens: new(0)},
+		{name: "below truncation framing", tokens: new(8)},
+		{name: "minimum budget", tokens: new(9), want: 9},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := CompactionConfig{
+				MaxTokens: 100, KeepRecentTokens: tc.tokens,
+				SummaryPromptTemplate: compactionTestPrompt, Replacement: compactionTestReplacement,
+			}
+			err := config.Validate()
+			if tc.want == 0 && err == nil || tc.want > 0 && (err != nil || config.RecentTokenBudget() != tc.want) {
+				t.Fatalf("configured budget = %d, err = %v; want valid budget of %d", config.RecentTokenBudget(), err, tc.want)
+			}
+		})
+	}
+}
+
+func TestCompactionRejectsInvalidTemplates(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		prompt      string
+		replacement CompactionReplacement
+		wantError   string
+	}{
+		{"missing prompt", "", compactionTestReplacement, "summary_prompt_template"},
+		{"bad prompt field", "{{.Unknown}}", compactionTestReplacement, "summary_prompt_template"},
+		{"missing replacement", compactionTestPrompt, CompactionReplacement{}, "replacement role"},
+		{"missing replacement template", compactionTestPrompt, CompactionReplacement{Role: "user"}, "replacement.template"},
+		{"bad replacement syntax", compactionTestPrompt, CompactionReplacement{Role: "user", Template: "{{"}, "replacement.template"},
+		{"summary omitted", compactionTestPrompt, CompactionReplacement{Role: "user", Template: "No handoff"}, "include the summary"},
+		{"system message", compactionTestPrompt, CompactionReplacement{Role: "system", Template: "{{.Summary}}"}, "replacement role"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := CompactionConfig{
+				MaxTokens: 100, KeepRecentTokens: new(32),
+				SummaryPromptTemplate: tc.prompt, Replacement: tc.replacement,
+			}
+			if err := config.Validate(); err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("config validation = %v; want %q", err, tc.wantError)
+			}
+		})
+	}
+}
+
+func TestCompactionCarriesOriginsWithRetainedMessages(t *testing.T) {
+	const legacy = "<environment_context>original user text</environment_context>"
+	const newest = "Most recent request."
+	userSource := protocol.RecordOrigin{Kind: protocol.RecordOriginUserInput, SourceID: "earlier-command"}
+	recentSource := protocol.RecordOrigin{Kind: protocol.RecordOriginUserInput, SourceID: "recent-command"}
+	state := &Context{messages: []message{
+		{Role: "user", Content: strings.Repeat("🧪", 200), Origin: userSource},
+		{Role: "assistant", Content: "old answer"},
+		{Role: "user", Content: legacy},
+		{Role: "user", Content: legacy, Origin: protocol.RecordOrigin{Kind: protocol.RecordOriginEnvironment, ObjectID: "environment-session"}},
+		{Role: "user", Content: "A future kind", Origin: protocol.RecordOrigin{Kind: "future_origin", SourceID: "future-source"}},
+		{Role: "user", Content: newest, Origin: recentSource},
+	}}
+	budget := userMessageTokens(newest) + userMessageTokens(legacy) + 16
+	plan, err := state.PrepareCompaction(CompactionConfig{KeepRecentTokens: &budget, Replacement: compactionTestReplacement})
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := plan.Apply([]json.RawMessage{json.RawMessage(`{"role":"assistant","content":"summary"}`)}, Audit{FinishReason: "stop"}, "fixture-compaction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if candidate.RecordCount() != 4 || !strings.Contains(candidate.messages[0].Content, userTruncationMarker) ||
+		candidate.messages[1].Content != legacy || candidate.messages[2].Content != newest {
+		t.Fatalf("unexpected retained records: %+v", candidate.messages)
+	}
+	truncatedSource := userSource
+	truncatedSource.Projection = protocol.RecordProjectionTruncated
+	want := []protocol.RecordOrigin{
+		truncatedSource, {}, recentSource, {Kind: protocol.RecordOriginCompaction, SourceID: "fixture-compaction"},
+	}
+	for index, origin := range want {
+		if got := candidate.OriginAt(index); got != origin {
+			t.Fatalf("record %d origin = %+v, want %+v", index, got, origin)
+		}
+	}
+	if state.OriginAt(0) != userSource || state.messages[0].Content != strings.Repeat("🧪", 200) {
+		t.Fatal("compaction changed the original data")
+	}
+}

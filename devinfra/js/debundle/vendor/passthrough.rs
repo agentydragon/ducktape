@@ -1,24 +1,21 @@
 //! Unified pass-through emission rewriter: the single position-preserving directive rewriter for files
 //! that are emitted without lowering — chunk entries (including
 //! materialized chunks' residual entries) and runtime files. Driven by
-//! `vendor::emission::apply_emission_rewrites`, which applies it to
+//! `vendor::emission::apply_emission_rewrites_in_place`, which applies it to
 //! non-vendor pass-through files as a wave and to vendor-chunk files
 //! as the first step of the per-chunk residual composition. Per file
 //! it performs:
 //!
-//! * **Specifier canonicalization** (the old always-on stage 0):
+//! * **Specifier canonicalization**:
 //!   relative `import` / `export … from` / `export *` / `import()` /
-//!   `new Worker` sources that resolve to another chunk are rewritten
-//!   to the artifact-relative form.
-//! * **Boundary-rename name mapping** (the old `rename_vendor_exports`
-//!   caller side): named imports of a `boundary_rename` / `swap`
+//!   direct literal `import.meta.require` / `new Worker` sources that
+//!   resolve to another chunk are rewritten to the artifact-relative form.
+//! * **Boundary-rename name mapping**: named imports of a whole-chunk `swap`
 //!   chunk's entry are renamed from vendor-local to public export
 //!   names.
-//! * **Partial-swap directive surgery** (the old
-//!   `apply_partial_vendor_swaps` / `apply_bundled_partial_vendor_swaps`
-//!   consumer side): named imports / re-exports of swapped names are
-//!   replaced in position with package / facade imports and the
-//!   matching body reference rewrites.
+//! * **Partial-swap directive surgery**: named imports / re-exports of
+//!   swapped names are replaced in position with package / facade imports and
+//!   the matching body reference rewrites.
 //!
 //! All three consult the same `VendorResolutionPlan` oracle; lowering's
 //! import construction is the other application site for materialized
@@ -32,17 +29,20 @@ use std::collections::BTreeMap;
 use swc_ecma_ast::*;
 use swc_ecma_visit::{VisitMut, VisitMutWith};
 
-use artifact::paths::{join_module_path, module_path_dirname, relative_module_path};
+use artifact::paths::{
+    is_path_specifier, join_module_path, module_path_dirname, relative_module_specifier,
+};
 use artifact::{ArtifactIndexes, ImportReferenceKind};
-use binding_targets::module_export_name;
-use js_ast::{set_str_value, str_value};
+use binding_targets::{imported_export_name, module_export_name, public_export_name};
+use js_ast::{
+    is_dotted_import_meta_property, new_url_expr, set_str_value, str_value, worker_literal_source,
+};
 use spec::PartialSwapKind;
 
 use crate::plan::VendorResolutionPlan;
 use crate::{
-    DeferredImport, MaterializedOutputChunkIndex, PartialSwapIdentRewriter, VendorImportRewrites,
-    bundled_facade_import_source, make_named_reexport, make_namespace_reexport, new_url_expr,
-    resolve_partial_swap_import_target,
+    MaterializedOutputChunkIndex, VendorImportRewrites, bundled_facade_import_source,
+    make_named_reexport, make_namespace_reexport, resolve_partial_swap_import_target,
 };
 
 pub(crate) struct PassthroughContext<'a> {
@@ -74,8 +74,9 @@ pub(crate) fn rewrite_passthrough_module(
         &mut state,
     );
 
-    // Pass B: specifier canonicalization (the old stage 0) over every
-    // directive shape, including `import()` and `new Worker` sources.
+    // Pass B: specifier canonicalization over every directive shape and
+    // supported source call, including `import()`, literal
+    // `import.meta.require`, and `new Worker` sources.
     // Runs after the surgery so retained directives are canonicalized
     // and replacement package / facade sources (bare specifiers or
     // generated output paths outside the artifact) pass through
@@ -89,17 +90,48 @@ pub(crate) fn rewrite_passthrough_module(
 
     // Pass C: body reference rewrites for member-access / named-rename
     // bindings collected in Pass A.
-    if !state.body_rewrites.is_empty() {
-        let mut rewriter = PartialSwapIdentRewriter {
-            bindings: &state.body_rewrites,
-            references_by_symbol: &mut state.references_rewritten,
-        };
-        module.visit_mut_with(&mut rewriter);
-    }
-
-    for (key, count) in state.references_rewritten {
+    for (key, count) in state.finish(&mut module.body) {
         *references_by_symbol.entry(key).or_insert(0) += count;
     }
+}
+
+/// Rewrite only source imports carried into a materialized module with their
+/// atomic group. Their URLs have already been rebased to `caller_file_path`,
+/// and the module's sealed renames have already run. The ordinary pass-through
+/// canonicalizer must not run on this body: constructed lowering imports have
+/// already been resolved in the output coordinate system.
+pub fn rewrite_peeled_module_imports(
+    body: &mut Vec<ModuleItem>,
+    caller_chunk_id: ChunkId,
+    caller_file_path: &str,
+    plan: &VendorResolutionPlan,
+    references: &ArtifactIndexes,
+    chunk_table: &ChunkTable,
+    materialized_index: &MaterializedOutputChunkIndex,
+) -> BTreeMap<(ChunkId, String), usize> {
+    let context = PassthroughContext {
+        plan,
+        references,
+        chunk_table,
+        materialized_index,
+    };
+    let mut state = VendorImportRewrites::default();
+    let mut rewritten = Vec::with_capacity(body.len());
+    for item in std::mem::take(body) {
+        match item {
+            ModuleItem::ModuleDecl(ModuleDecl::Import(import)) => rewrite_import_decl(
+                import,
+                caller_chunk_id,
+                caller_file_path,
+                &context,
+                &mut state,
+                &mut rewritten,
+            ),
+            other => rewritten.push(other),
+        }
+    }
+    *body = rewritten;
+    state.finish(body)
 }
 
 fn rewrite_directive_items(
@@ -188,26 +220,29 @@ fn rewrite_import_decl(
                 retained_specifiers.push(specifier);
                 continue;
             };
-            let imported_name = named
-                .imported
-                .as_ref()
-                .map(module_export_name)
-                .unwrap_or_else(|| named.local.sym.to_string());
-            match plan_named_import_replacement(
+            let imported_name = imported_export_name(&named);
+            let Some(action) = context
+                .plan
+                .swapped_named_import_action(target_chunk_id, &imported_name)
+            else {
+                retained_specifiers.push(ImportSpecifier::Named(named));
+                continue;
+            };
+            if let Some(directive) = state.materialize(
+                action,
+                named.local.to_id(),
                 target_chunk_id,
-                &imported_name,
-                &named.local,
-                caller_chunk_id,
-                caller_file_path,
-                context,
-                state,
+                imported_name.to_string(),
+                |path| {
+                    bundled_facade_import_source(
+                        context.chunk_table,
+                        caller_chunk_id,
+                        caller_file_path,
+                        path,
+                    )
+                },
             ) {
-                Some(imports) => {
-                    for deferred in imports {
-                        new_body.push(deferred.into_module_item());
-                    }
-                }
-                None => retained_specifiers.push(ImportSpecifier::Named(named)),
+                new_body.push(directive.into_module_item());
             }
         }
         if !retained_specifiers.is_empty() {
@@ -237,11 +272,7 @@ fn rewrite_import_decl(
             let ImportSpecifier::Named(named) = specifier else {
                 continue;
             };
-            let imported_name = named
-                .imported
-                .as_ref()
-                .map(module_export_name)
-                .unwrap_or_else(|| named.local.sym.to_string());
+            let imported_name = imported_export_name(named);
             let Some(mapped) = context
                 .plan
                 .boundary_public_export_name(target_chunk_id, &imported_name)
@@ -258,39 +289,6 @@ fn rewrite_import_decl(
         }
     }
     new_body.push(ModuleItem::ModuleDecl(ModuleDecl::Import(import_decl)));
-}
-
-/// Classify one named import of `imported_name` targeting a partially /
-/// bundled-partially swapped chunk: `Some(replacement imports)` when a
-/// live rewrite exists (the specifier is dropped and the imports are
-/// spliced in position), `None` to retain the specifier on the chunk
-/// re-import. Classification and materialization are shared with lowering.
-fn plan_named_import_replacement(
-    target_chunk_id: ChunkId,
-    imported_name: &str,
-    local: &Ident,
-    caller_chunk_id: ChunkId,
-    caller_file_path: &str,
-    context: &PassthroughContext<'_>,
-    state: &mut VendorImportRewrites,
-) -> Option<Vec<DeferredImport>> {
-    let action = context
-        .plan
-        .swapped_named_import_action(target_chunk_id, imported_name)?;
-    Some(state.materialize(
-        action,
-        local.to_id(),
-        target_chunk_id,
-        imported_name.to_string(),
-        |path| {
-            bundled_facade_import_source(
-                context.chunk_table,
-                caller_chunk_id,
-                caller_file_path,
-                path,
-            )
-        },
-    ))
 }
 
 /// Rewrite `export { <chunk_export> as <name> } from "<vendor-chunk>"`
@@ -346,11 +344,7 @@ fn rewrite_export_from_decl(
             continue;
         };
         let orig_name = module_export_name(&named_spec.orig);
-        let exported_name = named_spec
-            .exported
-            .as_ref()
-            .map(module_export_name)
-            .unwrap_or_else(|| orig_name.clone());
+        let exported_name = public_export_name(named_spec);
         let Some(target) = chunk_mapping.symbols.get(&orig_name) else {
             retained.push(specifier);
             continue;
@@ -387,10 +381,10 @@ fn rewrite_export_from_decl(
     }
 }
 
-/// Specifier canonicalization visitor — the relocated stage-0
-/// `RuntimeSourceRewriter`. Rewrites relative directive sources that
-/// resolve to another chunk into the artifact-relative form; sources
-/// already spelled as artifact output paths keep their spelling.
+/// Specifier canonicalization visitor. Rewrites relative requests from
+/// directives, supported literal calls, and worker sources that resolve to
+/// another chunk into artifact-relative form; sources already spelled as
+/// artifact output paths keep their spelling.
 /// Directives targeting a full-swap chunk that index resolution misses
 /// (the full-swap dangling-import contract) canonicalize against the
 /// plan's recorded entry path instead.
@@ -404,7 +398,7 @@ impl SourceCanonicalizer<'_> {
     /// `Some(rewritten)` when the source canonicalizes to a different
     /// spelling; `None` to keep the source untouched.
     fn rewrite_source(&self, source: &str) -> Option<String> {
-        if source.is_empty() || (!source.starts_with('.') && !source.starts_with('/')) {
+        if !is_path_specifier(source) {
             return None;
         }
         let target_path = match self.context.references.resolve_runtime_import_reference(
@@ -435,10 +429,7 @@ impl SourceCanonicalizer<'_> {
             caller_chunk_name,
             module_path_dirname(self.caller_file).as_str(),
         ]);
-        let mut rewritten = relative_module_path(&caller_dir, &target_path);
-        if !rewritten.starts_with('.') {
-            rewritten = format!("./{rewritten}");
-        }
+        let rewritten = relative_module_specifier(&caller_dir, &target_path);
         (rewritten != source).then_some(rewritten)
     }
 
@@ -468,14 +459,14 @@ impl VisitMut for SourceCanonicalizer<'_> {
     }
 
     fn visit_mut_call_expr(&mut self, node: &mut CallExpr) {
-        if let Some(string) = dynamic_import_str_mut(node) {
+        if let Some(string) = canonicalizable_call_source_mut(node) {
             self.rewrite_str(string);
         }
         node.visit_mut_children_with(self);
     }
 
     fn visit_mut_new_expr(&mut self, node: &mut NewExpr) {
-        if let Some(source) = worker_new_str(node).map(str_value)
+        if let Some(source) = worker_literal_source(node).map(str_value)
             && let Some(rewritten) = self.rewrite_source(&source)
             && let Some(args) = &mut node.args
             && let Some(first) = args.first_mut()
@@ -486,27 +477,22 @@ impl VisitMut for SourceCanonicalizer<'_> {
     }
 }
 
-fn dynamic_import_str_mut(node: &mut CallExpr) -> Option<&mut Str> {
-    if matches!(node.callee, Callee::Import(_))
-        && let Some(first) = node.args.first_mut()
-        && first.spread.is_none()
-        && let Expr::Lit(Lit::Str(s)) = &mut *first.expr
-    {
-        Some(s)
-    } else {
-        None
+fn canonicalizable_call_source_mut(node: &mut CallExpr) -> Option<&mut Str> {
+    let is_dynamic_import = matches!(&node.callee, Callee::Import(_));
+    let is_literal_host_require = matches!(
+        &node.callee,
+        Callee::Expr(callee)
+            if is_dotted_import_meta_property(callee.unwrap_parens(), "require")
+    );
+    if !is_dynamic_import && !is_literal_host_require {
+        return None;
     }
-}
-
-fn worker_new_str(node: &NewExpr) -> Option<&Str> {
-    if matches!(&*node.callee, Expr::Ident(ident) if ident.sym == *"Worker" || ident.sym == *"SharedWorker")
-        && let Some(args) = &node.args
-        && let Some(first) = args.first()
-        && first.spread.is_none()
-        && let Expr::Lit(Lit::Str(s)) = &*first.expr
-    {
-        Some(s)
-    } else {
-        None
+    let first = node.args.first_mut()?;
+    if first.spread.is_some() {
+        return None;
     }
+    let Expr::Lit(Lit::Str(source)) = &mut *first.expr else {
+        return None;
+    };
+    Some(source)
 }

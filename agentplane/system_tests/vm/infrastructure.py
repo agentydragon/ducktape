@@ -17,6 +17,7 @@ from python.runfiles import Runfiles
 
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.k3s.release_manifests import load_release_manifest
+from agentplane.system_tests.vm.env_flags import strict_env_flag
 
 # The stack's `K3s.kubectl`: the stack calls this module while it starts.
 Kubectl = Callable[..., str]
@@ -30,16 +31,6 @@ _KVM_GET_API_VERSION = 0xAE00
 _KVM_CREATE_VM = 0xAE01
 _KVM_CREATE_VCPU = 0xAE41
 _KVM_API_VERSION = 12
-
-
-def _kvm_requested() -> bool:
-    match os.environ.get(_KVM_MODE_ENV, "0"):
-        case "0":
-            return False
-        case "1":
-            return True
-        case value:
-            raise ValueError(f"{_KVM_MODE_ENV} must be '0' or '1', got {value!r}")
 
 
 def _assert_kvm_usable() -> None:
@@ -89,10 +80,11 @@ def _kubevirt() -> dict[str, Any]:
             "imagePullPolicy": "IfNotPresent",
             "infra": {"replicas": 1},
             "configuration": {
-                # The feature gate production's runner VMs need (cluster/cdk8s/kubevirt/app.py).
+                # EnableVirtioFsStorageVolumes is the gate production's runner VMs need
+                # (cluster/cdk8s/kubevirt/app.py). HostDisk is test-only: vm/guest_root.py.
                 "developerConfiguration": {
-                    "useEmulation": not _kvm_requested(),
-                    "featureGates": ["EnableVirtioFsStorageVolumes"],
+                    "useEmulation": not strict_env_flag(_KVM_MODE_ENV),
+                    "featureGates": ["EnableVirtioFsStorageVolumes", "HostDisk"],
                 }
             },
         },
@@ -147,7 +139,7 @@ def _kyverno() -> list[dict[str, Any]]:
 
 def releases() -> list[dict[str, Any]]:
     """KubeVirt's operator and Kyverno's admission controller, as `install` applies them."""
-    if _kvm_requested():
+    if strict_env_flag(_KVM_MODE_ENV):
         _assert_kvm_usable()
     return _kubevirt_operator() + _kyverno()
 
@@ -166,11 +158,15 @@ def install(kubectl: Kubectl, objects: list[dict[str, Any]]) -> None:
 @tracer.start_as_current_span("system_test.virtualization.apis")
 def wait_for_apis(kubectl: Kubectl) -> None:
     """Wait for the CRDs and Kyverno webhook before applying resources that invoke admission."""
-    crds = ["crd/virtualmachines.kubevirt.io", "crd/clusterpolicies.kyverno.io"]
+    crds = [
+        "crd/virtualmachines.kubevirt.io",
+        "crd/mutatingpolicies.policies.kyverno.io",
+        "crd/validatingpolicies.policies.kyverno.io",
+    ]
     # `condition=Established` fails at once on a CRD that does not exist yet.
     kubectl("wait", "--for=create", *crds, f"--timeout={READY_SECONDS}s")
     kubectl("wait", "--for=condition=Established", *crds, f"--timeout={READY_SECONDS}s")
-    # A ClusterPolicy invokes Kyverno admission even before any VM is created.
+    # A policy invokes Kyverno admission even before any VM is created.
     kubectl(
         "-n", KYVERNO_NAMESPACE, "wait", "--for=create", "endpoints/kyverno-svc",
         f"--timeout={READY_SECONDS}s",
@@ -193,4 +189,8 @@ def wait_until_ready(kubectl: Kubectl, *, require_cluster_policies: bool = True)
         f"--timeout={READY_SECONDS}s",
     )  # fmt: skip
     if require_cluster_policies:
-        kubectl("wait", "--for=condition=Ready", "clusterpolicy", "--all", f"--timeout={READY_SECONDS}s")
+        for resource in ("mutatingpolicies", "validatingpolicies"):
+            kubectl(
+                "wait", "--for=jsonpath={.status.conditionStatus.ready}=true", f"{resource}.policies.kyverno.io", "--all",
+                f"--timeout={READY_SECONDS}s",
+            )  # fmt: skip

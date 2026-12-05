@@ -17,8 +17,6 @@ provider "github" {
   token = data.kubernetes_secret.github_secrets_sync_pat.data["token"]
 }
 
-# --- Data Sources ---
-
 data "kubernetes_secret" "github_secrets_sync_pat" {
   metadata {
     name      = "github-secrets-sync-pat"
@@ -100,8 +98,6 @@ data "kubernetes_secret" "drivefs_artifacts_s3_credentials" {
 data "github_user" "agentydragon" {
   username = "agentydragon"
 }
-
-# --- GitHub Actions Secrets ---
 
 resource "github_actions_secret" "automation_app_private_key" {
   repository      = "ducktape"
@@ -235,8 +231,6 @@ resource "github_actions_secret" "pr_visuals_secret_key" {
   plaintext_value = data.kubernetes_secret.pr_visuals_s3_credentials.data["secretKey"]
 }
 
-# --- GitHub Actions Variables ---
-
 # The variable predates Terraform ownership. Import it so the OpenTofu provider adopts
 # the existing GitHub Actions variable instead of trying to create a duplicate.
 import {
@@ -253,10 +247,3 @@ resource "github_actions_variable" "props_registry_url" {
   variable_name = "PROPS_REGISTRY_URL"
   value         = "props-registry.allegedly.works"
 }
-
-# Data sources for harbor_ci_robot, attic_push_token, and
-# vm_images_s3_credentials were removed (no `removed` block needed for data
-# sources — just delete). The GitHub Actions secrets VM_IMAGES_S3_* are no
-# longer needed after the qcow2 publisher moved in-cluster. The in-cluster
-# vm-images publisher has since been retired; active VM images publish as OCI.
-# Removing the resource blocks here destroys the GitHub secrets on next apply.

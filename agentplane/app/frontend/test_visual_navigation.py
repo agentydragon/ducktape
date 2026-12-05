@@ -7,7 +7,14 @@ import pytest
 import pytest_bazel
 from playwright.async_api import Page, expect
 
-from agentplane.app.frontend.testing.app import IDLE_THREAD, RUNNING_THREAD, AgentplaneFixture, Flag, Scene
+from agentplane.app.frontend.testing.app import (
+    CODEX_ACTIVITY_RESTARTING_THREAD,
+    IDLE_THREAD,
+    RUNNING_THREAD,
+    AgentplaneFixture,
+    Flag,
+    Scene,
+)
 from agentplane.app.frontend.testing.visual_assertions import (
     _assert_phone_composer_layout,
     _expect_notice_badges,
@@ -15,12 +22,154 @@ from agentplane.app.frontend.testing.visual_assertions import (
     _open_standalone_reasoning,
 )
 from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
-from util.testing.frontend_visual.capture import VisualPage
-from util.testing.frontend_visual.page_capture import wait_for_stable
-from util.testing.frontend_visual.viewports import SMALL_MOBILE, Viewport
+from testing.frontend_visual.capture import VisualPage
+from testing.frontend_visual.page_capture import wait_for_stable
+from testing.frontend_visual.viewports import MOBILE_TOUCH, SMALL_MOBILE, Viewport
 
-pytest_plugins = ("util.testing.frontend_visual.fixtures", "agentplane.app.frontend.testing.visual_fixtures")
 pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+
+async def test_dispatcher_sessions_without_history(view: VisualPage, app: AgentplaneFixture) -> None:
+    for suffix, materialization in (("31", "WAITING"), ("32", "FAILED")):
+        await app.add_session(
+            {
+                "sessionId": f"10000000-0000-4000-8000-0000000000{suffix}",
+                "createdAt": "2026-01-01T12:00:00Z",
+                "placement": {
+                    "environmentHosted": {
+                        "environment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"},
+                        "harness": "HARNESS_CLAUDE",
+                    }
+                },
+                "status": {
+                    "materialization": f"SESSION_MATERIALIZATION_{materialization}",
+                    "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
+                },
+            }
+        )
+    await app.mount_app("/")
+    navigation = view.page.get_by_role("navigation")
+    await expect(navigation.get_by_text("Waiting for placement", exact=True)).to_be_visible()
+    await expect(navigation.get_by_text("Session materialization failed", exact=True)).to_be_visible()
+    await view.check(context="Dispatcher Sessions visible before History recording")
+    await view.capture(target=navigation)
+
+
+async def test_failed_materialization_without_history(view: VisualPage, app: AgentplaneFixture) -> None:
+    thread_id = "10000000-0000-4000-8000-000000000032"
+    await app.add_session(
+        {
+            "sessionId": thread_id,
+            "createdAt": "2026-01-01T12:00:00Z",
+            "placement": {
+                "centralSamplerV1": {
+                    "executorEnvironment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"}
+                }
+            },
+            "status": {
+                "materialization": "SESSION_MATERIALIZATION_FAILED",
+                "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
+                "reason": "invalid model",
+            },
+        }
+    )
+    await app.mount_thread(thread_id)
+    await expect(view.page.get_by_role("alert").filter(has_text="invalid model")).to_be_visible()
+    await expect(view.page.get_by_text("Sandbox no longer exists", exact=False)).to_have_count(0)
+    await expect(view.page.get_by_text("Thread sync failed", exact=False)).to_have_count(0)
+    await view.capture()
+
+
+@pytest.mark.parametrize("retained", [False, True], ids=["without-history", "with-history"])
+async def test_unknown_materialization(view: VisualPage, app: AgentplaneFixture, retained: bool) -> None:
+    thread_id = IDLE_THREAD if retained else "10000000-0000-4000-8000-000000000033"
+    await app.add_session(
+        {
+            "sessionId": thread_id,
+            "createdAt": "2026-01-01T12:00:00Z",
+            "placement": {
+                "centralSamplerV1": {
+                    "executorEnvironment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"}
+                }
+            },
+            "status": {
+                "materialization": "SESSION_MATERIALIZATION_UNKNOWN",
+                "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
+                "reason": "reservation outcome unknown",
+            },
+        }
+    )
+    await app.mount_thread(thread_id)
+    await expect(view.page.get_by_role("alert").filter(has_text="reservation outcome unknown")).to_be_visible()
+    await expect(view.page.get_by_text("Sandbox no longer exists", exact=False)).to_have_count(0)
+    if retained:
+        await expect(view.page.get_by_text("I found the project files and the relevant tests.")).to_be_visible()
+        await expect(view.page.get_by_role("textbox", name="Message")).to_be_disabled()
+    else:
+        await expect(view.page.get_by_role("textbox", name="Message")).to_have_count(0)
+    await view.check(context="Unconfirmed materialization and retained History readiness")
+    await view.capture()
+
+
+async def test_dispatcher_activity_overrides_history_and_blocks_archive(
+    view: VisualPage, app: AgentplaneFixture
+) -> None:
+    await app.build(Scene.DISPATCHER_ACTIVITY_HOST)
+    await app.mount_app("/")
+    await view.check(context="Dispatcher activity fixtures ready")
+    page = view.page
+
+    def row(name: str):
+        return page.locator(".agentplane-thread-list-row").filter(has=page.get_by_text(name, exact=True))
+
+    history_idle = row("Codex host reports a running turn")
+    running = history_idle.locator(".agentplane-thread-status-indicator").first
+    await expect(running).to_have_attribute("data-status", "running")
+    await expect(running).to_have_attribute("aria-label", "Turn running")
+
+    history_running = row("Codex host reports a dormant harness")
+    stopped = history_running.locator(".agentplane-thread-status-indicator").first
+    await expect(stopped).to_have_attribute("data-status", "stopped")
+    await expect(stopped).to_have_attribute("aria-label", "Harness not attached")
+
+    restarting = row("Codex host restarting")
+    unknown = restarting.locator(".agentplane-thread-status-indicator").first
+    await expect(unknown).to_have_attribute("data-status", "unknown")
+    await expect(unknown).to_have_attribute("aria-label", re.compile("^Session activity unknown"))
+    await expect(restarting.get_by_role("button").first).to_be_disabled()
+
+    await view.capture(target=page.get_by_role("navigation"))
+
+
+async def test_dispatcher_restart_activity_recovers_from_watch_update(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.build(Scene.DISPATCHER_ACTIVITY_HOST)
+    page = view.page
+    await app.mount_thread(CODEX_ACTIVITY_RESTARTING_THREAD)
+    await view.check(context="Dispatcher reports the restarted Codex host as unknown")
+    status = page.locator(".agentplane-topbar-title .agentplane-thread-status-indicator")
+    await expect(status).to_have_attribute("data-status", "unknown")
+    await view.capture(name="runtime-restart-unknown")
+
+    await app.set_dispatcher_activity(
+        CODEX_ACTIVITY_RESTARTING_THREAD,
+        {
+            "observed": {
+                "sessionId": CODEX_ACTIVITY_RESTARTING_THREAD,
+                "activeTurnId": "",
+                "pendingCommands": 0,
+                "environmentHosted": {"setup": "SETUP_STATE_SUCCEEDED", "harness": {"state": "STATE_ATTACHED"}},
+            }
+        },
+    )
+    await expect(status).to_have_attribute("data-status", "idle")
+    await expect(status).to_have_attribute("aria-label", "Harness attached · ready for input")
+    await view.check(context="Dispatcher recovery upsert updated the mounted Thread")
+    await app.name_thread(CODEX_ACTIVITY_RESTARTING_THREAD, "Codex host recovered")
+    await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value("Codex host recovered")
+    await expect(
+        page.locator(".agentplane-thread-list-row-name").filter(has_text="Codex host recovered")
+    ).to_be_visible()
+    await view.capture(name="runtime-restart-recovered")
 
 
 async def test_archived_thread_toggle(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -34,6 +183,53 @@ async def test_archived_thread_toggle(view: VisualPage, app: AgentplaneFixture) 
     await page.mouse.move(0, 0)
     await expect(page.get_by_role("tooltip")).to_have_count(0)
     await view.capture(target=view.page.locator("#app"))
+
+
+async def test_thread_row_archive_button_on_hover_or_keyboard_focus(view: VisualPage, app: AgentplaneFixture) -> None:
+    """A row's archive button takes width only while the row is hovered or keyboard-focused, and never
+    changes the row's height; a click's focus does not keep it open, and Tab from the row still reaches it."""
+    await app.mount_thread(IDLE_THREAD)
+    await view.check(context="fixture ready")
+    page = view.page
+    sidebar = page.get_by_role("navigation")
+    row = sidebar.locator(".agentplane-thread-list-row").filter(has=page.get_by_text("Idle thread", exact=True))
+    archive = row.get_by_role("button", name="Archive Idle thread", exact=True)
+    text = row.locator(".agentplane-thread-list-row-text")
+    await page.mouse.move(0, 0)
+    await expect(archive).to_have_css("opacity", "0")
+    full_width = await text.evaluate("node => node.getBoundingClientRect().width")
+    height = await row.evaluate("node => node.getBoundingClientRect().height")
+    await row.hover()
+    await expect(archive).to_have_css("opacity", "1")
+    assert await text.evaluate("node => node.getBoundingClientRect().width") < full_width
+    assert await row.evaluate("node => node.getBoundingClientRect().height") == height
+    await view.capture(target=sidebar)
+
+    await row.click()
+    await page.mouse.move(0, 0)
+    await expect(row).to_be_focused()
+    await expect(archive).to_have_css("opacity", "0")
+    # Tab passes the row's status mark on the way to the archive button.
+    for _ in range(2):
+        await page.keyboard.press("Tab")
+    await expect(archive).to_be_focused()
+    await expect(archive).to_have_css("opacity", "1")
+    await view.capture(name="keyboard-focus", target=sidebar)
+    for _ in range(2):
+        await page.keyboard.press("Shift+Tab")
+    await expect(row).to_be_focused()
+    await expect(archive).to_have_css("opacity", "1")
+
+
+@pytest.mark.parametrize("viewport", [MOBILE_TOUCH], ids=["mobile-touch"])
+async def test_thread_row_archive_button_without_hover(view: VisualPage, app: AgentplaneFixture) -> None:
+    """Without hover, rows always show their archive button, since a tap on the row opens the Thread."""
+    await app.mount_app("/")
+    home = view.page.get_by_role("region", name="Sandboxes and threads")
+    archive = home.get_by_role("button", name="Archive Idle thread", exact=True)
+    await expect(archive).to_have_css("opacity", "1")
+    await expect(archive).not_to_have_css("position", "absolute")
+    await view.capture(target=home)
 
 
 async def test_thread_notice_badges(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -180,9 +376,10 @@ async def test_system_status_page(view: VisualPage, app: AgentplaneFixture, view
     page = view.page
     await _open_phone_navigation(page)
     await page.get_by_role("button", name="System status").click()
-    rows = page.locator(".agentplane-system-status-table tbody tr")
-    healthy = rows.filter(has_text=re.compile("Healthy component"))
-    down = rows.filter(has_text=re.compile("Down component"))
+    await expect(page.get_by_role("table", name="sampler journal storage")).to_contain_text("APB v1")
+    rows = page.locator(".agentplane-system-status-table > tbody > tr")
+    healthy = rows.filter(has_text=re.compile("Sampler"))
+    down = rows.filter(has_text=re.compile("History Service"))
     await expect(healthy.get_by_text("ok", exact=True)).to_be_visible()
     await expect(down.get_by_text("down", exact=True)).to_be_visible()
     await expect(down).to_contain_text("UNAVAILABLE: connection refused")
@@ -202,6 +399,30 @@ async def open_phone_drawer(view: VisualPage, app: AgentplaneFixture) -> Page:
     await page.get_by_role("button", name="Toggle navigation").click()
     await expect(page.locator(".agentplane-sidebar-open")).to_be_visible()
     return page
+
+
+@pytest.mark.parametrize("viewport", [SMALL_MOBILE, MOBILE_TOUCH], ids=["small-mobile", "mobile-touch"])
+async def test_mobile_navigation_toggle_same_spot(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/")
+    await view.check(context="fixture ready")
+    page = view.page
+    initial_url = page.url
+    toggle = page.get_by_role("button", name="Toggle navigation")
+    box = await toggle.bounding_box()
+    assert box is not None
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    await page.mouse.click(x, y)
+    drawer = page.locator(".agentplane-sidebar-open")
+    await expect(drawer).to_be_visible()
+    new_thread = drawer.get_by_role("button", name="New thread (via Sandboxes)")
+    new_box = await new_thread.bounding_box()
+    assert page.viewport_size is not None
+    assert new_box is not None
+    assert new_box["x"] > page.viewport_size["width"] / 2
+    await view.capture()
+    await page.mouse.click(x, y)
+    await expect(drawer).to_have_count(0)
+    assert page.url == initial_url
 
 
 @MOBILE_ONLY

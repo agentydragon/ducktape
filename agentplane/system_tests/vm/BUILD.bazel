@@ -1,6 +1,5 @@
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
-# gazelle:resolve py agentplane.central_sampler.sampler_pb2_grpc //agentplane/central_sampler:sampler_pb2_grpc
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
 # gazelle:resolve py cert_manager_crds //cluster/cdk8s/providers/cert_manager:certificate
 # gazelle:resolve py cert_manager_clusterissuer_crds //cluster/cdk8s/providers/cert_manager:clusterissuer
@@ -25,6 +24,42 @@ package(
 )
 
 py_library(
+    name = "iotlb_layout",
+    srcs = ["iotlb_layout.py"],
+    deps = [
+        ":iotlb_profile",
+        ":qemu_elf",
+        "@pypi//pydantic",
+        "@pypi//zstandard",
+    ],
+)
+
+py_binary(
+    name = "iotlb_layout_bin",
+    main_module = "agentplane.system_tests.vm.iotlb_layout",
+    deps = [":iotlb_layout"],
+)
+
+genrule(
+    name = "qemu_iotlb_debug",
+    srcs = [
+        "apic-probes.json",
+        "iotlb-probes.json",
+        "@kubevirt_virt_launcher_linux_amd64",
+        "@vm_qemu_debuginfo_rpm//file",
+        "@vm_qemu_shared_debuginfo_rpm//file",
+    ],
+    outs = [
+        "verified-iotlb-layout.json",
+        "verified-apic-layout.json",
+        "usr/libexec/qemu-kvm.debug",
+        ".dwz/qemu-kvm-10.1.0-10.el9.x86_64",
+    ],
+    cmd = "$(execpath :iotlb_layout_bin) $(location @vm_qemu_debuginfo_rpm//file) $(location usr/libexec/qemu-kvm.debug) $(location @vm_qemu_shared_debuginfo_rpm//file) $(location .dwz/qemu-kvm-10.1.0-10.el9.x86_64) $(location @kubevirt_virt_launcher_linux_amd64) $(location iotlb-probes.json) $(location verified-iotlb-layout.json) $(location apic-probes.json) $(location verified-apic-layout.json)",
+    tools = [":iotlb_layout_bin"],
+)
+
+py_library(
     name = "configuration",
     srcs = ["configuration.py"],
     deps = ["//agentplane/env:config"],
@@ -35,11 +70,11 @@ py_library(
     srcs = ["supervision.py"],
     deps = [
         ":configuration",
-        "//agentplane/app/testing:client",
+        "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
-        "//agentplane/runner_gateway/dispatcher:testing_client",
-        "//agentplane/system_tests/driver:agent",
-        "//agentplane/system_tests/driver:session_setup",
+        "//agentplane/system_tests/driver:native_platform",
+        "//agentplane/system_tests/driver:session",
+        "//agentplane/system_tests/driver:session_spec",
         "@pypi//protobuf",
     ],
 )
@@ -95,11 +130,11 @@ oci_image(
 
 py_library(
     name = "block_storage",
-    testonly = True,
     srcs = ["block_storage.py"],
     visibility = ["//agentplane/system_tests:__subpackages__"],
     deps = [
         "//agentplane/system_tests/driver:cluster",
+        "@pypi//aiohttp",
         "@pypi//kubernetes_asyncio",
         "@pypi//tenacity",
     ],
@@ -148,7 +183,10 @@ py_test(
 py_library(
     name = "host_qemu",
     srcs = ["host_qemu.py"],
-    deps = [":guest_logs"],
+    deps = [
+        ":iotlb_capture",
+        ":shutdown_diagnostic",
+    ],
 )
 
 py_test(
@@ -156,6 +194,7 @@ py_test(
     srcs = ["test_host_qemu.py"],
     deps = [
         ":host_qemu",
+        ":shutdown_diagnostic",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "@pypi//pytest",
@@ -168,6 +207,7 @@ py_test(
     srcs = ["test_guest_logs.py"],
     deps = [
         ":guest_logs",
+        ":shutdown_diagnostic",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "@pypi//pytest",
@@ -198,6 +238,8 @@ py_test(
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "@pypi//aiohttp",
         "@pypi//kubernetes_asyncio",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -218,6 +260,7 @@ py_library(
     name = "infrastructure",
     srcs = ["infrastructure.py"],
     deps = [
+        ":env_flags",
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/k3s:release_manifests",
         "@pypi//pyyaml",
@@ -230,11 +273,14 @@ py_library(
     srcs = ["runtime.py"],
     deps = [
         ":block_storage",
+        ":boot_interrupts",
         ":boot_rcu",
+        ":env_flags",
         ":guest_logs",
         ":host_qemu",
         ":infrastructure",
         ":sandboxes",
+        "//agentplane/system_tests/deployment:virtualization",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/k3s:baseline",
         "//devinfra/testing:undeclared_outputs",
@@ -269,18 +315,6 @@ py_test(
         "//agentplane/system_tests:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
-    name = "pytest_plugin",
-    srcs = ["pytest_plugin.py"],
-    deps = [
-        ":guest_logs",
-        ":runtime",
-        "//agentplane/system_tests/deployment:virtualization",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//pytest",
     ],
 )
 
@@ -336,6 +370,7 @@ py_test(
     },
     deps = [
         ":boot_rcu",
+        ":guest_busybox",
         "//:conftest",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/proto:identity_pb2",
@@ -376,13 +411,17 @@ py_test(
     main = "test_tcg_vmi_shutdown.py",
     tags = K3S_TAGS + ["manual"],
     deps = [
+        ":block_storage",
+        ":boot_interrupts",
         ":boot_rcu",
+        ":env_flags",
         ":guest_logs",
         ":host_qemu",
         ":infrastructure",
         ":shutdown_diagnostic",
         "//:conftest",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/k3s:baseline",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
@@ -404,13 +443,17 @@ py_test(
     env = {"TCG_VMI_POLICY_RLOCATION": "$(rlocationpath :tcg_vmi_shutdown_policy_manifest)"},
     main = "test_tcg_vmi_shutdown.py",
     deps = [
+        ":block_storage",
+        ":boot_interrupts",
         ":boot_rcu",
+        ":env_flags",
         ":guest_logs",
         ":host_qemu",
         ":infrastructure",
         ":shutdown_diagnostic",
         "//:conftest",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/k3s:baseline",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
@@ -427,13 +470,17 @@ py_test(
     args = ["-k=shutdown_proof_progress"],
     main = "test_tcg_vmi_shutdown.py",
     deps = [
+        ":block_storage",
+        ":boot_interrupts",
         ":boot_rcu",
+        ":env_flags",
         ":guest_logs",
         ":host_qemu",
         ":infrastructure",
         ":shutdown_diagnostic",
         "//:conftest",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/k3s:baseline",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
@@ -450,13 +497,17 @@ py_test(
     args = ["-k=synthetic_slice"],
     main = "test_tcg_vmi_shutdown.py",
     deps = [
+        ":block_storage",
+        ":boot_interrupts",
         ":boot_rcu",
+        ":env_flags",
         ":guest_logs",
         ":host_qemu",
         ":infrastructure",
         ":shutdown_diagnostic",
         "//:conftest",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/k3s:baseline",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
@@ -482,13 +533,17 @@ py_test(
     ],
     main = "test_tcg_vmi_shutdown.py",
     deps = [
+        ":block_storage",
+        ":boot_interrupts",
         ":boot_rcu",
+        ":env_flags",
         ":guest_logs",
         ":host_qemu",
         ":infrastructure",
         ":shutdown_diagnostic",
         "//:conftest",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/k3s:baseline",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
@@ -505,13 +560,17 @@ py_test(
     args = ["-k=cgroup_pilot"],
     main = "test_tcg_vmi_shutdown.py",
     deps = [
+        ":block_storage",
+        ":boot_interrupts",
         ":boot_rcu",
+        ":env_flags",
         ":guest_logs",
         ":host_qemu",
         ":infrastructure",
         ":shutdown_diagnostic",
         "//:conftest",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/k3s:baseline",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
@@ -528,13 +587,17 @@ py_test(
     args = ["-k=delegated_cgroup_stress"],
     main = "test_tcg_vmi_shutdown.py",
     deps = [
+        ":block_storage",
+        ":boot_interrupts",
         ":boot_rcu",
+        ":env_flags",
         ":guest_logs",
         ":host_qemu",
         ":infrastructure",
         ":shutdown_diagnostic",
         "//:conftest",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/k3s:baseline",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
@@ -558,6 +621,7 @@ py_test(
     },
     main = "test_cgroup_pilot_trace.py",
     deps = [
+        ":guest_busybox",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "@pypi//pytest_bazel",
@@ -585,6 +649,7 @@ py_test(
     },
     main = "test_delegated_cgroup_stress.py",
     deps = [
+        ":guest_busybox",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "@pypi//pytest_bazel",
@@ -606,6 +671,7 @@ py_test(
     },
     main = "test_shutdown_sysrq.py",
     deps = [
+        ":guest_busybox",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "@pypi//pytest_bazel",
@@ -629,4 +695,151 @@ py_test(
         "@pypi//tenacity",
         "@rules_python//python/runfiles",
     ],
+)
+
+py_library(
+    name = "boot_interrupts",
+    srcs = ["boot_interrupts.py"],
+    data = ["verified-apic-layout.json"],
+    deps = [
+        ":boot_rcu",
+        ":host_qemu",
+        ":iotlb_profile",
+        ":tracefs",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_boot_interrupts",
+    srcs = ["test_boot_interrupts.py"],
+    deps = [
+        ":boot_interrupts",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "env_flags",
+    srcs = ["env_flags.py"],
+)
+
+py_test(
+    name = "test_env_flags",
+    srcs = ["test_env_flags.py"],
+    deps = [
+        ":env_flags",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "iotlb_capture",
+    srcs = ["iotlb_capture.py"],
+    data = ["verified-iotlb-layout.json"],
+    deps = [
+        ":iotlb_profile",
+        ":tracefs",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "iotlb_profile",
+    srcs = ["iotlb_profile.py"],
+    deps = [
+        ":qemu_elf",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "qemu_elf",
+    srcs = ["qemu_elf.py"],
+)
+
+py_test(
+    name = "test_iotlb_capture",
+    srcs = ["test_iotlb_capture.py"],
+    deps = [
+        ":iotlb_capture",
+        ":iotlb_profile",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_iotlb_layout",
+    srcs = ["test_iotlb_layout.py"],
+    deps = [
+        ":iotlb_layout",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//zstandard",
+    ],
+)
+
+py_test(
+    name = "test_iotlb_profile",
+    srcs = ["test_iotlb_profile.py"],
+    deps = [
+        ":iotlb_profile",
+        ":qemu_elf",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "tracefs",
+    srcs = ["tracefs.py"],
+)
+
+py_test(
+    name = "test_tracefs",
+    srcs = ["test_tracefs.py"],
+    deps = [
+        ":tracefs",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "guest_busybox",
+    srcs = ["guest_busybox.py"],
+)
+
+py_library(
+    name = "pytest_plugin",
+    srcs = ["pytest_plugin.py"],
+    deps = [
+        ":guest_logs",
+        ":runtime",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/deployment:virtualization",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "guest_root",
+    srcs = ["guest_root.py"],
+    deps = ["@rules_python//python/runfiles"],
 )

@@ -10,20 +10,22 @@ from pathlib import Path
 from python.runfiles import Runfiles
 
 from agentplane.env.config import (
+    Codex,
+    CompanionExecutorOwner,
     Configuration,
-    ContainerExecutor,
     DebugCheckpoint,
     Endpoint,
     EnvironmentRuntimeControl,
     EnvironmentVariables,
+    Executor,
     Harness,
-    PodEnvironment,
+    PID1Environment,
 )
 from agentplane.env.e2e.testing.config import NativeLaunch, RunnerTestConfig, SandboxLaunch
 from agentplane.native.claude.testing import model as claude_model
 from agentplane.native.codex.testing import model as codex_model
 from agentplane.proto import session_pb2
-from agentplane.sandboxes.launch import SandboxIdentity
+from agentplane.sandboxes.testing.identity import SandboxIdentity
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf
@@ -35,12 +37,16 @@ EXECUTION_BINARY = (
     "ducktape/agentplane/env/runtime/execution/cmd/agentplane-execution-service_/agentplane-execution-service"
 )
 TOKEN = "test-key"
+# A failed model request must fail the turn promptly; these match `agentplane/native/codex/scenarios.py`.
+CODEX_RETRY_CONFIG = {
+    "model_providers.agentplane.request_max_retries": 0,
+    "model_providers.agentplane.stream_max_retries": 2,
+}
+
 PLATFORM_INSTRUCTIONS = "Test platform guidance."
-SANDBOX = SandboxIdentity(namespace="test-sandboxes", name="test-sandbox", uid="test-sandbox-uid")
-SANDBOX_LAUNCH = SandboxLaunch(sandbox=SANDBOX, bootstrap=None, platform_instructions=PLATFORM_INSTRUCTIONS)
 
 
-def spec(harness: session_pb2.Harness, cwd: Path) -> session_pb2.SessionSpec:
+def spec(harness: session_pb2.Harness, cwd: Path, sandbox: SandboxIdentity) -> session_pb2.SessionSpec:
     if harness == session_pb2.HARNESS_CLAUDE:
         model = claude_model.MODEL
     elif harness == session_pb2.HARNESS_CODEX:
@@ -50,7 +56,7 @@ def spec(harness: session_pb2.Harness, cwd: Path) -> session_pb2.SessionSpec:
     return session_pb2.SessionSpec(
         placement=session_pb2.SessionPlacement(
             environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                environment=session_pb2.ExactEnvironment(name=SANDBOX.name, uid=SANDBOX.uid), harness=harness
+                environment=session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid), harness=harness
             )
         ),
         cwd=str(cwd),
@@ -74,19 +80,20 @@ def config(
     harness: session_pb2.Harness,
     endpoint: str,
     *,
+    sandbox: SandboxIdentity,
     state_dir: Path,
     home: Path,
-    codex_executor_url: str | None = None,
-    codex_executor_socket: Path | None = None,
+    executor_url: str | None = None,
+    executor_socket: Path | None = None,
 ) -> RunnerTestConfig:
     return RunnerTestConfig(
         state_dir=state_dir,
-        launch=SANDBOX_LAUNCH,
+        launch=SandboxLaunch(sandbox=sandbox, bootstrap=None, platform_instructions=PLATFORM_INSTRUCTIONS),
         harness_environment=environment(home),
         claude=claude_launch(endpoint) if harness == session_pb2.HARNESS_CLAUDE else None,
         codex=codex_launch(endpoint) if harness == session_pb2.HARNESS_CODEX else None,
-        codex_executor_url=codex_executor_url,
-        codex_executor_socket=codex_executor_socket,
+        executor_url=executor_url,
+        executor_socket=executor_socket,
     )
 
 
@@ -102,6 +109,7 @@ def runner_command(
     harness: session_pb2.Harness,
     endpoint: str,
     *,
+    sandbox: SandboxIdentity,
     state_dir: Path,
     control: EnvironmentRuntimeControl,
     ingress: Endpoint,
@@ -119,7 +127,7 @@ def runner_command(
     if harness not in (session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX):
         raise ValueError(f"unsupported {harness=}")
     launch_file = state_dir.parent / "launch.json"
-    launch_file.write_text(json.dumps({"sandbox": SANDBOX.model_dump(), "bootstrap": bootstrap}))
+    launch_file.write_text(json.dumps({"sandbox": sandbox.model_dump(), "bootstrap": bootstrap}))
     inherited: list[str] = ["HOME", "PATH", "NO_PROXY"]
     values: dict[str, str] = {}
     for entry in harness_env:
@@ -131,8 +139,8 @@ def runner_command(
     claude = claude_launch(endpoint) if harness == session_pb2.HARNESS_CLAUDE else None
     codex = codex_launch(endpoint) if harness == session_pb2.HARNESS_CODEX else None
     config = Configuration(
-        version=2,
-        environment=PodEnvironment(supervision="pid1"),
+        version=3,
+        environment=PID1Environment(supervision="pid1"),
         state_dir=str(state_dir),
         initialization_cwd=str(state_dir),
         control=control,
@@ -143,7 +151,12 @@ def runner_command(
         claude=Harness(binary=str(claude.binary), base_url=claude.base_url, token_env="ANTHROPIC_AUTH_TOKEN")
         if claude
         else None,
-        codex=Harness(binary=str(codex_binary or codex.binary), base_url=codex.base_url, token_env="OPENAI_API_KEY")
+        codex=Codex(
+            binary=str(codex_binary or codex.binary),
+            base_url=codex.base_url,
+            token_env="OPENAI_API_KEY",
+            config=CODEX_RETRY_CONFIG,
+        )
         if codex
         else None,
         debug_checkpoint=DebugCheckpoint(name=test_debug_checkpoint[0], command_id=test_debug_checkpoint[1])
@@ -162,16 +175,21 @@ def runner_command(
 
 
 def command(
-    config: RunnerTestConfig, *, control: EnvironmentRuntimeControl, ingress: Endpoint, model_config_target: str
+    config: RunnerTestConfig,
+    *,
+    control: EnvironmentRuntimeControl,
+    ingress: Endpoint,
+    model_config_target: str,
+    runner_binary: Path | None = None,
 ) -> list[str]:
-    """Serialize test launch values into the production executable's CLI."""
+    """Serialize test launch values into a Runtime executable's CLI."""
     config.state_dir.parent.mkdir(parents=True, exist_ok=True)
     launch_file = config.state_dir.parent / f"{config.state_dir.name}-launch.json"
     launch_file.write_text(
         json.dumps({"sandbox": config.launch.sandbox.model_dump(), "bootstrap": config.launch.bootstrap})
     )
     file = Configuration(
-        version=2,
+        version=3,
         state_dir=str(config.state_dir),
         initialization_cwd=str(config.state_dir),
         control=control,
@@ -184,13 +202,24 @@ def command(
         )
         if config.claude
         else None,
-        codex=Harness(binary=str(config.codex.binary), base_url=config.codex.base_url, token_env="OPENAI_API_KEY")
+        codex=Codex(
+            binary=str(config.codex.binary),
+            base_url=config.codex.base_url,
+            token_env="OPENAI_API_KEY",
+            config=CODEX_RETRY_CONFIG,
+        )
         if config.codex
         else None,
-        environment=PodEnvironment(
+        environment=PID1Environment(
             supervision="pid1",
-            executor=ContainerExecutor(url=config.codex_executor_url, socket=str(config.codex_executor_socket))
-            if config.codex_executor_url is not None
+            executor=Executor(
+                url=config.executor_url,
+                owner=CompanionExecutorOwner(socket=str(config.executor_socket)),
+                implementation=config.executor_implementation,
+                placement="direct",
+                limits=config.executor_limits,
+            )
+            if config.executor_url is not None
             else None,
         ),
         debug_checkpoint=DebugCheckpoint(name=config.debug_checkpoint[0], command_id=config.debug_checkpoint[1])
@@ -200,7 +229,7 @@ def command(
     path = config.state_dir.parent / f"{config.state_dir.name}-environment-runtime.json"
     path.write_text(file.model_dump_json(exclude_none=True))
     return [
-        str(Runfiles.CreateOrRaise().root() / RUNTIME_BINARY),
+        str(runner_binary or (Runfiles.CreateOrRaise().root() / RUNTIME_BINARY)),
         "--config",
         str(path),
         "--launch-file",

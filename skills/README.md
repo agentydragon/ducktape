@@ -5,7 +5,8 @@ Agent skills for Claude Code, Gemini CLI, OpenCode, and other agents.
 ## Deployment
 
 Each skill is its own `.skill` zip built by the `skill_package` macro (`defs.bzl`),
-`//skills/<name>:<name>_skill`, released by CI as a `skill-<name>` GitHub release.
+for example `//skills/<name>:<name>_skill`. CI publishes the `skill-<name>` release group
+under `release/skill-<name>/sha256-<hash>`.
 
 - **Local machines**: `flake.nix` fetches each Nix-enabled `skill-*` pin into one
   flat directory of `<name>/` subdirs (`skills-tar`); `nix/home/skills.nix` links it
@@ -42,11 +43,11 @@ build event stream. Consumers: `.github/workflows/release.yml`,
 ## Adding a skill
 
 1. `skills/<name>/SKILL.md` with frontmatter `name`, `description` (≤1024 chars,
-   enforced by `//skills:test_frontmatter`). No `allowed-tools` without approval
+   validated when `skill_package` builds it). No `allowed-tools` without approval
    (<AGENTS.md>).
 2. `skills/<name>/BUILD.bazel` with `skill_package(name, srcs)`.
 3. Add a `skills_registry.json` entry to ship it.
-4. After CI releases `skill-<name>`, `sync-pins` seeds its pin in
+4. After CI publishes the `skill-<name>` release group, `sync-pins` seeds its pin in
    `nix/artifact-pins.json` (unless `nix: false`); then activate the host's Nix config. Nix
    assembly skips registered skills without a pin, so the first release can precede
    the pin.

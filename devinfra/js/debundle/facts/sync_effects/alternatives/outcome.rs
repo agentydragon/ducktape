@@ -1,19 +1,18 @@
 //! The join of the outcomes of alternative paths: what a body that ran
 //! exactly one of them may have done, and what it certainly did.
 
-use super::super::allocation_transfer::AllocationJudgment;
-use super::super::effect_coverage::EffectCoverageFragment;
 use super::super::interpreter::Outcome;
-use super::super::kernel::frame::CallableSelection;
-use crate::analysis_inputs::ProofDependencies;
-use crate::facts::statement_facts::SynchronousCalls;
+use analysis::facts::statement_facts::SynchronousCalls;
+use analysis_vocabulary::inputs::ProofDependencies;
+use value_model::CallableSelection;
+use world::effect_coverage::EffectCoverageFragment;
 
 impl Outcome {
     /// Join the outcomes of every leaf of a family. May-facts (effects,
     /// returns, losses, executed owners, an unknown call) are unions; definite
     /// facts (`complete`, `body_invoked`, each coverage domain, a selected
     /// return) hold only when every leaf holds them.
-    pub(in crate::facts::sync_effects) fn join(leaves: Vec<Self>) -> Self {
+    pub(crate) fn join(leaves: Vec<Self>) -> Self {
         let effect_coverage = EffectCoverageFragment::join_alternatives(
             &leaves
                 .iter()
@@ -68,13 +67,15 @@ fn join_reports(joined: &mut Outcome, leaf: SynchronousCalls) {
         // Written by owner finalization (`roots/`) after the owner's body
         // has joined: every leaf still holds the fork point's value.
         initializer_binding_effects: _,
+        initializer_external_effects: _,
         completed_initialization: _,
         initialization_coverage_refusal: _,
         root_attempt: _,
         purity_disagreement: _,
         local_record_factory_purity: _,
+        local_record_factory_heap_call: _,
+        proven_private_own_field_reads,
         binding_effect_coverage: _,
-        settled_array_elements: _,
         global_object_aliases: _,
         // Moved out by `absorb_call_effects`.
         reads: _,
@@ -100,6 +101,10 @@ fn join_reports(joined: &mut Outcome, leaf: SynchronousCalls) {
         author_host_contract_uses,
     } = leaf;
     let effects = &mut joined.effects;
+    // A conditional read is discharged only when every leaf certifies it.
+    effects
+        .proven_private_own_field_reads
+        .retain(|read| proven_private_own_field_reads.contains(read));
     effects.evaluation_effects.extend(&evaluation_effects);
     effects.complete &= complete;
     union(
@@ -165,18 +170,4 @@ fn join_selections(selections: Vec<Option<&CallableSelection>>) -> Option<Callab
         target: first.target.clone(),
         dependencies: Box::new(dependencies),
     })
-}
-
-/// Allocation-only when every leaf is, under all of their conditions.
-pub(in crate::facts::sync_effects) fn join_allocation_judgments<'a>(
-    judgments: impl IntoIterator<Item = &'a AllocationJudgment>,
-) -> AllocationJudgment {
-    let mut dependencies = ProofDependencies::default();
-    for judgment in judgments {
-        let AllocationJudgment::CoveredAllocationOnly(covered) = judgment else {
-            return AllocationJudgment::Opaque;
-        };
-        dependencies.extend(covered);
-    }
-    AllocationJudgment::CoveredAllocationOnly(Box::new(dependencies))
 }

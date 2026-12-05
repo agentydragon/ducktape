@@ -7,13 +7,20 @@ import re
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ConfigMap, k8s
 from constructs import Construct
-from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitorSpecSelector
+from prometheus_operator_crds.com.coreos.monitoring import (
+    ServiceMonitor,
+    ServiceMonitorSpec,
+    ServiceMonitorSpecSelector,
+)
+from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
-from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import PrometheusRule, Rule, group
-from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint, ServiceMonitor
+from cluster.cdk8s import node_scheduling
+from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.monitoring import alloy_endpoints
+from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
+from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
+from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 
 _NAME = "piraeus-lvm-metrics"
 _METRICS_PORT_NAME = "metrics"
@@ -93,7 +100,7 @@ def add_thin_pool_monitoring(
                     containers=[
                         k8s.Container(
                             name="lvm-collector",
-                            image="quay.io/piraeusdatastore/piraeus-server:v1.35.2",
+                            image="quay.io/piraeusdatastore/piraeus-server:v1.35.3",
                             image_pull_policy="IfNotPresent",
                             command=["/bin/sh", "/collector/collect.sh"],
                             env=[
@@ -113,15 +120,8 @@ def add_thin_pool_monitoring(
                                 run_as_group=0,
                                 seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault"),
                             ),
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("10m"),
-                                    "memory": k8s.Quantity.from_string("32Mi"),
-                                },
-                                limits={
-                                    "cpu": k8s.Quantity.from_string("100m"),
-                                    "memory": k8s.Quantity.from_string("128Mi"),
-                                },
+                            resources=container_resources(
+                                cpu="10m", memory="32Mi", cpu_limit="100m", memory_limit="128Mi"
                             ),
                             volume_mounts=[
                                 k8s.VolumeMount(name="host-dev", mount_path="/dev", read_only=True),
@@ -131,7 +131,7 @@ def add_thin_pool_monitoring(
                         ),
                         k8s.Container(
                             name="node-exporter",
-                            image="quay.io/prometheus/node-exporter:v1.12.1",
+                            image="quay.io/prometheus/node-exporter:v1.13.1",
                             image_pull_policy="IfNotPresent",
                             args=[
                                 "--collector.disable-defaults",
@@ -151,15 +151,8 @@ def add_thin_pool_monitoring(
                                 run_as_group=65534,
                                 seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault"),
                             ),
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("10m"),
-                                    "memory": k8s.Quantity.from_string("32Mi"),
-                                },
-                                limits={
-                                    "cpu": k8s.Quantity.from_string("100m"),
-                                    "memory": k8s.Quantity.from_string("64Mi"),
-                                },
+                            resources=container_resources(
+                                cpu="10m", memory="32Mi", cpu_limit="100m", memory_limit="64Mi"
                             ),
                             volume_mounts=[k8s.VolumeMount(name="textfiles", mount_path="/textfiles", read_only=True)],
                         ),
@@ -196,22 +189,24 @@ def add_thin_pool_monitoring(
             annotations={"description": "Allow only node-local Alloy to scrape the LVM textfile exporter."},
         ),
         endpoint_selector=pod_labels,
-        ingress=[IngressRule.from_endpoints(cilium.endpoint_labels("monitoring", "alloy-node"), ports=[_METRICS_PORT])],
+        ingress=[alloy_endpoints.NODE.admit(_METRICS_PORT)],
     )
 
     ServiceMonitor(
         scope,
         "service-monitor",
         metadata=ApiObjectMetadata(name=name, namespace=namespace),
-        selector=ServiceMonitorSpecSelector(match_labels=pod_labels),
-        endpoints=[Endpoint.plain(port=_METRICS_PORT_NAME)],
+        spec=ServiceMonitorSpec(
+            selector=ServiceMonitorSpecSelector(match_labels=pod_labels),
+            endpoints=[Endpoint.plain(port=_METRICS_PORT_NAME)],
+        ),
     )
 
     labels = f'namespace="{namespace}",service="{name}",vg="{volume_group}",pool="{thin_pool}"'
     target = f'namespace="{namespace}",service="{name}"'
     expected = f'kube_daemonset_status_desired_number_scheduled{{namespace="{namespace}",daemonset="{name}"}} > 0'
-    # A laptop can be away for an arbitrary time. Alert for a missing collector
-    # while it is online, not for the intentional absence of its samples offline.
+    # The missing-metrics alert can fire before the roaming controller's
+    # out-of-service taint lands. Gate the collector on Node readiness.
     if only_when_node_ready:
         expected = (
             f"({expected}) and on() "
@@ -221,77 +216,79 @@ def add_thin_pool_monitoring(
         scope,
         "prometheus-rule",
         metadata=ApiObjectMetadata(name=name, namespace=namespace),
-        groups=[
-            group(
-                name,
-                [
-                    Rule.alert(
-                        "PiraeusThinPoolDataUsageWarning",
-                        f"(lvm_thin_pool_data_percent{{{labels}}} >= 80) and (lvm_thin_pool_data_percent{{{labels}}} < 90)",
-                        for_="2m",
-                        labels={"severity": "warning"},
-                        summary="Piraeus thin-pool data usage is high",
-                        description=f"Thin-pool {volume_group}/{thin_pool} data usage has been at least 80% for 2 minutes.",
-                    ),
-                    Rule.alert(
-                        "PiraeusThinPoolDataUsageCritical",
-                        f"lvm_thin_pool_data_percent{{{labels}}} >= 90",
-                        for_="2m",
-                        labels={"severity": "critical"},
-                        summary="Piraeus thin-pool data usage is critical",
-                        description=f"Thin-pool {volume_group}/{thin_pool} data usage has been at least 90% for 2 minutes.",
-                    ),
-                    Rule.alert(
-                        "PiraeusThinPoolMetadataUsageWarning",
-                        f"(lvm_thin_pool_metadata_percent{{{labels}}} >= 70) and (lvm_thin_pool_metadata_percent{{{labels}}} < 85)",
-                        for_="2m",
-                        labels={"severity": "warning"},
-                        summary="Piraeus thin-pool metadata usage is high",
-                        description=f"Thin-pool {volume_group}/{thin_pool} metadata usage has been at least 70% for 2 minutes.",
-                    ),
-                    Rule.alert(
-                        "PiraeusThinPoolMetadataUsageCritical",
-                        f"lvm_thin_pool_metadata_percent{{{labels}}} >= 85",
-                        for_="2m",
-                        labels={"severity": "critical"},
-                        summary="Piraeus thin-pool metadata usage is critical",
-                        description=f"Thin-pool {volume_group}/{thin_pool} metadata usage has been at least 85% for 2 minutes.",
-                    ),
-                    Rule.alert(
-                        "PiraeusThinPoolCollectorFailed",
-                        f"lvm_thin_pool_collector_success{{{labels}}} == 0",
-                        for_="2m",
-                        labels={"severity": "warning"},
-                        summary="Piraeus thin-pool metrics collection is failing",
-                        description=f"Reporting lvs has not returned both usage fields for {volume_group}/{thin_pool} for 2 minutes.",
-                    ),
-                    Rule.alert(
-                        "PiraeusThinPoolCollectorStale",
-                        "("
-                        + " or ".join(
-                            [
-                                f"time() - lvm_thin_pool_collector_last_success_timestamp_seconds{{{labels}}} > 90",
-                                f"absent(lvm_thin_pool_collector_last_success_timestamp_seconds{{{labels}}})",
-                                f'time() - node_textfile_mtime_seconds{{{target},file="{_TEXTFILE_PATH}"}} > 90',
-                            ]
-                        )
-                        + f") and on(namespace) ({expected})",
-                        for_="2m",
-                        labels={"severity": "warning"},
-                        summary="Piraeus thin-pool metrics are stale",
-                        description=(
-                            f"The last successful sample or textfile update for {volume_group}/{thin_pool} is missing or older than 90 seconds."
+        spec=PrometheusRuleSpec(
+            groups=[
+                group(
+                    name,
+                    [
+                        Rule.alert(
+                            "PiraeusThinPoolDataUsageWarning",
+                            f"(lvm_thin_pool_data_percent{{{labels}}} >= 80) and (lvm_thin_pool_data_percent{{{labels}}} < 90)",
+                            for_="2m",
+                            labels={"severity": "warning"},
+                            summary="Piraeus thin-pool data usage is high",
+                            description=f"Thin-pool {volume_group}/{thin_pool} data usage has been at least 80% for 2 minutes.",
                         ),
-                    ),
-                    Rule.alert(
-                        "PiraeusThinPoolScrapeMissing",
-                        f"((up{{{target}}} == 0) or absent(up{{{target}}})) and on(namespace) ({expected})",
-                        for_="2m",
-                        labels={"severity": "warning"},
-                        summary="Piraeus thin-pool exporter is not being scraped",
-                        description="Alloy has not scraped the Piraeus thin-pool exporter successfully for 2 minutes.",
-                    ),
-                ],
-            )
-        ],
+                        Rule.alert(
+                            "PiraeusThinPoolDataUsageCritical",
+                            f"lvm_thin_pool_data_percent{{{labels}}} >= 90",
+                            for_="2m",
+                            labels={"severity": "critical"},
+                            summary="Piraeus thin-pool data usage is critical",
+                            description=f"Thin-pool {volume_group}/{thin_pool} data usage has been at least 90% for 2 minutes.",
+                        ),
+                        Rule.alert(
+                            "PiraeusThinPoolMetadataUsageWarning",
+                            f"(lvm_thin_pool_metadata_percent{{{labels}}} >= 70) and (lvm_thin_pool_metadata_percent{{{labels}}} < 85)",
+                            for_="2m",
+                            labels={"severity": "warning"},
+                            summary="Piraeus thin-pool metadata usage is high",
+                            description=f"Thin-pool {volume_group}/{thin_pool} metadata usage has been at least 70% for 2 minutes.",
+                        ),
+                        Rule.alert(
+                            "PiraeusThinPoolMetadataUsageCritical",
+                            f"lvm_thin_pool_metadata_percent{{{labels}}} >= 85",
+                            for_="2m",
+                            labels={"severity": "critical"},
+                            summary="Piraeus thin-pool metadata usage is critical",
+                            description=f"Thin-pool {volume_group}/{thin_pool} metadata usage has been at least 85% for 2 minutes.",
+                        ),
+                        Rule.alert(
+                            "PiraeusThinPoolCollectorFailed",
+                            f"lvm_thin_pool_collector_success{{{labels}}} == 0",
+                            for_="2m",
+                            labels={"severity": "warning"},
+                            summary="Piraeus thin-pool metrics collection is failing",
+                            description=f"Reporting lvs has not returned both usage fields for {volume_group}/{thin_pool} for 2 minutes.",
+                        ),
+                        Rule.alert(
+                            "PiraeusThinPoolCollectorStale",
+                            "("
+                            + " or ".join(
+                                [
+                                    f"time() - lvm_thin_pool_collector_last_success_timestamp_seconds{{{labels}}} > 90",
+                                    f"absent(lvm_thin_pool_collector_last_success_timestamp_seconds{{{labels}}})",
+                                    f'time() - node_textfile_mtime_seconds{{{target},file="{_TEXTFILE_PATH}"}} > 90',
+                                ]
+                            )
+                            + f") and on(namespace) ({expected})",
+                            for_="2m",
+                            labels={"severity": "warning"},
+                            summary="Piraeus thin-pool metrics are stale",
+                            description=(
+                                f"The last successful sample or textfile update for {volume_group}/{thin_pool} is missing or older than 90 seconds."
+                            ),
+                        ),
+                        Rule.alert(
+                            "PiraeusThinPoolScrapeMissing",
+                            f"((up{{{target}}} == 0) or absent(up{{{target}}})) and on(namespace) ({expected})",
+                            for_="2m",
+                            labels={"severity": "warning"},
+                            summary="Piraeus thin-pool exporter is not being scraped",
+                            description="Alloy has not scraped the Piraeus thin-pool exporter successfully for 2 minutes.",
+                        ),
+                    ],
+                )
+            ]
+        ),
     )

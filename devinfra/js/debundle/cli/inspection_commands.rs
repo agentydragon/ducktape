@@ -3,19 +3,21 @@ use crate::emit_report;
 use analysis_model::DepKind;
 use anyhow::{Context, Result, bail};
 use clap::{Args as ClapArgs, ValueEnum};
+use command_output::infallible;
 use graph_provenance::VerifiedGraphSourceContext;
-use peel::plan::ExplainSession;
-use peel::propose::DEFAULT_SIZE_CAP_LINES;
-use peel::{
-    AtomicGroupsArgs, CommonArgs as PeelCommonArgs, DEFAULT_DESCRIBE_LIMIT, ExplainArgs,
-    ExplainDirection, GraphSummaryArgs, OutputFormat, PatchPlanArgs, SelectionKind,
-    SourceSelectionArgs, run_atomic_groups_report, run_graph_summary_report, run_patch_plan_report,
-    run_source_selection_report,
+use peel::explain::ExplainSession;
+use peel::explain::{DEFAULT_DESCRIBE_LIMIT, ExplainArgs, ExplainDirection};
+use peel::output_format::OutputFormat;
+use peel::patch_plan::{PatchPlanArgs, run_patch_plan_report};
+use peel::plan::{
+    AtomicGroupsArgs, CommonArgs as PeelCommonArgs, GraphSummaryArgs, run_atomic_groups_report,
+    run_graph_summary_report,
 };
-use selector_codemod::source_input::resolve_chunk_source_file;
+use peel::selection::{SelectionKind, SourceSelectionArgs, run_source_selection_report};
 use serde::Serialize;
 use source_identity::SourceUnitOrdinal;
-use source_inspection::{PreparedSource, StatementRange, StatementRow};
+use source_input::resolve_chunk_source_file;
+use source_inspection::{PreparedSource, StatementCoordinates, StatementRange, StatementRow};
 use spec_modules::{collect_module_files, module_path_from_file};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -23,7 +25,7 @@ use std::path::PathBuf;
 /// Args for `debundle describe <id>`.
 ///
 /// `<id>` is dispatched on shape: `unit:NNN`, `atomic:NNN` (an atomic group),
-/// `diagnostic:...`, `auto_partition_NNNN`/`extend:...`, a module path
+/// a module path
 /// (resolves to `<modules>/<id>.yaml`), or otherwise a binding
 /// (minified or readable name).
 #[derive(Debug, ClapArgs)]
@@ -42,10 +44,6 @@ pub(super) struct DescribeArgs {
     /// Tree config for chunk-scoped queries over an app-level modules tree.
     #[arg(long = "tree-config", env = "DEBUNDLE_TREE_CONFIG")]
     pub tree_config: Option<PathBuf>,
-
-    /// Hard line ceiling used when resolving proposal-id references.
-    #[arg(long = "size-cap-lines", default_value_t = DEFAULT_SIZE_CAP_LINES)]
-    pub size_cap_lines: usize,
 
     /// Maximum number of rows per report section (default 20; edge census counts stay complete).
     #[arg(
@@ -68,12 +66,6 @@ pub(super) struct DescribeArgs {
     #[arg(long = "reason", value_name = "REASON")]
     pub reasons: Vec<DepKind>,
 
-    /// Also run the module proposer to annotate matching proposals and
-    /// diagnostics. This is intentionally opt-in because it is expensive on
-    /// large graphs.
-    #[arg(long = "include-proposals")]
-    pub include_proposals: bool,
-
     /// Root used to resolve relative `source_location.source_path` values.
     #[arg(long = "source-root", env = "DEBUNDLE_SOURCE_ROOT")]
     pub source_root: Option<PathBuf>,
@@ -90,7 +82,7 @@ pub(super) struct ValidatedDescribeQuery {
 /// Args for `debundle inspect-source`.
 #[derive(Debug, ClapArgs)]
 pub(super) struct InspectSourceArgs {
-    /// Resolve a binding, source unit, atom, proposal, diagnostic, or module ID.
+    /// Resolve a binding, source unit, atomic group, or module ID.
     #[arg(long, conflicts_with_all = ["source_file", "chunk", "statements", "around_binding", "declarator_binding"])]
     pub id: Option<String>,
 
@@ -101,10 +93,6 @@ pub(super) struct InspectSourceArgs {
     /// Module spec root for --id (or DEBUNDLE_MODULES).
     #[arg(long, env = "DEBUNDLE_MODULES")]
     pub modules: Option<PathBuf>,
-
-    /// Hard line ceiling used when resolving proposal IDs.
-    #[arg(long = "size-cap-lines", default_value_t = DEFAULT_SIZE_CAP_LINES)]
-    pub size_cap_lines: usize,
 
     /// Read this JavaScript source file directly.
     #[arg(long = "source-file", conflicts_with = "chunk")]
@@ -158,8 +146,10 @@ pub(super) struct InspectSourceArgs {
     pub format: Option<OutputFormat>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, ValueEnum)]
+#[derive(Debug, Clone, Copy, Serialize, ValueEnum, strum::Display)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+#[value(rename_all = "snake_case")]
 pub(super) enum SourceView {
     Pretty,
     Raw,
@@ -168,7 +158,7 @@ pub(super) enum SourceView {
 #[derive(Debug, Serialize)]
 struct InspectSourceReport {
     #[serde(skip_serializing_if = "Option::is_none")]
-    query: Option<peel::plan::QueryReport>,
+    query: Option<peel::selection::QueryReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     selected_source_unit_count: Option<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -191,35 +181,17 @@ struct InspectedStatement {
     index: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     declarator_index: Option<usize>,
-    byte_start: usize,
-    byte_end: usize,
-    start_line: usize,
-    start_column: usize,
-    end_line: usize,
-    end_column: usize,
+    #[serde(flatten)]
+    coordinates: StatementCoordinates,
     bindings: Vec<String>,
     source_unit_ids: Vec<String>,
     source: String,
     omitted_source_bytes: usize,
 }
 
-pub(super) const ACCEPTED_IDENTIFIER_PREFIXES: &[&str] = &[
-    "unit:",
-    "logical:",
-    "atomic:",
-    "diagnostic:",
-    "extend:",
-    "auto_partition_",
-];
+pub(super) const ACCEPTED_IDENTIFIER_PREFIXES: &[&str] = &["unit:", "logical:", "atomic:"];
 
-pub(super) const ACCEPTED_IDENTIFIER_EXAMPLES: &[&str] = &[
-    "unit:42",
-    "logical:7",
-    "atomic:3",
-    "diagnostic:example",
-    "extend:example",
-    "auto_partition_0007",
-];
+pub(super) const ACCEPTED_IDENTIFIER_EXAMPLES: &[&str] = &["unit:42", "logical:7", "atomic:3"];
 
 #[derive(Debug, thiserror::Error)]
 #[error(
@@ -250,18 +222,12 @@ fn dispatch_id_selection(id: &str, module_paths: &mut ModulePathIndex) -> Result
     if id.starts_with("atomic:") {
         return Ok(SelectionKind::AtomicGroup(id.to_string()));
     }
-    if id.starts_with("diagnostic:") {
-        return Ok(SelectionKind::Diagnostic(id.to_string()));
-    }
     // Module-path detection: try resolving `<modules>/<id>.yaml`.
     // Spec authors sometimes have flat module paths (no `/`); the
     // existence check is the only reliable disambiguator vs. binding
     // names that happen to spell a module-like word.
     if let Some(module_path) = module_paths.resolve_id(id)? {
         return Ok(SelectionKind::ModulePath(module_path));
-    }
-    if id.starts_with("auto_partition_") || id.starts_with("extend:") {
-        return Ok(SelectionKind::Proposal(id.to_string()));
     }
     if let Some((prefix, suffix)) = unsupported_typed_prefix(id) {
         return Err(UnsupportedIdentifierPrefix {
@@ -307,9 +273,7 @@ fn describe_ids(args: &DescribeArgs) -> Result<Vec<String>> {
 }
 
 pub(super) fn validate_describe_query(args: &DescribeArgs) -> Result<ValidatedDescribeQuery> {
-    if args.limit == Some(0) {
-        bail!("--limit must be greater than zero; use --all for exhaustive results");
-    }
+    crate::ensure_explicit_limit(args.limit, args.all)?;
     let ids = describe_ids(args)?;
     // Preserve the early unsupported-prefix check. The verified, chunk-scoped
     // module index is built after provenance preflight in `run_describe`.
@@ -387,16 +351,17 @@ fn resolve_id_as_module_path(id: &str, module_paths: &[String]) -> Option<String
 }
 
 pub(super) fn run_describe(
+    stderr: &mut (dyn std::io::Write + Send),
     args: DescribeArgs,
     source_context: Option<VerifiedGraphSourceContext>,
     validated: ValidatedDescribeQuery,
+    output: &mut dyn std::io::Write,
 ) -> Result<()> {
     let ValidatedDescribeQuery { ids } = validated;
     let mut session = ExplainSession::load(
         args.common.clone(),
         args.tree_config.clone(),
         args.source_root.clone(),
-        args.size_cap_lines,
         source_context,
     )?;
     let mut module_paths = ModulePathIndex::from_paths(session.module_paths());
@@ -414,55 +379,61 @@ pub(super) fn run_describe(
         .into_iter()
         .enumerate()
         .map(|(index, selection)| {
-            session
-                .explain(&ExplainArgs {
-                    selection,
-                    limit: if args.all {
-                        0
-                    } else {
-                        args.limit.unwrap_or(DEFAULT_DESCRIBE_LIMIT)
+            command_diagnostics::run(stderr, |diagnostics| {
+                session.explain(
+                    &ExplainArgs {
+                        selection,
+                        limit: if args.all {
+                            0
+                        } else {
+                            args.limit.unwrap_or(DEFAULT_DESCRIBE_LIMIT)
+                        },
+                        direction: args.direction,
+                        reasons: args.reasons.clone(),
                     },
-                    direction: args.direction,
-                    reasons: args.reasons.clone(),
-                    include_proposals: args.include_proposals,
-                })
-                .with_context(|| format!("describing item {} ({:?})", index + 1, ids[index]))
+                    diagnostics,
+                )
+            })
+            .with_context(|| format!("describing item {} ({:?})", index + 1, ids[index]))
         })
         .collect::<Result<Vec<_>>>()?;
     if args.batch_file.is_none() {
         return emit_report(
+            output,
             args.format,
             &results[0],
-            render_explain_text,
+            infallible(render_explain_text),
             "writing describe output",
         );
     }
     let format = OutputFormat::resolve(args.format);
     if format == OutputFormat::Ndjson {
-        for result in results {
-            println!("{}", serde_json::to_string(&result)?);
-        }
+        command_output::write_ndjson_list(&results, format, output)?;
         return Ok(());
     }
     #[derive(Serialize)]
     struct BatchReport {
-        results: Vec<peel::ExplainReport>,
+        results: Vec<peel::explain::ExplainReport>,
     }
     emit_report(
+        output,
         Some(format),
         &BatchReport { results },
         |batch, out| {
             for result in &batch.results {
                 render_explain_text(result, out);
             }
+            Ok(())
         },
         "writing describe batch output",
     )
 }
 
 pub(super) fn run_inspect_source(
+    stderr: &mut (dyn std::io::Write + Send),
     args: InspectSourceArgs,
     source_context: Option<&VerifiedGraphSourceContext>,
+    output: &mut dyn std::io::Write,
 ) -> Result<()> {
     let mut report = InspectSourceReport {
         query: None,
@@ -477,22 +448,25 @@ pub(super) fn run_inspect_source(
         let graph = args.graph.clone().context("--id requires --graph")?;
         let modules = args.modules.clone().context("--id requires --modules")?;
         let selection = dispatch_id_selection(id, &mut ModulePathIndex::under(&modules))?;
-        let selected = run_source_selection_report(
-            &SourceSelectionArgs {
-                common: PeelCommonArgs {
-                    dependency_graph_path: graph,
-                    modules_root: modules,
+        let selected = command_diagnostics::run(stderr, |diagnostics| {
+            run_source_selection_report(
+                &SourceSelectionArgs {
+                    common: PeelCommonArgs {
+                        dependency_graph_path: graph,
+                        modules_root: modules,
+                    },
+                    selection,
+                    source_root: args.source_root.clone(),
                 },
-                selection,
-                size_cap_lines: args.size_cap_lines,
-                source_root: args.source_root.clone(),
-            },
-            source_context,
-        )?;
+                source_context,
+                diagnostics,
+            )
+        })?;
         report.query = Some(selected.query);
         report.selected_source_unit_count = Some(selected.source_unit_ids.len());
         report.unknown_binding_ids = selected.unknown_binding_ids;
-        let mut by_file: BTreeMap<String, Vec<peel::SelectedSourceUnitSource>> = BTreeMap::new();
+        let mut by_file: BTreeMap<String, Vec<peel::selection::SelectedSourceUnitSource>> =
+            BTreeMap::new();
         for source_unit in selected.source_units {
             by_file
                 .entry(source_unit.resolved_path.clone())
@@ -613,13 +587,8 @@ pub(super) fn run_inspect_source(
         }
     }
     let format = OutputFormat::resolve(args.format);
-    bound_report(&mut report, format, args.max_output_bytes)?;
-    emit_report(
-        Some(format),
-        &report,
-        render_inspect_source_text,
-        "writing inspect-source output",
-    )
+    let bytes = render_bounded_report(&mut report, format, args.max_output_bytes)?;
+    command_output::write_rendered(output, &bytes).context("writing inspect-source output")
 }
 
 fn append_file(
@@ -700,13 +669,7 @@ fn append_declarator_file(
 
 fn render_inspect_source_text(report: &InspectSourceReport, out: &mut String) {
     out.push_str(&format!("Index: {}\n", report.index_basis));
-    out.push_str(&format!(
-        "View: {}\n",
-        match report.view {
-            SourceView::Pretty => "pretty",
-            SourceView::Raw => "raw",
-        }
-    ));
+    out.push_str(&format!("View: {}\n", report.view));
     if let Some(query) = &report.query {
         out.push_str(&format!(
             "Selection: {:?} {:?} ({} source_unit(s))\n",
@@ -733,12 +696,12 @@ fn render_inspect_source_text(report: &InspectSourceReport, out: &mut String) {
                 "\nbody[{}]{} bytes={}..{} location={}:{}..{}:{} bindings=[{}] source_units=[{}]\n",
                 statement.index,
                 declarator,
-                statement.byte_start,
-                statement.byte_end,
-                statement.start_line,
-                statement.start_column,
-                statement.end_line,
-                statement.end_column,
+                statement.coordinates.byte_start,
+                statement.coordinates.byte_end,
+                statement.coordinates.start_line,
+                statement.coordinates.start_column,
+                statement.coordinates.end_line,
+                statement.coordinates.end_column,
                 bindings,
                 statement.source_unit_ids.join(", "),
             ));
@@ -781,12 +744,7 @@ fn inspected_statement(
     InspectedStatement {
         index: row.index,
         declarator_index: row.declarator_index,
-        byte_start: row.byte_start,
-        byte_end: row.byte_end,
-        start_line: row.start_line,
-        start_column: row.start_column,
-        end_line: row.end_line,
-        end_column: row.end_column,
+        coordinates: row.coordinates,
         bindings: row.bindings,
         source_unit_ids,
         omitted_source_bytes: full_source.len() - source.len(),
@@ -814,31 +772,17 @@ fn clip_source_lines(source: &str, max_line_bytes: usize) -> String {
     clipped
 }
 
-fn report_size(report: &InspectSourceReport, format: OutputFormat) -> Result<usize> {
-    let size = match format {
-        OutputFormat::Text => {
-            let mut output = String::new();
-            render_inspect_source_text(report, &mut output);
-            output.len() + usize::from(!output.ends_with('\n'))
-        }
-        OutputFormat::Json => serde_json::to_string_pretty(report)?.len() + 1,
-        OutputFormat::Ndjson => serde_json::to_string(report)?.len() + 1,
-    };
-    Ok(size)
-}
-
-fn bound_report(
+fn render_bounded_report(
     report: &mut InspectSourceReport,
     format: OutputFormat,
     max_bytes: usize,
-) -> Result<()> {
-    if max_bytes == 0 {
-        return Ok(());
-    }
+) -> Result<Vec<u8>> {
     loop {
-        let size = report_size(report, format)?;
-        if size <= max_bytes {
-            return Ok(());
+        let bytes =
+            command_output::render_report(report, format, infallible(render_inspect_source_text))?;
+        let size = bytes.len();
+        if max_bytes == 0 || size <= max_bytes {
+            return Ok(bytes);
         }
         let Some(file) = report
             .files
@@ -855,9 +799,6 @@ fn bound_report(
             continue;
         }
         let mut end = statement.source.len().saturating_sub(size - max_bytes);
-        if end == statement.source.len() {
-            end -= 1;
-        }
         while !statement.source.is_char_boundary(end) {
             end -= 1;
         }
@@ -866,7 +807,7 @@ fn bound_report(
     }
 }
 
-fn render_atomic_groups_text(report: &peel::AtomicGroupsReport, out: &mut String) {
+fn render_atomic_groups_text(report: &peel::plan::AtomicGroupsReport, out: &mut String) {
     out.push_str(&format!("{} atomic group(s)\n", report.atomic_groups.len()));
     for atomic_group in &report.atomic_groups {
         let bindings: Vec<&str> = atomic_group
@@ -883,7 +824,7 @@ fn render_atomic_groups_text(report: &peel::AtomicGroupsReport, out: &mut String
     }
 }
 
-fn render_patch_plan_text(report: &peel::PatchPlanReport, out: &mut String) {
+fn render_patch_plan_text(report: &peel::patch_plan::PatchPlanReport, out: &mut String) {
     out.push_str(&format!(
         "{} patch set(s): {} complete, {} split, {} unknown bindings\n",
         report.summary.total_patch_sets,
@@ -896,27 +837,17 @@ fn render_patch_plan_text(report: &peel::PatchPlanReport, out: &mut String) {
     }
 }
 
-fn render_graph_summary_text(report: &peel::GraphSummaryReport, out: &mut String) {
-    let proposal_count = report
-        .proposal_count
-        .map(|count| count.to_string())
-        .unwrap_or_else(|| "skipped".to_string());
-    let diagnostic_count = report
-        .diagnostic_count
-        .map(|count| count.to_string())
-        .unwrap_or_else(|| "skipped".to_string());
+fn render_graph_summary_text(report: &peel::plan::GraphSummaryReport, out: &mut String) {
     out.push_str(&format!(
-        "source_units={} edges={} atomic_groups={} residual_atomic_groups={} proposals={} diagnostics={}\n",
+        "source_units={} edges={} atomic_groups={} residual_atomic_groups={}\n",
         report.source_unit_count,
         report.dependency_edge_count,
         report.atomic_group_count,
         report.residual_atomic_group_count,
-        proposal_count,
-        diagnostic_count,
     ));
 }
 
-fn render_explain_text(report: &peel::ExplainReport, out: &mut String) {
+fn render_explain_text(report: &peel::explain::ExplainReport, out: &mut String) {
     for source_unit in report
         .source_units
         .iter()
@@ -1016,7 +947,7 @@ fn render_explain_text(report: &peel::ExplainReport, out: &mut String) {
     }
 }
 
-fn render_edge_census(rows: &[peel::plan::EdgeCensusRow]) -> String {
+fn render_edge_census(rows: &[peel::explain::EdgeCensusRow]) -> String {
     if rows.is_empty() {
         return "none".to_string();
     }
@@ -1026,38 +957,45 @@ fn render_edge_census(rows: &[peel::plan::EdgeCensusRow]) -> String {
         .join(", ")
 }
 
-pub(super) fn run_atoms(args: AtomicGroupsArgs) -> Result<()> {
+pub(super) fn run_atoms(args: AtomicGroupsArgs, output: &mut dyn std::io::Write) -> Result<()> {
     let report = run_atomic_groups_report(&args)?;
     emit_report(
+        output,
         args.format,
         &report,
-        render_atomic_groups_text,
+        infallible(render_atomic_groups_text),
         "writing atoms output",
     )
 }
 
 pub(super) fn run_coverage(
+    stderr: &mut (dyn std::io::Write + Send),
     args: PatchPlanArgs,
     source_context: Option<&VerifiedGraphSourceContext>,
+    output: &mut dyn std::io::Write,
 ) -> Result<()> {
-    let report = run_patch_plan_report(&args, source_context)?;
+    let report = command_diagnostics::run(stderr, |diagnostics| {
+        run_patch_plan_report(&args, source_context, diagnostics)
+    })?;
     emit_report(
+        output,
         args.format,
         &report,
-        render_patch_plan_text,
+        infallible(render_patch_plan_text),
         "writing coverage output",
     )
 }
 
 pub(super) fn run_graph_summary(
     args: GraphSummaryArgs,
-    source_context: Option<&VerifiedGraphSourceContext>,
+    output: &mut dyn std::io::Write,
 ) -> Result<()> {
-    let report = run_graph_summary_report(&args, source_context)?;
+    let report = run_graph_summary_report(&args)?;
     emit_report(
+        output,
         args.format,
         &report,
-        render_graph_summary_text,
+        infallible(render_graph_summary_text),
         "writing graph-summary output",
     )
 }

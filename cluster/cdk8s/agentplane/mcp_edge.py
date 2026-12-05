@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from cdk8s import ApiObjectMetadata, Duration, Size
+from pathlib import Path
+
+from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import (
     ContainerResources,
     Cpu,
@@ -11,49 +13,49 @@ from cdk8s_plus_34 import (
     ImagePullPolicy,
     MemoryResources,
     PathMapping,
-    Role,
-    RoleBinding,
-    RolePolicyRule,
     Secret,
-    ServiceAccount,
     Volume,
 )
 from constructs import Construct
-from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitorSpecSelector
+from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from agentplane.environment_runtime_transport.config import ACTIONS_URI
-from agentplane.mcp_edge.settings import Settings
+from agentplane.mcp_edge.settings import IdentityClaims, IdentityClaimsMode, Settings
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    APP_URI,
+    MCP_EDGE_URI,
+    POLICY_CONTROLLER_URI,
+    PolicyServicePeer,
+    ServerTLSListener,
+)
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import actions, app as app_component, database, workload_tls
+from cluster.cdk8s.agentplane import actions, app as app_component, database, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.mcp_routes import add_public_route
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
-from cluster.cdk8s.api_resource import custom_resource, named_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.probes import grpc_probe
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
-from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint, ServiceMonitor
-from cluster.cdk8s.secret_ref import SecretRef
+from cluster.cdk8s.probes import http_probe
+from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
-from util.settings_contract import env_name, validate_settings_fragment
 
 NAME = "mcp-edge"
+DATABASE_URL_ENV = "AGENTPLANE_MCP_EDGE_DATABASE_URL"
 _LABELS = {"app.kubernetes.io/name": NAME}
 _IMAGE = "git.allegedly.works/ducktape-ci/agentplane-mcp-edge:unset"
 _SECRET_DIR = "/etc/agentplane-mcp"
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
 
 
-def service(namespace: str) -> ServiceRef:
-    """The gRPC listener: ConnectionService and health."""
-    return ServiceRef(name=NAME, port=Port(name="grpc", number=8080), pods=Pods(namespace, tuple(_LABELS.items())))
-
-
 def http_service(namespace: str) -> ServiceRef:
-    """The HTTP listener: the facade, /mcp, OAuth and metrics."""
+    """The HTTP listener: the facade, /mcp, OAuth, health and metrics."""
     return ServiceRef(name=NAME, port=Port(name="http", number=8081), pods=Pods(namespace, tuple(_LABELS.items())))
+
+
+def tls_service(namespace: str) -> ServiceRef:
+    """ConnectionService with an App service certificate and operator OIDC."""
+    return ServiceRef(name=NAME, port=Port(name="grpc-tls", number=8443), pods=Pods(namespace, tuple(_LABELS.items())))
 
 
 class McpEdge(Construct):
@@ -73,72 +75,31 @@ class McpEdge(Construct):
     ) -> None:
         super().__init__(scope, id)
         self.env = env
-        self.endpoint = service(env.namespace)
         self.http = http_service(env.namespace)
+        self.tls = tls_service(env.namespace)
         props = env.mcp_edge
-        if not props.caller_service_account_namespaces:
-            raise ValueError("MCP edge needs an explicit caller namespace")
-        if any(account.namespace not in props.caller_service_account_namespaces for account in props.mintable_accounts):
-            raise ValueError("MCP edge mintable accounts must be in its caller namespaces")
 
-        content = {
-            "host": "0.0.0.0",
-            "port": self.endpoint.pod_port,
-            "http_port": self.http.pod_port,
-            "actions_target": f"{actions.service(env.namespace).fqdn}:{actions.service(env.namespace).port.number}",
-            "actions_tls": workload_tls.client_tls(ACTIONS_URI),
-            "operator_oidc": props.operator_oidc,
-            "caller_service_account_namespaces": sorted(props.caller_service_account_namespaces),
-            "mintable_accounts": sorted(f"{account.namespace}/{account.name}" for account in props.mintable_accounts),
-        }
-        settings = SettingsFile(
-            self,
-            "settings",
-            metadata=ApiObjectMetadata(name=f"{NAME}-settings", namespace=env.namespace),
-            content=yaml_config(validate_settings_fragment(Settings, content)),
-            path="/etc/agentplane-mcp-edge/settings.yaml",
-        )
-        variables = {env_name(Settings, "database_url"): database_url}
-        if props.oauth_secret_name is not None:
-            variables[env_name(Settings, "oauth")] = (
-                SecretRef(namespace=env.namespace, name=props.oauth_secret_name)
-                .key("oauth")
-                .env_value(self, "oauth-secret-env")
-            )
+        variables = {DATABASE_URL_ENV: database_url}
         workload = add_service_workload(
             self,
             env,
-            serves=[self.endpoint, self.http],
+            serves=[self.http, self.tls],
             container=NAME,
             image=_IMAGE,
             image_pull_policy=image_pull_policy,
-            replica_profile=props.replicas,
             env_variables=variables,
-            readiness=grpc_probe(port=self.endpoint.pod_port, initial_delay_seconds=3),
-            liveness=grpc_probe(port=self.endpoint.pod_port, service="livez", initial_delay_seconds=20),
-            startup=grpc_probe(
-                port=self.endpoint.pod_port,
-                service="livez",
-                initial_delay_seconds=0,
-                period_seconds=5,
-                failure_threshold=60,
+            readiness=http_probe("/readyz", port=self.http.pod_port, initial_delay_seconds=3),
+            liveness=http_probe("/healthz", port=self.http.pod_port, initial_delay_seconds=20),
+            startup=http_probe(
+                "/healthz", port=self.http.pod_port, initial_delay_seconds=0, period_seconds=5, failure_threshold=60
             ),
             resources=ContainerResources(
                 cpu=CpuResources(request=Cpu.millis(50)),
                 memory=MemoryResources(request=memory_request, limit=Size.mebibytes(512)),
             ),
-            termination_grace=Duration.seconds(30),
             placement=placement,
             telemetry_enabled=True,
             registry_secret_name=registry_secret_name,
-            annotations={
-                "configmap.reloader.stakater.com/reload": settings.config_map.name,
-                **(
-                    {"secret.reloader.stakater.com/reload": props.oauth_secret_name}
-                    if props.oauth_secret_name is not None
-                    else {}
-                ),
-            },
         )
         if props.oauth_secret_name is not None:
             oauth_secret = Secret.from_secret_name(self, "oauth-secret", props.oauth_secret_name)
@@ -147,43 +108,45 @@ class McpEdge(Construct):
                 "oauth-volume",
                 oauth_secret,
                 default_mode=0o440,
-                items={"client-secret": PathMapping(path="client-secret")},
+                items={"client-secret": PathMapping(path="client-secret"), "oauth": PathMapping(path="oauth")},
             )
             workload.container.mount(_SECRET_DIR, oauth_volume, read_only=True)
+        serving_tls = workload_tls.service_certificate(
+            self, env, container=workload.container, name=NAME, uri=MCP_EDGE_URI
+        )
+        settings_contract = Settings(
+            rpc_tls=ServerTLSListener(
+                listen=f"0.0.0.0:{self.tls.pod_port}",
+                cert_file=Path(serving_tls.cert_file),
+                key_file=Path(serving_tls.key_file),
+                client_ca_file=Path(serving_tls.ca_file),
+            ),
+            operator_services=[APP_URI],
+            actions_tls=serving_tls.client_tls(ACTIONS_URI, client_uri=MCP_EDGE_URI),
+            actions_target=actions.service(env.namespace).authority,
+            policy_service=PolicyServicePeer(
+                target=policy_controller.tls_service(env.namespace).authority,
+                tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=MCP_EDGE_URI),
+            ),
+            actions_token_file=None,
+            oauth_file=Path(_SECRET_DIR) / "oauth" if props.oauth_secret_name is not None else None,
+            host="0.0.0.0",
+            http_port=self.http.pod_port,
+            operator_oidc=props.operator_oidc,
+            # The SVID above maps to the `connection` claim kind in claim_owners (policy_controller.py).
+            identity_claims=IdentityClaims(mode=IdentityClaimsMode.ON, call_timeout_seconds=5, sync_period_seconds=60),
+        )
+        settings = SettingsFile(
+            self,
+            "settings",
+            metadata=ApiObjectMetadata(name=f"{NAME}-settings", namespace=env.namespace),
+            content=yaml_config(settings_contract),
+            path="/etc/agentplane-mcp-edge/settings.yaml",
+        )
         settings.mount_into(workload.container, env=Settings.config_file_env)
-        workload_tls.mount_trust_bundle(self, workload.container)
-        self._add_rbac(workload.account)
-
-    def _add_rbac(self, account: ServiceAccount) -> None:
-        props = self.env.mcp_edge
-        for namespace in sorted(props.caller_service_account_namespaces):
-            mintable = sorted(item.name for item in props.mintable_accounts if item.namespace == namespace)
-            rules = [RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["list", "watch"])]
-            rules.extend(
-                RolePolicyRule(resources=[named_resource("", "serviceaccounts", name)], verbs=["get"])
-                for name in mintable
-            )
-            rules.extend(
-                RolePolicyRule(resources=[named_resource("", "serviceaccounts/token", name)], verbs=["create"])
-                for name in mintable
-            )
-            role = Role(
-                self, f"role-{namespace}", metadata=ApiObjectMetadata(name=NAME, namespace=namespace), rules=rules
-            )
-            binding = RoleBinding(
-                self, f"rolebinding-{namespace}", metadata=ApiObjectMetadata(name=NAME, namespace=namespace), role=role
-            )
-            binding.add_subjects(
-                account
-                if namespace == self.env.namespace
-                else ServiceAccount.from_service_account_name(
-                    self, f"account-ref-{namespace}", NAME, namespace_name=self.env.namespace
-                )
-            )
 
     def add_platform_resources(self) -> None:
         namespace = self.env.namespace
-        endpoint = self.endpoint
         hostname = self.env.mcp_edge.hostname
         if hostname is not None:
             add_public_route(self, endpoint=self.http, hostname=hostname)
@@ -211,21 +174,21 @@ class McpEdge(Construct):
             self,
             "networkpolicy",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
-            endpoint_selector=endpoint.pods.selector,
+            endpoint_selector=self.tls.pods.selector,
             ingress=[
                 *(
                     [IngressRule.from_gateway(self.http.pod_port)]
                     if hostname is not None or action_hostname is not None
                     else []
                 ),
-                app_component.service(namespace).pods.admit(endpoint.pod_port),
+                app_component.service(namespace).pods.admit(self.tls.pod_port),
                 cilium.SCRAPERS.admit(self.http.pod_port),
             ],
             egress=[
                 cilium.dns_egress(resolves=["*"]),
-                EgressRule.to_entities(Entity.KUBE_APISERVER),
                 database.egress(namespace),
                 actions.service(namespace).egress(),
+                policy_controller.tls_service(namespace).egress(),
                 *self.env.mcp_edge.extra_egress,
             ],
         )
@@ -233,6 +196,5 @@ class McpEdge(Construct):
             self,
             "service-monitor",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
-            selector=ServiceMonitorSpecSelector(match_labels=endpoint.labels),
-            endpoints=[Endpoint.plain(port=self.http.port.name)],
+            spec=self.http.service_monitor_spec(),
         )

@@ -1,6 +1,6 @@
 """Query agent container logs from Loki.
 
-Promtail ships every pod's stdout/stderr to Loki with standard stream labels
+Node-local Alloy ships every pod's stdout/stderr to Loki with standard stream labels
 (`namespace`, `pod`, `container`, ...). Agent pods are named
 `<agent_type>-<slug>-<agent_run_id[:8]>`, so a run's logs are the streams whose
 `pod` label ends in the run-id's 8-char prefix. Container logs are not persisted
@@ -9,14 +9,11 @@ to the DB (only the run's status is) — this is how they're read back.
 
 from __future__ import annotations
 
-import logging
 import os
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx
-
-logger = logging.getLogger(__name__)
 
 # In-cluster Loki read (SimpleScalable) — overridable for tests / other clusters.
 DEFAULT_LOKI_URL = "http://loki-read.loki.svc.cluster.local:3100"

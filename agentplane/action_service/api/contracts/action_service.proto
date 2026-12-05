@@ -1,0 +1,942 @@
+// The Action Service's API: how a sandboxed agent finds the Actions it may request, submits a request and reads what
+// came of it, and how an operator reads requests, the catalog and Action policy. `OperatorActionService` holds what
+// only an operator does.
+syntax = "proto3";
+
+package agentplane.action_service;
+
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/rpc/code.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "agentplane/proto/delegation.proto";
+import "agentplane/proto/environment_lifecycle.proto";
+import "agentplane/proto/identity.proto";
+
+// Callers are workloads and operators, and the credentials say which. A workload presents its workload SVID, whose
+// WorkloadCredential names an Identity of the policy namespace; a Kubernetes ServiceAccount token admits no caller.
+// An Identity caller is admitted while a live PolicyBinding names that Identity incarnation, and acts as that
+// incarnation: it owns the requests it submits, and a later Identity of the same name owns none of them. A workload
+// acts for its own Identity and sees only the requests that Identity submitted, whichever Pod or external
+// Connection submitted them. The exception is a service reader (the Notification Service's service SVID): it may
+// list, get, watch and read the events of every caller's requests. An operator's bearer is the OIDC token the
+// integration app forwards for the operator, verified as for `OperatorActionService`. An operator reads every
+// caller's requests and also sees what a workload is not shown, `McpHealth.detail` and the binding diagnostics of
+// `CallerActionPolicy`, but submits and cancels nothing. A request reads the same for every reader. A workload
+// reaches the service through the egress proxy; `agentplane actions` uses this generated gRPC API, while other
+// callers may use its HTTP facade.
+//
+// An error carries the gRPC status code that names it. `UNAUTHENTICATED` is a bearer that is missing, invalid or
+// expired, or a workload's whose Identity no binding names; the answer does not say which. `INVALID_ARGUMENT` is
+// a malformed request, an invalid history cursor, arguments that do not satisfy the Action's schema, or a group and
+// Action this service cannot run. `NOT_FOUND` is a request that does not exist or that the caller may not read, or an
+// unknown Action in `GetAction`. `ALREADY_EXISTS` is an idempotency key the account already used. `PERMISSION_DENIED`
+// is a `decided_only` submission no policy decides, or an operator submitting or cancelling. `UNAVAILABLE` is a
+// draining service or an ActionGroup that is temporarily unavailable.
+//
+// An `*_UNSPECIFIED` enum value in a request fails `INVALID_ARGUMENT` unless its field says it stands for a default; a
+// response never carries one.
+//
+// `WatchActionRequests` and `WatchActionGroups` send the current set as `snapshot` frames of a bounded number of items
+// each, then `snapshot_complete` (alone, for an empty set), then one `upsert` per item that changes afterwards,
+// carrying the item as it now stands. A client replaces what it holds under the item's identity. A change wakes the
+// server but the item is read from the table, so changes in quick succession may arrive as one `upsert`. Nothing is
+// replayed: a new stream starts from a new snapshot, which is the whole set. The bearer is checked again before every
+// frame: a stream whose bearer expires or stops being accepted ends `UNAUTHENTICATED`, and the client opens another
+// with a fresh token. A stream that ends `UNAUTHENTICATED` before its first frame was refused at the door, and
+// retrying it with the same token cannot succeed.
+service ActionService {
+  // Records a request for an Action and answers with its receipt.
+  //
+  // Admission validates `arguments` against the Action's current schema and asks the account's policies before
+  // anything is stored. A request a policy decides arrives already `ACTION_STATE_ALLOWED` or `ACTION_STATE_DENIED`
+  // and is never visible as `ACTION_STATE_DECISION_PENDING`; any other request waits there for an operator. An allow
+  // is not execution success: read the Execution with `GetActionRequest` or `WatchActionRequest`.
+  //
+  // With `decided_only`, a request no policy decides fails `PERMISSION_DENIED` instead of waiting, and the status
+  // message says why. Nothing is stored: no operator is asked, nothing is left to cancel and `idempotency_key` stays
+  // unused.
+  //
+  // `idempotency_key` is unique per calling ServiceAccount namespace/name, or per calling Identity incarnation, and
+  // is accepted once. A ServiceAccount
+  // recreated with the same name retains this existing read and idempotency scope; its UID does not rebind an older
+  // request, whose receipt retains the original caller UID. A repeat fails `ALREADY_EXISTS` instead of replaying the
+  // first response; recover a lost response with `ListActionRequests` by key, and never resubmit under a new key.
+  rpc SubmitActionRequest(SubmitActionRequestRequest) returns (SubmitActionRequestResponse) {
+    option (google.api.http) = {post: "/v1/action-requests" body: "*"};
+  }
+
+  // The requests the caller may read, newest first. `limit` bounds a page; continue with `after_id` set to the last
+  // request's `id`. Without `limit` every matching request is returned. An `after_id` that is unknown or that the
+  // caller may not read fails `NOT_FOUND`.
+  rpc ListActionRequests(ListActionRequestsRequest) returns (ListActionRequestsResponse) {
+    option (google.api.http) = {get: "/v1/action-requests"};
+  }
+
+  // The requests the caller may read that have left `ACTION_STATE_DECISION_PENDING`, newest first by when they did,
+  // in pages. Continue with `cursor` set to the previous page's `next_cursor`; a page without one is the last. The
+  // route is a custom verb because a literal `history` segment beside `{request_id}` would depend on the gateway's
+  // route order.
+  rpc ListActionRequestHistory(ListActionRequestHistoryRequest) returns (ListActionRequestHistoryResponse) {
+    option (google.api.http) = {get: "/v1/action-requests:history"};
+  }
+
+  // The receipt of one request: its current state, Decision and Execution, with the result once there is one. Reads
+  // once and never waits; `WatchActionRequest` waits.
+  rpc GetActionRequest(GetActionRequestRequest) returns (GetActionRequestResponse) {
+    option (google.api.http) = {get: "/v1/action-requests/{request_id}"};
+  }
+
+  // Streams the receipt at once and again on each change, until it satisfies `until`. The last frame is the one that
+  // did, and the stream then ends OK. A committed change wakes the server; nothing polls.
+  //
+  // The wait ends at the client's deadline too, with the last frame received as the current receipt. A deadline is
+  // not a failure and ending a watch never cancels the request. The bearer is checked again before every frame: a
+  // watch whose bearer stops being accepted ends `UNAUTHENTICATED`. A dropped change-notification connection delays the
+  // next frame until it reconnects and does not end the watch. The server bounds waiting for a stream write to clear
+  // transport backpressure at five seconds; this does not guarantee when a queued frame reaches the peer.
+  rpc WatchActionRequest(WatchActionRequestRequest) returns (stream WatchActionRequestResponse) {
+    option (google.api.http) = {get: "/v1/action-requests/{request_id}:watch"};
+  }
+
+  // The requests the caller may read that are in `state`, then each one again whenever it changes. A request that
+  // stops matching `state` arrives as an `upsert` of its new state, which a client holding it drops. With no `state`
+  // the snapshot is every request ever recorded: the operator's browser passes `ACTION_STATE_DECISION_PENDING`, and
+  // `ListActionRequestHistory` pages the rest. No resume cursor: a reconnect reads the filtered set again. The server
+  // bounds waiting for each stream write to clear transport backpressure at five seconds; an idle drain sends
+  // `reconnect_required`, but a drain during an outstanding write ends the stream without another frame.
+  rpc WatchActionRequests(WatchActionRequestsRequest) returns (stream WatchActionRequestsResponse) {
+    option (google.api.http) = {get: "/v1/action-requests:watch"};
+  }
+
+  // Withdraws a request that has not been claimed for dispatch, and answers with what happened and the receipt. Only
+  // the submitting account can cancel, else `NOT_FOUND`; a service reader cannot, and an operator fails
+  // `PERMISSION_DENIED`. It takes no version and never
+  // interrupts an executor. The dispatch claim is the cutoff, even before the executor has physically started. Where
+  // the request already ended or passed the cutoff the `outcome` says so, and the receipt is unchanged.
+  rpc CancelActionRequest(CancelActionRequestRequest) returns (CancelActionRequestResponse) {
+    option (google.api.http) = {post: "/v1/action-requests/{request_id}:cancel"};
+  }
+
+  // The request's retained events in `sequence` order after `after_sequence`. Advance `after_sequence` only after
+  // recording the events returned; asking again from the last sequence seen is a no-op.
+  rpc ListActionRequestEvents(ListActionRequestEventsRequest) returns (ListActionRequestEventsResponse) {
+    option (google.api.http) = {get: "/v1/action-requests/{request_id}/events"};
+  }
+
+  // The reviewed catalog: every ActionGroup with its Actions and their descriptions, the same for every caller but
+  // for `McpHealth.detail`, which only an operator's view carries. Health is the answering replica's. It is bounded
+  // and not paged. The groups come in key order and each group's Actions in name order. A group that is not
+  // `available` lists no Actions.
+  rpc ListActionGroups(ListActionGroupsRequest) returns (ListActionGroupsResponse) {
+    option (google.api.http) = {get: "/v1/action-groups"};
+  }
+
+  // The MCP-backed groups as `ListActionGroups` shows them, then each one again whenever its health or catalog
+  // changes. Groups of other executor kinds are not streamed. Each stream write is bounded to wait five seconds for
+  // transport backpressure to clear; this bounds waiting on the write, not when a queued frame reaches the peer.
+  // An idle drain keeps the reconnect protocol; a drain during an outstanding write ends the stream without another
+  // frame.
+  rpc WatchActionGroups(WatchActionGroupsRequest) returns (stream WatchActionGroupsResponse) {
+    option (google.api.http) = {get: "/v1/action-groups:watch"};
+  }
+
+  // One Action's current description and argument schema. Fetch it before submitting: do not guess arguments. An
+  // unknown group or Action fails `NOT_FOUND`; a group that is temporarily unavailable fails `UNAVAILABLE`.
+  //
+  // The request type is qualified because this service's `GetActionRequest` RPC would otherwise shadow it.
+  rpc GetAction(.agentplane.action_service.GetActionRequest) returns (GetActionResponse) {
+    option (google.api.http) = {get: "/v1/action-groups/{group_key}/actions/{action_key}"};
+  }
+
+  // What an account's bindings auto-decide, resolved as admission would resolve them now: the caller's own (an
+  // Identity caller's are its Identity incarnation's), or those of the `subject` it names. Any caller may name any
+  // ServiceAccount, in any namespace; an account no binding names reads as having none. A service reader's exception
+  // does not reach this RPC: it is refused `PERMISSION_DENIED`. An operator has no account of its own and must
+  // name one, else `INVALID_ARGUMENT`. Read it instead of submitting to find out whether a request would wait for an
+  // operator. While `synced` is false nothing auto-decides: every request takes the human path, whatever the policy
+  // objects say.
+  rpc GetActionPolicy(GetActionPolicyRequest) returns (GetActionPolicyResponse) {
+    option (google.api.http) = {get: "/v1/action-policy"};
+  }
+
+  // The same subject and viewer-specific policy as GetActionPolicy: the current snapshot followed by changed
+  // snapshots. Intermediate states may be coalesced; reconnecting starts with a fresh snapshot. The stream remains
+  // open while the caller is authorized and the service is running.
+  rpc WatchActionPolicy(GetActionPolicyRequest) returns (stream GetActionPolicyResponse) {
+    option (google.api.http) = {get: "/v1/action-policy:watch"};
+  }
+}
+
+message SubmitActionRequestRequest {
+  // Chosen by the caller, unique per ServiceAccount: 1 to 200 characters.
+  string idempotency_key = 1;
+  ActionIdentity action = 2;
+  // Must satisfy the Action's input schema (`GetAction`) when Agentplane can enforce it; `{}` for no arguments.
+  google.protobuf.Struct arguments = 3;
+  // One plain-language line saying what the request does, for the operator deciding it: 1 to 60 characters, of
+  // commit-subject length ("delete crashlooping backend pod"). Not the Action's group and name, which are shown
+  // already, and not a decision note.
+  string title = 4;
+  // Detail or justification the title leaves out, for the operator: at most 250 characters. Build on the title
+  // instead of restating it.
+  optional string description = 5;
+  // Refuse a request no policy decides instead of leaving it for an operator.
+  bool decided_only = 6;
+}
+
+message SubmitActionRequestResponse {
+  ActionRequest action_request = 1;
+}
+
+message ListActionRequestsRequest {
+  // Only requests in these states; empty selects every state.
+  repeated ActionState state = 1;
+  // Only the request submitted under this key: recovers a submission whose response was lost.
+  optional string idempotency_key = 2;
+  // At most this many requests, 1 to 128. Without it, every matching request is returned.
+  optional int32 limit = 3;
+  // The `id` (UUID) of the last request already held; the page starts after it, newest first.
+  optional string after_id = 4;
+}
+
+message ListActionRequestsResponse {
+  repeated ActionRequest action_requests = 1;
+}
+
+message ListActionRequestHistoryRequest {
+  // At most this many requests, 1 to 100; 50 when absent.
+  optional int32 limit = 1;
+  // The previous page's `next_cursor`. Opaque; absent for the first page. An invalid cursor fails `INVALID_ARGUMENT`.
+  optional string cursor = 2;
+  // Whether to include requests a policy allowed without an operator; true when absent.
+  optional bool include_auto_allowed = 3;
+}
+
+message ListActionRequestHistoryResponse {
+  repeated ActionRequest action_requests = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2;
+}
+
+message GetActionRequestRequest {
+  // UUID.
+  string request_id = 1;
+}
+
+message GetActionRequestResponse {
+  ActionRequest action_request = 1;
+}
+
+message WatchActionRequestRequest {
+  // UUID.
+  string request_id = 1;
+  // What to wait for. `WATCH_UNTIL_UNSPECIFIED` is `WATCH_UNTIL_TERMINAL`.
+  WatchUntil until = 2;
+}
+
+// The receipt, current as of this frame.
+message WatchActionRequestResponse {
+  ActionRequest action_request = 1;
+}
+
+message WatchActionRequestsRequest {
+  // Only requests in these states; empty selects every state.
+  repeated ActionState state = 1;
+}
+
+// Exactly one field is set.
+message WatchActionRequestsResponse {
+  oneof frame {
+    ActionRequestChunk snapshot = 1;
+    google.protobuf.Empty snapshot_complete = 2;
+    ActionRequest upsert = 3;
+    // Planned renewal: reconnect with fresh authorization. A successful stream ends with it; bare EOF is a failure.
+    // A stream whose bearer expired ends `UNAUTHENTICATED` instead.
+    google.protobuf.Empty reconnect_required = 4;
+  }
+}
+
+message ActionRequestChunk {
+  repeated ActionRequest action_requests = 1;
+}
+
+// The condition on a receipt that ends a watch.
+enum WatchUntil {
+  // The same as `WATCH_UNTIL_TERMINAL`.
+  WATCH_UNTIL_UNSPECIFIED = 0;
+  // The state is no longer `ACTION_STATE_DECISION_PENDING`. An allowed request that has not run yet qualifies.
+  WATCH_UNTIL_DECISION = 1;
+  // The state is `ACTION_STATE_SUCCEEDED`, `ACTION_STATE_FAILED`, `ACTION_STATE_DENIED`, `ACTION_STATE_CANCELLED` or
+  // `ACTION_STATE_EXECUTION_UNKNOWN`. The last is an outcome that cannot be observed, not proof of success or
+  // permission to replay.
+  WATCH_UNTIL_TERMINAL = 2;
+}
+
+message CancelActionRequestRequest {
+  // UUID.
+  string request_id = 1;
+}
+
+message CancelActionRequestResponse {
+  CancellationOutcome outcome = 1;
+  ActionRequest action_request = 2;
+}
+
+enum CancellationOutcome {
+  CANCELLATION_OUTCOME_UNSPECIFIED = 0;
+  // The request is cancelled now and cannot execute, including after a restart or a late approval.
+  CANCELLATION_OUTCOME_CANCELLED = 1;
+  // It was cancelled before; cancelling again is a success.
+  CANCELLATION_OUTCOME_ALREADY_CANCELLED = 2;
+  // It was `ACTION_STATE_DENIED`, `ACTION_STATE_SUCCEEDED` or `ACTION_STATE_FAILED`.
+  CANCELLATION_OUTCOME_ALREADY_FINISHED = 3;
+  // It is `ACTION_STATE_DISPATCHING`, `ACTION_STATE_RUNNING` or `ACTION_STATE_EXECUTION_UNKNOWN`, past the cutoff.
+  CANCELLATION_OUTCOME_TOO_LATE = 4;
+}
+
+message ListActionRequestEventsRequest {
+  // UUID.
+  string request_id = 1;
+  // Only events with a larger sequence, 0 to 2147483647; 0 reads from the first.
+  int32 after_sequence = 2;
+  // At most this many events, 1 to 128. Without it, every remaining event is returned.
+  optional int32 limit = 3;
+}
+
+message ListActionRequestEventsResponse {
+  repeated ActionEvent events = 1;
+}
+
+message ListActionGroupsRequest {}
+
+message ListActionGroupsResponse {
+  repeated ActionGroup action_groups = 1;
+}
+
+message WatchActionGroupsRequest {}
+
+// Exactly one field is set.
+message WatchActionGroupsResponse {
+  oneof frame {
+    ActionGroupChunk snapshot = 1;
+    google.protobuf.Empty snapshot_complete = 2;
+    ActionGroup upsert = 3;
+    // Planned renewal: reconnect with fresh authorization. A successful stream ends with it; bare EOF is a failure.
+    // A stream whose bearer expired ends `UNAUTHENTICATED` instead.
+    google.protobuf.Empty reconnect_required = 4;
+  }
+}
+
+message ActionGroupChunk {
+  repeated ActionGroup action_groups = 1;
+}
+
+message GetActionRequest {
+  // The ActionGroup's key.
+  string group_key = 1;
+  // The Action's name within the group.
+  string action_key = 2;
+}
+
+message GetActionResponse {
+  Action action = 1;
+}
+
+message GetActionPolicyRequest {
+  // The ServiceAccount whose policy to read, with both `namespace` and `name` set; absent reads the caller's own.
+  agentplane.proto.ServiceAccount subject = 1;
+}
+
+message GetActionPolicyResponse {
+  CallerActionPolicy action_policy = 1;
+}
+
+// A request for an Action, with where it stands: the receipt.
+message ActionRequest {
+  // UUID.
+  string id = 1;
+  string idempotency_key = 2;
+  ActionIdentity action = 3;
+  // As submitted.
+  google.protobuf.Struct arguments = 4;
+  // The caller-authored one-line summary, unchanged.
+  string title = 5;
+  // The caller-authored detail, unchanged; absent when the caller supplied none.
+  optional string description = 6;
+  // The ServiceAccount that submitted it, from a Pod or through a Connection acting as it. Exactly one of `caller`
+  // and `caller_identity` is set, but on a request a newer release recorded for a kind of caller this one does not
+  // know, which has neither.
+  agentplane.proto.ServiceAccount caller = 7;
+  reserved 8;
+  reserved "external_grant";
+  ActionState state = 9;
+  // Starts at 1 and increases with every change of state: the `sequence` of the latest event.
+  int64 version = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+  // Absent while the state is `ACTION_STATE_DECISION_PENDING`, and for a request cancelled before any Decision.
+  Decision decision = 13;
+  // Absent until the request is allowed.
+  Execution execution = 14;
+  // The verified UID of the exact caller ServiceAccount incarnation at admission. Absent when the admitting writer
+  // did not record it; it is unknown and must not be inferred from a same-name live account.
+  optional string caller_uid = 15;
+  // The Identity incarnation that submitted it, from a workload whose SVID named it.
+  agentplane.proto.Identity caller_identity = 16;
+  // The authenticated delegating actor, separate from the effective caller above. Absent for a
+  // direct call or a receipt whose admitting writer predates actor recording. Never reconstructed.
+  DelegatingActor delegating_actor = 17;
+  // Audit correlation supplied by the admitted actor, never authority or an idempotency key.
+  // Absent for a direct call or a receipt whose admitting writer predates provenance recording.
+  oneof provenance {
+    agentplane.proto.SessionProvenance session_provenance = 18;
+    agentplane.proto.ConnectionProvenance connection_provenance = 19;
+  }
+}
+
+// The authenticated component that submitted a delegated Action request.
+message DelegatingActor {
+  oneof actor {
+    // Exact service identity proven by its client certificate. It confers no Kubernetes Pod proof.
+    string service_spiffe_id = 1;
+    DelegatingServiceAccount service_account = 2;
+  }
+}
+
+// An admitted legacy workload actor's exact account incarnation and independently proven Pod binding.
+message DelegatingServiceAccount {
+  agentplane.proto.ServiceAccountIdentity identity = 1;
+  string pod_name = 2;
+  string pod_uid = 3;
+}
+
+// The Action a request names.
+message ActionIdentity {
+  // The ActionGroup's key: lowercase letters, digits, `_` and `-`, starting with a letter, 1 to 200 characters.
+  string group = 1;
+  // The Action's name, in the same form.
+  string name = 2;
+}
+
+enum ActionState {
+  ACTION_STATE_UNSPECIFIED = 0;
+  // Waiting for an operator.
+  ACTION_STATE_DECISION_PENDING = 1;
+  // Allowed and queued for dispatch; no executor has claimed it.
+  ACTION_STATE_ALLOWED = 2;
+  // Refused by an operator or a policy; nothing ran.
+  ACTION_STATE_DENIED = 3;
+  // Claimed by an executor, which has not started it.
+  ACTION_STATE_DISPATCHING = 4;
+  ACTION_STATE_RUNNING = 5;
+  // The Action ran and returned. A tool's own error output is a success of the Execution; read `result`.
+  ACTION_STATE_SUCCEEDED = 6;
+  // The Action could not be run or ended with a platform error; `execution.error` says why.
+  ACTION_STATE_FAILED = 7;
+  // Withdrawn by its caller before dispatch.
+  ACTION_STATE_CANCELLED = 8;
+  // The executor may have started the Action and its outcome could not be observed. The request is never replayed.
+  ACTION_STATE_EXECUTION_UNKNOWN = 9;
+}
+
+// How a request was decided, by an operator or by a policy.
+message Decision {
+  // UUID.
+  string id = 1;
+  Verdict verdict = 2;
+  // Who decided.
+  oneof decider {
+    OperatorDecision operator = 3;
+    PolicyDecision policy = 4;
+  }
+  string idempotency_key = 5;
+  google.protobuf.Timestamp decided_at = 6;
+}
+
+// A Decision an operator made.
+message OperatorDecision {
+  Operator operator = 1;
+  // The operator's note, shared unchanged with the caller and not secret.
+  optional string decision_note = 2;
+}
+
+// A Decision the caller's Action policy objects made at admission.
+message PolicyDecision {
+  enum ReasonCode {
+    REASON_CODE_UNSPECIFIED = 0;
+    // A policy bound to the caller auto-approved the request.
+    REASON_CODE_AUTO_APPROVE = 1;
+    // A newer release recorded a reason this release does not name.
+    REASON_CODE_UNKNOWN = 2;
+  }
+  ReasonCode reason_code = 1;
+  // A bounded explanation, safe for the caller to read.
+  optional string reason_description = 2;
+  // The policy objects the Decision evaluated.
+  PolicyEvidence evidence = 3;
+}
+
+enum Verdict {
+  VERDICT_UNSPECIFIED = 0;
+  VERDICT_ALLOW = 1;
+  VERDICT_DENY = 2;
+}
+
+// The human or application behind an operator call, as the operator's token proved them.
+message Operator {
+  string issuer = 1;
+  string subject = 2;
+}
+
+// What a policy Decision evaluated, as the objects stood at admission, so the Decision still explains itself after
+// they change.
+message PolicyEvidence {
+  // Every binding the caller had.
+  repeated BindingEvidence bindings = 1;
+  // Every set those bindings resolved.
+  repeated PolicySetEvidence policy_sets = 2;
+  // The policy that matched.
+  MatchedPolicy matched = 3;
+}
+
+message BindingEvidence {
+  string namespace = 1;
+  string name = 2;
+  string resource_version = 3;
+}
+
+message PolicySetEvidence {
+  string namespace = 1;
+  string name = 2;
+  int64 generation = 3;
+}
+
+// The policy that produced the Decision: which set, which list, which entry and which kind.
+message MatchedPolicy {
+  string namespace = 1;
+  string policy_set = 2;
+  PolicySource source = 3;
+  // The entry's position in that list, from 0.
+  int32 index = 4;
+  PolicyKind type = 5;
+  // Set by the GitHub repository kinds; the other kinds resolve no repository.
+  MatchedRepository repository = 6;
+}
+
+// The one GitHub repository a GitHub policy resolved the request to target, as the request spelled it.
+message MatchedRepository {
+  string owner = 1;
+  string repository = 2;
+  // Whether an unauthenticated GitHub lookup confirmed the repository public at admission
+  // (`POLICY_KIND_GITHUB_PUBLIC_REPOSITORY`); a `POLICY_KIND_GITHUB_REPOSITORY` policy names its repository and never
+  // looks.
+  bool confirmed_public = 3;
+}
+
+// Which list of a PolicySet a policy sits in. Stored in Decisions, so it only grows.
+enum PolicySource {
+  POLICY_SOURCE_UNSPECIFIED = 0;
+  // The set's `rules`.
+  POLICY_SOURCE_RULES = 1;
+}
+
+// The kinds of Action policy; each has one evaluator.
+enum PolicyKind {
+  POLICY_KIND_UNSPECIFIED = 0;
+  POLICY_KIND_EXACT_ACTIONS = 1;
+  POLICY_KIND_ARGUMENT_SCHEMA = 2;
+  POLICY_KIND_GITHUB_REPOSITORY = 3;
+  POLICY_KIND_GITHUB_PUBLIC_REPOSITORY = 4;
+  POLICY_KIND_HOME_ASSISTANT_ENTITY_CONTROL = 5;
+}
+
+// One attempt to run an allowed request. There is at most one: it is never replayed.
+message Execution {
+  // UUID.
+  string id = 1;
+  ExecutionState state = 2;
+  // What the Action returned, whatever JSON that is; absent until it finishes.
+  google.protobuf.Value result = 3;
+  // Why it failed, or why its outcome is unknown; absent otherwise.
+  ExecutionError error = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp started_at = 6;
+  google.protobuf.Timestamp completed_at = 7;
+  // When a late authenticated completion settled an execution first reported unknown.
+  google.protobuf.Timestamp reconciled_at = 8;
+}
+
+// Why an Execution failed or has an unknown outcome.
+message ExecutionError {
+  ExecutionErrorKind kind = 1;
+  // Says the kind to the caller; never backend or request material.
+  string message = 2;
+  oneof detail {
+    ResumeFailure resume = 3;
+    McpUnavailable mcp_unavailable = 4;
+  }
+}
+
+// Why an Execution failed or has an unknown outcome, for a program.
+enum ExecutionErrorKind {
+  EXECUTION_ERROR_KIND_UNSPECIFIED = 0;
+  // A stored kind this release does not name.
+  EXECUTION_ERROR_KIND_UNKNOWN = 1;
+  // The executor failed unexpectedly; the Action Service log names the cause.
+  EXECUTION_ERROR_KIND_INTERNAL = 2;
+
+  // The outcome is unknown: the executor could not tell whether the effect happened.
+  EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN = 3;
+  // The outcome is unknown: the worker stopped the attempt while draining.
+  EXECUTION_ERROR_KIND_COORDINATOR_STOPPED = 4;
+  // The outcome is unknown: the lease lapsed while the owning executor stayed healthy.
+  EXECUTION_ERROR_KIND_LEASE_EXPIRED = 5;
+  // The outcome is unknown: the lease lapsed and the owning executor's heartbeat stopped too.
+  EXECUTION_ERROR_KIND_EXECUTOR_LOST = 6;
+
+  EXECUTION_ERROR_KIND_INVALID_ARGUMENTS = 7;
+  EXECUTION_ERROR_KIND_UNKNOWN_ACTION = 8;
+  EXECUTION_ERROR_KIND_INCOMPATIBLE_ACTION_SCHEMA = 9;
+  EXECUTION_ERROR_KIND_MCP_INVALID_SCHEMA = 10;
+  EXECUTION_ERROR_KIND_MCP_UNAVAILABLE = 11;
+  EXECUTION_ERROR_KIND_CALLER_NOT_LOCAL = 12;
+  EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE = 13;
+  EXECUTION_ERROR_KIND_SANDBOX_NOT_YOURS = 14;
+  EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE = 15;
+  EXECUTION_ERROR_KIND_SANDBOX_NOT_FOUND = 16;
+  EXECUTION_ERROR_KIND_SANDBOX_EXISTS = 17;
+  EXECUTION_ERROR_KIND_SANDBOX_REPLACED = 18;
+  EXECUTION_ERROR_KIND_EXEC_FAILED = 19;
+  EXECUTION_ERROR_KIND_BACKEND_REFUSED = 20;
+  EXECUTION_ERROR_KIND_CAPACITY_EXHAUSTED = 21;
+  EXECUTION_ERROR_KIND_DISPATCHER_REFUSED = 22;
+  EXECUTION_ERROR_KIND_DISPATCHER_UNREACHABLE = 23;
+  EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED = 24;
+  EXECUTION_ERROR_KIND_ID_REUSED = 25;
+  EXECUTION_ERROR_KIND_INPUT_NOT_FOUND = 26;
+  reserved 27;
+  reserved "EXECUTION_ERROR_KIND_KUBERNETES_REFUSED";
+  EXECUTION_ERROR_KIND_LAUNCHER_GRANT_EXISTS = 28;
+  EXECUTION_ERROR_KIND_LAUNCHER_POLICY_SET = 29;
+  EXECUTION_ERROR_KIND_NOT_INPUT = 30;
+  EXECUTION_ERROR_KIND_READ_FAILED = 31;
+  EXECUTION_ERROR_KIND_REJECTED = 32;
+  EXECUTION_ERROR_KIND_SESSION_NOT_FOUND = 33;
+  EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE = 34;
+  EXECUTION_ERROR_KIND_TARGET_NOT_FOUND = 35;
+  EXECUTION_ERROR_KIND_UNKNOWN_POLICY_SET = 36;
+  EXECUTION_ERROR_KIND_WAIT_UNAVAILABLE = 37;
+  // The executor runs as or forwards a calling ServiceAccount, and the caller is an Identity.
+  EXECUTION_ERROR_KIND_CALLER_NOT_SERVICE_ACCOUNT = 38;
+  // The request's caller is of a kind this release does not name.
+  EXECUTION_ERROR_KIND_CALLER_UNKNOWN = 39;
+}
+
+// The Environment Service's answer to a resume that did not take effect.
+message ResumeFailure {
+  google.rpc.Code grpc_code = 1;
+  // The status details that explain a denial or a bounded retry, when the answer carried them.
+  agentplane.proto.ResumeEligibility resume_eligibility = 2;
+  agentplane.proto.WakeAssessment wake_assessment = 3;
+}
+
+// What the request that showed an MCP group unavailable showed; absent when no request did.
+message McpUnavailable {
+  McpRequestDiagnostics diagnostics = 1;
+}
+
+message McpRequestDiagnostics {
+  // The request failure's Go type is only logged.
+  reserved 1;
+  reserved "exception_type";
+  // Since the client initialized the connection.
+  double connection_age_seconds = 2;
+  double request_duration_seconds = 3;
+}
+
+enum ExecutionState {
+  EXECUTION_STATE_UNSPECIFIED = 0;
+  EXECUTION_STATE_PENDING_DISPATCH = 1;
+  EXECUTION_STATE_DISPATCHING = 2;
+  EXECUTION_STATE_RUNNING = 3;
+  EXECUTION_STATE_SUCCEEDED = 4;
+  EXECUTION_STATE_FAILED = 5;
+  EXECUTION_STATE_CANCELLED = 6;
+  EXECUTION_STATE_EXECUTION_UNKNOWN = 7;
+}
+
+// One retained change of a request's state.
+message ActionEvent {
+  // The request's `version` after the change, from 1.
+  int32 sequence = 1;
+  ActionState state = 2;
+  google.protobuf.Timestamp at = 3;
+  // Who caused the change, where an authenticated actor did (a cancellation); absent otherwise.
+  Principal actor = 4;
+}
+
+// An authenticated identity that can author an Action's events. Exactly one field is set.
+message Principal {
+  oneof principal {
+    // A workload, or an external Connection acting as the ServiceAccount.
+    agentplane.proto.ServiceAccount caller = 1;
+    Operator operator = 2;
+    // A workload whose SVID named this Identity incarnation.
+    agentplane.proto.Identity caller_identity = 4;
+  }
+  // The verified UID of a caller actor. Absent when the event writer did not record it and for operator actors.
+  optional string caller_uid = 3;
+}
+
+// The discovery and ownership unit: one executor and its Actions.
+message ActionGroup {
+  // The key a request names; lowercase letters, digits, `_` and `-`.
+  string key = 1;
+  string title = 2;
+  string description = 3;
+  ExecutorKind executor_kind = 4;
+  // What the executor is and whose account or credential it uses.
+  string executor_description = 5;
+  // Whether the group is offered to agents now. An unavailable group lists no Actions.
+  bool available = 6;
+  // The answering replica's view of an MCP group's connection; absent for a group without one.
+  McpHealth health = 7;
+  repeated Action actions = 8;
+  // Names of this group's Actions that are also direct tools: MCP tools of their own, named `<group>__<action>`, for
+  // a caller whose `CallerActionPolicy.auto_approvable` holds the Action. Reviewed, so an Action the backend adds is
+  // never one; sorted, and empty for a group with none. A name is a direct tool only while `actions` holds it, so
+  // none is while the group is unavailable. A group that lists any has no `__` in its key.
+  repeated string direct_tools = 9;
+}
+
+// Where an ActionGroup's Actions run.
+enum ExecutorKind {
+  EXECUTOR_KIND_UNSPECIFIED = 0;
+  // A reviewed upstream MCP server.
+  EXECUTOR_KIND_MCP = 1;
+  // This service, acting as the caller itself.
+  EXECUTOR_KIND_POD = 2;
+  // This service, launching Session Sandboxes and driving their Sessions on each request's Decision.
+  EXECUTOR_KIND_ORCHESTRATION_V1 = 3;
+  // This service, forwarding the authenticated caller's identity to same-principal Session APIs.
+  EXECUTOR_KIND_SESSION_DELEGATION = 4;
+}
+
+// Replica-local diagnostics of an MCP group's connection.
+message McpHealth {
+  McpLifecycle state = 1;
+  // Why the group is unavailable, while it is; absent otherwise.
+  optional McpUnavailableReason reason = 2;
+  // What `reason` came from: the backend's error, or the OAuth linkage's state. It can name backend addresses, so it
+  // is present for operators only and absent in a workload's view.
+  optional string detail = 3;
+  google.protobuf.Timestamp last_discovery_at = 4;
+  google.protobuf.Timestamp retry_at = 5;
+  // Consecutive failures since the last success.
+  int32 failures = 6;
+}
+
+enum McpLifecycle {
+  MCP_LIFECYCLE_UNSPECIFIED = 0;
+  MCP_LIFECYCLE_DISCONNECTED = 1;
+  MCP_LIFECYCLE_CONNECTING = 2;
+  MCP_LIFECYCLE_DISCOVERING = 3;
+  MCP_LIFECYCLE_AVAILABLE = 4;
+  MCP_LIFECYCLE_DRAINING = 5;
+  MCP_LIFECYCLE_STOPPED = 6;
+}
+
+enum McpUnavailableReason {
+  MCP_UNAVAILABLE_REASON_UNSPECIFIED = 0;
+  MCP_UNAVAILABLE_REASON_CONNECT_FAILED = 1;
+  MCP_UNAVAILABLE_REASON_DISCOVERY_FAILED = 2;
+  MCP_UNAVAILABLE_REASON_INVALID_CATALOG = 3;
+  MCP_UNAVAILABLE_REASON_LINKAGE_UNAVAILABLE = 4;
+  MCP_UNAVAILABLE_REASON_SESSION_FAILED = 5;
+  MCP_UNAVAILABLE_REASON_SUPERVISOR_STOPPED = 6;
+}
+
+// One Action: its description and the backend's argument schema.
+message Action {
+  // The ActionGroup's key.
+  string group = 1;
+  // The Action's name within the group.
+  string name = 2;
+  string description = 3;
+  // The backend's input schema. When supported, admission and execution check it; a later schema change can still
+  // fail the request. See input_schema_validation for whether Agentplane can enforce it.
+  google.protobuf.Struct input_schema = 4;
+  // A display name; absent when the backend gives none.
+  optional string title = 5;
+  // The backend's MCP behavior hints; absent when it gives none. Advisory: they shape how a client presents the
+  // Action, never what the service allows.
+  ToolAnnotations annotations = 6;
+  // Status of Agentplane's tool-schema check. Missing or UNKNOWN never implies enforcement.
+  InputSchemaValidation input_schema_validation = 7;
+}
+
+// Whether Agentplane can enforce the tool's input schema; this does not describe policy validation.
+message InputSchemaValidation {
+  InputSchemaValidationStatus status = 1;
+  InputSchemaValidationReason reason = 2;
+  optional string detail = 3;
+}
+
+enum InputSchemaValidationStatus {
+  INPUT_SCHEMA_VALIDATION_STATUS_UNKNOWN = 0;
+  INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED = 1;
+  INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED = 2;
+}
+
+enum InputSchemaValidationReason {
+  INPUT_SCHEMA_VALIDATION_REASON_UNSPECIFIED = 0;
+  INPUT_SCHEMA_VALIDATION_REASON_SCHEMA_COMPILE_FAILED = 1;
+}
+
+// MCP tool behavior hints as the backend gave them; each is absent when the backend left it out.
+message ToolAnnotations {
+  optional bool read_only_hint = 1;
+  optional bool destructive_hint = 2;
+  optional bool idempotent_hint = 3;
+  optional bool open_world_hint = 4;
+}
+
+// An account's effective Action policy: what its bindings auto-decide, as admission would resolve them now. An
+// operator's view adds each binding's diagnostics, which a workload's leaves out.
+message CallerActionPolicy {
+  // The ServiceAccount whose bindings these are; absent in an Identity caller's view of its own.
+  agentplane.proto.ServiceAccount subject = 1;
+  // The Identity incarnation whose bindings these are, in an Identity caller's view of its own.
+  agentplane.proto.Identity identity = 6;
+  // The subject's unexpired, valid bindings in name order. Empty means every request waits for an operator.
+  repeated CallerBinding bindings = 2;
+  // Whether the service's copy of the policy objects is complete and still refreshed. While it is not, including
+  // when a watch has wedged, nothing auto-decides and `auto_approve_if` and `auto_approvable` are empty.
+  bool synced = 3;
+  // In evaluation order; the first match approves.
+  repeated EffectivePolicy auto_approve_if = 4;
+  // Every Action some policy in `auto_approve_if` lists, sorted by group, then name, whether or not the catalog
+  // offers it. A request for any other Action is never auto-decided; one for a listed Action is approved only if a
+  // policy listing it matches, which can depend on its arguments.
+  repeated ActionIdentity auto_approvable = 5;
+}
+
+message CallerBinding {
+  string name = 1;
+  // After this instant the binding contributes nothing; absent when it never expires.
+  google.protobuf.Timestamp expires_at = 2;
+  // The named sets that exist, in the binding's order. A workload's view lists only those that resolved, present and
+  // valid; an operator's lists the refused ones too.
+  repeated ActionPolicySet policy_sets = 3;
+  // The binding's metadata labels, for a reader that tells writers apart by them. Operator's view only.
+  map<string, string> labels = 4;
+  // The binding's metadata generation. Operator's view only.
+  optional int64 generation = 5;
+  // A summary derived from the current Action-rule resolution, not from persisted PolicyBinding status. Operator's view only.
+  ReadyCondition ready = 6;
+  // Names in the binding that no set answers to. Operator's view only.
+  repeated string missing_policy_sets = 7;
+}
+
+message ActionPolicySet {
+  string name = 1;
+  int64 generation = 2;
+  // Why a rule does not parse, when one does not; such a set contributes nothing. A PolicySet has no status of its
+  // own; each binding view derives its diagnostics from the rule resolution used for admission.
+  optional string refused = 3;
+}
+
+// A summary of a binding's current Action-rule resolution, as used for admission.
+message ReadyCondition {
+  ConditionStatus status = 1;
+  string reason = 2;
+  string message = 3;
+  // The generation judged; behind the object's while an edit is unjudged.
+  optional int64 observed_generation = 4;
+}
+
+// A Kubernetes condition status.
+enum ConditionStatus {
+  CONDITION_STATUS_UNSPECIFIED = 0;
+  CONDITION_STATUS_TRUE = 1;
+  CONDITION_STATUS_FALSE = 2;
+  CONDITION_STATUS_UNKNOWN = 3;
+}
+
+// One policy as admission walks it: the binding and set it came through and its position there, which is what a
+// Decision's `MatchedPolicy` names.
+message EffectivePolicy {
+  string binding = 1;
+  string policy_set = 2;
+  PolicySource source = 3;
+  int32 index = 4;
+  Policy policy = 5;
+}
+
+// An auto-approve policy: a request that matches it is allowed. Exactly one field is set: the policy's kind.
+message Policy {
+  oneof kind {
+    ExactActionsPolicy exact_actions = 1;
+    ArgumentSchemaPolicy argument_schema = 2;
+    GitHubRepositoryPolicy github_repository = 3;
+    GitHubPublicRepositoryPolicy github_public_repository = 4;
+    HomeAssistantEntityControlPolicy home_assistant_entity_control = 5;
+  }
+}
+
+// The Actions of one ActionGroup a policy lists.
+message GroupActions {
+  // The ActionGroup's key.
+  string group = 1;
+  // Action names within the group, sorted.
+  repeated string names = 2;
+}
+
+// What a Home Assistant entity control policy lets a call do to one entity.
+message EntityPermission {
+  // The Home Assistant entity id, such as `light.kitchen`.
+  string entity_id = 1;
+  // The services a call may use on the entity, sorted.
+  repeated string services = 2;
+}
+
+// Matches a listed Action by name alone. Every policy kind lists its Actions the same way: each group once, in
+// group order.
+message ExactActionsPolicy {
+  repeated GroupActions actions = 1;
+}
+
+// Matches a listed Action whose arguments satisfy a JSON Schema. Plain JSON Schema semantics: `properties` alone never
+// implies presence.
+message ArgumentSchemaPolicy {
+  repeated GroupActions actions = 1;
+  google.protobuf.Struct argument_schema = 2;
+}
+
+// Matches a listed GitHub MCP call that targets one repository: `owner` and `repo` arguments compared
+// case-insensitively, a pull-request search with no query-level `repo:` qualifier, a code search with exactly one
+// unquoted `repo:owner/repo` qualifier.
+message GitHubRepositoryPolicy {
+  repeated GroupActions actions = 1;
+  // The GitHub repository owner the call must target.
+  string owner = 2;
+  // The GitHub repository name the call must target.
+  string repository = 3;
+}
+
+// Matches a listed GitHub MCP call whose target repository an unauthenticated GitHub lookup confirms public. A lookup
+// that fails or is unavailable matches nothing, so the request waits for an operator and is never denied for it.
+message GitHubPublicRepositoryPolicy {
+  repeated GroupActions actions = 1;
+}
+
+// Confines Home Assistant's generic service-call tool to configured entities and the services configured for each:
+// the call must name exactly one configured entity, that entity's own domain and one of its services, and carry no
+// argument the kind has not reviewed and no `data` that retargets it.
+message HomeAssistantEntityControlPolicy {
+  repeated GroupActions actions = 1;
+  // The entities a call may target, in entity id order, each once.
+  repeated EntityPermission entities = 2;
+}

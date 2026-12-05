@@ -17,9 +17,9 @@ an existing investigation to continue, with historical measurements and conclusi
 checked against current CI. Keep working reports and measurement snapshots out of
 `devel`; publish each reviewed
 run as the latest snapshot in that namespace (below). `cihealth` covers
-release/pin currency and failed CI more broadly. No Mimir metric, Shapley
-calculation, or dashboard is required for a useful report; propose
-instrumentation only when it closes a decision-relevant evidence gap.
+release/pin currency and failed CI more broadly. Use the `action_report` skill to plan and edit the dashboard.
+Apply the [CI dashboard contract](references/reporting.md) to its PR sample and publication.
+Propose instrumentation only when it closes a decision-relevant evidence gap.
 
 Test implementations, execution architecture and infrastructure are part of the
 optimization scope. Treat target boundaries, environment lifetimes, executor
@@ -65,6 +65,8 @@ test or an idle cluster does not establish a fast CI path. Show which queue bloc
 required feedback, why work cannot start, and which concrete routing, capacity,
 resource or workload change could remove that wait. Keep unknown routing and
 unobserved provider limits explicit rather than pooling them into an average.
+For recycled runners, measure the warm-hit rate per test from run receipts and pool-wide from
+executor metrics ([runner reuse](references/executor_queues.md#measure-runner-reuse)).
 
 ## Compare execution architectures before narrowing the search
 
@@ -190,6 +192,11 @@ worktree with the Nix devshell loaded. Dependencies: Bash, GNU coreutils, jq, gh
 `inspect.sh` additionally uses bbapi with `BUILDBUDDY_API_KEY`. Follow the repository's
 network/sandbox rules. These scripts read APIs; they do not rerun/cancel jobs or
 change scanning settings.
+
+Start a PR-feedback census from the cluster's stored GitHub webhooks
+([CDviz recipes](references/cdviz.md)): per-head arrival clocks from
+`opened`/`synchronize`, job attempts and receipt times for a week in one query.
+Use the Actions API for what it lacks (check runs on fork heads, logs, pre-2026-11-06 history).
 
 For a specific slowdown choose an explicit UTC window, initially 60–90 minutes.
 For the general question of what _recent PRs_ experience, also sample a longer
@@ -335,23 +342,23 @@ fixture setup. Propose narrower ownership boundaries that preserve coverage, and
 verify that required tests still run. Rank the benefit by PR change class and the
 remaining critical path rather than the number of dependencies removed.
 
-## Identify costly stress tests before optimizing them
+## Identify benchmarks before optimizing them
 
-During test-cost review, inspect test bodies and fixture helpers for stress/scale
-workloads with fresh execution time above roughly **10 seconds**, including setup
-and teardown. Classify by purpose: generating many equivalent inputs, large graphs,
-high fanout or repeated operations chiefly to throw volume at a subsystem, rather
-than exercise particular inputs or behaviors. A stress case remains such when it
-asserts a runtime budget or guards an asymptotic performance regression.
-Names, tags, loops and input size are discovery hints, not enough to classify a
-test; a large input may be essential to a specific correctness regression.
+During test-cost review, inspect test bodies and fixture helpers for benchmarks and
+tests whose purpose is to measure or guard performance, resource use, or scalability
+on large or complex inputs. Fresh execution time, including setup and teardown,
+helps prioritize the review; it does not classify a test. Names, tags, loops and
+input size are discovery hints, not enough to classify a test. A feature correctness
+test remains one even if a large input or expensive setup makes it slow.
 
-For these costly stress tests, recommend **removing them from routine PR/push CI**,
-usually by marking the target `manual` and retaining it for explicit scale or
-performance runs. Make this recommendation before spending effort optimizing the
-stress fixture merely to keep it in CI. Cite the target, source/fixture evidence,
-observed fresh runtime and its stress purpose. Use actual execution and phase
-evidence, not a configured timeout, budget constant or cached summary duration.
+For these benchmarks, follow the convention in
+[STYLE.md](https://github.com/agentydragon/ducktape/blob/devel/STYLE.md#testing):
+recommend dedicated targets tagged `manual` and `bench` for explicit runs outside
+routine PR/push CI. Document when they run; the tags do not schedule execution.
+Make this recommendation before spending effort optimizing the stress fixture merely
+to keep it in CI. Cite the target, source/fixture evidence, observed fresh runtime and
+its purpose. Use actual execution and phase evidence, not a configured timeout,
+budget constant or cached summary duration.
 
 Identify the focused behavioral tests that remain automated. If a target mixes
 stress and unique behavioral checks, propose splitting out small behavior cases
@@ -370,7 +377,7 @@ easy workflow tweaks substitute for investigating the dominant test work.
 When a selected workload emits spans, use them as the primary phase evidence before
 adding instrumentation. Consult the component's tracing documentation or producer
 code for artifact formats, clocks and fixture/scenario lifetimes. Use the execution
-system's artifact tooling (`buildbuddy_api` for BuildBuddy) to list the exact
+system's artifact tooling (`buildbuddy` for BuildBuddy) to list the exact
 invocation's outputs before downloading the relevant target and shard/run/attempt.
 Tie the trace to the tested source and a physical execution; do not infer a trace
 from a cached target summary.
@@ -429,7 +436,8 @@ Measure clocks for **one PR head SHA at a time**, including superseded heads as
 separate/censored observations:
 
 - **Start:** new commit pushed to the PR head, or earliest observed head-change
-  webhook if push timestamp is unavailable (label the proxy). For an existing PR,
+  webhook if push timestamp is unavailable (label the proxy). CDviz stores that webhook's
+  clock and its receipt time (`imported_at`). For an existing PR,
   PR creation time is not a substitute for that head's commit time.
 - **Ready to auto-merge:** earliest _observed_ time that all actual policy gates
   for this SHA are satisfied, including required checks, applicable review and
@@ -491,7 +499,7 @@ unknown and overlapping intervals explicitly:
 3. **Bazel:** inner test/build invocation(s), startup, loading/analysis, execution,
    downloads/uploads, finalization. Inspect `command.profile.gz`, critical-path
    tool log, cache scorecard, target and execution records as needed (see the
-   `buildbuddy_api` skill). Distinguish analysis time from executed actions;
+   `buildbuddy` skill). Distinguish analysis time from executed actions;
    configured-target count or cache hit rate alone cannot diagnose analysis-cache
    reuse. Identify expensive actions/tests by label, frequency and _critical-path_
    contribution; include failures/retries and cache misses when relevant. Separate
@@ -557,9 +565,10 @@ recipe on mixed clocks.
 
 ## Interpret correctly
 
-- Discover CodeQL by `dynamic/github-code-scanning/codeql` or workflow ID, **not**
-  display name: default-setup runs are often named `PR #...` / `Push on devel`, and
-  no CodeQL YAML appears in `.github/workflows`.
+- Discover default-setup CodeQL by `dynamic/github-code-scanning/codeql` or workflow
+  ID, **not** display name: its runs are often named `PR #...` / `Push on devel`.
+  The checked-in `.github/workflows/codeql.yml` ("CodeQL scheduled", nightly and
+  manual) has its own run path, which `scripts/contention.jq` does not count.
 - `run_started_at` is often equal to run creation even while jobs queue. Use
   **job** creation to assigned-runner start; separate workflow pending/concurrency,
   dependency/environment gates, and GitHub scheduling. Inspect the DAG before
@@ -579,6 +588,10 @@ recipe on mixed clocks.
 - A runner waiting on `bb remote` still consumes a GitHub slot. Split outer runner
   startup, Bazel analysis, action queue and action execution. Profile configured
   target counts do not alone prove analysis-cache recomputation.
+- A cold A/B on `bb remote` needs cold runners: on a recycled runner, Skyframe kept
+  the baseline's outputs valid regardless of `--nouse_action_cache`. The 2026-10-29
+  pipelined-compilation pair used fresh `runner-recycling-key` values
+  (`rust-spike-cold-*`) and `--noremote_accept_cached`.
 - Keep required-gate feedback distinct from every visible check becoming terminal.
   Missing head checks, reruns, synthetic merge SHAs and fork trust paths need explicit
   treatment. Check ages start at check creation, not necessarily the latest push.
@@ -586,43 +599,18 @@ recipe on mixed clocks.
 
 ## Refresh the artifact
 
-### Design for a busy reader
+### Lead with PR feedback time
 
-The reader opens `index.html` in a browser to quickly understand **how CI is
-doing, what matters, and what decisions or actions follow**. Author actual,
-standalone HTML using your judgment about the findings. Do not wrap raw Markdown
-in HTML. There is no prescribed template, section order, dashboard, or mandatory
-chart collection: let the diagnosis determine the presentation. Inspect the existing
-report's structure and retain useful explanations, comparisons and evidence navigation
-as you revise it. Reorganization must preserve the reader's ability to understand and
-follow up on still-relevant prior work.
-
-Apply the shared [reporting and publication contract](references/reporting.md)
-when authoring or publishing this report.
-
-A prolonged failure caused by an exhausted quota should lead with the incident,
-its impact, the evidence for the cause, and the decision needed to restore service.
-A healthy system with modest optimization opportunities may benefit from a time
-breakdown and a short comparison of worthwhile improvements. These warrant
-different presentations; do not force either into the other's structure.
-
-- Make the main conclusion and any recommended decision easy to find on the first
-  screen. Distinguish urgent action, optional improvements, and no action needed.
-  Explain expected benefit, cost or tradeoffs, and uncertainty when recommending work.
-- Respect attention: prioritize the few findings that change the reader's judgment.
-  Give enough context to understand them, with supporting detail available farther
-  down or through expandable sections and direct evidence links. Do not make the
-  reader reconstruct the conclusion from a dump of metrics or logs.
-- Use visualizations where they clarify a comparison, distribution, sequence or
-  bottleneck. Choose the form for the evidence; plain prose may be better. Label
-  units, populations and sample sizes, and keep material limitations near claims.
-  Use readable tables when precise comparisons are useful.
-- Make the report pleasant and usable in a browser: clear visual hierarchy,
-  readable typography, useful clickable links, semantic headings and accessible
-  labels, adequate contrast, and layouts that work on desktop and mobile. Avoid
-  decorative noise and reliance on color alone. Inspect the actual rendered page
-  at desktop and mobile widths before publication; successful packaging is not
-  visual review.
+Show median and p90 time to required green for the recent PR heads. Name both
+clock endpoints and show how many heads reached green, failed, were cancelled
+or remained unresolved. If sampling balances PR classes,
+lead with typical and tail times by class and show each class's sample size.
+A pooled percentile needs a representative PR mix. Plot typical and tail time to
+required green by workflow creation day using comparable clocks and cohorts.
+Include successful reruns and disclose heads that never reached green. Choose
+a percentile the daily sample supports. Use the class breakdown to explain the
+trend, then show which gate finished last and how often. Tie a
+proposed speedup to the wall time it could save before another gate becomes last.
 
 ### Preserve the evidence behind the presentation
 
@@ -638,16 +626,11 @@ supports that diagnosis. Generate `evidence.json` with `evidence.sh` as
 before publishing the report and evidence together as the latest history snapshot.
 Publish small relevant excerpts and direct job/invocation URLs in the report.
 
-Before publishing, compare the proposed report against the prior-work inventory.
-Account for each substantive prior finding, experiment and open follow-up: updated
-with new evidence, retained as relevant historical context, resolved or superseded
-with evidence, or explicitly deferred with a reason and next step. Keep a concise
-explanation of still-relevant results and unresolved work in the current report,
-with commit-pinned links to earlier reports and evidence for the detail. Git history
-alone is not sufficient continuity if readers must rediscover what was learned or
-what remains to do. Label retained measurements with their original window and
-source; keep them distinct from the new sample. Remove obsolete detail once its
-disposition is clear, rather than accumulating every earlier report verbatim.
+Use the prior-work inventory to check that the refresh keeps decisions traceable.
+Carry open work into the dashboard when it still merits action. For a resolved
+or superseded finding that explains today's choice, link to the dated result
+with its original window and source. The inventory belongs in working notes or
+supporting evidence. Showing every disposition would turn the page into a log.
 
 Re-evaluate recommendations against current YAML and GitHub settings. Already-landed
 changes leave the recommendation list. If ongoing monitoring is warranted,

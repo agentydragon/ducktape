@@ -15,6 +15,7 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	_ "modernc.org/sqlite"
@@ -58,6 +59,8 @@ type Journal struct {
 	db       *sql.DB
 	conn     *sql.Conn
 	sourceID string
+	logger   *zap.Logger
+	path     string
 
 	mu             sync.Mutex
 	state          RecoveryState
@@ -109,7 +112,7 @@ func Open(ctx context.Context, path, sourceID string) (*Journal, error) {
 	}
 	if err := migrateJournalSchema(ctx, db); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("migrate runner journal schema: %w", err)
+		return nil, fmt.Errorf("migrate Environment Runtime journal schema: %w", err)
 	}
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -123,7 +126,7 @@ func Open(ctx context.Context, path, sourceID string) (*Journal, error) {
 	}
 	for _, statement := range journalTemporarySchema {
 		if _, err := conn.ExecContext(ctx, statement); err != nil {
-			return closeOnError(fmt.Errorf("create runner journal temporary schema: %w", err))
+			return closeOnError(fmt.Errorf("create Environment Runtime journal temporary schema: %w", err))
 		}
 	}
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
@@ -198,7 +201,7 @@ func Open(ctx context.Context, path, sourceID string) (*Journal, error) {
 			return rollback(errors.New("journal has Events after its seal"))
 		}
 		if !sealUID.Valid || sealUID.String == "" {
-			return rollback(errors.New("journal seal does not name a runner incarnation UID"))
+			return rollback(errors.New("journal seal does not name an Environment Runtime incarnation UID"))
 		}
 		seal = &SealState{Cursor: uint64(sealCursor.Int64), IncarnationUID: sealUID.String}
 	}
@@ -206,7 +209,7 @@ func Open(ctx context.Context, path, sourceID string) (*Journal, error) {
 		return closeOnError(fmt.Errorf("finish journal recovery: %w", err))
 	}
 	state.ThroughCursor = uint64(through)
-	journal := &Journal{db: db, conn: conn, sourceID: sourceID, state: state, seal: seal, changed: make(chan struct{})}
+	journal := &Journal{db: db, conn: conn, sourceID: sourceID, logger: journalLogger(path, sourceID), path: path, state: state, seal: seal, changed: make(chan struct{})}
 	journal.publishAtomicsLocked()
 	return journal, nil
 }
@@ -225,8 +228,6 @@ var journalTemporarySchema = []string{
 	)`,
 }
 
-func (j *Journal) SourceID() string { return j.sourceID }
-
 func (j *Journal) RecoveryState() RecoveryState {
 	state := j.publishedState.Load()
 	if state == nil {
@@ -244,14 +245,6 @@ func (j *Journal) RecoveryState() RecoveryState {
 
 func (j *Journal) LastCursor() uint64 {
 	return j.RecoveryState().ThroughCursor
-}
-
-func (j *Journal) SealedCursor() (uint64, bool) {
-	seal := j.publishedSeal.Load()
-	if seal == nil {
-		return 0, false
-	}
-	return seal.Cursor, true
 }
 
 func (j *Journal) SealState() *SealState {
@@ -319,7 +312,7 @@ func (j *Journal) Since(ctx context.Context, afterCursor uint64, limit int) ([]*
 			return nil, err
 		}
 		if cursor < 0 || uint64(cursor) != expected {
-			return nil, errors.New("gap in stored runner EventEntry prefix")
+			return nil, errors.New("gap in stored Environment Runtime EventEntry prefix")
 		}
 		entry, err := decodeEntry(payload, j.sourceID, expected)
 		if err != nil {
@@ -333,7 +326,7 @@ func (j *Journal) Since(ctx context.Context, afterCursor uint64, limit int) ([]*
 	}
 	wanted := min(uint64(limit), through-afterCursor)
 	if uint64(len(entries)) != wanted {
-		return nil, errors.New("incomplete stored runner EventEntry prefix")
+		return nil, errors.New("incomplete stored Environment Runtime EventEntry prefix")
 	}
 	return entries, nil
 }
@@ -341,10 +334,10 @@ func (j *Journal) Since(ctx context.Context, afterCursor uint64, limit int) ([]*
 func decodeEntry(payload []byte, sourceID string, cursor uint64) (*eventlogpb.EventEntry, error) {
 	entry := &eventlogpb.EventEntry{}
 	if err := proto.Unmarshal(payload, entry); err != nil {
-		return nil, fmt.Errorf("decode stored runner EventEntry at cursor %d: %w", cursor, err)
+		return nil, fmt.Errorf("decode stored Environment Runtime EventEntry at cursor %d: %w", cursor, err)
 	}
 	if entry.GetCursor() != cursor || entry.GetOrigin().GetSourceId() != sourceID || entry.GetOrigin().GetSequence() != cursor {
-		return nil, errors.New("invalid stored runner EventEntry origin or cursor")
+		return nil, errors.New("invalid stored Environment Runtime EventEntry origin or cursor")
 	}
 	return entry, nil
 }
@@ -453,8 +446,7 @@ func (j *Journal) WithBatch(ctx context.Context, callback func(context.Context) 
 	if err := callback(batchCtx); err != nil {
 		if batch.active {
 			_, rollbackErr := j.conn.ExecContext(context.Background(), "ROLLBACK")
-			j.failure = err
-			j.notifyLocked()
+			j.recordFailureLocked("batch_callback", err)
 			return errors.Join(err, rollbackErr)
 		}
 		return err
@@ -477,7 +469,7 @@ func (j *Journal) CommitBatch(ctx context.Context) error {
 		return nil
 	}
 	if _, err := j.conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return j.failBatchLocked(batch, err)
+		return j.failBatchLocked(batch, "commit", err)
 	}
 	j.publishLocked(batch.appended, batch.sealChanged, batch.sealOverride)
 	batch.active = false
@@ -512,8 +504,7 @@ func (j *Journal) ensureBatch(ctx context.Context, batch *journalBatch) error {
 		return err
 	}
 	if _, err := j.conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		j.failure = err
-		j.notifyLocked()
+		j.recordFailureLocked("begin", err)
 		return &StorageError{Err: err}
 	}
 	batch.active = true
@@ -528,7 +519,7 @@ func (j *Journal) write(ctx context.Context, operation func(*journalBatch) error
 		batch.sequence++
 		savepoint := fmt.Sprintf("journal_op_%d", batch.sequence)
 		if _, err := j.conn.ExecContext(ctx, "SAVEPOINT "+savepoint); err != nil {
-			return j.failBatchLocked(batch, err)
+			return j.failBatchLocked(batch, "savepoint", err)
 		}
 		beforeAppended := len(batch.appended)
 		beforeSeal, beforeSealChanged := cloneSeal(batch.sealOverride), batch.sealChanged
@@ -538,12 +529,12 @@ func (j *Journal) write(ctx context.Context, operation func(*journalBatch) error
 			batch.appended = batch.appended[:beforeAppended]
 			batch.sealOverride, batch.sealChanged = beforeSeal, beforeSealChanged
 			if isStorageError(err) || rollbackErr != nil || releaseErr != nil {
-				return j.failBatchLocked(batch, errors.Join(err, rollbackErr, releaseErr))
+				return j.failBatchLocked(batch, "operation", errors.Join(err, rollbackErr, releaseErr))
 			}
 			return err
 		}
 		if _, err := j.conn.ExecContext(ctx, "RELEASE "+savepoint); err != nil {
-			return j.failBatchLocked(batch, err)
+			return j.failBatchLocked(batch, "release_savepoint", err)
 		}
 		return nil
 	}
@@ -555,21 +546,19 @@ func (j *Journal) write(ctx context.Context, operation func(*journalBatch) error
 	}
 	batch := &journalBatch{journal: j, sealOverride: cloneSeal(j.seal)}
 	if _, err := j.conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		j.failure = err
-		j.notifyLocked()
+		j.recordFailureLocked("begin", err)
 		return &StorageError{Err: err}
 	}
 	if err := operation(batch); err != nil {
 		_, rollbackErr := j.conn.ExecContext(context.Background(), "ROLLBACK")
 		if isStorageError(err) || rollbackErr != nil {
-			j.failure = errors.Join(err, rollbackErr)
-			j.notifyLocked()
+			j.recordFailureLocked("operation", errors.Join(err, rollbackErr))
 			return &StorageError{Err: j.failure}
 		}
 		return err
 	}
 	if _, err := j.conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return j.failBatchLocked(batch, err)
+		return j.failBatchLocked(batch, "commit", err)
 	}
 	j.publishLocked(batch.appended, batch.sealChanged, batch.sealOverride)
 	return nil
@@ -577,11 +566,10 @@ func (j *Journal) write(ctx context.Context, operation func(*journalBatch) error
 
 // A failed COMMIT can leave its transaction and locks active. Release them,
 // but keep the writer failed: only reopening may reconcile durable evidence.
-func (j *Journal) failBatchLocked(batch *journalBatch, err error) error {
+func (j *Journal) failBatchLocked(batch *journalBatch, phase string, err error) error {
 	_, rollbackErr := j.conn.ExecContext(context.Background(), "ROLLBACK")
 	batch.active = false
-	j.failure = errors.Join(err, rollbackErr)
-	j.notifyLocked()
+	j.recordFailureLocked(phase, errors.Join(err, rollbackErr))
 	return &StorageError{Err: j.failure}
 }
 
@@ -634,6 +622,24 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 		// log or clear a different active turn.
 		return nil, nil
 	}
+	if event.GetHarnessUserMessageConfirmed() != nil && len(options.TerminalCommandIDs) > 0 {
+		// Live notifications and history recovery can confirm the same input in
+		// parallel. Check under the journal transaction, not only at the caller.
+		pending := false
+		for _, id := range options.TerminalCommandIDs {
+			command, err := j.getCommandLocked(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if command == nil {
+				return nil, fmt.Errorf("%w %q", ErrUnknownCommand, id)
+			}
+			pending = pending || command.TerminalCursor == nil
+		}
+		if !pending {
+			return nil, nil
+		}
+	}
 	cursor := uint64(last + 1)
 	copyEvent := proto.Clone(event).(*eventpb.Event)
 	// Configuration and its terminal receipt share this writer transaction. Derive
@@ -674,10 +680,10 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 	}
 	payload, err := proto.Marshal(entry)
 	if err != nil {
-		return nil, storageError("encode runner EventEntry", err)
+		return nil, storageError("encode Environment Runtime EventEntry", err)
 	}
 	if _, err := j.conn.ExecContext(ctx, "INSERT INTO event_entry (cursor, payload) VALUES (?, ?)", cursor, payload); err != nil {
-		return nil, storageError("insert runner EventEntry", err)
+		return nil, storageError("insert Environment Runtime EventEntry", err)
 	}
 	nextState := RecoveryState{ThroughCursor: uint64(through), HarnessRunning: harnessRunning, ActiveTurnID: activeTurn, Model: model, ReasoningEffort: effort}
 	applyCheckpoint(&nextState, entry)
@@ -918,36 +924,11 @@ func (j *Journal) PendingCommands(ctx context.Context) ([]*commandpb.Command, er
 }
 
 func (j *Journal) HasStartedTurn(ctx context.Context) (bool, error) {
-	if !j.ownsBatch(ctx) {
-		j.mu.Lock()
-		defer j.mu.Unlock()
-	}
-	if err := j.checkWritableLocked(); err != nil {
-		return false, err
-	}
-	var exists bool
-	if err := j.conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM turn_boundary)").Scan(&exists); err != nil {
-		return false, err
-	}
-	return exists, nil
+	return j.queryExists(ctx, "SELECT EXISTS(SELECT 1 FROM turn_boundary)")
 }
 
 func (j *Journal) ReachedCheckpoint(ctx context.Context, name, commandID string) (bool, error) {
-	if !j.ownsBatch(ctx) {
-		j.mu.Lock()
-		defer j.mu.Unlock()
-	}
-	if err := j.checkWritableLocked(); err != nil {
-		return false, err
-	}
-	var exists bool
-	if err := j.conn.QueryRowContext(
-		ctx,
-		"SELECT EXISTS(SELECT 1 FROM debug_checkpoint WHERE name = ? AND command_id = ?)", name, commandID,
-	).Scan(&exists); err != nil {
-		return false, err
-	}
-	return exists, nil
+	return j.queryExists(ctx, "SELECT EXISTS(SELECT 1 FROM debug_checkpoint WHERE name = ? AND command_id = ?)", name, commandID)
 }
 
 func (j *Journal) RecoveryTurns(ctx context.Context) ([]string, error) {
@@ -1123,6 +1104,10 @@ func (j *Journal) TurnEvents(ctx context.Context, turnID string) ([]*eventlogpb.
 	return j.turnEvents(ctx, turnID, false)
 }
 
+func (j *Journal) HasTurn(ctx context.Context, turnID string) (bool, error) {
+	return j.queryExists(ctx, "SELECT EXISTS(SELECT 1 FROM turn_boundary WHERE turn_id = ?)", turnID)
+}
+
 func (j *Journal) ownsBatch(ctx context.Context) bool {
 	batch, ok := ctx.Value(batchContextKey{}).(*journalBatch)
 	if !ok || batch.journal != j {
@@ -1132,7 +1117,8 @@ func (j *Journal) ownsBatch(ctx context.Context) bool {
 	return true
 }
 
-func (j *Journal) HasAdapterItem(ctx context.Context, adapterID, itemID string) (bool, error) {
+// queryExists runs a `SELECT EXISTS` query under the journal lock, taking it unless ctx's batch already holds it.
+func (j *Journal) queryExists(ctx context.Context, query string, args ...any) (bool, error) {
 	if !j.ownsBatch(ctx) {
 		j.mu.Lock()
 		defer j.mu.Unlock()
@@ -1141,13 +1127,14 @@ func (j *Journal) HasAdapterItem(ctx context.Context, adapterID, itemID string) 
 		return false, err
 	}
 	var exists bool
-	if err := j.conn.QueryRowContext(
-		ctx,
-		"SELECT EXISTS(SELECT 1 FROM adapter_item WHERE adapter_id = ? AND item_id = ?)", adapterID, itemID,
-	).Scan(&exists); err != nil {
+	if err := j.conn.QueryRowContext(ctx, query, args...).Scan(&exists); err != nil {
 		return false, err
 	}
 	return exists, nil
+}
+
+func (j *Journal) HasAdapterItem(ctx context.Context, adapterID, itemID string) (bool, error) {
+	return j.queryExists(ctx, "SELECT EXISTS(SELECT 1 FROM adapter_item WHERE adapter_id = ? AND item_id = ?)", adapterID, itemID)
 }
 
 func (j *Journal) RememberAdapterItem(ctx context.Context, adapterID, itemID string) (bool, error) {
@@ -1205,7 +1192,7 @@ func (j *Journal) NextAdapterBlock(ctx context.Context, adapterID, messageID str
 
 func (j *Journal) Seal(ctx context.Context, incarnationUID string) (uint64, error) {
 	if incarnationUID == "" {
-		return 0, errors.New("a journal seal requires a runner incarnation UID")
+		return 0, errors.New("a journal seal requires an Environment Runtime incarnation UID")
 	}
 	var cursor uint64
 	err := j.write(ctx, func(batch *journalBatch) error {
@@ -1243,7 +1230,7 @@ func (j *Journal) Seal(ctx context.Context, incarnationUID string) (uint64, erro
 
 func (j *Journal) Reopen(ctx context.Context, incarnationUID string) error {
 	if incarnationUID == "" {
-		return errors.New("journal reopening requires a runner incarnation UID")
+		return errors.New("journal reopening requires an Environment Runtime incarnation UID")
 	}
 	return j.write(ctx, func(batch *journalBatch) error {
 		if _, err := j.conn.ExecContext(ctx, "DELETE FROM seal"); err != nil {

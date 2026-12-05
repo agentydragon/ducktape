@@ -4,15 +4,15 @@ import (
 	"context"
 	"errors"
 	"net"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
-	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/environment_runtime_transport"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	"go.opentelemetry.io/otel/attribute"
@@ -30,7 +30,6 @@ const (
 	SandboxMetadata     = "agentplane-sandbox-uid"
 	IncarnationMetadata = "agentplane-incarnation-uid"
 	BootMetadata        = "agentplane-environment-runtime-boot-id"
-	EpochMetadata       = "agentplane-connection-epoch"
 
 	forwardHeartbeatInterval = 10 * time.Second
 	forwardWriteTimeout      = 10 * time.Second
@@ -54,44 +53,46 @@ type watch struct {
 	cancel         context.CancelFunc
 	sandboxUID     string
 	incarnationUID string
-	epoch          uint64
-	ready          bool
 }
 
-// Epoch is an opaque authorization result tied to one active state watch.
-type Epoch struct {
-	server *Server
-	watch  *watch
+// incarnation is the Runtime workload incarnation the Sandbox Controller bound. It is bound once per
+// process and never revoked.
+type incarnation struct {
+	sandboxUID     string
+	incarnationUID string
 }
 
-func (e *Epoch) Context() context.Context { return e.watch.ctx }
+// Authorization is an opaque admission fence for the Controller-bound Runtime
+// incarnation. Observer lifetimes do not revoke it.
+type Authorization struct {
+	server   *Server
+	identity *incarnation
+}
 
-func (e *Epoch) Number() uint64 { return e.watch.epoch }
+func (a *Authorization) SandboxUID() string { return a.identity.sandboxUID }
 
-func (e *Epoch) SandboxUID() string { return e.watch.sandboxUID }
-
-func (e *Epoch) IncarnationUID() string { return e.watch.incarnationUID }
+func (a *Authorization) IncarnationUID() string { return a.identity.incarnationUID }
 
 type Server struct {
 	environmentruntimepb.EnvironmentRuntimeServer
 
-	config Config
+	config      Config
+	harnessHost harnesshostpb.HarnessHostServer
 
-	mu                    sync.RWMutex
-	watch                 *watch
-	highestEpoch          uint64
-	highestSandboxUID     string
-	highestIncarnationUID string
+	adoptionMu          sync.Mutex
+	mu                  sync.RWMutex
+	boundIncarnationUID string
+	identity            *incarnation
 }
 
-func New(config Config, backend environmentruntimepb.EnvironmentRuntimeServer) *Server {
-	return &Server{config: config, EnvironmentRuntimeServer: backend}
+func New(config Config, backend environmentruntimepb.EnvironmentRuntimeServer, host harnesshostpb.HarnessHostServer) *Server {
+	return &Server{config: config, EnvironmentRuntimeServer: backend, harnessHost: host}
 }
 
 // Listen opens the configured authenticated control listener and registers the
-// Runner, executor stream, and standard gRPC health services.
+// Environment Runtime, HarnessHost, executor stream, and standard gRPC health services.
 func (s *Server) Listen(executor executorpb.ExecutorServer) (net.Listener, *grpc.Server, error) {
-	transportCredentials, err := s.config.Security.ServerCredentials(environmentruntimetransport.GatewayURI)
+	transportCredentials, err := s.config.Security.ServerCredentials(environmentruntimetransport.RuntimeProxyURI, environmentruntimetransport.SandboxControllerURI)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -118,70 +119,43 @@ func (s *Server) Listen(executor executorpb.ExecutorServer) (net.Listener, *grpc
 	healthServer := health.NewServer()
 	healthServer.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 	healthServer.SetServingStatus(environmentruntimepb.EnvironmentRuntime_ServiceDesc.ServiceName, grpc_health_v1.HealthCheckResponse_SERVING)
+	healthServer.SetServingStatus(harnesshostpb.HarnessHost_ServiceDesc.ServiceName, grpc_health_v1.HealthCheckResponse_SERVING)
 	healthServer.SetServingStatus(executorpb.Executor_ServiceDesc.ServiceName, grpc_health_v1.HealthCheckResponse_SERVING)
 	grpc_health_v1.RegisterHealthServer(server, healthServer)
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, s)
+	harnesshostpb.RegisterHarnessHostServer(server, s.harnessHost)
 	executorpb.RegisterExecutorServer(server, executor)
 	return listener, server, nil
 }
 
 func (s *Server) directWatchContext(req *environmentruntimepb.WatchStateRequest, parent context.Context) (*watch, error) {
-	if req == nil || req.SandboxUid == "" || req.IncarnationUid == "" || req.ConnectionEpoch == 0 {
-		return nil, status.Error(codes.InvalidArgument, "sandbox UID, incarnation UID, and nonzero connection epoch are required")
+	if req == nil || req.SandboxUid == "" || req.IncarnationUid == "" {
+		return nil, status.Error(codes.InvalidArgument, "sandbox UID and incarnation UID are required")
 	}
 	if req.SandboxUid != s.config.SandboxUID {
 		return nil, status.Error(codes.PermissionDenied, "watch request names another Sandbox")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if req.ConnectionEpoch < s.highestEpoch {
-		return nil, status.Error(codes.Aborted, "watch request has a stale connection epoch")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.identity == nil {
+		return nil, status.Error(codes.Unavailable, "Sandbox Controller has not bound the Runtime incarnation")
 	}
-	if req.ConnectionEpoch == s.highestEpoch && s.highestEpoch != 0 &&
-		(req.SandboxUid != s.highestSandboxUID || req.IncarnationUid != s.highestIncarnationUID) {
-		return nil, status.Error(codes.Aborted, "watch request changed identity without advancing the connection epoch")
-	}
-	if current := s.watch; current != nil {
-		if current.epoch == req.ConnectionEpoch {
-			return nil, status.Error(codes.AlreadyExists, "connection epoch already has a state observer")
-		}
-		if req.ConnectionEpoch > current.epoch {
-			current.cancel()
-		}
-	}
-	if req.ConnectionEpoch > s.highestEpoch {
-		s.highestEpoch = req.ConnectionEpoch
-		s.highestSandboxUID = req.SandboxUid
-		s.highestIncarnationUID = req.IncarnationUid
+	if req.IncarnationUid != s.boundIncarnationUID {
+		return nil, status.Error(codes.FailedPrecondition, "Gateway watch cannot replace the Runtime incarnation")
 	}
 	ctx, cancel := context.WithCancel(parent)
-	current := &watch{
-		ctx: ctx, cancel: cancel, sandboxUID: req.SandboxUid,
-		incarnationUID: req.IncarnationUid, epoch: req.ConnectionEpoch,
-	}
-	s.watch = current
-	return current, nil
-}
-
-func (s *Server) finishWatch(current *watch) {
-	s.mu.Lock()
-	if s.watch == current {
-		current.ready = false
-		s.watch = nil
-	}
-	s.mu.Unlock()
-	current.cancel()
+	return &watch{ctx: ctx, cancel: cancel, sandboxUID: req.SandboxUid, incarnationUID: req.IncarnationUid}, nil
 }
 
 // Authorize checks the authenticated peer and fencing metadata for a direct
 // control RPC or executor stream.
-func (s *Server) Authorize(ctx context.Context) (*Epoch, error) {
-	if err := s.authorizeGatewayPeer(ctx); err != nil {
+func (s *Server) Authorize(ctx context.Context) (*Authorization, error) {
+	if err := s.authorizeProxyPeer(ctx); err != nil {
 		return nil, err
 	}
 	values, ok := metadata.FromIncomingContext(ctx)
 	if !ok {
-		return nil, status.Error(codes.Unauthenticated, "Runner control metadata is required")
+		return nil, status.Error(codes.Unauthenticated, "Environment Runtime control metadata is required")
 	}
 	value := func(name string) (string, bool) {
 		return oneMetadataValue(values.Get(name))
@@ -189,65 +163,59 @@ func (s *Server) Authorize(ctx context.Context) (*Epoch, error) {
 	sandboxUID, sandboxOK := value(SandboxMetadata)
 	incarnationUID, incarnationOK := value(IncarnationMetadata)
 	bootID, bootOK := value(BootMetadata)
-	epochText, epochOK := value(EpochMetadata)
-	epoch, err := strconv.ParseUint(epochText, 10, 64)
-	if !sandboxOK || !incarnationOK || !bootOK || !epochOK || err != nil || epoch == 0 {
-		return nil, status.Error(codes.Unauthenticated, "Runner control metadata is incomplete or invalid")
+	if !sandboxOK || !incarnationOK || !bootOK {
+		return nil, status.Error(codes.Unauthenticated, "Environment Runtime control metadata is incomplete or invalid")
 	}
 	if sandboxUID != s.config.SandboxUID {
-		return nil, status.Error(codes.PermissionDenied, "Runner control metadata names another Sandbox")
+		return nil, status.Error(codes.PermissionDenied, "Environment Runtime control metadata names another Sandbox")
 	}
 	if s.config.IsClosing() {
-		return nil, status.Error(codes.Unavailable, "Runner is closing")
+		return nil, status.Error(codes.Unavailable, "Environment Runtime is closing")
 	}
-	s.mu.RLock()
-	current := s.watch
-	if current == nil || !current.ready || current.ctx.Err() != nil || current.sandboxUID != sandboxUID ||
-		current.incarnationUID != incarnationUID || current.epoch != epoch || bootID != s.config.BootID {
-		s.mu.RUnlock()
-		// A process restart can leave the Gateway briefly holding the previous boot's
-		// connection. Reject before admission with a retryable status.
-		return nil, status.Error(codes.Unavailable, "Runner control call is outside the current connection epoch")
-	}
-	s.mu.RUnlock()
-	return &Epoch{server: s, watch: current}, nil
-}
-
-// Validate rejects an authorization after its state watch has been superseded.
-func (s *Server) Validate(epoch *Epoch) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.validateLocked(epoch)
+	current := s.identity
+	if current == nil || current.sandboxUID != sandboxUID ||
+		current.incarnationUID != incarnationUID || bootID != s.config.BootID {
+		// A process restart can leave a caller briefly holding the previous boot's
+		// connection. Reject before admission with a retryable status.
+		return nil, status.Error(codes.Unavailable, "Environment Runtime control call does not match the current incarnation and boot ID")
+	}
+	return &Authorization{server: s, identity: current}, nil
 }
 
-// Admit keeps the authorized epoch current until the short admission callback finishes. A newer
-// Gateway observer cannot replace the watch between validation and publication of admitted work.
-func (s *Server) Admit(ctx context.Context, admit func(*Epoch) error) error {
-	epoch, err := s.Authorize(ctx)
+// Validate rejects an authorization that no longer belongs to this Runtime incarnation.
+func (s *Server) Validate(authorization *Authorization) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.validateLocked(authorization)
+}
+
+// Admit keeps the authorized incarnation current until the short admission callback finishes.
+func (s *Server) Admit(ctx context.Context, admit func(*Authorization) error) error {
+	authorization, err := s.Authorize(ctx)
 	if err != nil {
 		return err
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if err := s.validateLocked(epoch); err != nil {
-		return status.Error(codes.Unavailable, "Runner control call is outside the current connection epoch")
+	if err := s.validateLocked(authorization); err != nil {
+		return status.Error(codes.Unavailable, "Environment Runtime control call does not match the current incarnation")
 	}
-	return admit(epoch)
+	return admit(authorization)
 }
 
-func (s *Server) validateLocked(epoch *Epoch) error {
-	if epoch == nil || epoch.server != s || epoch.watch == nil {
-		return status.Error(codes.Aborted, "executor stream belongs to a stale connection epoch")
-	}
-	if s.watch != epoch.watch || !epoch.watch.ready || epoch.watch.ctx.Err() != nil {
-		return status.Error(codes.Aborted, "executor stream belongs to a stale connection epoch")
+func (s *Server) validateLocked(authorization *Authorization) error {
+	if authorization == nil || authorization.server != s || authorization.identity == nil ||
+		s.identity != authorization.identity {
+		return status.Error(codes.Aborted, "control authorization belongs to a stale Runtime incarnation")
 	}
 	return nil
 }
 
-func (s *Server) authorizeGatewayPeer(ctx context.Context) error {
-	if err := s.config.Security.AuthorizePeer(ctx, environmentruntimetransport.GatewayURI); err != nil {
-		return status.Error(codes.Unauthenticated, "Runner control peer is not authenticated as the Runner Gateway")
+func (s *Server) authorizeProxyPeer(ctx context.Context) error {
+	if err := s.config.Security.AuthorizePeer(ctx, environmentruntimetransport.RuntimeProxyURI); err != nil {
+		return status.Error(codes.Unauthenticated, "Runtime control peer is not an admitted Runtime proxy")
 	}
 	return nil
 }
@@ -263,41 +231,114 @@ func (s *Server) WatchState(
 	request *environmentruntimepb.WatchStateRequest,
 	server grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse],
 ) error {
-	if err := s.authorizeGatewayPeer(server.Context()); err != nil {
+	if request == nil {
+		return status.Error(codes.InvalidArgument, "watch request is required")
+	}
+	authorize := s.authorizeProxyPeer
+	if request.ObserveOnly {
+		authorize = s.authorizeControllerPeer
+	}
+	if err := authorize(server.Context()); err != nil {
 		return err
 	}
-	current, err := s.directWatchContext(request, server.Context())
+	var current *watch
+	var err error
+	if request.ObserveOnly {
+		current, err = s.passiveWatchContext(request, server.Context())
+	} else {
+		current, err = s.directWatchContext(request, server.Context())
+	}
 	if err != nil {
 		return err
 	}
-	defer s.finishWatch(current)
-	if err := s.config.AdoptIncarnation(current.ctx, current.incarnationUID); err != nil {
-		return err
-	}
-	if err := current.ctx.Err(); err != nil {
-		return status.FromContextError(err).Err()
-	}
-	if err := s.markWatchReady(current); err != nil {
-		return err
+	defer current.cancel()
+	if request.ObserveOnly {
+		if err := s.bindControllerWatch(current); err != nil {
+			return err
+		}
 	}
 	return s.forwardWatchState(
-		current.ctx,
+		current.ctx, authorize,
 		func() (*environmentruntimepb.WatchStateResponse, error) {
+			if err := s.validatePassiveWatch(current); err != nil {
+				return nil, err
+			}
 			facts, err := s.config.Facts()
 			if err != nil {
 				return nil, err
 			}
 			return &environmentruntimepb.WatchStateResponse{
 				SandboxUid: current.sandboxUID, IncarnationUid: current.incarnationUID,
-				EnvironmentRuntimeBootId: s.config.BootID, ConnectionEpoch: current.epoch, Facts: facts,
+				EnvironmentRuntimeBootId: s.config.BootID, Facts: facts,
 			}, nil
 		},
 		server.Send,
 	)
 }
 
+// Passive watches own only their stream context. In particular, finishing one
+// cannot cancel incarnation-bound admission or Executor work.
+func (s *Server) passiveWatchContext(req *environmentruntimepb.WatchStateRequest, parent context.Context) (*watch, error) {
+	if req.SandboxUid == "" || req.IncarnationUid == "" {
+		return nil, status.Error(codes.InvalidArgument, "observe-only watch requires sandbox UID and incarnation UID")
+	}
+	if req.SandboxUid != s.config.SandboxUID {
+		return nil, status.Error(codes.PermissionDenied, "watch request names another Sandbox")
+	}
+	ctx, cancel := context.WithCancel(parent)
+	return &watch{ctx: ctx, cancel: cancel, sandboxUID: req.SandboxUid, incarnationUID: req.IncarnationUid}, nil
+}
+
+func (s *Server) authorizeControllerPeer(ctx context.Context) error {
+	if err := s.config.Security.AuthorizePeer(ctx, environmentruntimetransport.SandboxControllerURI); err != nil {
+		return status.Error(codes.Unauthenticated, "observe-only peer is not authenticated as the Sandbox Controller")
+	}
+	return nil
+}
+
+func (s *Server) validatePassiveWatch(current *watch) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.boundIncarnationUID != "" && s.boundIncarnationUID != current.incarnationUID {
+		return status.Error(codes.FailedPrecondition, "watch cannot replace the Runtime incarnation")
+	}
+	return nil
+}
+
+func (s *Server) bindControllerWatch(current *watch) error {
+	// Only the authenticated Controller names this process's workload incarnation.
+	// Reserve it before the lifecycle callback: an uncertain adoption cannot let a
+	// delayed observer restore another UID. Reconnect may settle only the same UID.
+	s.adoptionMu.Lock()
+	defer s.adoptionMu.Unlock()
+	if err := current.ctx.Err(); err != nil {
+		return status.FromContextError(err).Err()
+	}
+	if err := s.validatePassiveWatch(current); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.boundIncarnationUID = current.incarnationUID
+	s.mu.Unlock()
+	if err := s.config.AdoptIncarnation(current.ctx, current.incarnationUID); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.identity == nil {
+		// Observer loss and another Gateway replica do not end identity-bound work.
+		// The caller stream and Runtime lifecycle retain their own cancellation.
+		s.identity = &incarnation{sandboxUID: current.sandboxUID, incarnationUID: current.incarnationUID}
+	}
+	s.mu.Unlock()
+	if err := current.ctx.Err(); err != nil {
+		return status.FromContextError(err).Err()
+	}
+	return nil
+}
+
 func (s *Server) forwardWatchState(
 	ctx context.Context,
+	authorize func(context.Context) error,
 	response func() (*environmentruntimepb.WatchStateResponse, error),
 	send func(*environmentruntimepb.WatchStateResponse) error,
 ) error {
@@ -308,7 +349,7 @@ func (s *Server) forwardWatchState(
 	stageSeen := false
 	forceHeartbeat := true
 	for {
-		if err := s.authorizeGatewayPeer(ctx); err != nil {
+		if err := authorize(ctx); err != nil {
 			return err
 		}
 		changed := s.config.Changes()
@@ -331,7 +372,7 @@ func (s *Server) forwardWatchState(
 		if forceHeartbeat || lastResponse == nil || !proto.Equal(lastResponse, current) {
 			if err := streaming.SendWithin(ctx, forwardWriteTimeout, send, current); err != nil {
 				if errors.Is(err, streaming.ErrSendTimeout) {
-					return status.Error(codes.DeadlineExceeded, "Runner state write timed out")
+					return status.Error(codes.DeadlineExceeded, "Environment Runtime state write timed out")
 				}
 				return err
 			}
@@ -367,16 +408,6 @@ func recordQuiesceStage(ctx context.Context, stage string) {
 	_, span := observability.Start(ctx, "agentplane.environment_runtime.quiesce_stage")
 	span.SetAttributes(attribute.String("agentplane.environment_runtime.quiesce.stage", stage))
 	span.End()
-}
-
-func (s *Server) markWatchReady(current *watch) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.watch != current || current.ctx.Err() != nil {
-		return status.Error(codes.Aborted, "watch was superseded before becoming ready")
-	}
-	current.ready = true
-	return nil
 }
 
 var _ environmentruntimepb.EnvironmentRuntimeServer = (*Server)(nil)

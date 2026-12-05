@@ -9,15 +9,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
-from dbus_next.aio import MessageBus
-from dbus_next.constants import PropertyAccess
-from dbus_next.service import ServiceInterface, dbus_property, method, signal as dbus_signal
+from dbus_fast.aio import MessageBus
+from dbus_fast.constants import PropertyAccess
+from dbus_fast.service import ServiceInterface, dbus_property, method, signal as dbus_signal
 from httpx_sse import ServerSentEvent, aconnect_sse
 from pydantic import ValidationError
 
 from aiquota.cache import QuotaCache
 from aiquota.config import DEFAULT_CONFIG_PATH, Config, load as load_config
 from aiquota.models import AllQuotas
+from aiquota.remote import LOCAL_PROTOCOL_ERROR_MESSAGE
 from aiquota.render.view_model import AllQuotasView, to_view
 from util.network_monitor import NetworkMonitor
 
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
     DBusString = str
     DBusDouble = float
 else:
-    # dbus-next 0.2.3 inspects runtime annotations for literal wire signatures;
+    # dbus-fast inspects runtime annotations for literal wire signatures;
     # type checkers need the alias to be `str` instead.
     DBusString = "s"
     DBusDouble = "d"
@@ -194,28 +195,34 @@ class QuotaDaemon:
 
     async def connect_once(self) -> None:
         url = self.config.remote_api.url
-        token = self.config.remote_api.bearer_token.get_secret_value() if self.config.remote_api.bearer_token else None
+        token = self.config.remote_api.bearer_token
         if not url:
             raise SSEProtocolError("AIQuota remote API URL is not configured")
-        if not token:
+        if token is None or not token.get_secret_value():
             raise SSEProtocolError("AIQuota remote API bearer token is not configured")
 
         timeout = httpx.Timeout(connect=10, read=READ_TIMEOUT_SECONDS, write=10, pool=10)
-        async with aconnect_sse(
-            self.http,
-            "GET",
-            f"{url.rstrip('/')}{EVENTS_PATH}",
-            headers={"Authorization": f"Bearer {token}", "Accept": "text/event-stream"},
-            timeout=timeout,
-        ) as source:
-            response = source.response
-            response.raise_for_status()
-            if "text/event-stream" not in response.headers.get("content-type", ""):
-                raise SSEProtocolError("AIQuota event endpoint did not return text/event-stream")
-            async for event in source.aiter_sse():
-                self.accept_event(event)
-        if not self.stop_event.is_set():
-            raise SSEProtocolError("AIQuota event stream ended")
+        try:
+            async with aconnect_sse(
+                self.http,
+                "GET",
+                f"{url.rstrip('/')}{EVENTS_PATH}",
+                headers={"Authorization": f"Bearer {token.get_secret_value()}", "Accept": "text/event-stream"},
+                timeout=timeout,
+            ) as source:
+                response = source.response
+                response.raise_for_status()
+                if "text/event-stream" not in response.headers.get("content-type", ""):
+                    raise SSEProtocolError("AIQuota event endpoint did not return text/event-stream")
+                async for event in source.aiter_sse():
+                    self.accept_event(event)
+        except httpx.LocalProtocolError:
+            pass
+        else:
+            if not self.stop_event.is_set():
+                raise SSEProtocolError("AIQuota event stream ended")
+            return
+        raise httpx.LocalProtocolError(LOCAL_PROTOCOL_ERROR_MESSAGE) from None
 
     async def stream_forever(self) -> None:
         try:
@@ -290,10 +297,12 @@ class QuotaDaemon:
 
 
 def _bounded_error(exc: Exception, token: str | None) -> str:
-    message = " ".join(str(exc).splitlines())
+    message = str(exc)
     if token:
         message = message.replace(token, "[redacted]")
-    return (message or type(exc).__name__)[:400]
+    message = " ".join(message.splitlines()).strip()
+    name = type(exc).__name__
+    return (f"{name}: {message}" if message else name)[:400]
 
 
 def _load_config(path: Path = DEFAULT_CONFIG_PATH) -> tuple[Config, str | None]:

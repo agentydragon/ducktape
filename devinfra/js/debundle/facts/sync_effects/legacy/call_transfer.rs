@@ -8,39 +8,53 @@
 //   `roots::body`'s flattened owner calls, `Executor::invoke_with_cells` and
 //   the application adapter's `ControlContext::unproved` remainder.
 
-use super::super::execution_index::{Call, CallKind, object_own_data_read_property};
 use super::super::interpreter::{EvaluatedCallOperands, Executor, Outcome, unknown};
-use super::super::runtime_heap::NativeIterableUse;
 use super::super::runtime_inference::CallTransfer;
-use super::super::value_model::{AbstractValue, CallSite, Context, ValueExpr, Values};
-use crate::execution_evidence::ExecutionOperation;
-use crate::facts::abstract_domain::value::{Kind, Value};
-use crate::reports::schema::NativeIntegrityGuard;
+use analysis_vocabulary::execution_evidence::ExecutionOperation;
+use analysis_vocabulary::value::{Kind, Value};
+use execution_index::intrinsic_roots::object_own_data_read_property;
+use execution_index::{Call, CallKind};
+use value_model::{AbstractValue, CallSite, Context, ValueExpr, Values};
+use world::allocation_transfer::NativeIterableUse;
 
 impl Executor<'_, '_> {
-    pub(in crate::facts::sync_effects) fn execute_call_transfer(
+    pub(crate) fn execute_call_transfer(
         &mut self,
         call: &Call,
         env: &Context,
         captures: &Context,
         outcome: &mut Outcome,
     ) -> CallTransfer {
-        if call.kind == CallKind::OpaqueExecution {
-            let fact = &self.inputs.facts[call.owner.0];
-            let mut reached: Values = env
-                .values()
-                .chain(captures.values())
-                .flatten()
-                .chain(
-                    fact.reads
-                        .eager
-                        .iter()
-                        .chain(&fact.reads.lazy)
-                        .filter_map(|binding| self.state.world.module.prefix_values.get(binding))
-                        .flatten(),
-                )
-                .cloned()
-                .collect();
+        let opaque_reach = match call.kind {
+            CallKind::OpaqueExecution => {
+                let fact = &self.inputs.facts[call.owner.0];
+                let reached = env
+                    .values()
+                    .chain(captures.values())
+                    .flatten()
+                    .chain(
+                        fact.reads
+                            .eager
+                            .iter()
+                            .chain(&fact.reads.lazy)
+                            .filter_map(|binding| {
+                                self.state.world.module.prefix_values.get(binding)
+                            })
+                            .flatten(),
+                    )
+                    .cloned()
+                    .collect();
+                Some(reached)
+            }
+            CallKind::Call if call.has_spread => {
+                // The canonical argument values are iterable capabilities, not
+                // the actual positional arguments. Evaluate the callee first,
+                // then retain the reached values for conservative fallback.
+                Some(self.evaluate(&call.callee, env, captures))
+            }
+            _ => None,
+        };
+        if let Some(mut reached) = opaque_reach {
             for argument in &call.args {
                 reached.extend(self.evaluate(argument, env, captures));
             }
@@ -48,23 +62,12 @@ impl Executor<'_, '_> {
             self.unsettle(&reached);
             self.promote_escaped_callbacks(&reached, outcome);
             self.invoke_possible_callbacks_at(&[reached], false, Some(call.span), outcome);
-            outcome.unsupported(ExecutionOperation::OpaqueExecution, call.owner, call.span);
-            outcome.unknown_call = true;
-            return CallTransfer::EffectsOnly;
-        }
-        if call.kind == CallKind::Call && call.has_spread {
-            // The canonical argument values are iterable capabilities, not
-            // the actual positional arguments. No exact local invocation can
-            // use them as though spreading had completed without effects.
-            let mut reached = self.evaluate(&call.callee, env, captures);
-            for argument in &call.args {
-                reached.extend(self.evaluate(argument, env, captures));
-            }
-            self.note_unknown_call(call);
-            self.unsettle(&reached);
-            self.promote_escaped_callbacks(&reached, outcome);
-            self.invoke_possible_callbacks_at(&[reached], false, Some(call.span), outcome);
-            outcome.unsupported(ExecutionOperation::OpaqueExecution, call.owner, call.span);
+            outcome.unsupported(
+                &self.inputs.metrics,
+                ExecutionOperation::OpaqueExecution,
+                call.owner,
+                call.span,
+            );
             outcome.unknown_call = true;
             return CallTransfer::EffectsOnly;
         }
@@ -121,7 +124,12 @@ impl Executor<'_, '_> {
             if self.state.array_iteration_depth > 0 {
                 self.state.array_iteration_unsupported = true;
             }
-            outcome.unsupported(ExecutionOperation::MemberRead, call.owner, call.span);
+            outcome.unsupported(
+                &self.inputs.metrics,
+                ExecutionOperation::MemberRead,
+                call.owner,
+                call.span,
+            );
             return CallTransfer::EffectsOnly;
         }
         if matches!(
@@ -172,6 +180,7 @@ impl Executor<'_, '_> {
             self.invoke_possible_callbacks_at(&[values], false, Some(call.span), outcome);
             self.note_unknown_call(call);
             outcome.unsupported(
+                &self.inputs.metrics,
                 match call.kind {
                     CallKind::InProtocol => ExecutionOperation::MembershipProtocol,
                     CallKind::InstanceOfProtocol => ExecutionOperation::InstanceOfProtocol,
@@ -184,23 +193,6 @@ impl Executor<'_, '_> {
             return CallTransfer::EffectsOnly;
         }
         if call.kind == CallKind::LocalMemberRead {
-            if let Some(premise) = self
-                .inputs
-                .index
-                .primitive_class_key_read_premise(call.span)
-            {
-                self.record_proof_dependencies(
-                    NativeIntegrityGuard::NativeCallIdentity,
-                    &premise.dependencies,
-                );
-                self.observations
-                    .record_inference_use(premise.inference_use);
-                // Data and primitive do not imply a constant property value.
-                // Keep its external heap observation on the ordinary timeline.
-                outcome.effects.heap_contents.opaque = true;
-                outcome.effects.heap_contents.observes_external_heap = true;
-                return CallTransfer::EffectsOnly;
-            }
             if self.native_member_lookup_is_data(&call.callee, Some(call.span.lo.0)) {
                 return CallTransfer::EffectsOnly;
             }
@@ -225,7 +217,12 @@ impl Executor<'_, '_> {
                 self.promote_escaped_callbacks(&selected, outcome);
                 self.invoke_possible_callbacks_at(&[selected], false, Some(call.span), outcome);
                 self.note_unknown_call(call);
-                outcome.unsupported(ExecutionOperation::MemberRead, call.owner, call.span);
+                outcome.unsupported(
+                    &self.inputs.metrics,
+                    ExecutionOperation::MemberRead,
+                    call.owner,
+                    call.span,
+                );
                 outcome.unknown_call = true;
                 return CallTransfer::EffectsOnly;
             }
@@ -233,6 +230,11 @@ impl Executor<'_, '_> {
                 unreachable!()
             };
             let values = self.evaluate(receiver, env, captures);
+            let private_own_field =
+                self.private_own_field_read(receiver, property.as_deref(), call, &values);
+            if !private_own_field {
+                self.publish_accessor_receivers(&values, call.span);
+            }
             if values.iter().any(|value| {
                 matches!(value, AbstractValue::Value(Value::Top))
                     || matches!(value,
@@ -329,7 +331,23 @@ impl Executor<'_, '_> {
                 if self.state.array_iteration_depth > 0 {
                     self.state.array_iteration_unsupported = true;
                 }
-                outcome.unsupported(ExecutionOperation::MemberRead, call.owner, call.span);
+                outcome.unsupported(
+                    &self.inputs.metrics,
+                    ExecutionOperation::MemberRead,
+                    call.owner,
+                    call.span,
+                );
+            } else if private_own_field
+                && accessor_getters.is_empty()
+                && self
+                    .inputs
+                    .index
+                    .unconditionally_evaluated_member_read(call)
+            {
+                outcome
+                    .effects
+                    .proven_private_own_field_reads
+                    .push((call.owner, call.span));
             }
             return CallTransfer::EffectsOnly;
         }
@@ -341,7 +359,12 @@ impl Executor<'_, '_> {
             if self.state.array_iteration_depth > 0 {
                 self.state.array_iteration_unsupported = true;
             }
-            outcome.unsupported(ExecutionOperation::ObjectSpread, call.owner, call.span);
+            outcome.unsupported(
+                &self.inputs.metrics,
+                ExecutionOperation::ObjectSpread,
+                call.owner,
+                call.span,
+            );
             outcome.unknown_call = true;
             self.note_unknown_call(call);
             self.promote_escaped_callbacks(&values, outcome);
@@ -360,7 +383,12 @@ impl Executor<'_, '_> {
                 outcome.effect_coverage.compose(&receipt.coverage);
                 return CallTransfer::EffectsOnly;
             }
-            outcome.unsupported(ExecutionOperation::ArraySpread, call.owner, call.span);
+            outcome.unsupported(
+                &self.inputs.metrics,
+                ExecutionOperation::ArraySpread,
+                call.owner,
+                call.span,
+            );
             outcome.unknown_call = true;
             self.note_unknown_call(call);
             // Consuming a custom iterator can execute deferred generator bodies.
@@ -392,7 +420,12 @@ impl Executor<'_, '_> {
             // synchronous call and expose callbacks carried by the operand;
             // this covers both the exotic and ordinary conversion paths
             // without assuming which method succeeds first.
-            outcome.unsupported(ExecutionOperation::ImplicitCoercion, call.owner, call.span);
+            outcome.unsupported(
+                &self.inputs.metrics,
+                ExecutionOperation::ImplicitCoercion,
+                call.owner,
+                call.span,
+            );
             outcome.unknown_call = true;
             self.note_unknown_call(call);
             // A conversion property may be an accessor that returns a

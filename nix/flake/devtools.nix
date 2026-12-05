@@ -1,17 +1,28 @@
 {
+  checkov,
   pkgs,
   pkgsUnstable,
   ducktapePkgs,
   ruffLatest,
+  rustToolchain,
 }:
 
 let
+  llvmAddr2line = pkgs.llvmPackages.bintools-unwrapped;
   # The BuildBuddy runner VM drives Bazel CI; Bazel actions run in the separate
   # RBE container image. These are the only Nix tools its scripts need.
   buildBuddyRunnerPackages = {
     inherit (ducktapePkgs) bb;
-    inherit (pkgs) bazelisk;
+    inherit (pkgs)
+      bazelisk
+      time
+      valgrind
+      ;
     bazelDiff = ducktapePkgs.bazel-diff;
+    # Optional Debundle profiling runs on the outer BuildBuddy VM, never in
+    # the RBE action container. perf permissions are checked by the workflow.
+    inherit (pkgs.linuxPackages) perf;
+    inherit llvmAddr2line;
   };
   buildBuddyRunnerTools = builtins.attrValues buildBuddyRunnerPackages;
 
@@ -35,12 +46,8 @@ let
     ducktapePkgs.prettier
     pkgs.kubeconform
     pkgs.tflint
-    pkgs.checkov
-    # TODO: Consider a rustfmt-only package here, preserving cargo-fmt in
-    # developer shells. Deferred: the container spike did not show enough
-    # setup-time benefit to justify the extra packaging complexity.
-    # Evidence and prototype: https://github.com/agentydragon/ducktape/pull/9220
-    pkgs.rustfmt
+    checkov
+    rustToolchain.rustfmt
     pkgs.ansible
   ];
 
@@ -54,32 +61,29 @@ let
   # See devinfra/claude/docs/devtools-closure-size.md for details.
   # Packages only needed by local development or cluster operations.
   localOnlyPackages = [
+    # cargo-fmt is included with rustfmt but requires cargo on PATH.
+    rustToolchain.cargo
     # Anthropic CLI (`ant`): Claude API / Managed Agents control plane, for
     # running `ant beta:*` (haku/runtime/x/managed_agent/self_hosted). Not included in the BuildBuddy Remote Runner toolset.
     ducktapePkgs.anthropic-cli
-    # Materialize the runner-layering spike's read-only tools and harness filesystems for its
-    # local Firecracker probe; this is not used by Bazel actions or CI.
-    pkgs.squashfsTools
   ]
   ++ [
-    # llvm-addr2line: drop-in for GNU addr2line used by `perf report` for
-    # inline-frame symbolization. 10-50x faster on Rust DWARF and keeps a
-    # persistent symbol cache across queries from the same process; the
-    # debundle perf-profile wrapper (devinfra/js/debundle/pipeline.bzl)
-    # prepends a shim that aliases addr2line -> llvm-addr2line when it is
-    # on PATH.
-    pkgs.llvmPackages.bintools-unwrapped
-    # Cluster/infra CLIs (formerly cluster/shell.nix). Used for Talos,
-    # Route 53, Nebula PKI, policy validation, and bare-metal provisioning.
+    # Keep the symbolizer available in local dev shells as well as the runner.
+    llvmAddr2line
+    # Cluster/infra CLIs. Used for Talos, Route 53, Nebula PKI, policy
+    # validation, and bare-metal provisioning.
     pkgsUnstable.talosctl
-    pkgs.qemu_kvm # Disposable Talos disk-layout and storage rehearsals on existing hosts
     pkgs.awscli2 # AWS CLI for Route 53 management
     pkgs.hcloud # Price-comparison helper only; cluster bootstrap does not consume HCloud creds
     pkgs.kyverno # Policy engine CLI (validate manifests, test policies)
     pkgs.kubevirt # virtctl for KubeVirt VM consoles and lifecycle operations
     pkgs.nebula # Nebula mesh overlay (nebula-cert for PKI management)
     pkgs.ovhcloud-cli # OVH API CLI (Kimsufi server inventory, boot, IPMI)
-    pkgs.python314Packages.ovh # OVH Python client for ad-hoc API scripts
+    # Give the bootstrap provisioner a Python interpreter with the OVH client,
+    # independent of which other Python interpreter appears first on PATH.
+    (pkgs.writeShellScriptBin "ovh-python" ''
+      exec ${pkgs.python314.withPackages (ps: [ ps.ovh ])}/bin/python3 "$@"
+    '')
   ];
   # System libraries matching the RBE container image (devinfra/buildbuddy/images/rbe/Dockerfile).
   systemLibs = import ../packages/system-libs.nix { inherit pkgs; };
@@ -103,7 +107,6 @@ let
     pkgs.opentofu
     pkgs.sops
     pkgs.ssh-to-age
-    buildBuddyRunnerPackages.bazelDiff
   ];
   # Rust claude-hook is the active hook/shim implementation. The statusline
   # remains Python and is exposed separately as `claude-statusline`.

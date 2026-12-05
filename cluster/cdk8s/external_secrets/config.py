@@ -20,7 +20,6 @@ from external_secret_store_crds.io.external_secrets import ClusterSecretStoreSpe
 
 from cluster.cdk8s import external_creds
 from cluster.cdk8s.external_secrets.kubernetes_store import ESO_SERVICE_ACCOUNT, cluster_secret_store
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 
 NAME = "external-secrets-config"
@@ -59,7 +58,7 @@ def chart(app: App) -> Chart:
     # ESO rather than the reflector annotations on the source Secret: the source is
     # SOPS-encrypted to the cluster key only, and an agent without that key cannot
     # re-MAC an annotation edit — a scoped store is the distribution path that agents
-    # can author (cluster/AGENTS.md § Annotating a SOPS-encrypted Secret).
+    # can author (cluster/AGENTS.md § Secrets).
     #
     # activitywatch holds two Secrets: the read token (mirrored here) and the write
     # token (never mirrored anywhere — a namespace on this list can pull either, so
@@ -99,8 +98,7 @@ def chart(app: App) -> Chart:
     # Before adding a namespace, check what it actually needs. A namespace that only wants
     # the forgejo-images-creds pull secret belongs on the scoped
     # kubernetes-forgejo-images-secret-store instead — that grants one dockerconfigjson,
-    # where an entry here grants every Secret in flux-system. osm-mcp was on this
-    # list for exactly that reason and has moved.
+    # where an entry here grants every Secret in flux-system.
     _store(
         chart,
         "kubernetes-flux-system-secret-store",
@@ -114,11 +112,9 @@ def chart(app: App) -> Chart:
         remote_namespace="flux-system",
     )
     # Every namespace that pulls a private git.allegedly.works/ducktape-ci/* image reads
-    # the source Secret through here via its own ExternalSecret (named
-    # forgejo-images-creds-eso.yaml, next to that namespace's other manifests) — this
-    # replaced the old emberstack-reflector fan-out on
-    # cluster/k8s/forgejo-images/registry-creds.sops.yaml, which required SOPS-decrypting a
-    # shared ciphertext file to add a namespace. Keep this list to genuine consumers.
+    # the source Secret through here via its own ExternalSecret
+    # (`pull_credentials.forgejo_images_creds_external_secret`). Keep this list to genuine
+    # consumers.
     _store(
         chart,
         "kubernetes-forgejo-images-secret-store",
@@ -128,6 +124,8 @@ def chart(app: App) -> Chart:
             "agentplane-staging",
             "agents-infra",
             "airlock",
+            "attendant",
+            "buildbuddy-executor",  # prebuilt KVM worker containerDisks
             "claude-session-sync",
             "cli-proxy-api",
             "cpap-sync",
@@ -145,11 +143,13 @@ def chart(app: App) -> Chart:
             "matrix",
             "monitoring",
             "nix-cache",
+            "ollama",
             "plaid-mcp",
             "platform-sessions",  # gaffer-private; ESO lives in that repo's k8s/
             "props",
             "public-coder-agent",
             "quest-diagnostics",  # gaffer-private; ESO lives in that repo's k8s/
+            "roaming-node-controller",
             "sdr",
             "session-backup",
             "ssh-mcp",
@@ -163,17 +163,3 @@ def chart(app: App) -> Chart:
         remote_namespace="forgejo-images",
     )
     return chart
-
-
-def external_secrets_config(
-    chart: Chart, directory: RenderedDirectory, external_secrets_operator: Kustomization
-) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        NAME,
-        directory,
-        interval="10m0s",
-        retry_interval="30s",
-        timeout="5m0s",
-        depends_on=[flux_kustomization_depends_on(external_secrets_operator)],
-    )

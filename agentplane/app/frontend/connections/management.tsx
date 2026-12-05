@@ -1,12 +1,10 @@
 import { Alert, Button, Group, Select, Stack, Table, Text } from "@mantine/core";
 import "./management.css";
-import { type StreamConnection } from "../stream_reader";
 import { Fragment, type JSX, useCallback, useEffect, useState } from "react";
 
-import { displayableError, HttpError } from "../client";
-import { isEligibleCaller, serviceAccountKey } from "./service_accounts";
+import { displayableError, HttpError } from "../transport/client";
 import {
-  connectionServiceAccounts,
+  connectionIdentities,
   listConnections,
   readConnectionWatchFrame,
   rebindConnection,
@@ -14,16 +12,31 @@ import {
   unbindConnection,
 } from "./connection_service_client";
 
-import { followWatch } from "../watch_stream";
+import {
+  useWatchCollection,
+  type CollectionConfig,
+  type CollectionFrame,
+  type CollectionWatchHandlers,
+} from "../transport/watch_collection";
+import { followWatch } from "../transport/watch_stream";
 
 import { CallerGrants } from "./caller_grants";
-import { InlineName } from "../inline_name";
-import { GrantStatus, type Connection } from "../../../mcp_edge/connection_service_pb";
-import type { ServiceAccount } from "../../../proto/identity_pb";
+import { InlineName } from "../ui/inline_name";
+import {
+  GrantStatus,
+  type Connection,
+  type ConnectionChunk,
+} from "../../../mcp_edge/api/connection/connection_service_pb";
+import { Code } from "../../../proto/google/rpc/code_pb";
+import type { Identity } from "../../../proto/identity_pb";
 
 type Grant = Connection["grants"][number];
 
-/** The grant a row's Client/Service account columns describe: the connection's latest revision. */
+function identityKey(identity: Identity): string {
+  return `${identity.name}/${identity.uid}`;
+}
+
+/** The grant described by a row: the connection's latest revision. */
 function currentGrant(connection: Connection): Grant | undefined {
   return connection.grants.reduce<Grant | undefined>(
     (latest, grant) => (latest === undefined || grant.revision > latest.revision ? grant : latest),
@@ -31,62 +44,35 @@ function currentGrant(connection: Connection): Grant | undefined {
   );
 }
 
+const CONNECTIONS: CollectionConfig<Connection, never> = { kind: "Connection", key: (row) => row.id };
+
+function followConnections(
+  handlers: CollectionWatchHandlers<CollectionFrame<Connection, ConnectionChunk, never>>
+): () => void {
+  return followWatch("/upstream/connections/v1/operator/connections:watch", {
+    ...handlers,
+    onFrame: (value) => handlers.onFrame(readConnectionWatchFrame(value).frame),
+  });
+}
+
+const connectionChunk = (chunk: ConnectionChunk): Connection[] => chunk.connections;
+
 export function Connections(): JSX.Element {
-  const [expandedGrants, setExpandedGrants] = useState<string | null>(null);
-  const [snapshot, setRows] = useState<Connection[] | null>(null);
-  const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
-  const rows = snapshot ?? [];
-  const loaded = snapshot !== null;
-  const [accounts, setAccounts] = useState<ServiceAccount[]>([]);
+  const { items, connection, replace, reset } = useWatchCollection(CONNECTIONS, followConnections, connectionChunk);
+  const rows = items ?? [];
+  const loaded = items !== null;
+  const [identities, setIdentities] = useState<Identity[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unlinking, setUnlinking] = useState<Connection | null>(null);
+  const [expandedGrants, setExpandedGrants] = useState<string | null>(null);
   const [rebinding, setRebinding] = useState<{ row: Connection; target: string; confirm: boolean } | null>(null);
 
-  useEffect(() => {
-    let snapshot: Connection[] = [];
-    let readingSnapshot = false;
-    return followWatch("/upstream/connections/v1/operator/connections:watch", {
-      onOpen: () => {
-        snapshot = [];
-        readingSnapshot = true;
-      },
-      onFrame: (value) => {
-        const frame = readConnectionWatchFrame(value);
-        switch (frame.kind) {
-          case "snapshot":
-            if (!readingSnapshot) throw new Error("ConnectionService sent a snapshot outside its initial replay");
-            snapshot.push(...frame.connections);
-            return;
-          case "snapshot_complete":
-            if (!readingSnapshot) throw new Error("ConnectionService completed a snapshot that was not open");
-            readingSnapshot = false;
-            setRows(snapshot);
-            return;
-          case "upsert":
-            if (readingSnapshot) throw new Error("ConnectionService sent an update before completing its snapshot");
-            setRows((current) => {
-              if (current === null) return [frame.connection];
-              const found = current.some((row) => row.id === frame.connection.id);
-              return found
-                ? current.map((row) => (row.id === frame.connection.id ? frame.connection : row))
-                : [...current, frame.connection];
-            });
-            return;
-          case "reconnect_required":
-            // The frame is followed by EOF; followWatch reopens with a fresh snapshot.
-            return;
-        }
-      },
-      onConnection: setConnection,
-    });
-  }, [setRows]);
-
   const load = useCallback(async (): Promise<void> => {
-    const [connections, callers] = await Promise.all([listConnections(), connectionServiceAccounts()]);
-    setRows(connections);
-    setAccounts(callers);
-  }, [setRows]);
+    const [connections, liveIdentities] = await Promise.all([listConnections(), connectionIdentities()]);
+    reset(connections);
+    setIdentities(liveIdentities);
+  }, [reset]);
 
   const refresh = useCallback(async (): Promise<void> => {
     setBusy(true);
@@ -106,12 +92,6 @@ export function Connections(): JSX.Element {
     void refresh();
   }, [refresh]);
 
-  function replaceRow(updated: Connection): void {
-    setRows((current) => current?.map((row) => (row.id === updated.id ? updated : row)) ?? null);
-  }
-
-  /** After a 409, the Connection having changed since it was read: load its latest state and say so
-   * with `advice`. The change is never retried. */
   async function reloadAfterConflict(advice: string): Promise<void> {
     try {
       await load();
@@ -123,74 +103,60 @@ export function Connections(): JSX.Element {
     }
   }
 
-  async function rename(row: Connection, name: string | null): Promise<void> {
-    // A Connection always has a name: a blank one leaves the stored name standing.
-    if (name === null) return;
+  async function mutateConnection(
+    mutate: () => Promise<Connection>,
+    conflictAdvice: string,
+    dismissConfirmation?: () => void
+  ): Promise<void> {
     setBusy(true);
     try {
-      replaceRow(await renameConnection(row, name));
+      const updated = await mutate();
+      replace(updated);
+      dismissConfirmation?.();
       setError(null);
     } catch (failure) {
-      if (failure instanceof HttpError && failure.status === 409) {
-        await reloadAfterConflict("Latest state loaded; review it before renaming again.");
+      if (failure instanceof HttpError && failure.code === Code.ABORTED) {
+        dismissConfirmation?.();
+        await reloadAfterConflict(conflictAdvice);
       } else {
         setError(displayableError(failure));
       }
     } finally {
       setBusy(false);
     }
+  }
+
+  async function rename(row: Connection, name: string | null): Promise<void> {
+    // A Connection always has a name: a blank one leaves the stored name standing.
+    if (name === null) return;
+    await mutateConnection(() => renameConnection(row, name), "Latest state loaded; review it before renaming again.");
   }
 
   async function confirmRebind(): Promise<void> {
     if (rebinding === null) return;
-    const target = accounts.find((account) => serviceAccountKey(account) === rebinding.target);
+    const target = identities.find((identity) => identityKey(identity) === rebinding.target);
     if (!target) {
-      setError("Selected ServiceAccount is no longer eligible. Refresh before retrying.");
+      setError("Selected Identity is no longer live. Refresh before retrying.");
       return;
     }
-    setBusy(true);
-    try {
-      replaceRow(await rebindConnection(rebinding.row, target));
-      setRebinding(null);
-      setError(null);
-    } catch (failure) {
-      if (failure instanceof HttpError && failure.status === 409) {
-        setRebinding(null);
-        await reloadAfterConflict("Review its new binding before trying again.");
-      } else {
-        setError(displayableError(failure));
-      }
-    } finally {
-      setBusy(false);
-    }
+    await mutateConnection(
+      () => rebindConnection(rebinding.row, target),
+      "Review its new binding before trying again.",
+      () => setRebinding(null)
+    );
   }
 
   async function confirmUnlink(): Promise<void> {
     if (unlinking === null) return;
-    setBusy(true);
-    try {
-      replaceRow(await unbindConnection(unlinking));
-      setUnlinking(null);
-      setError(null);
-    } catch (failure) {
-      if (failure instanceof HttpError && failure.status === 409) {
-        setUnlinking(null);
-        await reloadAfterConflict("Latest state loaded; review it before trying again.");
-      } else {
-        setError(displayableError(failure));
-      }
-    } finally {
-      setBusy(false);
-    }
+    await mutateConnection(
+      () => unbindConnection(unlinking),
+      "Latest state loaded; review it before trying again.",
+      () => setUnlinking(null)
+    );
   }
 
   return (
     <Stack>
-      <Text c="dimmed" size="sm">
-        Named external clients and the ServiceAccount they currently act as. Changing an account keeps existing client
-        tokens usable for future requests; already-submitted Actions retain their original authority. Unlink revokes
-        access without stopping already claimed work.
-      </Text>
       {connection.phase === "reconnecting" && (
         <Text role="status">Connection lost; showing last OAuth clients. Reconnecting…</Text>
       )}
@@ -206,15 +172,20 @@ export function Connections(): JSX.Element {
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Client</Table.Th>
-              <Table.Th>Service account</Table.Th>
+              <Table.Th>Identity</Table.Th>
               <Table.Th />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {rows.map((row) => {
               const grant = currentGrant(row);
-              const currentKey = row.boundCaller ? serviceAccountKey(row.boundCaller) : null;
+              const currentKey = row.boundIdentity ? identityKey(row.boundIdentity) : null;
               const selected = rebinding?.row.id === row.id ? rebinding.target : currentKey;
+              const currentIdentityIsLive =
+                row.boundIdentity !== undefined &&
+                identities.some(
+                  (identity) => identity.name === row.boundIdentity?.name && identity.uid === row.boundIdentity?.uid
+                );
               return (
                 <Fragment key={row.id}>
                   <Table.Tr data-connection-id={row.id}>
@@ -235,43 +206,51 @@ export function Connections(): JSX.Element {
                       </Text>
                     </Table.Td>
                     <Table.Td>
-                      {row.boundCaller ? (
+                      {row.boundIdentity ? (
                         <Stack gap={2}>
                           <Text className="agentplane-connection-mobile-label" size="xs" fw={600}>
-                            Service account
+                            Identity
                           </Text>
                           <Select
-                            aria-label={`Service account for ${row.displayName}`}
+                            aria-label={`Identity for ${row.displayName}`}
                             value={selected}
                             onChange={(value) => {
                               if (value) setRebinding({ row, target: value, confirm: false });
                             }}
                             data={[
-                              ...accounts.map((account) => ({
-                                value: serviceAccountKey(account),
-                                label: serviceAccountKey(account),
+                              ...identities.map((identity) => ({
+                                value: identityKey(identity),
+                                label: `${identity.name} · UID ${identity.uid}`,
                               })),
-                              ...(!isEligibleCaller(row.boundCaller, accounts)
-                                ? [{ value: currentKey!, label: currentKey!, disabled: true }]
+                              ...(row.boundIdentity && !currentIdentityIsLive
+                                ? [
+                                    {
+                                      value: currentKey!,
+                                      label: `${row.boundIdentity.name} · UID ${row.boundIdentity.uid} (not live)`,
+                                      disabled: true,
+                                    },
+                                  ]
                                 : []),
                             ]}
                             disabled={busy}
                             size="xs"
-                            className="agentplane-connection-account-select"
+                            className="agentplane-connection-identity-select"
                           />
-                          <Button
-                            size="compact-xs"
-                            variant="subtle"
-                            aria-expanded={expandedGrants === row.id}
-                            aria-controls={`caller-grants-${row.id}`}
-                            onClick={() => setExpandedGrants(expandedGrants === row.id ? null : row.id)}
-                          >
-                            {expandedGrants === row.id ? "Hide grants" : "View grants"}
-                          </Button>
-                          {!isEligibleCaller(row.boundCaller, accounts) && (
+                          {row.boundIdentity && !currentIdentityIsLive && (
                             <Text size="xs" c="orange">
-                              ServiceAccount not labeled as an Action caller
+                              Bound Identity is missing, deleting, or has been replaced
                             </Text>
+                          )}
+                          {currentIdentityIsLive && (
+                            <Button
+                              size="xs"
+                              variant="subtle"
+                              aria-expanded={expandedGrants === row.id}
+                              aria-controls={`caller-grants-${row.id}`}
+                              onClick={() => setExpandedGrants(expandedGrants === row.id ? null : row.id)}
+                            >
+                              {expandedGrants === row.id ? "Hide grants" : "View grants"}
+                            </Button>
                           )}
                           {rebinding?.row.id === row.id && rebinding.target !== currentKey && !rebinding.confirm && (
                             <Group gap="xs">
@@ -288,11 +267,11 @@ export function Connections(): JSX.Element {
                             </Group>
                           )}
                           {rebinding?.confirm && rebinding.row.id === row.id && (
-                            <Alert color="orange" title={`Change ${row.displayName}'s ServiceAccount?`}>
+                            <Alert color="orange" title={`Change ${row.displayName}'s Identity?`}>
                               <Text size="sm">
-                                Existing client tokens will act as {rebinding.target} on future requests. Pending
-                                Actions admitted under the previous account will not be silently upgraded; already
-                                claimed executions continue.
+                                Existing client tokens will act as Identity {rebinding.target} on future requests.
+                                Historical grant and consent records stay unchanged. Pending Actions are not rewritten;
+                                already claimed executions continue.
                               </Text>
                               <Group mt="xs">
                                 <Button size="xs" variant="subtle" disabled={busy} onClick={() => setRebinding(null)}>
@@ -306,16 +285,14 @@ export function Connections(): JSX.Element {
                           )}
                         </Stack>
                       ) : (
-                        "—"
+                        <Text c="dimmed">Unbound</Text>
                       )}
                     </Table.Td>
                     <Table.Td>
                       {unlinking?.id === row.id ? (
                         <Alert color="orange" title={`Unlink ${row.displayName}?`}>
                           <Text size="sm">
-                            Revoke this Connection’s active and pending grants. Its name, immutable IDs, and grant
-                            history remain. Already claimed executions are not stopped. Fresh authorization is required
-                            to regain access.
+                            Revokes access until the client is authorized again. Work already claimed will continue.
                           </Text>
                           <Group mt="xs" justify="flex-end">
                             <Button variant="subtle" size="xs" disabled={busy} onClick={() => setUnlinking(null)}>
@@ -341,11 +318,14 @@ export function Connections(): JSX.Element {
                       )}
                     </Table.Td>
                   </Table.Tr>
-                  {expandedGrants === row.id && row.boundCaller && (
+                  {expandedGrants === row.id && row.boundIdentity && currentIdentityIsLive && (
                     <Table.Tr>
                       <Table.Td colSpan={3}>
                         <div id={`caller-grants-${row.id}`}>
-                          <CallerGrants key={currentKey} account={row.boundCaller} />
+                          <CallerGrants
+                            key={`${row.boundIdentity.name}/${row.boundIdentity.uid}`}
+                            identity={row.boundIdentity}
+                          />
                         </div>
                       </Table.Td>
                     </Table.Tr>

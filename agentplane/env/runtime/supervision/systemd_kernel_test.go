@@ -15,15 +15,16 @@ import (
 	"testing"
 	"time"
 
+	systemdops "github.com/agentydragon/ducktape/agentplane/env/runtime/supervision/internal/systemd"
 	systemd "github.com/coreos/go-systemd/v22/dbus"
 	"github.com/cosi-project/runtime/pkg/controller/runtime"
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/godbus/dbus/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -37,7 +38,13 @@ type heldSystemdLaunch struct {
 	release    chan bool
 }
 
-// This target runs before Runner in one ordinary VM guest. Session setup tests cover
+type systemdExec struct {
+	Path      string
+	Arguments []string
+	Flags     []string
+}
+
+// This target runs before the Environment Runtime in one ordinary VM guest. Session setup tests cover
 // workspace creation, credentials, kernel budgets and detached-child fencing through
 // the public protocol; these checks need private injection or direct supervisor access.
 // It is deliberately excluded from supervision_test: no fake manager establishes these claims.
@@ -50,8 +57,8 @@ func TestSystemdKernelFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	config, sandboxUID := loadSystemdProofConfiguration(t)
-	if config.Environment.Kind != "vm" {
-		t.Fatal("systemd proof requires VM configuration")
+	if config.Environment.Supervision != "systemd" {
+		t.Fatalf("systemd proof requires environment.supervision=systemd, got %q", config.Environment.Supervision)
 	}
 	launcher := &SystemdLauncher{
 		Slice: WorkloadSlice, AgentUID: config.Environment.AgentUID, AgentGID: config.Environment.AgentGID,
@@ -64,9 +71,7 @@ func TestSystemdKernelFixture(t *testing.T) {
 		return job, err
 	}
 	stateDir := "/state/testing/supervision/proof"
-	runtimeOwner := SystemdOwner{
-		Unit: "agentplane-environment-runtime.service", LifetimeDirectory: "/run/agentplane-environment-runtime-lifetime", ScopeID: SystemdEnvironmentRuntimeScopeID,
-	}
+	runtimeOwner := RuntimeOwner(SystemdEnvironmentRuntimeScopeID)
 	supervisor := reconcileKernelSystemdScope(t, launcher, stateDir, sandboxUID, runtimeOwner)
 	// These cases deliberately inject stale markers and uncertain launch replies.
 	if err := launcher.configureScope(stateDir, sandboxUID, runtimeOwner); err != nil {
@@ -89,16 +94,24 @@ func TestSystemdKernelFixture(t *testing.T) {
 	defer cancelConnection()
 	defer conn.Close()
 
-	t.Run("stale_runner_invocation_cannot_execute", func(t *testing.T) {
+	t.Run("command_release_preserves_detached_child_until_owner_shutdown", func(t *testing.T) {
+		commandLauncher := *launcher
+		commandLauncher.Slice = CommandSlice
+		commandLauncher.ProcessLimits = ResourceLimits{}
+		commandSupervisor := reconcileKernelSystemdScope(t, &commandLauncher, stateDir, sandboxUID, RuntimeOwner("command-proof"))
+		testCommandRelease(t, ctx, commandSupervisor, supervisor, dir, runtimeOwner.LifetimeDirectory)
+	})
+
+	t.Run("stale_runtime_invocation_cannot_execute", func(t *testing.T) {
 		stale := *launcher
-		stale.lifetimeMarker = filepath.Join(runtimeLifetimeDirectory, strings.ReplaceAll(uuid.NewString(), "-", ""))
-		effect := filepath.Join(dir, "stale-runner-effect")
+		stale.lifetimeMarker = filepath.Join(runtimeOwner.LifetimeDirectory, strings.ReplaceAll(uuid.NewString(), "-", ""))
+		effect := filepath.Join(dir, "stale-runtime-effect")
 		p, err := stale.newSupervisor().NewProcess(ProcessConfig{Command: []string{"/bin/busybox", "touch", effect}, Dir: dir, Env: map[string]string{}, StopGrace: fixtureStopGrace})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := p.Start(ctx); err == nil {
-			t.Fatal("missing Runner invocation marker admitted a native process")
+			t.Fatal("missing Environment Runtime invocation marker admitted a native process")
 		}
 		if _, err := p.Wait(ctx); err == nil {
 			t.Fatal("skipped invocation start lost its error")
@@ -137,7 +150,7 @@ func TestSystemdKernelFixture(t *testing.T) {
 		t.Cleanup(func() {
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cleanupCancel()
-			if err := FenceSystemdUnit(cleanupCtx, conn, ownerUnit, SystemdFence{Ordered: true}); err != nil {
+			if err := systemdops.FenceUnit(cleanupCtx, conn, ownerUnit, systemdops.UnitFence{Ordered: true}); err != nil {
 				t.Errorf("fence synthetic owner: %v", err)
 			}
 		})
@@ -256,7 +269,7 @@ func TestSystemdKernelFixture(t *testing.T) {
 		assertHeldInvocationProperties(t, conditioned.properties, owner, markerA)
 		assertHeldInvocationProperties(t, control.properties, owner, markerA)
 		for _, launch := range []heldSystemdLaunch{conditioned, control} {
-			unit, err := ReadSystemdUnit(ctx, conn, launch.name)
+			unit, err := systemdops.Read(ctx, conn, launch.name)
 			if err != nil || unit.LoadState != "not-found" {
 				t.Fatalf("held A unit %s exists before owner restart: unit=%+v err=%v", launch.name, unit, err)
 			}
@@ -280,7 +293,7 @@ func TestSystemdKernelFixture(t *testing.T) {
 			t.Fatalf("successor COSI reconciliation did not create owner B marker %s: %v", markerB, err)
 		}
 		for _, launch := range []heldSystemdLaunch{conditioned, control} {
-			unit, err := ReadSystemdUnit(ctx, conn, launch.name)
+			unit, err := systemdops.Read(ctx, conn, launch.name)
 			if err != nil || unit.LoadState != "not-found" {
 				t.Fatalf("successor COSI inventory did not observe held unit %s absent: unit=%+v err=%v", launch.name, unit, err)
 			}
@@ -323,11 +336,11 @@ func TestSystemdKernelFixture(t *testing.T) {
 			case <-time.After(20 * time.Millisecond):
 			}
 		}
-		unitB, err := ReadSystemdUnit(ctx, conn, control.name)
+		unitB, err := systemdops.Read(ctx, conn, control.name)
 		if err != nil || unitB.ActiveState != "active" || unitB.ExecMainPID == 0 {
 			t.Fatalf("stale no-condition unit is not active under owner B: unit=%+v err=%v", unitB, err)
 		}
-		currentOwner, err := ReadSystemdUnit(ctx, conn, ownerUnit)
+		currentOwner, err := systemdops.Read(ctx, conn, ownerUnit)
 		if err != nil || currentOwner.ActiveState != "active" || currentOwner.InvocationID != ownerB.InvocationID {
 			t.Fatalf("native control effect did not run while owner B was active: owner=%+v err=%v", currentOwner, err)
 		}
@@ -343,8 +356,8 @@ func TestSystemdKernelFixture(t *testing.T) {
 	t.Run("streams_and_environment", func(t *testing.T) {
 		p := startSystemdProof(t, ctx, supervisor, dir, "printf 'out:%s:%s:%s\\n' \"$(id -u)\" \"$(id -g)\" \"$PWD\"; printf 'err:%s\\n' \"$SENTINEL\" >&2; printf 'home:%s\\n' \"$HOME\"; test -z \"${AGENTPLANE_PARENT_ONLY_SENTINEL+x}\"; IFS= read -r line; printf 'input:%s\\n' \"$line\"")
 		var observationMu sync.Mutex
-		var latest SystemdObservation
-		p.ObserveSystemd(func(observation SystemdObservation) {
+		var latest systemdops.Observation
+		systemdHandleForProcess(t, p).Observe(func(observation systemdops.Observation) {
 			observationMu.Lock()
 			defer observationMu.Unlock()
 			if observation.Revision > latest.Revision {
@@ -363,7 +376,7 @@ func TestSystemdKernelFixture(t *testing.T) {
 		observationMu.Lock()
 		observed := latest
 		observationMu.Unlock()
-		if observed.Unit != unitName || observed.Revision < 2 || observed.StartState != SystemdStartAccepted || observed.ExpectedInvocationID == "" || observed.CapturedControlGroup == "" || observed.ExitState != SystemdExitObserved || observed.ExitCode != 0 {
+		if observed.Unit != unitName || observed.Revision < 2 || observed.StartState != systemdops.StartAccepted || observed.ExpectedInvocationID == "" || observed.CapturedControlGroup == "" || observed.ExitState != systemdops.ExitObserved || observed.ExitCode != 0 {
 			t.Fatalf("systemd observations did not retain attempt identity: %+v", observed)
 		}
 		want := fmt.Sprintf("out:%d:%d:%s\nhome:/explicit/proof-home\ninput:verbatim input\n", launcher.AgentUID, launcher.AgentGID, dir)
@@ -456,10 +469,19 @@ func TestSystemdKernelFixture(t *testing.T) {
 		ownedName := launcher.scope + uuid.NewString() + ".service"
 		unrelatedName := "agentplane-proof-unrelated-" + uuid.NewString() + ".service"
 		for _, name := range []string{ownedName, unrelatedName} {
-			if _, err := conn.StartTransientUnitContext(ctx, name, "fail", proofUnitProperties("/bin/busybox", []string{"/bin/busybox", "sleep", "60"}, WorkloadSlice), nil); err != nil {
+			completion := make(chan string, 1)
+			if _, err := conn.StartTransientUnitContext(ctx, name, "fail", proofUnitProperties("/bin/busybox", []string{"/bin/busybox", "sleep", "60"}, WorkloadSlice), completion); err != nil {
 				t.Fatal(err)
 			}
-			defer FenceSystemdUnit(context.Background(), conn, name, SystemdFence{Ordered: true})
+			defer systemdops.FenceUnit(context.Background(), conn, name, systemdops.UnitFence{Ordered: true})
+			select {
+			case result := <-completion:
+				if result != "done" {
+					t.Fatalf("start %s: job result %q", name, result)
+				}
+			case <-ctx.Done():
+				t.Fatalf("start %s: %v", name, ctx.Err())
+			}
 		}
 		recovered := *launcher
 		reconcileKernelSystemdScope(t, &recovered, stateDir, sandboxUID, runtimeOwner)
@@ -477,7 +499,7 @@ func TestSystemdKernelFixture(t *testing.T) {
 		if _, err := conn.StartTransientUnitContext(ctx, parent, "fail", proofUnitProperties("/bin/busybox", []string{"/bin/busybox", "sleep", "60"}, "agentplane.slice"), nil); err != nil {
 			t.Fatal(err)
 		}
-		defer FenceSystemdUnit(context.Background(), conn, parent, SystemdFence{Ordered: true})
+		defer systemdops.FenceUnit(context.Background(), conn, parent, systemdops.UnitFence{Ordered: true})
 		owned := *launcher
 		owned.lifetimeUnit = parent
 		marker := filepath.Join(dir, "saved")
@@ -524,18 +546,24 @@ func TestSystemdKernelFixture(t *testing.T) {
 		assertSystemdProofEmpty(t, ctx, conn, systemdProofUnitName(t, p))
 	})
 	t.Run("ordinary_stop_waits_for_domain", func(t *testing.T) {
-		p := startSystemdProofWithGrace(t, ctx, supervisor, dir, 50*time.Millisecond, "trap '' TERM; printf ready; sleep 60 & wait")
+		const wantStopGraceUSec uint64 = 50_000
+		stopGrace := time.Duration(wantStopGraceUSec) * time.Microsecond
+		p := startSystemdProofWithGrace(t, ctx, supervisor, dir, stopGrace, "trap '' TERM; printf ready; sleep 60 & wait")
 		ready := make([]byte, 5)
 		if _, err := io.ReadFull(p.Stdout(), ready); err != nil {
 			t.Fatal(err)
 		}
 		stdout, stderr := readProofStreams(p)
-		stopStarted := time.Now()
+		serviceProperties, err := conn.GetUnitTypePropertiesContext(ctx, systemdProofUnitName(t, p), "Service")
+		if err != nil {
+			t.Fatalf("read native unit service properties before stop: %v", err)
+		}
+		// The manager deadline is the caller grace; p.Stop also observes D-Bus and domain fencing.
+		if got := serviceProperties["TimeoutStopUSec"]; got != wantStopGraceUSec {
+			t.Fatalf("service TimeoutStopUSec=%v (%T), want %d usec for caller StopGrace=%s", got, got, wantStopGraceUSec, stopGrace)
+		}
 		if err := p.Stop(ctx); err != nil {
 			t.Fatal(err)
-		}
-		if elapsed := time.Since(stopStarted); elapsed > 3*time.Second {
-			t.Fatalf("systemd stop ignored caller's 50ms grace: elapsed=%s", elapsed)
 		}
 		if code, err := p.Wait(ctx); err != nil || code != 137 {
 			t.Fatalf("forcedstop exit=%d error=%v want137", code, err)
@@ -548,12 +576,12 @@ func TestSystemdKernelFixture(t *testing.T) {
 		owned := *launcher
 		authoritativePID := make(chan uint32, 1)
 		propertyReads := 0 // Only this process's reaper calls the hook.
-		owned.reapSnapshot = func(readCtx context.Context, bus *systemd.Conn, name string) (SystemdUnitSnapshot, error) {
+		owned.reapSnapshot = func(readCtx context.Context, bus *systemd.Conn, name string) (systemdops.UnitSnapshot, error) {
 			propertyReads++
 			if propertyReads == 1 {
-				return SystemdUnitSnapshot{}, context.DeadlineExceeded
+				return systemdops.UnitSnapshot{}, context.DeadlineExceeded
 			}
-			props, err := ReadSystemdUnit(readCtx, bus, name)
+			props, err := systemdops.Read(readCtx, bus, name)
 			if err == nil {
 				select {
 				case authoritativePID <- props.MainPID:
@@ -610,7 +638,9 @@ func TestSystemdKernelFixture(t *testing.T) {
 			t.Fatalf("native stdin/stdout round trip=%q", got)
 		}
 		<-stderr
-		assertSystemdProofEmpty(t, readCtx, conn, systemdProofUnitName(t, p))
+		proofCtx, cancelProof := context.WithTimeout(ctx, 10*time.Second)
+		defer cancelProof()
+		assertSystemdProofEmpty(t, proofCtx, conn, systemdProofUnitName(t, p))
 	})
 	if t.Failed() {
 		return
@@ -653,9 +683,23 @@ func readProofStreams(p *Process) (<-chan string, <-chan string) {
 
 func assertHeldInvocationProperties(t *testing.T, properties []systemd.Property, owner SystemdOwner, marker string) {
 	t.Helper()
-	conditions, ok := systemdPropertyValue(t, properties, "Conditions").([]systemdCondition)
-	if !ok || len(conditions) != 1 || conditions[0].Type != "ConditionPathExists" || conditions[0].Parameter != marker {
-		t.Fatalf("held launch Conditions=%#v, want ConditionPathExists=%s", conditions, marker)
+	conditionValue := systemdPropertyValue(t, properties, "Conditions")
+	conditions := reflect.ValueOf(conditionValue)
+	if conditions.Kind() != reflect.Slice || conditions.Len() != 1 {
+		t.Fatalf("held launch Conditions=%#v, want one ConditionPathExists=%s", conditionValue, marker)
+	}
+	condition := conditions.Index(0)
+	if condition.Kind() != reflect.Struct {
+		t.Fatalf("held launch condition=%#v, want a condition struct", conditionValue)
+	}
+	typeField := condition.FieldByName("Type")
+	parameterField := condition.FieldByName("Parameter")
+	validCondition := typeField.IsValid() && typeField.Kind() == reflect.String && parameterField.IsValid() && parameterField.Kind() == reflect.String
+	if validCondition {
+		validCondition = typeField.String() == "ConditionPathExists" && parameterField.String() == marker
+	}
+	if !validCondition {
+		t.Fatalf("held launch Conditions=%#v, want ConditionPathExists=%s", conditionValue, marker)
 	}
 	for _, name := range []string{"BindsTo", "After"} {
 		value, ok := systemdPropertyValue(t, properties, name).([]string)
@@ -713,14 +757,14 @@ func receiveSubmittedProperties(t *testing.T, ctx context.Context, submitted <-c
 	}
 }
 
-func waitSystemdInvocation(t *testing.T, ctx context.Context, conn *systemd.Conn, name, previousInvocation, runtimeDirectory string) SystemdUnitSnapshot {
+func waitSystemdInvocation(t *testing.T, ctx context.Context, conn *systemd.Conn, name, previousInvocation, runtimeDirectory string) systemdops.UnitSnapshot {
 	t.Helper()
 	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		unit, err := ReadSystemdUnit(ctx, conn, name)
+		unit, err := systemdops.Read(ctx, conn, name)
 		if err != nil {
 			t.Fatalf("read synthetic owner %s: %v", name, err)
 		}
@@ -765,17 +809,17 @@ func waitForSystemdPathAbsent(t *testing.T, ctx context.Context, path string) {
 
 func assertSystemdProofEmpty(t *testing.T, ctx context.Context, conn *systemd.Conn, name string) {
 	t.Helper()
-	unit, err := ReadSystemdUnit(ctx, conn, name)
+	unit, err := systemdops.Read(ctx, conn, name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !unit.stopped() {
+	if !unit.Stopped() {
 		t.Fatalf("unit %s still %s", name, unit.ActiveState)
 	}
 	if unit.ControlGroup == "" {
 		return
 	}
-	if empty, err := systemdGroupEmpty(unit.ControlGroup); err != nil || !empty {
+	if empty, err := systemdops.GroupEmpty(unit.ControlGroup); err != nil || !empty {
 		t.Fatalf("unit %s kernel domain still populated: empty=%v err=%v", name, empty, err)
 	}
 }
@@ -784,10 +828,10 @@ func proofUnitProperties(executable string, args []string, slice string) []syste
 	return []systemd.Property{property("Type", "exec"), property("ExecStartEx", []systemdExec{{executable, args, []string{"no-env-expand"}}}), property("Slice", slice), property("RemainAfterExit", true), property("CollectMode", "inactive"), property("KillMode", "control-group"), property("TimeoutStopUSec", uint64(fixtureStopGrace/time.Microsecond))}
 }
 
-type systemdProofRunnerConfig struct {
+type systemdProofRuntimeConfig struct {
 	StateDir    string `json:"state_dir"`
 	Environment struct {
-		Kind         string   `json:"kind"`
+		Supervision  string   `json:"supervision"`
 		AgentUID     uint32   `json:"agent_uid"`
 		AgentGID     uint32   `json:"agent_gid"`
 		BlockDevices []string `json:"block_devices"`
@@ -798,12 +842,12 @@ type systemdProofRunnerConfig struct {
 	} `json:"environment"`
 }
 
-func loadSystemdProofConfiguration(t *testing.T) (systemdProofRunnerConfig, string) {
+func loadSystemdProofConfiguration(t *testing.T) (systemdProofRuntimeConfig, string) {
 	t.Helper()
-	var config systemdProofRunnerConfig
+	var config systemdProofRuntimeConfig
 	readSystemdProofJSON(t, "/run/agentplane/config/environment-runtime.json", &config)
 	if config.StateDir == "" {
-		t.Fatal("Runner configuration has no state_dir")
+		t.Fatal("Environment Runtime configuration has no state_dir")
 	}
 	var launch struct {
 		Sandbox struct {
@@ -830,11 +874,16 @@ func readSystemdProofJSON(t *testing.T, path string, target any) {
 
 func systemdProofUnitName(t *testing.T, process *Process) string {
 	t.Helper()
-	backend, ok := process.backend.(*systemdBackend)
+	return systemdHandleForProcess(t, process).UnitName()
+}
+
+func systemdHandleForProcess(t *testing.T, process *Process) *systemdops.StartHandle {
+	t.Helper()
+	handle, ok := process.handle.(*systemdops.StartHandle)
 	if !ok {
-		t.Fatalf("process backend = %T, want *systemdBackend", process.backend)
+		t.Fatalf("process start handle = %T, want *systemd.StartHandle", process.handle)
 	}
-	return backend.name
+	return handle
 }
 
 func systemdErrorKind(err error) string {
@@ -849,7 +898,7 @@ func reconcileKernelSystemdScope(t *testing.T, launcher *SystemdLauncher, stateD
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	store := state.WrapCore(namespaced.NewState(inmem.Build))
+	store := state.WrapCore(inmem.NewState())
 	var workers sync.WaitGroup
 	host := NewHost(ctx, store, "systemd-kernel-proof", RuntimeDomain, &workers, func(err error) { t.Error(err) })
 	supervisor, err := host.DeclareSystemdScope(ctx, launcher, stateDir, sandboxUID, owner)
@@ -885,4 +934,185 @@ func reconcileKernelSystemdScope(t *testing.T, launcher *SystemdLauncher, stateD
 		t.Fatalf("scope reconciliation: status=%v engine=%v", err, runErr)
 	}
 	return supervisor
+}
+
+// Launch the proof client as the guest user, just like the native executor.
+// Runtime's root UID has no CAP_KILL in the guest service.
+func testCommandRelease(t *testing.T, ctx context.Context, commandSupervisor, clientSupervisor *Supervisor, dir, socketDir string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	listener, err := ListenCommandSocket(filepath.Join(socketDir, "command-proof.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	clientBinary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := clientSupervisor.NewProcess(ProcessConfig{
+		Command: []string{clientBinary, "-test.run=^TestCommandReleaseClient$", "-test.v"},
+		Dir:     dir, StopGrace: fixtureStopGrace,
+		Env: map[string]string{"AGENTPLANE_COMMAND_PROOF_SOCKET": listener.Addr().String()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := client.Stop(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	go func() { _, _ = io.Copy(io.Discard, client.Stderr()) }()
+	ownerCtx, stopOwner := context.WithCancel(ctx)
+	ownerDone := make(chan error, 1)
+	helper := "/run/agentplane/environment/bin/agentplane-execution-service"
+	go func() {
+		ownerDone <- ServeCommands(ownerCtx, listener, commandSupervisor, helper, client.PID)
+	}()
+	stopAndWait := sync.OnceValue(func() error {
+		stopOwner()
+		select {
+		case err := <-ownerDone:
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	defer func() {
+		if err := stopAndWait(); err != nil {
+			t.Error(err)
+		}
+	}()
+	stdout := client.Stdout().(*os.File)
+	defer stdout.Close()
+	deadline, _ := ctx.Deadline()
+	if err := stdout.SetReadDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	output, err := io.ReadAll(stdout)
+	if err != nil {
+		t.Fatalf("read proof client output: %v (%q)", err, output)
+	}
+	if code, err := client.Wait(ctx); code != 0 || err != nil {
+		t.Fatalf("proof client exit = (%d, %v), output = %q", code, err, output)
+	}
+	detachedPID := 0
+	for _, line := range strings.Split(string(output), "\n") {
+		if value, ok := strings.CutPrefix(line, "COMMAND_DETACHED_PID "); ok {
+			_, _ = fmt.Sscan(value, &detachedPID)
+		}
+	}
+	if detachedPID <= 0 {
+		t.Fatalf("missing detached child PID in proof client output: %q", output)
+	}
+	detachedFD := testCommandPIDFD(t, detachedPID)
+	if err := stopAndWait(); err != nil {
+		t.Fatal(err)
+	}
+	if !testCommandExited(t, detachedFD, 0) {
+		t.Fatal("Runtime command owner returned before fencing the detached child")
+	}
+}
+
+// This test is invoked by the guest fixture in a separate non-root service.
+// systemd has reaped the leader before the client releases the original group.
+func TestCommandReleaseClient(t *testing.T) {
+	socket := os.Getenv("AGENTPLANE_COMMAND_PROOF_SOCKET")
+	if socket == "" {
+		t.Skip("this test runs as the non-root child of TestSystemdKernelFixture")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, outChild, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	defer outChild.Close()
+	// The guest's busybox-backed /bin/sh selects an applet by argv[0].
+	config := CommandConfig{
+		Path: "/bin/bash", Dir: dir,
+		Environment: []string{"PATH=/usr/bin:/bin", "COMMAND_PROOF=handoff"},
+		Argv: []string{"argv0-proof", "-c", `
+/usr/bin/busybox sleep 30 </dev/null >/dev/null 2>&1 &
+group=$!
+/usr/bin/setsid /usr/bin/busybox sleep 30 </dev/null >/dev/null 2>&1 &
+detached=$!
+while ! { IFS=' ' read -r pid comm state ppid pgid sid rest < "/proc/$detached/stat" && [ "$sid" = "$detached" ]; }; do
+    kill -0 "$detached" || exit 1
+    /usr/bin/busybox sleep 1
+done
+printf '%s %s %d %d\n' "$0" "$COMMAND_PROOF" "$group" "$detached"
+exit 23
+`},
+	}
+	command, err := StartRemoteCommand(ctx, socket, config, CommandFiles{Stdout: outChild, Stderr: outChild})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := outChild.Close(); err != nil {
+		t.Fatal(err)
+	}
+	deadline, _ := ctx.Deadline()
+	if err := out.SetReadDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	output, err := io.ReadAll(out)
+	if err != nil {
+		t.Fatalf("read output through natural pipe EOF: %v", err)
+	}
+	if exit, err := command.Wait(ctx); exit.Code != 23 || exit.OOMKilled || err != nil {
+		t.Fatalf("leader exit = %+v, error = %v, output = %q", exit, err, output)
+	}
+	var argv0, env string
+	var groupPID, detachedPID int
+	if _, err := fmt.Sscan(string(output), &argv0, &env, &groupPID, &detachedPID); err != nil || argv0 != "argv0-proof" || env != "handoff" {
+		t.Fatalf("command output = %q, scan error = %v", output, err)
+	}
+	groupFD := testCommandPIDFD(t, groupPID)
+	detachedFD := testCommandPIDFD(t, detachedPID)
+	if err := command.Release(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !testCommandExited(t, groupFD, 5*time.Second) {
+		t.Fatal("original process group survived release after its leader was reaped")
+	}
+	if testCommandExited(t, detachedFD, 0) {
+		t.Fatal("setsid child exited during ordinary command release")
+	}
+	fmt.Printf("COMMAND_DETACHED_PID %d\n", detachedPID)
+}
+
+func testCommandPIDFD(t *testing.T, pid int) int {
+	t.Helper()
+	fd, err := unix.PidfdOpen(pid, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unix.Close(fd) })
+	return fd
+}
+
+func testCommandExited(t *testing.T, fd int, wait time.Duration) bool {
+	t.Helper()
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	for {
+		n, err := unix.Poll(fds, int(wait.Milliseconds()))
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n != 0
+	}
 }

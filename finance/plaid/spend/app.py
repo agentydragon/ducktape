@@ -16,22 +16,24 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.types import Lifespan
 
 from finance.plaid.spend.allowance import EstimatePeriodId, PeriodId, TransactionPeriodId
 from finance.plaid.spend.configuration import load_configuration
 from finance.plaid.spend.models import SpendConfigurationView, SpendTransactionsView, SpendView
+from finance.plaid.spend.net_worth import NetWorthHistory
 from finance.plaid.spend.oidc_principal import (
     AuthentikOidcPrincipalResolver,
     InvalidOidcPrincipalError,
     OidcPrincipalVerificationUnavailableError,
     VerifiedOidcPrincipal,
 )
-from finance.plaid.spend.pace_history import PaceHistory
+from finance.plaid.spend.pace_history_models import PaceHistory
 from finance.plaid.spend.portfolio import CoinbaseClient
 from finance.plaid.spend.service import SpendService
 from finance.plaid.spend.settings import SpendSettings
 from finance.plaid.spend.sustainability import SustainabilityDashboard, SustainabilityView
-from util.oidc_login import LoginConfig, current_session_is_valid, install_login
+from util.oidc_login import LoginConfig, current_session, install_login
 
 _UI_DIR = Path(__file__).resolve().parent / "ui" / "dist"
 
@@ -66,7 +68,7 @@ async def _spend_service(request: Request) -> SpendService:
 async def _require_spend_access(request: Request) -> None:
     if request.headers.get("authorization"):
         await _require_api_principal(request)
-    elif not current_session_is_valid(request, cast(LoginConfig, request.app.state.web_login_config)):
+    elif current_session(request, cast(LoginConfig, request.app.state.web_login_config)) is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
 
 
@@ -85,11 +87,13 @@ def _web_login_config(settings: SpendSettings) -> LoginConfig:
         cookie_name="plaid-spend-session",
         public_paths={"/healthz"},
         auth_handled_paths={
-            "/api/v1/view",
-            "/api/v1/events",
+            "/api/v2/view",
+            "/api/v2/events",
             "/api/v1/configuration",
-            "/api/v1/transactions",
+            "/api/v2/transactions",
             "/api/v1/pace-history",
+            "/api/v1/spending-history",
+            "/api/v1/net-worth",
             "/api/v1/sustainability",
             "/api/v1/sustainability/windows",
         },
@@ -99,7 +103,7 @@ def _web_login_config(settings: SpendSettings) -> LoginConfig:
     )
 
 
-def create_app(settings: SpendSettings, *, service: SpendService, include_ui: bool = True) -> FastAPI:
+def create_app(settings: SpendSettings, *, service: SpendService) -> FastAPI:
     resolver = AuthentikOidcPrincipalResolver(
         expected_issuer=settings.api_oidc_issuer,
         discovered_issuer=settings.api_oidc_discovered_issuer,
@@ -113,31 +117,36 @@ def create_app(settings: SpendSettings, *, service: SpendService, include_ui: bo
         async with service.lifespan():
             yield
 
-    app = FastAPI(title="Plaid Spend", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = build_app(lifespan=lifespan)
     app.state.spend_service = service
     app.state.principal_resolver = resolver
     web_login_config = _web_login_config(settings)
     app.state.web_login_config = web_login_config
     install_login(app, web_login_config)
 
-    @app.get("/healthz")
-    async def healthz() -> JSONResponse:
-        running = service.is_running
-        return JSONResponse({"ok": running}, status_code=200 if running else status.HTTP_503_SERVICE_UNAVAILABLE)
+    @app.get("/", include_in_schema=False)
+    async def root() -> FileResponse:
+        return FileResponse(_UI_DIR / "index.html")
 
-    if include_ui:
-
-        @app.get("/", include_in_schema=False)
-        async def root() -> FileResponse:
-            return FileResponse(_UI_DIR / "index.html")
-
-        app.mount("/static", StaticFiles(directory=_UI_DIR), name="spend-ui")
+    app.mount("/static", StaticFiles(directory=_UI_DIR), name="spend-ui")
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> Response:
         return Response(status_code=204)
 
-    @app.get("/api/v1/view", response_model=SpendView)
+    return app
+
+
+def build_app(*, lifespan: Lifespan[FastAPI] | None) -> FastAPI:
+    """Register the public HTTP contract shared by the deployed app and schema export."""
+    app = FastAPI(title="Plaid Spend", docs_url=None, redoc_url=None, lifespan=lifespan)
+
+    @app.get("/healthz")
+    async def healthz(reader: SpendReader) -> JSONResponse:
+        running = reader.is_running
+        return JSONResponse({"ok": running}, status_code=200 if running else status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    @app.get("/api/v2/view", response_model=SpendView)
     async def get_view(
         _access: SpendAccess, reader: SpendReader, estimate_period_id: EstimatePeriodId | None = None
     ) -> SpendView:
@@ -147,7 +156,7 @@ def create_app(settings: SpendSettings, *, service: SpendService, include_ui: bo
     async def get_configuration(_access: SpendAccess, reader: SpendReader) -> SpendConfigurationView:
         return reader.read_configuration()
 
-    @app.get("/api/v1/transactions", response_model=SpendTransactionsView)
+    @app.get("/api/v2/transactions", response_model=SpendTransactionsView)
     async def get_transactions(
         _access: SpendAccess, reader: SpendReader, period: TransactionPeriodId = PeriodId.ROLLING_30D
     ) -> SpendTransactionsView:
@@ -155,7 +164,19 @@ def create_app(settings: SpendSettings, *, service: SpendService, include_ui: bo
 
     @app.get("/api/v1/pace-history", response_model=PaceHistory | None)
     async def get_pace_history(_access: SpendAccess, reader: SpendReader) -> PaceHistory | None:
-        return await reader.read_pace_history()
+        # Preserve the existing desktop endpoint's fixed 30-day contract.
+        return await reader.read_pace_history(history_days=30)
+
+    @app.get("/api/v1/spending-history", response_model=PaceHistory | None)
+    async def get_spending_history(_access: SpendAccess, reader: SpendReader, history_days: int) -> PaceHistory | None:
+        if history_days not in (7, 30, 90, 365):
+            raise HTTPException(status_code=422, detail="history_days must be 7, 30, 90, or 365")
+        return await reader.read_pace_history(history_days=history_days)
+
+    @app.get("/api/v1/net-worth", response_model=NetWorthHistory, response_model_exclude_unset=True)
+    async def get_net_worth(_access: SpendAccess, reader: SpendReader, response: Response) -> NetWorthHistory:
+        response.headers["Cache-Control"] = "no-store"
+        return await reader.read_net_worth()
 
     @app.get("/api/v1/sustainability", response_model=SustainabilityView)
     async def get_sustainability(
@@ -170,7 +191,7 @@ def create_app(settings: SpendSettings, *, service: SpendService, include_ui: bo
     async def get_sustainability_dashboard(_access: SpendAccess, reader: SpendReader) -> SustainabilityDashboard:
         return await reader.read_sustainability_dashboard()
 
-    @app.get("/api/v1/events")
+    @app.get("/api/v2/events")
     async def events(
         request: Request, _access: SpendAccess, reader: SpendReader, estimate_period_id: EstimatePeriodId | None = None
     ) -> StreamingResponse:

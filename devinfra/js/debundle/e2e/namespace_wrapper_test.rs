@@ -1,6 +1,6 @@
 //! Neutral real-CLI reproducer for imported namespace wrapping.
 
-use analysis::analysis_provenance::InferenceRule;
+use analysis_vocabulary::provenance::InferenceRule;
 use debundle_e2e_graph_support::FixtureGraphExt;
 use debundle_e2e_support::*;
 use std::collections::BTreeSet;
@@ -60,19 +60,19 @@ console.log(
 );
 "#;
     let files = [("static/peer.js", WRAPPER), ("static/app/peer.js", WRAPPER)];
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             source,
             vec![
                 logical_module(
                     "namespace/wrapped",
-                    &[
-                        Member::new("getterCalls"),
-                        Member::new("source"),
-                        Member::new("first"),
-                        Member::new("second"),
-                        Member::new("getterCallsAfterWrap"),
-                    ],
+                    &binding_members([
+                        "getterCalls",
+                        "source",
+                        "first",
+                        "second",
+                        "getterCallsAfterWrap",
+                    ]),
                 ),
                 logical_module("values/later", &[Member::new("later")]),
             ],
@@ -132,14 +132,19 @@ console.log(first.delayed);
 "#;
 
 fn expect_split_rejected(source: &str, peer: &str) {
+    expect_split_rejected_with_order(source, peer, &["wrapped", "later"]);
+}
+
+fn expect_split_rejected_with_order(source: &str, peer: &str, order: &[&str]) {
     expect_atomic_conflict_rejection(
         FixtureOpts::new(
             source,
             vec![
-                logical_module("wrapped", &[Member::new("source"), Member::new("first")]),
+                logical_module("wrapped", &binding_members(["source", "first"])),
                 logical_module("later", &[Member::new("later")]),
             ],
         )
+        .with_import_order(order)
         .with_extra_chunks(&[("static/peer", peer)]),
         &["wrapped", "later"],
         &[],
@@ -178,14 +183,7 @@ fn wrapper_preserves_eager_argument_reads_and_early_deferred_getters() {
         FixtureOpts::new(
             &early_getter,
             vec![
-                logical_module(
-                    "wrapped",
-                    &[
-                        Member::new("source"),
-                        Member::new("first"),
-                        Member::new("observed"),
-                    ],
-                ),
+                logical_module("wrapped", &binding_members(["source", "first", "observed"])),
                 logical_module("later", &[Member::new("later")]),
             ],
         )
@@ -209,14 +207,26 @@ fn wrapper_rejects_proxy_input_and_mutated_native_call() {
     let aliased_prototype = format!(
         "const functionPrototype = Object.getPrototypeOf(Map);\nfunctionPrototype.call = () => later;\n{SPLIT_SOURCE}"
     );
-    expect_split_rejected(&aliased_prototype, WRAPPER);
+    expect_split_rejected_with_order(
+        &aliased_prototype,
+        WRAPPER,
+        &["wrapped", "later", "residual"],
+    );
     let object_prototype = format!(
         "const objectPrototype = Object.getPrototypeOf(Math);\nobjectPrototype.hasOwnProperty = () => later;\n{SPLIT_SOURCE}"
     );
-    expect_split_rejected(&object_prototype, WRAPPER);
+    expect_split_rejected_with_order(
+        &object_prototype,
+        WRAPPER,
+        &["wrapped", "later", "residual"],
+    );
     let dynamic_prototype =
         format!("const key = '__proto__';\nMap[key].call = () => later;\n{SPLIT_SOURCE}");
-    expect_split_rejected(&dynamic_prototype, WRAPPER);
+    expect_split_rejected_with_order(
+        &dynamic_prototype,
+        WRAPPER,
+        &["wrapped", "later", "residual"],
+    );
 }
 
 #[test]
@@ -240,12 +250,7 @@ fn wrapper_cached_alias_keeps_callbacks_installed_through_first_result() {
             vec![
                 logical_module(
                     "wrapped",
-                    &[
-                        Member::new("source"),
-                        Member::new("first"),
-                        Member::new("second"),
-                        Member::new("observed"),
-                    ],
+                    &binding_members(["source", "first", "second", "observed"]),
                 ),
                 logical_module("later", &[Member::new("later")]),
             ],
@@ -273,7 +278,7 @@ console.log(early, first.delayed);
         FixtureOpts::new(
             source,
             vec![
-                logical_module("wrapped", &[Member::new("source"), Member::new("first")]),
+                logical_module("wrapped", &binding_members(["source", "first"])),
                 logical_module("later", &[Member::new("later")]),
             ],
         )
@@ -308,7 +313,7 @@ console.log(globalThis.early, first.delayed);
         FixtureOpts::new(
             source,
             vec![
-                logical_module("wrapped", &[Member::new("source"), Member::new("first")]),
+                logical_module("wrapped", &binding_members(["source", "first"])),
                 logical_module("later", &[Member::new("later")]),
             ],
         )

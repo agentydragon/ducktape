@@ -1,26 +1,20 @@
 use super::*;
-use crate::facts::abstract_domain::builtins::member_call_row;
-use crate::facts::abstract_domain::heap::sees_only_element;
+use analysis_domain::builtins::member_call_row;
+use js_ast::item_var_decl;
+use purity::heap::sees_only_element;
 
 /// Plain-array roots an at-init statement iterates only through
 /// `%Array.prototype%` `forEach`/`map`/`filter` with call-free callbacks
 /// that run no user code on the elements, so nothing reachable through the
 /// array runs and the array adds nothing to the statement's fallback reach.
-/// `settled` is what each plain-array binding the statement reads holds at
-/// its program point (`SynchronousCalls::settled_array_elements`).
-pub(crate) fn safe_plain_array_at_init_fallback_sources(
+pub fn safe_plain_array_at_init_fallback_sources(
     item: &ModuleItem,
     shadowed: &BTreeSet<&'static str>,
     graph: &ChunkCodeGraph,
-    settled: &BTreeMap<Id, SettledElements>,
 ) -> BTreeSet<Id> {
-    let arrays = PlainArrays {
-        graph,
-        settled,
-        mentions: root_mentions(item),
-    };
+    let arrays = PlainArrays { graph };
     let mut out = BTreeSet::new();
-    if let Some(var) = var_decl_of_item(item) {
+    if let Some(var) = item_var_decl(item) {
         for decl in &var.decls {
             let Some(init) = decl.init.as_deref() else {
                 continue;
@@ -54,10 +48,7 @@ fn object_from_entries_plain_array_chain_root(
     if call.args.len() != 1 || call.args[0].spread.is_some() || shadowed.contains("Object") {
         return None;
     }
-    let Callee::Expr(callee) = &call.callee else {
-        return None;
-    };
-    let Expr::Member(member) = callee.unwrap_parens() else {
+    let Some(Expr::Member(member)) = js_ast::callee_expr(call) else {
         return None;
     };
     if !matches!(
@@ -97,56 +88,31 @@ enum Consumer {
     Entries,
 }
 
-/// The plain-array bindings a statement can admit, and what each holds where
-/// the statement starts.
+/// Source-only ordinary-array and primitive-element certificates.
 struct PlainArrays<'a> {
     graph: &'a ChunkCodeGraph,
-    settled: &'a BTreeMap<Id, SettledElements>,
-    /// How many times the statement names each identifier.
-    mentions: BTreeMap<Id, usize>,
 }
 
 impl PlainArrays<'_> {
     /// The elements a chain rooted at `root` reads, when it is a plain array.
-    /// Object elements count only when the chain is the statement's one
-    /// mention of the root: no other part of the statement reaches them.
     fn elements(&self, root: &Ident) -> Option<Elements> {
-        let id = root.to_id();
         if !self.graph.is_plain_array(root.sym.as_ref()) {
             return None;
         }
-        Some(match self.settled.get(&id) {
-            Some(SettledElements::Primitive) => Elements::Primitive,
-            Some(SettledElements::Records { shared_keys })
-                if self.mentions.get(&id) == Some(&1) =>
-            {
-                Elements::Records(shared_keys.clone())
-            }
-            _ if self.graph.is_primitive_element_array(root.sym.as_ref()) => Elements::Primitive,
-            _ => Elements::Opaque,
-        })
+        Some(
+            if self.graph.is_primitive_element_array(root.sym.as_ref()) {
+                Elements::Primitive
+            } else {
+                Elements::Opaque
+            },
+        )
     }
-}
-
-fn root_mentions(item: &ModuleItem) -> BTreeMap<Id, usize> {
-    struct Mentions(BTreeMap<Id, usize>);
-    impl Visit for Mentions {
-        fn visit_ident(&mut self, ident: &Ident) {
-            *self.0.entry(ident.to_id()).or_default() += 1;
-        }
-    }
-    let mut mentions = Mentions(BTreeMap::new());
-    item.visit_with(&mut mentions);
-    mentions.0
 }
 
 /// What a chain stage knows about the elements reaching it.
 #[derive(Clone, PartialEq, Eq)]
 enum Elements {
     Primitive,
-    /// Plain-data records, each holding a primitive under every one of the
-    /// keys as an own property.
-    Records(BTreeSet<String>),
     Opaque,
 }
 
@@ -163,10 +129,7 @@ fn receiver_stage(call: &CallExpr, method: &[&str], graph: &PlainArrays<'_>) -> 
     if call.args.len() != 1 || call.args[0].spread.is_some() {
         return None;
     }
-    let Callee::Expr(callee) = &call.callee else {
-        return None;
-    };
-    let Expr::Member(member) = callee.unwrap_parens() else {
+    let Some(Expr::Member(member)) = js_ast::callee_expr(call) else {
         return None;
     };
     if !matches!(&member.prop, MemberProp::Ident(prop) if method.contains(&prop.sym.as_ref()))
@@ -244,14 +207,11 @@ enum Use {
 /// Whether a call-free element callback runs no user code on the elements
 /// it receives. Primitive elements make every step silent under A11;
 /// otherwise each element-derived value may only be stored, returned,
-/// compared strictly or tested for truthiness. A record element's own key,
-/// read statically, is a primitive and may be used any way.
+/// compared strictly or tested for truthiness.
 fn callback_is_silent_on_elements(callback: &Expr, elements: &Elements, returned: Use) -> bool {
-    let record_keys = match elements {
-        Elements::Primitive => return true,
-        Elements::Records(keys) => keys.clone(),
-        Elements::Opaque => BTreeSet::new(),
-    };
+    if *elements == Elements::Primitive {
+        return true;
+    }
     let (params, body): (Vec<&Pat>, ElementCallbackBody<'_>) = match callback.unwrap_parens() {
         Expr::Arrow(arrow) => (
             arrow.params.iter().collect(),
@@ -281,11 +241,7 @@ fn callback_is_silent_on_elements(callback: &Expr, elements: &Elements, returned
         Some(_) => return false,
         None => None,
     };
-    let check = ElementUses {
-        element,
-        returned,
-        record_keys,
-    };
+    let check = ElementUses { element, returned };
     match body {
         ElementCallbackBody::Expr(expr) => check.expr(expr, returned),
         ElementCallbackBody::Stmts(stmts) => check.stmts(stmts),
@@ -302,9 +258,6 @@ enum ElementCallbackBody<'a> {
 struct ElementUses {
     element: Option<String>,
     returned: Use,
-    /// Own keys of every record element: a static read of one is a
-    /// primitive, so it runs no accessor and converts silently.
-    record_keys: BTreeSet<String>,
 }
 
 impl ElementUses {
@@ -458,9 +411,6 @@ impl ElementUses {
     /// A member read or write target: its receiver may run accessors, and a
     /// computed key runs `ToPropertyKey`.
     fn member(&self, member: &MemberExpr) -> bool {
-        if self.record_member(member) {
-            return true;
-        }
         self.expr(
             binding_targets::transparent_target_expr(&member.obj),
             Use::Coerce,
@@ -468,12 +418,6 @@ impl ElementUses {
             MemberProp::Computed(key) => self.expr(&key.expr, Use::Coerce),
             MemberProp::Ident(_) | MemberProp::PrivateName(_) => true,
         }
-    }
-
-    /// A static read of an own key of every record element.
-    fn record_member(&self, member: &MemberExpr) -> bool {
-        matches!(member.obj.unwrap_parens(), Expr::Ident(receiver) if self.is_element(receiver))
-            && matches!(&member.prop, MemberProp::Ident(key) if self.record_keys.contains(key.sym.as_ref()))
     }
 
     fn prop_name(&self, name: &PropName) -> bool {
@@ -546,21 +490,15 @@ impl Visit for SyncInvocationFinder {
 /// call site in [`assemble_statement_facts`] for the soundness
 /// rationale.
 struct OpaqueAtInitCallFinder<'a> {
-    shadowed: &'a BTreeSet<&'static str>,
-    hints: &'a AnalysisInputs,
+    scope: PurityScope<'a>,
     native_facts: &'a ValidatedNativeOperationFacts,
-    graph: &'a ChunkCodeGraph,
     found: bool,
-    lazy_depth: u32,
-    past_await: bool,
+    position: LazyPosition,
 }
 
 impl LazyBoundary for OpaqueAtInitCallFinder<'_> {
-    fn lazy_depth_mut(&mut self) -> &mut u32 {
-        &mut self.lazy_depth
-    }
-    fn past_await_mut(&mut self) -> &mut bool {
-        &mut self.past_await
+    fn position(&mut self) -> &mut LazyPosition {
+        &mut self.position
     }
 }
 
@@ -569,7 +507,7 @@ impl Visit for OpaqueAtInitCallFinder<'_> {
         if self.found {
             return;
         }
-        if self.lazy_depth == 0 {
+        if self.position.depth == 0 {
             let opaque = match expr {
                 Expr::Call(call) if self.native_facts.symbol_literal_proof(call).is_some() => false,
                 Expr::New(construction)
@@ -580,14 +518,7 @@ impl Visit for OpaqueAtInitCallFinder<'_> {
                 {
                     false
                 }
-                Expr::Call(_) | Expr::New(_) => !classify_expr_purity(
-                    expr,
-                    self.shadowed,
-                    &BTreeSet::new(),
-                    &self.hints.assumptions.declared_pure,
-                    self.graph,
-                )
-                .is_pure(),
+                Expr::Call(_) | Expr::New(_) => !classify_expr_purity(expr, &self.scope).is_pure(),
                 // Tagged templates invoke the tag function; the
                 // classifier has no pure tag whitelist.
                 Expr::TaggedTpl(_) => true,
@@ -601,30 +532,11 @@ impl Visit for OpaqueAtInitCallFinder<'_> {
         }
         expr.visit_children_with(self);
     }
-    fn visit_function(&mut self, node: &Function) {
-        lazy_visit_function(self, node);
-    }
-    fn visit_arrow_expr(&mut self, node: &ArrowExpr) {
-        lazy_visit_arrow_expr(self, node);
-    }
-    fn visit_method_prop(&mut self, node: &MethodProp) {
-        lazy_visit_method_prop(self, node);
-    }
-    fn visit_getter_prop(&mut self, node: &GetterProp) {
-        lazy_visit_getter_prop(self, node);
-    }
-    fn visit_setter_prop(&mut self, node: &SetterProp) {
-        lazy_visit_setter_prop(self, node);
-    }
-    fn visit_class(&mut self, node: &Class) {
-        lazy_visit_class(self, node);
-    }
-    fn visit_class_member(&mut self, member: &ClassMember) {
-        lazy_visit_class_member(self, member);
-    }
+    impl_lazy_callable_visits!();
+    impl_lazy_class_visits!();
 }
 
-pub(crate) fn has_opaque_at_init_call(
+pub fn has_opaque_at_init_call(
     item: &ModuleItem,
     shadowed: &BTreeSet<&'static str>,
     hints: &AnalysisInputs,
@@ -632,19 +544,18 @@ pub(crate) fn has_opaque_at_init_call(
     graph: &ChunkCodeGraph,
 ) -> bool {
     let mut finder = OpaqueAtInitCallFinder {
-        shadowed,
-        hints,
+        // The finder walks statement-level expressions, where no name is
+        // lexically shadowed.
+        scope: PurityScope::chunk_top(shadowed, &hints.assumptions.declared_pure, graph),
         native_facts,
-        graph,
         found: false,
-        lazy_depth: 0,
-        past_await: false,
+        position: LazyPosition::default(),
     };
     item.visit_with(&mut finder);
     finder.found
 }
 
-pub(crate) fn has_untrusted_at_init_unresolved_inline_fn_call(
+pub fn has_untrusted_at_init_unresolved_inline_fn_call(
     item: &ModuleItem,
     hints: &AnalysisInputs,
 ) -> bool {
@@ -656,16 +567,14 @@ pub(crate) fn has_untrusted_at_init_unresolved_inline_fn_call(
     finder.found
 }
 
-pub(crate) fn no_sync_member_argument_fallback_sources(
+pub fn no_sync_member_argument_fallback_sources(
     item: &ModuleItem,
     hints: &AnalysisInputs,
 ) -> PositionBucketed<BTreeSet<Id>> {
     let mut collector = NoSyncMemberArgumentSourceCollector {
         no_sync_callback_members: &hints.assumptions.no_sync_callback_members,
         sources: PositionBucketed::default(),
-        lazy_depth: 0,
-        past_await: false,
-        may_skip_await_depth: 0,
+        position: LazyPosition::default(),
     };
     item.visit_with(&mut collector);
     collector.sources
@@ -673,11 +582,11 @@ pub(crate) fn no_sync_member_argument_fallback_sources(
 
 /// Whether a builtin member row covers the call and invokes none of its
 /// arguments synchronously.
-pub(crate) fn member_row_invokes_no_argument(callee: &Expr, args: &[ExprOrSpread]) -> bool {
+pub fn member_row_invokes_no_argument(callee: &Expr, args: &[ExprOrSpread]) -> bool {
     member_call_row(callee, args).is_some_and(|row| row.invokes.is_empty())
 }
 
-pub(crate) fn is_no_sync_callback_member_call(
+pub fn is_no_sync_callback_member_call(
     callee: &Expr,
     no_sync_callback_members: &BTreeMap<String, BTreeSet<String>>,
 ) -> bool {
@@ -711,70 +620,39 @@ fn member_matches_no_sync_callback(
 struct NoSyncMemberArgumentSourceCollector<'a> {
     no_sync_callback_members: &'a BTreeMap<String, BTreeSet<String>>,
     sources: PositionBucketed<BTreeSet<Id>>,
-    lazy_depth: u32,
-    past_await: bool,
-    may_skip_await_depth: u32,
+    position: LazyPosition,
 }
 
 impl NoSyncMemberArgumentSourceCollector<'_> {
     fn collect_no_sync_args(&mut self, args: &[ExprOrSpread]) {
-        if self.lazy_depth > 1 || (self.lazy_depth == 1 && self.past_await) {
+        if !self.position.can_run_at_init() {
             return;
         }
         for arg in args {
             let mut sources = UnresolvedCallSourceCollector::default();
             arg.expr.visit_with(&mut sources);
             for id in sources.idents {
-                self.sources.record(&id, self.lazy_depth, self.past_await);
+                self.sources.record(&id, self.position);
             }
         }
     }
 }
 
 impl LazyBoundary for NoSyncMemberArgumentSourceCollector<'_> {
-    fn lazy_depth_mut(&mut self) -> &mut u32 {
-        &mut self.lazy_depth
-    }
-
-    fn past_await_mut(&mut self) -> &mut bool {
-        &mut self.past_await
-    }
-    fn may_skip_await_depth_mut(&mut self) -> Option<&mut u32> {
-        Some(&mut self.may_skip_await_depth)
+    fn position(&mut self) -> &mut LazyPosition {
+        &mut self.position
     }
 }
 
 impl Visit for NoSyncMemberArgumentSourceCollector<'_> {
-    fn visit_opt_chain_expr(&mut self, node: &OptChainExpr) {
-        lazy_visit_may_skip(self, node);
-    }
+    impl_lazy_optional_path_visits!();
+
     fn visit_assign_expr(&mut self, node: &AssignExpr) {
-        if matches!(
-            node.op,
-            AssignOp::AndAssign | AssignOp::OrAssign | AssignOp::NullishAssign
-        ) {
+        if node.op.may_short_circuit() {
             lazy_visit_may_skip(self, node);
         } else {
             node.visit_children_with(self);
         }
-    }
-    fn visit_if_stmt(&mut self, node: &IfStmt) {
-        lazy_visit_if_stmt(self, node);
-    }
-    fn visit_cond_expr(&mut self, node: &CondExpr) {
-        lazy_visit_cond_expr(self, node);
-    }
-    fn visit_bin_expr(&mut self, node: &BinExpr) {
-        lazy_visit_bin_expr(self, node);
-    }
-    fn visit_while_stmt(&mut self, node: &WhileStmt) {
-        lazy_visit_may_skip(self, node);
-    }
-    fn visit_do_while_stmt(&mut self, node: &DoWhileStmt) {
-        lazy_visit_may_skip(self, node);
-    }
-    fn visit_for_stmt(&mut self, node: &ForStmt) {
-        lazy_visit_may_skip(self, node);
     }
     fn visit_for_in_stmt(&mut self, node: &ForInStmt) {
         lazy_visit_may_skip(self, node);
@@ -782,13 +660,6 @@ impl Visit for NoSyncMemberArgumentSourceCollector<'_> {
     fn visit_for_of_stmt(&mut self, node: &ForOfStmt) {
         lazy_visit_may_skip(self, node);
     }
-    fn visit_try_stmt(&mut self, node: &TryStmt) {
-        lazy_visit_may_skip(self, node);
-    }
-    fn visit_switch_stmt(&mut self, node: &SwitchStmt) {
-        lazy_visit_may_skip(self, node);
-    }
-
     fn visit_call_expr(&mut self, node: &CallExpr) {
         if let Callee::Expr(callee) = &node.callee
             && is_no_sync_callback_member_call(callee, self.no_sync_callback_members)
@@ -807,32 +678,13 @@ impl Visit for NoSyncMemberArgumentSourceCollector<'_> {
 
     fn visit_await_expr(&mut self, node: &AwaitExpr) {
         node.visit_children_with(self);
-        if self.may_skip_await_depth == 0 {
-            self.past_await = true;
+        if self.position.may_skip_await_depth == 0 {
+            self.position.past_await = true;
         }
     }
 
-    fn visit_function(&mut self, node: &Function) {
-        lazy_visit_function(self, node);
-    }
-    fn visit_arrow_expr(&mut self, node: &ArrowExpr) {
-        lazy_visit_arrow_expr(self, node);
-    }
-    fn visit_method_prop(&mut self, node: &MethodProp) {
-        lazy_visit_method_prop(self, node);
-    }
-    fn visit_getter_prop(&mut self, node: &GetterProp) {
-        lazy_visit_getter_prop(self, node);
-    }
-    fn visit_setter_prop(&mut self, node: &SetterProp) {
-        lazy_visit_setter_prop(self, node);
-    }
-    fn visit_class(&mut self, node: &Class) {
-        lazy_visit_class(self, node);
-    }
-    fn visit_class_member(&mut self, member: &ClassMember) {
-        lazy_visit_class_member(self, member);
-    }
+    impl_lazy_callable_visits!();
+    impl_lazy_class_visits!();
 }
 
 struct UntrustedAtInitInlineFnFallbackFinder<'a> {

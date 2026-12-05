@@ -1,6 +1,10 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_test")
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+load(":visual_groups.bzl", "visual_group_tests")
+# gazelle:exclude test_visual_*.py
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
@@ -54,7 +58,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/action_service:action_service_pb",
+        "//agentplane/action_service/api/contracts:action_service_pb",
     ],
 )
 
@@ -64,12 +68,12 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/action_service:operator_action_service_pb",
-        "//agentplane/app/frontend:client",
-        "//agentplane/app/frontend:schema",
-        "//agentplane/app/frontend:stream_reader",
-        "//agentplane/app/frontend:watch_stream",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:response_fields",
+        "//agentplane/app/frontend/transport:stream_reader",
+        "//agentplane/app/frontend/transport:watch_stream",
     ],
 )
 
@@ -78,18 +82,17 @@ ts_library(
     srcs = ["call.tsx"],
     tsconfig = TSCONFIG,
     deps = [
-        ":action_client",
         ":presentation",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/app/frontend:client",
-        "//agentplane/app/frontend:raw_switch",
-        "//agentplane/app/frontend:text_block",
-        "//agentplane/app/frontend:time_ago",
-        "//agentplane/app/frontend/actions/rendering:index",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/actions/rendering:dispatch",
         "//agentplane/app/frontend/connections:service_accounts",
+        "//agentplane/app/frontend/transport:response_fields",
+        "//agentplane/app/frontend/ui:raw_switch",
+        "//agentplane/app/frontend/ui:text_block",
+        "//agentplane/app/frontend/ui:time_ago",
         "//util/frontend:clamped_block",
         "//util/frontend:disclosure",
     ],
@@ -107,12 +110,13 @@ ts_library(
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/app/frontend:client",
-        "//agentplane/app/frontend:icons",
-        "//agentplane/app/frontend:query",
-        "//agentplane/app/frontend:stream_reader",
-        "//agentplane/app/frontend:stream_status",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:query",
+        "//agentplane/app/frontend/transport:response_fields",
+        "//agentplane/app/frontend/transport:stream_status",
+        "//agentplane/app/frontend/transport:watch_collection",
+        "//agentplane/app/frontend/ui:icons",
     ],
 )
 
@@ -123,7 +127,6 @@ ts_library(
     ],
     tsconfig = TSCONFIG,
     deps = [
-        ":action_client",
         ":presentation",
         ":requests",
         ":sidebar_css",
@@ -131,11 +134,10 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/app/frontend:client",
-        "//agentplane/app/frontend:icons",
-        "//agentplane/app/frontend:text_block",
-        "//agentplane/app/frontend/actions/rendering:index",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/actions/rendering:dispatch",
+        "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:text_block",
         "//util/frontend:resize_handle",
     ],
 )
@@ -150,11 +152,13 @@ agentplane_vitest_test(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//:node_modules/react-router",
         "//:node_modules/vitest",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/app/frontend:stream_status",
+        "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions/testing:harness",
+        "//agentplane/app/frontend/actions/testing:proto_fixtures",
+        "//agentplane/app/frontend/transport:response_fields",
+        "//agentplane/app/frontend/transport:stream_status",
+        "//agentplane/proto:identity_pb",
     ],
 )
 
@@ -169,7 +173,7 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
-        "//agentplane/action_service:action_service_pb",
+        "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions/testing:harness",
     ],
 )
@@ -179,7 +183,6 @@ ts_library(
     srcs = ["detail.tsx"],
     tsconfig = TSCONFIG,
     deps = [
-        ":action_client",
         ":history",
         ":presentation",
         ":requests",
@@ -188,9 +191,9 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/app/frontend:client",
-        "//agentplane/app/frontend:icons",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/ui:icons",
     ],
 )
 
@@ -198,7 +201,6 @@ agentplane_vitest_test(
     name = "detail_test",
     srcs = ["detail.test.tsx"],
     deps = [
-        ":action_client",
         ":detail",
         ":requests",
         ":sidebar",
@@ -208,9 +210,10 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
-        "//agentplane/action_service:action_service_pb",
+        "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions/testing:harness",
         "//agentplane/app/frontend/actions/testing:proto_fixtures",
+        "//agentplane/proto:identity_pb",
         "//util/frontend:deferred_test_utils",
     ],
 )
@@ -230,17 +233,18 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/app/frontend:client",
-        "//agentplane/app/frontend:format_time",
-        "//agentplane/app/frontend:icons",
-        "//agentplane/app/frontend:raw_switch",
-        "//agentplane/app/frontend:stream_reader",
-        "//agentplane/app/frontend:stream_status",
-        "//agentplane/app/frontend:text_block",
-        "//agentplane/app/frontend:time_ago",
-        "//agentplane/app/frontend:topbar",
-        "//agentplane/app/frontend/actions/rendering:index",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/actions/rendering:dispatch",
+        "//agentplane/app/frontend/shell:topbar",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:response_fields",
+        "//agentplane/app/frontend/transport:stream_reader",
+        "//agentplane/app/frontend/transport:stream_status",
+        "//agentplane/app/frontend/ui:format_time",
+        "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:raw_switch",
+        "//agentplane/app/frontend/ui:text_block",
+        "//agentplane/app/frontend/ui:time_ago",
         "//util/frontend:clamped_block",
         "//util/frontend:disclosure",
     ],
@@ -251,13 +255,14 @@ ts_library(
     srcs = ["call_tool_result.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":kubernetes_action_schemas",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/yaml",
         "//:node_modules/zod",
-        "//agentplane/app/frontend:parsed_json",
-        "//agentplane/app/frontend:text_block",
+        "//agentplane/app/frontend/transport:parsed_json",
+        "//agentplane/app/frontend/ui:text_block",
         "//util/frontend/transcript:text_block",
     ],
 )
@@ -266,9 +271,9 @@ ts_library(
 ts_library(
     name = "kubernetes_action_schemas",
     srcs = [
+        "schemas/kubernetes_admin/arguments.ts",
         "schemas/kubernetes_admin/manifest.ts",
         "schemas/kubernetes_admin/pods_exec.ts",
-        "schemas/kubernetes_admin/pods_list_in_namespace.ts",
         "schemas/kubernetes_admin/pods_log.ts",
         "schemas/kubernetes_admin/target.ts",
     ],
@@ -290,12 +295,10 @@ agentplane_vitest_test(
     srcs = ["call_tool_result.test.tsx"],
     deps = [
         ":call_tool_result",
-        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/vitest",
+        "//util/frontend:react_test_utils",
     ],
 )
 
@@ -303,7 +306,6 @@ agentplane_vitest_test(
     name = "history_test",
     srcs = ["history.test.tsx"],
     deps = [
-        ":action_client",
         ":history",
         ":requests",
         "//:node_modules/@bufbuild/protobuf",
@@ -311,7 +313,7 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
-        "//agentplane/action_service:action_service_pb",
+        "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions/testing:harness",
         "//util/frontend:test_intersection_observer",
     ],
@@ -332,8 +334,9 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/app/frontend:watch_stream",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/transport:watch_stream",
+        "//agentplane/app/frontend/transport:watch_value",
         "//util/frontend:code_block",
     ],
 )
@@ -344,15 +347,26 @@ agentplane_vitest_test(
     deps = [
         ":policy",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/vitest",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/app/frontend:watch_stream",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/transport:watch_stream",
+        "//util/frontend:react_test_utils",
     ],
+)
+
+ts_library(
+    name = "integration_preview_schemas",
+    srcs = ["schemas/integration_previews.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//:node_modules/zod"],
+)
+
+ts_library(
+    name = "tana_action_titles",
+    srcs = ["schemas/tana_titles.ts"],
+    tsconfig = TSCONFIG,
 )
 
 ts_library(
@@ -363,10 +377,8 @@ ts_library(
         "notifications/github/create_pull_request.ts",
         "notifications/github/push_files.ts",
         "notifications/github/update_pull_request.ts",
-        "notifications/grocy/get_system_info.ts",
-        "notifications/grocy/products_list.ts",
-        "notifications/grocy/quantity_units_list.ts",
         "notifications/index.ts",
+        "notifications/integration_previews.ts",
         "notifications/kubernetes_admin/events_list.ts",
         "notifications/kubernetes_admin/pods_delete.ts",
         "notifications/kubernetes_admin/pods_exec.ts",
@@ -379,19 +391,20 @@ ts_library(
         "notifications/kubernetes_admin/resources_list.ts",
         "notifications/sandbox/exec.ts",
         "notifications/ssh/exec.ts",
-        "notifications/tana/get_or_create_calendar_node.ts",
         "notifications/types.ts",
     ],
     tsconfig = TSCONFIG,
     deps = [
         ":github_action_schemas",
+        ":integration_preview_schemas",
         ":kubernetes_action_schemas",
         ":presentation",
         ":sandbox_action_schemas",
         ":ssh_action_schemas",
+        ":tana_action_titles",
         "//:node_modules/zod",
-        "//agentplane/action_service:action_service_pb",
-        "//agentplane/app/frontend:argv_text",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/ui:argv_text",
     ],
 )
 
@@ -402,6 +415,18 @@ agentplane_vitest_test(
         ":notifications",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
-        "//agentplane/action_service:action_service_pb",
+        "//agentplane/app/frontend/actions/testing:proto_fixtures",
     ],
+)
+
+check_vitest_specs()
+
+visual_group_tests()
+
+agentplane_visual_test(
+    name = "visual_operation_presentation",
+    src = "test_visual_operation_presentation.py",
+    bundle = "//agentplane/app/frontend/actions/testing:operation_bundle",
+    index = "//agentplane/app/frontend/actions/testing:operation_index",
+    title = "Agentplane: shared Action presentation",
 )

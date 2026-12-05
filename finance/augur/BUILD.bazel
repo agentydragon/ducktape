@@ -84,6 +84,7 @@ py_test(
     deps = [
         ":conftest",
         "//:conftest",
+        "//finance/augur/testing:property_lifecycle",
         "//finance/augur/testing:server",
         "//util:playwright",
         "@pypi//playwright",
@@ -125,16 +126,22 @@ py_test(
         "//finance/augur/api:server",
         "//finance/augur/calibration:catalog",
         "//finance/augur/calibration:testing",
+        "//finance/augur/testing:property_lifecycle",
         "//finance/evidence:markets",
+        "//testing:asgi",
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:context",
+        "//testing/frontend_visual:fixtures",
+        "//testing/frontend_visual:page_capture",
         "//util:playwright",
-        "//util/testing:asgi",
-        "//util/testing/frontend_visual:capture",
-        "//util/testing/frontend_visual:context",
-        "//util/testing/frontend_visual:fixtures",
-        "//util/testing/frontend_visual:page_capture",
         "@pypi//playwright",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
+)
+
+py_library(
+    name = "config_paths",
+    srcs = ["config_paths.py"],
 )

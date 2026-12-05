@@ -1,4 +1,4 @@
-//! `debundle run --dry-run` keep-going: every selector that does not resolve
+//! `debundle-run --dry-run` keep-going: every selector that does not resolve
 //! gets an outcome record in `selector_diagnostics.json` and a line in the
 //! stderr report, and none of them takes the chunk's other selectors down.
 //! With `--fail-fast` the first of them stops the run.
@@ -57,16 +57,15 @@ fn keep_going_writes_machine_readable_selector_outcomes() {
     assert_eq!(ambiguous["outcome"]["truncated"], false);
     let differentiators = ambiguous["outcome"]["differentiators"].as_array().unwrap();
     assert_eq!(differentiators.len(), 2, "{ambiguous:#}");
-    for (differentiator, (candidate_body_index, anchor_body_index, token)) in differentiators
-        .iter()
-        .zip([(1, 0, ".trim"), (2, 1, "\"shared\"")])
+    for (differentiator, (candidate_body_index, anchor_body_index, feature)) in
+        differentiators.iter().zip([
+            (1, 0, json!({"kind": "member_property", "value": "trim"})),
+            (2, 1, json!({"kind": "string_literal", "value": "shared"})),
+        ])
     {
         assert_eq!(differentiator["candidate_body_index"], candidate_body_index);
         assert_eq!(differentiator["anchor_body_index"], anchor_body_index);
-        assert!(
-            differentiator["anchor"].as_str().unwrap().contains(token),
-            "{differentiator:#}"
-        );
+        assert_eq!(differentiator["anchor"], feature, "{differentiator:#}");
     }
 
     let duplicate = outcomes
@@ -99,7 +98,7 @@ fn keep_going_writes_machine_readable_selector_outcomes() {
         json!({
             "logical_module": "diagnostics/anon",
             "entity": {"anonymous_statement": 0},
-            "selector_kind": "anonymous_statements.source_match",
+            "selector_kind": "anonymous_statement",
         })
     );
 }
@@ -323,7 +322,7 @@ fn find_anon_outcome<'a>(outcomes: &'a [Value], preview_needle: &str) -> &'a Val
     outcomes
         .iter()
         .find(|record| {
-            record["placement"]["selector_kind"] == "anonymous_statements.source_match"
+            record["placement"]["selector_kind"] == "anonymous_statement"
                 && record["selector_preview"]
                     .as_str()
                     .is_some_and(|preview| preview.contains(preview_needle))

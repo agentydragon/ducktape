@@ -11,17 +11,17 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from cdk8s import ApiObject, ApiObjectMetadata, JsonPatch
+from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import k8s
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecIngress
 from constructs import Construct
 
 from agentplane.egress import sidecar_config
-from agentplane.egress.platform_routes import PLATFORM_ROUTES_LISTEN_ADDRESS, PlatformRoute, PlatformRoutes
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import egress, platform_routes, sandbox_pod
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.cert_manager import cluster_ca
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 
 # The command box's PodTemplate, and both boxes' Pod name label and fence. The egress proxy's
@@ -42,15 +42,9 @@ _SIDECAR_TRUST_DIR = Path("/run/agentplane/workload-trust")
 # The box's own SVID, which the Action Service mounts into the sidecar alone; keep in sync with
 # `svidMountPath` in agentplane/action_service/sandbox/inventory.go.
 _SVID_DIR = Path("/run/agentplane/workload-svid")
-_COMMAND_RESOURCES = k8s.ResourceRequirements(
-    requests={"cpu": k8s.Quantity.from_string("100m"), "memory": k8s.Quantity.from_string("256Mi")},
-    limits={"cpu": k8s.Quantity.from_string("1"), "memory": k8s.Quantity.from_string("2Gi")},
-)
+COMMAND_RESOURCES = container_resources(cpu="100m", memory="256Mi", cpu_limit="1", memory_limit="2Gi")
 # A Bazel build of the system test suite fits in.
-_BUILD_RESOURCES = k8s.ResourceRequirements(
-    requests={"cpu": k8s.Quantity.from_string("500m"), "memory": k8s.Quantity.from_string("1Gi")},
-    limits={"cpu": k8s.Quantity.from_string("2"), "memory": k8s.Quantity.from_string("4Gi")},
-)
+_BUILD_RESOURCES = container_resources(cpu="500m", memory="1Gi", cpu_limit="2", memory_limit="4Gi")
 # The build box's home, on the Pod rather than in the container: running out of memory kills every
 # process in the container, and the container that replaces it still has the checkout and Bazel's
 # cache.
@@ -61,7 +55,7 @@ _BUILD_HOME = k8s.Volume(name="home", empty_dir=k8s.EmptyDirVolumeSource(size_li
 TEMPLATES = {
     NAME: (
         "A box to run commands in: bash and coreutils, git, curl, ripgrep, jq, openssl, kubectl "
-        "(configured as the caller's ServiceAccount) and python3 (install packages into a "
+        "(Kubernetes access follows the caller Identity's reviewed egress rules) and python3 (install packages into a "
         "`python3 -m venv`). 1 core and 2Gi, and no volume: files last as long as the box's Pod."
     ),
     BUILD_NAME: (
@@ -79,51 +73,34 @@ class CommandSandbox(Construct):
         id: str,
         env: Environment,
         *,
+        runner_zone: str | None,
         image_pull_secret_name: str | None = sandbox_pod.SECRET_NAME,
-        sidecar_resources: k8s.ResourceRequirements | None = None,
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
     ) -> None:
         super().__init__(scope, id)
+        self.env = env
+        self.runner_zone = runner_zone
         self.image_pull_secret_name = image_pull_secret_name
-        self.sidecar_resources = sidecar_resources
         mounts = trust_mounts if trust_mounts is not None else sandbox_pod.proxy_trust_mounts()
-        rules = platform_routes.egress_rules(env.namespace)
-        # A box runs as its caller's ServiceAccount, whose Kubernetes-audience token the proxy
-        # substitutes for the API server credential; the identity catalog renders no such credential.
-        self.kubernetes_token = not env.identity_catalog
         self.sidecar_settings = sandbox_pod.add_sidecar_settings(
             self,
             env,
             name=f"{NAME}-egress-sidecar",
-            platform_routes=PlatformRoutes(
-                listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
-                routes={
-                    rules.name: PlatformRoute(
-                        service_prefixes=rules.service_prefixes,
-                        upstream=f"{rules.service.fqdn}:{rules.service.port.number}",
-                        transport=rules.transport,
-                    )
-                },
-            ),
+            platform_routes=platform_routes.listener(platform_routes.egress_rules(env.namespace)),
             proxy_transport=sidecar_config.TLSProxyTransport(
                 ca_file=_SIDECAR_TRUST_DIR / cluster_ca.BUNDLE_KEY,
                 auth=sidecar_config.SpiffeProxyAuth(cert_file=_SVID_DIR / "tls.crt", key_file=_SVID_DIR / "tls.key"),
             ),
-            kubernetes_token=self.kubernetes_token,
         )
-        _pod_template(
-            self,
+        self.add_template(
             "podtemplate",
-            env,
-            name=NAME,
-            workload=_workload(_IMAGE, _COMMAND_RESOURCES, env, trust_mounts=mounts),
+            metadata=k8s.ObjectMeta(name=NAME, namespace=env.namespace),
+            workload=workload(_IMAGE, COMMAND_RESOURCES, env, trust_mounts=mounts),
         )
-        _pod_template(
-            self,
+        self.add_template(
             "build-podtemplate",
-            env,
-            name=BUILD_NAME,
-            workload=_workload(
+            metadata=k8s.ObjectMeta(name=BUILD_NAME, namespace=env.namespace),
+            workload=workload(
                 _BUILD_IMAGE,
                 _BUILD_RESOURCES,
                 env,
@@ -132,7 +109,39 @@ class CommandSandbox(Construct):
             ),
             volumes=[_BUILD_HOME],
         )
-        self.env = env
+
+    def add_template(
+        self, id: str, *, metadata: k8s.ObjectMeta, workload: k8s.Container, volumes: Sequence[k8s.Volume] = ()
+    ) -> k8s.KubePodTemplate:
+        """Add a command workload with this component's shared sidecar and credential wiring."""
+        return k8s.KubePodTemplate(
+            self,
+            id,
+            metadata=metadata,
+            template=k8s.PodTemplateSpec(
+                metadata=k8s.ObjectMeta(labels=_LABELS),
+                # The Action Service runs each box as its caller, with no account of its own.
+                spec=sandbox_pod.pod_spec(
+                    self.env,
+                    workload=workload,
+                    workload_volumes=[
+                        *volumes,
+                        k8s.Volume(
+                            name=_SIDECAR_TRUST_VOLUME,
+                            config_map=k8s.ConfigMapVolumeSource(name=cluster_ca.WORKLOAD_BUNDLE),
+                        ),
+                    ],
+                    sidecar_settings=self.sidecar_settings,
+                    sidecar_mounts=[
+                        k8s.VolumeMount(name=_SIDECAR_TRUST_VOLUME, mount_path=str(_SIDECAR_TRUST_DIR), read_only=True)
+                    ],
+                    image_pull_secret_name=self.image_pull_secret_name,
+                    node_selector=(
+                        {node_scheduling.ZONE_LABEL: self.runner_zone} if self.runner_zone is not None else None
+                    ),
+                ),
+            ),
+        )
 
     def add_platform_resources(self) -> None:
         """Limit command boxes to DNS and the fleet egress proxy."""
@@ -141,66 +150,25 @@ class CommandSandbox(Construct):
         NetworkPolicy(
             self,
             "networkpolicy",
-            metadata=ApiObjectMetadata(name=NAME.removeprefix("agentplane-"), namespace=env.namespace),
+            metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
             endpoint_selector=_LABELS,
             ingress=[CiliumNetworkPolicySpecIngress()],
             egress=[cilium.dns_egress(), egress.proxy(env.namespace).egress()],
         )
 
 
-def _pod_template(
-    scope: CommandSandbox,
-    id: str,
-    env: Environment,
-    *,
-    name: str,
-    workload: k8s.Container,
-    volumes: Sequence[k8s.Volume] = (),
-) -> None:
-    rendered = sandbox_pod.render_pod_template(
-        _LABELS,
-        # No account of its own: the sandbox Actions run every box as its caller
-        # (agentplane/action_service/sandbox/inventory.go).
-        sandbox_pod.pod_spec(
-            env,
-            workload=workload,
-            workload_volumes=[
-                *volumes,
-                k8s.Volume(
-                    name=_SIDECAR_TRUST_VOLUME, config_map=k8s.ConfigMapVolumeSource(name=cluster_ca.WORKLOAD_BUNDLE)
-                ),
-            ],
-            sidecar_settings=scope.sidecar_settings,
-            sidecar_resources=scope.sidecar_resources,
-            # Directory mount lets the TLS root source observe trust-manager rotation.
-            sidecar_mounts=[
-                k8s.VolumeMount(name=_SIDECAR_TRUST_VOLUME, mount_path=str(_SIDECAR_TRUST_DIR), read_only=True)
-            ],
-            image_pull_secret_name=scope.image_pull_secret_name,
-            kubernetes_token=scope.kubernetes_token,
-            # Keep command boxes in the environment's runner zone alongside LiteLLM.
-            node_selector=(
-                {node_scheduling.ZONE_LABEL: env.app.runner_zone} if env.app.runner_zone is not None else None
-            ),
-        ),
-    )
-    # A PodTemplate rather than a Pod spec in the Action Service's ConfigMap: the image pins
-    # (image-pins/kustomization.yaml) rewrite containers in any object, never inside a string.
-    ApiObject(
-        scope, id, api_version="v1", kind="PodTemplate", metadata=ApiObjectMetadata(name=name, namespace=env.namespace)
-    ).add_json_patch(JsonPatch.add("/template", rendered))
-
-
-def _workload(
+def workload(
     image: str,
     resources: k8s.ResourceRequirements,
     env: Environment,
     *mounts: k8s.VolumeMount,
     trust_mounts: Sequence[k8s.VolumeMount] = (),
+    image_pull_policy: str | None = None,
 ) -> k8s.Container:
     return k8s.Container(
         name=CONTAINER,
         image=f"{image}:{_PLACEHOLDER_TAG}",
+        image_pull_policy=image_pull_policy,
         # The image has no entrypoint of its own: the box idles until something is exec'd into it.
         # PID 1 ignores a signal it installs no handler for, so a bare `sleep` would hold every
         # dispose, and the quota the box holds, for the whole termination grace period.
@@ -210,7 +178,7 @@ def _workload(
             env,
             [
                 *sandbox_pod.proxy_environment(),
-                k8s.EnvVar(name="AGENTPLANE_EGRESS_GRPC_URL", value=f"http://{PLATFORM_ROUTES_LISTEN_ADDRESS}"),
+                k8s.EnvVar(name="AGENTPLANE_EGRESS_GRPC_URL", value=platform_routes.listener_url()),
             ],
         ),
         resources=resources,

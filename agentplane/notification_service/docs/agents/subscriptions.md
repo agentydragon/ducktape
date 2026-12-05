@@ -26,7 +26,7 @@ cursor. Action history replay covers approval/completion between submission and 
 Retry creation with the identical body and subscription key. Keys are local to the Session's inbox:
 changing the body under the same key is refused with `ALREADY_EXISTS`, and reusing a cancelled
 subscription's key returns that cancelled record. Confirm success and retain the returned
-subscription `id`, `inboxId`, and which task depends on it. A failed creation is not a subscription.
+subscription `id`, `sessionId`, and which task depends on it. A failed creation is not a subscription.
 
 ## Wait without polling
 
@@ -54,5 +54,4 @@ A notice to a suspended Sandbox waits until the Sandbox runs again unless the Sa
 Subscriptions expire unless renewed: `agentplane notifications renew ID --lifetime-days N`
 (the API contract documents the limits). Exit `4` means the subscription was cancelled or changed since `renew` read
 it: read it again. Cancel with `agentplane notifications cancel ID` when the purpose is
-complete. This does not cancel an Action or erase accepted notifications. Do not retire the entire
-Session inbox to clean up one task.
+complete. This does not cancel an Action or erase accepted notifications.

@@ -3,24 +3,28 @@
 from __future__ import annotations
 
 from collections.abc import Set
-from typing import ClassVar
+from typing import ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from pydantic_settings import SettingsConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 from agentplane.action_service.catalog import ActionGroup, Key
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
-from agentplane.action_service.operator_oidc_settings import OperatorOidcSettings
 from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
 from agentplane.action_service.push_settings import WebPushSettings
 from agentplane.action_service.session_delegation.binding import SessionDelegationExecutorBinding
-from agentplane.environment_runtime_transport.config import ClientTLS
-from agentplane.log_levels import LogLevels
-from agentplane.subjects import ServiceAccountRef
-from agentplane.workload_auth.listener import Listener
-from util.yaml_file_settings import YamlFileSettings
+from agentplane.identity.auth.listener import Listener
+from agentplane.identity.operator.settings import OperatorOidcSettings
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    CENTRAL_SAMPLER_URI,
+    SANDBOX_CONTROLLER_URI,
+    ClientTLS,
+    PolicyServicePeer,
+    ServiceSPIFFEID,
+)
 
 DEFAULT_DIRECT_WAIT_SECONDS = 30.0
+DEFAULT_ARGUMENT_PATTERN_BUDGET_SECONDS = 1.0
 
 
 class ServicePeer(BaseModel):
@@ -29,50 +33,88 @@ class ServicePeer(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     target: str = Field(min_length=1, description="gRPC host:port.")
-    token_file: str = Field(
-        min_length=1, description="The rotating projected ServiceAccount token for the peer's audience."
-    )
+    token_file: str = Field(default="", description="Projected token path; empty when the peer uses a service SVID.")
     request_timeout_s: float = Field(gt=0, allow_inf_nan=False)
     tls: ClientTLS | None = Field(
-        default=None, description="Verify the peer service SVID without presenting this service's client certificate."
+        default=None, description="Verify the peer SVID, optionally presenting the Action Service SVID."
     )
 
+    @model_validator(mode="after")
+    def caller_authentication(self) -> Self:
+        if self.tls is not None:
+            self.tls.validate_caller(self.token_file, ACTIONS_URI)
+        elif not self.token_file:
+            raise ValueError("a bearer token file or service SVID is required")
+        return self
 
-class Settings(YamlFileSettings):
-    """The service's configuration.
 
-    Each field is a `--flag`, an `AGENTPLANE_ACTIONS_*` environment variable, and a key of the YAML
-    file `AGENTPLANE_ACTIONS_CONFIG_FILE` names, in that order of precedence; the staging Deployment
-    keeps the ActionGroup catalog in that file so backend/account changes need only a restart.
-    """
+class EnvironmentServicePeer(ServicePeer):
+    """Dedicated EnvironmentService endpoint on the Sandbox Controller."""
+
+    @model_validator(mode="after")
+    def controller_svid(self) -> Self:
+        if self.tls is None or self.tls.server_uri != SANDBOX_CONTROLLER_URI:
+            raise ValueError(f"environment_service.tls.server_uri must identify {SANDBOX_CONTROLLER_URI}")
+        if not self.tls.uses_svid:
+            raise ValueError("environment_service must present the Actions service SVID")
+        return self
+
+
+class Settings(BaseModel):
+    """Complete non-secret deployment settings, read from a required YAML file."""
 
     config_file_env: ClassVar[str] = "AGENTPLANE_ACTIONS_CONFIG_FILE"
-    model_config = SettingsConfigDict(
-        env_prefix="AGENTPLANE_ACTIONS_",
-        env_nested_delimiter="__",
-        cli_parse_args=True,
-        cli_kebab_case=True,
-        hide_input_in_errors=True,
-    )
+    database_url_env: ClassVar[str] = "AGENTPLANE_ACTIONS_DATABASE_URL"
+    web_push_private_key_env: ClassVar[str] = "AGENTPLANE_ACTIONS_WEB_PUSH__PRIVATE_KEY_PEM"
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
-    database_url: str = Field(description="Action Service-owned PostgreSQL database URL.")
-    log_levels: LogLevels
     rpc: Listener = Field(description="The single gRPC listener and its explicitly enabled authentication methods.")
-    reader_accounts: frozenset[ServiceAccountRef] = frozenset()
-
+    service_readers: list[ServiceSPIFFEID] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=list,
+        description="Exact service SPIFFE IDs granted read-only request access.",
+    )
+    operator_services: list[ServiceSPIFFEID] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=list,
+        description="Exact service SPIFFE IDs allowed to carry separately verified operator ID tokens.",
+    )
+    connection_delegation_service: ServiceSPIFFEID | Literal[""] = Field(
+        exclude_if=lambda value: not value,
+        default="",
+        description="Exact MCP edge service SPIFFE ID allowed to delegate Connection operations.",
+    )
+    session_delegation_service: ServiceSPIFFEID | Literal[""] = Field(
+        exclude_if=lambda value: not value,
+        default="",
+        description="Exact Central Sampler service SPIFFE ID allowed to delegate Session operations.",
+    )
     policy_namespace: str = Field(
         description="Kubernetes namespace whose PolicySets and PolicyBindings this service watches; "
-        "it writes `ActionsReady` conditions only on those bindings."
+        "it keeps a local policy index and derives its diagnostics from the rules used for admission."
+    )
+    policy_service: PolicyServicePeer = Field(
+        description="PolicyService, the one source of every Identity this service reads outside orchestration_v1."
     )
     caller_service_account_namespaces: Set[str] = Field(
-        description="Kubernetes namespaces whose labeled ServiceAccounts may authenticate Action Service callers "
-        "and whose ServiceAccounts this service watches; it does not grant Action approval."
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Kubernetes namespaces whose workload SVIDs may be resolved through PolicyService; "
+        "leave empty when this service accepts only service SVIDs and delegated service calls. "
+        "It does not grant Action approval.",
     )
     direct_wait_seconds: float = Field(
         default=DEFAULT_DIRECT_WAIT_SECONDS,
         ge=0,
         allow_inf_nan=False,
         description="Maximum duration for orchestration_v1 Session operations.",
+    )
+    argument_pattern_budget_seconds: float = Field(
+        default=DEFAULT_ARGUMENT_PATTERN_BUDGET_SECONDS,
+        gt=0,
+        allow_inf_nan=False,
+        description="Bound on the regular-expression matches of one Action argument-schema validation; "
+        "waiting behind other validations of the same schema is not counted.",
     )
     operator_oidc: OperatorOidcSettings | None = None
     action_groups: dict[Key, ActionGroup] = Field(
@@ -91,9 +133,26 @@ class Settings(YamlFileSettings):
         default=None,
         description="Delegated Discovery and Session Dispatcher endpoint/audience for session_delegation groups.",
     )
+    environment_service: EnvironmentServicePeer | None = Field(
+        default=None,
+        description="Optional separate Sandbox Controller EnvironmentService endpoint; omission uses the configured Dispatcher peer.",
+    )
     session_delegation_history: ServicePeer | None = Field(
         default=None, description="Delegated History endpoint/audience for session_delegation groups."
     )
+
+    @field_serializer("caller_service_account_namespaces")
+    def serialize_namespaces(self, namespaces: Set[str]) -> list[str]:
+        return sorted(namespaces)
+
+    @model_validator(mode="after")
+    def validate_service_trust(self) -> Settings:
+        if self.session_delegation_service and self.session_delegation_service != CENTRAL_SAMPLER_URI:
+            raise ValueError(f"session_delegation_service must be {CENTRAL_SAMPLER_URI}")
+        if not any(auth.mode == "spiffe" for auth in self.rpc.auth):
+            raise ValueError("rpc must configure TLS and spiffe client trust")
+        self.policy_service.tls.validate_caller(None, ACTIONS_URI)
+        return self
 
     @model_validator(mode="after")
     def shared_mcp_client_metadata(self) -> Settings:

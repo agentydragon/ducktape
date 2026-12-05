@@ -1,0 +1,41 @@
+[
+  {
+    "source": "chunk-EIO257PC.js",
+    "target": "subset/woff2/woff2-wasm.mjs",
+    "units": [1, 2]
+  },
+  {
+    "source": "chunk-EIO257PC.js",
+    "target": "subset/woff2/woff2-bindings.mjs",
+    "units": [3, 4],
+    "importOrder": ["chunk-SRAX5OIU.js"]
+  },
+  {
+    "source": "chunk-EIO257PC.js",
+    "target": "subset/woff2/woff2-loader.mjs",
+    "units": [5, 6, 7, 8],
+    "importOrder": ["subset/woff2/woff2-wasm.mjs", "subset/woff2/woff2-bindings.mjs"]
+  },
+  {
+    "source": "chunk-EIO257PC.js",
+    "target": "subset/harfbuzz/harfbuzz-wasm.mjs",
+    "units": [9, 10]
+  },
+  {
+    "source": "chunk-EIO257PC.js",
+    "target": "subset/harfbuzz/harfbuzz-bindings.mjs",
+    "units": [11, 12]
+  },
+  {
+    "source": "chunk-EIO257PC.js",
+    "target": "subset/harfbuzz/harfbuzz-loader.mjs",
+    "units": [13, 14, 15],
+    "importOrder": ["subset/harfbuzz/harfbuzz-wasm.mjs", "subset/harfbuzz/harfbuzz-bindings.mjs"]
+  },
+  {
+    "source": "chunk-EIO257PC.js",
+    "target": "subset/subset-shared.chunk.mjs",
+    "units": [16, 17, 18, 19],
+    "importOrder": ["subset/woff2/woff2-loader.mjs", "subset/harfbuzz/harfbuzz-loader.mjs"]
+  }
+]

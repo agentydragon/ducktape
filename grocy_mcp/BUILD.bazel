@@ -3,8 +3,6 @@ load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
-# ── Build-time spec fixup ────────────────────────────────────────────────────
-
 py_library(
     name = "fix_openapi_spec",
     srcs = ["fix_openapi_spec.py"],
@@ -24,8 +22,6 @@ genrule(
     tools = [":fix_openapi_spec_bin"],
 )
 
-# ── Libraries ────────────────────────────────────────────────────────────────
-
 py_library(
     name = "grocy_types",
     srcs = ["grocy_types.py"],
@@ -40,9 +36,9 @@ py_library(
         ":grocy_types",
         "//mcp_infra:persistence",
         "//mcp_infra/authentik_auth:config",
+        "//util:yaml_file_settings",
         "@pypi//pydantic",
         "@pypi//pydantic_settings",
-        "@pypi//pyyaml",
     ],
 )
 
@@ -61,14 +57,18 @@ py_library(
     srcs = ["batch_tools.py"],
     visibility = ["//visibility:public"],
     deps = [
+        ":batch_context",
         ":client",
-        ":grocy_types",
+        ":entity_tools",
+        ":expiry_tools",
         ":mcp_types",
-        "//mcp_infra:request_scoped_openapi",
+        ":product_tools",
+        ":reference_tools",
+        ":request_scoped_openapi",
+        ":shopping_tools",
+        ":stock_entry_tools",
+        ":stock_tools",
         "@pypi//fastmcp_slim",
-        "@pypi//httpx2",
-        "@pypi//pydantic",
-        "@pypi//tenacity",
     ],
 )
 
@@ -84,9 +84,9 @@ py_library(
         ":batch_tools",
         ":client",
         ":mcp_types",
+        ":request_scoped_openapi",
         ":tool_metadata",
         "//mcp_infra:persistence",
-        "//mcp_infra:request_scoped_openapi",
         "//mcp_infra/authentik_auth:provider",
         "//mcp_infra/authentik_auth:token_exchange",
         "@pypi//fastmcp_slim",
@@ -101,8 +101,6 @@ py_binary(
     main_module = "grocy_mcp.server",
     deps = [":server"],
 )
-
-# ── Tests ────────────────────────────────────────────────────────────────────
 
 py_library(
     name = "grocy_container",
@@ -125,11 +123,9 @@ py_library(
     visibility = ["//grocy_mcp:__subpackages__"],
     deps = [
         ":grocy_container",
-        "//devinfra/oci",
-        "//third_party/containers:grocy",
-        "//util/testing:container_logs",
-        "@pypi//opentelemetry_api",
+        "//testing:container_logs",
         "@pypi//pytest",
+        "@pypi//testcontainers",
     ],
 )
 
@@ -139,9 +135,8 @@ py_library(
     srcs = ["conftest.py"],
     deps = [
         ":grocy_fixtures",
-        "//util/testing:otel_tracing",
-        "@pypi//opentelemetry_api",
-        "@pypi//pytest",
+        "//testing:otel_tracing",
+        "//testing:pytest_otel",
     ],
 )
 
@@ -166,9 +161,9 @@ py_test(
         ":client",
         ":conftest",
         ":mcp_types",
+        ":request_scoped_openapi",
         ":server",
         "//:conftest",
-        "//mcp_infra:request_scoped_openapi",
         "@pypi//fastmcp_slim",
         "@pypi//httpx2",
         "@pypi//prometheus_client",
@@ -183,11 +178,10 @@ py_test(
     deps = [
         ":client",
         ":conftest",
-        ":grocy_types",
         ":mcp_types",
+        ":request_scoped_openapi",
         ":server",
         "//:conftest",
-        "//mcp_infra:request_scoped_openapi",
         "@pypi//fastmcp_slim",
         "@pypi//pytest_bazel",
     ],
@@ -196,14 +190,11 @@ py_test(
 py_test(
     name = "test_fix_openapi_spec",
     srcs = ["test_fix_openapi_spec.py"],
-    data = [":grocy_openapi_fixed"],
     deps = [
         ":conftest",
         ":fix_openapi_spec",
-        ":grocy_types",
         "//:conftest",
         "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -213,8 +204,8 @@ py_library(
     deps = [
         ":client",
         ":mcp_types",
+        ":request_scoped_openapi",
         ":server",
-        "//mcp_infra:request_scoped_openapi",
     ],
 )
 
@@ -232,9 +223,9 @@ py_test(
         ":client",
         ":conftest",
         ":mcp_types",
+        ":request_scoped_openapi",
         "//:conftest",
-        "//grocy_mcp/testing:helpers",
-        "//mcp_infra:request_scoped_openapi",
+        "//grocy_mcp/testing:results",
         "@pypi//fastmcp_slim",
         "@pypi//httpx",
         "@pypi//httpx2",
@@ -269,20 +260,19 @@ py_test(
         ":client",
         ":conftest",
         ":mcp_types",
+        ":request_scoped_openapi",
         ":server",
-        ":tool_metadata",
         "//:conftest",
-        "//grocy_mcp/testing:helpers",
-        "//mcp_infra:request_scoped_openapi",
+        "//grocy_mcp/testing:ref_data",
+        "//grocy_mcp/testing:results",
         "@pypi//fastmcp_slim",
         "@pypi//httpx",
+        "@pypi//httpx2",
         "@pypi//opentelemetry_api",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
-
-# ── OCI image ────────────────────────────────────────────────────────────────
 
 aspect_py_binary(
     name = "server_bin",
@@ -301,14 +291,10 @@ oci_image(
     name = "server_image",
     base = "@debian_trixie_slim_linux_amd64",
     entrypoint = py_image_entrypoint("server_bin"),
-    env = py_image_env(
-        binary_name = "server_bin",
-        extra_env = {"SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt"},
-    ),
+    env = py_image_env(binary_name = "server_bin"),
     labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
     tars = [
         ":server_layers",
-        "//third_party/debian_slim:cacerts",
     ],
     user = "1000:1000",
     visibility = ["//visibility:public"],
@@ -323,4 +309,147 @@ oci_load(
 py_library(
     name = "tool_metadata",
     srcs = ["tool_metadata.py"],
+)
+
+py_library(
+    name = "request_scoped_openapi",
+    srcs = ["request_scoped_openapi.py"],
+    visibility = ["//grocy_mcp:__subpackages__"],
+    deps = [
+        "@pypi//fastmcp_slim",
+        "@pypi//httpx2",
+    ],
+)
+
+py_test(
+    name = "test_request_scoped_openapi",
+    srcs = ["test_request_scoped_openapi.py"],
+    deps = [
+        ":conftest",
+        ":request_scoped_openapi",
+        "//:conftest",
+        "@pypi//fastmcp_slim",
+        "@pypi//httpx2",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "batch_context",
+    srcs = ["batch_context.py"],
+    deps = [
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        ":request_scoped_openapi",
+        "@pypi//httpx2",
+        "@pypi//tenacity",
+    ],
+)
+
+py_library(
+    name = "entity_tools",
+    srcs = ["entity_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        ":shopping_tools",
+        "@pypi//fastmcp_slim",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "expiry_tools",
+    srcs = ["expiry_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":stock_entries",
+        "@pypi//fastmcp_slim",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "product_tools",
+    srcs = ["product_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        "@pypi//fastmcp_slim",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "reference_tools",
+    srcs = ["reference_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        "@pypi//fastmcp_slim",
+        "@pypi//httpx2",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "shopping_tools",
+    srcs = ["shopping_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        "@pypi//fastmcp_slim",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "stock_entries",
+    srcs = ["stock_entries.py"],
+    deps = [
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+    ],
+)
+
+py_library(
+    name = "stock_entry_tools",
+    srcs = ["stock_entry_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        ":stock_entries",
+        "@pypi//fastmcp_slim",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "stock_tools",
+    srcs = ["stock_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        ":stock_entries",
+        "@pypi//fastmcp_slim",
+        "@pypi//httpx2",
+        "@pypi//pydantic",
+    ],
 )

@@ -4,11 +4,10 @@
 # ///
 """Delete GitHub Releases past the retention window, once per day for the whole repo.
 
-This used to run inside every release-matrix job. `gh release list` is the only
-GraphQL call in the release path, it pages the entire release list, and it ran in
-~66 concurrent jobs that each threw away every package but their own -- which
-exhausted the 5,000/hour GraphQL quota and failed the release lane wholesale.
-One pass, once a day, over REST costs a few hundredths of that.
+Do not move this into the per-package release jobs. Each would page the whole release
+list, and over GraphQL (`gh release list`) that many concurrent scans exhaust the
+5,000/hour quota and fail the release lane. One pass a day over REST costs a few
+hundredths of that.
 
 Expects: GH_TOKEN env var.
 """
@@ -18,6 +17,7 @@ import sys
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 # Add repo root to path for devinfra.ci imports when running via uv
 _REPO_ROOT = Path(__file__).parent.parent.parent
@@ -27,9 +27,9 @@ if str(_REPO_ROOT) not in sys.path:
 from github import Auth, Github
 from pydantic import BaseModel, Field
 
-from devinfra.ci.artifacts import Sources, sources_path, tag_package
+from devinfra.ci.artifacts import RELEASE_DOWNLOAD_BASE, REPO, Sources, sources_path
+from devinfra.ci.release_content_hash import tag_package
 
-REPO = "agentydragon/ducktape"
 RETENTION_DAYS = 30
 
 
@@ -41,16 +41,23 @@ class Release(BaseModel, frozen=True):
 
 
 def pinned_tags(sources: Sources) -> set[str]:
-    """Tags that nix/artifact-pins.json currently fetches from.
+    """Managed tags that nix/artifact-pins.json currently fetches from.
 
     Deleting one of these 404s the nix build, so they are protected regardless of age.
     """
-    prefix = f"https://github.com/{REPO}/releases/download/"
-    return {pin.url.removeprefix(prefix).split("/")[0] for pin in sources.pins.values() if pin.url.startswith(prefix)}
+    prefix = f"{RELEASE_DOWNLOAD_BASE}/"
+    tags = set()
+    for pin in sources.pins.values():
+        if pin.url.startswith(prefix):
+            tag_path, _, _ = urlsplit(pin.url.removeprefix(prefix)).path.rpartition("/")
+            tag = unquote(tag_path)
+            if tag_package(tag) is not None:
+                tags.add(tag)
+    return tags
 
 
 def releases_to_delete(releases: list[Release], *, pinned: set[str], cutoff: datetime) -> list[str]:
-    """Tags older than the cutoff, minus the ones that must survive.
+    """Managed tags older than the cutoff, minus the ones that must survive.
 
     Two protections, both load-bearing:
 
@@ -58,7 +65,7 @@ def releases_to_delete(releases: list[Release], *, pinned: set[str], cutoff: dat
     - **The newest release of each package**, because a package whose content has not
       changed publishes nothing new -- the release-artifact skip check sees its tag
       already exists -- so its live release ages past the cutoff while still being the
-      current one. This is what the old per-job prune's `KEEP_TAG` protected.
+      current one.
     """
     newest: dict[str, Release] = {}
     for release in releases:

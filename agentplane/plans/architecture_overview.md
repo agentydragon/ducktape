@@ -1,6 +1,6 @@
 # Architecture overview: where Agentplane's objects and data live
 
-Status: **no direction chosen, 2026-10-19.** Written at the operator's request for one overview
+Status: **no whole-system direction chosen.** Written at the operator's request for one overview
 before the design lanes go further (01:12 UTC: "some kind of unified idea/overview/plan"), about
 "where do what objects live" (01:37), including "should we run on k8s, should our cp be the same as
 the outer cluster's cp, or should we have some database for our objects that just reconciles via
@@ -8,9 +8,9 @@ e.g. tofu or something" (01:58). The operator is "uncomfortable with making defi
 this cluster of questions and wants "to go towards some point where i'll be comfortable picking a
 direction" (02:14). So this file asks for no pick. It lays out whole directions, walks the
 operator's workflows through each, prices building and backing out, and lists the moves that are
-right under every direction and the experiments that would narrow the choice. Each plan and
-[task DAG](task_dag.md) node stays authoritative until a direction is chosen; the chosen parts then
-land in their owning docs and DAG nodes, and this file is deleted.
+right under every direction and the experiments that would narrow the choice. Per-kind decisions
+that have landed are summarized in [the map today](#the-map-today) and their owning docs; this file
+keeps the wider alternatives open.
 
 ## Why the questions are one cluster
 
@@ -32,10 +32,10 @@ workspace PVC "should be disposable without history disappearing", while its har
 independently, I think". So the lifetime axis is about what is left once the compute and the
 workspace are gone, which suspending and a [workspace drop](#right-under-every-direction) dispose of
 on their own. Only suspending exists today: the Sandbox owns its workspace PVC and a missing one
-blocks the next start, so deleting the Sandbox is the one way to free its storage. Sandbox workloads
-run on Kubernetes in every direction
-([principles](../docs/principles.md): Kubernetes is a shared baseline); what differs is where records
-and retained data live.
+blocks the next start, so deleting the Sandbox is the one way to free its storage.
+The four directions below compare storage and retention for Kubernetes-hosted Sandboxes.
+The [boundary review](service_and_storage_boundaries.md#what-agentplane-must-support) also considers
+workflows with no Kubernetes cluster.
 
 Where a record lives does not change what deleting its Sandbox does to it. On a second plane or in a
 database, whatever names a deleted Sandbox still dangles unless the store keeps a record of that
@@ -107,17 +107,17 @@ exploration (#10990, closed after this section absorbed it).
 ### Anchored to the cluster in every direction
 
 - **Workload objects.** The Sandbox Controller creates a Pod or KubeVirt VM, the state and workspace
-  PVCs, the launch ConfigMap, the ServiceAccount and the headless `<sandbox>-control` Service for
-  each Sandbox (`sandbox_controller/`); the Runner Gateway writes the Service's EndpointSlice. They
-  need scheduling, image pulls, kubelet mounts, cluster DNS and Cilium NetworkPolicy.
-- **Workload identity.** Pods get kubelet-projected tokens: 600 s in Sandbox Pods
-  (`cluster/cdk8s/agentplane/sandbox_pod.py`), 3600 s in service Deployments. Destination services
-  use the Go resolver, which reuses accepted TokenReviews for up to 30 s
-  ([workload authentication](../docs/workload_authentication.md)). Pod-bound resolution checks the
-  bound Pod's existence and UID through TokenReview (`workload_auth/auth`); Action Service also
-  supports account-only resolution. A VM guest holds no token; the relay in its launcher Pod does. A
-  second apiserver holds no Pods, so it cannot do the bound-Pod check: callers keep reviewing
-  against the primary.
+  PVCs, the launch ConfigMap and the ServiceAccount for each Sandbox (`environments/`). Runtime
+  proxy callers use the `environments:8082` Service. Environments replicas dial the Runtime at its
+  Pod IP; the code creates no per-Sandbox control Service or EndpointSlice and publishes no
+  connection Lease. Existing route objects, if present, remain owned by the Sandbox for normal
+  garbage collection. These workloads need
+  scheduling, image pulls, kubelet mounts, cluster DNS and Cilium NetworkPolicy.
+- **Workload identity.** Workload SVIDs resolve through live `WorkloadCredential` and Identity
+  records, with Pod/controller provenance where available
+  ([workload authentication](../docs/workload_authentication.md)). First-party services authenticate
+  with role service SVIDs and exact method grants; no receiver calls TokenReview. Moving records to
+  another API server must preserve the live lookup/revocation contract and its policy namespace.
 - **RBAC.** Agents run `kubectl` against the real apiserver as their Sandbox's ServiceAccount through
   the egress proxy ([Sandbox Actions](../action_service/sandbox/README.md)): product behavior, not a
   record. `PolicySet` `kubernetes_*` rules become native RoleBindings
@@ -133,18 +133,18 @@ exploration (#10990, closed after this section absorbed it).
 
 ### Record machinery, and what D3 and D4 do with it
 
-D1 and D2 keep all of it as it is. D4's costs are a relative judgment.
+D1 and D2 keep the cluster record machinery. D4's costs are a relative judgment.
 
-| Behavior                                                                                                                                                                                                                                                                                                                                                                                         | D3                                                                                                                                                                              | D4                                                                                                                                                                                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Five CRD kinds with schema, defaults and CEL rules (idle-suspend consistency, name length, exactly one of Pod or VM), tested against a real apiserver (`crds/test_sandbox_admission.py`)                                                                                                                                                                                                         | Same, with CRDs per plane                                                                                                                                                       | Port or drop each rule at the API edge; medium                                                                                                                                                                                                                                         |
-| Conflict-checked writes: exclusive create, `uid` and `resourceVersion` preconditions (`runner_gateway/environments/internal/management/access.go`, the Dispatcher's wake), server-side apply with one field manager per reader on `PolicyBinding` status (`policy/reader/readiness.go`). The idle-suspend wake race relies on `resourceVersion` being object-wide (`sandbox_controller/idle.go`) | Same                                                                                                                                                                            | A version column; low                                                                                                                                                                                                                                                                  |
-| Status subresource with its own RBAC verb, conditions with `observedGeneration`, a per-reader condition on each `PolicyBinding`                                                                                                                                                                                                                                                                  | Same                                                                                                                                                                            | A separate write path and authorization for status; medium                                                                                                                                                                                                                             |
-| List-then-watch: client-go informers and controller-runtime caches in the Go app and services (the Action Service, both controllers, the Gateway with the Dispatcher, egress)                                                                                                                                                                                                                    | Same, with a second client per plane                                                                                                                                            | A resumable watch with a "gone, relist" signal; high, the one hard piece, since Postgres watches here send a snapshot then changes and cannot resume ([API aggregation](api_aggregation_exploration.md))                                                                               |
-| Leases: `<sandbox>-runner` fences by `leaseTransitions`, names the holding Gateway replica and carries runner facts the controller reads; `dispatcher-<sandbox UID>` beside a Postgres fence; leader election for both controllers                                                                                                                                                               | Move with the Sandbox family                                                                                                                                                    | Compare-and-set epoch with TTL and holder routing; medium. The Dispatcher's Postgres fence has no expiry, so it stops stale writers but cannot pick a live owner; the [proposed merge](dispatcher_gateway_merge.md#one-owner-per-sandbox) makes the runner connection holder the owner |
-| Ownership and deletion: the Sandbox owns every child, a finalizer holds deletion until the runner has quiesced, garbage collection removes the rest; the Gateway (`runner_gateway/gateway/sandboxes.go`) and the relay policy identify a Pod by its owner chain                                                                                                                                  | Ownership does not cross apiservers (general Kubernetes behavior, not tried): the controller deletes each child kind itself, and the Pod-to-Sandbox check needs another binding | A sweeper per child kind and a held deletion; medium to high                                                                                                                                                                                                                           |
-| Provenance: the Flux label `kustomize.toolkit.fluxcd.io/name` marks git-owned `PolicyBinding`s and a Sandbox owner marks Sandbox-owned ones (`app/go/policyaccess/views.go`); `managedFields` records writers                                                                                                                                                                                    | Same                                                                                                                                                                            | A writer column; low to medium                                                                                                                                                                                                                                                         |
-| Clients: `kubectl`, Flux, `kubernetes_asyncio` in four remaining non-test Python modules, client-go and controller-runtime in the Go services                                                                                                                                                                                                                                                    | Kept, with a second kubeconfig                                                                                                                                                  | Lost                                                                                                                                                                                                                                                                                   |
+| Behavior                                                                                                                                                                                                                                                                                                                                                                                                | D3                                                                                                                                                                              | D4                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Five CRD kinds with schema, defaults and CEL rules (idle-suspend consistency, name length, exactly one of Pod or VM), tested against a real apiserver (`crds/test_sandbox_admission.py`)                                                                                                                                                                                                                | Same, with CRDs per plane                                                                                                                                                       | Port or drop each rule at the API edge; medium                                                                                                                                                                                                                       |
+| Conflict-checked writes: exclusive create, `uid` and `resourceVersion` preconditions (`environments/internal/service/management/access.go`, the Dispatcher's wake), server-side apply with one field manager per reader on `PolicyBinding` status (`policy/reader/readiness.go`). The idle-suspend wake race relies on `resourceVersion` being object-wide (`environments/internal/controller/idle.go`) | Same                                                                                                                                                                            | A version column; low                                                                                                                                                                                                                                                |
+| Status subresource with its own RBAC verb, conditions with `observedGeneration`, a per-reader condition on each `PolicyBinding`                                                                                                                                                                                                                                                                         | Same                                                                                                                                                                            | A separate write path and authorization for status; medium                                                                                                                                                                                                           |
+| List-then-watch: client-go informers and controller-runtime caches in the Go app and services (the Action Service, both controllers, the Gateway with the Dispatcher, egress)                                                                                                                                                                                                                           | Same, with a second client per plane                                                                                                                                            | A resumable watch with a "gone, relist" signal; high, the one hard piece, since Postgres watches here send a snapshot then changes and cannot resume ([API aggregation](task_freezer.md#api_aggregation--serve-agent-facing-records-as-a-kubernetes-aggregated-api)) |
+| Leases: Runtime lifecycle facts reach the leader-elected Controller through direct observe-only `WatchState` and stay in memory; Dispatcher delivery holds a PostgreSQL lease per Session; leader election for both controllers                                                                                                                                                                         | Same                                                                                                                                                                            | None: delivery already holds a PostgreSQL lease. Runtime routing uses Sandbox, workload and boot identity without a per-Sandbox connection Lease                                                                                                                     |
+| Ownership and deletion: the Sandbox owns every child, a finalizer holds deletion until the runner has quiesced, garbage collection removes the rest; the Gateway (`environments/runtimeproxy/sandboxes.go`) and the relay policy identify a Pod by its owner chain                                                                                                                                      | Ownership does not cross apiservers (general Kubernetes behavior, not tried): the controller deletes each child kind itself, and the Pod-to-Sandbox check needs another binding | A sweeper per child kind and a held deletion; medium to high                                                                                                                                                                                                         |
+| Provenance in the app: the Flux label `kustomize.toolkit.fluxcd.io/name` and Sandbox/Identity owner references classify displayed bindings (`app/frontend/policy/table.tsx`); `managedFields` records writers                                                                                                                                                                                           | Same                                                                                                                                                                            | A writer column; low to medium                                                                                                                                                                                                                                       |
+| Clients: `kubectl`, Flux, `kubernetes_asyncio` in four remaining non-test Python modules, client-go and controller-runtime in the Go services                                                                                                                                                                                                                                                           | Kept, with a second kubeconfig                                                                                                                                                  | Lost                                                                                                                                                                                                                                                                 |
 
 D3's apiserver would be [kine](https://github.com/k3s-io/kine) on the CNPG cluster, which per its
 README implements the etcd API subset the apiserver needs over SQLite, MySQL, Postgres, NATS or T4,
@@ -157,10 +157,10 @@ control plane to run: certificates, HA, upgrades, backups, monitoring.
 
 A kind stays on the primary when it owns primary objects, is owned by them, or protects them.
 
-- **The Sandbox family** (`Sandbox`, its `PolicyBinding`, its Leases) moves together: the binding and
-  Leases are owned only by the Sandbox, and the Policy Controller already keys native RoleBindings by
-  binding UID in an annotation. The family grows with Sandbox count and holds the hot writes; its
-  cost is its ownership of the workload children.
+- **The Sandbox family** (`Sandbox` and its `PolicyBinding`) moves together: the binding and workload
+  children follow Sandbox ownership. The Policy Controller already keys native RoleBindings by
+  binding UID in an annotation. The family grows with Sandbox count; its cost is its ownership of
+  the workload children.
 - **The catalog** (`PolicySet`, `EgressCredential`, `SandboxTemplate`, the static `PolicyBinding`s)
   owns nothing and is owned by nothing, so it moves cheaply, and gains nothing from moving except
   that a reader then watches one plane.
@@ -209,12 +209,11 @@ including `managedFields`:
 | `Lease`           | 9       | 11.9 KB |
 
 That is about 190 KB in staging and about 50 KB in `agentplane-testing`. `claude-ai` cannot list
-`EgressCredential`s; the generator renders 22 for staging. etcd itself was not read. The Leases are
+`EgressCredential`s; the generator renders 22 for staging. etcd itself was not read. The Leases were
 the records written continuously. At that reading the three staging runner Leases had last renewed
-17 to 25 hours earlier, and the three Dispatcher Leases every 10 s. Since #11035 a Dispatcher Lease
-renews only while its Sandbox has queued or delivering work, so a Sandbox writes 0.1 Lease update
-per second while it has work, about 0.07 more while its runner is connected, and none once retired;
-arithmetic, not a measurement at scale.
+17 to 25 hours earlier, and the three Dispatcher Leases every 10 s. Dispatcher delivery now holds a
+PostgreSQL lease per Session and no runner connection Lease is published, so a Sandbox writes no
+Lease update.
 
 ### Keeping finished Sandboxes as records
 
@@ -259,14 +258,14 @@ make it restore and continue that history" (09:53).
 
 What each operation leaves:
 
-|                                                                             | Retire                             | Archive         | Delete |
-| --------------------------------------------------------------------------- | ---------------------------------- | --------------- | ------ |
-| Sandbox CR and children (ServiceAccount, control Service, bindings, Leases) | Kept, stopped                      | Gone            | Gone   |
-| State and workspace PVCs                                                    | Kept; the workspace can be dropped | Gone            | Gone   |
-| Dispatcher queue rows                                                       | Kept                               | Gone            | Gone   |
-| History transcript and app Thread                                           | Kept                               | Kept, read-only | Gone   |
-| History's record of the Sandbox (namespace, name, UID, history tags)        | Kept                               | Kept            | Purged |
-| Can run again                                                               | Yes                                | No              | No     |
+|                                                                      | Retire                             | Archive         | Delete |
+| -------------------------------------------------------------------- | ---------------------------------- | --------------- | ------ |
+| Sandbox CR and workload children (ServiceAccount, bindings)          | Kept, stopped                      | Gone            | Gone   |
+| State and workspace PVCs                                             | Kept; the workspace can be dropped | Gone            | Gone   |
+| Dispatcher queue rows                                                | Kept                               | Gone            | Gone   |
+| History transcript and app Thread                                    | Kept                               | Kept, read-only | Gone   |
+| History's record of the Sandbox (namespace, name, UID, history tags) | Kept                               | Kept            | Purged |
+| Can run again                                                        | Yes                                | No              | No     |
 
 Deleting a Sandbox today is an archive without History's record of the Sandbox. The operator
 (23:24): "history's record of a Sandbox would be an entity in History Service, and Sandbox CR could
@@ -312,7 +311,7 @@ need the operator's go.
   still identify a Sandbox by it.
 - **Drop a Sandbox's workspace without deleting the Sandbox.** Deferred by the operator, "not needed
   for this plan" (23:32). The Sandbox owns `<sandbox>-workspace`, and a missing one blocks the next
-  start with `VolumeLayoutMismatch` (`sandbox_controller/workspace.go`), so deleting the Sandbox is
+  start with `VolumeLayoutMismatch` (`environments/internal/controller/workspace.go`), so deleting the Sandbox is
   the only way to free its workspace, and that takes the state PVC with the runner's journals and
   native resume files. A request in the Sandbox's spec, acted on while it is suspended, would delete
   the claim and clear `status.volumes.workspace`; the next start creates a fresh claim, so an agent
@@ -332,7 +331,7 @@ configurable, or configurable within sane options" (02:19).
   same protocol, so each service could take a records connection apart from its cluster connection,
   both pointing at the cluster by default. Two things must first stop assuming one apiserver: the
   Sandbox Controller deletes a Sandbox's children itself instead of leaving them to garbage
-  collection, and the Gateway (`runner_gateway/gateway/sandboxes.go`) and the launcher relay policy
+  collection, and the Gateway (`environments/runtimeproxy/sandboxes.go`) and the launcher relay policy
   (`cluster/cdk8s/agentplane/launcher_relay.py`) tie a Pod to its Sandbox by something other than an
   owner reference. D3 then becomes a deployment setting that testing can try first.
 - **Whether history outlives its Sandbox.** The delete cascade can be a setting, per Sandbox or per
@@ -364,31 +363,38 @@ Held until one is chosen:
   `spec.kubeConfig` apply.
 - **The price of a retired Sandbox.** On `agentplane-testing`, stop one with
   `spec.wakeOnSend: false`, count its records and watcher cache entries, weigh its state PVC, and
-  confirm that neither of its Leases renews. Checks D1's arithmetic.
+  confirm none of its Sessions holds a Dispatcher delivery lease once no work remains. Checks D1's
+  arithmetic.
 - **D4's git glue without a provider of our own.** Whether a generic REST Terraform provider can
   drive a records API. Not tried.
 
 ## The map today
 
-### Kubernetes records
+### Kubernetes declarations and live records
 
-- **Sandbox.** A `Sandbox` CR. EnvironmentService owns the app-facing management operations, the
-  Sandbox Controller writes status, and the shared lifecycle manager handles authorized wake/resume. Operator: deletes a Sandbox when done and wants its
-  history kept (2026-10-18 23:29), floated suspending instead of deleting, offered deleting the
-  history with the Sandbox (2026-10-19 02:04), and wants the workspace disposable on its own while
-  the state PVC and metadata stay with the history (09:42).
-- **Sandbox children** (Pod or VM, state and workspace PVCs, ServiceAccount, `<sandbox>-control`
-  Service, the Sandbox's own `PolicyBinding`). Owned by the Sandbox and removed with it; both PVCs
-  survive suspension.
-- **Grants and catalog** (`PolicySet`, static `PolicyBinding`s, `SandboxTemplate`,
-  `EgressCredential`). Authored in git and applied by Flux; the Sandbox Controller reconciles the
-  Sandbox-owned PolicyBinding from the Sandbox's selected PolicySets. Operator: wants the Flux-managed shared permission sets kept gitops-driven,
-  and floated a second control plane "if it came to it" (2026-10-18 22:54, 23:02).
-- **Leases.** `dispatcher-<sandbox UID>`, renewed every 10 s (`LeaseRenewInterval`) while its
-  Sandbox has queued or delivering work and left to lapse otherwise (#11035), and `<sandbox>-runner`
-  from the Gateway while a runner is connected. The Dispatcher also keeps a Postgres
-  `sandbox_ownership` generation fence per Sandbox, with no expiry
-  ([size today](#size-today)).
+- **Crossplane declarations.** GitOps declares `Identity`, `PolicySet`, `PolicyBinding`, Kubernetes
+  account and grant intent, and `EgressCredential` through the Agentplane provider in
+  `agentplane.m.allegedly.works`. The provider uses PolicyService; these declarations are not the
+  authoritative records.
+- **Sandbox.** A native `Sandbox` CR. EnvironmentService owns the app-facing management operations,
+  the Sandbox Controller writes status, and the shared lifecycle manager handles authorized
+  wake/resume. The Sandbox's policy binding is a PolicyService record, not a Kubernetes child.
+  Operator: wants its history kept (2026-10-18 23:29), floated suspending instead of deleting,
+  offered deleting the history with the Sandbox (2026-10-19 02:04), and wants the workspace
+  disposable on its own while the state PVC and metadata stay with the history (09:42).
+- **Sandbox children** (Pod or VM, state and workspace PVCs, ServiceAccount). Owned by the Sandbox
+  and removed with it; both PVCs survive suspension.
+- **Workload credentials.** `WorkloadCredential` remains a native CR for registration and issuer
+  status. Sandbox registrations may bind an accepted Pod or VMI; standing declarations can remain
+  unbound. PolicyService serves the staging admission resolvers, and the Sandbox Controller's staging
+  writer uses its API, while Kubernetes remains the registration authority pending the database
+  cutover.
+- **Kubernetes effects.** PolicyService stores policy and account/grant intent; its leader realizes
+  native ServiceAccounts and bindings. The Sandbox Controller reconciles native children from the
+  Sandbox record.
+- **Leases.** Runtime lifecycle facts come from direct Controller observation and stay in memory.
+  Dispatcher delivery holds a PostgreSQL lease per Session, not a Kubernetes Lease
+  ([contract](../session_dispatcher/dispatcher/SPEC.md#session-delivery-lease)).
 
 ### Databases and runner storage
 
@@ -396,6 +402,11 @@ Held until one is chosen:
   `sandbox_service`, which outlives the Sandbox; four fold tables replicate through Electric to the
   browser. Operator: agent traces and big objects should not go into the control-plane etcd
   (2026-10-18 22:39).
+- **Policy Controller store.** PostgreSQL holds Identity, policy, Kubernetes account/grant intent,
+  and egress credential definition records. The Crossplane declarations reconcile through
+  PolicyService. Egress source values remain in Kubernetes Secrets; the database stores references
+  and presentation rules, not secret material. `WorkloadCredential` registrations and `Sandbox`
+  records remain Kubernetes-backed today.
 - **Which Sandbox wrote a Session.** History records the namespace, name, and controller-owned Sandbox UID
   from the Sandbox's own ServiceAccount, which its runner authenticates as; it checks that UID on every
   push and keeps the globally unique Session ID
@@ -405,13 +416,14 @@ Held until one is chosen:
   UID, and sends Session commands to Dispatcher by Session ID; Dispatcher resolves and fences the
   recorded placement.
 - **Commands and Sessions.** The `session_dispatcher` database, served by the Runner
-  Gateway (`dispatch`, `session`, `wake_attempt`, `sandbox_ownership`). Session records are
+  Gateway (`dispatch`, `session`, `wake_attempt`, `session_delivery_lease`). Session records are
   addressed by Session ID, retain their exact required Sandbox placement, and survive that
   Sandbox's deletion marked `required_environment=DELETED`; dispatch rows do not
-  ([Dispatcher SPEC](../runner_gateway/dispatcher/SPEC.md#deletion-admission-fence)). Independent
+  ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Independent
   Session-lifetime work is in the [Session/environment plan](session_environment_model.md).
 - **Inbox entries, peer messages, notices, subscriptions.** The Notification database; entries
-  survive their inbox's retirement when the Sandbox is gone. The service split stays unscheduled;
+  stay readable after a retirement, which is an explicit API call, and a deleted Environment only
+  postpones delivery. The service split stays unscheduled;
   the operator may revisit the service with later "refactors/splits/reshuffles" (2026-10-17 04:18).
 - **Action requests, Decisions, connections** (Actions database), **egress admission decisions**
   (egress database), **launch presets** (app configuration, with a label and a compact annotation on
@@ -426,7 +438,7 @@ Held until one is chosen:
   Sandbox, keyed by Sandbox UID ([design](sandbox_tags.md)). Inbox tags are stored as
   `spec.inboxTags`.
 - **Broader History-read grants** (who may read another principal's Sessions). History's configured
-  `reader_accounts` provide backend-wide access; ordinary callers can read Sessions owned by their
+  `reader_service_callers` provide backend-wide access; ordinary callers can read Sessions owned by their
   exact retained execution principal. Sends are granted by `session_inbox_access` rules that the
   Notification service enforces. Proposed: a rule type of their own for broader reads, in
   `PolicySet`s, enforced by History
@@ -480,6 +492,27 @@ to cut the knot might be" deleting history with the Sandbox CR and archiving as 
 operation that keeps the CR alive" (09:50), and "I guess I could treat a 'collection' as just
 something like a tag" (09:58).
 
+**2026-11-26, a tentative hunch toward D4, explicitly not a goal.** The operator "might" see it as
+the "platonically most correct" direction but is "not confident it is the good path", and does not
+want it stated as a target yet. The shape:
+
+- Core services (Session Dispatcher, app, History) run without an apiserver.
+- Agentplane reaches into Kubernetes only to: let Flux author Agentplane objects (e.g. an Identity
+  CR reconciled into Agentplane's record); realize Sandboxes as Pods or KubeVirt VMs (in principle
+  another backend, e.g. a local binary pointed at `EnvironmentService`, though building one is not
+  proposed); and treat Kubernetes accounts as an external system the Policy Controller realizes,
+  like an agent's account in a corporate CRM.
+- Sandbox records may belong in the database, so an environment needs no apiserver, which could also
+  let e2e tests skip k3s.
+
+Reasons given: no apiserver load from Agentplane's traffic, indexing and queries over records, and
+no hard Kubernetes dependency. The operator's bar: move first where today's straddling ownership is
+"obviously wrong", suspecting Identity, WorkloadCredentials and Sandboxes; Identity they called "a
+pretty clear case" ([Identity ownership](identity_ownership.md)). The [principles](../docs/principles.md) now
+require a useful installation without Kubernetes. On December 2 the operator selected an Agentplane
+database for the durable Sandbox record. The object boundaries and database allocation are open.
+[Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
+
 ## Assumed by a lane and never confirmed
 
 | Assumption                                         | Where it lives         | What the operator said                                |
@@ -488,4 +521,4 @@ something like a tag" (09:58).
 
 ## Parked
 
-[API aggregation](api_aggregation_exploration.md) is held by the operator. Nothing waits on it.
+[API aggregation](task_freezer.md#api_aggregation--serve-agent-facing-records-as-a-kubernetes-aggregated-api) is held by the operator. Nothing waits on it.

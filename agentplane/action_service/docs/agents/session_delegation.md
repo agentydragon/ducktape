@@ -22,8 +22,8 @@ or fields.
 
 For shell clients, use `agentplane --json environments list`, `agentplane environments get` with the
 returned namespace/name/UID, and `agentplane actions show environments/list`. Use
-`agentplane sessions --help` for direct Dispatcher/History commands when their credentials are
-configured. Otherwise use the Action-backed Session reads described below.
+`agentplane session-dispatcher --help` for direct Dispatcher commands when its credentials are
+configured. Use Action-backed Session reads as described below.
 
 Start with `environments__list` (or `agentplane environments list`). Its MCP input is:
 
@@ -31,13 +31,14 @@ Start with `environments__list` (or `agentplane environments list`). Its MCP inp
 { "limit": 20 }
 ```
 
-The list is filtered to existing environments whose execution account matches the authenticated
-caller, including its ServiceAccount UID. If it is empty, stop and ask the operator to prepare or
-identify a suitable environment. There is no create-environment action in this workflow.
+The list is filtered to existing environments whose Sandbox is bound to the authenticated Identity,
+at its exact UID. An Identity caller receives resolved `identity_name` rather than the component-owned
+`execution_account`, so do not wait for that field. If the list is empty, stop and ask the operator to
+prepare or identify a suitable environment. There is no create-environment action in this workflow.
 
 Choose a returned `target` and refresh it with `environments__get` (CLI: `agentplane environments get`).
 Keep the complete namespace/name/UID tuple; a replacement with the same name is a different target.
-Check the returned execution account, readiness, workspace, and
+Check the returned Identity, readiness, workspace, and
 `configurations`. Proceed only with a configured workspace root and offered harness/model; choose a
 listed reasoning effort when supplied. Use an absolute working directory under that root, with a
 separate directory per Session; a missing directory is created, but repository preparation is
@@ -102,6 +103,7 @@ the operator before creating or submitting new work. An uncertain resume reply i
 refresh the same target and use only a fresh descriptor's token for another explicit request. Never
 replay an earlier input or execution request.
 
+`sessions__create` works only on an environment that runs as your own Identity; any other is refused.
 Call `sessions__create` with `harness` and `model` from one returned `configurations` entry, and put a
 unique directory below the returned `workspace.root` in `cwd`:
 
@@ -163,20 +165,8 @@ correlate by command ID. Preserve source states, gaps, and errors when interpret
 
 ## CLI equivalent
 
-With direct Session/History credentials configured, the CLI sequence is:
-
-```sh
-agentplane sessions create '11111111-1111-4111-8111-111111111111' --sandbox '<target.name>' --sandbox-uid '<target.uid>' --spec '{"harness":"<configurations[0].harness>","model":"<configurations[0].model>","cwd":"<workspace.root>/<unique-session-directory>","reasoning_effort":"<configurations[0].reasoning_efforts[0]>"}'
-agentplane sessions submit-input '11111111-1111-4111-8111-111111111111' --command-id '22222222-2222-4222-8222-222222222222' --text '<your task>'
-agentplane sessions observe-input '11111111-1111-4111-8111-111111111111' --command-id '22222222-2222-4222-8222-222222222222' --wait-seconds 30
-agentplane sessions get '11111111-1111-4111-8111-111111111111'
-agentplane sessions read-turns '11111111-1111-4111-8111-111111111111' --count 20
-```
-
-Replace placeholders before running. See `agentplane sessions create --help` and
-`agentplane sessions observe-input --help` for available flags. If direct Session/History credentials
-are absent but Action access is available, use the Action-backed operations instead. They take the
-same JSON inputs as the MCP recipe; discover each schema with `agentplane actions show GROUP/ACTION`:
+The CLI submits these same operations through Actions. Discover each schema with
+`agentplane actions show GROUP/ACTION`, then supply the same JSON inputs as the MCP recipe:
 
 ```sh
 agentplane actions submit sessions/create --title 'Open a task Session' --arguments @create-session.json
@@ -186,6 +176,8 @@ agentplane actions result '<request ID from submit>'
 Put the substituted `sessions__create` input in `create-session.json` first. Then use `sessions/submit_input`,
 `sessions/observe_input`, `sessions/get`, and `sessions/read_turns` with their respective recipe inputs.
 Retain each submission's Action idempotency key and request ID as well as the Session and command IDs.
+These operations require Action access and follow its approval policy. For direct Dispatcher operations,
+see `agentplane session-dispatcher --help`.
 
 ## Stop or reconcile safely
 
@@ -215,4 +207,3 @@ and CLI workflows likewise need their Action result read after the receipt. For 
 details read `agentplane actions guide action_lifecycle`; for lost responses and unknown outcomes
 read `agentplane actions guide recovery`. MCP clients can request those guides with
 `get_guide({"name":"action_lifecycle"})` and `get_guide({"name":"recovery"})`.
-If the CLI image lacks the `guide` subcommand, use the temporary old-runner links in the index.

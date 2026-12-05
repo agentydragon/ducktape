@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import signal
+import tarfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -18,9 +20,20 @@ from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
 from agentplane.x.runner_layering import tools_rootfs
-from agentplane.x.runner_layering.local_vm import extract_oci_rootfs
 
 # gazelle:include_dep @pypi//protobuf
+
+
+def _extract_oci_rootfs(layout: Path, destination: Path) -> None:
+    """Expand the layers from a Bazel OCI layout into a temporary filesystem tree."""
+    index = json.loads((layout / "index.json").read_text())
+    (descriptor,) = index["manifests"]
+    manifest_path = layout / "blobs" / descriptor["digest"].replace(":", "/")
+    manifest = json.loads(manifest_path.read_text())
+    for layer in manifest["layers"]:
+        layer_path = layout / "blobs" / layer["digest"].replace(":", "/")
+        with tarfile.open(layer_path, "r:*") as archive:
+            archive.extractall(destination, filter="data")
 
 
 @pytest.mark.parametrize("harness", [session_pb2.HARNESS_CODEX], ids=["codex"])
@@ -49,7 +62,7 @@ async def test_sparse_child_root_completes_turn_and_resumes_after_harness_exit(
     resources_dir.mkdir()
     shutil.copyfile(codex_bwrap, resources_dir / "bwrap")
     (resources_dir / "bwrap").chmod(0o555)
-    extract_oci_rootfs(runfiles_root / tools_rootfs.LAYOUT_RLOCATION, child_root)
+    _extract_oci_rootfs(runfiles_root / tools_rootfs.LAYOUT_RLOCATION, child_root)
     assert (child_root / "usr/local/bin/workload-tool").is_file()
 
     state_dir = tmp_path / "state"
@@ -78,18 +91,23 @@ async def test_sparse_child_root_completes_turn_and_resumes_after_harness_exit(
     fences = [
         entry
         for entry in events.of_kind(session.seen, "harness_stderr")
-        if "runner-private state remains outside child root" in entry.event.harness_stderr.text
+        if b"runner-private state remains outside child root" in entry.event.harness_stderr.data
     ]
     assert len(fences) == 1
     fence = fences[0]
-    assert fence.event.harness_stderr.text.strip() == "runner-layering: runner-private state remains outside child root"
+    assert (
+        fence.event.harness_stderr.data.strip() == b"runner-layering: runner-private state remains outside child root"
+    )
 
     await session.submit_input("input-2", "Run the tool installed by the workload image and report its output.")
     request = await model.request()
     await model.reply(request, ShellCall("workload-image-tool", "/usr/local/bin/workload-tool"))
     tool_result = await model.request()
     (output,) = tool_result.tool_outputs
-    stderr = "\n".join(entry.event.harness_stderr.text for entry in events.of_kind(session.seen, "harness_stderr"))
+    stderr = "\n".join(
+        entry.event.harness_stderr.data.decode(errors="replace")
+        for entry in events.of_kind(session.seen, "harness_stderr")
+    )
     assert output.contains("WORKLOAD_IMAGE_TOOL_OK"), f"tool output: {output.blocks}\nharness stderr:\n{stderr}"
     await model.reply(tool_result, Text("WORKLOAD_IMAGE_TOOL_DONE"))
     tool_done = await session.until(events.turn_completed)
@@ -136,7 +154,8 @@ async def test_sparse_child_root_completes_turn_and_resumes_after_harness_exit(
     resumed_tool_result = await model.request()
     (resumed_output,) = [output for output in resumed_tool_result.tool_outputs if output.call_id == resumed_call_id]
     resumed_stderr = "\n".join(
-        entry.event.harness_stderr.text for entry in events.of_kind(second.seen, "harness_stderr")
+        entry.event.harness_stderr.data.decode(errors="replace")
+        for entry in events.of_kind(second.seen, "harness_stderr")
     )
     assert resumed_output.contains("WORKLOAD_IMAGE_TOOL_OK"), (
         f"resumed tool output: {resumed_output.blocks}\nharness stderr:\n{resumed_stderr}"

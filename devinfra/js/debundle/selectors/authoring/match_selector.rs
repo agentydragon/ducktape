@@ -34,7 +34,8 @@ use selector_resolve::{Member, MemberSelector, SpecModule};
 use serde::Serialize;
 use source_match::ParsedSourceMatchSelector;
 use source_match_holes::{ARRAY_ELEMENTS_HOLE_KEYWORD, SEQ_EXPRS_HOLE_KEYWORD, is_hole_keyword};
-use spec::{AnonymousStatementSelector, SourceMatchIdentifierMode};
+use spec::SourceMatchIdentifierMode;
+use spec::annotations::AnonymousStatementSelector;
 use swc_ecma_ast::{
     ArrayLit, ArrowExpr, ArrowFunctionBody, BlockStmt, CallExpr, Class, ClassMember, Constructor,
     Expr, ExprOrSpread, Function, Module, ModuleItem, NewExpr, ObjectLit, ObjectPat, ObjectPatProp,
@@ -42,7 +43,7 @@ use swc_ecma_ast::{
 };
 use swc_ecma_visit::{VisitMut, VisitMutWith};
 
-use crate::render::{
+use selector_render::{
     anything_expr, args_hole, class_member_hole, ident_node, object_props_pat_prop,
     object_props_prop, stmt_list_stmt,
 };
@@ -68,7 +69,7 @@ pub struct SlackRelaxation {
 pub struct MatchSelectorReport {
     /// The probe's one outcome; `resolved` means the selector is a valid pin.
     #[serde(flatten)]
-    pub outcomes: SelectorOutcomeReport,
+    pub outcomes: SelectorOutcomeReport<selector_outcome::InvalidSelectorReport>,
     /// Looser variants that still pin the same unique target — a non-empty list
     /// flags a likely over-pin. `None` when the selector is not unique (slack is
     /// undefined) or `--no-slack` skipped it.
@@ -76,7 +77,7 @@ pub struct MatchSelectorReport {
     pub slack: Option<Vec<SlackRelaxation>>,
 }
 
-use crate::source_input::resolve_chunk_source_file;
+use source_input::resolve_chunk_source_file;
 
 pub fn run_match_selector(config: &MatchSelectorConfig) -> Result<MatchSelectorReport> {
     js_ast::with_swc_globals(|| run_match_selector_impl(config))
@@ -88,11 +89,8 @@ fn run_match_selector_impl(config: &MatchSelectorConfig) -> Result<MatchSelector
         config.source_root.as_deref(),
         config.chunk.as_deref(),
     )?;
-    let source = std::fs::read_to_string(&source_file)
-        .with_context(|| format!("reading source file {}", source_file.display()))?;
-    let parsed = js_ast::parse_js_module_consuming(&source_file.display().to_string(), source)
-        .with_context(|| format!("parsing source file {}", source_file.display()))?;
-    let chunk = selector_resolve::Chunk::analyze("<match-selector>", &parsed.module);
+    let parsed = js_ast::parse_js_module_file(&source_file)?;
+    let chunk = selector_resolve::Chunk::new("<match-selector>", &parsed.module);
     // The probe is a one-entity spec: its outcome is the resolve's.
     let resolve = |match_source: String| -> Result<Outcome> {
         let selector = AnonymousStatementSelector {
@@ -104,12 +102,21 @@ fn run_match_selector_impl(config: &MatchSelectorConfig) -> Result<MatchSelector
             path: "<match-selector>".to_string(),
             members: vec![Member {
                 export_name: "<match-selector>".to_string(),
-                selector: MemberSelector::SourceMatch(ParsedSourceMatchSelector::parse(
-                    "<match-selector>",
-                    "<source_match needle in <match-selector>>".to_string(),
-                    &selector,
-                    "source_match",
-                )?),
+                selector: MemberSelector::SourceMatch(
+                    match ParsedSourceMatchSelector::parse(
+                        "<match-selector>",
+                        "<source_match needle in <match-selector>>".to_string(),
+                        &selector,
+                        source_match::SelectorField::SourceMatch,
+                    ) {
+                        Ok(parsed) => parsed,
+                        Err(error) => {
+                            return Ok(Outcome::Invalid {
+                                error: error.into(),
+                            });
+                        }
+                    },
+                ),
             }],
             anonymous_statements: Vec::new(),
         };
@@ -145,7 +152,8 @@ fn run_match_selector_impl(config: &MatchSelectorConfig) -> Result<MatchSelector
             }],
             templates: Vec::new(),
             validation: None,
-        },
+        }
+        .to_report(),
         slack,
     })
 }
@@ -158,10 +166,9 @@ fn compute_slack(
     selector_target_binding: Option<&str>,
     resolve: &impl Fn(String) -> Result<Outcome>,
 ) -> Result<Vec<SlackRelaxation>> {
-    let mut selector_module =
-        js_ast::parse_js_module_consuming("<match-selector slack>", match_source.to_string())
-            .with_context(|| "parsing the candidate selector for slack analysis")?
-            .module;
+    let mut selector_module = js_ast::parse_js_module("<match-selector slack>", match_source)
+        .with_context(|| "parsing the candidate selector for slack analysis")?
+        .module;
     js_ast::strip_parens(&mut selector_module);
     let baseline_emit = js_ast::emit_module_source(&selector_module)?;
 
@@ -172,7 +179,11 @@ fn compute_slack(
         if relaxed_match == baseline_emit || !seen.insert(relaxed_match.clone()) {
             return Ok(false);
         }
-        if resolve(relaxed_match.clone())? == *resolved {
+        if matches!((&resolve(relaxed_match.clone())?, resolved),
+            (Outcome::Resolved { body_index: candidate_index, binding: candidate_binding, resolved_by: candidate_by },
+             Outcome::Resolved { body_index, binding, resolved_by })
+                if (candidate_index, candidate_binding, candidate_by) == (body_index, binding, resolved_by)
+        ) {
             slack.push(SlackRelaxation { relaxed_match });
         }
         Ok(false)
@@ -251,7 +262,7 @@ pub(crate) fn for_each_relaxation(
 /// exhausting every order of greedy edits.
 /// `max_probes` also bounds AST clones and resolver calls for a huge exact
 /// declaration; the original selector remains a proven witness throughout.
-pub(crate) fn relax_progressively(
+pub fn relax_progressively(
     mut selector: Module,
     target_binding: Option<&str>,
     max_probes: usize,
@@ -312,6 +323,28 @@ struct Relaxer<'a> {
 }
 
 impl Relaxer<'_> {
+    /// Spend one relaxation site on the first statement the pass may drop,
+    /// replacing it with an empty statement list.
+    fn drop_target_statement(&mut self, stmts: &mut [Stmt]) {
+        for stmt in stmts {
+            if self.take(is_droppable_stmt(stmt)) {
+                *stmt = stmt_list_stmt();
+                break;
+            }
+        }
+    }
+
+    /// Spend one relaxation site on the first argument the pass may drop,
+    /// replacing it with a call-argument hole.
+    fn drop_target_argument(&mut self, args: &mut Vec<ExprOrSpread>) {
+        for arg in args {
+            if self.take(is_droppable_arg(arg)) {
+                *arg = args_hole();
+                break;
+            }
+        }
+    }
+
     /// Count this site; replace it (returning true) when it is the target index.
     fn take(&mut self, droppable: bool) -> bool {
         if self.done || !droppable {
@@ -331,12 +364,7 @@ impl VisitMut for Relaxer<'_> {
         if self.kind == Relaxation::DropStatement
             && let Some(body) = function.body.as_mut()
         {
-            for stmt in &mut body.stmts {
-                if self.take(is_droppable_stmt(stmt)) {
-                    *stmt = stmt_list_stmt();
-                    break;
-                }
-            }
+            self.drop_target_statement(&mut body.stmts);
         }
         function.visit_mut_children_with(self);
     }
@@ -345,12 +373,7 @@ impl VisitMut for Relaxer<'_> {
         if self.kind == Relaxation::DropStatement
             && let ArrowFunctionBody::FunctionBody(body) = arrow.body.as_mut()
         {
-            for stmt in &mut body.stmts {
-                if self.take(is_droppable_stmt(stmt)) {
-                    *stmt = stmt_list_stmt();
-                    break;
-                }
-            }
+            self.drop_target_statement(&mut body.stmts);
         }
         arrow.visit_mut_children_with(self);
     }
@@ -359,12 +382,7 @@ impl VisitMut for Relaxer<'_> {
         if self.kind == Relaxation::DropStatement
             && let Some(body) = constructor.body.as_mut()
         {
-            for stmt in &mut body.stmts {
-                if self.take(is_droppable_stmt(stmt)) {
-                    *stmt = stmt_list_stmt();
-                    break;
-                }
-            }
+            self.drop_target_statement(&mut body.stmts);
         }
         constructor.visit_mut_children_with(self);
     }
@@ -433,24 +451,14 @@ impl VisitMut for Relaxer<'_> {
 
     fn visit_mut_block_stmt(&mut self, block: &mut BlockStmt) {
         if self.kind == Relaxation::DropStatement {
-            for stmt in block.stmts.iter_mut() {
-                if self.take(is_droppable_stmt(stmt)) {
-                    *stmt = stmt_list_stmt();
-                    break;
-                }
-            }
+            self.drop_target_statement(&mut block.stmts);
         }
         block.visit_mut_children_with(self);
     }
 
     fn visit_mut_call_expr(&mut self, call: &mut CallExpr) {
         if self.kind == Relaxation::DropCallArg {
-            for arg in call.args.iter_mut() {
-                if self.take(is_droppable_arg(arg)) {
-                    *arg = args_hole();
-                    break;
-                }
-            }
+            self.drop_target_argument(&mut call.args);
         }
         call.visit_mut_children_with(self);
     }
@@ -459,12 +467,7 @@ impl VisitMut for Relaxer<'_> {
         if self.kind == Relaxation::DropCallArg
             && let Some(args) = new_expr.args.as_mut()
         {
-            for arg in args.iter_mut() {
-                if self.take(is_droppable_arg(arg)) {
-                    *arg = args_hole();
-                    break;
-                }
-            }
+            self.drop_target_argument(args);
         }
         new_expr.visit_mut_children_with(self);
     }

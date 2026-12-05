@@ -25,17 +25,12 @@ use anyhow::{Context, Result, bail};
 use rayon::prelude::*;
 use serde_json::Value;
 use swc_common::GLOBALS;
-use swc_ecma_ast::{
-    ExportSpecifier, Id, ImportSpecifier, ModuleDecl, ModuleExportName, ModuleItem,
-};
 
 use artifact::paths::{join_module_path, manifest_relative_path};
-use artifact::{ArtifactIndexes, ChunkBundle, get_chunk_entry_path, list_chunk_file_paths};
-use binding_targets::module_export_name;
+use artifact::{ArtifactIndexes, ChunkBundle};
 use js_ast::parse_js_module;
-use spec::{
-    PartialSwapKind, PartialSwapPackage, PartialSwapSymbol, VendorLevel, VendorMark, WrapperShape,
-};
+use spec::vendor_marks::{PartialSwapPackage, PartialSwapSymbol, VendorLevel, VendorMark};
+use spec::{PartialSwapKind, WrapperShape};
 
 use crate::export_surface::{
     collect_and_validate_boundary_mapping, collect_default_export_object_keys,
@@ -44,20 +39,20 @@ use crate::export_surface::{
 use crate::manifests::{
     BundledPartialSwapBundleResolution, BundledPartialSwapPackageResolution,
     ChunkBundledPartialSwapResolution, ChunkPartialSwapResolution, PartialSwapPackageResolution,
-    VendorResolution,
+    VendorResolution, VendorSwapsReport,
 };
-use crate::packages::{read_installed_package_metadata, resolve_package_subpath};
+use crate::packages::ResolveVendorPackage;
 use crate::validate::{
-    PartialSwapPackageCoords, ResolvePartialSwapPackageOptions, ResolvedVendorChunk,
-    build_partial_swap_symbol_resolutions, resolve_partial_swap_package,
-    validate_partial_swap_symbols, vendor_chunk_name, vendor_entry_ast,
+    PartialSwapConsumerStage, PartialSwapPackageCoords, ResolvedVendorChunk,
+    build_partial_swap_symbol_resolutions, check_partial_swap_consumers,
+    resolve_partial_swap_package, validate_partial_swap_symbols, vendor_chunk_name,
+    vendor_entry_ast,
 };
 use crate::wrappers::{
     PlannedBundledAssets, generate_named_from_default_wrapper,
     generate_named_from_json_default_wrapper, generate_named_from_module_default_wrapper,
     plan_bundled_partial_swap_assets, set_diff, wrapper_output_path,
 };
-use crate::{MaterializedOutputChunkIndex, resolve_partial_swap_import_target};
 
 #[derive(Debug, Clone)]
 pub struct VendorPlanOptions<'a> {
@@ -71,16 +66,12 @@ pub struct VendorPlanOptions<'a> {
 }
 
 pub struct VendorResolutionPlan {
-    /// `boundary_rename` + `swap` marks in chunk-path order, each with
+    /// Whole-chunk `swap` marks in chunk-path order, each with
     /// its vendor-local → public export mapping (possibly empty).
     pub(crate) boundary_renames: Vec<BoundaryRenamePlan>,
     pub(crate) full_swaps: Vec<FullSwapPlan>,
     pub(crate) partial_swaps: BTreeMap<ChunkId, ChunkPartialSwapPlan>,
     pub(crate) bundled_partial_swaps: BTreeMap<ChunkId, ChunkBundledPartialSwapPlan>,
-    /// `suppress`-marked chunks: hands-off for every rewrite — the
-    /// pass-through emission rewriter skips their files entirely, so
-    /// their emitted directives stay byte-identical to the prepared input.
-    pub(crate) suppressed: BTreeSet<ChunkId>,
 }
 
 /// Effective emitted identity of one selected bundled replacement export.
@@ -111,16 +102,11 @@ impl VendorResolutionPlan {
         })
     }
 
-    pub fn has_boundary_renames(&self) -> bool {
+    /// Whether any named reimport can change. Every full swap contributes a boundary plan.
+    pub fn rewrites_imports(&self) -> bool {
         !self.boundary_renames.is_empty()
-    }
-
-    pub fn has_partial_swaps(&self) -> bool {
-        !self.partial_swaps.is_empty()
-    }
-
-    pub fn has_bundled_partial_swaps(&self) -> bool {
-        !self.bundled_partial_swaps.is_empty()
+            || !self.partial_swaps.is_empty()
+            || !self.bundled_partial_swaps.is_empty()
     }
 
     /// Oracle answer for one named import of `imported_name` targeting
@@ -178,7 +164,7 @@ impl VendorResolutionPlan {
 
     /// Boundary-rename mapping consult for construction-time naming:
     /// vendor-local export name → public
-    /// name for a `boundary_rename` / `swap` chunk. Load-bearing:
+    /// name for a whole-chunk `swap`. Load-bearing:
     /// source ASTs reach lowering with the vendor-local names, and the
     /// public name is applied at import construction.
     pub fn boundary_public_export_name(&self, chunk: ChunkId, vendor_local: &str) -> Option<&str> {
@@ -207,6 +193,14 @@ impl VendorResolutionPlan {
     /// emission and the emission-output validations skip them.
     pub fn full_swap_chunk_ids(&self) -> BTreeSet<ChunkId> {
         self.full_swaps.iter().map(|swap| swap.chunk_id).collect()
+    }
+
+    /// Whole chunks omitted from emission and their replacement packages.
+    pub fn full_swap_packages(&self) -> BTreeMap<ChunkId, &str> {
+        self.full_swaps
+            .iter()
+            .map(|swap| (swap.chunk_id, swap.resolution.package.as_str()))
+            .collect()
     }
 
     /// Replacement package of every swapped chunk export, by chunk. Facts
@@ -259,21 +253,63 @@ impl VendorResolutionPlan {
         })
     }
 
-    /// Wire-facing full-swap resolutions keyed by chunk path — the
-    /// `full` section of the combined vendor swaps report, projected
-    /// straight from the plan.
-    pub fn full_swap_resolutions(&self) -> BTreeMap<String, VendorResolution> {
-        self.full_swaps
+    /// Project finalized rewrite counts and all planned replacements into the wire manifest.
+    pub fn swaps_report(
+        &self,
+        rewrite_counts: &BTreeMap<(ChunkId, String), usize>,
+    ) -> Result<VendorSwapsReport> {
+        let full = self
+            .full_swaps
             .iter()
             .map(|swap| (swap.resolution.chunk_path.clone(), swap.resolution.clone()))
-            .collect()
+            .collect();
+        let mut partial: BTreeMap<String, ChunkPartialSwapResolution> = self
+            .partial_swaps
+            .values()
+            .map(|entry| {
+                (
+                    entry.resolution.chunk_path.clone(),
+                    entry.resolution.clone(),
+                )
+            })
+            .collect();
+        let mut bundled: BTreeMap<String, ChunkBundledPartialSwapResolution> = self
+            .bundled_partial_swaps
+            .values()
+            .map(|entry| {
+                (
+                    entry.resolution.chunk_path.clone(),
+                    entry.resolution.clone(),
+                )
+            })
+            .collect();
+        for ((chunk_id, chunk_export), count) in rewrite_counts {
+            let symbol_resolution = if let Some(entry) = self.partial_swaps.get(chunk_id) {
+                partial
+                    .get_mut(&entry.resolution.chunk_path)
+                    .and_then(|resolution| resolution.symbols.get_mut(chunk_export))
+            } else if let Some(entry) = self.bundled_partial_swaps.get(chunk_id) {
+                bundled
+                    .get_mut(&entry.resolution.chunk_path)
+                    .and_then(|resolution| resolution.symbols.get_mut(chunk_export))
+            } else {
+                bail!(
+                    "vendor rewrite counts reference `{chunk_export}` on chunk #{}, which has no partial-swap plan",
+                    chunk_id.0,
+                );
+            };
+            if let Some(symbol_resolution) = symbol_resolution {
+                symbol_resolution.references_rewritten += count;
+            }
+        }
+        Ok(VendorSwapsReport {
+            full,
+            partial,
+            bundled_partial: bundled,
+        })
     }
 
-    pub fn is_suppressed(&self, chunk: ChunkId) -> bool {
-        self.suppressed.contains(&chunk)
-    }
-
-    /// Entry file of a `boundary_rename` / `swap` chunk — the only file
+    /// Entry file of a whole-chunk `swap` — the only file
     /// whose named imports the boundary mapping applies to.
     pub(crate) fn boundary_entry_file(&self, chunk: ChunkId) -> Option<&str> {
         self.boundary_renames
@@ -355,7 +391,6 @@ pub(crate) struct PlannedWrapper {
 }
 
 pub(crate) struct ChunkPartialSwapPlan {
-    pub(crate) chunk_path: String,
     pub(crate) entry_file: String,
     /// package_name → upstream coords (namespace, version, subpath).
     pub(crate) packages: BTreeMap<String, PartialSwapPackage>,
@@ -366,7 +401,6 @@ pub(crate) struct ChunkPartialSwapPlan {
 }
 
 pub(crate) struct ChunkBundledPartialSwapPlan {
-    pub(crate) chunk_path: String,
     pub(crate) entry_file: String,
     /// package_name → namespace + generated facade target.
     pub(crate) packages: BTreeMap<String, BundledPartialSwapPackageTarget>,
@@ -403,24 +437,22 @@ pub fn build_vendor_resolution_plan(
         let chunk_id = artifact.chunk_table.get(&chunk_name).with_context(|| {
             format!("vendor entry {chunk_path} targets unknown chunk: {chunk_name}")
         })?;
-        let entry_file = get_chunk_entry_path(artifact, chunk_id).with_context(|| {
-            format!("vendor entry {chunk_path} targets missing chunk (chunk_id={chunk_name})")
-        })?;
+        let entry_file = artifact
+            .find_chunk(chunk_id)
+            .and_then(|chunk| chunk.entry_path())
+            .with_context(|| {
+                format!("vendor entry {chunk_path} targets missing chunk (chunk_id={chunk_name})")
+            })?;
         resolved_chunks.insert(
             chunk_path.as_str(),
             ResolvedVendorChunk {
                 chunk_id,
                 chunk_name,
-                entry_file,
+                entry_file: entry_file.to_owned(),
             },
         );
     }
 
-    let suppressed = vendor
-        .iter()
-        .filter(|(_, mark)| matches!(mark.level, VendorLevel::Suppress))
-        .map(|(chunk_path, _)| resolved_chunks[chunk_path.as_str()].chunk_id)
-        .collect();
     let plan = VendorResolutionPlan {
         boundary_renames: plan_boundary_renames(artifact, vendor, &resolved_chunks)?,
         full_swaps: plan_full_swaps(artifact, vendor, &resolved_chunks, options)?,
@@ -431,9 +463,8 @@ pub fn build_vendor_resolution_plan(
             &resolved_chunks,
             options,
         )?,
-        suppressed,
     };
-    validate_consumer_shapes(artifact, references, &plan)?;
+    check_partial_swap_consumers(artifact, references, &plan, PartialSwapConsumerStage::Plan)?;
     validate_full_swap_import_alignment(artifact, references, &plan)?;
     Ok(plan)
 }
@@ -473,279 +504,18 @@ fn validate_full_swap_import_alignment(
     Ok(())
 }
 
-/// Plan-time consumer gate: enumerate every
-/// consumer directive targeting a partially-swapped chunk and reject the
-/// shapes that have no live rewrite at either application site — before
-/// any output is written. The classification is the same one the
-/// rewriters perform, so a consumer the rewriter misses cannot pass the
-/// gate. This enumeration sees input space only; the post-strip
-/// `validate_partial_swap_consumers` scan stays on as load-bearing
-/// coverage for directives that lowering moves or synthesizes inside
-/// materialized module bodies (see its doc for the retirement
-/// condition).
-///
-/// Over-restriction is the accepted failure mode: a namespace consumer
-/// reading only unswapped members is still rejected.
-fn validate_consumer_shapes(
-    artifact: &ChunkBundle,
-    references: &ArtifactIndexes,
-    plan: &VendorResolutionPlan,
-) -> Result<()> {
-    struct SwappedChunk<'a> {
-        symbols: &'a BTreeMap<String, PartialSwapSymbol>,
-        bundled: bool,
-    }
-    let swapped_by_chunk: BTreeMap<ChunkId, SwappedChunk<'_>> = plan
-        .partial_swaps
-        .iter()
-        .map(|(chunk_id, partial)| {
-            (
-                *chunk_id,
-                SwappedChunk {
-                    symbols: &partial.symbols,
-                    bundled: false,
-                },
-            )
-        })
-        .chain(
-            plan.bundled_partial_swaps
-                .iter()
-                .map(|(chunk_id, bundled)| {
-                    (
-                        *chunk_id,
-                        SwappedChunk {
-                            symbols: &bundled.symbols,
-                            bundled: true,
-                        },
-                    )
-                }),
-        )
-        .collect();
-    let boundary_mapped_chunks: BTreeMap<ChunkId, &BTreeMap<String, String>> = plan
-        .boundary_renames
-        .iter()
-        .filter(|boundary| !boundary.mapping.is_empty())
-        .map(|boundary| (boundary.chunk_id, &boundary.mapping))
-        .collect();
-    if swapped_by_chunk.is_empty() && boundary_mapped_chunks.is_empty() {
-        return Ok(());
-    }
-    let chunk_table = &artifact.chunk_table;
-    let materialized_index = MaterializedOutputChunkIndex::build(chunk_table);
-    // Full-swap chunks are excluded from the emission set; their files
-    // are never emitted, so their directives are not consumers.
-    let full_swap_chunks = plan.full_swap_chunk_ids();
-    for chunk_artifact in &artifact.chunks {
-        let caller_chunk_id = chunk_artifact.chunk_id;
-        if full_swap_chunks.contains(&caller_chunk_id) {
-            continue;
-        }
-        let caller_suppressed = plan.is_suppressed(caller_chunk_id);
-        let caller_chunk_name = chunk_table.name(caller_chunk_id);
-        for file_path in list_chunk_file_paths(&chunk_artifact.js) {
-            let Some(ast) = chunk_artifact
-                .js
-                .get_file(&file_path)
-                .and_then(|file| file.ast())
-            else {
-                continue;
-            };
-            let consumer = format!("{caller_chunk_name}/{file_path}");
-            // Import locals whose references become property reads, which
-            // have no live local-export form.
-            let mut member_read_locals = BTreeMap::<Id, String>::new();
-            for item in &ast.module.body {
-                let ModuleItem::ModuleDecl(decl) = item else {
-                    continue;
-                };
-                let Some(source) = crate::validate::consumer_directive_source(decl) else {
-                    continue;
-                };
-                let Some(target_chunk_id) = resolve_partial_swap_import_target(
-                    &source,
-                    caller_chunk_id,
-                    &file_path,
-                    references,
-                    chunk_table,
-                    &materialized_index,
-                ) else {
-                    continue;
-                };
-                // Boundary-renamed names are applied by the pass-through
-                // rewriter (and by lowering's import construction);
-                // suppress files are skipped by both, so a suppress
-                // consumer spelling a vendor-local name would emit a
-                // dangling import name.
-                if caller_suppressed
-                    && target_chunk_id != caller_chunk_id
-                    && let Some(mapping) = boundary_mapped_chunks.get(&target_chunk_id)
-                    && let ModuleDecl::Import(import) = decl
-                {
-                    for specifier in &import.specifiers {
-                        let ImportSpecifier::Named(named) = specifier else {
-                            continue;
-                        };
-                        let imported = named
-                            .imported
-                            .as_ref()
-                            .map(module_export_name)
-                            .unwrap_or_else(|| named.local.sym.to_string());
-                        if let Some(public) = mapping.get(&imported)
-                            && public != &imported
-                        {
-                            bail!(
-                                "partial-swap consumer gate: {consumer} is in a suppress-marked chunk and imports vendor-local name `{imported}` from boundary-renamed vendor chunk {}; suppress files are hands-off, so the import would not be renamed to the public export `{public}`",
-                                chunk_table.name(target_chunk_id),
-                            );
-                        }
-                    }
-                }
-                let Some(swapped) = swapped_by_chunk.get(&target_chunk_id) else {
-                    continue;
-                };
-                if let ModuleDecl::Import(import) = decl {
-                    for specifier in &import.specifiers {
-                        let ImportSpecifier::Named(named) = specifier else {
-                            continue;
-                        };
-                        let imported = named
-                            .imported
-                            .as_ref()
-                            .map(module_export_name)
-                            .unwrap_or_else(|| named.local.sym.to_string());
-                        if swapped.symbols.get(&imported).is_some_and(|symbol| {
-                            !local_export_has_live_rewrite(symbol, swapped.bundled)
-                        }) {
-                            member_read_locals.insert(named.local.to_id(), imported);
-                        }
-                    }
-                }
-                check_consumer_shape_has_live_rewrite(
-                    decl,
-                    swapped.symbols,
-                    swapped.bundled,
-                    caller_suppressed,
-                    &consumer,
-                    chunk_table.name(target_chunk_id),
-                )?;
-            }
-            if !member_read_locals.is_empty() {
-                check_local_exports_have_live_rewrite(
-                    &ast.module.body,
-                    &member_read_locals,
-                    &consumer,
-                )?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Whether the body rewrite keeps a binding, or a live re-export, for a
-/// local `export { <local> }` of this swapped import: a property of the
-/// default-only facade, or a dotted member path, has neither.
-fn local_export_has_live_rewrite(symbol: &PartialSwapSymbol, bundled: bool) -> bool {
-    match symbol.kind {
-        PartialSwapKind::Namespace | PartialSwapKind::Default => true,
-        PartialSwapKind::Named => !bundled,
-        PartialSwapKind::Member => {
-            !bundled
-                && symbol
-                    .upstream_export
-                    .as_deref()
-                    .is_some_and(|name| !name.contains('.'))
-        }
-    }
-}
-
-fn check_local_exports_have_live_rewrite(
-    body: &[ModuleItem],
-    member_read_locals: &BTreeMap<Id, String>,
-    consumer: &str,
-) -> Result<()> {
-    for item in body {
-        let ModuleItem::ModuleDecl(ModuleDecl::ExportNamed(export)) = item else {
-            continue;
-        };
-        if export.src.is_some() {
-            continue;
-        }
-        for specifier in &export.specifiers {
-            if let ExportSpecifier::Named(named) = specifier
-                && let ModuleExportName::Ident(orig) = &named.orig
-                && let Some(imported) = member_read_locals.get(&orig.to_id())
-            {
-                bail!(
-                    "partial-swap consumer gate: {consumer} locally exports `{}`, its import of swapped name `{imported}`; the swap reads that symbol as a property of the replacement, which has no live export form",
-                    orig.sym,
-                );
-            }
-        }
-    }
-    Ok(())
-}
-
-fn check_consumer_shape_has_live_rewrite(
-    decl: &ModuleDecl,
-    symbols: &BTreeMap<String, PartialSwapSymbol>,
-    bundled: bool,
-    caller_suppressed: bool,
-    consumer: &str,
-    target_chunk_name: &str,
-) -> Result<()> {
-    crate::validate::check_consumer_directive(
-        decl,
-        consumer,
-        target_chunk_name,
-        symbols.contains_key("default"),
-        || symbols.keys().cloned().collect::<Vec<_>>().join(","),
-        |imported| {
-            if !symbols.contains_key(imported) {
-                return Ok(());
-            }
-            // Named imports of swapped names have a live
-            // rewrite at both application sites — unless the
-            // consumer file is hands-off (suppress chunk).
-            if caller_suppressed {
-                bail!(
-                    "partial-swap consumer gate: {consumer} is in a suppress-marked chunk and imports swapped name `{imported}` from partially-swapped vendor chunk {target_chunk_name}; suppress files are not rewritten and the stripped chunk no longer exports it",
-                );
-            }
-            Ok(())
-        },
-        |orig| {
-            let Some(symbol) = symbols.get(orig) else {
-                return Ok(());
-            };
-            if caller_suppressed {
-                bail!(
-                    "partial-swap consumer gate: {consumer} is in a suppress-marked chunk and re-exports swapped name `{orig}` from partially-swapped vendor chunk {target_chunk_name}; suppress files are not rewritten and the stripped chunk no longer exports it",
-                );
-            }
-            if bundled || matches!(symbol.kind, PartialSwapKind::Member) {
-                bail!(
-                    "partial-swap consumer gate: {consumer} re-exports swapped name `{orig}` from partially-swapped vendor chunk {target_chunk_name}; this re-export shape has no live rewrite (kind=member symbols and bundled swaps cannot be expressed as re-exports) and the stripped chunk no longer exports it",
-                );
-            }
-            Ok(())
-        },
-    )
-}
-
 fn plan_boundary_renames(
     artifact: &ChunkBundle,
     vendor: &BTreeMap<String, VendorMark>,
     resolved_chunks: &BTreeMap<&str, ResolvedVendorChunk>,
 ) -> Result<Vec<BoundaryRenamePlan>> {
     let mut plans = Vec::new();
-    for (chunk_path, _mark) in vendor.iter().filter(|(_, mark)| {
-        matches!(
-            mark.level,
-            VendorLevel::BoundaryRename | VendorLevel::Swap(_)
-        )
-    }) {
+    for (chunk_path, _mark) in vendor
+        .iter()
+        .filter(|(_, mark)| matches!(mark.level, VendorLevel::Swap(_)))
+    {
         let chunk = &resolved_chunks[chunk_path.as_str()];
-        let vendor_ast = vendor_entry_ast(artifact, "boundary_rename", chunk)?;
+        let vendor_ast = vendor_entry_ast(artifact, "swap", chunk)?;
         let mapping = collect_and_validate_boundary_mapping(&vendor_ast.module, chunk_path)?;
         plans.push(BoundaryRenamePlan {
             chunk_id: chunk.chunk_id,
@@ -830,33 +600,19 @@ fn plan_full_swaps(
 }
 
 fn resolve_full_swap(job: FullSwapJob, options: &VendorPlanOptions<'_>) -> Result<FullSwapPlan> {
-    let installed =
-        read_installed_package_metadata(&job.package, options.package_roots, options.packages_root)
-            .with_context(|| format!("reading metadata for package {}", job.package))?;
-    let installed_version = installed
-        .get("version")
-        .and_then(Value::as_str)
-        .context("package metadata missing version")?;
-    if installed_version != job.version {
-        bail!(
-            "swap_vendor_chunks vendor entry {} version mismatch for {}: spec={}, installed={installed_version}",
-            job.chunk_path,
-            job.package,
-            job.version,
-        );
+    let upstream_path = ResolveVendorPackage {
+        stage: "swap_vendor_chunks",
+        chunk_path: &job.chunk_path,
+        package_roots: options.package_roots,
+        packages_root: options.packages_root,
     }
-    let upstream_path = resolve_package_subpath(
-        &job.package,
-        &job.subpath,
-        options.package_roots,
-        options.packages_root,
-    )?;
+    .resolve(&job.package, &job.version, &job.subpath)?;
     let upstream_code = graph_provenance::read_package_to_string(&job.package, &upstream_path)?;
 
     let wrapper_source = match job.wrapper_shape {
         Some(WrapperShape::NamedFromDefault) => {
             let upstream_ast =
-                parse_js_module(&upstream_path.display().to_string(), &upstream_code)?;
+                parse_js_module(&upstream_path.display().to_string(), upstream_code)?;
             let object_keys =
                 collect_default_export_object_keys(&upstream_ast.module, &job.chunk_path)?;
             let non_default_exports = job
@@ -934,7 +690,7 @@ fn resolve_full_swap(job: FullSwapJob, options: &VendorPlanOptions<'_>) -> Resul
                 );
             }
             let upstream_ast =
-                parse_js_module(&upstream_path.display().to_string(), &upstream_code)?;
+                parse_js_module(&upstream_path.display().to_string(), upstream_code)?;
             Some(generate_named_from_module_default_wrapper(
                 &upstream_ast,
                 &job.vendor_exports,
@@ -943,7 +699,7 @@ fn resolve_full_swap(job: FullSwapJob, options: &VendorPlanOptions<'_>) -> Resul
         }
         None => {
             let upstream_ast =
-                parse_js_module(&upstream_path.display().to_string(), &upstream_code)?;
+                parse_js_module(&upstream_path.display().to_string(), upstream_code)?;
             let upstream_exports = collect_exported_names(&upstream_ast.module);
             let missing = set_diff(&job.vendor_exports, &upstream_exports);
             if !missing.is_empty() {
@@ -1016,7 +772,7 @@ fn plan_partial_swaps(
 
         // Per-package validation: installed version + upstream subpath
         // exists + every referenced root is exported by the upstream subpath.
-        let resolve_options = ResolvePartialSwapPackageOptions {
+        let resolve_options = ResolveVendorPackage {
             stage: "apply_partial_vendor_swaps",
             chunk_path,
             package_roots: options.package_roots,
@@ -1038,7 +794,7 @@ fn plan_partial_swaps(
             let upstream_code =
                 graph_provenance::read_package_to_string(package_name, &upstream_path)?;
             let upstream_ast =
-                parse_js_module(&upstream_path.display().to_string(), &upstream_code)?;
+                parse_js_module(&upstream_path.display().to_string(), upstream_code)?;
             let upstream_exports = collect_exported_names(&upstream_ast.module);
             // Packages that re-export everything from a sibling module
             // (`export * from "./other.js"`) can't be fully enumerated
@@ -1087,7 +843,6 @@ fn plan_partial_swaps(
         plans.insert(
             chunk.chunk_id,
             ChunkPartialSwapPlan {
-                chunk_path: chunk_path.clone(),
                 entry_file: chunk.entry_file.clone(),
                 packages: partial.packages.clone(),
                 symbols: partial.symbols.clone(),
@@ -1161,7 +916,7 @@ fn plan_bundled_partial_swaps(
             BTreeMap::new();
         let mut package_targets: BTreeMap<String, BundledPartialSwapPackageTarget> =
             BTreeMap::new();
-        let resolve_options = ResolvePartialSwapPackageOptions {
+        let resolve_options = ResolveVendorPackage {
             stage: "apply_bundled_partial_vendor_swaps",
             chunk_path,
             package_roots: options.package_roots,
@@ -1208,7 +963,6 @@ fn plan_bundled_partial_swaps(
         plans.insert(
             chunk.chunk_id,
             ChunkBundledPartialSwapPlan {
-                chunk_path: chunk_path.clone(),
                 entry_file: chunk.entry_file.clone(),
                 packages: package_targets,
                 symbols: bundled.symbols.clone(),

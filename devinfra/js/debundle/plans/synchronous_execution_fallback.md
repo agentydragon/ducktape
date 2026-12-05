@@ -2,7 +2,7 @@
 
 The synchronous interpreter reports `HavocReach`, but the report is not yet an
 authority for graph construction. `HavocReach` is documented as diagnostic-only
-in `reports/schema.rs`; the conservative graph fallback still promotes the
+in `analysis_vocabulary/execution_evidence.rs`; the conservative graph fallback still promotes the
 read closure for incomplete at-init calls.
 
 Binding effects have a separate authority path. An exact ordered root
@@ -19,17 +19,18 @@ parameter reads, returns and exact initialized-binding publication. Ordinary
 simple/default parameter execution and ordinary noncaptured local `let`/`const`
 declarations supply actual creation/initialization/read receipts. Initializer
 effects compose independently, and TDZ or abrupt initialization cannot seal a
-normal root. Captured cells, `var`/function hoisting, later assignments and
-separate body-var environments remain open.
+normal root. Simple assignments to initialized noncaptured `let`/parameter
+bindings use the same checked store receipts as numeric updates. Captured cells,
+`var`/function hoisting and separate body-var environments remain open.
 An alias without an actual selection producer remains uncovered and retains
 closure fallback; normal completion alone cannot restore legacy authority.
 
 ## Remaining effect-authority boundary
 
 `graph/build.rs` emits known synchronous reads and rebinds according to their
-binding-effect authority. Incomplete owners still fall through to
-`UnresolvedCallFallback`, which expands unresolved roots through
-`SourceUnitReadClosure` and adds closure reads as eager uses. The fallback is
+binding-effect authority. Incomplete owners still fall through to a fallback
+that expands unresolved roots through `SourceUnitReadClosure` and adds closure
+reads as eager uses. The fallback is
 not conditioned on `HavocReach`.
 
 Replace remaining `LegacyExecution` owners with exact lexical receipts before
@@ -67,6 +68,6 @@ must keep conservative promotion where their effects are not proved;
 uninitialized observations must retain their separate ordering constraint.
 
 The current reach classifier and precision-loss report are in
-`facts/sync_effects/interpreter.rs` and `e2e/synchronous_precision_report_test.rs`;
-the remaining promotion fallback is in `graph/build.rs`. See
+`facts/sync_effects/interpreter.rs` and `e2e/synchronous_precision_report/`;
+the remaining promotion fallback is in `graph/build/at_init.rs`. See
 <abstract_interpreter.md> for the broader effect-domain migration.

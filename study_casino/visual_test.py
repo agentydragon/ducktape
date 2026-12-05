@@ -1,44 +1,34 @@
-"""Render-health checks + PR-visuals publication for each casino view.
+"""Capture casino views on desktop and mobile against a seeded server.
 
-Every (view, viewport) case boots the real server, waits for load-bearing DOM,
-captures once, and fails on any browser page error. The rendered PNGs and structured output records go to undeclared outputs,
-where trusted CI (`devinfra/pr_visuals/publisher.py` via the "Publish PR
-visuals" workflow) publishes them as a browsable bundle, diffs them against the
-merge-base baseline, and comments on the PR.
-
-There is no checked-in pixel golden — pixel changes are reviewed on the PR's
-visual-review page, not gated in CI (see
-devinfra/pr_visuals/plans/goldens_to_pr_visuals.md).
+The module-scoped server seeds study sessions and a token balance. Each case
+waits for identifying text in its view before capturing the full page.
+See `devinfra/pr_visuals/README.md` for the review policy.
 """
 
 from __future__ import annotations
 
-import json
-import urllib.error
-import urllib.parse
-import urllib.request
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import pytest
 import pytest_bazel
 from playwright.async_api import Playwright, ViewportSize
-from python.runfiles import Runfiles
 
 from devinfra.testing.output_writer import BoundTestOutputs
 from study_casino.app import create_app
 from study_casino.changelog import LATEST_CHANGELOG_ID
 from study_casino.config import Settings
-from util.testing.asgi import serve_app_sync
-from util.testing.frontend_visual.capture import VisualPage, open_visual_page
-from util.testing.frontend_visual.context import deterministic_browser_context
-from util.testing.postgres import DatabaseNames, PostgresDatabaseTemplate
+from study_casino.conftest import post_json
+from testing.asgi import serve_app_sync
+from testing.frontend_visual.capture import VisualPage, open_visual_page
+from testing.frontend_visual.context import deterministic_browser_context
+from testing.postgres import DatabaseNames, PostgresDatabaseTemplate
 
 # pytest_plugins loads util.playwright by name; gazelle cannot see the dependency.
 # gazelle:include_dep //util:playwright
-# gazelle:include_dep //util/testing/frontend_visual:fixtures
+# gazelle:include_dep //testing/frontend_visual:fixtures
 
-pytest_plugins = ("util.playwright", "util.testing.frontend_visual.fixtures")
+pytest_plugins = ("util.playwright", "testing.frontend_visual.fixtures")
 
 
 # Two viewports per case: a desktop width that exercises the two-column casino
@@ -68,14 +58,12 @@ async def view(
 
 
 @pytest.fixture(scope="module")
-def casino_server(request: pytest.FixtureRequest, casino_database_template: PostgresDatabaseTemplate) -> Iterator[str]:
+def casino_server(
+    request: pytest.FixtureRequest, casino_database_template: PostgresDatabaseTemplate, frontend_dist: Path
+) -> Iterator[str]:
     """uvicorn-backed casino server with a writable database for the visual suite."""
     db_name = DatabaseNames(request.node.nodeid)()
     with casino_database_template.clone(db_name) as db_url:
-        frontend_dist = Path(
-            str(Runfiles.CreateOrRaise().root() / "ducktape/study_casino/frontend/dist/index.html")
-        ).parent
-
         # The rendered views want a non-empty UI for prizes/stats. Seed a few
         # sessions and a token balance via the server's own action endpoints
         # right after startup, before the screenshots run.
@@ -92,7 +80,7 @@ def _seed_fixture_state(origin: str) -> None:
     converts a chunk to tokens (so the Vault shows redeemable balance + the
     casino games have credits to wager).
     """
-    _post(
+    post_json(
         origin,
         "/actions/session/add-past",
         {
@@ -102,7 +90,7 @@ def _seed_fixture_state(origin: str) -> None:
             "ended_at_ms": FROZEN_NOW_MS - 6 * 3600 * 1000,
         },
     )
-    _post(
+    post_json(
         origin,
         "/actions/session/add-past",
         {
@@ -112,24 +100,12 @@ def _seed_fixture_state(origin: str) -> None:
             "ended_at_ms": FROZEN_NOW_MS - 2 * 3600 * 1000,
         },
     )
-    _post(origin, "/actions/convert", {"client_action_id": "visual-seed-convert", "amount": 100})
+    post_json(origin, "/actions/convert", {"client_action_id": "visual-seed-convert", "amount": 100})
     # Ack the changelog so the "what's new" modal doesn't cover every view;
     # the modal has its own harness-based visual test (//study_casino/frontend:visual, scenario `changelog`).
-    _post(
+    post_json(
         origin, "/actions/changelog/ack", {"client_action_id": "visual-seed-changelog", "last_id": LATEST_CHANGELOG_ID}
     )
-
-
-def _post(origin: str, path: str, payload: dict) -> None:
-    request = urllib.request.Request(
-        f"{origin}{path}",
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        if response.status != 200:
-            raise RuntimeError(f"seed {path} failed: HTTP {response.status}")
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP_VIEWPORT, MOBILE_VIEWPORT], ids=["desktop", "mobile"])

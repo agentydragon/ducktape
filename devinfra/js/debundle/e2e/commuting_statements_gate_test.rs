@@ -14,44 +14,36 @@
 //!   warning naming the entry by authored identity, never a failure, and the
 //!   run emits exactly what it emits without the entry.
 
-use analysis::analysis_inputs::CommutingStatementsRef;
-use analysis::graph::UnusedPremiseReason;
-use analysis::{CommutingStatementsDiagnostic, DependencyGraphReport, SequencedCause};
+use analysis::reports::spec_lint::UnusedPremiseReason;
 use analysis_model::DepKind;
+use analysis_vocabulary::inputs::CommutingStatementsRef;
 use debundle_e2e_graph_support::{
     FixtureGraphExt, commuting_statements_diagnostics, source_unit_for_binding,
 };
 use debundle_e2e_support::*;
+use graph::report::DependencyGraphReport;
+use graph::{CommutingStatementsDiagnostic, SequencedCause};
 
-/// `globalThis.record` is a callable the analysis cannot see into, so every
-/// call to it is an opaque effect ordered only conservatively.
-const OPAQUE_SOURCE: &str = "const trace = [];\nglobalThis.record = (key) => { trace.push(key); };\nconst alpha = (globalThis.record(\"alpha\"), \"A\");\nconst beta = (globalThis.record(\"beta\"), \"B\");\nconst gamma = (globalThis.record(\"gamma\"), \"C\");\nconsole.log(alpha, beta, gamma, trace.slice().sort().join(\",\"));\nexport { alpha, beta, gamma };\n";
-const RECORD_INSTALL: &str = "globalThis.record = (key) => { trace.push(key); };";
-const OPAQUE_OUTPUT: &str = "A B C alpha,beta,gamma\n";
 const ENTRY: &str = "commuting_statements[0]";
 const CONTRADICTION: &str = "contradicts a source fact";
 
-/// `outer` holds `alpha` and `gamma`, `inner` holds `beta`: the strict S-chain
-/// `beta -> alpha` and `gamma -> beta` form a `sequenced`-only cycle between
-/// the two modules.
-fn opaque_split(pairs: Vec<CommutingStatementsContract>) -> FixtureOpts<'static> {
-    FixtureOpts::new(
-        OPAQUE_SOURCE,
-        vec![
-            logical_module_with_anon(
-                "probes/outer",
-                &[
-                    Member::new("trace"),
-                    Member::new("alpha"),
-                    Member::new("gamma"),
-                ],
-                &[RECORD_INSTALL],
-            ),
-            logical_module("probes/inner", &[Member::new("beta")]),
-        ],
-    )
-    .with_unassigned_mode(unassigned_mode_inline())
-    .with_commuting_statements("static/app", pairs)
+/// A commutation entry is an author promise, not a claim the gate can infer.
+/// This source makes the asserted pair observably order-dependent.
+#[test]
+fn false_commuting_premise_can_change_the_emitted_trace() {
+    let source = OPAQUE_TRACE_CYCLE_SOURCE.replace("trace.slice().sort()", "trace");
+    let fixture = |pairs| FixtureOpts {
+        source: &source,
+        ..opaque_trace_cycle_fixture(pairs)
+    };
+    expect_cycle_rejection(fixture(vec![]), &["probes/outer", "probes/inner"]);
+
+    let outcome = run_fixture_to_gate_outcome(fixture(vec![beta_gamma_pair()]));
+    assert!(outcome.accepted, "the false premise was not applied");
+    assert!(outcome.source.status.success());
+    assert!(outcome.emitted.status.success());
+    assert_eq!(outcome.source.stdout, "A B C alpha,beta,gamma\n");
+    assert_eq!(outcome.emitted.stdout, "A B C alpha,gamma,beta\n");
 }
 
 fn beta_gamma_pair() -> CommutingStatementsContract {
@@ -164,7 +156,7 @@ fn expect_unused_is_a_warning(
 fn inerted_edges<'a>(
     graph: &'a DependencyGraphReport,
     premise: &CommutingStatementsRef,
-) -> Vec<&'a analysis::DependencyEdgeReport> {
+) -> Vec<&'a graph::report::DependencyEdgeReport> {
     let entry = graph
         .commuting_statements
         .iter()
@@ -186,10 +178,13 @@ fn inerted_edges<'a>(
 #[test]
 fn sequenced_only_cycle_is_cleared_by_the_asserted_pair() {
     // Positive anchor: the same split without the premise is a cycle.
-    expect_cycle_rejection(opaque_split(vec![]), &["probes/outer", "probes/inner"]);
+    expect_cycle_rejection(
+        opaque_trace_cycle_fixture(vec![]),
+        &["probes/outer", "probes/inner"],
+    );
 
-    let fixture = run_fixture(opaque_split(vec![beta_gamma_pair()]));
-    assert_preserved_entry_output(&fixture, OPAQUE_OUTPUT);
+    let fixture = run_fixture_with_graphs(opaque_trace_cycle_fixture(vec![beta_gamma_pair()]));
+    assert_preserved_entry_output(&fixture, OPAQUE_TRACE_CYCLE_OUTPUT);
 
     let graph = fixture.dependency_graph();
     let beta = source_unit_for_binding(&graph, "beta");
@@ -241,12 +236,7 @@ fn heap_frontier_split(
         vec![
             logical_module(
                 "provider",
-                &[
-                    Member::new("store"),
-                    Member::new("read"),
-                    Member::new("write"),
-                    Member::new("noop"),
-                ],
+                &binding_members(["store", "read", "write", "noop"]),
             ),
             logical_module("observer", &observer_members),
             logical_module("mutator", &mutator_members),
@@ -263,7 +253,7 @@ fn heap_frontier_split(
 #[test]
 fn commuting_a_heap_frontier_preserves_third_statement_order() {
     const SOURCE: &str = "const store = [];\nfunction read() { return store.length; }\nfunction write() { store.push(1); }\nfunction noop() {}\nconst anchor = 0;\nconst gamma = read();\nconst beta = noop?.();\nconst alpha = write();\nconsole.log(gamma, beta, alpha, store.length);\n";
-    let fixture = run_fixture(heap_frontier_split(
+    let fixture = run_fixture_with_graphs(heap_frontier_split(
         SOURCE,
         &["gamma"],
         &["anchor", "beta", "alpha"],
@@ -291,21 +281,6 @@ fn commuting_a_heap_frontier_preserves_third_statement_order() {
 }
 
 #[test]
-fn commuting_a_writer_past_a_frontier_preserves_the_earlier_observer() {
-    const SOURCE: &str = "const store = [];\nfunction read() { return store.length; }\nfunction write() { store.push(1); }\nfunction noop() {}\nconst anchor = 0;\nconst gamma = read();\nconst beta = noop?.();\nconst alpha = write();\nconsole.log(gamma, beta, alpha, store.length);\n";
-    let fixture = run_fixture(heap_frontier_split(
-        SOURCE,
-        &["gamma", "beta"],
-        &["anchor", "alpha"],
-        vec![commuting_pair(
-            member_source_unit("mutator", "alpha"),
-            member_source_unit("observer", "beta"),
-        )],
-    ));
-    assert_preserved_entry_output(&fixture, "0 undefined undefined 1\n");
-}
-
-#[test]
 fn overlapping_heap_commutations_preserve_order_independently_of_spec_order() {
     const SOURCE: &str = "const store = [];\nfunction read() { return store.length; }\nfunction write() { store.push(1); }\nfunction noop() {}\nconst anchor = 0;\nconst gamma = read();\nconst beta = noop?.();\nconst delta = noop?.();\nconst alpha = write();\nconsole.log(gamma, beta, delta, alpha, store.length);\n";
     let pairs = vec![
@@ -323,7 +298,7 @@ fn overlapping_heap_commutations_preserve_order_independently_of_spec_order() {
         ),
     ];
     for pairs in [pairs.clone(), pairs.into_iter().rev().collect()] {
-        let fixture = run_fixture(heap_frontier_split(
+        let fixture = run_fixture_with_graphs(heap_frontier_split(
             SOURCE,
             &["gamma"],
             &["anchor", "beta", "delta", "alpha"],
@@ -404,7 +379,7 @@ fn unused_entry_does_not_fail_an_emit_on_rejection_run() {
         slots_split(&["alpha", "gamma"], &["beta"], vec![]),
         &["slots/outer", "slots/inner"],
     );
-    let rejected = run_emit_on_rejection_fixture(slots_split(
+    let rejected = run_emit_on_rejection_fixture_with_graphs(slots_split(
         &["alpha", "gamma"],
         &["beta"],
         vec![beta_alpha_slots_pair()],
@@ -438,14 +413,10 @@ fn eager_use_cycle_is_not_cleared_by_an_accepted_pair() {
             vec![
                 logical_module_with_anon(
                     "probes/outer",
-                    &[
-                        Member::new("trace"),
-                        Member::new("alpha"),
-                        Member::new("gamma"),
-                    ],
-                    &[RECORD_INSTALL],
+                    &binding_members(["trace", "alpha", "gamma"]),
+                    &[OPAQUE_TRACE_CYCLE_INSTALL],
                 ),
-                logical_module("probes/inner", &[Member::new("beta"), Member::new("delta")]),
+                logical_module("probes/inner", &binding_members(["beta", "delta"])),
             ],
         )
         .with_unassigned_mode(unassigned_mode_inline())
@@ -504,7 +475,7 @@ fn eager_use_cycle_is_not_cleared_by_an_accepted_pair() {
     // The bail summary and the gate text views name the inert edge (both
     // endpoints) as inert; `describe` lists it apart from the constraining
     // evidence.
-    let rejected = run_rejection_fixture(split(vec![pair()]));
+    let rejected = run_rejection_fixture_with_graphs(split(vec![pair()]));
     let graph_path = rejected
         .report_root
         .join("static/app/dependency_graph.json.gz");
@@ -581,12 +552,7 @@ fn callee_heap_contents_conflict_rejects_the_pair() {
                 SOURCE,
                 vec![logical_module(
                     "all",
-                    &[
-                        Member::new("cells"),
-                        Member::new("append"),
-                        Member::new("first"),
-                        Member::new("second"),
-                    ],
+                    &binding_members(["cells", "append", "first", "second"]),
                 )],
             )
             .with_unassigned_mode(unassigned_mode_inline())
@@ -613,13 +579,7 @@ fn nested_callee_heap_contents_conflict_rejects_the_pair() {
                 SOURCE,
                 vec![logical_module(
                     "all",
-                    &[
-                        Member::new("cells"),
-                        Member::new("append"),
-                        Member::new("nested"),
-                        Member::new("first"),
-                        Member::new("second"),
-                    ],
+                    &binding_members(["cells", "append", "nested", "first", "second"]),
                 )],
             )
             .with_unassigned_mode(unassigned_mode_inline())
@@ -645,13 +605,7 @@ fn assumed_callee_heap_contents_remain_inertable() {
             SOURCE,
             vec![logical_module(
                 "all",
-                &[
-                    Member::new("cells"),
-                    Member::new("append"),
-                    Member::new("serialize"),
-                    Member::new("first"),
-                    Member::new("second"),
-                ],
+                &binding_members(["cells", "append", "serialize", "first", "second"]),
             )],
         )
         .with_unassigned_mode(unassigned_mode_inline())
@@ -681,13 +635,7 @@ fn direct_callee_heap_contents_win_over_assumed_path_in_both_orders() {
                     source,
                     vec![logical_module(
                         "all",
-                        &[
-                            Member::new("cells"),
-                            Member::new("append"),
-                            Member::new("serialize"),
-                            Member::new("first"),
-                            Member::new("second"),
-                        ],
+                        &binding_members(["cells", "append", "serialize", "first", "second"]),
                     )],
                 )
                 .with_unassigned_mode(unassigned_mode_inline())
@@ -715,7 +663,7 @@ fn known_binding_write_after_read_rejects_the_pair() {
                 SOURCE,
                 vec![logical_module_with_anon(
                     "all",
-                    &[Member::new("count"), Member::new("snap")],
+                    &binding_members(["count", "snap"]),
                     &["count = 1;"],
                 )],
             )
@@ -737,10 +685,7 @@ const SHARED_VAR_SOURCE: &str = "var shared = 1;\nconst snap = shared;\nvar shar
 fn shared_var_split(pair: CommutingStatementsContract) -> FixtureOpts<'static> {
     FixtureOpts::new(
         SHARED_VAR_SOURCE,
-        vec![logical_module(
-            "all",
-            &[Member::new("shared"), Member::new("snap")],
-        )],
+        vec![logical_module("all", &binding_members(["shared", "snap"]))],
     )
     .with_unassigned_mode(unassigned_mode_inline())
     .with_commuting_statements("static/app", vec![pair])
@@ -786,16 +731,11 @@ fn co_declaration_sites_of_a_repeated_var_reject_the_pair() {
 fn pair_without_a_sequenced_edge_is_an_unused_warning() {
     let one_module = |pairs| {
         FixtureOpts::new(
-            OPAQUE_SOURCE,
+            OPAQUE_TRACE_CYCLE_SOURCE,
             vec![logical_module_with_anon(
                 "probes/outer",
-                &[
-                    Member::new("trace"),
-                    Member::new("alpha"),
-                    Member::new("beta"),
-                    Member::new("gamma"),
-                ],
-                &[RECORD_INSTALL],
+                &binding_members(["trace", "alpha", "beta", "gamma"]),
+                &[OPAQUE_TRACE_CYCLE_INSTALL],
             )],
         )
         .with_unassigned_mode(unassigned_mode_inline())
@@ -807,7 +747,7 @@ fn pair_without_a_sequenced_edge_is_an_unused_warning() {
             member_source_unit("probes/outer", "alpha"),
             member_source_unit("probes/outer", "gamma"),
         ),
-        OPAQUE_OUTPUT,
+        OPAQUE_TRACE_CYCLE_OUTPUT,
         (
             ENTRY,
             UnusedPremiseReason::NoSequencedEdge,
@@ -851,17 +791,9 @@ fn state_split(source: &str, pairs: Vec<CommutingStatementsContract>) -> Fixture
         vec![
             logical_module(
                 "cells/state",
-                &[
-                    Member::new("state"),
-                    Member::new("bump"),
-                    Member::new("peek"),
-                    Member::new("serialize"),
-                ],
+                &binding_members(["state", "bump", "peek", "serialize"]),
             ),
-            logical_module(
-                "probes/outer",
-                &[Member::new("first"), Member::new("third")],
-            ),
+            logical_module("probes/outer", &binding_members(["first", "third"])),
             logical_module("probes/inner", &[Member::new("second")]),
         ],
     )
@@ -919,7 +851,7 @@ fn timeline_between_two_fallback_effects_is_inertable() {
         "{without:#}"
     );
 
-    let fixture = run_fixture(state_split(&source, vec![first_second_pair()]));
+    let fixture = run_fixture_with_graphs(state_split(&source, vec![first_second_pair()]));
     assert_preserved_entry_output(&fixture, "326 326 0\n");
     let timelines = inerted_state_timelines(&fixture);
     assert!(!timelines.is_empty(), "no `state` timeline inerted");
@@ -962,7 +894,7 @@ fn timeline_between_observed_write_and_fallback_read_is_inertable() {
     let source = state_source("bump()", &padded_pool("peek"));
     expect_cycle_rejection(state_split(&source, vec![]), &STATE_MODULES);
 
-    let fixture = run_fixture(state_split(&source, vec![first_second_pair()]));
+    let fixture = run_fixture_with_graphs(state_split(&source, vec![first_second_pair()]));
     assert_preserved_entry_output(&fixture, "1 326 1\n");
     let timelines = inerted_state_timelines(&fixture);
     assert!(!timelines.is_empty(), "no `state` timeline inerted");
@@ -1000,10 +932,7 @@ fn probe_split<'a>(
         source,
         vec![
             logical_module("cells/state", &cells),
-            logical_module(
-                "probes/outer",
-                &[Member::new("first"), Member::new("third")],
-            ),
+            logical_module("probes/outer", &binding_members(["first", "third"])),
             logical_module("probes/inner", &[Member::new("second")]),
         ],
     )
@@ -1030,7 +959,7 @@ fn assert_assumed_pair_accepted(
         }),
         "{without:#}"
     );
-    let fixture = run_fixture(probe_split(source, helpers, vec![first_second_pair()]));
+    let fixture = run_fixture_with_graphs(probe_split(source, helpers, vec![first_second_pair()]));
     assert_preserved_entry_output(&fixture, output);
     let timelines = inerted_state_timelines(&fixture);
     assert!(!timelines.is_empty(), "no `state` timeline inerted");
@@ -1096,18 +1025,9 @@ fn global_object_callback_split(pairs: Vec<CommutingStatementsContract>) -> Fixt
         vec![
             logical_module(
                 "cells/state",
-                &[
-                    Member::new("state"),
-                    Member::new("bump"),
-                    Member::new("peek"),
-                    Member::new("serialize"),
-                    Member::new("escaped"),
-                ],
+                &binding_members(["state", "bump", "peek", "serialize", "escaped"]),
             ),
-            logical_module(
-                "probes/outer",
-                &[Member::new("first"), Member::new("third")],
-            ),
+            logical_module("probes/outer", &binding_members(["first", "third"])),
             logical_module("probes/inner", &[Member::new("second")]),
         ],
     )
@@ -1163,7 +1083,7 @@ fn effect_provenance_for_binding(
 
 #[test]
 fn global_object_callback_candidates_are_assumed_and_known_calls_stay_observed() {
-    let rejected = run_rejection_fixture(global_object_callback_split(vec![]));
+    let rejected = run_rejection_fixture_with_graphs(global_object_callback_split(vec![]));
     let proposal = propose_global_object_pair(&rejected);
     let pair_is_proposed = proposal["proposals"].as_array().is_some_and(|proposals| {
         proposals.iter().any(|proposal| {
@@ -1180,7 +1100,7 @@ fn global_object_callback_candidates_are_assumed_and_known_calls_stay_observed()
         "the possible global callback conflict should be inertable; proposal report: {proposal:#}"
     );
 
-    let fixture = run_fixture(global_object_callback_split(vec![first_second_pair()]));
+    let fixture = run_fixture_with_graphs(global_object_callback_split(vec![first_second_pair()]));
     assert_preserved_entry_output(&fixture, "5 1 1\n");
     let graph = fixture.dependency_graph();
     let timelines = inerted_state_timelines(&fixture);
@@ -1214,7 +1134,9 @@ fn global_object_callback_candidates_are_assumed_and_known_calls_stay_observed()
 
 #[test]
 fn known_callback_control_provenance_baseline() {
-    let controls = run_fixture(FixtureOpts::new(KNOWN_CALLBACK_CONTROL_SOURCE, vec![]));
+    let controls = run_fixture_with_graphs(
+        FixtureOpts::new(KNOWN_CALLBACK_CONTROL_SOURCE, vec![]).with_import_order(&["residual"]),
+    );
     assert_preserved_entry_output(&controls, "0 0 0 0 1\n");
     let graph = controls.dependency_graph();
     for binding in ["directRead", "getterRead", "methodRead", "mixedRead"] {

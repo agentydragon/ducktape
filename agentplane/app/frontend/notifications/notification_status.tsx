@@ -1,0 +1,468 @@
+/** Read-only, Session-addressed inbox diagnostics. Payloads and acknowledgement remain private. */
+import { Accordion, Divider, Drawer, Group, Paper, ScrollArea, Select, Stack, Text } from "@mantine/core";
+import { fromJson, toJson } from "@bufbuild/protobuf";
+import { TimestampSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { useEffect, useMemo, useState, type JSX } from "react";
+import {
+  SourceFailureKind,
+  WatchSubscriptionsResponseSchema,
+  type GitHubAccessStatus,
+  type GitHubRefreshStatus,
+  type GitHubSubject,
+  type GitHubSubjectStatus,
+  type Source,
+  type Subscription,
+} from "../../../notification_service/api/notifications/notifications_pb";
+import {
+  DeliveryState,
+  MailboxNoticeWait,
+  type MailboxEntry,
+  type MailboxStatus,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { clockTime, isoTime, timeAgo } from "../ui/format_time";
+import type { StreamConnection } from "../transport/stream_reader";
+import {
+  useWatchDeltaCollection,
+  type CollectionConfig,
+  type CollectionWatchHandlers,
+  type DeltaCollectionFrame,
+} from "../transport/watch_collection";
+import { followNotificationWatch } from "./inbox_watch";
+import { followMailboxEntries, followMailboxStatus } from "./mailbox_watch";
+
+type SubscriptionFilter = "not-cancelled" | "active" | "expired" | "cancelled" | "all";
+
+const SUBSCRIPTIONS: Pick<CollectionConfig<Subscription, never>, "kind" | "key"> = {
+  kind: "Notification subscription",
+  key: (subscription) => subscription.id,
+};
+
+function iso(value: Timestamp | undefined): string | undefined {
+  return value ? (toJson(TimestampSchema, value) as string) : undefined;
+}
+function time(value: Timestamp | undefined): string {
+  const text = iso(value);
+  return text ? `${timeAgo(text)} (${isoTime(text)})` : "unknown";
+}
+function words(value: string): string {
+  return value
+    .replace(/^SOURCE_FAILURE_KIND_/, "")
+    .toLowerCase()
+    .replaceAll("_", " ");
+}
+function SharedRefresh({
+  label,
+  state,
+}: {
+  label: string;
+  state: GitHubAccessStatus | GitHubSubjectStatus | GitHubRefreshStatus;
+}): JSX.Element {
+  return (
+    <Text size="xs" c={state.error ? "red" : "dimmed"}>
+      {label}: {state.error ?? (state.lastSuccessAt ? `last success ${time(state.lastSuccessAt)}` : "not yet observed")}
+      {state.errorSince ? ` · since ${time(state.errorSince)}` : ""}
+      {state.errorObservedAt ? ` · last observed ${time(state.errorObservedAt)}` : ""}
+      {state.retryAt ? ` · retry ${time(state.retryAt)}` : ""}
+      {state.refreshingUntil ? ` · refresh lease until ${time(state.refreshingUntil)}` : ""}
+    </Text>
+  );
+}
+function subjectLabel(subject: GitHubSubject | undefined): string {
+  switch (subject?.subject.case) {
+    case "pullRequest":
+      return `pull request ${subject.subject.value.number}`;
+    case "issue":
+      return `issue ${subject.subject.value.number}`;
+    case "branch":
+      return `branch ${subject.subject.value.name}`;
+    case "commit":
+      return `commit ${subject.subject.value.sha}`;
+    default:
+      return "event";
+  }
+}
+function sourceLabel(source: Source | undefined): string {
+  switch (source?.provider.case) {
+    case "actions":
+      return `Action ${source.provider.value.requestId}`;
+    case "github":
+      return `${source.provider.value.repository} · ${subjectLabel(source.provider.value.subject)}`;
+    default:
+      return "Unknown source";
+  }
+}
+function subscriptionLabel(sub: Subscription): string {
+  if (sub.cancelled) return "cancelled";
+  if (sub.expired) return "expired";
+  const failure =
+    sub.errorKind ??
+    sub.github?.access.find((access) => access.errorKind !== undefined)?.errorKind ??
+    sub.github?.subject?.errorKind;
+  if (failure !== undefined) return words(SourceFailureKind[failure] ?? "unknown");
+  if (sub.github?.access.some((access) => !access.currentlyValid)) return "GitHub access not validated";
+  return "no current source error";
+}
+/** Most characters of an entry's stored content shown; the rest is cut. */
+const CONTENT_PREVIEW = 300;
+/** Most entries after the acknowledged cursor shown. */
+const ENTRIES_SHOWN = 100;
+
+/** An entry's stored bytes as the text they hold, cut to a preview. */
+function storedText(content: string | Uint8Array): string {
+  const text = typeof content === "string" ? content : new TextDecoder().decode(content);
+  return text.length > CONTENT_PREVIEW ? `${text.slice(0, CONTENT_PREVIEW)}…` : text;
+}
+
+function entryLabel(entry: MailboxEntry): { title: string; content: string } {
+  switch (entry.content.case) {
+    case "event":
+      return {
+        title: `${entry.content.value.provider} · ${entry.content.value.sourceEventKey}`,
+        content: storedText(entry.content.value.payload),
+      };
+    case "message": {
+      const message = entry.content.value;
+      return {
+        title: `Message from ${message.sender?.name ?? "unknown sender"} (Sandbox ${message.senderSandbox})`,
+        content: storedText(message.body),
+      };
+    }
+    default:
+      return { title: "Unknown inbox entry", content: "" };
+  }
+}
+
+function noticeFailed(status: MailboxStatus): boolean {
+  const state = status.latestNotice?.state;
+  return (
+    state === DeliveryState.FAILED || state === DeliveryState.CANCELLED_IN_DISPATCHER || state === DeliveryState.UNKNOWN
+  );
+}
+
+function InboxDetails({
+  sessionId,
+  filter,
+  requiredEnvironmentDeleted,
+}: {
+  sessionId: string;
+  filter: SubscriptionFilter;
+  requiredEnvironmentDeleted: boolean;
+}): JSX.Element {
+  // undefined until the Dispatcher answers; null for a Session without a mailbox.
+  const [status, setStatus] = useState<MailboxStatus | null | undefined>(undefined);
+  const [statusConnection, setStatusConnection] = useState<StreamConnection>(() => ({
+    phase: "connecting",
+    since: Date.now(),
+  }));
+  const [entries, setEntries] = useState<ReadonlyMap<bigint, MailboxEntry>>(new Map());
+  const [entriesConnection, setEntriesConnection] = useState<StreamConnection>(() => ({
+    phase: "connecting",
+    since: Date.now(),
+  }));
+  // Entries start after the cursor the Session had acknowledged when its status first arrived.
+  const [entriesAfter, setEntriesAfter] = useState<bigint | null>(null);
+  const subscriptionsFollow = useMemo(
+    () => (handlers: CollectionWatchHandlers<DeltaCollectionFrame<Subscription>>) =>
+      followNotificationWatch(sessionId, {
+        onOpen: handlers.onOpen,
+        onConnection: handlers.onConnection,
+        onFrame: (json) => {
+          const response = fromJson(WatchSubscriptionsResponseSchema, json);
+          switch (response.frame.case) {
+            case "snapshot":
+              handlers.onFrame({ case: "snapshot", value: response.frame.value.subscriptions });
+              break;
+            case "delta":
+              handlers.onFrame({
+                case: "delta",
+                value: { added: response.frame.value.upserted, removed: response.frame.value.removedIds },
+              });
+              break;
+            case "heartbeat":
+              handlers.onFrame({ case: "heartbeat" });
+              break;
+            default:
+              throw new Error("Invalid subscriptions frame");
+          }
+        },
+      }),
+    [sessionId]
+  );
+  const { items: subscriptionItems, connection: subscriptionsConnection } = useWatchDeltaCollection(
+    SUBSCRIPTIONS,
+    subscriptionsFollow,
+    true
+  );
+  const subscriptions = useMemo(
+    () => new Map((subscriptionItems ?? []).map((subscription) => [subscription.id, subscription] as const)),
+    [subscriptionItems]
+  );
+  useEffect(() => {
+    setStatus(undefined);
+    setEntriesAfter(null);
+    setStatusConnection({ phase: "connecting", since: Date.now() });
+    return followMailboxStatus(
+      sessionId,
+      (next) => {
+        setStatus(next);
+        if (next) setEntriesAfter((held) => held ?? next.mailbox?.acknowledged ?? BigInt(0));
+      },
+      setStatusConnection
+    );
+  }, [sessionId]);
+  useEffect(() => {
+    setEntries(new Map());
+    setEntriesConnection({ phase: "connecting", since: Date.now() });
+    if (entriesAfter === null) return undefined;
+    return followMailboxEntries(
+      sessionId,
+      entriesAfter,
+      (entry) => setEntries((held) => new Map(held).set(entry.cursor, entry)),
+      setEntriesConnection
+    );
+  }, [sessionId, entriesAfter]);
+  const connections = [statusConnection, subscriptionsConnection, ...(status ? [entriesConnection] : [])];
+  const live = connections.filter((connection) => connection.phase === "live").length === connections.length;
+  const reconnecting = connections.some((connection) => connection.phase === "reconnecting");
+  if (status === null) return <Text size="sm">No inbox for Session {sessionId}.</Text>;
+  if (!status)
+    return (
+      <Text size="sm">{reconnecting ? "Reconnecting to notification status…" : "Loading notification status…"}</Text>
+    );
+  const mailbox = status.mailbox;
+  const acknowledged = mailbox?.acknowledged ?? BigInt(0);
+  const covered = mailbox?.covered ?? BigInt(0);
+  const afterAcknowledgement = [...entries.values()]
+    .filter((entry) => entry.cursor > acknowledged)
+    .sort((a, b) => (a.cursor < b.cursor ? -1 : a.cursor > b.cursor ? 1 : 0));
+  const ordered = afterAcknowledgement.slice(0, ENTRIES_SHOWN);
+  const more = afterAcknowledgement.length > ENTRIES_SHOWN;
+  const shown = [...subscriptions.values()].filter((sub) => {
+    const state = sub.cancelled ? "cancelled" : sub.expired ? "expired" : "active";
+    return filter === "all" || (filter === "not-cancelled" ? state !== "cancelled" : filter === state);
+  });
+  const notice = status.latestNotice;
+  const unannounced = status.unannouncedCount;
+  const unacknowledged = status.unacknowledgedCount;
+  const deliveryWaiting =
+    notice !== undefined && !noticeFailed(status) && notice.state !== DeliveryState.RUNNER_ADMITTED;
+  return (
+    <Paper withBorder p="md">
+      <Stack gap="xs">
+        <Group justify="space-between">
+          <Text fw={600}>Session {sessionId}</Text>
+        </Group>
+        {!live && (
+          <Text size="xs" c="dimmed">
+            Disconnected; showing last snapshot
+          </Text>
+        )}
+        {notice && (
+          <Text size="sm">
+            Latest notice through {notice.throughCursor.toString()}: {words(DeliveryState[notice.state] ?? "unknown")}
+            {notice.reason && !noticeFailed(status) ? ` (${notice.reason})` : ""}
+          </Text>
+        )}
+        {noticeFailed(status) && (
+          <Text c="red" size="sm">
+            Delivery: {notice?.reason ?? words(DeliveryState[notice?.state ?? 0] ?? "unknown")}
+          </Text>
+        )}
+        {deliveryWaiting && requiredEnvironmentDeleted && (
+          <Text size="sm">
+            This Session&apos;s required Environment was deleted. Notifications remain in the inbox while delivery
+            waits; a same-name replacement cannot receive this Session&apos;s notice.
+          </Text>
+        )}
+        {ordered.length === 0 && unannounced > BigInt(0) && (
+          <Text size="sm">{unannounced.toString()} awaiting notice</Text>
+        )}
+        {status.wait !== MailboxNoticeWait.NONE && status.wait !== MailboxNoticeWait.UNSPECIFIED && (
+          <Text size="sm">
+            Notice: {words(MailboxNoticeWait[status.wait] ?? "unknown")}
+            {status.noticeDueAt ? ` · eligible ${time(status.noticeDueAt)}` : ""}
+          </Text>
+        )}
+        <Divider label={`Entries after acknowledgement · ${unacknowledged.toString()} not acknowledged`} />
+        {ordered.length === 0 && (
+          <Text size="sm" c="dimmed">
+            No unacknowledged entries
+          </Text>
+        )}
+        {ordered.map((entry, index) => {
+          const label = entryLabel(entry);
+          return (
+            <div key={entry.cursor.toString()}>
+              {entry.cursor > covered && (index === 0 || ordered[index - 1].cursor <= covered) && (
+                <Divider
+                  label={`Notice covered through #${covered.toString()} · ${unannounced.toString()} awaiting notice below`}
+                />
+              )}
+              <Group gap="xs" wrap="nowrap" align="flex-start" py={4}>
+                <Text size="xs" c="dimmed">
+                  #{entry.cursor.toString()}
+                </Text>
+                <Stack gap={0} style={{ flex: 1 }}>
+                  <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+                    {label.title}
+                  </Text>
+                  {label.content !== "" && (
+                    <Text
+                      size="xs"
+                      c="dimmed"
+                      ff="monospace"
+                      style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
+                    >
+                      {label.content}
+                    </Text>
+                  )}
+                </Stack>
+                <Text size="xs" c="dimmed">
+                  {iso(entry.createdAt) ? clockTime(iso(entry.createdAt)!) : ""}
+                </Text>
+              </Group>
+            </div>
+          );
+        })}
+        {more && (
+          <Text size="xs" c="dimmed">
+            Showing the first {ENTRIES_SHOWN} entries after acknowledgement; more entries remain.
+          </Text>
+        )}
+        <Divider label="Subscriptions" />
+        {shown.length === 0 && <Text size="sm">No subscriptions to show</Text>}
+        {shown.map((sub) => (
+          <Stack gap={2} key={sub.id}>
+            <Text size="sm">
+              {sourceLabel(sub.source)} · {subscriptionLabel(sub)}
+            </Text>
+            <Text size="xs" c="dimmed">
+              Expires {time(sub.expiresAt)}
+              {sub.nextSourceCheckAt
+                ? ` · ${sub.error ? "retry" : "next source check"} ${time(sub.nextSourceCheckAt)}`
+                : ""}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {sub.lastSuccessAt
+                ? `Last successful processing: ${time(sub.lastSuccessAt)}`
+                : "No successful processing recorded"}
+            </Text>
+            {sub.github?.access.map((access) => (
+              <Stack gap={0} key={`${access.appId}/${access.installationId}/${access.repositoryId}`}>
+                <SharedRefresh
+                  label={`Shared GitHub access · repository ${access.repositoryId} · installation ${access.installationId}`}
+                  state={access}
+                />
+                <Text size="xs" c="dimmed">
+                  {access.currentlyValid
+                    ? `Validated until ${time(access.validUntil)}`
+                    : "Access not currently validated"}
+                </Text>
+              </Stack>
+            ))}
+            {sub.github?.subject && (
+              <SharedRefresh
+                label={`Shared GitHub subject · ${subjectLabel(sub.github.subject.subject)}`}
+                state={sub.github.subject}
+              />
+            )}
+            {sub.github?.checkRuns && <SharedRefresh label="Shared check runs" state={sub.github.checkRuns} />}
+            {sub.github?.commitStatuses && (
+              <SharedRefresh label="Shared commit statuses" state={sub.github.commitStatuses} />
+            )}
+            {sub.github?.reviews && <SharedRefresh label="Shared reviews" state={sub.github.reviews} />}
+            {sub.error && (
+              <Text c="red" size="sm">
+                Source: {sub.error}
+                {sub.errorSince ? ` · since ${time(sub.errorSince)}` : ""}
+                {sub.errorObservedAt ? ` · last observed ${time(sub.errorObservedAt)}` : ""}
+              </Text>
+            )}
+          </Stack>
+        ))}
+        <Accordion variant="contained" chevronPosition="right">
+          <Accordion.Item value="diagnostics">
+            <Accordion.Control>Inbox diagnostics</Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="xs">
+                <Text size="xs" c="dimmed">
+                  Inbox {mailbox?.mailboxId}
+                </Text>
+                <Text size="sm">
+                  Cursors: latest {mailbox?.lastCursor.toString()} · notice-covered {covered.toString()} · acknowledged{" "}
+                  {acknowledged.toString()}
+                </Text>
+                {status.noticeDueAt && (
+                  <Text size="xs" c="dimmed">
+                    Unannounced entries become due for a notice {time(status.noticeDueAt)}
+                  </Text>
+                )}
+              </Stack>
+            </Accordion.Panel>
+          </Accordion.Item>
+        </Accordion>
+      </Stack>
+    </Paper>
+  );
+}
+
+export function NotificationStatus({
+  sandbox,
+  sessionIds,
+  deletedEnvironmentSessionIds = [],
+  opened,
+  onClose,
+}: {
+  sandbox: string;
+  sessionIds: readonly string[];
+  deletedEnvironmentSessionIds?: readonly string[];
+  opened: boolean;
+  onClose: () => void;
+}): JSX.Element {
+  const [filter, setFilter] = useState<SubscriptionFilter>("not-cancelled");
+  return (
+    <Drawer opened={opened} onClose={onClose} title={`Notifications · ${sandbox}`} position="right" size="lg">
+      <ScrollArea h="calc(100vh - 110px)">
+        <Stack gap="md" pr="sm">
+          <Text size="sm" c="dimmed">
+            Read-only status. Runner confirmation does not mean the agent handled a notice.
+          </Text>
+          <Select
+            label="Show subscriptions"
+            value={filter}
+            onChange={(value) => {
+              if (
+                value === "not-cancelled" ||
+                value === "active" ||
+                value === "expired" ||
+                value === "cancelled" ||
+                value === "all"
+              )
+                setFilter(value);
+            }}
+            data={[
+              { value: "not-cancelled", label: "Not cancelled" },
+              { value: "active", label: "Active" },
+              { value: "expired", label: "Expired" },
+              { value: "cancelled", label: "Cancelled" },
+              { value: "all", label: "All" },
+            ]}
+            size="sm"
+            w={200}
+            allowDeselect={false}
+          />
+          {opened &&
+            sessionIds.map((sessionId) => (
+              <InboxDetails
+                key={sessionId}
+                sessionId={sessionId}
+                filter={filter}
+                requiredEnvironmentDeleted={deletedEnvironmentSessionIds.includes(sessionId)}
+              />
+            ))}
+          {opened && sessionIds.length === 0 && <Text>No loaded Sessions.</Text>}
+        </Stack>
+      </ScrollArea>
+    </Drawer>
+  );
+}

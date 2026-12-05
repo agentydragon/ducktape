@@ -32,7 +32,6 @@ from x.wt.shared.protocol import (
     StatusResultOk,
 )
 from x.wt.testing.config_factory import ConfigFactory, gitstatusd_binary
-from x.wt.testing.mock_factory import ServiceBuilder
 from x.wt.testing.repo_factory import GitRepoFactory
 from x.wt.testing.utils import run_cli_command, wait_until
 
@@ -69,12 +68,6 @@ def disable_gh_cli_token(monkeypatch):
 
 
 @pytest.fixture
-def service_builder():
-    """Lowercase alias for ServiceBuilder to match legacy tests."""
-    return ServiceBuilder
-
-
-@pytest.fixture
 def repo_factory(tmp_path: Path):
     """Factory for creating git repositories with different configurations."""
     return GitRepoFactory(tmp_path)
@@ -108,9 +101,6 @@ def daemon_config_factory(tmp_path: Path):
         return ConfigFactory(repo_path, tmp_path, gitstatusd_path=gitstatusd_path)
 
     return _factory_for_repo
-
-
-# Service builder and env var fixtures removed - configure directly in tests with factories
 
 
 @pytest.fixture
@@ -201,20 +191,6 @@ def sample_status_result(sample_commit_info):
         dirty_files_lower_bound=0,
         untracked_files_lower_bound=0,
     )
-
-
-def assert_worktree_exists(worktree_path: Path, expected_branch: str | None = None):
-    assert worktree_path.exists(), f"Worktree {worktree_path} does not exist"
-    assert worktree_path.is_dir(), f"Worktree {worktree_path} is not a directory"
-
-    if expected_branch:
-        repo = pygit2.Repository(worktree_path)
-        head_ref = repo.head.shorthand
-        assert head_ref == expected_branch, f"Expected branch {expected_branch}, got {head_ref}"
-
-
-def assert_worktree_not_exists(worktree_path: Path):
-    assert not worktree_path.exists(), f"Worktree {worktree_path} should not exist"
 
 
 # Integration test fixtures for daemon-based tests

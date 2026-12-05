@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/invopop/jsonschema"
 )
 
@@ -82,13 +83,15 @@ func (inputs Inputs) actionInputs() []actionDefinition {
 }
 
 // Bind builds every schema from its typed input and binds exec's advertised maxima to this deployment.
-func Bind(binding catalog.PodBinding) (Inputs, error) {
+// patternBudget bounds each input schema's regex matches, as catalog.CompileSchema takes it.
+func Bind(binding catalog.PodBinding, patternBudget time.Duration) (Inputs, error) {
 	offered, err := json.Marshal(binding.Templates)
 	if err != nil {
 		return Inputs{}, err
 	}
 	create, err := catalog.NewInput[CreateArgs](catalog.InputOptions{
-		Name: string(Create),
+		PatternBudget: patternBudget,
+		Name:          string(Create),
 		Description: fmt.Sprintf("Create or reach a sandbox that runs as your own ServiceAccount. Returns as soon as its "+
 			"Pod exists, before the box can run anything, so poll %s until its %q condition has status \"True\". "+
 			"Idempotent on the name, so polling with %s would also work but tells you nothing more. Templates: %s. "+
@@ -100,7 +103,8 @@ func Bind(binding catalog.PodBinding) (Inputs, error) {
 		return Inputs{}, err
 	}
 	getTemplate, err := catalog.NewInput[TemplateArgs](catalog.InputOptions{
-		Name: string(GetTemplate),
+		PatternBudget: patternBudget,
+		Name:          string(GetTemplate),
 		Description: fmt.Sprintf("One template that %s offers, whole: the Pod each box made from it gets, with its "+
 			"images, resources, working directory, environment and volumes. %s adds the Pod's name and labels, and "+
 			"runs the box as your ServiceAccount.", Create, Create),
@@ -110,19 +114,20 @@ func Bind(binding catalog.PodBinding) (Inputs, error) {
 	if err != nil {
 		return Inputs{}, err
 	}
-	exec, err := newExecInput(binding.MaxTimeoutSeconds, binding.MaxOutputBytes)
+	exec, err := newExecInput(binding.MaxTimeoutSeconds, binding.MaxOutputBytes, patternBudget)
 	if err != nil {
 		return Inputs{}, err
 	}
-	decodeExec, err := newExecInput(maxTimeoutSeconds, maxOutputBytes)
+	decodeExec, err := newExecInput(maxTimeoutSeconds, maxOutputBytes, patternBudget)
 	if err != nil {
 		return Inputs{}, err
 	}
 	list, err := catalog.NewInput[NoArgs](catalog.InputOptions{
-		Name:        string(List),
-		Description: "Every sandbox you have here. Another account's are not listed and not reachable.",
-		Title:       new("List sandboxes"),
-		Annotations: &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)},
+		PatternBudget: patternBudget,
+		Name:          string(List),
+		Description:   "Every sandbox you have here. Another account's are not listed and not reachable.",
+		Title:         new("List sandboxes"),
+		Annotations:   &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)},
 	})
 	if err != nil {
 		return Inputs{}, err
@@ -131,13 +136,13 @@ func Bind(binding catalog.PodBinding) (Inputs, error) {
 		fmt.Sprintf("Inspect one sandbox of yours without changing it: its Pod's phase and conditions, "+
 			"verbatim. Poll it until %q has status \"True\"; until then that condition's reason and message say "+
 			"what it is waiting on.", ReadyCondition),
-		"Inspect sandbox", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}))
+		"Inspect sandbox", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}, patternBudget))
 	if err != nil {
 		return Inputs{}, err
 	}
 	dispose, err := catalog.NewInput[NameArgs](nameOptions(Dispose,
 		"Delete one sandbox of yours, and everything in it. Disposing an absent one is not an error.",
-		"Dispose sandbox", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}))
+		"Dispose sandbox", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}, patternBudget))
 	if err != nil {
 		return Inputs{}, err
 	}
@@ -146,12 +151,15 @@ func Bind(binding catalog.PodBinding) (Inputs, error) {
 	}, nil
 }
 
-func nameOptions(action Action, description, title string, annotations *catalog.ToolAnnotations) catalog.InputOptions {
+func nameOptions(
+	action Action, description, title string, annotations *catalog.ToolAnnotations, patternBudget time.Duration,
+) catalog.InputOptions {
 	return catalog.InputOptions{
-		Name:        string(action),
-		Description: description,
-		Title:       &title,
-		Annotations: annotations,
+		PatternBudget: patternBudget,
+		Name:          string(action),
+		Description:   description,
+		Title:         &title,
+		Annotations:   annotations,
 		Configure: func(schema *jsonschema.Schema) error {
 			schema.Description = nameArgsDescription
 			return nil
@@ -159,9 +167,10 @@ func nameOptions(action Action, description, title string, annotations *catalog.
 	}
 }
 
-func newExecInput(timeoutMax, outputMax int) (catalog.Input[ExecArgs], error) {
+func newExecInput(timeoutMax, outputMax int, patternBudget time.Duration) (catalog.Input[ExecArgs], error) {
 	return catalog.NewInput[ExecArgs](catalog.InputOptions{
-		Name: string(Exec),
+		PatternBudget: patternBudget,
+		Name:          string(Exec),
 		Description: "Run one bounded Bash script in a ready sandbox of yours. A nonzero exit is a normal result, " +
 			"not a failure.",
 		Title:       new("Run script in sandbox"),

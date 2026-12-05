@@ -17,12 +17,14 @@ py_test(
     deps = [
         ":analyze",
         "//:conftest",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
 
 py_test(
     name = "test_archive_usage_sql",
+    size = "medium",
     srcs = ["test_archive_usage_sql.py"],
     data = [
         "archive-partial-records.sql",
@@ -31,7 +33,7 @@ py_test(
     requires_docker = True,
     deps = [
         "//:conftest",
-        "//util/testing:postgres_fixtures",
+        "//testing:postgres_fixtures",
         "@pypi//psycopg",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
@@ -106,6 +108,10 @@ py_library(
 py_library(
     name = "langfuse_usage_extract",
     srcs = ["langfuse_usage_extract.py"],
+    data = [
+        "langfuse-usage-five-minute.sql",
+        "langfuse-usage-id-audit.sql",
+    ],
 )
 
 py_test(
@@ -114,6 +120,7 @@ py_test(
     deps = [
         ":langfuse_usage_extract",
         "//:conftest",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )

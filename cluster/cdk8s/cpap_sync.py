@@ -21,6 +21,7 @@ from cilium_crds.io.cilium import (
     CiliumNetworkPolicySpecEgressToServicesK8SService,
 )
 from kubevirt_virtualmachine_crds.io.kubevirt import (
+    VirtualMachine,
     VirtualMachineSpecTemplateSpecDomainCpu,
     VirtualMachineSpecTemplateSpecDomainDevicesHostDevices,
     VirtualMachineSpecTemplateSpecDomainDevicesInterfacesPorts,
@@ -29,19 +30,24 @@ from kubevirt_virtualmachine_crds.io.kubevirt import (
     VirtualMachineSpecTemplateSpecVolumes,
     VirtualMachineSpecTemplateSpecVolumesSecret,
 )
-from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitorSpecSelector
+from prometheus_operator_crds.com.coreos.monitoring import (
+    ServiceMonitor,
+    ServiceMonitorSpec,
+    ServiceMonitorSpecSelector,
+)
+from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
-from cluster.cdk8s import cilium, namespaces, node_scheduling
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
+from cluster.cdk8s import cilium, namespaces, node_scheduling, public_web_pki
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.forgejo import secret_copy
 from cluster.cdk8s.forgejo_registry import pull_credentials
 from cluster.cdk8s.kubevirt.virtual_machine import container_disk_vm, domain_labels
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
-from cluster.cdk8s.providers.kubevirt.virtual_machine import VirtualMachine
-from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import PrometheusRule, Rule, group
-from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint, ServiceMonitor
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
+from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
+from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.vm_image_restart import OPT_IN_ANNOTATION, VmImageRestartController
@@ -52,21 +58,14 @@ OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/cpap-sync"
 # The tags come from image-pins/kustomization.yaml.
 _IMAGE = "git.allegedly.works/ducktape-ci/cpap-sync:unset"
 _GATEWAY_IMAGE = "git.allegedly.works/ducktape-ci/cpap-gateway:unset"
-_LABELS = {"app.kubernetes.io/name": NAME, "app.kubernetes.io/component": "sync"}
+_SYNC = Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME), ("app.kubernetes.io/component", "sync")))
 _GATEWAY = "cpap-gateway"
-_GUEST_METRICS_PORT = 9100
-_GUEST_METRICS_PORT_NAME = "node-metrics"
+_GUEST_METRICS = Port(name="node-metrics", number=9100)
 _GUEST_METRICS_SERVICE = f"{_GATEWAY}-metrics"
-_GUEST_POD_LABELS = domain_labels(_GATEWAY)
+_GUEST = Pods(namespace=NAMESPACE, labels=tuple(domain_labels(_GATEWAY).items()))
 _GUEST_METRICS_SERVICE_LABELS = {"app.kubernetes.io/name": _GUEST_METRICS_SERVICE}
-_GUEST_CARD_CLIENT_LABELS = {**cilium.endpoint_labels(NAMESPACE, NAME), "app.kubernetes.io/component": "sync"}
 # The gateway VM's forwarder listens on 18080; the Service presents it on 80.
-_CARD = ServiceRef(
-    name="cpap-card",
-    port=Port(name="http", number=80),
-    pods=Pods(namespace=NAMESPACE, labels=tuple(domain_labels(_GATEWAY).items())),
-    target_port=18080,
-)
+_CARD = ServiceRef(name="cpap-card", port=Port(name="http", number=80), pods=_GUEST, target_port=18080)
 _GIT_CREDENTIALS = SecretRef(namespace=NAMESPACE, name="cpap-data-git-write")
 _GIT_READ_CREDENTIALS = "cpap-data-git-read"
 _WORKDIR = "/workdir"
@@ -102,9 +101,9 @@ def _gateway_vm(chart: Chart) -> VirtualMachine:
         # The host the CPAP card's USB WiFi adapter is attached to.
         node_selector=node_scheduling.OPTIPLEX.node_selector,
         ports=[
-            VirtualMachineSpecTemplateSpecDomainDevicesInterfacesPorts(name="http", port=_CARD.pod_port),
+            VirtualMachineSpecTemplateSpecDomainDevicesInterfacesPorts(name=_CARD.port.name, port=_CARD.pod_port),
             VirtualMachineSpecTemplateSpecDomainDevicesInterfacesPorts(
-                name=_GUEST_METRICS_PORT_NAME, port=_GUEST_METRICS_PORT
+                name=_GUEST_METRICS.name, port=_GUEST_METRICS.number
             ),
         ],
         disks={
@@ -170,12 +169,15 @@ def chart(app: App) -> Chart:
                 spec=k8s.JobSpec(
                     backoff_limit=2,
                     template=k8s.PodTemplateSpec(
-                        metadata=k8s.ObjectMeta(labels=_LABELS),
+                        metadata=k8s.ObjectMeta(labels=_SYNC.selector),
                         spec=k8s.PodSpec(
                             restart_policy="OnFailure",
                             node_selector=node_scheduling.OPTIPLEX.node_selector,
                             automount_service_account_token=False,
-                            volumes=[k8s.Volume(name="workdir", empty_dir=k8s.EmptyDirVolumeSource())],
+                            volumes=[
+                                k8s.Volume(name="workdir", empty_dir=k8s.EmptyDirVolumeSource()),
+                                public_web_pki.VOLUME,
+                            ],
                             containers=[
                                 k8s.Container(
                                     name="sync",
@@ -188,31 +190,23 @@ def chart(app: App) -> Chart:
                                         capabilities=k8s.Capabilities(drop=["ALL"]),
                                         seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault"),
                                     ),
-                                    args=[
-                                        "--base-url",
-                                        _CARD.url,
-                                        "--git-url",
-                                        "$(GIT_REPO_URL)",
-                                        "--wifi-interface",
-                                        "",
-                                    ],
+                                    args=["--base-url", _CARD.url, "--git-url", "$(GIT_REPO_URL)"],
                                     env=[
                                         # The clone (initial re-seed: the card's full history) lands in
                                         # TMPDIR — keep it on the emptyDir, not the container layer.
                                         k8s.EnvVar(name="TMPDIR", value=_WORKDIR),
+                                        public_web_pki.SSL_CERT_FILE,
+                                        k8s.EnvVar(name="GIT_SSL_CAINFO", value=public_web_pki.CA_FILE),
                                         _GIT_CREDENTIALS.key("repo_url").env_var("GIT_REPO_URL"),
                                         _GIT_CREDENTIALS.key("username").env_var("GIT_USERNAME"),
                                         _GIT_CREDENTIALS.key("password").env_var("GIT_PASSWORD"),
                                     ],
-                                    volume_mounts=[k8s.VolumeMount(name="workdir", mount_path=_WORKDIR)],
-                                    resources=k8s.ResourceRequirements(
-                                        requests={
-                                            "cpu": k8s.Quantity.from_string("100m"),
-                                            "memory": k8s.Quantity.from_string("128Mi"),
-                                        },
-                                        # git pack-objects on the initial ~0.5-1GB seed push.
-                                        limits={"memory": k8s.Quantity.from_string("512Mi")},
-                                    ),
+                                    volume_mounts=[
+                                        k8s.VolumeMount(name="workdir", mount_path=_WORKDIR),
+                                        public_web_pki.VOLUME_MOUNT,
+                                    ],
+                                    # git pack-objects on the initial ~0.5-1GB seed push.
+                                    resources=container_resources(cpu="100m", memory="128Mi", memory_limit="512Mi"),
                                 )
                             ],
                         ),
@@ -235,18 +229,7 @@ def chart(app: App) -> Chart:
                 )
             },
         ),
-        spec=k8s.ServiceSpec(
-            type="ClusterIP",
-            selector=_CARD.pods.selector,
-            ports=[
-                k8s.ServicePort(
-                    name=_CARD.port.name,
-                    port=_CARD.port.number,
-                    protocol="TCP",
-                    target_port=k8s.IntOrString.from_number(_CARD.pod_port),
-                )
-            ],
-        ),
+        spec=k8s.ServiceSpec(type="ClusterIP", selector=_CARD.pods.selector, ports=[_CARD.k8s_service_port()]),
     )
     k8s.KubeService(
         chart,
@@ -257,18 +240,7 @@ def chart(app: App) -> Chart:
             labels=_GUEST_METRICS_SERVICE_LABELS,
             annotations={"description": "Internal metrics endpoint for the CPAP gateway guest filesystem collector."},
         ),
-        spec=k8s.ServiceSpec(
-            type="ClusterIP",
-            selector=_GUEST_POD_LABELS,
-            ports=[
-                k8s.ServicePort(
-                    name=_GUEST_METRICS_PORT_NAME,
-                    port=_GUEST_METRICS_PORT,
-                    protocol="TCP",
-                    target_port=k8s.IntOrString.from_number(_GUEST_METRICS_PORT),
-                )
-            ],
-        ),
+        spec=k8s.ServiceSpec(type="ClusterIP", selector=_GUEST.selector, ports=[_GUEST_METRICS.k8s_service_port()]),
     )
     ServiceMonitor(
         chart,
@@ -278,8 +250,10 @@ def chart(app: App) -> Chart:
             namespace=NAMESPACE,
             annotations={"description": "Scrapes only the CPAP gateway guest's filesystem metrics."},
         ),
-        selector=ServiceMonitorSpecSelector(match_labels=_GUEST_METRICS_SERVICE_LABELS),
-        endpoints=[Endpoint.plain(port=_GUEST_METRICS_PORT_NAME)],
+        spec=ServiceMonitorSpec(
+            selector=ServiceMonitorSpecSelector(match_labels=_GUEST_METRICS_SERVICE_LABELS),
+            endpoints=[Endpoint.plain(port=_GUEST_METRICS.name)],
+        ),
     )
     NetworkPolicy(
         chart,
@@ -294,56 +268,58 @@ def chart(app: App) -> Chart:
                 )
             },
         ),
-        endpoint_selector=_GUEST_POD_LABELS,
+        endpoint_selector=_GUEST.selector,
         ingress=[
             # Adding ingress isolation to the virt-launcher also covers the existing
             # cpap-card Service path, whose only in-cluster client is the sync Job.
-            IngressRule.from_endpoints(_GUEST_CARD_CLIENT_LABELS, ports=[_CARD.pod_port]),
-            IngressRule.from_endpoints(cilium.endpoint_labels("monitoring", "alloy-node"), ports=[_GUEST_METRICS_PORT]),
+            _SYNC.admit(_CARD.pod_port),
+            alloy_endpoints.NODE.admit(_GUEST_METRICS.number),
         ],
     )
     PrometheusRule(
         chart,
         "prometheusrule",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
-        groups=[
-            group(
-                NAME,
-                [
-                    # The card is only in range while the CPAP is home, and it travels, so failed
-                    # runs are routine. Three weeks without one success is not.
-                    Rule.alert(
-                        "CpapSyncStale",
-                        f'time() - kube_cronjob_status_last_successful_time{{namespace="{NAMESPACE}", cronjob="{NAME}"}}'
-                        " > 21 * 86400",
-                        for_="1h",
-                        labels={"severity": "warning"},
-                        summary="cpap-sync has not succeeded in 3 weeks",
-                        description=(
-                            "No CPAP data has reached the cpap-data repo in over 21 days. If the CPAP has been home, "
-                            "check the gateway's state in Loki: "
-                            '{namespace="cpap-sync", container="guest-console-log"} |= "cpap-gateway-health".\n'
+        spec=PrometheusRuleSpec(
+            groups=[
+                group(
+                    NAME,
+                    [
+                        # The card is only in range while the CPAP is home, and it travels, so failed
+                        # runs are routine. Three weeks without one success is not.
+                        Rule.alert(
+                            "CpapSyncStale",
+                            f'time() - kube_cronjob_status_last_successful_time{{namespace="{NAMESPACE}", cronjob="{NAME}"}}'
+                            " > 21 * 86400",
+                            for_="1h",
+                            labels={"severity": "warning"},
+                            summary="cpap-sync has not succeeded in 3 weeks",
+                            description=(
+                                "No CPAP data has reached the cpap-data repo in over 21 days. If the CPAP has been home, "
+                                "check the gateway's state in Loki: "
+                                '{namespace="cpap-sync", container="guest-console-log"} |= "cpap-gateway-health".\n'
+                            ),
                         ),
-                    ),
-                    # Home Assistant's presence separates "the CPAP is away" from "the gateway is
-                    # broken": three days without a sync while Rai was home most of that time.
-                    Rule.alert(
-                        "CpapSyncFailingWhileHome",
-                        f'(time() - kube_cronjob_status_last_successful_time{{namespace="{NAMESPACE}", cronjob="{NAME}"}}'
-                        " > 3 * 86400)"
-                        ' and on () (avg_over_time(max(hass_person_state{entity="person.rai"})[3d:15m]) > 0.5)',
-                        for_="1h",
-                        labels={"severity": "warning"},
-                        summary="cpap-sync has failed for 3 days while Rai was home",
-                        description=(
-                            "Rai was home for most of the last 3 days, so the CPAP card should have been in range, "
-                            "yet no sync succeeded. The gateway's WiFi is the likely fault; check "
-                            '{namespace="cpap-sync", container="guest-console-log"} |= "cpap-gateway-health".\n'
+                        # Home Assistant's presence separates "the CPAP is away" from "the gateway is
+                        # broken": three days without a sync while Rai was home most of that time.
+                        Rule.alert(
+                            "CpapSyncFailingWhileHome",
+                            f'(time() - kube_cronjob_status_last_successful_time{{namespace="{NAMESPACE}", cronjob="{NAME}"}}'
+                            " > 3 * 86400)"
+                            ' and on () (avg_over_time(max(hass_person_state{entity="person.rai"})[3d:15m]) > 0.5)',
+                            for_="1h",
+                            labels={"severity": "warning"},
+                            summary="cpap-sync has failed for 3 days while Rai was home",
+                            description=(
+                                "Rai was home for most of the last 3 days, so the CPAP card should have been in range, "
+                                "yet no sync succeeded. The gateway's WiFi is the likely fault; check "
+                                '{namespace="cpap-sync", container="guest-console-log"} |= "cpap-gateway-health".\n'
+                            ),
                         ),
-                    ),
-                ],
-            )
-        ],
+                    ],
+                )
+            ]
+        ),
     )
     gateway = _gateway_vm(chart)
     VmImageRestartController(chart, "vm-image-restart-controller", target_vm=gateway)
@@ -396,19 +372,3 @@ def chart(app: App) -> Chart:
         ],
     )
     return chart
-
-
-def cpap_sync(
-    chart: Chart,
-    directory: RenderedDirectory,
-    external_secrets_operator: Kustomization,
-    kubevirt: Kustomization,
-    monitoring_crds: Kustomization,
-) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        NAME,
-        directory,
-        timeout="30m",
-        depends_on=flux_kustomization_depends_on_many(external_secrets_operator, kubevirt, monitoring_crds),
-    )

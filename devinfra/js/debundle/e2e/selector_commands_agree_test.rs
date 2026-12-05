@@ -1,5 +1,5 @@
 //! Every command that resolves a selector gives the same answer for the same
-//! selector and chunk, because they all call one resolve: `debundle run
+//! selector and chunk, because they all call one resolve: `debundle-run
 //! --dry-run`, `spec validate` (`--spec` and `--source-file`), `spec
 //! match-selector`, the `synthesize-selectors` proof and the graph-backed
 //! commands (`describe` and the edit gate). They emit equal outcome records
@@ -22,9 +22,9 @@ use std::fs;
 use debundle_e2e_support::{
     BindingGroup, Fixture, FixtureOpts, Member, assert_entry_output,
     assert_generated_module_after_entry_script, assert_module_source, logical_module,
-    logical_module_with_binding_groups, outcomes, parse_stdout_json, read_selector_outcomes,
-    run_dry_run_fixture, run_dry_run_rejection_fixture, run_fixture, run_match_selector,
-    run_source_only_validate, run_spec_validate, run_synthesize_selectors,
+    logical_module_with_binding_groups, outcomes, parse_stdout_json, process,
+    read_selector_outcomes, run_dry_run_fixture, run_dry_run_rejection_fixture, run_fixture,
+    run_match_selector, run_source_only_validate_json, run_spec_validate, run_synthesize_selectors,
     source_match_module_yaml, write_text_file, write_validate_fixture_spec,
 };
 use serde_json::{Value, json};
@@ -179,9 +179,7 @@ fn source_only_validate(case: &Case) -> Option<Value> {
         &modules.join(format!("{MODULE}.yaml")),
         &source_matches_yaml(case),
     );
-    let out = run_source_only_validate(&modules, &source, &["--format", "json"]);
-    assert!(out.status.success(), "stderr={}", out.stderr);
-    let report: Value = serde_json::from_str(&out.stdout).unwrap();
+    let report = run_source_only_validate_json(&modules, &source);
     export_record(outcomes(&report), EXPORT)
 }
 
@@ -237,7 +235,22 @@ fn assert_all_commands_resolve(case: &Case, expected_output: &str) -> Fixture {
 }
 
 fn assert_selector_runs(case: &Case, expected_output: &str) -> Fixture {
-    let fixture = run_fixture(fixture(case));
+    assert_selector_fixture(run_fixture(fixture(case)), case.subject, expected_output)
+}
+
+fn assert_selector_runs_with_priority(
+    case: &Case,
+    expected_output: &str,
+    priority: &[&str],
+) -> Fixture {
+    assert_selector_fixture(
+        run_fixture(fixture(case).with_import_order(priority)),
+        case.subject,
+        expected_output,
+    )
+}
+
+fn assert_selector_fixture(fixture: Fixture, subject: &str, expected_output: &str) -> Fixture {
     assert_entry_output(&fixture, expected_output);
     // Runtime identity pins which binding was selected, not merely that the
     // whole entry still runs with an arbitrary export renamed to `target`.
@@ -247,7 +260,7 @@ fn assert_selector_runs(case: &Case, expected_output: &str) -> Fixture {
             "const entry = await import('./static/app/entry.js');\n\
              const selected = await import('./static/app/modules/{MODULE}.js');\n\
              console.log(typeof selected.{EXPORT} === 'function' && selected.{EXPORT} === entry[{}]);",
-            serde_json::to_string(case.subject).unwrap(),
+            serde_json::to_string(subject).unwrap(),
         ),
         "true\n",
     );
@@ -330,7 +343,11 @@ fn switch_body_is_its_own_scope() {
 
 #[test]
 fn named_function_expression_name_is_local() {
-    let fixture = assert_selector_runs(&NAMED_FUNCTION_EXPRESSION, "outer inner\n");
+    let fixture = assert_selector_runs_with_priority(
+        &NAMED_FUNCTION_EXPRESSION,
+        "outer inner\n",
+        &["format", "residual"],
+    );
     assert_module_source(
         &fixture.out_root,
         "static/app/modules/format.js",
@@ -459,7 +476,11 @@ fn var_hoists_out_of_switch() {
 
 #[test]
 fn named_class_expression_name_is_local() {
-    assert_selector_runs(&NAMED_CLASS_EXPRESSION, "outer true\n");
+    assert_selector_runs_with_priority(
+        &NAMED_CLASS_EXPRESSION,
+        "outer true\n",
+        &["format", "residual"],
+    );
 }
 
 #[test]
@@ -518,8 +539,8 @@ export { a, b };
             // Alike in themselves, each is set apart by its neighbor: only
             // `a` is followed, and only `b` preceded, by a `"shared"` function.
             "differentiators": [
-                {"candidate_body_index": 0, "anchor_body_index": 1, "anchor": "string literal \"shared\""},
-                {"candidate_body_index": 1, "anchor_body_index": 0, "anchor": "string literal \"shared\""},
+                {"candidate_body_index": 0, "anchor_body_index": 1, "anchor": {"kind": "string_literal", "value": "shared"}},
+                {"candidate_body_index": 1, "anchor_body_index": 0, "anchor": {"kind": "string_literal", "value": "shared"}},
             ],
         })
     );
@@ -592,12 +613,20 @@ export { a, c };
 
 #[test]
 fn anything_declarator_keeps_its_initializer() {
-    assert_selector_runs(&ANYTHING_DECLARATOR_KEEPS_INITIALIZER, "x 2\n");
+    assert_selector_runs_with_priority(
+        &ANYTHING_DECLARATOR_KEEPS_INITIALIZER,
+        "x 2\n",
+        &["format", "residual"],
+    );
 }
 
 #[test]
 fn anything_declarator_floats_among_others() {
-    assert_selector_runs(&ANYTHING_DECLARATOR_AMONG_OTHERS, "x1 y2\n");
+    assert_selector_runs_with_priority(
+        &ANYTHING_DECLARATOR_AMONG_OTHERS,
+        "x1 y2\n",
+        &["format", "residual"],
+    );
 }
 
 /// `Either` matches `first` and `second`; `Other` matches only `second`, so
@@ -689,9 +718,7 @@ fn resolution_by_elimination_is_shared_by_every_spec_command() {
     let tree = elimination_tree();
     let source = tree.source_path();
     let modules = &tree.modules;
-    let out = run_source_only_validate(modules, &source, &["--format", "json"]);
-    assert!(out.status.success(), "stderr={}", out.stderr);
-    let report: Value = serde_json::from_str(&out.stdout).unwrap();
+    let report = run_source_only_validate_json(modules, &source);
     let [source_only] = outcomes(&report) else {
         panic!("spec validate --source-file lists one outcome: {report:#}");
     };
@@ -712,8 +739,8 @@ fn resolution_by_elimination_is_shared_by_every_spec_command() {
             "candidates": [{"body_index": 0, "binding": "first"}, {"body_index": 1, "binding": "second"}],
             "truncated": false,
             "differentiators": [
-                {"candidate_body_index": 0, "anchor_body_index": 0, "anchor": "string literal \"shared\""},
-                {"candidate_body_index": 1, "anchor_body_index": 1, "anchor": "string literal \"other\""},
+                {"candidate_body_index": 0, "anchor_body_index": 0, "anchor": {"kind": "string_literal", "value": "shared"}},
+                {"candidate_body_index": 1, "anchor_body_index": 1, "anchor": {"kind": "string_literal", "value": "other"}},
             ],
         }),
         "spec match-selector"
@@ -804,9 +831,7 @@ fn relational_claims_eliminate_in_graph_backed_commands() {
     );
     let source = tree.source_path();
     let modules = &tree.modules;
-    let out = run_source_only_validate(modules, &source, &["--format", "json"]);
-    assert!(out.status.success(), "stderr={}", out.stderr);
-    let report: Value = serde_json::from_str(&out.stdout).unwrap();
+    let report = run_source_only_validate_json(modules, &source);
     let [source_only] = outcomes(&report) else {
         panic!("spec validate --source-file lists one outcome: {report:#}");
     };
@@ -865,6 +890,21 @@ export { actual, other };
         &module_file,
         &format!("members:\n  - name: {EXPORT}\n    selector: {{ binding: {{ name: actual }} }}\n"),
     );
+    let original_module = fs::read_to_string(&module_file).unwrap();
+    let preview = run_synthesize_selectors(
+        &modules,
+        &[
+            "--source-file",
+            source.to_str().unwrap(),
+            "--item",
+            &format!("{MODULE}:{EXPORT}"),
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(parse_stdout_json(&preview)["action"], "dry_run");
+    assert_eq!(fs::read_to_string(&module_file).unwrap(), original_module);
+
     let out = run_synthesize_selectors(
         &modules,
         &[
@@ -878,6 +918,7 @@ export { actual, other };
         ],
     );
     let report = parse_stdout_json(&out);
+    assert_eq!(report["action"], "applied");
     assert_eq!(report["summary"]["changed_candidates"], 1, "{report:#}");
 
     let module: serde_yaml::Value =
@@ -905,9 +946,7 @@ export { actual, other };
         "{selector}"
     );
 
-    let out = run_source_only_validate(&modules, &source, &["--format", "json"]);
-    assert!(out.status.success(), "stderr={}", out.stderr);
-    let report: Value = serde_json::from_str(&out.stdout).unwrap();
+    let report = run_source_only_validate_json(&modules, &source);
     assert!(outcomes(&report).is_empty(), "{report:#}");
 }
 
@@ -925,8 +964,11 @@ fn import_specifier_match_is_invalid() {
         assert_all_commands_agree(&case),
         json!({
             "kind": "invalid",
-            "error": "projection_source_unit_mapping_error: source_match candidate at body index 0 \
-                      binding `dep` does not map to a dependency graph node",
+            "error": {
+                "message": "source_match candidate at body index 0 binding `dep` does not map to a dependency graph node",
+                "cause": "projection",
+                "problem": {"kind": "binding_source_unit_missing", "body_index": 0, "binding": "dep"},
+            },
         })
     );
 }
@@ -950,8 +992,8 @@ function f() { return key + 1; }"#;
         "candidates": [{"body_index": 1, "binding": "a"}, {"body_index": 2, "binding": "b"}],
         "truncated": false,
         "differentiators": [
-            {"candidate_body_index": 1, "anchor_body_index": 0, "anchor": "string literal \"anchor-key\""},
-            {"candidate_body_index": 2, "anchor_body_index": 1, "anchor": "number literal 1"},
+            {"candidate_body_index": 1, "anchor_body_index": 0, "anchor": {"kind": "string_literal", "value": "anchor-key"}},
+            {"candidate_body_index": 2, "anchor_body_index": 1, "anchor": {"kind": "number_literal", "value": "1"}},
         ],
     });
 
@@ -988,9 +1030,7 @@ function f() { return key + 1; }"#;
             "source_matches:\n  - match: |\n{indented}\n    bindings:\n      - local: key\n        name: anchorKey\n      - local: f\n        name: reader\n"
         ),
     );
-    let out = run_source_only_validate(&modules, &source, &["--format", "json"]);
-    assert!(out.status.success(), "stderr={}", out.stderr);
-    let report: Value = serde_json::from_str(&out.stdout).unwrap();
+    let report = run_source_only_validate_json(&modules, &source);
     assert_eq!(
         export_record(outcomes(&report), "anchorKey"),
         None,
@@ -1017,14 +1057,7 @@ fn candidate_limit_counts_places_not_wildcard_alignments() {
         &modules.join("selected.yaml"),
         "source_matches:\n  - match: |\n      const first = 1; STMT_LIST; anchor(); STMT_LIST; const second = 2;\n    bindings: [first, second]\n",
     );
-    let output = run_source_only_validate(&modules, &source, &["--format", "json"]);
-    assert!(
-        output.status.success(),
-        "{}\n{}",
-        output.stdout,
-        output.stderr
-    );
-    let report: Value = serde_json::from_str(&output.stdout).unwrap();
+    let report = run_source_only_validate_json(&modules, &source);
     assert!(outcomes(&report).is_empty(), "{report:#}");
 }
 
@@ -1076,7 +1109,7 @@ fn selector_commands_share_source_path_selection_without_changing_env_support() 
             if env {
                 command.env("DEBUNDLE_SOURCE_ROOT", root.path());
             }
-            command.output().unwrap()
+            process::debundle_output(&mut command).unwrap_or_else(|err| panic!("{err}"))
         };
         for args in [
             vec!["--source-file", "chunk.js"],
@@ -1151,11 +1184,7 @@ fn selector_debt_ndjson_preserves_json_payloads_and_section_order() {
             "--format",
             format,
         ]);
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        process::assert_success(&out);
         out.stdout
     };
     let report: Value = serde_json::from_slice(&run("json")).unwrap();

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +17,37 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
+
+func TestConcurrentUserMessageConfirmationsCommitOnce(t *testing.T) {
+	journal := openTestJournal(t)
+	ctx := context.Background()
+	command := &commandpb.Command{CommandId: "input-1", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "hello"}}}
+	if _, _, err := journal.Admit(ctx, command, ""); err != nil {
+		t.Fatal(err)
+	}
+	event := &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{OriginCommandIds: []string{"input-1"}, Text: "hello", TurnId: "turn", HarnessMessageId: "item"}}}
+	before := journal.LastCursor()
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := journal.Append(ctx, event, AppendOptions{TerminalCommandIDs: []string{"input-1"}})
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := journal.LastCursor(); got != before+1 {
+		t.Fatalf("concurrent confirmations advanced cursor to %d, want %d", got, before+1)
+	}
+}
 
 func TestAdmissionDeduplicatesFullCommandAndRejectsConflicts(t *testing.T) {
 	journal := openTestJournal(t)
@@ -340,7 +372,7 @@ func TestStaleTurnCompletionsDoNotClearCurrentTurnOrPoisonBatch(t *testing.T) {
 			}
 		}
 		entry, err := journal.Append(batchCtx, &eventpb.Event{
-			Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Text: "still writable"}},
+			Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("still writable")}},
 		}, AppendOptions{})
 		if err != nil {
 			return err
@@ -580,6 +612,58 @@ func TestFailedCommitReleasesSQLiteLocks(t *testing.T) {
 	}
 }
 
+func TestUnfinishedReadOnlyScanFailsCommitAndLeavesJournalFailed(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "journal.sqlite")
+	journal, err := Open(ctx, path, "test-source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = journal.Close() })
+	event := &eventpb.Event{Observation: &eventpb.Event_Native{Native: &eventpb.Native{Line: "retained frame"}}}
+	for range 2 {
+		if _, err := journal.Append(ctx, event, AppendOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := journal.RecoveryState()
+	reader, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	// A diagnostic decoder can hold this cursor open while processing each row,
+	// even though it opened read-only and never explicitly began a transaction.
+	rows, err := reader.QueryContext(ctx, "SELECT cursor, payload FROM event_entry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rows.Close() })
+	if !rows.Next() {
+		t.Fatalf("read first retained row: %v", rows.Err())
+	}
+	staged := false
+	err = journal.WithBatch(ctx, func(ctx context.Context) error {
+		_, err := journal.Append(ctx, event, AppendOptions{})
+		staged = err == nil
+		return err
+	})
+	var storageErr *StorageError
+	var sqliteErr *sqlite.Error
+	if !staged || !errors.As(err, &storageErr) || !errors.As(err, &sqliteErr) || sqliteErr.Code() != sqlite3.SQLITE_BUSY {
+		t.Fatalf("commit behind unfinished scan: staged=%t, err=%v", staged, err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := journal.RecoveryState(); got != before {
+		t.Fatalf("failed commit changed checkpoint: before=%+v after=%+v", before, got)
+	}
+	if _, err := journal.Append(ctx, event, AppendOptions{}); !errors.Is(err, ErrFailed) {
+		t.Fatalf("journal after reader released its lock: %v", err)
+	}
+}
+
 func TestJournalSealReopensWithDurableReopenEvent(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "journal.sqlite")
@@ -611,13 +695,13 @@ func TestJournalSealReopensWithDurableReopenEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	if cursor, ok := reopened.SealedCursor(); !ok || cursor != first.GetCursor() {
-		t.Fatalf("reopened seal = %d, %t", cursor, ok)
+	if seal := reopened.SealState(); seal == nil || seal.Cursor != first.GetCursor() {
+		t.Fatalf("reopened seal = %+v", seal)
 	}
 	if err := reopened.Reopen(ctx, "incarnation-b"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := reopened.SealedCursor(); ok {
+	if reopened.SealState() != nil {
 		t.Fatal("reopen left the seal published")
 	}
 	entries, err := reopened.Since(ctx, first.GetCursor(), 1)
@@ -694,5 +778,19 @@ func TestCommittedBatchAllowsReplayAndAdmissionWhileCallbackWaits(t *testing.T) 
 	}
 	if len(entries) != 3 || entries[1].GetEvent().GetCommandAdmitted().GetCommand().GetCommandId() != "between" || entries[2].GetEvent().GetNative().Line != "last" {
 		t.Fatalf("journal handoff order = %v", entries)
+	}
+}
+
+// Journal and History rows store events as binary protobuf. A row written while `HarnessStderr` was
+// `string text = 1` must decode under `bytes data = 1`: these are the bytes that schema wrote for
+// Event{harness_stderr: {text: "λ old"}}.
+func TestHarnessStderrDecodesRowsWrittenAsString(t *testing.T) {
+	stored := []byte{0x3a, 0x08, 0x0a, 0x06, 0xce, 0xbb, ' ', 'o', 'l', 'd'}
+	var event eventpb.Event
+	if err := proto.Unmarshal(stored, &event); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(event.GetHarnessStderr().GetData()); got != "λ old" {
+		t.Fatalf("decoded stderr = %q", got)
 	}
 }

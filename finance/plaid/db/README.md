@@ -1,10 +1,7 @@
-# plaid_utils
+# Plaid database
 
 Plaid client and sync utilities for personal accounts, cards, liabilities, and
 investments. Backs the [Plaid Link management service](../link/README.md).
-
-Named `plaid_utils` (not `plaid`) so the top-level package doesn't collide with the
-official `plaid` SDK — same convention as `openai_utils`.
 
 `client.py` owns the official [`plaid-python`](https://github.com/plaid/plaid-python)
 SDK client lifecycle. `PlaidClient` exposes the generated SDK as `client.sdk` for
@@ -13,14 +10,16 @@ sync's raw-response parsing, adds app-level Link helpers, pins urllib3 to certif
 
 ## Credentials
 
-Stored SOPS-encrypted at `<../secrets/plaid.sops.yaml>` — single YAML with
+Stored SOPS-encrypted at `<../../../secrets/plaid.sops.yaml>` — single YAML with
 `client_id`, `secrets.sandbox`, `secrets.production`. Decryptable by the 5
 user-level age anchors (admin + wyrm2/rugged/atlas/iguana-agentydragon).
 
-`plaid_utils.dev_creds.load()` reads it via `sops -d` and selects the secret by `$PLAID_ENV`.
-Fallback: if the file is missing, it reads `PLAID_CLIENT_ID`/`PLAID_SECRET` from env. This
-sops/env loader lives in `dev_creds.py`, separate from `client.py`, so the deployed Link and
-sync entrypoints do not bundle developer-only SOPS/subprocess loading.
+`finance.plaid.db.dev_creds.load()` selects the secret by `$PLAID_ENV`. It reads
+`secrets/plaid.sops.yaml` relative to `BUILD_WORKING_DIRECTORY` when set, otherwise relative to the
+process working directory; `PLAID_SECRETS_PATH` overrides that path. If the selected file is missing,
+it reads `PLAID_CLIENT_ID`/`PLAID_SECRET` from the environment. This loader lives in `dev_creds.py`,
+separate from `client.py`, so deployed Link and sync entrypoints do not bundle developer-only
+SOPS/subprocess loading.
 
 Plaid removed the `development` environment in 2024 — only `sandbox` (fake
 banks, free, unlimited) and `production` (real banks, paid; first 10 Items
@@ -74,32 +73,27 @@ covered capture with no holdings means the account currently has no positions.
 `read_current_holdings` returns only rows from the newest Item capture, so positions
 that disappear from a complete observation disappear from the projection too. An
 account with no capture or missing coverage is an error, distinct from an explicitly
-covered empty capture. During rollout, readers reject unlinked snapshot rows
-(`capture_id IS NULL`) at or after the newest complete capture and a later successful
-`/investments/holdings/get` API receipt that has no linked capture. The receipt check
-also catches older writers that return a successful empty response without appending
-any rows. A later complete capture supersedes older unlinked rows and receipts; the
-orphan-row timestamp only bounds the rollout guard and never matches a position to a
-capture.
+covered empty capture. A successful `/investments/holdings/get` API event whose ID is
+greater than the selected capture's API event ID is treated as unapplied, and readers
+fail closed. This catches a response that produced no rows or whose application did
+not commit; a newer complete capture moves the boundary past that event.
 
-Migration `0010` matches each retained historical batch to exactly one successful
+Migration `0010` matched each retained historical batch to exactly one successful
 API receipt using its Item, sync window and complete retained holding JSON. It also
-recovers covered accounts and balances from that receipt. A batch applied before a
-later endpoint failed is retained; deleted Items and accounts are not recreated.
-Missing or ambiguous matches abort the migration transaction. Empty legacy
-responses are recoverable only when the overall sync succeeded, since the old
-writer left no row proving that an empty response was applied.
+recovered covered accounts and balances from that receipt. A batch applied before a
+later endpoint failed was retained; deleted Items and accounts were not recreated.
+Missing or ambiguous matches aborted that migration transaction.
 
-The migration keeps old columns for existing processes and accepts legacy writers'
-null capture IDs during rollout. Schema downgrade is rejected: converting back to
-floats and dropping capture membership would lose exact values and historical
-coverage. A rollback requires a corrective forward migration. Startup migrations
+Migration `0011` requires every holding row to reference its capture; it fails if
+any unassigned rows remain and leaves their data untouched. Startup migrations
 serialize with a transaction advisory lock and roll back on validation failure.
 
 ## Sandbox smoke test
 
 End-to-end, no Link UI: creates a fake public_token via `/sandbox/public_token/create`,
 exchanges it for an access_token, pulls `/accounts/get` and `/transactions/sync`.
+
+Run from the repository root so the loader resolves the default SOPS path from there:
 
 ```bash
 PLAID_ENV=sandbox bb run //finance/plaid/db:sandbox_smoke_bin

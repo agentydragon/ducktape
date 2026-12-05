@@ -1,6 +1,6 @@
 ---
 name: debundle_orchestrator
-description: Drive debundle specs toward readable, runnable output and improve the engine. Choose among passing-baseline extraction, atomic residual decomposition, gate-driven coarsening, targeted spec/tool repair, general inference, sound recognizers or audited annotations. Use for prioritizing blockers, coordinating authorized workers, and verifying downstream progress.
+description: Drive debundle specs toward readable, runnable output and improve the engine. Choose among checked residual placement, passing-baseline extraction, targeted spec/tool repair, general inference, sound recognizers or audited annotations. Use for prioritizing blockers, coordinating authorized workers, and verifying downstream progress.
 ---
 
 # Debundle Orchestrator
@@ -26,12 +26,15 @@ obvious inexpensive repair, use the shared workflow's
 to retain useful passing extractions and isolate conflicting additions before
 committing to a long semantic repair.
 
-When separability is unclear, ask planning for
-[atomic residual decomposition and gate-driven coarsening](references/docs/cli.md#refining-existing-modules-modules-decompose),
-or a worker for an isolated
-[`per_atomic_group` emission probe](references/SPEC.md#unassigned-source).
-Use the resulting constraints to choose work; generated fragments are not a
-semantic architecture proposal or proof that rejected splits are impossible.
+For an accepted partial spec, dispatch unseeded
+[residual placement](references/docs/module_proposals.md). Require source review,
+one complete plan per worker and emitted behavior checks. Use each chunk's
+reported outcome and supported family when deciding whether to keep searching.
+
+Use `atoms` and `coverage` for structural inventory. A worker may also run an
+isolated [`per_atomic_group` emission probe](references/SPEC.md#unassigned-source).
+Generated fragments are not a semantic architecture proposal or proof that
+rejected splits are impossible.
 
 For a rejection, use the [diagnosis procedure](references/skills/shared/workflow.md#diagnose-a-rejected-assignment)
 to distinguish an unsafe boundary, conservative analysis, a tool defect and an
@@ -44,6 +47,13 @@ isolated complete inputs and explicit scope. Require completed execution
 evidence and validation of the combined result. The
 [task chooser](references/README.md#choose-a-task) routes individual authoring
 operations.
+
+For Agentplane rounds on public ducktape, use the reviewed `public-coder-ducktape-ssd` preset for
+SSD workers once deployed. Copy all of its launch and session fields before adding task input;
+custom setup scripts replace preset setup and do not inherit its GitHub or `bbr` configuration.
+Workers must use `agent-fork`, push a durable branch, and report its SHA and BuildBuddy evidence.
+Give recipe authoring or generation and checking or realization separate concrete deliverables so
+the authored plan and emitted behavior can be reviewed at their boundary.
 
 If Debundle tooling blocks a lane, follow the
 [bug reproduction workflow](references/docs/bug_reproductions.md).

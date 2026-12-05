@@ -5,7 +5,7 @@ guarantee is <../SPEC.md>; this is how they are computed.
 
 ## One resolve
 
-`selector_resolve::resolve` (<../selectors/resolution/selector_resolve.rs>) takes parsed chunks,
+`selector_resolve::resolve` (<../selectors/resolution/selector_resolve/lib.rs>) takes parsed chunks,
 each with the spec entities scoped to it, and returns one `SelectorOutcome`
 per entity. Every command that resolves selectors calls it, directly or as
 `Chunk::resolve` of one chunk:
@@ -21,6 +21,75 @@ per entity. Every command that resolves selectors calls it, directly or as
 
 A command that needs a selector unique on its own resolves it as a spec of one
 entity: its outcome is then its own candidates' verdict.
+
+Selector synthesis first tries each requested declaration. If individual
+claims fail, a maximal consecutive run of requested declarations with the same
+shape may prove as one binding group. The proof must resolve every requested
+binding to its intended declaration on its own selector. This shares the same
+path for existing name-pin rewrites and fresh residual claims. It never adds
+omitted declarations, crosses module destinations, or searches subwindows of
+an ambiguous run.
+
+## Exporting resolved ownership
+
+Use `debundle spec resolve-placement --chunk CHUNK --out resolved.json` with the
+ordinary `--spec` or tree inputs to feed an independent split checker. The
+Bazel rule `debundle_resolve_placement` invokes the standalone
+`//devinfra/js/debundle:debundle_resolve_placement` binary with the same flags.
+Both entry points solve the canonical selectors jointly across all configured chunks.
+An optional `--ownership-subset FILE` retains named modules, readable members,
+and authored anonymous statement indices **after** resolution. Unknown,
+ambiguous and conflicting claims fail the command even if the subset omits
+them. This command accepts canonical owners only; fresh subset placements are
+a different resolver scope.
+
+The JSON object contains:
+
+- `chunk_id` and `source_sha256`: the chunk ID and lowercase SHA-256 of the exact input bytes.
+- `units`: one row per source unit in order, with a zero-based `ordinal` and
+  `owner` (a canonical chunk-local module path, or `null` for entry). Each
+  top-level variable declarator is one unit, including a whole destructuring
+  pattern. Named claims carry `members`, a map from source binding to readable
+  member; anonymous claims have an owner but no member map.
+- `import_order`: the authored priority restricted to owners with retained
+  units, in authored order. It is not a computed evaluation schedule.
+
+Success establishes which units the selectors identify. A consumer must check
+the fingerprint, assignment and its own execution and emission semantics.
+This path does not build a dependency graph, apply vendor swaps, compute
+residual groups, schedule the modules, emit JavaScript, or run the Rust gate.
+
+## Placement-only resolution
+
+`Chunk::resolve_placement` is a separate resolver scope for a new ownership
+overlay. Its caller must first resolve the complete base assignment with the
+ordinary `Chunk::resolve`, freeze that canonical `Resolution`, and supply the
+source units already occupied after applying the caller's whole-unit closure.
+The ordinary base solve and its `all_different` constraints are unchanged.
+
+Frozen base exports are read-only anchors, not overlay targets: their binding
+identities constrain `source_match` references, and their canonical source
+units can anchor relational selectors. Named-import anchors are added
+explicitly after the complete import requests have passed ordinary validation.
+They retain the imported binding identity for `source_match` references but
+have no local source unit, so a relational selector cannot anchor to them.
+Unresolved base outcomes cannot be frozen. Duplicate `(module, export)`
+identities and overlay paths that reuse a frozen module path are rejected.
+Global export-name collisions remain ambiguous even when entries happen to
+share a binding or source unit; the resolver counts module entries.
+
+The supplied occupied set is the caller's post-closure ownership result as
+`SourceUnitOrdinal`s, not report-row `SourceUnitId`s or a raw selector-hit set.
+Every overlay target excludes those units from its candidate domain, and
+grouped or anonymous placements exclude a row if any claimed unit is occupied.
+Overlay targets remain mutually distinct under their own `all_different`
+constraints. The resolver validates that occupied ordinals belong to the chunk,
+but does not compute ownership closure or decide which selectors should move.
+
+This API proves selector placement only. It does not validate the full spec,
+the dependency graph, edit-gate policy, or emitted JavaScript. Callers still
+need the normal whole-assignment check and materialization/runtime acceptance;
+placement resolution cannot replace them.
 
 `spec match-selector --explain --statements` is a local structural comparison,
 not a resolve. It uses the matcher directly on the explicitly selected range
@@ -57,9 +126,7 @@ The resolve is two halves, so `run` can do the first per chunk in parallel:
    chunk facts (`selector_ir_lowering`); candidates enter as one table of rows
    per entity. `all_different` spans every non-pin target of the chunk, with
    one representative per group, whichever module or tree it comes from.
-   Anchors of relational selectors resolve by export name within the chunk,
-   except `intrinsic_alias`'s `referenced_by`, which resolves within the
-   member's own module.
+   Anchors of relational selectors resolve by export name within the chunk.
    `FactDomains` (`selector_constraint_model_builder`) derives exactly the
    relation tables the program's atoms read.
 4. **Decision.** The program splits into groups of targets that interact: an
@@ -143,6 +210,15 @@ limit) before deciding the entity. The solver reports which projected variables
 it had proven fixed by then; an entity all of whose variables are among them
 still resolves.
 
+Invalid causes travel from selector parsing, fact extraction, shape matching and
+source-unit mapping as native typed errors. `Rejection` distinguishes semantic
+invalidity from matcher invariant failures, which propagate operationally. The
+solver keeps typed stop reasons through the constraint backend and selector IR.
+`SelectorOutcome::to_report` and the corresponding report/synthesis projections
+are the explicit serialization boundary: they preserve typed context and project
+foreign parser diagnostics to messages and optional byte ranges. Reading a saved
+report never reconstructs native parser errors from text.
+
 ## Template references
 
 Every template row, member or anonymous statement, carries `free_bindings`: the
@@ -162,6 +238,14 @@ the largest downstream spec chained 9,055 targets into one group and the solver
 ran out of memory (2026-09-24). An entity whose rows all disagree with a
 reference is `conflict` with the entities referenced.
 
+A template with `AST_CONTAINS_BINDING(Anchor)` is matched only after this
+fixpoint gives each anchor a binding (a name pin, a frozen member, or a settled
+projected entity). Its rows then join the fixpoint, which may settle anchors of
+other such templates. An anchor still open is `invalid`. Matching it against
+every possible anchor binding instead would multiply rows by the references in
+each candidate and leave nearly every function declaration as a candidate,
+far past `MAX_CANDIDATES_PER_SELECTOR`.
+
 After the solve, an entity that had several rows before its references narrowed
 them resolves `resolved_by: own_references` when exactly one row agrees with
 the solved bindings of the entities it references; otherwise elimination below
@@ -178,16 +262,46 @@ had several rows and one survives, its outcome is `resolved` with
 still resolved, a template that references it picked the place:
 `resolved_by: referenced_by` naming those referrers. Either selector silently
 moves when a claimer or referrer is edited, so it should be anchored on its
-own.
+own. § Strict resolution makes both an error.
 
 ## Nearest unclaimed
 
 Once a chunk's outcomes are recorded, each `no_match` template entity gets the
 top-level statements no entity of the chunk resolved to that its template comes
-closest to (`add_nearest_unclaimed`, scored by `source_match::fact_near_misses`,
+closest to (`add_nearest_unclaimed`, scored by `source_match_diagnostics::fact_near_misses`,
 bounded by `NEAREST_UNCLAIMED_MIN_SCORE` and `NEAREST_UNCLAIMED_LIMIT`). It
 runs after the solve because "unclaimed" needs every entity's result; only a
 one-statement template that is not all holes is scored.
+
+## Strict resolution
+
+`--no-elimination` (`spec validate`, `spec resolve-placement(s)`,
+`debundle_resolve_placement`, and the Bazel rules' `no_elimination`) passes
+`Elimination::Forbidden` (<../selectors/resolution/selector_resolve/elimination.rs>):
+every entity must be unique on its own candidates, so a spec stays correct or
+fails loudly when a later bundle moves code. Default off.
+
+- **Solve.** The program is solved without `all_different`, so no claim narrows
+  another entity's candidates and groups only form through atoms and reference
+  columns. A relational selector that only `all_different` made unique is
+  therefore `ambiguous`; the default mode reports it as `own_selector`, since
+  § Resolved by elimination only classifies template rows.
+- **Demote.** A resolved `source_match` or anonymous-statement target is
+  `ambiguous`, listing its places, unless its rows that agree with the resolved
+  bindings of the entities its own template names hold one place for it. This
+  rejects `resolved_by: elimination`, `referenced_by`, and an anchor that only a
+  relational selector's constraint placed. It repeats to a fixpoint, so a
+  reference to a demoted entity no longer narrows its referrer.
+- **Collide.** Targets that `all_different` would keep apart but that resolve
+  to one source unit are `unsatisfiable`, the witness naming them and the unit.
+
+Still allowed: the entity's own template, its use-site pins (<selectors.md>
+§ Pinning by use site), the entities its template names
+(`resolved_by: own_references`, § Naming other entities), and a relational
+selector's own atoms over its named anchors. `nearest_unclaimed` and
+differentiators annotate failures and never resolve an entity, so they are
+unchanged. Placement-only resolution (§ Placement-only resolution) excludes
+occupied units by design and does not take the flag.
 
 ## Differentiators
 
@@ -262,17 +376,19 @@ authoring specs in parallel produces several at once.
 1. Add the fact to `chunk_facts` if it is not derivable from what is there.
    Extraction stays fail-closed.
 2. Lower it through the selector program. `selector_ir`: a `SelectorAtom`
-   variant with arms in `variable_ids`, `remap_variables` and `validate_atom`,
-   and a `SelectorFact` variant for a new kind of fact. `selector_ir_lowering`:
-   an arm of `lower_selector_atoms`. `selector_resolve`: a `selector_fact_store`
-   branch that extracts its facts only when the program holds the atom.
-   `selector_constraint_model_builder`: an arm of `lower_atom_constraint`,
-   `DerivedFactRequirements::from_program` and `add_atom_constants`, and its
-   tables in `FactDomains` and `RelationSupportCache`.
-3. Prove it through `debundle run` on a fixture whose chunk also exports and
-   uses the anchor, as <../e2e/cross_ref_lowering_test.rs> does: real graphs
-   model `export { … }` and side-effect statements as source units that reference
-   every binding they touch, which is the discriminating case bare fixtures miss.
+   variant with arms in `operands` (which `variable_ids`, `validate_atom` and
+   the builder's `add_program_constants` read) and `remap_variables`, and a
+   `SelectorFact` variant for a new kind of fact. `selector_ir_lowering`: an arm
+   of `lower_selector_atoms`. `selector_resolve`: a `selector_fact_store` branch
+   that extracts its facts only when the program holds the atom.
+   `selector_constraint_model_builder`: an arm of `lower_atom_constraint` and of
+   `DerivedFactRequirements::from_program`, and its tables in `FactDomains` and
+   `RelationSupportCache`.
+3. Prove it through `debundle-run` on a fixture whose chunk also exports and
+   uses the anchor, as the cases in <../e2e/cases/emission/reads_member> do: real
+   graphs model `export { … }` and side-effect statements as source units that
+   reference every binding they touch, which is the discriminating case bare
+   fixtures miss.
 4. Document it in <selectors.md>: a selector kind that is not documented there
    does not exist for authors.
 
@@ -335,5 +451,5 @@ not only a microbenchmark win.
 
 Always record the compilation mode with a selector timing. A `fastbuild` binary
 measured 5.1× slower than `-c opt` on the same `match-selector` probe, and 35×
-slower on a historical proposer fixture — `fastbuild` numbers are not
+slower on a historical large-graph fixture — `fastbuild` numbers are not
 comparable to anything.

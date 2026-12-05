@@ -12,7 +12,10 @@ for the graphical session on opted-in hosts. The CLI works from a terminal in th
 panel extension.
 
 ```sh
-plaid-spend             # show flexible allowance and statement-cycle spend
+plaid-spend             # compact allowance, pace history and card summary
+plaid-spend --details   # full allowance and card details
+plaid-spend --pace-window 30d --history-days 14 --scale auto
+plaid-spend --no-sparkline  # do not request pace history
 plaid-spend --json      # print the API view as JSON
 plaid-spend status      # show daemon connection and sign-in state
 plaid-spend login       # start Authentik sign-in in the browser
@@ -24,19 +27,25 @@ From the repository, run the same CLI with:
 bazelisk run //finance/plaid/spend/desktop:plaid_spend_cli
 ```
 
-The CLI reads the same view and status over the session D-Bus interface as the panel extension. OAuth tokens remain
+The CLI sparkline shows daily points for the selected rolling average; its history span is 7, 14, or 30 days and
+its scale can start at zero or fit the data. Dots mark unknown coverage. In a terminal, points use the same green,
+yellow and red leash thresholds as the panel; `--color never` disables color and `--color always` forces it.
+The sparkline is unavailable if the daemon or server cannot provide history. `--json` retains the original view-only
+JSON and does not fetch history. The CLI reads the same view and status over the session D-Bus interface as the panel extension. OAuth tokens remain
 owned by the daemon and stored in Secret Service.
 
 The panel's **Customize panel…** menu opens preferences for independently showing and ordering the status icon,
-abbreviated available balance, pace percentage, and sparkline. A switch in the menu or preferences chooses the 7- or
+abbreviated available balance, pace window, pace percentage, and sparkline. Preferences choose the 7- or
 30-day pace. The percentage compares the selected recorded purchase average with the daily leash, independently of
 the existing forecast/pace warning also shown in the expanded view. Green means at or below the leash, yellow above 100% through 120%, and red above
 120% or when the allowance is exhausted. The sparkline uses backend-calculated daily history, with a dotted line at
-the current leash and gaps for unknown coverage. Exact available balance remains in the menu.
+the current leash and gaps for unknown coverage. Each segment uses the same pace thresholds and colors as the panel text.
+Its displayed time span, vertical baseline, leash line, and leash line color are
+configurable separately from the rolling-average period. The menu rounds larger available balances.
 
 ## Wire contract
 
-The client calls `GET /api/v1/view` and `GET /api/v1/events` on the configured HTTPS API base. Both use
+The client calls `GET /api/v2/view` and `GET /api/v2/events` on the configured HTTPS API base. Both use
 `Authorization: Bearer <access-token>`. The event endpoint must use `text/event-stream`; its initial snapshot and
 subsequent notifications are full JSON views under the `view` event name. Each view is expected to be an object with
 `generated_at` and `cards` fields. A card has a discriminated `statement_period` (`statement`, `provisional`, or
@@ -56,9 +65,8 @@ server leaves the graph unavailable while the rest of the panel continues to wor
 change the strict view shape used by older clients. See the [API description](../README.md#api) for coverage and
 reconstruction semantics.
 
-`AllowanceView` is strict. A client built before this required field was added rejects the extra field from a newer API,
-and a client built with the new model rejects an older API response that omits it. Release the desktop package and
-service contract together; neither side can be safely staggered while this strict shape is in use.
+`SpendView` uses the v2 tagged spending contract. Partial coverage keeps recorded spending visible alongside
+the affected account labels. Upgrade the daemon, CLI, and GNOME extension together with the v2 server.
 
 ## Login and credentials
 
@@ -68,7 +76,16 @@ requests `openid offline_access` so it can renew the API token after startup. On
 item in the user's Secret Service keyring; access tokens remain in daemon memory. The client never reads or writes Plaid
 credentials.
 
-The D-Bus interface is `works.allegedly.PlaidSpend1` at `/works/allegedly/PlaidSpend` on `works.allegedly.PlaidSpend`.
+Recent pace stays visible during an account coverage gap when the retained ledger has observations. The CLI puts
+a `!` under incomplete windows, including in plain text. GNOME shades the corresponding sparkline ranges.
+
+The daemon also persists a snapshot envelope at the user's platform cache directory (`plaid-spend/view-v2.json`). The
+envelope contains the latest validated server view plus local `last_attempt_at`, `last_success_at`, and
+`last_error` metadata. It loads the successful view before connecting, serves it while offline, and labels the client
+offline with the snapshot's server `generated_at` time until a fresh event arrives. The cache contains view and refresh
+metadata only; credentials remain in Secret Service.
+
+The D-Bus interface is `works.allegedly.PlaidSpend2` at `/works/allegedly/PlaidSpend` on `works.allegedly.PlaidSpend`.
 `GetView()` returns the latest server JSON view. `ViewChanged(JSON)` announces a new full view. Read-only `Status` and
 `LastError` properties communicate local connection/login state. `LastAttemptAt` and `NextRetryAt` are epoch seconds as
 D-Bus doubles; zero means there has been no attempt or no retry is scheduled. The daemon records an attempt before

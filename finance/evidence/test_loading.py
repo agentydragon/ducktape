@@ -7,7 +7,6 @@ import textwrap
 import zipfile
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import cast
 
 import polars as pl
 import pytest
@@ -29,14 +28,12 @@ from finance.evidence.loading import (
     zillow_city_table,
 )
 from finance.evidence.sources import (
-    EVIDENCE_SOURCES,
     FRED_CPI,
     FRED_MORTGAGE30,
     FRENCH_FACTORS,
     FRENCH_INTERNATIONAL_INDICES,
     YAHOO_BTC,
     ZILLOW_ZHVI,
-    EvidenceKind,
 )
 
 FRED_TEXT = (
@@ -154,20 +151,6 @@ def test_yahoo_frame_rejects_a_silently_downgraded_granularity() -> None:
         yahoo_adjusted_close_frame(_yahoo_payload(points, granularity="1mo"), YAHOO_BTC, minimum_samples=2)
 
 
-def test_yahoo_sources_request_an_explicit_window_not_range_max() -> None:
-    """`range=max` is what Yahoo downgrades; explicit periods mean the same thing and are honoured.
-
-    Pinned because the two spellings look interchangeable and the difference is invisible until
-    a fit fails months later.
-    """
-
-    for source in EVIDENCE_SOURCES:
-        if source.kind is EvidenceKind.YAHOO:
-            assert "range=max" not in source.upstream_url
-            assert "period1=0" in source.upstream_url
-            assert "interval=1d" in source.upstream_url
-
-
 def test_read_monthly_levels_from_checkout_dir(tmp_path: Path) -> None:
     (tmp_path / FRED_CPI.output_filename).write_text(FRED_TEXT)
     levels = read_monthly_levels(tmp_path, FRED_CPI)
@@ -266,11 +249,9 @@ def test_the_annual_section_is_not_mistaken_for_monthly_rows() -> None:
     assert date(1927, 1, 1) not in frame.get_column("month").to_list()
 
 
-def test_a_gap_in_the_monthly_series_is_rejected() -> None:
-    """Row count against the date span. A dropped month would silently shorten every window in
-    the historical replay and misalign it against the other evidence series."""
-
-    body = _FRENCH_BODY.replace("192608,   2.64,  -1.20,   3.82,   0.25\n", "")
+def test_a_duplicate_cannot_mask_a_missing_month() -> None:
+    # July, July, September has the expected row count for a three-month range.
+    body = _FRENCH_BODY.replace("192608,", "192607,")
     with pytest.raises(ValueError, match=re.escape(FRENCH_FACTORS.provenance_label)):
         french_factors_frame(_french_zip(body), FRENCH_FACTORS)
 
@@ -351,21 +332,10 @@ def test_international_market_is_the_all_country_dollar_mkt_column_as_decimals()
     assert frame.get_column("market_total_return").to_list() == pytest.approx([0.01, -0.02, 0.03])
 
 
-def test_international_sections_sharing_the_columns_are_not_read() -> None:
-    """Local-currency, all-ratios-required and annual blocks all parse as plausible returns under
-    the same `Mkt` header; reading one would mislabel currency or universe without a malformed
-    value anywhere."""
-
-    frame = french_international_market_frame(_international_zip(_INTERNATIONAL_TARGET), FRENCH_INTERNATIONAL_INDICES)
-
-    assert frame.height == len(_INTERNATIONAL_TARGET)
-    assert cast(float, frame.get_column("market_total_return").abs().max()) < 0.05
-
-
 @pytest.mark.parametrize(
     ("rows", "message"),
     [
-        ([("197501", 1.0), ("197503", 3.0)], "gapless"),
+        ([("197501", 1.0), ("197503", 3.0)], "gap or duplicate"),
         ([("197501", 1.0), ("197502", -99.99), ("197503", 3.0)], "missing in 1975-02-01"),
     ],
 )

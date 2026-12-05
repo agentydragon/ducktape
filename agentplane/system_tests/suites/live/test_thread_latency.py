@@ -9,8 +9,8 @@ clock in the frame that ends it: Claude's `result` `duration_ms`, Codex's `turn/
 `turn.durationMs`. That span holds the model call and the proxies on its path. The ceiling is on the
 difference, the runner's and the app's share, since the model's leg alone varies by seconds.
 
-**The open.** The reads `electric_sync.tsx` makes before it can show that answer, through the app's
-sync proxy (`agentplane/app/go/proxy/electric.go`), each stage timed from sending its first request to
+**The open.** The reads the `sessions/electric/` client makes before it can show that answer, through the app's
+sync proxy (`agentplane/app/internal/electricproxy/electric.go`), each stage timed from sending its first request to
 reading its last body:
 
 - `scope`: `POST /upstream/history/v1/sessions/{id}/entities`, the projection epoch every shape request names.
@@ -48,15 +48,18 @@ from pydantic import BaseModel, Field
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.app.testing.models import SUBSET_ROW_LIMIT, SubsetRequest
 from agentplane.env.runtime.harness import Harness
-from agentplane.history_service import history_service_pb2
+from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.protojson import thread_entity_from_record
 from agentplane.native.claude import wire as claude_wire  # Both harnesses name their frame module `wire`.
 from agentplane.native.codex import wire as codex_wire
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.runner_gateway.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.sandbox import Sandboxes
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+
+# gazelle:include_dep //agentplane/system_tests:app_fixtures
+pytest_plugins = ("agentplane.system_tests.app_fixtures",)
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf
@@ -87,7 +90,7 @@ class Stage(StrEnum):
 COLD_CEILINGS = {Stage.SCOPE: 1.0, Stage.ENTITY_SHAPE: 5.0, Stage.TAIL: 2.0, Stage.BODY_SHAPE: 5.0, Stage.BODY: 2.0}
 WARM_CEILINGS = COLD_CEILINGS | {Stage.ENTITY_SHAPE: 1.0, Stage.BODY_SHAPE: 1.0}
 
-# The subsets `EpochWindow` in electric_sync.tsx loads before it shows a thread, in the forms the
+# The subsets `EpochWindow` in electric/window.ts loads before it shows a thread, in the forms the
 # proxy admits; the tail is its `PAGE`.
 NEWEST_FIRST = "entity_index DESC"
 TAIL = SubsetRequest(order_by=NEWEST_FIRST, limit=30)
@@ -179,7 +182,7 @@ def _answers(tail: list[Row]) -> list[history_service_pb2.ThreadPayloadReference
 
 
 def _bodies(references: list[history_service_pb2.ThreadPayloadReference]) -> SubsetRequest:
-    """One read naming every body, as `bodySubset` in electric_sync.tsx forms it."""
+    """One read naming every body, as `bodySubset` in electric/subsets.ts forms it."""
     return SubsetRequest(
         where=" OR ".join(
             f"(owner_id = ${2 * n - 1} AND generation = ${2 * n})" for n in range(1, len(references) + 1)
@@ -241,7 +244,13 @@ async def test_a_one_word_turn_answers_and_its_thread_opens_in_time(
 ) -> None:
     view = await sandbox(f"systest-latency-{harness}")
     agent = await Agent.create(
-        client, dispatcher, sandbox=view.target.name, sandbox_uid=view.target.uid, harness=harness, model=model
+        client,
+        dispatcher,
+        sandbox=view.target.name,
+        sandbox_uid=view.target.uid,
+        identity_name=view.identity_name,
+        harness=harness,
+        model=model,
     )
     turn = await agent.run(PING)
     turn_seconds = time.monotonic() - turn.accepted

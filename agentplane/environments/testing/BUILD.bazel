@@ -1,0 +1,52 @@
+# gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane:__subpackages__"],
+)
+
+py_library(
+    name = "environment_service_process",
+    srcs = ["environment_service_process.py"],
+    data = ["//agentplane/environments/testing/serving_fixture"],
+    deps = [
+        "//agentplane/grpc:calls",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/session_dispatcher:client",
+        "//agentplane/testing:go_process",
+        "//agentplane/testing:tls",
+        "//devinfra/testing:undeclared_outputs",
+        "//util:net",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//types_protobuf",  # keep: mypy follows generated SandboxDestination stubs
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "environment_inventory",
+    srcs = ["environment_inventory.py"],
+    deps = [
+        "//agentplane/environments/v1:environment_service_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
+    ],
+)
+
+py_test(
+    name = "test_environment_inventory",
+    srcs = ["test_environment_inventory.py"],
+    deps = [
+        ":environment_inventory",
+        "//:conftest",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

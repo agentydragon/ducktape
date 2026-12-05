@@ -1,6 +1,6 @@
-"""The reference docs every debundle skill ships."""
+"""Package debundle skills with their shared reference docs."""
 
-load("//skills:defs.bzl", "skill_mapping")
+load("//skills:defs.bzl", "skill_mapping", "skill_package")
 
 # Mirrors the source layout (README/SPEC at the crate root, docs/ below it) so the
 # docs' relative links resolve inside the installed skill; each skill's archive
@@ -54,7 +54,7 @@ _CONTRACT_EXAMPLE_MAPPINGS = [
     for mapping in _contract_example_mappings(scenario)
 ]
 
-DEBUNDLE_REFERENCES = [
+_DEBUNDLE_REFERENCES = [
     skill_mapping(
         srcs = [
             "//devinfra/js/debundle/skills/shared:initialization_contracts.md",
@@ -66,6 +66,7 @@ DEBUNDLE_REFERENCES = [
     skill_mapping(
         srcs = [
             "//devinfra/js/debundle/skills/shared/examples:isolated_edit.py",
+            "//devinfra/js/debundle/skills/shared/examples:peel_more.py",
             "//devinfra/js/debundle/skills/shared/examples:contract_examples.py",
         ],
         prefix = "references/skills/shared/examples",
@@ -86,8 +87,11 @@ DEBUNDLE_REFERENCES = [
             "//devinfra/js/debundle/docs:bug_reproductions.md",
             "//devinfra/js/debundle/docs:cli.md",
             "//devinfra/js/debundle/docs:integration.md",
+            "//devinfra/js/debundle/docs:module_proposals.md",
             "//devinfra/js/debundle/docs:naming.md",
+            "//devinfra/js/debundle/docs:placement_algorithm.md",
             "//devinfra/js/debundle/docs:planning.md",
+            "//devinfra/js/debundle/docs:polynomial_esm_scheduling.md",
             "//devinfra/js/debundle/docs:selectors.md",
             "//devinfra/js/debundle/docs:spec_editing.md",
             "//devinfra/js/debundle/docs:wire_format.md",
@@ -99,3 +103,10 @@ DEBUNDLE_REFERENCES = [
         prefix = "references/perf",
     ),
 ]
+
+def debundle_skill(name):
+    """Package a role's instructions with the debundle reference tree."""
+    skill_package(
+        name = name,
+        contents = [skill_mapping(srcs = ["SKILL.md"], preserve_paths = True)] + _DEBUNDLE_REFERENCES,
+    )

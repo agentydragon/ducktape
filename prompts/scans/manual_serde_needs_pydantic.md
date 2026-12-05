@@ -205,7 +205,7 @@ Use Pydantic when you have:
 
 ## Detection Strategy
 
-**MANDATORY first step**: Run `scan_manual_serde.py` and process ALL output.
+**MANDATORY first step**: From the repository root, run `bb run //prompts/scans:scan_manual_serde_bin -- .` and process ALL output.
 
 - This scan is **required** - do not skip this step
 - You **must** read and handle the complete scan output (can pipe to temp file)
@@ -237,14 +237,14 @@ Use Pydantic when you have:
 **Usage**:
 
 ```bash
-# Run on entire codebase
-python prompts/scans/scan_manual_serde.py . > serde_scan.json
+# Run from the repository root.
+bb run //prompts/scans:scan_manual_serde_bin -- . > serde_scan.json
 
 # Run on specific directory
-python prompts/scans/scan_manual_serde.py path/to/module > module_serde.json
+bb run //prompts/scans:scan_manual_serde_bin -- path/to/module > module_serde.json
 
 # Pretty-print summary
-python prompts/scans/scan_manual_serde.py . 2>&1 | grep "===" -A 10
+bb run //prompts/scans:scan_manual_serde_bin -- . 2>&1 | grep "===" -A 10
 ```
 
 **Output structure**:

@@ -4,8 +4,9 @@ import (
 	_ "embed"
 	"encoding/json"
 	"testing"
+	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 )
 
 //go:embed action.schema.json
@@ -19,7 +20,7 @@ func TestOfferedActionsMatchSharedVocabulary(t *testing.T) {
 	if err := json.Unmarshal(actionVocabulary, &vocabulary); err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := Bind(catalog.PodBinding{MaxTimeoutSeconds: maxTimeoutSeconds, MaxOutputBytes: maxOutputBytes})
+	inputs, err := Bind(catalog.PodBinding{MaxTimeoutSeconds: maxTimeoutSeconds, MaxOutputBytes: maxOutputBytes}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,41 +2,51 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/egress/admin"
-	"github.com/agentydragon/ducktape/agentplane/egress/decision"
-	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/egress_adminpb"
-	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/egress_rulespb"
-	"github.com/agentydragon/ducktape/agentplane/egress/history"
-	"github.com/agentydragon/ducktape/agentplane/egress/identity"
-	"github.com/agentydragon/ducktape/agentplane/egress/policy"
+	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/admin"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	"github.com/agentydragon/ducktape/agentplane/environment_runtime_transport"
-	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/environment_runtime_transport/testing"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
-	"github.com/agentydragon/ducktape/agentplane/workload_auth/auth"
-	"github.com/agentydragon/ducktape/agentplane/workload_auth/listener"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/workload_identity/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/workload_identity/resolver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -49,11 +59,25 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
-		api = server
-		testToken, err = server.WorkloadToken(context.Background(), auth.Account{Namespace: "test-ns", Name: "test-app"}, testAudience)
-		return err
+	os.Exit(policyservice.RunTests(func() int {
+		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
+			api = server
+			testToken, err = server.WorkloadToken(context.Background(), auth.Account{Namespace: "test-ns", Name: "test-app"}, testAudience)
+			return err
+		})
 	}))
+}
+
+type reviewTransport struct {
+	next    http.RoundTripper
+	reviews *atomic.Int32
+}
+
+func (r reviewTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.Method == http.MethodPost && request.URL.Path == "/apis/authentication.k8s.io/v1/tokenreviews" {
+		r.reviews.Add(1)
+	}
+	return r.next.RoundTrip(request)
 }
 
 type noDecisions struct{}
@@ -91,29 +115,172 @@ func (readyIndex) Status() watchhealth.Status {
 
 type idleHistory struct{}
 
-func (idleHistory) Health() history.Health { return history.Health{} }
+func (idleHistory) Health() history.Health {
+	available := true
+	return history.Health{Available: &available}
+}
 
 // testRulesAuth authenticates Rules callers by SVID; a plaintext admin listener carries none.
 func testRulesAuth(t *testing.T) (*identity.Authenticator, *policy.Index) {
 	t.Helper()
 	ca := environmentruntimetransporttesting.NewCA(t)
-	proxySVID := ca.Issue(t, environment_runtime_transport.EgressProxyURI)
+	return testRulesAuthWithCA(t, ca)
+}
+
+func testRulesAuthWithCA(t *testing.T, ca *environmentruntimetransporttesting.CA) (*identity.Authenticator, *policy.Index) {
+	t.Helper()
+	proxySVID := ca.Issue(t, peertls.EgressProxyURI)
 	forward := listener.Config{
 		ListenAddress: "127.0.0.1:0",
 		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
-		Auth:          []listener.Authentication{&listener.SPIFFEAuth{CAFile: ca.RootFile}},
+		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
-	authentication, err := identity.NewAuthenticator(forward, identity.NewVerifier(nil), testResolver(t))
+	records, _ := testResolver(t)
+	authentication, err := identity.NewAuthenticator(forward, records)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return authentication, policy.NewIndex()
 }
 
+func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
+	ca := environmentruntimetransporttesting.NewCA(t)
+	proxySVID := ca.Issue(t, peertls.EgressProxyURI)
+	forward := listener.Config{
+		ListenAddress: "127.0.0.1:0",
+		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
+		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
+	}
+	valid, err := api.TokenReviews().Create(t.Context(), &authenticationv1.TokenReview{
+		Spec: authenticationv1.TokenReviewSpec{Token: testToken, Audiences: []string{testAudience}},
+	}, metav1.CreateOptions{})
+	if err != nil || !valid.Status.Authenticated {
+		t.Fatalf("legacy bearer is not valid: review=%v, err=%v", valid, err)
+	}
+	// Count all Kubernetes transport requests used by the receiver's live workload resolver.
+	// A valid legacy bearer must never trigger TokenReview, even without a certificate.
+	var reviews atomic.Int32
+	kubeConfig := rest.CopyConfig(api.Config)
+	kubeConfig.Wrap(func(transport http.RoundTripper) http.RoundTripper {
+		return reviewTransport{next: transport, reviews: &reviews}
+	})
+	policyScheme := runtime.NewScheme()
+	if err := policyapi.AddToScheme(policyScheme); err != nil {
+		t.Fatal(err)
+	}
+	identityObjects, err := client.NewWithWatch(kubeConfig, client.Options{Scheme: policyScheme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := resolver.NewKubernetes(kubeConfig, []string{"test-ns"}, policyservice.New(t, identityObjects, testPolicyNS, peertls.SessionsURI).View())
+	if err != nil {
+		t.Fatal(err)
+	}
+	authentication, err := identity.NewAuthenticator(forward, records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := policy.NewIndex()
+	server, err := newAdminServer(config{
+		AdminGRPCServiceCallers: []string{peertls.ActionsURI},
+		Forward:                 forward,
+	}, admin.ServiceOptions{
+		Decisions: noDecisions{}, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
+	}, authentication, index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Shutdown(context.Background()) })
+
+	dial := func(t *testing.T, tlsConfig *tls.Config) *grpc.ClientConn {
+		t.Helper()
+		connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = connection.Close() })
+		return connection
+	}
+	serviceTLS := func(serviceID string) *tls.Config {
+		clientSVID := ca.Issue(t, serviceID)
+		config, err := clientSVID.ClientTLSConfig(peertls.EgressProxyURI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return config
+	}
+
+	allowed := dial(t, serviceTLS(peertls.ActionsURI))
+	if _, err := egressadminpb.NewEgressAdminClient(allowed).GetHealth(context.Background(), &egressadminpb.GetHealthRequest{}); err != nil {
+		t.Fatalf("allowlisted service caller: %v", err)
+	}
+	if _, err := egressrulespb.NewEgressRulesClient(allowed).GetRules(context.Background(), &egressrulespb.GetRulesRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("EgressRules admitted an EgressAdmin service caller: %v", err)
+	}
+	if _, err := egressadminpb.NewEgressAdminClient(allowed).GetHealth(
+		metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+testToken),
+		&egressadminpb.GetHealthRequest{},
+	); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("service certificate was combined with a bearer: %v", err)
+	}
+
+	unlisted := dial(t, serviceTLS(peertls.NotificationsURI))
+	if _, err := egressadminpb.NewEgressAdminClient(unlisted).GetHealth(context.Background(), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unlisted service peer called EgressAdmin: %v", err)
+	}
+
+	bearerTLS, err := (peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.EgressProxyURI}).TLSConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bearer := dial(t, bearerTLS)
+	if _, err := healthpb.NewHealthClient(bearer).Check(context.Background(), &healthpb.HealthCheckRequest{}); err != nil {
+		t.Fatalf("certificate-free TLS probe: %v", err)
+	}
+	for _, method := range grpcmethods.Of(egressadminpb.EgressAdmin_ServiceDesc) {
+		if err := method.Call(metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+testToken), bearer); status.Code(err) != codes.Unauthenticated {
+			t.Fatalf("%s accepted a valid legacy bearer without a certificate: %v", method.Name, err)
+		}
+	}
+
+	untrustedCA := environmentruntimetransporttesting.NewCA(t)
+	untrustedSVID := untrustedCA.Issue(t, peertls.ActionsURI)
+	untrustedLeaf, err := tls.LoadX509KeyPair(untrustedSVID.CertFile, untrustedSVID.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Reuse the legitimate server's verifier and force the invalid client leaf to be offered.
+	untrustedTLS := bearerTLS.Clone()
+	untrustedTLS.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		return &untrustedLeaf, nil
+	}
+	untrusted := dial(t, untrustedTLS)
+	if _, err := egressadminpb.NewEgressAdminClient(untrusted).GetHealth(metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+testToken), &egressadminpb.GetHealthRequest{}); err == nil {
+		t.Fatal("service certificate from an untrusted CA was admitted")
+	}
+	if got := reviews.Load(); got != 0 {
+		t.Fatalf("TokenReview calls = %d, want zero", got)
+	}
+}
+
 func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
-	c := config{AdminGRPCAudience: testAudience, AdminGRPCCallers: []string{"test-ns/test-app"}}
-	authentication, index := testRulesAuth(t)
-	server, err := newAdminServer(c, api.TokenReviews(), admin.ServiceOptions{
+	ca := environmentruntimetransporttesting.NewCA(t)
+	proxySVID := ca.Issue(t, peertls.EgressProxyURI)
+	c := config{
+		AdminGRPCServiceCallers: []string{peertls.AppURI},
+		Forward: listener.Config{
+			ListenAddress: "127.0.0.1:0",
+			TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
+			Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
+		},
+	}
+	authentication, index := testRulesAuthWithCA(t, ca)
+	server, err := newAdminServer(c, admin.ServiceOptions{
 		Decisions: noDecisions{}, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
 	}, authentication, index)
 	if err != nil {
@@ -126,7 +293,11 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 	served := make(chan error, 1)
 	go func() { served <- serving("admin", server.Serve(listener)) }()
 
-	connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	clientCredentials, err := ca.Issue(t, peertls.AppURI).ClientCredentials(peertls.EgressProxyURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(clientCredentials))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +306,7 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 	if err != nil || probe.GetStatus() != healthpb.HealthCheckResponse_SERVING {
 		t.Fatalf("health probe: %v, %v", probe, err)
 	}
-	admitted := metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+testToken)
+	admitted := context.Background()
 	health, err := egressadminpb.NewEgressAdminClient(connection).GetHealth(admitted, &egressadminpb.GetHealthRequest{})
 	if err != nil || !health.GetReady() {
 		t.Fatalf("GetHealth: %v, %v", health, err)
@@ -149,11 +320,11 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 	if _, err := egressrulespb.NewEgressRulesClient(connection).GetRules(workload, &egressrulespb.GetRulesRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("workload bearer rules access: %v, want Unauthenticated", err)
 	}
-	if _, err := egressadminpb.NewEgressAdminClient(connection).GetHealth(workload, &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("workload admin access: %v, want PermissionDenied", err)
+	if _, err := egressadminpb.NewEgressAdminClient(connection).GetHealth(workload, &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("workload admin access: %v, want Unauthenticated", err)
 	}
-	if _, err := egressrulespb.NewEgressRulesClient(connection).GetRules(context.Background(), &egressrulespb.GetRulesRequest{}); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("anonymous rules access: %v, want Unauthenticated", err)
+	if _, err := egressrulespb.NewEgressRulesClient(connection).GetRules(context.Background(), &egressrulespb.GetRulesRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("service peer rules access: %v, want PermissionDenied", err)
 	}
 	stream, err := egressadminpb.NewEgressAdminClient(connection).WatchDecisions(
 		admitted,
@@ -183,21 +354,22 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 
 func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 	ca := environmentruntimetransporttesting.NewCA(t)
-	proxySVID := ca.Issue(t, environment_runtime_transport.EgressProxyURI)
+	proxySVID := ca.Issue(t, peertls.EgressProxyURI)
 	forward := listener.Config{
 		ListenAddress: "127.0.0.1:0",
 		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
-		Auth:          []listener.Authentication{&listener.SPIFFEAuth{CAFile: ca.RootFile}},
+		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
-	workloadAuth, err := identity.NewAuthenticator(forward, identity.NewVerifier(nil), testResolver(t))
+	records, testAgent := testResolver(t)
+	workloadAuth, err := identity.NewAuthenticator(forward, records)
 	if err != nil {
 		t.Fatal(err)
 	}
 	server, err := newAdminServer(config{
-		Forward: forward, AdminGRPCAudience: testAudience, AdminGRPCCallers: []string{"test-ns/test-app"},
-	}, api.TokenReviews(), admin.ServiceOptions{
+		Forward: forward, AdminGRPCServiceCallers: []string{peertls.AppURI},
+	}, admin.ServiceOptions{
 		Decisions: noDecisions{}, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
-	}, workloadAuth, identityRulesIndex())
+	}, workloadAuth, identityRulesIndex(testAgent))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +389,7 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 		_ = server.Shutdown(ctx)
 	})
 
-	backendCredentials, err := (&environment_runtime_transport.ClientTLS{CAFile: ca.RootFile, ServerURI: environment_runtime_transport.EgressProxyURI}).Credentials()
+	backendCredentials, err := ca.Issue(t, peertls.AppURI).ClientCredentials(peertls.EgressProxyURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,21 +402,21 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 	if err != nil || probe.GetStatus() != healthpb.HealthCheckResponse_SERVING {
 		t.Fatalf("TLS health probe: %v, %v", probe, err)
 	}
-	adminContext := metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+testToken)
+	adminContext := context.Background()
 	adminHealth, err := egressadminpb.NewEgressAdminClient(backend).GetHealth(adminContext, &egressadminpb.GetHealthRequest{})
 	if err != nil || !adminHealth.GetReady() {
 		t.Fatalf("TLS admin API: %v, %v", adminHealth, err)
 	}
-	if _, err := egressrulespb.NewEgressRulesClient(backend).GetRules(adminContext, &egressrulespb.GetRulesRequest{}); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("Rules with a backend bearer: %v, want Unauthenticated", err)
+	if _, err := egressrulespb.NewEgressRulesClient(backend).GetRules(adminContext, &egressrulespb.GetRulesRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("Rules with a service certificate: %v, want PermissionDenied", err)
 	}
 
-	runnerURI, err := environment_runtime_transport.WorkloadID{Namespace: "test-ns", Name: "test-sandbox", CredentialID: runnerCredentialID}.URI()
+	runnerURI, err := workloadid.ID{Namespace: "test-ns", Name: "test-sandbox", CredentialID: runnerCredentialID}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
 	runnerSVID := ca.Issue(t, runnerURI)
-	runnerCredentials, err := runnerSVID.ClientCredentials(environment_runtime_transport.EgressProxyURI)
+	runnerCredentials, err := runnerSVID.ClientCredentials(peertls.EgressProxyURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,16 +426,16 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 	}
 	defer secured.Close()
 	response, err := egressrulespb.NewEgressRulesClient(secured).GetRules(context.Background(), &egressrulespb.GetRulesRequest{})
-	if err != nil || response.GetSubject().GetNamespace() != "test-ns" || response.GetSubject().GetName() != "test-sandbox" ||
-		len(response.GetPolicies()) != 0 {
+	if err != nil || response.GetIdentity().GetName() != testAgent.Name || response.GetSubject() != nil ||
+		len(response.GetPolicies()) != 1 || response.GetPolicies()[0].GetName() != "test-agent-egress" {
 		t.Fatalf("SVID Rules response: %v, %v", response, err)
 	}
 	// An Identity caller is answered with the rules of the bindings naming that Identity.
-	agentURI, err := environment_runtime_transport.WorkloadID{Namespace: "test-ns", Name: "test-agent", CredentialID: agentCredentialID}.URI()
+	agentURI, err := workloadid.ID{Namespace: "test-ns", Name: "test-agent", CredentialID: agentCredentialID}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
-	agentCredentials, err := ca.Issue(t, agentURI).ClientCredentials(environment_runtime_transport.EgressProxyURI)
+	agentCredentials, err := ca.Issue(t, agentURI).ClientCredentials(peertls.EgressProxyURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +450,10 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 		t.Fatalf("Identity Rules response: %v, %v", response, err)
 	}
 
-	if _, err := egressadminpb.NewEgressAdminClient(secured).GetHealth(adminContext, &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
+	if _, err := egressadminpb.NewEgressAdminClient(secured).GetHealth(context.Background(), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("workload SVID admin access: %v, want Unauthenticated", err)
+	}
+	if _, err := egressadminpb.NewEgressAdminClient(secured).GetHealth(metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+testToken), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("SVID plus admin bearer: %v, want Unauthenticated", err)
 	}
 	plain, err := grpc.NewClient(adminListener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -308,13 +483,8 @@ const (
 	testPolicyNS       = "test-policy"
 )
 
-// testAgent is the Identity test-agent's standing credential names.
-var testAgent = &policyapi.Identity{
-	ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: "test-agent", UID: "00000000-0000-4000-8000-000000000003"},
-}
-
 // identityRulesIndex grants testAgent one policy and the runner's ServiceAccount none.
-func identityRulesIndex() *policy.Index {
+func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(testAgent)
 	index.Rules.PutPolicySet(&policyapi.PolicySet{
@@ -334,8 +504,9 @@ func identityRulesIndex() *policy.Index {
 }
 
 // testResolver holds the record the Sandbox Controller and the issuer would write for an accepted
-// runner Pod, and its subject.
-func testResolver(t *testing.T) *resolver.Resolver {
+// runner Pod, and its subject, and returns the Identity test-agent that PolicyService created and the standing
+// credential names.
+func testResolver(t *testing.T) (*resolver.Resolver, auth.Identity) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, workloadapi.AddToScheme, policyapi.AddToScheme} {
@@ -343,48 +514,54 @@ func testResolver(t *testing.T) *resolver.Resolver {
 			t.Fatal(err)
 		}
 	}
-	uri, err := environment_runtime_transport.WorkloadID{Namespace: "test-ns", Name: "test-sandbox", CredentialID: runnerCredentialID}.URI()
+	uri, err := workloadid.ID{Namespace: "test-ns", Name: "test-sandbox", CredentialID: runnerCredentialID}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
+	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
+	policies := policyservice.New(t, objects, testPolicyNS, peertls.SessionsURI)
+	created := policies.CreateIdentityAndWait(t, "test-agent")
+	testAgent := created
 	pod := &workloadapi.Binding{PodUID: "00000000-0000-4000-8000-000000000001"}
 	record := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-sandbox", OwnerReferences: []metav1.OwnerReference{{
 			APIVersion: "agentplane.allegedly.works/v1alpha1", Kind: "Sandbox", Name: "test-sandbox", UID: "00000000-0000-4000-8000-000000000002", Controller: new(true),
 		}}},
 		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{ServiceAccount: "test-sandbox"}, Binding: pod,
+			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: types.UID(testAgent.UID)}}, Binding: pod,
 			Pod: &workloadapi.PodRef{Name: "runner", UID: pod.PodUID},
 		},
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: runnerCredentialID, URI: uri, AcceptedBinding: pod},
 	}
 	account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-sandbox", UID: types.UID("test-account-uid")}}
-	agentURI, err := environment_runtime_transport.WorkloadID{Namespace: "test-ns", Name: "test-agent", CredentialID: agentCredentialID}.URI()
+	agentURI, err := workloadid.ID{Namespace: "test-ns", Name: "test-agent", CredentialID: agentCredentialID}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
 	standing := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-agent"},
 		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: testAgent.UID}},
+			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: types.UID(testAgent.UID)}},
 		},
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: agentCredentialID, URI: agentURI},
 	}
-	records, err := resolver.New(
-		clientfake.NewClientBuilder().WithScheme(scheme).WithObjects(record, account, standing, testAgent.DeepCopy()).Build(),
-		[]string{"test-ns"}, &resolver.Identities{PolicyNamespace: testPolicyNS},
-	)
+	for _, object := range []client.Object{record, account, standing} {
+		if err := objects.Create(t.Context(), object); err != nil {
+			t.Fatal(err)
+		}
+	}
+	records, err := resolver.New(objects, []string{"test-ns"}, policies.View())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return records
+	return records, testAgent
 }
 
 // Kubernetes' native grpc probes send no bearer, so health is served whether or not the EgressAdmin
 // API is configured.
 func TestAdminListenerServesHealthWithoutTheAdminGRPCAPI(t *testing.T) {
 	authentication, index := testRulesAuth(t)
-	server, err := newAdminServer(config{}, api.TokenReviews(), admin.ServiceOptions{Index: readyIndex{}}, authentication, index)
+	server, err := newAdminServer(config{}, admin.ServiceOptions{Index: readyIndex{}, HistoryHealth: idleHistory{}}, authentication, index)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,32 +4,17 @@
 # authoritative YAML source under //agentplane/crds -- see that package's BUILD.bazel header --
 # and this package only depends on those targets.
 
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library")
 
 py_library(
     name = "egress_credential",
     srcs = ["egress_credential.py"],
     visibility = ["//cluster/cdk8s:deployment_consumers"],
     deps = [
-        "//agentplane/crds:egresscredential",
+        "//cluster/cdk8s/providers/crossplane:egress_credential",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
-    ],
-)
-
-py_test(
-    name = "test_egress_credential",
-    srcs = ["test_egress_credential.py"],
-    data = ["@nodejs_linux_amd64//:bin/node"],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
-    deps = [
-        ":egress_credential",
-        "//:conftest",
-        "//agentplane/crds:egresscredential",
-        "//cluster/cdk8s:conftest",
-        "@pypi//cdk8s",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -37,31 +22,19 @@ py_library(
     name = "policy_set",
     srcs = ["policy_set.py"],
     visibility = ["//cluster/cdk8s:deployment_consumers"],
-    deps = [
-        "//agentplane/crds:policyset",
-        "@pypi//cdk8s",
-        "@pypi//constructs",
-    ],
-)
-
-py_library(
-    name = "policy_binding",
-    srcs = ["policy_binding.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        "//agentplane/crds:policybinding",
-        "@pypi//cdk8s",
-        "@pypi//constructs",
-    ],
+    deps = ["//cluster/cdk8s/providers/crossplane:policy_set"],
 )
 
 py_library(
     name = "identity",
     srcs = ["identity.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
+    visibility = [
+        "//agentplane/system_tests/deployment:__pkg__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
     deps = [
-        "//agentplane/crds:identity",
-        "//agentplane/crds:policybinding",
+        "//cluster/cdk8s/providers/crossplane:identity",
+        "//cluster/cdk8s/providers/crossplane:policy_binding",
         "@pypi//cdk8s",
         "@pypi//constructs",
     ],
@@ -71,11 +44,7 @@ py_library(
     name = "kubernetes_role_set",
     srcs = ["kubernetes_role_set.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        "//agentplane/crds:kubernetesroleset",
-        "@pypi//cdk8s",
-        "@pypi//constructs",
-    ],
+    deps = ["//cluster/cdk8s/providers/crossplane:kubernetes_role_set"],
 )
 
 py_library(
@@ -83,8 +52,8 @@ py_library(
     srcs = ["service_account_grant.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
-        ":kubernetes_role_set",
-        "//agentplane/crds:serviceaccountgrant",
+        "//cluster/cdk8s/providers/crossplane:kubernetes_role_set",
+        "//cluster/cdk8s/providers/crossplane:service_account_grant",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",

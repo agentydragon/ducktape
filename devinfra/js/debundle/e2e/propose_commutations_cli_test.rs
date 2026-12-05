@@ -11,39 +11,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use analysis::SequencedCause;
 use debundle_e2e_support::*;
+use graph::SequencedCause;
 use serde::Deserialize;
 use serde_json::Value;
-
-/// `globalThis.record` is a callable the analysis cannot see into, so every
-/// call to it is an opaque effect ordered only conservatively.
-const OPAQUE_SOURCE: &str = "const trace = [];\nglobalThis.record = (key) => { trace.push(key); };\nconst alpha = (globalThis.record(\"alpha\"), \"A\");\nconst beta = (globalThis.record(\"beta\"), \"B\");\nconst gamma = (globalThis.record(\"gamma\"), \"C\");\nconsole.log(alpha, beta, gamma, trace.slice().sort().join(\",\"));\nexport { alpha, beta, gamma };\n";
-const RECORD_INSTALL: &str = "globalThis.record = (key) => { trace.push(key); };";
-const OPAQUE_OUTPUT: &str = "A B C alpha,beta,gamma\n";
-
-/// `outer` holds `alpha` and `gamma`, `inner` holds `beta`: the strict S-chain
-/// `beta -> alpha` and `gamma -> beta` form a `sequenced`-only cycle between
-/// the two modules.
-fn opaque_split(pairs: Vec<CommutingStatementsContract>) -> FixtureOpts<'static> {
-    FixtureOpts::new(
-        OPAQUE_SOURCE,
-        vec![
-            logical_module_with_anon(
-                "probes/outer",
-                &[
-                    Member::new("trace"),
-                    Member::new("alpha"),
-                    Member::new("gamma"),
-                ],
-                &[RECORD_INSTALL],
-            ),
-            logical_module("probes/inner", &[Member::new("beta")]),
-        ],
-    )
-    .with_unassigned_mode(unassigned_mode_inline())
-    .with_commuting_statements("static/app", pairs)
-}
 
 const FRONTIER_SOURCE: &str = "const store = [];\nfunction read() { return store.length; }\nfunction write() { store.push(1); }\nfunction noop() {}\nconst gamma = read();\nconst beta = noop?.();\nconst alpha = write();\nconst delta = alpha;\nconsole.log(gamma, beta, alpha, delta, store.length);\n";
 
@@ -55,15 +26,10 @@ fn preserved_order_frontier_fixture(
         vec![
             logical_module(
                 "provider",
-                &[
-                    Member::new("store"),
-                    Member::new("read"),
-                    Member::new("write"),
-                    Member::new("noop"),
-                ],
+                &binding_members(["store", "read", "write", "noop"]),
             ),
-            logical_module("observer", &[Member::new("gamma"), Member::new("delta")]),
-            logical_module("mutator", &[Member::new("beta"), Member::new("alpha")]),
+            logical_module("observer", &binding_members(["gamma", "delta"])),
+            logical_module("mutator", &binding_members(["beta", "alpha"])),
         ],
     )
     .with_unassigned_mode(unassigned_mode_inline())
@@ -196,7 +162,7 @@ fn draft_pairs(report: &Value) -> Vec<CommutingStatementsContract> {
 
 #[test]
 fn sequenced_only_cycle_proposes_the_pair_the_gate_accepts() {
-    let rejected = run_rejection_fixture(opaque_split(vec![]));
+    let rejected = run_rejection_fixture_with_graphs(opaque_trace_cycle_fixture(vec![]));
     let draft_path = rejected.report_root.join("commutations.yaml");
     let report = propose_rejected(&rejected, &["--out", draft_path.to_str().unwrap()]);
 
@@ -328,8 +294,8 @@ fn sequenced_only_cycle_proposes_the_pair_the_gate_accepts() {
 
     // Positive anchor: the single-pair cut alone clears the cycle under the
     // gate and the emitted bundle preserves the entry output.
-    let fixture = run_fixture(opaque_split(vec![first_entry]));
-    assert_preserved_entry_output(&fixture, OPAQUE_OUTPUT);
+    let fixture = run_fixture_with_graphs(opaque_trace_cycle_fixture(vec![first_entry]));
+    assert_preserved_entry_output(&fixture, OPAQUE_TRACE_CYCLE_OUTPUT);
 
     let scc = only_scc(&report);
     assert_eq!(scc["verdict"], "pairs_break", "{scc:#}");
@@ -343,7 +309,7 @@ fn sequenced_only_cycle_proposes_the_pair_the_gate_accepts() {
 /// read of alpha in place.
 #[test]
 fn proposal_cut_prediction_includes_preserved_order_closure() {
-    let rejected = run_rejection_fixture(preserved_order_frontier_fixture(vec![]));
+    let rejected = run_rejection_fixture_with_graphs(preserved_order_frontier_fixture(vec![]));
     let report = propose_rejected(&rejected, &[]);
     assert_eq!(array(&report, "proposals").len(), 1, "{report:#}");
     let proposal = array(&report, "proposals")
@@ -369,7 +335,7 @@ fn proposal_cut_prediction_includes_preserved_order_closure() {
 
     let entry: CommutingStatementsContract =
         serde_json::from_value(proposal["entry"].clone()).expect("entry is a contract");
-    let applied = run_rejection_fixture(preserved_order_frontier_fixture(vec![entry]));
+    let applied = run_rejection_fixture_with_graphs(preserved_order_frontier_fixture(vec![entry]));
     let cycles = applied.cycles();
     assert!(
         cycles.iter().any(|cycle| {
@@ -405,7 +371,7 @@ fn proposal_cut_prediction_includes_preserved_order_closure() {
 /// the SCC row counts the endpoints left unproven.
 #[test]
 fn limit_keeps_the_best_proposals_and_counts_the_rest() {
-    let rejected = run_rejection_fixture(opaque_split(vec![]));
+    let rejected = run_rejection_fixture_with_graphs(opaque_trace_cycle_fixture(vec![]));
     let all = propose_rejected(&rejected, &["--all"]);
     let every = array(&all, "proposals");
     assert_eq!(every.len(), 3, "{all:#}");
@@ -436,18 +402,14 @@ fn limit_keeps_the_best_proposals_and_counts_the_rest() {
 #[test]
 fn comma_list_declarator_excerpt_is_the_declarator() {
     const SOURCE: &str = "const trace = [];\nglobalThis.record = (key) => { trace.push(key); };\nconst alpha = (globalThis.record(\"alpha\"), \"A\"),\n  beta = (globalThis.record(\"beta\"), \"B\"),\n  gamma = (globalThis.record(\"gamma\"), \"C\");\nconsole.log(alpha, beta, gamma, trace.slice().sort().join(\",\"));\nexport { alpha, beta, gamma };\n";
-    let rejected = run_rejection_fixture(
+    let rejected = run_rejection_fixture_with_graphs(
         FixtureOpts::new(
             SOURCE,
             vec![
                 logical_module_with_anon(
                     "probes/outer",
-                    &[
-                        Member::new("trace"),
-                        Member::new("alpha"),
-                        Member::new("gamma"),
-                    ],
-                    &[RECORD_INSTALL],
+                    &binding_members(["trace", "alpha", "gamma"]),
+                    &[OPAQUE_TRACE_CYCLE_INSTALL],
                 ),
                 logical_module("probes/inner", &[Member::new("beta")]),
             ],
@@ -495,14 +457,11 @@ fn comma_list_declarator_excerpt_is_the_declarator() {
 #[test]
 fn eager_cycle_needs_co_location() {
     const SOURCE: &str = "const alpha = 1;\nconst beta = alpha + 1;\nconst gamma = beta + 1;\nconsole.log(alpha, beta, gamma);\nexport { alpha, beta, gamma };\n";
-    let rejected = run_rejection_fixture(
+    let rejected = run_rejection_fixture_with_graphs(
         FixtureOpts::new(
             SOURCE,
             vec![
-                logical_module(
-                    "probes/outer",
-                    &[Member::new("alpha"), Member::new("gamma")],
-                ),
+                logical_module("probes/outer", &binding_members(["alpha", "gamma"])),
                 logical_module("probes/inner", &[Member::new("beta")]),
             ],
         )
@@ -551,20 +510,16 @@ fn eager_cycle_needs_co_location() {
 #[test]
 fn mixed_eager_cycle_never_claims_a_single_pair_cut() {
     const SOURCE: &str = "const trace = [];\nglobalThis.record = (key) => { trace.push(key); };\nconst alpha = (globalThis.record(\"alpha\"), \"A\");\nconst beta = (globalThis.record(\"beta\"), \"B\");\nconst gamma = beta.length;\nconst delta = gamma + 1;\nconsole.log(alpha, beta, gamma, delta, trace.slice().sort().join(\",\"));\nexport { alpha, beta, gamma, delta };\n";
-    let rejected = run_rejection_fixture(
+    let rejected = run_rejection_fixture_with_graphs(
         FixtureOpts::new(
             SOURCE,
             vec![
                 logical_module_with_anon(
                     "probes/outer",
-                    &[
-                        Member::new("trace"),
-                        Member::new("alpha"),
-                        Member::new("gamma"),
-                    ],
-                    &[RECORD_INSTALL],
+                    &binding_members(["trace", "alpha", "gamma"]),
+                    &[OPAQUE_TRACE_CYCLE_INSTALL],
                 ),
-                logical_module("probes/inner", &[Member::new("beta"), Member::new("delta")]),
+                logical_module("probes/inner", &binding_members(["beta", "delta"])),
             ],
         )
         .with_unassigned_mode(unassigned_mode_inline()),
@@ -591,7 +546,7 @@ fn mixed_eager_cycle_never_claims_a_single_pair_cut() {
 #[test]
 fn known_global_property_conflict_is_reported_not_proposed() {
     const SOURCE: &str = "globalThis.flag = \"first\";\nconst snapshot = globalThis.flag;\nglobalThis.flag = \"second\";\nconsole.log(snapshot, globalThis.flag);\nexport { snapshot };\n";
-    let rejected = run_rejection_fixture(
+    let rejected = run_rejection_fixture_with_graphs(
         FixtureOpts::new(
             SOURCE,
             vec![
@@ -646,7 +601,7 @@ fn duplicated_anonymous_endpoint_is_reported_without_a_selector() {
     // ticks and `beta` are opaque-call strict-chain adjacency, which a
     // premise could inert if the tick could be selected.
     const SOURCE: &str = "globalThis.record = (key) => { console.log(\"tick\", key); };\nglobalThis.record(\"tick\");\nconst beta = (globalThis.record(\"beta\"), \"B\");\nglobalThis.record(\"tick\");\nconsole.log(beta);\nexport { beta };\n";
-    let rejected = run_rejection_fixture(
+    let rejected = run_rejection_fixture_with_graphs(
         FixtureOpts::new(
             SOURCE,
             vec![logical_module("probes/inner", &[Member::new("beta")])],
@@ -662,7 +617,15 @@ fn duplicated_anonymous_endpoint_is_reported_without_a_selector() {
     for candidate in rejected_candidates {
         assert_eq!(candidate["reason"], "no_unique_selector", "{candidate:#}");
         assert_ne!(candidate["endpoint"], beta, "{candidate:#}");
-        assert!(candidate["detail"].is_string(), "{candidate:#}");
+        assert_eq!(candidate["detail"]["kind"], "synthesis", "{candidate:#}");
+        assert_eq!(
+            candidate["detail"]["reason"]["kind"], "anonymous_statement_not_unique",
+            "{candidate:#}"
+        );
+        assert_eq!(
+            candidate["detail"]["reason"]["outcome"]["outcome"]["kind"], "ambiguous",
+            "{candidate:#}"
+        );
         let pair = [candidate["a"].as_str(), candidate["b"].as_str()];
         assert!(pair.contains(&Some(beta)), "{candidate:#}");
     }
@@ -674,7 +637,7 @@ fn duplicated_anonymous_endpoint_is_reported_without_a_selector() {
 fn tree_spec_members_are_proposed_as_resolved_members() {
     let run = run_tree_graph_fixture(
         &TreeFixture {
-            chunks: &[("app", OPAQUE_SOURCE)],
+            chunks: &[("app", OPAQUE_TRACE_CYCLE_SOURCE)],
             module_roots: &[("tree", "app")],
             modules: &[
                 (

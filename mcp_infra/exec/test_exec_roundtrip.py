@@ -8,12 +8,12 @@ from __future__ import annotations
 import pytest_bazel
 from fastmcp.client import Client
 
-from agent_core.agent import Agent, AgentResult
-from agent_core.loop_control import AllowAnyToolOrTextMessage
-from agent_core.mcp_provider import MCPToolProvider
-from agent_core.testing.handlers import FinishOnTextMessageHandler
-from agent_core.testing.responses import DecoratorMock, tool_roundtrip
 from openai_utils.model import UserMessage
+from openai_utils.testing.responses import DecoratorMock, tool_roundtrip
+from skills.info_gathering.evals.agent_runtime.agent import Agent
+from skills.info_gathering.evals.agent_runtime.loop_control import AllowAnyToolOrTextMessage
+from skills.info_gathering.evals.agent_runtime.mcp_provider import MCPToolProvider
+from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
 from util.exec.models import BaseExecResult, Exited
 
 ECHO_CMD = ["/bin/echo", "-n", "hello"]
@@ -33,18 +33,18 @@ async def test_llm_exec_echo(mock_or_live, docker_exec_server) -> None:
         yield m.assistant_text("hello")
 
     async with Client(docker_exec_server) as mcp_client:
-        agent = await Agent.create(
+        capture = TextCaptureHandler()
+        agent = Agent(
             tool_provider=MCPToolProvider(mcp_client),
             client=client,
-            # Simple echo roundtrip shouldn't need more than ~3 turns; 10 is a generous safety margin.
-            handlers=[FinishOnTextMessageHandler()],
+            handlers=[capture],
             tool_policy=AllowAnyToolOrTextMessage(),
         )
         agent.process_message(
             UserMessage.text(f"Call the exec tool with cmd={ECHO_CMD!r} and return exactly the stdout.")
         )
-        res: AgentResult = await agent.run()
-        assert "hello" in (res.text or "")
+        res = await run_until_text(agent, capture)
+        assert "hello" in res
 
 
 if __name__ == "__main__":

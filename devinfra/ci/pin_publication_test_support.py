@@ -2,14 +2,14 @@ import dataclasses
 from types import SimpleNamespace
 
 from devinfra.buildbuddy.ci.bes import Invocation, Output
-from devinfra.ci.plan_releases import Release
+from devinfra.ci.release_assets import Release
 
 SOURCE = "2" * 40
 RBE = "registry/image@sha256:" + "a" * 64
 
 
 def release(pkg: str = "bbr", targets: str = "//pkg:wheel", filenames: str = "wheel.whl", flags: str = "") -> Release:
-    return Release(pkg, targets, filenames, "//pkg:test", flags, "false", "")
+    return Release(pkg, tuple(zip(targets.split(), filenames.split(), strict=True)), tests="//pkg:test", bazel_flags=flags)
 
 
 def output(target: str = "//pkg:wheel", filename: str = "wheel.whl", digest: str = "a" * 64) -> Output:
@@ -53,7 +53,7 @@ def own_build(row: Release, identity: str) -> Invocation:
         args.append("--compilation_mode=opt")
     return dataclasses.replace(
         normal([output(target, filename) for target, filename in row.assets]),
-        requested_patterns=tuple(row.targets.split()),
+        requested_patterns=tuple(target for target, _ in row.assets),
         explicit_cmd_line=(*args, ""),
     )
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
-from grafana_grafana_crds.org.integreatly.grafana import GrafanaSpecClient, GrafanaSpecExternal
+from grafana_grafana_crds.org.integreatly.grafana import Grafana, GrafanaSpec, GrafanaSpecClient, GrafanaSpecExternal
 from grafana_grafanaserviceaccount_crds.org.integreatly.grafana import (
     GrafanaServiceAccount,
     GrafanaServiceAccountSpec,
@@ -17,7 +17,6 @@ from grafana_grafanaserviceaccount_crds.org.integreatly.grafana import (
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.monitoring import grafana_instance
-from cluster.cdk8s.providers.grafana_operator.grafana import Grafana
 from cluster.cdk8s.secret_ref import SecretRef
 
 NAME = "flux-grafana-secrets"
@@ -34,11 +33,12 @@ def chart(app: App) -> Chart:
         chart,
         "grafana",
         metadata=ApiObjectMetadata(name=_GRAFANA, namespace=_NAMESPACE),
-        external=GrafanaSpecExternal(
-            url=f"http://{grafana_instance.SERVICE.fqdn}:{grafana_instance.SERVICE.port.number}",
-            tenant_namespace=_NAMESPACE,
+        spec=GrafanaSpec(
+            external=GrafanaSpecExternal(
+                url=f"http://{grafana_instance.SERVICE.authority}", tenant_namespace=_NAMESPACE
+            ),
+            client=GrafanaSpecClient(use_kube_auth=True),
         ),
-        client=GrafanaSpecClient(use_kube_auth=True),
     )
     GrafanaServiceAccount(
         chart,
@@ -53,20 +53,19 @@ def chart(app: App) -> Chart:
     return chart
 
 
-def flux_annotations(chart: Chart, directory: RenderedDirectory, grafana_operator: Kustomization) -> Kustomization:
+def flux_annotations(
+    chart: Chart,
+    directory: RenderedDirectory,
+    grafana_operator: Kustomization,
+    *,
+    health_checks: list[KustomizationSpecHealthChecks],
+) -> Kustomization:
     return flux_kustomization(
         chart,
         NAME,
         directory,
         wait=None,
-        health_checks=[
-            KustomizationSpecHealthChecks(
-                api_version="grafana.integreatly.org/v1beta1",
-                kind="GrafanaServiceAccount",
-                name=_ACCOUNT,
-                namespace=_NAMESPACE,
-            )
-        ],
+        health_checks=health_checks,
         timeout="5m",
         depends_on=flux_kustomization_depends_on_many(grafana_operator),
     )

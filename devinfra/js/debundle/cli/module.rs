@@ -3,7 +3,7 @@
 //! `debundle modules delete --force` verb removes a non-empty module.
 //!
 //! Both verbs run the unified realizability gate through
-//! [`crate::edit_gate::Gate::check`] against the
+//! [`edit_gate::Gate::check`] against the
 //! **post-edit** assignment before touching the filesystem. The gate
 //! borrows the chunk's canonical topology from a `DependencyGraphInput`,
 //! builds the post-edit `ModuleAssignment`
@@ -27,19 +27,23 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args as ClapArgs;
+use command_output::infallible;
 use graph_provenance::VerifiedGraphSourceContext;
-use peel::OutputFormat;
-use spec::{LogicalModule, MemberSelectorSpec};
+use spec::LogicalModule;
+use spec::member_selectors::MemberSelectorSpec;
 use spec_modules::{
     coalesce_source_match_claims, collect_module_files, is_module_yaml, module_path_from_file,
     read_module_file as read_module,
 };
 use yaml_edit::write_yaml_atomic;
 
-use crate::binding::load_module_docs;
-use crate::candidate_assessment::CandidateEffectAssessmentArgs;
-use crate::edit_gate::{GraphEditArgs, PostEditSpec, post_delete_spec, post_edit_spec_from_docs};
-use crate::outcome::{GateOutcome, MutationOutcome, emit_gate_rejection_json, print_outcome_json};
+use candidate_assessment::CandidateEffectAssessmentArgs;
+use edit_gate::{
+    GraphEditArgs, ModuleDocs, PostEditSpec, load_module_docs, post_delete_spec,
+    post_edit_spec_from_docs,
+};
+use graph_edit::{CandidateDocs, EditCheck, EditPlan, GraphEdit, OutcomeRule};
+use outcome::{MutationAction, MutationOutcome, MutationVerb, report_edit};
 
 #[derive(Debug, ClapArgs)]
 pub struct MergeArgs {
@@ -147,17 +151,6 @@ pub enum MergeConflict {
     },
 }
 
-impl MergeSummary {
-    /// Render the one-line stdout summary.
-    pub fn summary_line(&self) -> String {
-        format!(
-            "merged {} source(s) into {}",
-            self.merged_sources.len(),
-            self.target.display()
-        )
-    }
-}
-
 /// Top-level `debundle modules delete` argument shape.
 #[derive(Debug, ClapArgs)]
 pub struct DeleteArgs {
@@ -181,50 +174,44 @@ pub struct DeleteArgs {
     pub force: bool,
 }
 
-/// Summary returned by [`delete_modules`].
-#[derive(Debug, Clone)]
-pub struct DeleteSummary {
-    /// Absolute paths of the YAML files that were deleted (or, in
-    /// `dry-run` mode, would have been deleted).
-    pub deleted: Vec<PathBuf>,
-    /// Whether the call was a dry-run (no files were actually
-    /// touched). When `true`, `deleted` lists the would-be paths.
-    pub dry_run: bool,
-}
-
-impl DeleteSummary {
-    /// Render the one-line stdout summary.
-    pub fn summary_line(&self) -> String {
-        if self.dry_run {
-            format!("dry-run: would delete {} file(s)", self.deleted.len())
-        } else {
-            format!("deleted {} file(s)", self.deleted.len())
-        }
-    }
-}
-
 /// Public entry point for the merge verb. Used by the top-level
 /// `debundle modules merge` command.
 ///
 /// Validation contract (per docs/cli.md § "Validate-by-default"):
 ///
 /// * Default: run the realizability gate against the post-merge
-///   assignment. Accept and splice if `Verdict::Realizable`; reject
-///   and exit non-zero with the same `render_cycle_summary`
-///   diagnostic the pipeline prints if `Verdict::Unrealizable`.
+///   assignment. Accept and splice if `RealizabilityVerdict::is_realizable`;
+///   otherwise reject and exit non-zero with the same `render_cycle_summary`
+///   diagnostic the pipeline prints.
 /// * `--dry-run`: run the gate but do not modify any file.
 /// * `--no-verify`: skip the gate for a single merge; rejected with `--batch`.
 pub fn run_merge(
+    output: &mut dyn std::io::Write,
+    stderr: &mut (dyn std::io::Write + Send),
     merge: MergeArgs,
     source_context: Option<&VerifiedGraphSourceContext>,
     analysis_engine_sha256: &'static str,
 ) -> Result<()> {
-    if merge.edit.no_verify {
-        eprintln!(
-            "warning: --no-verify skips the realizability gate; the merge YAML splice will \
-             not be re-checked for cross-module cycles."
-        );
-    }
+    let format = merge.edit.format;
+    let report = merge_report(stderr, merge, source_context, analysis_engine_sha256);
+    report_edit(
+        output,
+        stderr,
+        MutationVerb::Merge,
+        format,
+        report,
+        MergeReport::outcome,
+        infallible(|report: &MergeReport, text| text.push_str(&report.text_line())),
+    )
+}
+
+fn merge_report(
+    stderr: &mut (dyn std::io::Write + Send),
+    merge: MergeArgs,
+    source_context: Option<&VerifiedGraphSourceContext>,
+    analysis_engine_sha256: &'static str,
+) -> Result<MergeReport> {
+    merge.edit.warn_no_verify(stderr, "the merge YAML splice")?;
     let gate = merge.edit.gate(source_context)?;
     let is_batch = merge.batch.is_some();
     let modules_root = if is_batch {
@@ -250,111 +237,150 @@ pub fn run_merge(
             plan_merge(&modules_root, &request.target, &sources)
         })
         .collect::<Result<Vec<_>>>()?;
-    let effect_context = merge
-        .effect_assessment
-        .resolve(&merge.edit, source_context)?;
-    let (candidate_docs, effect_relocation_assessment) =
-        if let Some(context) = effect_context.as_ref() {
-            let docs = post_merge_docs(&modules_root, &plans)?;
-            let candidate_modules = docs
-                .iter()
-                .map(|(module_path, (_, doc))| (module_path.clone(), doc.clone()))
-                .collect();
-            let assessment = context.assess(
-                &merge.edit.modules_root,
-                &candidate_modules,
-                analysis_engine_sha256,
-            )?;
-            (Some(docs), Some(assessment))
-        } else {
-            (None, None)
-        };
-    let validation = if let Some(docs) = candidate_docs.as_ref() {
-        gate.check(&modules_root, || {
-            post_edit_spec_from_docs(docs, &BTreeSet::new())
+    let effect_context =
+        merge
+            .effect_assessment
+            .resolve(&merge.edit, source_context, analysis_engine_sha256)?;
+    let documents = effect_context
+        .is_some()
+        .then(|| post_merge_docs(&modules_root, &plans))
+        .transpose()?;
+    let targets: Vec<_> = plans
+        .iter()
+        .map(|plan| plan.summary.target.display().to_string())
+        .collect();
+    // A batch may be empty; only a single merge reports its source count.
+    let merged_sources = plans
+        .first()
+        .map_or(0, |plan| plan.summary.merged_sources.len());
+    let edit = GraphEdit {
+        verb: MutationVerb::Merge,
+        modules_root: &modules_root,
+        dry_run: merge.edit.dry_run,
+        check: EditCheck::Claims(gate),
+        assessment: effect_context.as_ref(),
+    }
+    .run(
+        stderr,
+        MergeEdit {
+            modules_root: &modules_root,
+            plans,
+            documents,
+            deleted: BTreeSet::new(),
+        },
+        OutcomeRule::Write,
+    )?;
+    Ok(if is_batch {
+        MergeReport::Batch(MergeBatchOutcome {
+            outcome: edit.outcome,
+            targets,
+            effect_relocation_assessment: edit.effect_relocation_assessment,
         })
     } else {
-        gate.check(&modules_root, || post_merge_spec(&modules_root, &plans))
-    };
-    if let Err(err) = validation {
-        emit_gate_rejection_json("merge", merge.edit.format, &err);
-        return Err(err);
-    }
-    if !merge.edit.dry_run {
-        // Every target is written before any source is deleted. Per-file writes
-        // are atomic; this is not a crash-atomic multi-file transaction.
-        for plan in &plans {
-            plan.write_target()?;
-        }
-        for plan in &plans {
-            for source in &plan.summary.merged_sources {
-                fs::remove_file(source)
-                    .with_context(|| format!("deleting merged source {}", source.display()))?;
-            }
-        }
-    }
-    let action = if merge.edit.dry_run {
-        "dry-run"
-    } else {
-        "applied"
-    };
-    let outcome = MutationOutcome::ownership_edit(
-        "merge",
-        action,
-        gate.outcome(),
-        effect_relocation_assessment.as_ref(),
-        plans
-            .iter()
-            .map(|p| p.summary.target.display().to_string())
-            .collect(),
-        plans
-            .iter()
-            .flat_map(|p| &p.summary.merged_sources)
-            .map(|p| p.display().to_string())
-            .collect(),
-    );
-    outcome.warn_if_unassessed_write();
-    match OutputFormat::resolve(merge.edit.format) {
-        OutputFormat::Text => {
-            if is_batch {
-                println!("{action}: {} merge target(s)", plans.len());
-                return Ok(());
-            }
-            let summary = &plans[0].summary;
-            if merge.edit.dry_run {
-                println!(
-                    "dry-run: would merge {} source(s) into {}",
-                    summary.merged_sources.len(),
-                    summary.target.display()
-                );
-            } else {
-                println!("{}", summary.summary_line());
-            }
-        }
-        format if is_batch => {
-            let targets = plans
-                .iter()
-                .map(|p| p.summary.target.display().to_string())
-                .collect();
-            print_outcome_json(
-                &MergeBatchOutcome {
-                    outcome,
-                    targets,
-                    effect_relocation_assessment,
-                },
-                format,
-            )?;
-        }
-        format => print_outcome_json(
-            &MergeOutcome {
-                outcome,
-                target: plans[0].summary.target.display().to_string(),
-                effect_relocation_assessment,
+        MergeReport::Single {
+            report: MergeOutcome {
+                outcome: edit.outcome,
+                target: targets.into_iter().next().expect("one merge plan"),
+                effect_relocation_assessment: edit.effect_relocation_assessment,
             },
-            format,
-        )?,
+            merged_sources,
+        }
+    })
+}
+
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum MergeReport {
+    Single {
+        #[serde(flatten)]
+        report: MergeOutcome,
+        /// Text output only.
+        #[serde(skip)]
+        merged_sources: usize,
+    },
+    Batch(MergeBatchOutcome),
+}
+
+impl MergeReport {
+    fn outcome(&self) -> &MutationOutcome {
+        match self {
+            Self::Single { report, .. } => &report.outcome,
+            Self::Batch(batch) => &batch.outcome,
+        }
     }
-    Ok(())
+
+    fn text_line(&self) -> String {
+        match self {
+            Self::Single {
+                report,
+                merged_sources,
+            } if report.outcome.action == MutationAction::DryRun => format!(
+                "dry-run: would merge {merged_sources} source(s) into {}",
+                report.target
+            ),
+            Self::Single {
+                report,
+                merged_sources,
+            } => format!("merged {merged_sources} source(s) into {}", report.target),
+            Self::Batch(batch) => format!(
+                "{}: {} merge target(s)",
+                batch.outcome.action,
+                batch.targets.len()
+            ),
+        }
+    }
+}
+
+/// A merge's file plan: every target is written before any source is
+/// deleted. Per-file writes are atomic; this is not a crash-atomic
+/// multi-file transaction.
+struct MergeEdit<'a> {
+    modules_root: &'a Path,
+    plans: Vec<MergePlan>,
+    /// Built only for a candidate assessment.
+    documents: Option<ModuleDocs>,
+    deleted: BTreeSet<String>,
+}
+
+impl EditPlan for MergeEdit<'_> {
+    fn documents(&self) -> Option<CandidateDocs<'_>> {
+        self.documents.as_ref().map(|docs| CandidateDocs {
+            docs,
+            deleted: &self.deleted,
+        })
+    }
+
+    fn post_spec(&self) -> Result<PostEditSpec> {
+        match self.documents() {
+            Some(candidate) => candidate.post_spec(),
+            None => post_merge_spec(self.modules_root, &self.plans),
+        }
+    }
+
+    fn write(self, dry_run: bool) -> Result<(Vec<String>, Vec<String>)> {
+        if !dry_run {
+            for plan in &self.plans {
+                plan.write_target()?;
+            }
+            for plan in &self.plans {
+                for source in &plan.summary.merged_sources {
+                    fs::remove_file(source)
+                        .with_context(|| format!("deleting merged source {}", source.display()))?;
+                }
+            }
+        }
+        Ok((
+            self.plans
+                .iter()
+                .map(|plan| plan.summary.target.display().to_string())
+                .collect(),
+            self.plans
+                .iter()
+                .flat_map(|plan| &plan.summary.merged_sources)
+                .map(|source| source.display().to_string())
+                .collect(),
+        ))
+    }
 }
 
 /// The complete prospective edit. Preview and the gate inspect this exact
@@ -613,7 +639,7 @@ fn plan_merge(modules_root: &Path, target: &Path, sources: &[&Path]) -> Result<M
         }
         // `members:`, `source_matches:`, and `anonymous_statements:` are all
         // claims; dropping any of them with the deleted source would silently
-        // unclaim their source_units on the next `debundle run`. `annotations:` are
+        // unclaim their source_units on the next `debundle-run`. `annotations:` are
         // keyed by readable binding name, so conflicting duplicate metadata
         // must be rejected rather than overwritten.
         target_module.members.extend(src_module.members);
@@ -671,14 +697,10 @@ fn plan_merge(modules_root: &Path, target: &Path, sources: &[&Path]) -> Result<M
 ///
 /// Validation contract (per docs/cli.md § "Validate-by-default"):
 ///
-/// * Default: refuse the deletion of a module that still has members
-///   or anonymous statements. For empty deletions, no gate run is
-///   needed — the assignment doesn't change.
-/// * `--force`: override the non-empty check. For non-empty
-///   deletions the realizability gate runs against the post-delete
-///   assignment (every binding previously owned by a deleted module
-///   falls back to residual); an `Unrealizable` verdict rejects the
-///   deletion.
+/// * Default: refuse deletion of a module with claims or annotations.
+///   Check the final owner universe and priority even for empty owners.
+/// * `--force`: allow claims to fall back to residual. The final assignment
+///   must still pass the gate.
 /// * `--dry-run`: run the gate but do not delete any file.
 /// * `--no-verify`: skip the gate; delete unconditionally.
 ///
@@ -688,16 +710,39 @@ fn plan_merge(modules_root: &Path, target: &Path, sources: &[&Path]) -> Result<M
 /// best-effort atomic (collect-then-remove) but cannot roll back a
 /// partial removal if the filesystem fails midway.
 pub fn run_delete(
+    output: &mut dyn std::io::Write,
+    stderr: &mut (dyn std::io::Write + Send),
     args: DeleteArgs,
     source_context: Option<&VerifiedGraphSourceContext>,
     analysis_engine_sha256: &'static str,
 ) -> Result<()> {
-    if args.edit.no_verify {
-        eprintln!(
-            "warning: --no-verify skips the realizability gate; the deletion will not be \
-             re-checked for cross-module cycles."
-        );
-    }
+    let format = args.edit.format;
+    let report = delete_report(stderr, args, source_context, analysis_engine_sha256);
+    report_edit(
+        output,
+        stderr,
+        MutationVerb::Delete,
+        format,
+        report,
+        |report: &DeleteOutcome| &report.outcome,
+        infallible(|report: &DeleteOutcome, text| {
+            let deleted = report.outcome.files_deleted.len();
+            text.push_str(&if report.outcome.action == MutationAction::DryRun {
+                format!("dry-run: would delete {deleted} file(s)")
+            } else {
+                format!("deleted {deleted} file(s)")
+            })
+        }),
+    )
+}
+
+fn delete_report(
+    stderr: &mut (dyn std::io::Write + Send),
+    args: DeleteArgs,
+    source_context: Option<&VerifiedGraphSourceContext>,
+    analysis_engine_sha256: &'static str,
+) -> Result<DeleteOutcome> {
+    args.edit.warn_no_verify(stderr, "the deletion")?;
 
     let paths_abs: Vec<PathBuf> = args
         .paths
@@ -713,9 +758,7 @@ pub fn run_delete(
         }
     }
 
-    // Classify each module: empty (no claims, annotations, or anonymous
-    // statements) vs non-empty. Required for the `--force` check and the
-    // empty-fast-path gate.
+    // Empty modules need no --force, but still change the checked owner universe.
     let mut non_empty: Vec<(PathBuf, usize, bool)> = Vec::new();
     for p in &paths_abs {
         let module = read_module(p)?;
@@ -745,85 +788,80 @@ pub fn run_delete(
         );
     }
 
-    let effect_context = args.effect_assessment.resolve(&args.edit, source_context)?;
-    let (candidate_docs, deleted_module_paths, effect_paths_abs, effect_relocation_assessment) =
-        if let Some(context) = effect_context.as_ref() {
-            let docs = load_module_docs(&args.edit.modules_root)?;
-            let delete_plan = resolve_delete_plan(&docs, &paths_abs)?;
-            let candidate_modules = docs
-                .iter()
-                .filter(|(module_path, _)| !delete_plan.module_paths.contains(*module_path))
-                .map(|(module_path, (_, doc))| (module_path.clone(), doc.clone()))
-                .collect();
-            let assessment = context.assess(
-                &args.edit.modules_root,
-                &candidate_modules,
-                analysis_engine_sha256,
-            )?;
-            (
-                Some(docs),
-                Some(delete_plan.module_paths),
-                Some(delete_plan.entry_paths),
-                Some(assessment),
-            )
-        } else {
-            (None, None, None, None)
-        };
-    let delete_paths = effect_paths_abs.as_deref().unwrap_or(&paths_abs);
-
-    // Realizability gate. The all-empty fast path is a structural
-    // no-op (an empty module owns no bindings and contributes no
-    // anonymous statements, so removing it leaves the assignment
-    // unchanged). For non-empty `--force` deletions we run the full
-    // gate against the post-delete assignment.
-    let gate_outcome = if non_empty.is_empty() {
-        GateOutcome::NotRequired
-    } else {
-        let gate = args.edit.gate(source_context)?;
-        let validation = if let (Some(docs), Some(deleted_module_paths)) =
-            (candidate_docs.as_ref(), deleted_module_paths.as_ref())
-        {
-            gate.check(&args.edit.modules_root, || {
-                post_edit_spec_from_docs(docs, deleted_module_paths)
-            })
-        } else {
-            gate.check(&args.edit.modules_root, || {
-                post_delete_spec(&args.edit.modules_root, delete_paths)
-            })
-        };
-        if let Err(err) = validation {
-            emit_gate_rejection_json("delete", args.edit.format, &err);
-            return Err(err);
+    let effect_context =
+        args.effect_assessment
+            .resolve(&args.edit, source_context, analysis_engine_sha256)?;
+    let edit = if effect_context.is_some() {
+        let docs = load_module_docs(&args.edit.modules_root)?;
+        let plan = resolve_delete_plan(&docs, &paths_abs)?;
+        DeleteEdit {
+            modules_root: &args.edit.modules_root,
+            paths: plan.entry_paths,
+            documents: Some((docs, plan.module_paths)),
         }
-        gate.outcome()
+    } else {
+        DeleteEdit {
+            modules_root: &args.edit.modules_root,
+            paths: paths_abs,
+            documents: None,
+        }
     };
-
-    let summary = delete_modules(delete_paths, args.edit.dry_run)?;
-    let delete_outcome = DeleteOutcome {
-        outcome: MutationOutcome::ownership_edit(
-            "delete",
-            if summary.dry_run {
-                "dry-run"
-            } else {
-                "applied"
-            },
-            gate_outcome,
-            effect_relocation_assessment.as_ref(),
-            Vec::new(),
-            summary
-                .deleted
-                .iter()
-                .map(|p| p.display().to_string())
-                .collect(),
-        ),
-        effect_relocation_assessment,
-    };
-    delete_outcome.outcome.warn_if_unassessed_write();
-    match OutputFormat::resolve(args.edit.format) {
-        OutputFormat::Text => println!("{}", summary.summary_line()),
-        format => print_outcome_json(&delete_outcome, format)?,
+    // Even empty owners appear in entry fanout and the declared priority.
+    // The check validates their removal and stages the priority update.
+    let edit = GraphEdit {
+        verb: MutationVerb::Delete,
+        modules_root: &args.edit.modules_root,
+        dry_run: args.edit.dry_run,
+        check: EditCheck::Claims(args.edit.gate(source_context)?),
+        assessment: effect_context.as_ref(),
     }
-    Ok(())
+    .run(stderr, edit, OutcomeRule::Write)?;
+    Ok(DeleteOutcome {
+        outcome: edit.outcome,
+        effect_relocation_assessment: edit.effect_relocation_assessment,
+    })
+}
+
+/// A deletion's file plan. With an assessment, `paths` are the physical
+/// entries [`resolve_delete_plan`] mapped to the candidate's logical modules.
+struct DeleteEdit<'a> {
+    modules_root: &'a Path,
+    paths: Vec<PathBuf>,
+    /// Candidate documents and deleted logical modules, built only for an
+    /// assessment.
+    documents: Option<(ModuleDocs, BTreeSet<String>)>,
+}
+
+impl EditPlan for DeleteEdit<'_> {
+    fn documents(&self) -> Option<CandidateDocs<'_>> {
+        self.documents
+            .as_ref()
+            .map(|(docs, deleted)| CandidateDocs { docs, deleted })
+    }
+
+    fn post_spec(&self) -> Result<PostEditSpec> {
+        match self.documents() {
+            Some(candidate) => candidate.post_spec(),
+            None => post_delete_spec(self.modules_root, &self.paths),
+        }
+    }
+
+    /// Best-effort atomic (collect-then-remove), but cannot roll back a
+    /// partial removal if the filesystem fails midway.
+    fn write(self, dry_run: bool) -> Result<(Vec<String>, Vec<String>)> {
+        if !dry_run {
+            for path in &self.paths {
+                fs::remove_file(path).with_context(|| format!("deleting {}", path.display()))?;
+            }
+        }
+        Ok((
+            Vec::new(),
+            self.paths
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect(),
+        ))
+    }
 }
 
 /// A requested assessment resolves each path to one physical directory entry,
@@ -904,30 +942,6 @@ fn directory_entry_identity(path: &Path) -> Result<PathBuf> {
         )
     })?;
     Ok(parent.join(filename))
-}
-
-/// Delete the given absolute paths (or, in `dry_run` mode, simply
-/// return what would be deleted).
-///
-/// The caller is responsible for resolving relative paths and for
-/// the empty/non-empty + gate decision; this function is the
-/// filesystem half of `run_delete`.
-pub fn delete_modules(paths: &[PathBuf], dry_run: bool) -> Result<DeleteSummary> {
-    if dry_run {
-        return Ok(DeleteSummary {
-            deleted: paths.to_vec(),
-            dry_run: true,
-        });
-    }
-    let mut deleted: Vec<PathBuf> = Vec::new();
-    for p in paths {
-        fs::remove_file(p).with_context(|| format!("deleting {}", p.display()))?;
-        deleted.push(p.clone());
-    }
-    Ok(DeleteSummary {
-        deleted,
-        dry_run: false,
-    })
 }
 
 fn resolve_module_file(root: &Path, path: &Path) -> PathBuf {

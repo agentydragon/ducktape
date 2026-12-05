@@ -1,24 +1,24 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
-import { MantineProvider } from "@mantine/core";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import { IdentitySchema, PolicyBindingSchema, type Identity } from "../../../policy/v1/policy_service_pb";
 import { IdentityPage } from "./identity_page";
 
-const mocks = vi.hoisted(() => ({ identities: vi.fn(), resources: vi.fn(), remove: vi.fn() }));
+const mocks = vi.hoisted(() => ({ identities: vi.fn(), resources: vi.fn(), remove: vi.fn(), check: vi.fn() }));
+vi.mock("../sandboxes/live", () => ({
+  useRequiredSandboxesLive: () => ({ snapshot: [] }),
+  sandboxInventoryFresh: () => true,
+}));
 vi.mock("../policy/watch", () => ({ useIdentities: mocks.identities, usePolicyResources: mocks.resources }));
-vi.mock("../bindings/credential_watch", () => ({ useCredentialMetadata: () => new Map() }));
-vi.mock("./client", () => ({ deleteIdentity: mocks.remove }));
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-let root: ReturnType<typeof createRoot>;
+vi.mock("../egress/credential_watch", () => ({ useCredentialMetadata: () => new Map() }));
+vi.mock("./client", () => ({ deleteIdentity: mocks.remove, checkIdentityDelete: mocks.check }));
 let container: HTMLDivElement;
 afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   vi.clearAllMocks();
 });
 
@@ -43,17 +43,10 @@ async function render(
 ) {
   mocks.identities.mockReturnValue({ identities: [subject], error: null });
   mocks.resources.mockReturnValue({ resources: { bindings, sets: [] }, error: null });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () =>
-    root.render(
-      <MantineProvider env="test">
-        <MemoryRouter>
-          <IdentityPage name={subject.identity!.name} onBack={() => {}} onDeleted={onDeleted} />
-        </MemoryRouter>
-      </MantineProvider>
-    )
+  container = await renderWithMantine(
+    <MemoryRouter>
+      <IdentityPage name={subject.identity!.name} onBack={() => {}} onDeleted={onDeleted} />
+    </MemoryRouter>
   );
 }
 function deleteButton(): HTMLButtonElement {
@@ -61,8 +54,14 @@ function deleteButton(): HTMLButtonElement {
   if (!found) throw new Error("no Delete identity button");
   return found;
 }
+function confirmButton(): HTMLButtonElement {
+  const found = [...document.querySelectorAll("button")].find((item) => item.textContent === "Delete");
+  if (!found) throw new Error("no Delete confirm button");
+  return found;
+}
 function referencing(): string[] {
-  return [...container.querySelectorAll("[aria-label='References to this identity'] li")].map(
+  // The confirm modal renders its refusal in a portal outside the page container.
+  return [...document.querySelectorAll("[aria-label='References to this identity'] li")].map(
     (item) => item.textContent ?? ""
   );
 }
@@ -75,34 +74,38 @@ it("watches the bindings naming the identity, fenced by its UID", async () => {
   );
 });
 
-it("deletes an unreferenced identity after confirmation", async () => {
+it("deletes an identity the Policy Controller would accept, after confirmation", async () => {
+  mocks.check.mockResolvedValue({ case: "allowed" });
   mocks.remove.mockResolvedValue({ case: "deleted" });
   const subject = identity("unreferenced-identity");
   await render(subject);
-  expect(deleteButton().disabled).toBe(false);
   await act(async () => deleteButton().click());
-  const confirm = [...document.querySelectorAll("button")].find((item) => item.textContent === "Delete");
-  await act(async () => confirm!.click());
+  expect(mocks.check).toHaveBeenCalledWith(subject);
+  expect(mocks.remove).not.toHaveBeenCalled();
+  await act(async () => confirmButton().click());
   expect(mocks.remove).toHaveBeenCalledWith(subject);
   expect(onDeleted).toHaveBeenCalled();
 });
 
-it("refuses to delete a referenced identity and names what references it", async () => {
-  const subject = identity("referenced-identity");
-  await render(subject, [
-    binding("own-launch", "referenced-identity", "uid-referenced-identity"),
-    binding("standing-grant", "referenced-identity", null),
-  ]);
-  expect(deleteButton().disabled).toBe(true);
-  expect(referencing()).toEqual(["PolicyBinding standing-grant"]);
+it.each([
+  [
+    "a referenced identity, naming the references",
+    { case: "referenced", references: [{ kind: "WorkloadCredential", name: "fake-workloads/standing-agent" }] },
+    ["WorkloadCredential fake-workloads/standing-agent"],
+  ],
+  ["a git-origin identity", { case: "failed", error: "Identity is managed by Flux" }, []],
+])("withholds the confirm for %s when the dry run refuses", async (_, refusal, named) => {
+  mocks.check.mockResolvedValue(refusal);
+  await render(identity("refused-identity"));
+  expect(deleteButton().disabled).toBe(false);
+  await act(async () => deleteButton().click());
+  expect(confirmButton().disabled).toBe(true);
+  expect(referencing()).toEqual(named);
+  expect(mocks.remove).not.toHaveBeenCalled();
 });
 
-it("keeps a git-origin identity read-only", async () => {
-  await render(identity("git-origin-identity", { "kustomize.toolkit.fluxcd.io/name": "fake-kustomization" }));
-  expect(deleteButton().disabled).toBe(true);
-});
-
-it("names what the Policy Controller cites when it refuses a delete the view allowed", async () => {
+it("names what the Policy Controller cites when it refuses a delete the dry run allowed", async () => {
+  mocks.check.mockResolvedValue({ case: "allowed" });
   mocks.remove.mockResolvedValue({
     case: "referenced",
     references: [
@@ -112,8 +115,7 @@ it("names what the Policy Controller cites when it refuses a delete the view all
   });
   await render(identity("unreferenced-identity"));
   await act(async () => deleteButton().click());
-  const confirm = [...document.querySelectorAll("button")].find((item) => item.textContent === "Delete");
-  await act(async () => confirm!.click());
+  await act(async () => confirmButton().click());
   expect(onDeleted).not.toHaveBeenCalled();
   expect(referencing()).toEqual([
     "PolicyBinding created-meanwhile",

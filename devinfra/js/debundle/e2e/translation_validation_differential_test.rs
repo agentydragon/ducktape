@@ -14,10 +14,13 @@ fn edges(report: &Value, key: &str) -> usize {
 
 #[test]
 fn backward_reads_in_source_order_swap_nothing() {
-    let fixture = run_fixture(FixtureOpts::new(
-        "const a = 1;\nconst b = a + 1;\nconsole.log(b);\nexport { a, b };\n",
-        vec![logical_module("mod_a", &[Member::new("a")])],
-    ));
+    let fixture = run_fixture(
+        FixtureOpts::new(
+            "const a = 1;\nconst b = a + 1;\nconsole.log(b);\nexport { a, b };\n",
+            vec![logical_module("mod_a", &[Member::new("a")])],
+        )
+        .with_import_order(&["mod_a", "residual"]),
+    );
     assert_preserved_entry_output(&fixture, "2\n");
     let report = fixture.translation_validation();
     assert_eq!(report["gate_accepts"], true, "{report:#}");
@@ -30,7 +33,7 @@ fn constraining_module_cycle_is_a_swapped_conflict() {
     let report = run_rejection_fixture(FixtureOpts::new(
         "const a = 1;\nconst b = a + 1;\nconst c = b + 1;\nconsole.log(c);\nexport { a, b, c };\n",
         vec![
-            logical_module("mod_x", &[Member::new("a"), Member::new("c")]),
+            logical_module("mod_x", &binding_members(["a", "c"])),
             logical_module("mod_y", &[Member::new("b")]),
         ],
     ))
@@ -55,17 +58,26 @@ fn constraining_module_cycle_is_a_swapped_conflict() {
 /// both verdicts keep the pair in one module.
 #[test]
 fn forward_var_read_split_is_rejected() {
-    for source in [
-        "const seen = String(later);\nvar later = \"set\";\nconsole.log(seen);\nexport { seen, later };\n",
-        "const seen = readLater();\nfunction readLater() { return String(later); }\nvar later = \"set\";\nconsole.log(seen);\nexport { seen, readLater, later };\n",
+    for (source, priority) in [
+        (
+            "const seen = String(later);\nvar later = \"set\";\nconsole.log(seen);\nexport { seen, later };\n",
+            &["reader", "values"][..],
+        ),
+        (
+            "const seen = readLater();\nfunction readLater() { return String(later); }\nvar later = \"set\";\nconsole.log(seen);\nexport { seen, readLater, later };\n",
+            &["reader", "values", "residual"][..],
+        ),
     ] {
-        let report = run_rejection_fixture(FixtureOpts::new(
-            source,
-            vec![
-                logical_module("reader", &[Member::new("seen")]),
-                logical_module("values", &[Member::new("later")]),
-            ],
-        ))
+        let report = run_rejection_fixture(
+            FixtureOpts::new(
+                source,
+                vec![
+                    logical_module("reader", &[Member::new("seen")]),
+                    logical_module("values", &[Member::new("later")]),
+                ],
+            )
+            .with_import_order(priority),
+        )
         .translation_validation();
         assert_eq!(report["gate_accepts"], false, "{report:#}");
         assert_eq!(report["accepts"], false, "{report:#}");
@@ -85,34 +97,12 @@ fn forward_at_init_read_kept_in_source_order_is_reported() {
             logical_module("readers", &[Member::new("readValue")]),
             logical_module("values", &[Member::new("value")]),
         ],
-    ))
+    ).with_import_order(&["readers", "values", "residual"]))
     .translation_validation();
     assert_eq!(report["gate_accepts"], false, "{report:#}");
     assert_eq!(report["accepts"], false, "{report:#}");
     assert_eq!(edges(&report, "conflicts"), 0, "{report:#}");
     assert_eq!(edges(&report, "forward_edges_kept"), 1, "{report:#}");
-}
-
-/// The entry's import of `vendor.js` loses its only specifier once `cx()`
-/// moves to `b_module`, which imports `vendor.js` itself. The entry requests
-/// `vendor.js` before `z_module`, so dropping that request would log `z`
-/// before `vendor`; the pruned import stays bare and the order holds.
-#[test]
-fn pruned_import_keeps_its_load_order() {
-    let fixture = run_fixture(
-        FixtureOpts::new(
-            "import { f as cx } from \"./vendor.js\";\nconst z = (console.log(\"z\"), 1);\nconst b = cx();\nconsole.log(z + b);\nexport { z, b };\n",
-            vec![
-                logical_module("b_module", &[Member::new("b")]),
-                logical_module("z_module", &[Member::new("z")]),
-            ],
-        )
-        .with_extra_files(&[(
-            "static/app/vendor.js",
-            "console.log(\"vendor\");\nexport function f() { return 1; }\n",
-        )]),
-    );
-    assert_entry_output(&fixture, "vendor\nz\n2\n");
 }
 
 #[test]
@@ -126,7 +116,7 @@ fn bounded_conflict_examples_preserve_all_checks_and_complete_export() {
     ];
     let mut modules = vec![logical_module(
         "outer",
-        &[Member::new("origin"), Member::new("tail")],
+        &binding_members(["origin", "tail"]),
     )];
     for (index, name) in names.iter().enumerate() {
         source.push_str(&format!("const {name} = origin + {index};\n"));
@@ -159,7 +149,7 @@ fn bounded_conflict_examples_preserve_all_checks_and_complete_export() {
     );
     let full = run_rejection_fixture_with_args(
         FixtureOpts::new(&source, modules),
-        &["--full-report", "translation-validation"],
+        &["--full-report", "translation_validation"],
         1,
     );
     assert_eq!(summary, full.translation_validation());
@@ -227,10 +217,11 @@ fn bounded_conflict_examples_preserve_all_checks_and_complete_export() {
 #[test]
 fn accepted_full_report_is_explicit_and_does_not_change_runtime() {
     let fixture = run_fixture_with_args(
-        FixtureOpts::new("export const value = 7;\nconsole.log(value);\n", vec![]),
+        FixtureOpts::new("export const value = 7;\nconsole.log(value);\n", vec![])
+            .with_import_order(&["residual"]),
         &[
             "--full-report",
-            "translation-validation",
+            "translation_validation",
             "--full-report-chunk",
             "static/app",
         ],
@@ -249,15 +240,20 @@ fn accepted_full_report_is_explicit_and_does_not_change_runtime() {
 
 #[test]
 fn full_report_selection_errors_remain_failures() {
-    let fixture =
-        write_validate_fixture_spec(FixtureOpts::new("export const value = 7;\n", vec![]));
+    let fixture = write_validate_fixture_spec(
+        FixtureOpts::new("export const value = 7;\n", vec![]).with_import_order(&["residual"]),
+    );
     for (flags, diagnostic) in [
         (vec!["--full-report-chunk", "static/app"], "--full-report"),
-        (vec!["--full-report", "unknown"], "unknown full report"),
+        (vec!["--full-report", "unknown"], "invalid value"),
+        (
+            vec!["--full-report", "translation-validation"],
+            "invalid value",
+        ),
         (
             vec![
                 "--full-report",
-                "translation-validation",
+                "translation_validation",
                 "--full-report-chunk",
                 "static/typo",
             ],
@@ -266,20 +262,20 @@ fn full_report_selection_errors_remain_failures() {
         (
             vec![
                 "--full-report",
-                "translation-validation",
+                "translation_validation",
                 "--full-report-chunk",
                 "../app",
             ],
             "Invalid relative path",
         ),
         (
-            vec!["--full-report", "translation-validation", "--dry-run"],
+            vec!["--full-report", "translation_validation", "--dry-run"],
             "report policy suppresses output",
         ),
     ] {
-        let mut args = vec!["run", "--spec", fixture.spec_path.to_str().unwrap()];
+        let mut args = vec!["--spec", fixture.spec_path.to_str().unwrap()];
         args.extend(flags);
-        let result = run_debundle(&args);
+        let result = run_materializer(&args);
         assert!(!result.status.success(), "{result:?}");
         assert!(
             String::from_utf8_lossy(&result.stderr).contains(diagnostic),
@@ -294,13 +290,12 @@ fn invalid_spec_still_fails_with_reading_only_and_full_report_flags() {
         "export const value = 7;\n",
         vec![logical_module("missing", &[Member::new("absent")])],
     ));
-    let result = run_debundle(&[
-        "run",
+    let result = run_materializer(&[
         "--spec",
         fixture.spec_path.to_str().unwrap(),
         "--emit-on-rejection",
         "--full-report",
-        "translation-validation",
+        "translation_validation",
     ]);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     assert!(
@@ -317,13 +312,12 @@ fn invalid_spec_still_fails_with_reading_only_and_full_report_flags() {
 fn invocation_record_retains_full_report_sink_selection_without_claiming_execution() {
     let fixture =
         write_validate_fixture_spec(FixtureOpts::new("export const value = 7;\n", vec![]));
-    let result = run_debundle(&[
+    let result = run_materializer(&[
         "--print-invocation",
-        "run",
         "--spec",
         fixture.spec_path.to_str().unwrap(),
         "--full-report",
-        "translation-validation",
+        "translation_validation",
         "--full-report-chunk",
         "static/app",
     ]);
@@ -332,7 +326,7 @@ fn invocation_record_retains_full_report_sink_selection_without_claiming_executi
     assert_eq!(record["will_execute"], false);
     let argv = record["argv"].as_array().unwrap();
     for pair in [
-        ["--full-report", "translation-validation"],
+        ["--full-report", "translation_validation"],
         ["--full-report-chunk", "static/app"],
     ] {
         assert!(

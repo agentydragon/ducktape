@@ -13,28 +13,31 @@ the 2.1.252 test pin and this session's installed 2.1.296, plus existing scripte
 ([versioned evidence](../debug/claude_execution_placement.md)). The runner image uses independently
 pinned nixpkgs harnesses. No new inference or execution-placement probe was run for this research.
 
-The operator chose an Agentplane-owned loop, now the opt-in [central sampler](../central_sampler/README.md),
-whose README records the placement and coexistence rulings. What stays open here: central placement of
-upstream Codex (input to the [Session runtime model](session_runtime_model.md) attachment questions) and
-the Claude alternatives [below](#claude).
+The operator chose an Agentplane-owned loop, now the opt-in [central sampler](../sampler/README.md),
+whose README records the placement and coexistence rulings. Central placement of upstream Codex's
+app-server was [rejected](../docs/design.md#central-upstream-codex-app-server-rejected); its
+exec-server evidence below still feeds the [Session runtime model](session_runtime_model.md)
+attachment questions. What stays open here: the Claude alternatives [below](#claude).
 
-## Today
+The operator, 2026-11-16 06:58 UTC: Codex in containers "is not super important", since OpenAI lets
+our own code call Codex's backend API and the central sampler can do that; Claude officially expects
+its CLI for subscription quotas. In-Sandbox harness work therefore matters mainly for Claude
+([native harness interfaces](native_harness_interfaces.md#which-harnesses-run-in-a-sandbox)).
 
-- Environment Runtime runs one Codex app-server for all its Codex Sessions, with `CODEX_HOME` at
-  `<state_dir>/codex` on the Sandbox's state volume, and one Claude Code process per Session
-  ([harness process design](../docs/runner_delivery_and_harness_design.md#harness-process-store-and-session-identity)).
-  Rollouts, compaction output and harness configuration are files the agent's own tools can read and
-  rewrite: the [isolated executor](../env/runtime/execution/docs/codex_executor.md) is a resource boundary, not a
-  trust boundary.
-- Sampling already leaves the Sandbox on the wire. The harness reaches the
-  [LLM ingress](../llm_ingress/README.md) through an exact-origin sidecar route. The sidecar
-  authenticates the destination TLS connection with the Runtime SVID; the proxy authorizes CONNECT
-  for the Sandbox's ServiceAccount, and the ingress independently verifies the SVID before it
-  attributes the request to the calling Pod.
-- Every process in a Sandbox can sample. The SVID route is available without a caller-held API key
-  or a bearer-substitution credential; the ingress presents its own server-held key to LiteLLM.
-- Isolated executor mode already splits Codex in two inside the Sandbox: the app-server in the runner
-  container and `codex exec-server` in a companion container, joined by `CODEX_EXEC_SERVER_URL`.
+## Sandbox baseline for the research
+
+- At the start of the October 2026 research, isolated Pods connected their shared Codex app-server
+  to upstream `codex exec-server` in the companion. Current
+  [executor configuration](../env/runtime/execution/README.md#backend-configuration) defaults to
+  Agentplane's native backend and retains upstream Codex as an explicit option.
+  The [harness process design](../docs/runner_delivery_and_harness_design.md#harness-process-store-and-session-identity)
+  owns app-server and Claude process placement. Tools share access to the Sandbox files that hold
+  harness state.
+- Any process with access to the Sandbox sidecar can sample through the exact-origin route
+  without a caller-held model key. [LLM ingress](../llm_ingress/README.md) verifies the Runtime
+  SVID through the sidecar's opaque CONNECT tunnel. It derives Identity from the accepted
+  credential, including Pod attribution when that credential carries Pod evidence. The key for
+  the LiteLLM hop stays with the ingress.
 
 ## Codex supports the split upstream
 
@@ -71,13 +74,6 @@ What stays on the harness host:
 - the network credential broker, which unified exec turns off for remote environments
   ([unified_exec.rs][ue-remote]).
 
-### First runnable slice
-
-A temporary subprocess/relay fixture passed on RBE, 2026-10-27
-([preserved evidence and open gates](../debug/central_codex_sampling.md)); its source is retired. The
-Pod/VM failure domain, real fence, authenticated Gateway path, spend attribution and nested-call latency
-remain unmeasured for upstream Codex.
-
 ### Reaching a Sandbox's exec-server
 
 The app-server dials each exec-server over WebSocket; a bearer needs `wss://` or loopback. The other
@@ -92,7 +88,7 @@ This tunnel is a proposal; the current connection does not supply it.
 ## Code mode
 
 Current GPT-6 catalog entries are `tool_mode: code_mode_only` with `use_responses_lite` (the tag's
-`models-manager/models.json`; GPT-6 Luna's bundled entry is what `runner/test_codex_code_mode.py` runs).
+`models-manager/models.json`; GPT-6 Luna's bundled entry is what `env/e2e/test_codex_code_mode.py` runs).
 The model sees only `exec` and `wait` and writes a JavaScript cell that calls `tools.exec_command`,
 `tools.apply_patch` and the other tools. The cell runs in a code-mode host: by default a separate
 `codex-code-mode-host` child of the app-server (`code_mode_host` is stable and on,
@@ -141,7 +137,7 @@ Only the app-server's client changes it: `cwd` on `thread/start`, `thread/resume
 ([thread.rs][cwd-thread]), `cwd` or a per-environment cwd on `turn/start`, for that turn and later ones
 ([turn.rs][cwd-turn]), and `thread/settings/update` ([thread.rs][cwd-settings]). A `cd` inside a command,
 the paths of an `apply_patch` or a file a cell reads leave it alone. The Runner sends the Session spec's
-`cwd` once, on `thread/start` (`env/runtime/codex/adapter.go`), and a Session's spec never changes
+`cwd` once, on `thread/start` (`env/runtime/internal/harnesses/codex/adapter.go`), and a Session's spec never changes
 ([Harness Host session protocol](../env/runtime/docs/session_protocol.md)), so each Session has one cwd and one chain for its whole life.
 
 Before every sampling step Codex re-reads the global file, but re-reads the project chain only when the
@@ -219,8 +215,8 @@ shared app-server would have to turn them off, or each owner gets an app-server 
   move to the control plane (wanted); per-turn git metadata is lost (cosmetic); Codex memories as
   above.
 - **Modes coexist.** Sandbox-hosted Codex with local tools, Sandbox-hosted Codex with the isolated
-  executor, and central Codex with the Sandbox's exec-server can run side by side; a new mode applies
-  to new Sandboxes, and none retires the others.
+  executor, and the central sampler run side by side; a new mode applies to new Sandboxes, and none
+  retires the others.
 
 ## A Postgres-backed Codex fork or custom harness
 
@@ -260,17 +256,15 @@ the current headless app-server already avoids an interactive terminal UI.
 
 These are proposed responsibility changes, not permission for multiple services to write each
 other's tables or a decision to delete services. The [current authorities](../docs/thread_layering.md#authorities-and-representations),
-[Gateway](../runner_gateway/README.md) and [History](../history_service/README.md) still provide those
+[Gateway](../session_dispatcher/README.md) and [History](../history_service/README.md) still provide those
 contracts. Central sampling alone does not replace them. Any extraction must preserve retained
 Sessions, identities, history and native state under the staging data-preservation procedure.
 
 ### Bounded spike
 
-A code-mode-only Postgres sampler baseline merged in
-[PR #12207](https://github.com/agentydragon/ducktape/pull/12207) (source since removed); the
-[recorded experiment](../debug/postgres_codex_spike.md) preserves its line counts, crash/fencing
-findings and its process-control and compaction extensions. A persistence-focused Codex fork
-was not implemented or measured. The operator then chose a custom loop, the central sampler.
+The [Postgres sampler prototype](../sampler/docs/initial_validation.md#postgres-codex-prototype)
+records the measured implementation cost and the crash, fencing and continuation evidence
+for the custom-loop approach. The persistence-focused Codex fork has no measured baseline.
 
 ## Claude
 
@@ -287,8 +281,6 @@ backend. A shell proxy alone leaves filesystem tools, instruction loading and re
 
 Alternatives to compare:
 
-- **Codex-only central mode.** Use its upstream execution-environment API; Claude remains local.
-  Claude investigation does not block that mode.
 - **Claude native remote tools.** Characterize the newer binary's gate, transport and built-in
   semantics with a scripted peer before committing to integration.
 - **Central Claude CLI plus custom tools.** Disable built-ins with `--tools ""`, supply remote tools
@@ -305,10 +297,10 @@ instruction, cache or continuation semantics or prove live provider/account supp
 
 ## Accepted central sampler v1
 
-Operator agreement, 2026-10-27, implemented as the [central sampler](../central_sampler/README.md):
+Operator agreement, 2026-10-27, implemented as the [central sampler](../sampler/README.md):
 an independent code-mode sampler with its own database, reaching the Sandbox only through the
 Runner's Executor API. Its README records the placement and coexistence rulings; its
-[SPEC](../central_sampler/SPEC.md) owns the contract, including the direct Anthropic adapter.
+[SPEC](../sampler/SPEC.md) owns the contract, including the direct Anthropic adapter.
 
 [tag]: https://github.com/openai/codex/tree/rust-v0.162.1/codex-rs
 [env-add]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server-protocol/src/protocol/v2/environment.rs#L38-L53

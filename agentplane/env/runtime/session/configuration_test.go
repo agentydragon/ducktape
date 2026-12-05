@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/codex"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/harnesses/codex"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"google.golang.org/protobuf/proto"
@@ -182,7 +182,7 @@ func TestCodexRecoveredTurnResponseUsesConfirmedModelWithinBatch(t *testing.T) {
 	if err := s.journal.RecordNativeRequest(ctx, "request", harness.CodexTurnStart, []string{"input", "model"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Emit(ctx, observation(&eventpb.Native{Direction: eventpb.Direction_DIRECTION_FROM_HARNESS, Line: `{"id":"request","result":{"turn":{"id":"turn"}}}`}), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(&eventpb.Native{Direction: eventpb.Direction_DIRECTION_FROM_HARNESS, Line: `{"id":"request","result":{"turn":{"id":"turn"}}}`}), nil); err != nil {
 		t.Fatal(err)
 	}
 	adapter := codex.New(s)

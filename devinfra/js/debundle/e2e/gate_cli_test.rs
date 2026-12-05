@@ -1,6 +1,6 @@
 //! E2e for `debundle gate {list,describe,cut}` against REAL pipeline
 //! artifacts. A spec with a cross-module at-init cycle is rejected by
-//! `debundle run`, which writes `dependency_graph.json.gz` + `cycles.json`
+//! `debundle-run`, which writes `dependency_graph.json.gz` + `cycles.json`
 //! under the report root; the gate CLI is then exercised against
 //! those files.
 //!
@@ -42,22 +42,16 @@ export { A, B, C, D };
         vec![
             logical_module(
                 "mod_x",
-                &[
-                    Member::new("A"),
-                    Member::new("D"),
-                    Member::new("local"),
-                    Member::new("lazy"),
-                    Member::new("extra"),
-                ],
+                &binding_members(["A", "D", "local", "lazy", "extra"]),
             ),
-            logical_module("mod_y", &[Member::new("B"), Member::new("C")]),
+            logical_module("mod_y", &binding_members(["B", "C"])),
             logical_module("mod_outside", &[Member::new("outside")]),
         ],
     )
 }
 
 fn rejected_cycle_fixture() -> RejectedFixture {
-    run_rejection_fixture(cycle_fixture_opts())
+    run_rejection_fixture_with_graphs(cycle_fixture_opts())
 }
 
 fn graph_path(rejected: &RejectedFixture) -> PathBuf {
@@ -146,12 +140,9 @@ fn sequenced_initializer_rejection_names_source_unit_location_rule_and_escape_ha
         [cause["source_unit_id"].as_str().unwrap()]
     .as_str()
     .expect("sequenced cause has runnable source inspection");
-    let inspected = Command::new("sh").arg("-c").arg(command).output().unwrap();
-    assert!(
-        inspected.status.success(),
-        "{}",
-        String::from_utf8_lossy(&inspected.stderr)
-    );
+    let inspected = process::output(Command::new("sh").arg("-c").arg(command))
+        .unwrap_or_else(|err| panic!("{err}"));
+    process::assert_success(&inspected);
     let source: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
     assert_eq!(source["selected_source_unit_count"], 1, "{source}");
 }
@@ -176,7 +167,7 @@ fn gate_list_reports_each_blocking_scc() {
 
 #[test]
 fn atomic_group_rejection_also_writes_current_cycle_report() {
-    let rejected = run_rejection_fixture(FixtureOpts::new(
+    let rejected = run_rejection_fixture_with_graphs(FixtureOpts::new(
         "const alpha = beta;\nconst beta = alpha;\n",
         vec![
             logical_module("left", &[Member::new("alpha")]),
@@ -412,12 +403,12 @@ fn gate_unknown_id_fails_cleanly() {
 
 #[test]
 fn dry_run_rejection_materializes_gate_artifacts() {
-    // `debundle run --dry-run` keeps the no-output contract on the
+    // `debundle-run --dry-run` keeps the no-output contract on the
     // accept path, but a gate rejection must still write
     // dependency_graph.json.gz + cycles.json at the standard report location
     // so the documented `gate list/describe` follow-up works on the
     // rejection that was just reported.
-    let rejected = run_dry_run_rejection_fixture(cycle_fixture_opts());
+    let rejected = run_dry_run_rejection_fixture_with_graphs(cycle_fixture_opts());
     assert!(
         !rejected.out_root.join("app").exists(),
         "dry-run must not emit the JS tree"

@@ -1,17 +1,12 @@
 use super::*;
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub struct ResolvedMemberBinding {
-    pub binding_name: String,
-}
-
 #[derive(Debug, Clone, Eq, PartialEq, Serialize)]
 pub struct SourceMatchNearMiss {
     pub body_idx: usize,
     pub declared_bindings: Vec<String>,
     pub score: usize,
-    pub reason: String,
+    pub reason: source_mismatch::MismatchReason,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -26,7 +21,7 @@ pub struct SourceMatchBodyDebt {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct MemberBindingMatch {
     pub body_idx: usize,
-    pub binding: ResolvedMemberBinding,
+    pub binding: String,
     pub free_bindings: BTreeMap<String, String>,
 }
 
@@ -34,7 +29,7 @@ pub struct MemberBindingMatch {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct MatchedBinding {
     pub body_idx: usize,
-    pub binding: ResolvedMemberBinding,
+    pub binding: String,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -59,9 +54,11 @@ pub struct BindingGroupMemberSelector {
     pub parsed_selector: ParsedSourceMatchSelector,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize)]
 pub struct ParsedSourceMatchSelector {
+    #[serde(flatten)]
     selector: AnonymousStatementSelector,
+    #[serde(skip)]
     parsed: Arc<Module>,
 }
 
@@ -99,11 +96,24 @@ impl ParsedSourceMatchSelector {
         }
     }
 
+    /// The entities this template's `AST_CONTAINS_BINDING` calls name.
+    pub fn contains_binding_anchors(&self) -> BTreeSet<String> {
+        super::contains_binding::contains_binding_anchors(self.body())
+    }
+
+    /// This template with each `AST_CONTAINS_BINDING(Anchor)` resolved to
+    /// `bindings[Anchor]`, the anchor's settled chunk binding. Anchors without
+    /// an entry stay unresolved, which the matcher rejects.
+    pub fn with_anchor_bindings(&self, bindings: &BTreeMap<String, String>) -> Self {
+        let mut parsed = (*self.parsed).clone();
+        super::contains_binding::bind_anchors(&mut parsed, bindings);
+        Self {
+            selector: self.selector.clone(),
+            parsed: Arc::new(parsed),
+        }
+    }
+
     pub fn declared_binding_names(&self) -> Vec<String> {
-        self.body()
-            .iter()
-            .flat_map(declared_bindings)
-            .map(|binding| binding.binding_name)
-            .collect()
+        self.body().iter().flat_map(declared_bindings).collect()
     }
 }

@@ -5,10 +5,12 @@
 
 use std::process::Command;
 
+use debundle_e2e_support::process;
 use debundle_e2e_support::{
-    CommandResult, FixtureOpts, Member, debundler_path, find_outcome, logical_module,
-    logical_module_with_anon, mixed_selector_failure_fixture, outcomes, run_source_only_validate,
-    run_spec_validate, write_text_file, write_validate_fixture_spec,
+    CaseWorkspace, CommandResult, FixtureOpts, Member, debundler_path, find_outcome,
+    logical_module, logical_module_with_anon, mixed_selector_failure_fixture, outcomes,
+    run_source_only_validate, run_source_only_validate_json, run_spec_validate, write_text_file,
+    write_validate_fixture_spec,
 };
 use serde_json::{Value, json};
 
@@ -75,6 +77,40 @@ fn validate_text_summarizes_counts_and_one_line_per_outcome() {
 }
 
 #[test]
+fn enum_names_use_snake_case_and_reject_legacy_spellings() {
+    for (family, module, accepted) in [
+        ("map", "fs_promises", true),
+        ("Map", "fs_promises", false),
+        ("map", "fs/promises", false),
+    ] {
+        let fixture = write_validate_fixture_spec(
+            FixtureOpts::new("const value = 1;", Vec::new())
+                .with_import_order(&["residual"])
+                .with_raw_spec_key(
+                    "program_premises",
+                    json!({
+                        "intrinsics_never_written": {"families": [family], "note": "audited"}
+                    }),
+                )
+                .with_raw_spec_key(
+                    "host_behavior",
+                    json!({
+                        "reentry_free_builtin_modules": [module]
+                    }),
+                ),
+        );
+        let result = run_spec_validate(&fixture.spec_path, &["--format", "json"]);
+        assert_eq!(
+            result.status.success(),
+            accepted,
+            "stdout: {}\nstderr: {}",
+            result.stdout,
+            result.stderr
+        );
+    }
+}
+
+#[test]
 fn validate_clean_spec_reports_no_problems() {
     let mut opts = FixtureOpts::new(
         r#"function renderCard(value) {
@@ -124,12 +160,13 @@ export { renderCard, importedValue };
         json!({"success": true, "checked": 3, "matched": 3})
     );
 
-    let default = Command::new(debundler_path())
-        .args(["spec", "validate", "--spec"])
-        .arg(&fixture.spec_path)
-        .args(["--format", "json"])
-        .output()
-        .unwrap();
+    let default = process::debundle_output(
+        Command::new(debundler_path())
+            .args(["spec", "validate", "--spec"])
+            .arg(&fixture.spec_path)
+            .args(["--format", "json"]),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
     assert!(default.status.success(), "stderr={:?}", default.stderr);
 }
 
@@ -159,7 +196,9 @@ fn validate_existing_binding_with_wrong_kind_counts_as_unmatched() {
 
 #[test]
 fn validate_empty_selection_reports_zero_counts_in_every_format_and_mode() {
-    let full_tree = write_validate_fixture_spec(FixtureOpts::new("const unused = 1;", Vec::new()));
+    let full_tree = write_validate_fixture_spec(
+        FixtureOpts::new("const unused = 1;", Vec::new()).with_import_order(&["residual"]),
+    );
     let json = run_spec_validate(&full_tree.spec_path, &["--format", "json"]);
     assert!(json.status.success(), "stderr={}", json.stderr);
     let json_report: Value = serde_json::from_str(&json.stdout).unwrap();
@@ -211,17 +250,14 @@ fn validate_empty_selection_reports_zero_counts_in_every_format_and_mode() {
 #[test]
 fn validate_reports_all_outcomes_before_failing_by_default() {
     let fixture = write_validate_fixture_spec(mixed_selector_failure_fixture());
-    let output = Command::new(debundler_path())
-        .args(["spec", "validate", "--spec"])
-        .arg(&fixture.spec_path)
-        .args(["--format", "json"])
-        .output()
-        .unwrap();
-    let out = CommandResult {
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        status: output.status,
-    };
+    let output = process::debundle_output(
+        Command::new(debundler_path())
+            .args(["spec", "validate", "--spec"])
+            .arg(&fixture.spec_path)
+            .args(["--format", "json"]),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
+    let out = CommandResult::from(output);
     assert!(!out.status.success(), "stdout:\n{}", out.stdout);
     assert!(
         out.stderr.contains("validation found selector errors"),
@@ -251,14 +287,17 @@ fn validate_preserves_fail_fast_pipeline_error_after_chunk_reports() {
             vec![logical_module("first/clean", &[Member::new("present")])],
         )
         .with_extra_chunks(&[("static/later", "const available = 1;\n")])
-        .with_extra_chunk_logical_modules(&[("static/later", extra_modules)]),
+        .with_extra_chunk_logical_modules(&[("static/later", extra_modules)])
+        .with_import_order(&["first/clean"])
+        .with_chunk_import_order("static/later", &["later/missing", "residual"]),
     );
-    let output = Command::new(debundler_path())
-        .args(["spec", "validate", "--spec"])
-        .arg(&fixture.spec_path)
-        .args(["--fail-fast", "--format", "json"])
-        .output()
-        .unwrap();
+    let output = process::debundle_output(
+        Command::new(debundler_path())
+            .args(["spec", "validate", "--spec"])
+            .arg(&fixture.spec_path)
+            .args(["--fail-fast", "--format", "json"]),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -279,14 +318,15 @@ fn validate_preserves_fail_fast_pipeline_error_after_chunk_reports() {
 #[test]
 fn validate_source_only_fails_by_default_after_ndjson_report() {
     let fixture = write_source_only_validate_fixture();
-    let output = Command::new(debundler_path())
-        .args(["spec", "validate", "--modules"])
-        .arg(&fixture.modules_root)
-        .arg("--source-file")
-        .arg(&fixture.source_file)
-        .args(["--format", "ndjson"])
-        .output()
-        .unwrap();
+    let output = process::debundle_output(
+        Command::new(debundler_path())
+            .args(["spec", "validate", "--modules"])
+            .arg(&fixture.modules_root)
+            .arg("--source-file")
+            .arg(&fixture.source_file)
+            .args(["--format", "ndjson"]),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
     assert!(!output.status.success(), "stdout:\n{:?}", output.stdout);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let summary: Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
@@ -313,22 +353,19 @@ export { renderCard };
     );
     let fixture = write_validate_fixture_spec(opts);
     let bin = debundler_path();
-    let output = Command::new(&bin)
-        .arg("spec")
-        .arg("validate")
-        .arg("--spec")
-        .arg(&fixture.spec_path)
-        .arg("--format")
-        .arg("json")
-        .env("DEBUNDLE_MODULES", "/definitely/not/source/modules")
-        .env("DEBUNDLE_SOURCE_ROOT", "/definitely/not/source/root")
-        .output()
-        .unwrap_or_else(|e| panic!("spawn debundler {}: {e}", bin.display()));
-    let out = CommandResult {
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        status: output.status,
-    };
+    let output = process::debundle_output(
+        Command::new(&bin)
+            .arg("spec")
+            .arg("validate")
+            .arg("--spec")
+            .arg(&fixture.spec_path)
+            .arg("--format")
+            .arg("json")
+            .env("DEBUNDLE_MODULES", "/definitely/not/source/modules")
+            .env("DEBUNDLE_SOURCE_ROOT", "/definitely/not/source/root"),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
+    let out = CommandResult::from(output);
 
     assert!(
         out.status.success(),
@@ -500,7 +537,7 @@ sideEffect("shared");
         json!({
             "logical_module": "effects/missing",
             "entity": {"anonymous_statement": 0},
-            "selector_kind": "anonymous_statements.source_match",
+            "selector_kind": "anonymous_statement",
         })
     );
 
@@ -512,8 +549,8 @@ sideEffect("shared");
             "candidates": [{"body_index": 0}, {"body_index": 1}],
             "truncated": false,
             "differentiators": [
-                {"candidate_body_index": 0, "anchor_body_index": 1, "anchor": "string literal \"shared\""},
-                {"candidate_body_index": 1, "anchor_body_index": 0, "anchor": "string literal \"shared\""},
+                {"candidate_body_index": 0, "anchor_body_index": 1, "anchor": {"kind": "string_literal", "value": "shared"}},
+                {"candidate_body_index": 1, "anchor_body_index": 0, "anchor": {"kind": "string_literal", "value": "shared"}},
             ],
         })
     );
@@ -548,7 +585,7 @@ start();
         json!({
             "logical_module": "effects/startup",
             "entity": {"anonymous_statement": 0},
-            "selector_kind": "anonymous_statements.source_match",
+            "selector_kind": "anonymous_statement",
         })
     );
 }
@@ -598,17 +635,16 @@ const leftTwo = renderPanel("shared"), rightTwo = renderPanel("shared");
 }
 
 struct SourceOnlyValidateFixture {
-    _root: tempfile::TempDir,
+    _root: CaseWorkspace,
     modules_root: std::path::PathBuf,
     source_file: std::path::PathBuf,
 }
 
 impl SourceOnlyValidateFixture {
     fn new(source: &str, modules: &[(&str, &str)]) -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let source_file = root.path().join("chunk.js");
+        let root = CaseWorkspace::default();
+        let source_file = root.write_text("chunk.js", source);
         let modules_root = root.path().join("modules");
-        write_text_file(&source_file, source);
         std::fs::create_dir_all(&modules_root).unwrap();
         for (path, yaml) in modules {
             write_text_file(&modules_root.join(path), yaml);
@@ -633,9 +669,7 @@ impl SourceOnlyValidateFixture {
     }
 
     fn json(&self) -> Value {
-        let out = self.run("json");
-        serde_json::from_str(&out.stdout)
-            .unwrap_or_else(|err| panic!("parse validate json: {err}\nstdout:\n{}", out.stdout))
+        run_source_only_validate_json(&self.modules_root, &self.source_file)
     }
 }
 

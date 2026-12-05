@@ -1,0 +1,133 @@
+# Session Dispatcher
+
+Sessions serves Dispatcher and gRPC health at `sessions:8080` for durable Session admission,
+watches, automatic wake and delivery. The TLS listener presents
+`spiffe://agentplane/session-dispatcher` and admits live workload Identity SVIDs, exact service
+SVIDs and explicitly scoped typed service delegation. Its health reports NOT_SERVING until the
+PolicyService Identity view has completed its first snapshot, so a caller authenticated earlier is not
+refused as UNAVAILABLE; a later PolicyService outage does not change it.
+
+The listener verifies workload certificates locally and resolves registrations through PolicyService
+using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher reads Sandboxes
+through EnvironmentService as a service reader: a `WatchEnvironments` inventory for delivery and
+uncached `GetEnvironment` and `ListEnvironments` reads for authorization, execution Identity and
+cleanup. It requests automatic wake there too, as a `WakeEnvironment` executor. It has no
+Kubernetes client, API token, RBAC or kube-apiserver egress.
+
+To roll back across the workload reader migration, first deploy the preceding PolicyService-only
+image with the current settings. After it is serving, restore
+`resolve_workloads_via_policy_service: true` and wait for the settings rollout. Then deploy the
+older image that selects its workload reader.
+
+Native delivery calls HarnessHost through the [Environments](../environments/README.md) Service
+at `environments:8082`, presenting `spiffe://agentplane/sessions` and verifying the Sandbox
+Controller SVID. Central delivery calls the sampler. Both paths use the same HarnessHost client
+for creation and commands, selecting the destination and routing metadata. The client uses the
+original command ID and its own credentials. Environments owns the Runtime connections and watches.
+
+Dispatcher automatic wake retains each row's attribution, reserves that requester's shared budget,
+and asks `WakeEnvironment` to wake the Sandbox at the generation it observed. Environments applies
+`wakeOnSend`, the requester's policy or its own service-broker grants (`wake_service_callers`).
+Action-attributed rows request as the Actions service while keeping the effective Identity in
+attribution. Every Identity read goes through the required `policy_service` (a `WatchIdentities`-fed cache with
+read-through `GetIdentity`); the Dispatcher does not read Identity objects from the Kubernetes API.
+Delivery uses per-Session PostgreSQL leases. The Controller owns `Sandbox.status`; its leader election and Runtime observation
+are independent of Dispatcher scheduling ownership. See the
+[Dispatcher contract](dispatcher/SPEC.md) and [Runtime proxy contract](../environments/runtimeproxy/SPEC.md).
+
+The required `rpc` block configures TLS and SPIFFE trust. `gateway_tls` and
+`runner_control_target_template` configure the Sessions client's Environments connection; their
+historical setting names remain. Sessions calls Runtime through the Environments proxy over its dedicated network
+path and exact method grant.
+
+## Replica ownership decision
+
+The selected any-replica Runtime contract now belongs to Environments: no connection Lease, epoch
+or per-Sandbox control EndpointSlice; every proxy replica may call the Controller-bound Sandbox UID
+and workload Pod UID with the observed Runtime boot ID. Watch loss closes only that replica's route;
+Runtime restart or same-name replacement invalidates stale fences. Uncertain mutations are never
+automatically replayed. The [proxy specification](../environments/runtimeproxy/SPEC.md) owns this
+contract; Dispatcher delivery uses a timed per-Session PostgreSQL lease.
+
+## Source and tests
+
+Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setup,
+`internal/app/` owns deployment settings, startup, migrations and server composition,
+`dispatcher/` owns Session admission/delivery, `internal/store/` owns persistence, and
+`internal/sandboxinventory/` owns its Sandbox catalog over EnvironmentService. CI publishes the image as
+`agentplane-sessions`.
+
+- `cmd/main.go`, `internal/app/` implement process and listener wiring. The process loads strict
+  YAML settings from `AGENTPLANE_SESSIONS_CONFIG_FILE` using the authoring schema in
+  [`settings.py`](settings.py). The database URL comes from the
+  `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent
+  `dispatcher_service_delegation` policy scopes each service actor to exact Dispatcher RPC
+  methods. Environments owns its own roles and delegation settings.
+- `internal/sandboxinventory/`: a `WatchEnvironments` inventory and uncached EnvironmentService reads, with
+  Identity lookups through the PolicyService view, that supply the Dispatcher contract. It dials
+  `environment_service_target` (default: the Environments Service in the Sandbox namespace) with `gateway_tls`.
+- `dispatcher/`: durable admission, watch, delivery, guarded wake and scheduling ownership.
+- `internal/store/`: Session and dispatch persistence, leases, retention and notification reads.
+- `migrations/`: Goose migrations for the Dispatcher database.
+- `client.py`: the Python Environments Runtime proxy client; `testing/` provides narrow consumer peers and
+  `gateway_process.py` runs the real binary for cross-language acceptance.
+
+`rpc.listen_address` accepts a TCP address or an inherited `fd:N` as documented by
+[`agentplane/net/listener`](../net/listener/README.md).
+
+Build `//agentplane/session_dispatcher/cmd:sessions` or `//agentplane/session_dispatcher:image`.
+The same binary embeds Goose migrations and applies them before request handling or workers start.
+`sessions --migrate-only` initializes a database using the same lifecycle and
+`AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL`. PostgreSQL session locks serialize simultaneous
+startup attempts. Integration tests exercise real PostgreSQL and queue-to-Runner delivery over
+the separate Environments mTLS receiver on RBE.
+The cross-language Notification acceptance runs a real Kubernetes API server and etcd through
+`envtest`, installs the Agentplane CRDs and issues Pod-bound ServiceAccount tokens. Narrow
+consumer tests continue using lightweight gRPC peers.
+
+## Deployment
+
+The environment root owns the `sessions` Service, Dispatcher database and Secret. Its dependent
+delivery Kustomization owns the serving workload and waits for the environment root to become
+Ready. Each Sessions process initializes its schema before serving. The binary and migrations
+share one image; schema changes remain compatible with old replicas during rolling updates.
+
+### Schema changes
+
+1. **Additions.** A new Pod migrates before its Sessions process starts, while old Pods may still
+   serve. Keep the migration compatible with both the old and new Sessions versions; the schema
+   addition and code that uses it can ship together when that holds.
+2. **Removals.** First stop serving code from using a column or table and let old Pods leave the
+   Deployment. Drop it in a later migration.
+
+`//agentplane/session_dispatcher/migrations:test_migrations` covers fresh schema creation,
+idempotent application and concurrent migrations.
+
+### Enum storage rollout
+
+The enum storage rollout is complete. Migrations 00031–00033 added and indexed the public protobuf
+enum numbers, with the numeric backfill gated before cutover; the Dispatcher now reads and writes
+those numeric columns.
+Migration 00034 validated and dropped the historical text columns and their compatibility
+functions. Migration 00035 removed the retired ServiceAccount, delegated-Identity and wake
+attribution columns.
+
+The current schema has no text representation to restore through Goose. A rollback to a
+text-dependent binary requires an isolated pre-00034 database backup and the matching older
+binary; restoring that backup over later writes would lose data. Historical migration tests
+retain the mixed-version coverage for the rollout.
+
+## Optional central sampler
+
+The optional `central_sampler` configures one gRPC target and its service TLS credentials.
+Omitting it disables central Session admission. `SessionSpec.placement` records either the exact
+native environment and harness (`environment_hosted`) or the exact required central executor
+environment (`central_sampler_v1`); callers do not choose a service endpoint. The Dispatcher sends
+HarnessHost creation requests and commands to the configured sampler; wrapped native Sessions use
+the same [`HarnessHostClient`](dispatcher/runtime_client.go) through the Environments proxy. Central
+controls bypass executor readiness/wake checks after Session creation.
+
+Executor runs in Environments, independently of Dispatcher admission. The sampler presents its own
+narrow service SVID grant there; this process has no Executor receiver. See the
+[central sampler contract](../sampler/SPEC.md) and the
+[Runtime proxy contract](../environments/runtimeproxy/SPEC.md).

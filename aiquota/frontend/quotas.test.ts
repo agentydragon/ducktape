@@ -29,7 +29,6 @@ describe("effectiveQuota", () => {
       resetCredits: 2,
       resetCreditExpiries: ["2026-02-01T12:00:00Z"],
       resetCreditExpiryLookupFailed: false,
-      staleSince: "2026-01-14T12:00:00Z",
       error: "offline",
     });
   });
@@ -47,7 +46,6 @@ describe("effectiveQuota", () => {
       resetCredits: null,
       resetCreditExpiries: [],
       resetCreditExpiryLookupFailed: false,
-      staleSince: null,
       error: "offline",
     });
   });

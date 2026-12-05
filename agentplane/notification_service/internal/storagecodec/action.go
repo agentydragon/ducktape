@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 )
 
 // ActionEvent is an event of an Action request as the Action Service returns it, and the payload of the
-// inbox entry it becomes.
+// mailbox entry it becomes.
 type ActionEvent struct {
 	// Sequence is the event's position in the request's own log, from 1.
 	Sequence int64
@@ -30,23 +32,26 @@ func DecodeActionActor(data json.RawMessage) (*action_servicepb.Principal, error
 		return nil, nil
 	}
 	var wire struct {
-		Account *actionActorAccount `json:"account"`
-		Issuer  *string             `json:"issuer"`
-		Subject *string             `json:"subject"`
+		Account  *actionActorAccount  `json:"account"`
+		Identity *actionActorIdentity `json:"identity"`
+		Issuer   *string              `json:"issuer"`
+		Subject  *string              `json:"subject"`
 	}
 	if err := Decode(data, &wire); err != nil {
 		return nil, err
 	}
 	switch {
-	case wire.Account != nil && wire.Issuer == nil && wire.Subject == nil:
+	case wire.Account != nil && wire.Identity == nil && wire.Issuer == nil && wire.Subject == nil:
 		return &action_servicepb.Principal{Principal: &action_servicepb.Principal_Caller{Caller: ServiceAccountProto(model.ServiceAccount{
 			Namespace: wire.Account.Namespace,
 			Name:      wire.Account.Name,
 		})}}, nil
-	case wire.Account == nil && wire.Issuer != nil && wire.Subject != nil && *wire.Issuer != "" && *wire.Subject != "":
+	case wire.Identity != nil && wire.Identity.Name != "" && wire.Identity.UID != "" && wire.Account == nil && wire.Issuer == nil && wire.Subject == nil:
+		return &action_servicepb.Principal{Principal: &action_servicepb.Principal_CallerIdentity{CallerIdentity: &identitypb.Identity{Name: wire.Identity.Name, Uid: wire.Identity.UID}}}, nil
+	case wire.Account == nil && wire.Identity == nil && wire.Issuer != nil && wire.Subject != nil && *wire.Issuer != "" && *wire.Subject != "":
 		return &action_servicepb.Principal{Principal: &action_servicepb.Principal_Operator{Operator: &action_servicepb.Operator{Issuer: *wire.Issuer, Subject: *wire.Subject}}}, nil
 	default:
-		return nil, errors.New("an actor is a caller (account) or an operator (issuer and subject)")
+		return nil, errors.New("an actor is a caller account, an Identity (name and UID), or an operator (issuer and subject)")
 	}
 }
 
@@ -65,7 +70,7 @@ func (e *ActionEvent) UnmarshalJSON(data []byte) error {
 	); err != nil {
 		return err
 	}
-	state, known := ActionStateFromStored(*wire.State)
+	state, known := actionstate.FromStored(*wire.State)
 	if !known {
 		return fmt.Errorf("unknown Action state %q", *wire.State)
 	}
@@ -88,7 +93,7 @@ func (e ActionEvent) MarshalJSON() ([]byte, error) {
 	if e.At.Nanosecond() != 0 {
 		layout += ".000000"
 	}
-	state, known := storedActionState(e.State)
+	state, known := actionstate.Stored(e.State)
 	if !known {
 		return nil, fmt.Errorf("unknown Action state %v", e.State)
 	}

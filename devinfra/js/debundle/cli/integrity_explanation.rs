@@ -2,21 +2,22 @@
 //! integrity slot unknown, from the saved graph and its program graph.
 
 use crate::emit_report;
-use analysis::ProgramGraphReport;
-use analysis::analysis_inputs::NativeIntrinsic;
-use analysis::execution_evidence::{
+use analysis::facts::standard_globals::is_standard_global;
+use analysis_domain::integrity::{CensusExplanation, SlotName, SlotReach};
+use analysis_vocabulary::execution_evidence::{
     ExecutionPrecisionLoss, ExecutionPrecisionLossReason, SourceLocation,
 };
-use analysis::facts::abstract_domain::integrity::{CensusExplanation, SlotName, SlotReach};
-use analysis::facts::standard_globals::is_standard_global;
-use analysis::reports::schema::{
-    BindingReport, NativeIntegrityCheck, NativeIntegrityGuard, NativeMutationOperation,
-    NativeMutationWitness, NativePrototypeMutationKind, NativeWriteSlot,
+use analysis_vocabulary::inputs::NativeIntrinsic;
+use analysis_vocabulary::report_schema::{
+    NativeIntegrityCheck, NativeIntegrityGuard, NativeMutationOperation, NativeMutationWitness,
+    NativePrototypeMutationKind, NativeWriteSlot,
 };
 use anyhow::{Context, Result, bail};
 use clap::{ArgGroup, Args as ClapArgs};
+use graph::report::BindingReport;
+use graph::report::ProgramGraphReport;
 use graph_provenance::{CurrentRoots, GraphProvenance};
-use peel::OutputFormat;
+use peel::output_format::OutputFormat;
 use peel::plan::LimitSectionReport;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -193,8 +194,9 @@ struct WitnessExplanation {
 }
 
 /// An author premise or host key that could remove a census witness.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, strum::Display)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 enum PossibleDischarge {
     /// `host_behavior.predefined_globals: standard`, under which the value of
     /// a bundle-owned global property reaches no intrinsic slot (SPEC.md §
@@ -221,7 +223,7 @@ fn possible_discharges(
     reach: SlotReach,
     family: NativeIntrinsic,
 ) -> Vec<PossibleDischarge> {
-    let mut possible_discharges = spec::IntrinsicFamily::ALL
+    let mut possible_discharges = spec::ALL_INTRINSIC_FAMILIES
         .into_iter()
         .any(|author_family| NativeIntrinsic::from(author_family) == family)
         .then_some(PossibleDischarge::IntrinsicsNeverWritten)
@@ -254,10 +256,29 @@ fn possible_discharges(
     possible_discharges
 }
 
-pub(super) fn run(args: ExplainIntegrityArgs, roots: CurrentRoots) -> Result<()> {
+pub(super) fn run(
+    stderr: &mut (dyn std::io::Write + Send),
+    args: ExplainIntegrityArgs,
+    roots: CurrentRoots,
+    output: &mut dyn std::io::Write,
+) -> Result<()> {
     let limit = args.limit.filter(|_| !args.all);
-    let report = explain(&args, limit, &roots)?;
+    let mut changed_sources = Vec::new();
+    let report = explain(&args, limit, &roots, &mut changed_sources);
+    let emission = changed_sources
+        .into_iter()
+        .try_for_each(|path: std::path::PathBuf| {
+            command_diagnostics::write_diagnostic(
+                stderr,
+                format_args!(
+                    "warning: {} changed since the graph was generated; omitting its excerpts",
+                    path.display()
+                ),
+            )
+        });
+    let report = command_diagnostics::finish(report, emission)?;
     emit_report(
+        output,
         args.format,
         &report,
         render_text,
@@ -265,14 +286,11 @@ pub(super) fn run(args: ExplainIntegrityArgs, roots: CurrentRoots) -> Result<()>
     )
 }
 
-fn read_graph_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
-    report_io::read_json_gzip(path)
-}
-
 fn explain(
     args: &ExplainIntegrityArgs,
     limit: Option<usize>,
     roots: &CurrentRoots,
+    changed_sources: &mut Vec<std::path::PathBuf>,
 ) -> Result<IntegrityExplanationReport> {
     let (chunk_id, program_graph_path, selected) = match &args.slot {
         Some(_) => {
@@ -280,16 +298,15 @@ fn explain(
             (None, header.program_graph, Vec::new())
         }
         None => {
-            let graph: GraphView = read_graph_json(&args.graph)?;
+            let graph: GraphView = report_io::read_json_gzip(&args.graph)?;
             let selected = select_source_units(args, graph.nodes)?;
             (Some(graph.chunk_id), graph.program_graph, selected)
         }
     };
-    let program: ProgramGraphReport = read_graph_json(&graph_provenance::program_graph_path(
-        &args.graph,
-        &program_graph_path,
-    ))?;
-    let mut sources = Sources::new(program.provenance.as_ref(), roots);
+    let program: ProgramGraphReport = report_io::read_json_gzip(
+        &graph_provenance::program_graph_path(&args.graph, &program_graph_path),
+    )?;
+    let mut sources = Sources::new(program.provenance.as_ref(), roots, changed_sources);
     let dynamic_scope: Vec<_> = program
         .native_prototype_mutations
         .iter()
@@ -517,15 +534,21 @@ fn select_source_units(
 struct Sources<'a> {
     provenance: Option<&'a GraphProvenance>,
     roots: &'a CurrentRoots,
+    changed_sources: &'a mut Vec<std::path::PathBuf>,
     /// Per chunk: its text and line start offsets.
     files: BTreeMap<String, Option<(String, Vec<usize>)>>,
 }
 
 impl<'a> Sources<'a> {
-    fn new(provenance: Option<&'a GraphProvenance>, roots: &'a CurrentRoots) -> Self {
+    fn new(
+        provenance: Option<&'a GraphProvenance>,
+        roots: &'a CurrentRoots,
+        changed_sources: &'a mut Vec<std::path::PathBuf>,
+    ) -> Self {
         Self {
             provenance,
             roots,
+            changed_sources,
             files: BTreeMap::new(),
         }
     }
@@ -565,10 +588,7 @@ impl<'a> Sources<'a> {
                     .ok()?;
                 let bytes = std::fs::read(&path).ok()?;
                 if graph_provenance::sha256(&bytes) != source.sha256 {
-                    eprintln!(
-                        "warning: {} changed since the graph was generated; omitting its excerpts",
-                        path.display()
-                    );
+                    self.changed_sources.push(path);
                     return None;
                 }
                 let text = String::from_utf8(bytes).ok()?;
@@ -608,15 +628,8 @@ fn render_location(location: Option<&SourceLocation>) -> String {
     )
 }
 
-fn snake<T: Serialize>(value: &T) -> String {
-    serde_json::to_value(value)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_else(|| "?".to_owned())
-}
-
-fn snake_set<T: Serialize>(values: impl IntoIterator<Item = T>) -> String {
-    let names: Vec<_> = values.into_iter().map(|value| snake(&value)).collect();
+fn snake_set<T: std::fmt::Display>(values: impl IntoIterator<Item = T>) -> String {
+    let names: Vec<_> = values.into_iter().map(|value| value.to_string()).collect();
     if names.is_empty() {
         "none".to_owned()
     } else {
@@ -624,7 +637,7 @@ fn snake_set<T: Serialize>(values: impl IntoIterator<Item = T>) -> String {
     }
 }
 
-fn render_text(report: &IntegrityExplanationReport, out: &mut String) {
+fn render_text(report: &IntegrityExplanationReport, out: &mut String) -> Result<()> {
     use std::fmt::Write;
     for unit in &report.source_units {
         let _ = writeln!(
@@ -642,7 +655,7 @@ fn render_text(report: &IntegrityExplanationReport, out: &mut String) {
             let _ = writeln!(
                 out,
                 "  loss {} at {}{}",
-                snake_tag(&loss.reason),
+                loss.reason.as_ref(),
                 render_location(loss.source_location.as_ref()),
                 loss.excerpt
                     .as_ref()
@@ -669,7 +682,7 @@ fn render_text(report: &IntegrityExplanationReport, out: &mut String) {
             let _ = writeln!(
                 out,
                 "  failed {} (affected roots: {})",
-                snake(&guard.guard),
+                guard.guard,
                 snake_set(&guard.affected_roots)
             );
             for slot in &guard.slots {
@@ -695,7 +708,7 @@ fn render_text(report: &IntegrityExplanationReport, out: &mut String) {
         let counts: Vec<_> = slot
             .reach_counts
             .iter()
-            .map(|(reach, count)| format!("{}={count}", snake(reach)))
+            .map(|(reach, count)| format!("{}={count}", reach))
             .collect();
         let verdict = format!(
             "{} (affected roots: {}); {} witness(es): {}",
@@ -713,8 +726,8 @@ fn render_text(report: &IntegrityExplanationReport, out: &mut String) {
             let _ = writeln!(
                 block,
                 "  {} {} {}{}",
-                snake(&witness.reach),
-                snake(&witness.operation),
+                witness.reach,
+                witness.operation,
                 render_location(witness.site.source_location.as_ref()),
                 witness
                     .site
@@ -757,12 +770,5 @@ fn render_text(report: &IntegrityExplanationReport, out: &mut String) {
         );
         out.push_str(&block);
     }
-}
-
-/// The `code` tag of an internally tagged enum.
-fn snake_tag<T: Serialize>(value: &T) -> String {
-    serde_json::to_value(value)
-        .ok()
-        .and_then(|value| value.get("code")?.as_str().map(str::to_owned))
-        .unwrap_or_else(|| "?".to_owned())
+    Ok(())
 }

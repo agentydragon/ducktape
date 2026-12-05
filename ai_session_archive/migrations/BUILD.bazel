@@ -1,0 +1,13 @@
+"""Alembic discovers its revisions at runtime from this script directory."""
+
+# gazelle:exclude env.py
+# gazelle:exclude versions
+
+filegroup(
+    name = "files",
+    srcs = [
+        "env.py",
+        "script.py.mako",
+    ] + glob(["versions/*.py"]),
+    visibility = ["//ai_session_archive:__pkg__"],
+)

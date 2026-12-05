@@ -9,13 +9,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
-	lifecycle "github.com/agentydragon/ducktape/agentplane/env/runtime/lifecycle"
+	lifecycle "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/cosi-project/runtime/pkg/controller"
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/siderolabs/gen/optional"
 )
 
@@ -33,7 +32,7 @@ func TestSessionControllerUsesConfiguredReconcileConcurrency(t *testing.T) {
 }
 
 func TestSessionControllerMapsAppServerStatusToCodexSessions(t *testing.T) {
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	for id, harness := range map[string]sessionpb.Harness{
 		"claude-session": sessionpb.Harness_HARNESS_CLAUDE,
 		"codex-session":  sessionpb.Harness_HARNESS_CODEX,
@@ -59,7 +58,7 @@ func TestSessionControllerMapsAppServerStatusToCodexSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, want := pointerIDs(mapped), []string{"claude-session", "codex-session"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("Runner runtime mappings = %v, want %v", got, want)
+		t.Fatalf("Environment Runtime mappings = %v, want %v", got, want)
 	}
 }
 

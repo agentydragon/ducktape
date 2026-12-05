@@ -7,7 +7,7 @@ commands, conventions, and gates.
 
 | Task                                | Read                                                                                   | Result                                                        |
 | ----------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Plan an assignment without editing  | [Plan an assignment](../../docs/planning.md#plan-an-assignment)                        | Source-backed proposal, decomposition, or selector worklist   |
+| Plan an assignment without editing  | [Plan an assignment](../../docs/planning.md#plan-an-assignment)                        | Checked placement plan or selector worklist                   |
 | Ground residual proposals           | [Prepare seeds](../../docs/planning.md#prepare-seeds)                                  | Named worker packets in `seeds.json`                          |
 | Apply one assigned edit             | [Execute a lane](../../docs/spec_editing.md#workflow-executing-a-delegated-assignment) | Reviewed YAML delta and completed validation evidence         |
 | Combine worker results              | [Integrate worker results](../../docs/integration.md)                                  | Validated combined spec and per-branch disposition            |
@@ -17,7 +17,7 @@ commands, conventions, and gates.
 ## Roles
 
 - `debundle_plan_work`: read-only source/graph planning.
-- `debundle_intake`: grounds residual proposals and names seed destinations.
+- `debundle_intake`: grounds a checked placement plan and names its destinations.
 - `debundle_lane_worker`: implements one scoped assignment.
 - `debundle_integrator`: combines worker results in isolated integration state.
 - `debundle_orchestrator`: owns adapter inputs, dispatch, and progress tracking.
@@ -58,7 +58,7 @@ For each snapshot-backed lane worker, also supply:
   captured source, YAML and package inputs, engine digest verified against that
   provenance, and the spec tree/version they describe;
 - the copied engine path, copied graph and spec/source roots, tree config,
-  modules path, relocated graph package-root map, and the exact regeneration
+  modules path, [graph relocation options](../../docs/cli.md#delegating-with-an-input-snapshot), and the exact regeneration
   `argv`; record the working directory, environment entry command, and local or
   remote execution boundary for every preflight and regeneration command;
 - the worker's permitted YAML subtree and exact commands for the proposed
@@ -84,7 +84,19 @@ For a runnable composition of one reviewed `modules merge`, starting after
 `snapshot create` and `snapshot verify`, see
 [`examples/isolated_edit.py`](examples/isolated_edit.py). It prints the plan,
 runs the dry-run, applies with invocation capture, and regenerates explicitly;
-it is an example of that edit flow, not a generic adapter framework.
+it is an example of that edit flow, not a generic adapter framework. Supply the
+complete final nonentry priority as a JSON array with `--import-order`; the
+recipe saves it in the evidence directory and passes it to `modules merge`.
+
+For residual extraction, use [unseeded placement](../../docs/module_proposals.md)
+and the shipped [peel-more recipe](examples/peel_more.py). Keep the complete
+snapshot-bound plan together through check, preview, apply and regeneration.
+Review source and destination before applying it and retain the adapter's
+behavioral evidence. In corpus mode keep each chunk's outcome and limits.
+
+These shared Python recipes import sibling helpers. Include their `examples`
+directory on `PYTHONPATH` when using an isolated interpreter that omits the
+script directory from its import path; the archive test supplies that scaffold.
 
 Use one writable snapshot per worker. A Git worktree does not isolate external
 source or package roots. A snapshot carries the graph inputs and engine, not
@@ -189,6 +201,7 @@ the actual mutual/direct blockers and rerun the gate on that assignment.
 | Established cause                                                                          | Next action                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Invalid selectors, missing anchors, stale inputs or incomplete probe context               | Repair the probe before drawing semantic conclusions. Ownership reduction must preserve the full selector and assertion context.                                                                                                                                                                    |
+| A source-unit assignment splits a structural atom                                          | Inspect the complete group and its edge evidence. The atom is a co-location rule under the current analysis; it does not by itself prove that a separate atom is extractable. See [structural atoms and extraction candidates](../../docs/cli.md#structural-atoms-and-extraction-candidates).       |
 | Concrete initialization reads, writes or ordering make the requested split unsafe          | Repair the spec around the complete indivisible group, including anonymous statements and later mutations. Try one coherent owner or retain initialization in residual, then rerun the gate.                                                                                                        |
 | A constraint represents possible behavior of opaque calls, getters, callbacks or providers | Establish the actual implementation and runtime premises, then choose [inference, sound recognition or an audited annotation](#choose-the-solution-depth). Conservative rejection can be correct under the existing contract. The [contract chooser](initialization_contracts.md) routes the audit. |
 | The analysis or validator contradicts established facts under the current contract         | Follow the [bug reproduction workflow](../../docs/bug_reproductions.md): isolate the stage, minimize a neutral case that fails for the same reason, and verify the repair against the original blocker.                                                                                             |
@@ -257,13 +270,14 @@ are not additional authored claims; report unmatched labels separately.
    lower bound. Alternatively start from an existing passing partial spec or
    the residual-only baseline. Include anonymous statements and complete
    atomic units in each group.
-   An atomic-group rejection is a co-location constraint: inspect the complete
-   group and try assigning it to one coherent owner before treating it as
-   requiring semantic improvement. Preserve anonymous units and full selector
-   context in the probe; group size alone does not establish incoherence. This
-   only addresses the co-location requirement: rerun the normal gate, since
-   module cycles, order, exports, or interaction with entry co-location may
-   still reject the assignment.
+   An atomic-group rejection means the assignment split a current co-location
+   group: inspect the complete group and try assigning it to one coherent owner
+   before treating it as requiring semantic improvement. Preserve anonymous
+   units and full selector context in the probe; group size alone does not
+   establish incoherence. A complete group is not automatically an extraction
+   candidate: rerun the normal gate on the full assignment, since module cycles,
+   order, exports, or interaction with entry co-location may still reject it.
+   See [structural atoms and extraction candidates](../../docs/cli.md#structural-atoms-and-extraction-candidates).
 2. Restore groups, run the normal gate, and split failing additions against
    the same passing base. Keep passing groups and continue on rejected
    combinations. If both halves
@@ -459,6 +473,10 @@ gate and retention checks on the actual candidate.
   would change the decision. Bound that investigation; do not make every
   optimization contingent on a separate benchmarking project or claim
   unmeasured aggregate savings.
+- For Debundle measurements, use the
+  [public Excalidraw benchmark](../../docs/bazel_integration.md#public-performance-workflow).
+  Cite the BuildBuddy invocation and inspect its raw timing/profiling outputs.
+  Run revisions separately for comparisons; analysis is a separate task.
 - Record confusing output, failed assumptions and avoidable rabbit holes in
   the owning project's `debug/` or `TODO.md` and commit them. Fix cheap friction
   in context; rank larger follow-ups with the main work.
@@ -474,8 +492,9 @@ before extending the prerequisite chain.
 1. Select the outcome and solution route above. Reuse matching pipeline
    outputs, graphs and reports, refreshing stale evidence as needed. Use
    [planning](../../docs/planning.md#plan-an-assignment) for assignment work.
-2. Route residual proposals through intake. Send reviewed existing-module maps
-   directly to workers; intake does not consume decomposition reports. Prefer
+2. Route discovered placement plans through intake for source grounding. Send
+   already reviewed assignment plans directly to workers. Preserve each whole
+   plan, including required companion moves and destinations. Prefer
    coherent synthesis buckets for selector cleanup.
 3. Establish each worker's isolated inputs and permitted scope using the
    [adapter contract](#adapter-contract), then dispatch the relevant role.

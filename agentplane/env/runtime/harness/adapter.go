@@ -9,6 +9,8 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // MaxFrameLineBytes bounds native frames and retained transcript lines.
@@ -26,7 +28,7 @@ type SessionSnapshot struct {
 	TotalContextBudgetTokens *int
 	Resuming                 bool
 	ActiveTurnID             string
-	// Environment holds the variables only this Session's tools see, beside the runner-wide harness
+	// Environment holds the variables only this Session's tools see, beside the Runtime-wide harness
 	// environment: its Session ID. A shared process applies them per native thread.
 	Environment map[string]string
 }
@@ -77,7 +79,7 @@ func (e *NativeResponsePendingError) Is(target error) bool {
 	return target == ErrNativeResponsePending
 }
 
-// UserMessageConfirmation records native evidence that an input reached a model request.
+// UserMessageConfirmation records native evidence that an input entered the harness conversation.
 type UserMessageConfirmation struct {
 	HarnessMessageID string
 	Text             string
@@ -89,6 +91,7 @@ type UserMessageConfirmation struct {
 type AdapterJournal interface {
 	ObservedItems(context.Context, string) (map[string]ObservedItem, error)
 	RecoveryTurns(context.Context) ([]string, error)
+	HasTurn(context.Context, string) (bool, error)
 	TurnEvents(context.Context, string) ([]*eventlogpb.EventEntry, error)
 	PendingCommandRecords(context.Context) ([]CommandRecord, error)
 	PendingNativeRequests(context.Context) ([]NativeRequest, error)
@@ -118,6 +121,22 @@ type AdapterHost interface {
 	NoopCommand(context.Context, string, string, []uint64) error
 }
 
+// Observation wraps one generated observation in the Event vocabulary. The generated
+// descriptor owns the mapping, avoiding a second list of observation field names. It panics
+// on a message that is not one of the Event observations.
+func Observation(value proto.Message) *eventpb.Event {
+	e := &eventpb.Event{}
+	d := e.ProtoReflect().Descriptor().Fields()
+	for i := 0; i < d.Len(); i++ {
+		f := d.Get(i)
+		if f.ContainingOneof() != nil && f.Message() != nil && f.Message().FullName() == value.ProtoReflect().Descriptor().FullName() {
+			e.ProtoReflect().Set(f, protoreflect.ValueOfMessage(value.ProtoReflect()))
+			return e
+		}
+	}
+	panic(fmt.Sprintf("%T is not an Environment Runtime observation", value))
+}
+
 // Adapter prepares one Session's native conversation and translates its raw frames into durable
 // observations.
 type Adapter interface {
@@ -136,12 +155,19 @@ type Adapter interface {
 // ProcessAdapter is an Adapter whose Session runs its own native harness process.
 type ProcessAdapter interface {
 	Adapter
-	Command() ([]string, error)
-	// Environment is the harness's own variables; the runner adds them to the runner-wide harness
+	Command() []string
+	// Environment is the harness's own variables; the Runtime adds them to the Runtime-wide harness
 	// environment and the Session's Environment.
 	Environment() (map[string]string, error)
 }
 
 type RecoveryAdapter interface {
 	Recover(context.Context) error
+}
+
+// InputRecoveryAdapter consults the live native history after the handshake.
+// It must not replay inputs whose native outcome is uncertain.
+type InputRecoveryAdapter interface {
+	RecoverInputs(context.Context) error
+	NeedsInputRecovery() bool
 }

@@ -2,11 +2,23 @@
   description = "agentydragon's NixOS, home-manager, and development configurations";
 
   inputs = {
-    # NixOS 26.05 stable release
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # NixOS 26.11 stable release
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+
+    # The newer Checkov pulls in python-ecdsa (CVE-2024-23342).
+    # Keep the existing scanner until its dependency can be removed upstream.
+    checkov-nixpkgs = {
+      url = "github:NixOS/nixpkgs/9aa1957a97793db1ac0df0b9f6a9d1da286a24f9";
+      flake = false;
+    };
+
+    fenix = {
+      url = "github:nix-community/fenix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
     nix-fast-build = {
-      url = "github:Mic92/nix-fast-build/1.6.0";
+      url = "github:Mic92/nix-fast-build/2.1.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -25,9 +37,9 @@
     # nixpkgs master.
     nixpkgs-master.url = "github:NixOS/nixpkgs/master";
 
-    # Home Manager tracking 26.05 release
+    # Home Manager tracking 26.11 release
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -76,6 +88,7 @@
       nixpkgs,
       nixpkgs-unstable,
       nixpkgs-master,
+      fenix,
       home-manager,
       nix-colors,
       nixGL,
@@ -115,10 +128,10 @@
       # Python and Bazel toolchains while nixpkgs catches up.
       ruffLatest = pkgs.stdenvNoCC.mkDerivation {
         pname = "ruff";
-        version = "0.17.4";
+        version = "0.17.6";
         src = pkgs.fetchurl {
-          url = "https://github.com/astral-sh/ruff/releases/download/0.17.4/ruff-x86_64-unknown-linux-gnu.tar.gz";
-          hash = "sha256-OrKzSurNvB6lxSnNvaPgV5JjPVhyKBI/0J87Wg+ssno=";
+          url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz";
+          hash = "sha256-lLM3kfSM1UqzWtZzpEOlwAHT5th+/+q6mJkHC3ANRfM=";
         };
         nativeBuildInputs = [ pkgs.autoPatchelfHook ];
         buildInputs = [ pkgs.stdenv.cc.cc.lib ];
@@ -177,6 +190,7 @@
           + pkgs.lib.concatMapStringsSep "\n" (s: "bsdtar -xf ${artifacts."skill-${s.name}"} -C $out") skills
         );
 
+      # Gotcha: overriding Codex in either set makes CI compile it (nix-wheel-check.yml).
       pkgsUnstable = import nixpkgs-unstable {
         inherit system;
         config.allowUnfree = true;
@@ -378,6 +392,8 @@
           ducktapePkgs
           ruffLatest
           ;
+        inherit (import inputs.checkov-nixpkgs { inherit system; }) checkov;
+        rustToolchain = fenix.packages.${system}.stable;
       };
       inherit (devTools)
         localOnlyPackages
@@ -616,6 +632,13 @@
             inherit preCommitPackages;
             firecrackerGuest = true;
           };
+          enableHomeManager = false;
+        };
+
+        # Isolated prebuilt-image spike; the deployed Ubuntu KVM pool is unchanged.
+        buildbuddy-kvm-worker-spike = mkNixos {
+          hostname = "buildbuddy-kvm-worker-spike";
+          hostModule = ./devinfra/buildbuddy/kvm/x/nixos_worker/nixos.nix;
           enableHomeManager = false;
         };
 

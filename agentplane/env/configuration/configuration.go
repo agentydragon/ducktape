@@ -14,17 +14,20 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/codexexecserver"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/session"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
-	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/environment_runtime_transport"
+	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
-// Configuration is the file contract used by every Runner deployment. Sandbox
+// Configuration is the file contract used by every Environment Runtime deployment. Sandbox
 // identity/bootstrap are supplied separately by the Sandbox Controller.
 type Configuration struct {
+	LogLevel                      *string                                `json:"log_level"`
 	Version                       int                                    `json:"version"`
 	SessionReconcileConcurrency   *int                                   `json:"session_reconcile_concurrency"`
 	StateDir                      string                                 `json:"state_dir"`
@@ -37,7 +40,7 @@ type Configuration struct {
 	EnvironmentRuntimeEnvironment EnvironmentVariables                   `json:"environment_runtime_environment"`
 	HarnessEnvironment            *EnvironmentVariables                  `json:"harness_environment"`
 	Claude                        *HarnessConfiguration                  `json:"claude"`
-	Codex                         *HarnessConfiguration                  `json:"codex"`
+	Codex                         *CodexConfiguration                    `json:"codex"`
 	Environment                   json.RawMessage                        `json:"environment"`
 	CodexReadiness                *CodexReadinessConfiguration           `json:"codex_readiness"`
 	DebugCheckpoint               *DebugCheckpointConfiguration          `json:"debug_checkpoint"`
@@ -71,38 +74,38 @@ func durationMilliseconds(name string, value *int64) (time.Duration, error) {
 	return time.Duration(*value) * time.Millisecond, nil
 }
 
-func (c *CodexReadinessConfiguration) resolve() (codexexecserver.Readiness, codexappserver.Readiness, error) {
+func (c *CodexReadinessConfiguration) resolve() (backend.Readiness, codexappserver.Readiness, error) {
 	if c == nil {
 		c = &CodexReadinessConfiguration{}
 	}
-	execReadiness := codexexecserver.Readiness{}
+	execReadiness := backend.Readiness{}
 	appReadiness := codexappserver.Readiness{}
 	var err error
 	if execReadiness.Timeout, err = durationMilliseconds("exec_server_ready_timeout_ms", c.ExecServerReadyTimeoutMS); err != nil {
-		return codexexecserver.Readiness{}, codexappserver.Readiness{}, err
+		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
 	if execReadiness.ProbeTimeout, err = durationMilliseconds("exec_server_probe_timeout_ms", c.ExecServerProbeTimeoutMS); err != nil {
-		return codexexecserver.Readiness{}, codexappserver.Readiness{}, err
+		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
 	if execReadiness.ProbeInterval, err = durationMilliseconds("exec_server_probe_interval_ms", c.ExecServerProbeIntervalMS); err != nil {
-		return codexexecserver.Readiness{}, codexappserver.Readiness{}, err
+		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
 	if appReadiness.ExecServerDependencyTimeout, err = durationMilliseconds("exec_server_dependency_timeout_ms", c.ExecServerDependencyTimeoutMS); err != nil {
-		return codexexecserver.Readiness{}, codexappserver.Readiness{}, err
+		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
 	if appReadiness.StartupTimeout, err = durationMilliseconds("app_server_start_timeout_ms", c.AppServerStartTimeoutMS); err != nil {
-		return codexexecserver.Readiness{}, codexappserver.Readiness{}, err
+		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
 	if appReadiness.InitializeTimeout, err = durationMilliseconds("app_server_initialize_timeout_ms", c.AppServerInitializeTimeoutMS); err != nil {
-		return codexexecserver.Readiness{}, codexappserver.Readiness{}, err
+		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
 	execReadiness, err = execReadiness.Resolve()
 	if err != nil {
-		return codexexecserver.Readiness{}, codexappserver.Readiness{}, err
+		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
 	appReadiness, err = appReadiness.Resolve()
 	if err != nil {
-		return codexexecserver.Readiness{}, codexappserver.Readiness{}, err
+		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
 	return execReadiness, appReadiness, nil
 }
@@ -121,7 +124,7 @@ func (e EnvironmentVariables) resolve(environ map[string]string) (map[string]str
 		if value, ok := environ[name]; ok {
 			child[name] = value
 		} else {
-			zap.L().Warn("inherited variable is absent from Runner environment", zap.String("name", name))
+			zap.L().Warn("inherited variable is absent from Environment Runtime environment", zap.String("name", name))
 		}
 	}
 	for name, value := range e.Values {
@@ -141,6 +144,16 @@ func validateEnvironmentName(name string) error {
 		return errors.New("environment names must be nonempty and contain neither '=' nor NUL")
 	}
 	return nil
+}
+
+type CodexConfiguration struct {
+	HarnessConfiguration
+	// TODO: Consider folding this into `Config`. It is not a Codex config key but an `initialize` handshake
+	// capability (`optOutNotificationMethods`), so `Config` would need Agentplane-owned keys for it.
+	TurnDiffNotifications bool `json:"turn_diff_notifications"`
+	// Config holds Codex config keys, dotted paths to scalars or arrays of scalars, passed to the shared
+	// app-server as `-c` overrides. Keys Agentplane sets itself are rejected.
+	Config map[string]any `json:"config"`
 }
 
 type HarnessConfiguration struct {
@@ -179,101 +192,153 @@ func (h *HarnessConfiguration) resolve(environ map[string]string) (*harness.Laun
 	return &harness.LaunchConfig{Binary: h.Binary, BaseURL: strings.TrimRight(h.BaseURL, "/"), Token: token}, nil
 }
 
-type ContainerExecutorConfiguration struct {
-	URL    string `json:"url"`
-	Socket string `json:"socket"`
+type ExecutorConfiguration struct {
+	URL            string                     `json:"url"`
+	Owner          executorOwnerConfiguration `json:"owner"`
+	Implementation string                     `json:"implementation"`
+	Placement      string                     `json:"placement"`
+	Limits         json.RawMessage            `json:"limits"`
 }
 
-type PodEnvironmentConfiguration struct {
-	Kind        string                          `json:"kind"`
-	Supervision string                          `json:"supervision"`
-	Executor    *ContainerExecutorConfiguration `json:"executor"`
+type executorOwnerConfiguration struct {
+	Kind   backend.Owner   `json:"kind"`
+	Socket json.RawMessage `json:"socket"`
 }
 
-type VMExecutorConfiguration struct {
-	URL string `json:"url"`
+type PID1EnvironmentConfiguration struct {
+	Supervision string                 `json:"supervision"`
+	Executor    *ExecutorConfiguration `json:"executor"`
 }
 
-type VMEnvironmentConfiguration struct {
-	Kind             string                   `json:"kind"`
-	Resources        guestResources           `json:"resources"`
-	ConsoleAutologin bool                     `json:"console_autologin"`
-	AgentUID         uint32                   `json:"agent_uid"`
-	AgentGID         uint32                   `json:"agent_gid"`
-	BlockDevices     []string                 `json:"block_devices"`
-	Executor         *VMExecutorConfiguration `json:"executor"`
+type SystemdEnvironmentConfiguration struct {
+	Supervision      string                 `json:"supervision"`
+	Resources        guestResources         `json:"resources"`
+	ConsoleAutologin bool                   `json:"console_autologin"`
+	AgentUID         uint32                 `json:"agent_uid"`
+	AgentGID         uint32                 `json:"agent_gid"`
+	BlockDevices     []string               `json:"block_devices"`
+	Executor         *ExecutorConfiguration `json:"executor"`
 }
 
-func (v VMEnvironmentConfiguration) launcher(slice string, aggregate, process supervision.ResourceLimits) *supervision.SystemdLauncher {
+func (v SystemdEnvironmentConfiguration) launcher(slice string, aggregate, process supervision.ResourceLimits) *supervision.SystemdLauncher {
 	return &supervision.SystemdLauncher{Slice: slice, AgentUID: v.AgentUID, AgentGID: v.AgentGID, BlockDevices: v.BlockDevices, AggregateLimits: aggregate, ProcessLimits: process}
 }
 
-// The environment selects resource ownership and executor transport together.
-func (f Configuration) resolveEnvironment() (*supervision.SystemdLauncher, *codexexecserver.Config, *VMEnvironmentConfiguration, bool, string, error) {
+func configureExecutionLimits(executor *backend.Config, raw json.RawMessage) error {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	if executor.Implementation == "codex" {
+		return errors.New("execution limits require the native implementation")
+	}
+	if _, err := settings.Parse(string(raw)); err != nil {
+		return fmt.Errorf("execution limits: %w", err)
+	}
+	executor.LimitsJSON = string(raw)
+	return nil
+}
+
+func (config *ExecutorConfiguration) resolve(vm *SystemdEnvironmentConfiguration) (*backend.Config, error) {
+	if config == nil {
+		return nil, nil
+	}
+	out := &backend.Config{
+		URL: config.URL, Owner: config.Owner.Kind, Implementation: config.Implementation, Placement: config.Placement,
+	}
+	switch out.Owner {
+	case backend.OwnerCompanion:
+		if vm != nil {
+			return nil, errors.New("systemd environment supervision requires a systemd executor owner")
+		}
+		if err := json.Unmarshal(config.Owner.Socket, &out.ContainerSocket); err != nil || !filepath.IsAbs(out.ContainerSocket) {
+			return nil, errors.New("companion executor owner requires an absolute ownership socket")
+		}
+	case backend.OwnerSystemd:
+		if vm == nil {
+			return nil, errors.New("PID 1 environment supervision requires a companion executor owner")
+		}
+		if len(config.Owner.Socket) != 0 {
+			return nil, errors.New("a systemd executor owner cannot specify a companion socket")
+		}
+		out.Launcher = vm.launcher(supervision.ExecutorSlice, *vm.Resources.Executor, *vm.Resources.Executor)
+	default:
+		return nil, errors.New("executor owner must explicitly select companion or systemd")
+	}
+	switch out.Placement {
+	case backend.PlacementDirect:
+	case backend.PlacementSystemd:
+		if out.Owner != backend.OwnerSystemd || out.Implementation == backend.ImplementationCodex {
+			return nil, errors.New("systemd executor placement requires a native executor with a systemd owner")
+		}
+		out.WorkloadLauncher = vm.launcher(supervision.CommandSlice, *vm.Resources.ExecutorWorkload, supervision.ResourceLimits{})
+	default:
+		return nil, errors.New("executor placement must explicitly select direct or systemd")
+	}
+	if err := configureExecutionLimits(out, config.Limits); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// The environment selects supervision and supplies the resources an executor owner can use.
+func (f Configuration) resolveEnvironment() (*supervision.SystemdLauncher, *backend.Config, *SystemdEnvironmentConfiguration, string, error) {
 	var tag struct {
-		Kind string `json:"kind"`
+		Supervision string `json:"supervision"`
 	}
 	if err := json.Unmarshal(f.Environment, &tag); err != nil {
-		return nil, nil, nil, false, "", fmt.Errorf("environment is required: %w", err)
+		return nil, nil, nil, "", fmt.Errorf("environment is required: %w", err)
 	}
 	var launcher *supervision.SystemdLauncher
-	var executor *codexexecserver.Config
-	var vm *VMEnvironmentConfiguration
-	var podPID1 bool
-	var supervisionMode string
-	switch tag.Kind {
-	case "pod":
-		var pod PodEnvironmentConfiguration
+	var executorConfig *ExecutorConfiguration
+	var vm *SystemdEnvironmentConfiguration
+	switch tag.Supervision {
+	case "pid1":
+		var pod PID1EnvironmentConfiguration
 		if err := decodeStrict(f.Environment, &pod); err != nil {
-			return nil, nil, nil, false, "", err
+			return nil, nil, nil, "", err
 		}
-		if pod.Supervision != "pid1" {
-			return nil, nil, nil, false, "", errors.New("Pod supervision must explicitly select pid1")
-		}
-		podPID1 = pod.Supervision == "pid1"
-		supervisionMode = pod.Supervision
-		if pod.Executor != nil {
-			executor = &codexexecserver.Config{URL: pod.Executor.URL, ContainerSocket: pod.Executor.Socket}
-			if !filepath.IsAbs(pod.Executor.Socket) {
-				return nil, nil, nil, false, "", errors.New("container executor socket must be absolute")
-			}
-		}
-	case "vm":
-		supervisionMode = "systemd"
-		vm = &VMEnvironmentConfiguration{}
+		executorConfig = pod.Executor
+	case "systemd":
+		vm = &SystemdEnvironmentConfiguration{}
 		if err := decodeStrict(f.Environment, vm); err != nil {
-			return nil, nil, nil, false, "", err
+			return nil, nil, nil, "", err
 		}
 		if err := vm.Resources.Validate(); err != nil {
-			return nil, nil, nil, false, "", err
+			return nil, nil, nil, "", err
 		}
 		if vm.AgentUID == 0 || vm.AgentGID == 0 || len(vm.BlockDevices) == 0 {
-			return nil, nil, nil, false, "", errors.New("VM supervision requires non-root UID/GID and block devices")
+			return nil, nil, nil, "", errors.New("systemd supervision requires non-root UID/GID and block devices")
 		}
 		for _, path := range vm.BlockDevices {
 			if !filepath.IsAbs(path) {
-				return nil, nil, nil, false, "", errors.New("block device path must be absolute")
+				return nil, nil, nil, "", errors.New("block device path must be absolute")
 			}
 		}
 		launcher = vm.launcher(supervision.WorkloadSlice, vm.Resources.Aggregate, vm.Resources.Process)
 		if (vm.Executor == nil) != (vm.Resources.Executor == nil) {
-			return nil, nil, nil, false, "", errors.New("executor endpoint and resource budget must be supplied together")
+			return nil, nil, nil, "", errors.New("executor endpoint and resource budget must be supplied together")
 		}
-		if vm.Executor != nil {
-			executor = &codexexecserver.Config{URL: vm.Executor.URL, Launcher: vm.launcher(supervision.ExecutorSlice, *vm.Resources.Executor, *vm.Resources.Executor)}
+		systemdPlacement := vm.Executor != nil && vm.Executor.Placement == backend.PlacementSystemd
+		if systemdPlacement != (vm.Resources.ExecutorWorkload != nil) {
+			return nil, nil, nil, "", errors.New("systemd executor placement and executor workload budget must be supplied together")
 		}
+		executorConfig = vm.Executor
 	default:
-		return nil, nil, nil, false, "", fmt.Errorf("unknown environment kind %q", tag.Kind)
+		return nil, nil, nil, "", fmt.Errorf("environment supervision must explicitly select pid1 or systemd, got %q", tag.Supervision)
+	}
+	executor, err := executorConfig.resolve(vm)
+	if err != nil {
+		return nil, nil, nil, "", err
 	}
 	if executor != nil {
 		if f.Codex == nil {
-			return nil, nil, nil, false, "", errors.New("executor requires Codex")
+			return nil, nil, nil, "", errors.New("executor requires Codex")
 		}
 		if err := executor.Validate(launcher); err != nil {
-			return nil, nil, nil, false, "", err
+			return nil, nil, nil, "", err
 		}
 	}
-	return launcher, executor, vm, podPID1, supervisionMode, nil
+	return launcher, executor, vm, tag.Supervision, nil
 }
 
 func readConfiguration(path string) (Configuration, error) {
@@ -283,10 +348,10 @@ func readConfiguration(path string) (Configuration, error) {
 	}
 	var file Configuration
 	if err := decodeStrict(data, &file); err != nil {
-		return Configuration{}, fmt.Errorf("invalid Runner configuration: %w", err)
+		return Configuration{}, fmt.Errorf("invalid Environment Runtime configuration: %w", err)
 	}
-	if file.Version != 2 {
-		return Configuration{}, errors.New("Runner configuration version must be 2")
+	if file.Version != 3 {
+		return Configuration{}, errors.New("Environment Runtime configuration version must be 3")
 	}
 	return file, nil
 }
@@ -318,19 +383,24 @@ func load(path, launchPath string) (Resolved, Endpoint, map[string]string, error
 	return config, file.Ingress, environment, err
 }
 
-func validateEnvironmentRuntimeControl(control EnvironmentRuntimeControlConfiguration) error {
-	if err := control.Security.Validate(); err != nil {
-		return fmt.Errorf("control.security: %w", err)
-	}
-	host, port, err := net.SplitHostPort(control.ListenAddress)
-	number, numberErr := strconv.Atoi(port)
-	if err != nil || host == "" || numberErr != nil || number < 1 || number > 65535 {
-		return errors.New("control.listen_address must be a valid host:port")
-	}
-	return nil
+func validHostPort(address string) bool {
+	host, port, err := net.SplitHostPort(address)
+	number, portErr := strconv.Atoi(port)
+	return err == nil && host != "" && portErr == nil && number >= 1 && number <= 65535
 }
 
 func (f Configuration) compose(launchPath string) (Resolved, map[string]string, error) {
+	logLevel := zapcore.InfoLevel
+	if f.LogLevel != nil {
+		switch *f.LogLevel {
+		case "debug", "info", "warn", "error":
+			if err := logLevel.UnmarshalText([]byte(*f.LogLevel)); err != nil {
+				return Resolved{}, nil, err
+			}
+		default:
+			return Resolved{}, nil, errors.New("log_level must be debug, info, warn or error")
+		}
+	}
 	sessionReconcileConcurrency := DefaultSessionReconcileConcurrency
 	if f.SessionReconcileConcurrency != nil {
 		if *f.SessionReconcileConcurrency <= 0 {
@@ -341,19 +411,20 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 	if !filepath.IsAbs(f.StateDir) || !filepath.IsAbs(f.InitializationCwd) || (f.WorkspaceRoot != nil && !filepath.IsAbs(*f.WorkspaceRoot)) {
 		return Resolved{}, nil, errors.New("state, initialization and configured workspace paths must be absolute")
 	}
-	if err := validateEnvironmentRuntimeControl(f.Control); err != nil {
-		return Resolved{}, nil, err
+	if err := f.Control.Security.Validate(); err != nil {
+		return Resolved{}, nil, fmt.Errorf("control.security: %w", err)
+	}
+	if !validHostPort(f.Control.ListenAddress) {
+		return Resolved{}, nil, errors.New("control.listen_address must be a valid host:port")
 	}
 	if f.Ingress.Target == "" || (f.Ingress.SVID == nil && f.Ingress.Bearer == "") {
 		return Resolved{}, nil, errors.New("invalid ingress endpoint")
 	}
 	if secured := f.Ingress.SVID; secured != nil {
-		if f.Ingress.Bearer != "" || secured.ServerURI != "spiffe://agentplane/history-ingress" {
+		if f.Ingress.Bearer != "" || secured.ServerURI != environmentruntimetransport.HistoryIngressURI {
 			return Resolved{}, nil, errors.New("SVID ingress requires the History ingress URI and no bearer")
 		}
-		host, port, err := net.SplitHostPort(secured.ProxyAddress)
-		portNumber, portErr := strconv.Atoi(port)
-		if err != nil || host == "" || portErr != nil || portNumber < 1 || portNumber > 65535 {
+		if !validHostPort(secured.ProxyAddress) {
 			return Resolved{}, nil, errors.New("SVID ingress proxy_address must be host:port")
 		}
 		if f.Control.Security.Mode != environmentruntimetransport.MutualTLS {
@@ -365,13 +436,12 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 		endpoints["model_config_target"] = *f.ModelConfigTarget
 	}
 	for name, target := range endpoints {
-		host, port, err := net.SplitHostPort(target)
-		number, numberErr := strconv.Atoi(port)
-		if err != nil || host == "" || numberErr != nil || number < 1 || number > 65535 {
+		if !validHostPort(target) {
 			return Resolved{}, nil, fmt.Errorf("invalid %s endpoint", name)
 		}
 	}
-	if strings.TrimSpace(f.PlatformInstructions) == "" {
+	platformInstructions := strings.TrimSpace(f.PlatformInstructions)
+	if platformInstructions == "" {
 		return Resolved{}, nil, errors.New("platform instructions must be nonempty")
 	}
 	environ := map[string]string{}
@@ -392,17 +462,27 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 		return Resolved{}, nil, err
 	}
 	if _, ok := child["CODEX_EXEC_SERVER_URL"]; ok {
-		return Resolved{}, nil, errors.New("CODEX_EXEC_SERVER_URL is owned by Runner executor configuration")
+		return Resolved{}, nil, errors.New("CODEX_EXEC_SERVER_URL is owned by Environment Runtime executor configuration")
 	}
 	claude, err := f.Claude.resolve(environ)
 	if err != nil {
 		return Resolved{}, nil, err
 	}
-	codex, err := f.Codex.resolve(environ)
-	if err != nil {
-		return Resolved{}, nil, err
+	var codex *harness.LaunchConfig
+	var turnDiffNotifications bool
+	var codexConfig map[string]any
+	if f.Codex != nil {
+		codex, err = f.Codex.HarnessConfiguration.resolve(environ)
+		if err != nil {
+			return Resolved{}, nil, err
+		}
+		if err := codexappserver.ValidateConfig(f.Codex.Config); err != nil {
+			return Resolved{}, nil, err
+		}
+		codexConfig = f.Codex.Config
+		turnDiffNotifications = f.Codex.TurnDiffNotifications
 	}
-	launcher, executor, _, podPID1, supervisionMode, err := f.resolveEnvironment()
+	launcher, executor, _, supervisionMode, err := f.resolveEnvironment()
 	if err != nil {
 		return Resolved{}, nil, err
 	}
@@ -424,8 +504,9 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 	if launch.Sandbox.Namespace == "" || launch.Sandbox.Name == "" || launch.Sandbox.UID == "" || (launch.Bootstrap != nil && *launch.Bootstrap == "") {
 		return Resolved{}, nil, errors.New("Sandbox namespace, name, UID and nonempty optional bootstrap are required")
 	}
-	launch.PlatformInstructions = strings.TrimSpace(f.PlatformInstructions)
+	launch.PlatformInstructions = platformInstructions
 	config := Resolved{
+		LogLevel:                    logLevel,
 		Control:                     f.Control,
 		StateDir:                    f.StateDir,
 		SessionReconcileConcurrency: sessionReconcileConcurrency,
@@ -435,10 +516,11 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 		ModelConfigTarget:           f.ModelConfigTarget,
 		Claude:                      claude,
 		Codex:                       codex,
-		VMProcessLauncher:           launcher,
-		PodPID1:                     podPID1,
+		CodexTurnDiffNotifications:  turnDiffNotifications,
+		CodexConfig:                 codexConfig,
+		SystemdLauncher:             launcher,
 		Supervision:                 supervisionMode,
-		CodexExecServer:             executor,
+		ExecutionBackend:            executor,
 		CodexAppServerReadiness:     appReadiness,
 	}
 	if f.WorkspaceRoot != nil {

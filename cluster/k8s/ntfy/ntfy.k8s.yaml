@@ -1,9 +1,11 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "*", "controlledValues": "RequestsOnly"}]}'
   labels:
     app.kubernetes.io/name: ntfy
-    goldilocks.fairwinds.com/vpa-update-mode: "off"
+    goldilocks.fairwinds.com/vpa-update-mode: initial
   name: ntfy
 spec: {}
 ---
@@ -290,7 +292,7 @@ spec:
                 secretKeyRef:
                   key: NTFY_AUTH_TOKENS
                   name: ntfy-auth
-          image: binwiederhier/ntfy:v2.28.0
+          image: binwiederhier/ntfy:v2.38.3
           imagePullPolicy: IfNotPresent
           livenessProbe:
             failureThreshold: 3

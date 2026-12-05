@@ -1,4 +1,4 @@
-// Mirrors the backend's SandboxName (agentplane/app/sandbox_models.py): a DNS label of at most 57 characters.
+// Mirrors `IsValidSandboxName` (agentplane/sandboxes/api/sandbox_name.go): a DNS label of at most 57 characters.
 const SANDBOX_NAME_PATTERN = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const SANDBOX_NAME_MAX_LENGTH = 57;
 
@@ -10,7 +10,7 @@ export function sandboxNameError(name: string): string | null {
   return null;
 }
 
-/** `base` plus the lowest numeric suffix no existing Sandbox uses, shortened to stay a valid name. */
+/** `base` plus the lowest available numeric suffix, shortened to stay a valid name. */
 export function placeholderSandboxName(base: string, taken: ReadonlySet<string>): string {
   for (let suffix = 1; ; suffix++) {
     const tail = `-${suffix}`;

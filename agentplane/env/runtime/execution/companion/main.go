@@ -1,9 +1,8 @@
-package executor
+package companion
 
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -12,16 +11,17 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control"
 	controlpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control/controlpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
+	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
@@ -31,51 +31,39 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Main must be PID 1 in a private container PID namespace.
-// Returning to main exits that namespace, letting the runtime kill even children
-// that escaped their process group. This mode never runs as an ordinary VM child.
-func Main(args []string) int {
-	flags := flag.NewFlagSet("agentplane-execution-service companion", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	socket := flags.String("socket", "", "local ownership socket")
-	listen := flags.String("listen", "", "Codex WebSocket endpoint")
-	binary := flags.String("binary", "", "Codex executable")
-	healthListen := flags.String("health-listen", "", "HTTP health endpoint")
-	if err := flags.Parse(args); err != nil {
-		return 64
+// ErrNotPID1 reports that the companion cannot own its required PID namespace.
+var ErrNotPID1 = errors.New("executor companion must run as PID 1 in a private container PID namespace")
+
+// RequirePID1 rejects execution outside the private container PID namespace.
+func RequirePID1() error {
+	if os.Getpid() != 1 {
+		return ErrNotPID1
 	}
-	if os.Getpid() != 1 || !filepath.IsAbs(*socket) || !filepath.IsAbs(*binary) || *healthListen == "" || flags.NArg() != 0 {
-		fmt.Fprintln(os.Stderr, "executor companion requires PID 1, absolute socket and binary paths, an HTTP health address, and a private PID namespace")
-		return 64
-	}
-	if err := validateURL(*listen); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 64
+	return nil
+}
+
+type Config struct {
+	Socket       string
+	Listen       string
+	Binary       string
+	HealthListen string
+	CodexBinary  string
+}
+
+// Run must own PID 1 in a private container PID namespace. Returning exits that
+// namespace, letting the runtime kill even children that escaped their process
+// group. This mode never runs as an ordinary VM child.
+func Run(config Config) error {
+	if err := RequirePID1(); err != nil {
+		return err
 	}
 	supervisor, err := supervision.NewPID1Supervisor()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+		return err
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
-	if err := serve(ctx, *socket, *binary, *listen, *healthListen, supervisor); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	return 0
-}
-
-func validateURL(value string) error {
-	u, err := url.Parse(value)
-	if err != nil {
-		return err
-	}
-	port, err := strconv.Atoi(u.Port())
-	if err != nil || port < 1 || port > 65535 || u.Scheme != "ws" || u.Hostname() != "127.0.0.1" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return errors.New("executor URL must be ws://127.0.0.1:<nonzero port>")
-	}
-	return nil
+	return serve(ctx, config, supervisor)
 }
 
 func healthHandler(socket string) http.Handler {
@@ -99,7 +87,8 @@ func healthHandler(socket string) http.Handler {
 	return mux
 }
 
-func serve(ctx context.Context, socket, binary, listen, healthListen string, supervisor *supervision.Supervisor) error {
+func serve(ctx context.Context, config Config, supervisor *supervision.Supervisor) error {
+	socket := config.Socket
 	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
 		return err
 	}
@@ -114,11 +103,16 @@ func serve(ctx context.Context, socket, binary, listen, healthListen string, sup
 	if err := os.Chmod(socket, 0o600); err != nil {
 		return err
 	}
-	healthListener, err := net.Listen("tcp", healthListen)
+	healthListener, err := net.Listen("tcp", config.HealthListen)
 	if err != nil {
 		return err
 	}
 	defer healthListener.Close()
+	executor, err := openExecutorEndpoint(config.Listen)
+	if err != nil {
+		return err
+	}
+	defer executor.close()
 	lifetime, cancel := context.WithCancel(ctx)
 	defer cancel()
 	state := &companionOwnership{
@@ -128,7 +122,8 @@ func serve(ctx context.Context, socket, binary, listen, healthListen string, sup
 	go state.fenceLoop(lifetime, cancel, supervisor)
 	controlServer := grpc.NewServer(grpc.MaxRecvMsgSize(1 << 20))
 	controlpb.RegisterCompanionControlServer(controlServer, &companionControl{
-		lifetime: lifetime, cancel: cancel, state: state, binary: binary, listen: listen, supervisor: supervisor,
+		lifetime: lifetime, cancel: cancel, state: state, config: config, supervisor: supervisor,
+		executor: executor, healthAddress: healthListener.Addr().String(),
 	})
 	healthServerGRPC := health.NewServer()
 	healthServerGRPC.SetServingStatus(controlpb.CompanionControl_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
@@ -171,15 +166,54 @@ type companionControl struct {
 	lifetime   context.Context
 	cancel     context.CancelFunc
 	state      *companionOwnership
-	binary     string
-	listen     string
+	config     Config
 	supervisor *supervision.Supervisor
+	executor   executorEndpoint
+	// healthAddress is where the HTTP health endpoint listens, with its port resolved.
+	healthAddress string
+}
+
+// executorEndpoint is the address the executor serves on. A fixed URL is bound by the backend itself. A URL
+// with port 0 is opened here and kept open for the companion's life, so no other process can take its port,
+// and each native backend inherits it.
+type executorEndpoint struct {
+	url      string
+	listener *net.TCPListener
+}
+
+func openExecutorEndpoint(listen string) (executorEndpoint, error) {
+	endpoint, err := url.Parse(listen)
+	if err != nil {
+		return executorEndpoint{}, err
+	}
+	if endpoint.Port() != "0" {
+		return executorEndpoint{url: listen}, nil
+	}
+	opened, err := listener.Open(endpoint.Host)
+	if err != nil {
+		return executorEndpoint{}, err
+	}
+	tcp, ok := opened.(*net.TCPListener)
+	if !ok {
+		opened.Close()
+		return executorEndpoint{}, errors.New("executor listener is not a TCP listener")
+	}
+	return executorEndpoint{url: "ws://" + tcp.Addr().String(), listener: tcp}, nil
+}
+
+func (e executorEndpoint) close() {
+	if e.listener != nil {
+		_ = e.listener.Close()
+	}
 }
 
 func (s *companionControl) Inspect(_ context.Context, _ *controlpb.InspectRequest) (*controlpb.InspectResponse, error) {
 	s.state.mu.Lock()
 	defer s.state.mu.Unlock()
-	return &controlpb.InspectResponse{Generation: s.state.status.Generation, Owned: s.state.status.Owned}, nil
+	return &controlpb.InspectResponse{
+		Generation: s.state.status.Generation, Owned: s.state.status.Owned,
+		ListenUrl: s.executor.url, HealthAddress: s.healthAddress,
+	}, nil
 }
 
 func (s *companionControl) Fence(_ context.Context, request *controlpb.FenceRequest) (*controlpb.FenceResponse, error) {
@@ -191,6 +225,16 @@ func (s *companionControl) Fence(_ context.Context, request *controlpb.FenceRequ
 }
 
 func (s *companionControl) Claim(request *controlpb.ClaimRequest, stream grpc.ServerStreamingServer[controlpb.ClaimResponse]) error {
+	command, files, err := s.command(request)
+	if err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+	// The backend has its own copies once it starts; ours must not outlive this claim.
+	defer func() {
+		for _, file := range files {
+			_ = file.Close()
+		}
+	}()
 	s.state.mu.Lock()
 	if s.state.status.Owned || s.state.fencing {
 		s.state.mu.Unlock()
@@ -198,9 +242,10 @@ func (s *companionControl) Claim(request *controlpb.ClaimRequest, stream grpc.Se
 		return status.Error(codes.Aborted, "executor companion already owned or fencing")
 	}
 	process, err := s.supervisor.NewProcess(supervision.ProcessConfig{
-		Command:   []string{s.binary, "exec-server", "--listen", s.listen},
-		Env:       request.GetEnvironment(),
-		StopGrace: 5 * time.Second,
+		Command:    command,
+		Env:        request.GetEnvironment(),
+		StopGrace:  5 * time.Second,
+		ExtraFiles: files,
 	})
 	if err != nil {
 		s.state.mu.Unlock()
@@ -208,7 +253,7 @@ func (s *companionControl) Claim(request *controlpb.ClaimRequest, stream grpc.Se
 	}
 	if err := process.Start(s.lifetime); err != nil {
 		// No process started, so this idle generation does not need a fence.
-		fmt.Fprintln(os.Stderr, "start Codex executor:", err)
+		fmt.Fprintln(os.Stderr, "start execution backend:", err)
 		s.state.mu.Unlock()
 		return status.Error(codes.FailedPrecondition, err.Error()+"; "+process.ExitDescription())
 	}
@@ -225,7 +270,7 @@ func (s *companionControl) Claim(request *controlpb.ClaimRequest, stream grpc.Se
 	go forwardOutput(s.lifetime, s.cancel, "stdout", process.Stdout(), os.Stdout)
 	go forwardOutput(s.lifetime, s.cancel, "stderr", process.Stderr(), os.Stderr)
 	if err := process.CloseStdin(); err != nil {
-		fmt.Fprintln(os.Stderr, "close Codex executor stdin:", err)
+		fmt.Fprintln(os.Stderr, "close execution backend stdin:", err)
 		s.cancel()
 		return status.Error(codes.Unavailable, "could not close executor stdin")
 	}
@@ -243,6 +288,34 @@ func (s *companionControl) Claim(request *controlpb.ClaimRequest, stream grpc.Se
 	case <-s.lifetime.Done():
 		return status.Error(codes.Unavailable, "executor companion is stopping")
 	}
+}
+
+// command is the backend's command line and the descriptors it inherits. Only the native backend can inherit
+// the held listener of an ephemeral executor port.
+func (s *companionControl) command(request *controlpb.ClaimRequest) ([]string, []*os.File, error) {
+	binary, endpoint := s.config.Binary, s.executor.url
+	var files []*os.File
+	if s.executor.listener != nil {
+		if request.GetImplementation() == backend.ImplementationCodex {
+			return nil, nil, errors.New("an executor started on port 0 serves only the native backend")
+		}
+		file, err := s.executor.listener.File()
+		if err != nil {
+			return nil, nil, fmt.Errorf("duplicate the executor listener: %w", err)
+		}
+		files, endpoint = []*os.File{file}, backend.InheritedListener
+	}
+	if request.GetImplementation() == backend.ImplementationCodex {
+		binary = s.config.CodexBinary
+	}
+	command, err := backend.Command(request.GetImplementation(), binary, endpoint, request.GetLimitsJson())
+	if err != nil {
+		for _, file := range files {
+			_ = file.Close()
+		}
+		return nil, nil, err
+	}
+	return command, files, nil
 }
 
 type companionOwnership struct {
@@ -300,7 +373,7 @@ func (s *companionOwnership) fenceLoop(
 			process := s.process
 			if process == nil || s.expectedExit == nil {
 				s.mu.Unlock()
-				fmt.Fprintln(os.Stderr, "owned Codex executor has no process lifecycle handle")
+				fmt.Fprintln(os.Stderr, "owned execution backend has no process lifecycle handle")
 				cancel()
 				return
 			}
@@ -316,7 +389,7 @@ func (s *companionOwnership) fenceLoop(
 			}
 			finish()
 			if err != nil {
-				fmt.Fprintln(os.Stderr, "fence Codex executor process domain:", err)
+				fmt.Fprintln(os.Stderr, "fence execution backend process domain:", err)
 				// An incomplete in-container fence falls back to the runtime's
 				// whole-namespace teardown.
 				cancel()
@@ -326,7 +399,7 @@ func (s *companionOwnership) fenceLoop(
 			s.mu.Lock()
 			if s.process != process {
 				s.mu.Unlock()
-				fmt.Fprintln(os.Stderr, "Codex executor changed during process-domain fence")
+				fmt.Fprintln(os.Stderr, "execution backend changed during process-domain fence")
 				cancel()
 				return
 			}
@@ -347,9 +420,9 @@ func (s *companionOwnership) fenceLoop(
 func waitForExecutor(process *supervision.Process, expectedExit *atomic.Bool, unexpectedExit func()) {
 	code, err := process.Wait(context.Background())
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Codex executor cleanup failed:", err)
+		fmt.Fprintln(os.Stderr, "execution backend cleanup failed:", err)
 	} else {
-		fmt.Fprintln(os.Stderr, "Codex executor exited with status:", code)
+		fmt.Fprintln(os.Stderr, "execution backend exited with status:", code)
 	}
 	if !expectedExit.Load() {
 		unexpectedExit()
@@ -360,7 +433,7 @@ func waitForExecutor(process *supervision.Process, expectedExit *atomic.Bool, un
 // must be able to return so the container runtime can fence those descendants.
 func forwardOutput(ctx context.Context, cancel context.CancelFunc, name string, source io.Reader, destination io.Writer) {
 	if _, err := io.Copy(destination, source); err != nil && ctx.Err() == nil {
-		fmt.Fprintf(os.Stderr, "copy Codex executor %s: %v\n", name, err)
+		fmt.Fprintf(os.Stderr, "copy execution backend %s: %v\n", name, err)
 		cancel()
 	}
 }

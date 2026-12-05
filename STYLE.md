@@ -89,7 +89,7 @@ One library per job. An unlisted job reuses what other Go services import before
 | Job        | Use                                                                                                                                                            |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Logging    | `log/slog` JSON on stderr; controller-runtime via `ctrl.SetLogger(logr.FromSlogHandler(...))`. Agentplane runner uses `zap` directly because COSI requires it. |
-| Settings   | `spf13/viper` layered; `yaml.v3` with `KnownFields(true)` for file-only settings with literal keys.                                                            |
+| Settings   | `yaml.v3` for required files; `mapstructure` with `ErrorUnused` for existing `mapstructure` tags, or `KnownFields(true)` for `yaml` tags.                      |
 | HTTP       | Stdlib `net/http`; no router.                                                                                                                                  |
 | OpenAPI    | `danielgtaylor/huma/v2` with the `humago` adapter over `net/http.ServeMux` for typed app routes.                                                               |
 | Tests      | Stdlib `testing`.                                                                                                                                              |
@@ -142,11 +142,17 @@ Reuse a `Runfiles` instance for related lookups within an operation: `CreateOrRa
 
 - `a/b/c.py` → `a/b/test_c.py`; cross-module tests get descriptive names.
 - Shared fixtures in `conftest.py`; never import fixtures into `test_*.py` (F811), import them in the nearest `conftest.py`.
+- **A conftest reaches every test beneath it**, its imports and Bazel deps included (gazelle wires the conftest chain
+  into each `py_test`). Register an expensive fixture there only when the tests beneath use it. Expensive means a whole
+  service or another subsystem, a browser, an external binary, or a container or VM image. Otherwise register it per
+  module with `pytest_plugins = ("<module>",)` and `# gazelle:include_dep //<target>`, or give its users a
+  subdirectory with its own conftest. Cheap helpers may be shared widely.
 - Assertions in tests, setup in fixtures. Update tests in the same change as the code.
 - **Test-only values** (names, hosts, URLs, paths) are unmistakably fake, never production identifiers. A test of the actual production config may assert a literal production value only when an outside system holds it, naming that consumer.
 - **Code is not its deployment:** a code test never reads cluster manifests or synthesizes the cluster chart. A test beside the manifests may parse them with the code's model, but not exercise the code's behavior on them (<cluster/cdk8s/AGENTS.md>).
 - **Use the real platform** in the test runner; mock only test-specific behavior or genuine external boundaries.
 - **Test behavior, not structure:** assert observable behavior, public contracts, schemas, invariants. Never inspect source text, pin method identity, or test style/structure (decorators, imports, signatures, "flaw stays fixed") — prevent flaws via design, lint, or a comment. Exceptions: structure that is itself a contract (published schema, public API), the only way to hold a security boundary, an analyzer test, or a rare "importing `x` doesn't import heavy `y`".
+- **Benchmarks:** Put benchmarks and tests whose purpose is to measure or guard performance, resource use, or scalability on large or complex inputs in dedicated Bazel targets tagged `manual` and `bench`. `manual` excludes them from routine CI; `bench` groups them for explicit runs. If a component has more than one such target, put them in a `bench/` package. Document when to run them; the tags do not schedule a run. Classify by purpose, not runtime: a feature correctness test remains in CI even if it needs a large input or expensive setup. Split mixed targets without dropping unique assertions. Run an opt-in target by its explicit label without `--config=ci`, which filters `manual` tests.
 - **Assert structured results, not wording** (prompt text, UI copy, errors, logs): assert the type/code/enum/state/field. Lint-required `match=` stays. Text is asserted only when a program parses it, an external protocol fixes it, it's legal/safety text, a model verifies the prompt end to end, the test is that a log was emitted, or a UI test checks a narrow user-visible snippet. Delete tests that only show a prompt says X; document intent at the template.
 - **No change detectors:** each expectation encodes a durable rule. Copying a file's values/roster into assertions (or a fixture) is not coverage. Relations within or across files (a path names a mounted file; a Service targets a declared port), schemas and runtime behavior are. A **contract pin** is an exact test assertion deliberately protecting an external contract or security boundary, rather than detecting source edits. Exact wire pins are only for a named external contract or consumer; other security-boundary pins need no external consumer. Don't pin an API to an exact route list unless a security boundary requires a closed world. Generated-output snapshots run the generator and compare (`//cluster/cdk8s:test_generate_manifests`); no second test reads the committed file. Never compute expected values with the code under test or a copy.
 - **What must break for this to fail?** Delete tests of library basics (pydantic parsing, StrEnum equality, yaml round-trip), tests restating declarations or what mypy guarantees, and assertions that can't fail. Keep our own logic (validators, clamps), published schemas, and smoke tests of otherwise unexercised paths (saying so). Bulk is the cost multiplier; a cheap one-liner may stay.
@@ -171,7 +177,7 @@ Reuse a `Runfiles` instance for related lookups within an operation: `CreateOrRa
 
 ### Waiting
 
-**Never sleep a fixed duration; wait for the condition** (Playwright `wait_for_selector`/`wait_for_function`/`wait_for_load_state("networkidle")`; `wait_for_stable` from <util/testing/frontend_visual/page_capture.py> for finished rendering). If an app-internal condition has nothing to wait on, expose a flag/attribute/event. In tests, assert ordering, not elapsed time.
+**Never sleep a fixed duration; wait for the condition** (Playwright `wait_for_selector`/`wait_for_function`/`wait_for_load_state("networkidle")`; `wait_for_stable` from <testing/frontend_visual/page_capture.py> for finished rendering). If an app-internal condition has nothing to wait on, expose a flag/attribute/event. In tests, assert ordering, not elapsed time.
 
 **Gotcha:** never await `document.getAnimations()` in visual tests — `DISABLE_ANIMATIONS_CSS` pauses animations, so `finished` never settles.
 
@@ -188,8 +194,27 @@ Name each rendered entity after the state it shows (`Suspended thread`; `unnamed
 If deleting it loses no information, delete it. Judge the whole file too: if prose dominates, keep cutting. Then tighten what's left without dropping caveats.
 
 - **Decision records:** a genuinely litigated rejection (looks right, was tried or costed, lost for a non-obvious reason) goes in `<dir>/docs/design.md` as the constraint that killed it. "X rather than Y" earns its clause only if a competent author would actually try Y.
-- **Lifecycle:** live docs describe the present, active work, invariants and needed lessons; git holds the rest. Before deleting a resolved `debug/` note or finished plan, move any surviving workaround or fragility warning beside the code (with an upstream/commit link if useful). Obsolete workarounds leave at most a one-line warning where the area stays fragile.
 - **Deviations:** when using a standard mechanism with a repo-specific twist, document only the difference, labelled **Deviation:**, with a pointer to the standard. **Gotcha** = surprising behavior that bites.
 - Backtick every code-like token in prose.
 - Fenced blocks always name a language (`text` for diagrams); separate blocks for separate content; no bare JSON in prose.
 - Brace expansion for 2+ suffixed variants: `gitea-{namespace,secrets,db}`.
+
+### Parsimony levels
+
+Keep every important fact, condition, caveat, and pointer. Point straight to artifacts when their paths carry the meaning.
+
+#### Level 15 for repository prose
+
+Default for repo docs, reports, and handoffs. Lead with exact locators. Fragments, familiar shorthand, and arrows are fine. Full meaning recoverable from nearby context and links with a little effort or an agent's help.
+
+#### Level 7 for human-facing material
+
+Use roughly level 7 for explicitly human-facing material. Requested HTML reports (e.g. from the `ci_latency` skill) and dashboard copy qualify. Use short English sentences and exact pointers. A reader familiar with the topic should follow on the first pass.
+
+#### Examples
+
+“When retiring an obsolete workaround, leave at most a one-line warning where the code remains fragile.” → “Retiring obsolete workaround, code still fragile? 1 warning line max beside code.” [README conventions](README.md#conventions)
+
+- **Before** The archive has raw driver output, exact scratch scripts, pod placement/events, and per-run guest-exec, serial, QEMU monitor, and virtiofsd logs.
+- **After, level 7** The archive has raw `driver.log`, exact `{guest,run}.sh`, `results/{pod-placement,events}.txt`, and `results/run-{1..5}/{guest-exec,guest-serial,qemu-monitor,virtiofsd}.log`.
+- **After, level 15** Archive raw `driver.log`, exact `{guest,run}.sh`, `results/{pod-placement.txt,events.txt,run-{1..5}/}`. [Run archive](agentplane/system_tests/debug/vm_shutdown_stalls/tcg/results/repeated-acpi.tar.gz)

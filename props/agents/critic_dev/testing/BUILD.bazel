@@ -8,10 +8,12 @@ py_library(
     srcs = ["mocks.py"],
     visibility = ["//props:__subpackages__"],
     deps = [
-        "//agent_core/testing:responses",
         "//openai_utils:model",
+        "//openai_utils/testing:responses",
         "//props/agents/critic_dev:loop",
         "//props/core:eval_api_models",
+        "//props/core:ids",
+        "//props/core/models:examples",
         "//props/testing",
     ],
 )
@@ -21,4 +23,13 @@ py_library(
     testonly = True,
     srcs = ["orchestration_fixtures.py"],
     visibility = ["//props:__subpackages__"],
+    deps = [
+        ":mocks",
+        "//openai_utils:model",
+        "//openai_utils/testing:responses",
+        "//props/core:agent_types",
+        "//props/core:ids",
+        "//props/testing/fixtures:e2e_container",
+        "@pypi//pytest",
+    ],
 )

@@ -6,7 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/grpc/facade",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
-        "//agentplane/environment_runtime_transport",
+        "//agentplane/net/peertls",
         "//agentplane/observability",
         "@com_github_grpc_ecosystem_grpc_gateway_v2//runtime",
         "@org_golang_google_grpc//:grpc",
@@ -19,7 +19,8 @@ go_test(
     srcs = ["facade_test.go"],
     embed = [":facade"],
     deps = [
-        "//agentplane/runner_gateway/dispatcher:session_dispatcher_go_proto",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//metadata",

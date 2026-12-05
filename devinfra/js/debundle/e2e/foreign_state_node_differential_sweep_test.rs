@@ -11,63 +11,65 @@
 
 use debundle_e2e_support::*;
 
+use libtest_mimic::{Arguments, Trial};
+
 /// A provider chunk `static/state` exporting a writer `next` and a reader
 /// `peek` of one piece of module state.
 struct StateShape {
-    name: &'static str,
+    id: &'static str,
     provider: &'static str,
 }
 
 const STATE_SHAPES: &[StateShape] = &[
     StateShape {
-        name: "rebound let",
+        id: "let_rebound",
         provider: "let count = 0;\n\
                    export function next() { return ++count; }\n\
                    export function peek() { return count; }\n",
     },
     StateShape {
-        name: "reassigned var",
+        id: "var_reassigned",
         provider: "var count = 0;\n\
                    export function next() { count = count + 1; return count; }\n\
                    export function peek() { return count; }\n",
     },
     StateShape {
-        name: "object property",
+        id: "object_property",
         provider: "const state = { count: 0 };\n\
                    export function next() { return ++state.count; }\n\
                    export function peek() { return state.count; }\n",
     },
     StateShape {
-        name: "array contents",
+        id: "array_contents",
         provider: "const items = [];\n\
                    export function next() { items.push(1); return items.length; }\n\
                    export function peek() { return items.length; }\n",
     },
     StateShape {
-        name: "array element",
+        id: "array_element",
         provider: "const cells = [0];\n\
                    export function next() { cells[0] = cells[0] + 1; return cells[0]; }\n\
                    export function peek() { return cells[0]; }\n",
     },
     StateShape {
-        name: "map entries",
+        id: "map_entries",
         provider: "const entries = new Map();\n\
                    export function next() { entries.set(entries.size, 1); return entries.size; }\n\
                    export function peek() { return entries.size; }\n",
     },
     StateShape {
-        name: "class static field",
+        id: "class_static_field",
         provider: "class Counter { static count = 0; }\n\
                    export function next() { return ++Counter.count; }\n\
                    export function peek() { return Counter.count; }\n",
     },
     StateShape {
-        name: "function property",
+        id: "function_property",
         provider: "export function next() { next.count = (next.count || 0) + 1; return next.count; }\n\
                    export function peek() { return next.count || 0; }\n",
     },
     StateShape {
-        name: "closure cell",
+        id: "closure_cell",
         provider: "function makeCounter() {\n\
                      let count = 0;\n\
                      return { next() { return ++count; }, peek() { return count; } };\n\
@@ -77,19 +79,19 @@ const STATE_SHAPES: &[StateShape] = &[
                    export function peek() { return counter.peek(); }\n",
     },
     StateShape {
-        name: "rebound function",
+        id: "function_rebound",
         provider: "let current = () => 0;\n\
                    export function next() { const value = current() + 1; current = () => value; return value; }\n\
                    export function peek() { return current(); }\n",
     },
     StateShape {
-        name: "global property",
+        id: "global_property",
         provider: "globalThis.sweepCount = 0;\n\
                    export function next() { return ++globalThis.sweepCount; }\n\
                    export function peek() { return globalThis.sweepCount; }\n",
     },
     StateShape {
-        name: "alias of mutable object",
+        id: "object_alias",
         provider: "const state = { count: 0 };\n\
                    const view = state;\n\
                    export function next() { state.count = state.count + 1; return state.count; }\n\
@@ -101,7 +103,7 @@ const STATE_SHAPES: &[StateShape] = &[
 /// lines, the two call expressions, any local helper declarations, and the
 /// chunks between the entry and `static/state`.
 struct AccessPath {
-    name: &'static str,
+    id: &'static str,
     imports: &'static str,
     helpers: &'static str,
     write: &'static str,
@@ -111,7 +113,7 @@ struct AccessPath {
 
 const ACCESS_PATHS: &[AccessPath] = &[
     AccessPath {
-        name: "named imports",
+        id: "named_imports",
         imports: "import { next, peek } from './state.js';\n",
         helpers: "",
         write: "next()",
@@ -119,7 +121,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         chunks: &[],
     },
     AccessPath {
-        name: "re-export facade",
+        id: "reexport_facade",
         imports: "import { next, peek } from './facade.js';\n",
         helpers: "",
         write: "next()",
@@ -130,7 +132,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         )],
     },
     AccessPath {
-        name: "import and local export facade",
+        id: "import_local_export_facade",
         imports: "import { next, peek } from './facade.js';\n",
         helpers: "",
         write: "next()",
@@ -141,7 +143,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         )],
     },
     AccessPath {
-        name: "namespace import",
+        id: "namespace_import",
         imports: "import * as state from './state.js';\n",
         helpers: "",
         write: "state.next()",
@@ -149,7 +151,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         chunks: &[],
     },
     AccessPath {
-        name: "separate wrapper chunks",
+        id: "separate_wrapper_chunks",
         imports: "import { write } from './writer.js';\nimport { read } from './reader.js';\n",
         helpers: "",
         write: "write()",
@@ -166,7 +168,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         ],
     },
     AccessPath {
-        name: "arrow wrapper chunk",
+        id: "arrow_wrapper_chunk",
         imports: "import { read, write } from './wrappers.js';\n",
         helpers: "",
         write: "write()",
@@ -179,7 +181,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         )],
     },
     AccessPath {
-        name: "exported object methods",
+        id: "exported_object_methods",
         imports: "import { api } from './api.js';\n",
         helpers: "",
         write: "api.write()",
@@ -191,7 +193,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         )],
     },
     AccessPath {
-        name: "local wrapper functions",
+        id: "local_wrapper_functions",
         imports: "import { next, peek } from './state.js';\n",
         helpers: "function write() { return next(); }\nfunction read() { return peek(); }\n",
         write: "write()",
@@ -199,7 +201,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         chunks: &[],
     },
     AccessPath {
-        name: "local arrow wrappers",
+        id: "local_arrow_wrappers",
         imports: "import { next, peek } from './state.js';\n",
         helpers: "const write = () => next();\nconst read = () => peek();\n",
         write: "write()",
@@ -207,7 +209,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         chunks: &[],
     },
     AccessPath {
-        name: "provider-invoked callbacks",
+        id: "provider_invoked_callbacks",
         imports: "import { next, peek } from './state.js';\nimport { apply } from './apply.js';\n",
         helpers: "",
         write: "apply(next)",
@@ -218,7 +220,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         )],
     },
     AccessPath {
-        name: "native-invoked callbacks",
+        id: "native_invoked_callbacks",
         imports: "import { next, peek } from './state.js';\n",
         helpers: "",
         write: "[0].map(next)[0]",
@@ -226,7 +228,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         chunks: &[],
     },
     AccessPath {
-        name: "immediately invoked functions",
+        id: "immediately_invoked_functions",
         imports: "import { next, peek } from './state.js';\n",
         helpers: "",
         write: "(() => next())()",
@@ -234,7 +236,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         chunks: &[],
     },
     AccessPath {
-        name: "reader in a second importer chunk",
+        id: "reader_second_importer_chunk",
         imports: "import { next } from './state.js';\nimport { read } from './reader.js';\n",
         helpers: "",
         write: "next()",
@@ -245,7 +247,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         )],
     },
     AccessPath {
-        name: "getter on an exported object",
+        id: "getter_exported_object",
         imports: "import { next } from './state.js';\nimport { view } from './view.js';\n",
         helpers: "",
         write: "next()",
@@ -256,7 +258,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
         )],
     },
     AccessPath {
-        name: "template interpolation of the reader",
+        id: "template_reader",
         imports: "import { next, peek } from './state.js';\n",
         helpers: "",
         write: "next()",
@@ -268,7 +270,7 @@ const ACCESS_PATHS: &[AccessPath] = &[
 /// Programs whose reader is not a call: the entry reads an imported binding
 /// or one of its properties directly.
 struct DirectRead {
-    name: &'static str,
+    id: &'static str,
     provider: &'static str,
     imports: &'static str,
     write: &'static str,
@@ -279,7 +281,7 @@ struct DirectRead {
 
 const DIRECT_READS: &[DirectRead] = &[
     DirectRead {
-        name: "live binding",
+        id: "live_binding",
         provider: "export let count = 0;\nexport function next() { return ++count; }\n",
         imports: "import { count, next } from './state.js';\n",
         write: "next()",
@@ -287,7 +289,7 @@ const DIRECT_READS: &[DirectRead] = &[
         chunks: &[],
     },
     DirectRead {
-        name: "live binding through a re-export",
+        id: "live_binding_reexport",
         provider: "export let count = 0;\nexport function next() { return ++count; }\n",
         imports: "import { count, next } from './facade.js';\n",
         write: "next()",
@@ -298,7 +300,7 @@ const DIRECT_READS: &[DirectRead] = &[
         )],
     },
     DirectRead {
-        name: "live binding in an object literal",
+        id: "live_binding_object_literal",
         provider: "export let count = 0;\nexport function next() { return ++count; }\n",
         imports: "import { count, next } from './state.js';\n",
         write: "next()",
@@ -306,7 +308,7 @@ const DIRECT_READS: &[DirectRead] = &[
         chunks: &[],
     },
     DirectRead {
-        name: "live default export binding",
+        id: "live_default_export_binding",
         provider: "let count = 0;\nexport { count as default };\nexport function next() { return ++count; }\n",
         imports: "import count, { next } from './state.js';\n",
         write: "next()",
@@ -314,7 +316,7 @@ const DIRECT_READS: &[DirectRead] = &[
         chunks: &[],
     },
     DirectRead {
-        name: "property of an imported object",
+        id: "imported_object_property",
         provider: "export const state = { count: 0 };\nexport function next() { return ++state.count; }\n",
         imports: "import { next, state } from './state.js';\n",
         write: "next()",
@@ -322,7 +324,7 @@ const DIRECT_READS: &[DirectRead] = &[
         chunks: &[],
     },
     DirectRead {
-        name: "length of an imported array",
+        id: "imported_array_length",
         provider: "export const items = [];\nexport function next() { items.push(1); return items.length; }\n",
         imports: "import { items, next } from './state.js';\n",
         write: "next()",
@@ -330,7 +332,7 @@ const DIRECT_READS: &[DirectRead] = &[
         chunks: &[],
     },
     DirectRead {
-        name: "element of an imported array",
+        id: "imported_array_element",
         provider: "export const cells = [0];\nexport function next() { cells[0] = cells[0] + 1; return cells[0]; }\n",
         imports: "import { cells, next } from './state.js';\n",
         write: "next()",
@@ -338,7 +340,7 @@ const DIRECT_READS: &[DirectRead] = &[
         chunks: &[],
     },
     DirectRead {
-        name: "namespace member live binding",
+        id: "namespace_member_live_binding",
         provider: "export let count = 0;\nexport function next() { return ++count; }\n",
         imports: "import * as state from './state.js';\n",
         write: "state.next()",
@@ -346,7 +348,7 @@ const DIRECT_READS: &[DirectRead] = &[
         chunks: &[],
     },
     DirectRead {
-        name: "live binding in a class static field",
+        id: "class_static_field_live_binding",
         provider: "export let count = 0;\nexport function next() { return ++count; }\n",
         imports: "import { count, next } from './state.js';\n",
         write: "next()",
@@ -354,7 +356,7 @@ const DIRECT_READS: &[DirectRead] = &[
         chunks: &[],
     },
     DirectRead {
-        name: "live binding written by the provider's importer-side setter",
+        id: "importer_side_setter_live_binding",
         provider: "export let count = 0;\nexport function set(value) { count = value; return value; }\n",
         imports: "import { count, set } from './state.js';\n",
         write: "set(1)",
@@ -363,174 +365,306 @@ const DIRECT_READS: &[DirectRead] = &[
     },
 ];
 
-#[derive(Default)]
-struct Tally {
-    accepted: usize,
-    refused: usize,
-    /// Refusals whose emitted entry diverges from the source: the cases
-    /// where an acceptance would have been unsound.
-    refused_divergent: usize,
-    unsound: Vec<String>,
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum SweepFamily {
+    ProviderBindingCells,
+    ProviderCollections,
+    ProviderObjectState,
+    ProviderIndirectState,
+    DirectReads,
+    StatelessProviderCalls,
 }
 
-/// Run one generated program in both statement orders and both graph modes,
-/// with the second statement moved to a logical module.
-fn sweep_case(
-    tally: &mut Tally,
-    case: &str,
-    imports: &str,
-    helpers: &str,
-    write: &str,
-    read: &str,
-    chunks: &[(&str, &str)],
-) {
-    for (order, first, second) in [
-        ("writer then reader", write, read),
-        ("reader then writer", read, write),
+impl SweepFamily {
+    fn label(self) -> &'static str {
+        match self {
+            Self::ProviderBindingCells => "provider binding cells",
+            Self::ProviderCollections => "provider collections",
+            Self::ProviderObjectState => "provider object state",
+            Self::ProviderIndirectState => "provider indirect state",
+            Self::DirectReads => "direct reads",
+            Self::StatelessProviderCalls => "stateless provider calls",
+        }
+    }
+}
+
+struct SweepCase {
+    id: String,
+    family: SweepFamily,
+    imports: &'static str,
+    helpers: &'static str,
+    first: &'static str,
+    second: &'static str,
+    chunks: Vec<(&'static str, &'static str)>,
+    dataflow_aware: bool,
+}
+
+struct SweepScenario {
+    id: String,
+    imports: &'static str,
+    helpers: &'static str,
+    write: &'static str,
+    read: &'static str,
+    chunks: Vec<(&'static str, &'static str)>,
+}
+
+fn append_scenario_cases(cases: &mut Vec<SweepCase>, family: SweepFamily, scenario: SweepScenario) {
+    for (order_id, first, second) in [
+        ("writer_then_reader", scenario.write, scenario.read),
+        ("reader_then_writer", scenario.read, scenario.write),
     ] {
-        let source = format!(
-            "{imports}{helpers}const first = {first};\nconst second = {second};\nconsole.log(first, second);\n"
-        );
         for dataflow_aware in [false, true] {
-            let mut opts = FixtureOpts::new(
-                &source,
-                vec![logical_module("second", &[Member::new("second")])],
-            )
-            .with_extra_chunks(chunks)
-            .with_unassigned_mode(unassigned_mode_inline());
-            if dataflow_aware {
-                opts = opts.with_dataflow_aware_s_chain();
-            }
-            let outcome = run_fixture_to_gate_outcome(opts);
-            let label = format!("{case} / {order} / dataflow_aware={dataflow_aware}");
-            assert!(
-                outcome.source.status.success(),
-                "{label}: the source does not run:\n{}",
-                outcome.source.stderr
-            );
-            let same =
-                outcome.emitted.status.success() && outcome.emitted.stdout == outcome.source.stdout;
-            match (outcome.accepted, same) {
-                (true, true) => tally.accepted += 1,
-                (true, false) => tally.unsound.push(format!(
-                    "{label}: source printed {:?}, the accepted entry printed {:?} {}",
-                    outcome.source.stdout,
-                    outcome.emitted.stdout,
-                    outcome.emitted.stderr.lines().next().unwrap_or_default()
-                )),
-                (false, same) => {
-                    tally.refused += 1;
-                    tally.refused_divergent += usize::from(!same);
-                }
-            }
+            let flow_id = if dataflow_aware {
+                "dataflow_aware"
+            } else {
+                "dataflow_unaware"
+            };
+            cases.push(SweepCase {
+                id: format!("{}/{order_id}/{flow_id}", scenario.id),
+                family,
+                imports: scenario.imports,
+                helpers: scenario.helpers,
+                first,
+                second,
+                chunks: scenario.chunks.clone(),
+                dataflow_aware,
+            });
         }
     }
 }
 
-fn assert_sound(tally: &Tally, family: &str) {
-    eprintln!(
-        "{family}: accepted {}, refused {} ({} of them divergent), unsound {}",
-        tally.accepted,
-        tally.refused,
-        tally.refused_divergent,
-        tally.unsound.len()
-    );
-    assert!(
-        tally.unsound.is_empty(),
-        "{family}: the gate accepted {} splits whose entry diverges from the source:\n{}",
-        tally.unsound.len(),
-        tally.unsound.join("\n")
-    );
-}
-
-fn sweep_state_shapes(shapes: &[StateShape]) {
-    let mut tally = Tally::default();
-    for shape in shapes {
-        for path in ACCESS_PATHS {
-            let mut chunks = vec![("static/state", shape.provider)];
-            chunks.extend_from_slice(path.chunks);
-            sweep_case(
-                &mut tally,
-                &format!("{} / {}", shape.name, path.name),
-                path.imports,
-                path.helpers,
-                path.write,
-                path.read,
-                &chunks,
-            );
+fn case_registry() -> Vec<SweepCase> {
+    let mut cases = Vec::with_capacity(820);
+    for (family, shapes) in [
+        (SweepFamily::ProviderBindingCells, &STATE_SHAPES[..3]),
+        (SweepFamily::ProviderCollections, &STATE_SHAPES[3..6]),
+        (SweepFamily::ProviderObjectState, &STATE_SHAPES[6..9]),
+        (SweepFamily::ProviderIndirectState, &STATE_SHAPES[9..]),
+    ] {
+        for shape in shapes {
+            for path in ACCESS_PATHS {
+                let mut chunks = vec![("static/state", shape.provider)];
+                chunks.extend_from_slice(path.chunks);
+                append_scenario_cases(
+                    &mut cases,
+                    family,
+                    SweepScenario {
+                        id: format!("state/{}/{}", shape.id, path.id),
+                        imports: path.imports,
+                        helpers: path.helpers,
+                        write: path.write,
+                        read: path.read,
+                        chunks,
+                    },
+                );
+            }
         }
     }
-    assert_sound(&tally, "provider state through imported calls");
-    // The sweep is vacuous unless it generates splits that would diverge.
-    assert!(tally.refused_divergent > 0, "no generated split diverges");
-}
-
-// One test per slice of the state shapes, so the harness runs them on
-// separate threads.
-#[test]
-fn accepted_splits_of_stateful_provider_calls_match_node_binding_cells() {
-    sweep_state_shapes(&STATE_SHAPES[..3]);
-}
-
-#[test]
-fn accepted_splits_of_stateful_provider_calls_match_node_collections() {
-    sweep_state_shapes(&STATE_SHAPES[3..6]);
-}
-
-#[test]
-fn accepted_splits_of_stateful_provider_calls_match_node_object_state() {
-    sweep_state_shapes(&STATE_SHAPES[6..9]);
-}
-
-#[test]
-fn accepted_splits_of_stateful_provider_calls_match_node_indirect_state() {
-    sweep_state_shapes(&STATE_SHAPES[9..]);
-}
-
-#[test]
-fn accepted_splits_of_direct_foreign_reads_match_node() {
-    let mut tally = Tally::default();
     for direct in DIRECT_READS {
         let mut chunks = vec![("static/state", direct.provider)];
         chunks.extend_from_slice(direct.chunks);
-        sweep_case(
-            &mut tally,
-            direct.name,
-            direct.imports,
-            "",
-            direct.write,
-            direct.read,
-            &chunks,
+        append_scenario_cases(
+            &mut cases,
+            SweepFamily::DirectReads,
+            SweepScenario {
+                id: format!("direct/{}", direct.id),
+                imports: direct.imports,
+                helpers: "",
+                write: direct.write,
+                read: direct.read,
+                chunks,
+            },
         );
     }
-    assert_sound(&tally, "direct reads of imported state");
-    assert!(tally.refused_divergent > 0, "no generated split diverges");
+    let stateless_provider = "const base = 1;\n\
+        export function next() { return base + 1; }\n\
+        export function peek() { return base; }\n";
+    for path in ACCESS_PATHS {
+        let mut chunks = vec![("static/state", stateless_provider)];
+        chunks.extend_from_slice(path.chunks);
+        append_scenario_cases(
+            &mut cases,
+            SweepFamily::StatelessProviderCalls,
+            SweepScenario {
+                id: format!("stateless/{}", path.id),
+                imports: path.imports,
+                helpers: path.helpers,
+                write: path.write,
+                read: path.read,
+                chunks,
+            },
+        );
+    }
+    cases
 }
 
-/// The acceptance side of the sweep: a provider without state, through the
-/// same access paths. Some of these splits must be accepted, or the sweep
-/// above would pass on a gate that refuses everything.
-#[test]
-fn accepted_splits_of_stateless_provider_calls_match_node() {
-    let mut tally = Tally::default();
-    for path in ACCESS_PATHS {
-        let mut chunks = vec![(
-            "static/state",
-            "const base = 1;\n\
-             export function next() { return base + 1; }\n\
-             export function peek() { return base; }\n",
-        )];
-        chunks.extend_from_slice(path.chunks);
-        sweep_case(
-            &mut tally,
-            &format!("stateless / {}", path.name),
-            path.imports,
-            path.helpers,
-            path.write,
-            path.read,
-            &chunks,
+/// Preserve the original semantic matrix and its non-vacuity controls.
+fn assert_case_registry() {
+    let cases = case_registry();
+    assert_eq!(cases.len(), 820, "the differential sweep roster changed");
+    let unique_ids: std::collections::HashSet<_> =
+        cases.iter().map(|case| case.id.as_str()).collect();
+    assert_eq!(unique_ids.len(), cases.len(), "case IDs must be unique");
+    for (family, expected_count) in [
+        (SweepFamily::ProviderBindingCells, 180),
+        (SweepFamily::ProviderCollections, 180),
+        (SweepFamily::ProviderObjectState, 180),
+        (SweepFamily::ProviderIndirectState, 180),
+        (SweepFamily::DirectReads, 40),
+        (SweepFamily::StatelessProviderCalls, 60),
+    ] {
+        assert_eq!(
+            cases.iter().filter(|case| case.family == family).count(),
+            expected_count,
+            "{} family changed size",
+            family.label()
         );
     }
-    assert_sound(&tally, "stateless provider through imported calls");
-    assert!(tally.accepted > 0, "no stateless split is accepted");
+    let mut control_ids = std::collections::HashSet::new();
+    for control in REQUIRED_CONTROL_CASES {
+        assert!(
+            control_ids.insert(control.id),
+            "control case IDs must be unique: {}",
+            control.id
+        );
+        let case = cases
+            .iter()
+            .find(|case| case.id == control.id)
+            .unwrap_or_else(|| panic!("required control case missing: {}", control.id));
+        assert_eq!(
+            case.family, control.family,
+            "control family changed: {}",
+            control.id
+        );
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CaseOutcome {
+    AcceptedMatch,
+    RefusedMatch,
+    RefusedDivergent,
+}
+
+#[derive(Clone, Copy)]
+struct ControlCase {
+    id: &'static str,
+    family: SweepFamily,
+    expected: CaseOutcome,
+}
+
+const REQUIRED_CONTROL_CASES: &[ControlCase] = &[
+    ControlCase {
+        id: "state/let_rebound/named_imports/writer_then_reader/dataflow_unaware",
+        family: SweepFamily::ProviderBindingCells,
+        expected: CaseOutcome::RefusedDivergent,
+    },
+    ControlCase {
+        id: "state/array_contents/named_imports/writer_then_reader/dataflow_unaware",
+        family: SweepFamily::ProviderCollections,
+        expected: CaseOutcome::RefusedDivergent,
+    },
+    ControlCase {
+        id: "state/class_static_field/named_imports/writer_then_reader/dataflow_unaware",
+        family: SweepFamily::ProviderObjectState,
+        expected: CaseOutcome::RefusedDivergent,
+    },
+    ControlCase {
+        id: "state/function_rebound/named_imports/writer_then_reader/dataflow_unaware",
+        family: SweepFamily::ProviderIndirectState,
+        expected: CaseOutcome::RefusedDivergent,
+    },
+    ControlCase {
+        id: "direct/live_binding/writer_then_reader/dataflow_unaware",
+        family: SweepFamily::DirectReads,
+        expected: CaseOutcome::RefusedDivergent,
+    },
+    ControlCase {
+        id: "stateless/named_imports/writer_then_reader/dataflow_unaware",
+        family: SweepFamily::StatelessProviderCalls,
+        expected: CaseOutcome::AcceptedMatch,
+    },
+];
+
+fn run_case(case: &SweepCase) {
+    let expected_control = REQUIRED_CONTROL_CASES
+        .iter()
+        .find(|control| control.id == case.id)
+        .map(|control| control.expected);
+    let source = format!(
+        "{}{}const first = {};\nconst second = {};\nconsole.log(first, second);\n",
+        case.imports, case.helpers, case.first, case.second
+    );
+    let mut opts = FixtureOpts::new(
+        &source,
+        vec![logical_module("second", &[Member::new("second")])],
+    )
+    .with_extra_chunks(&case.chunks)
+    .with_unassigned_mode(unassigned_mode_inline());
+    if case.dataflow_aware {
+        opts = opts.with_dataflow_aware_s_chain();
+    }
+    let outcome = run_fixture_to_gate_outcome(opts);
+    assert!(
+        outcome.source.status.success(),
+        "{}: the source does not run:\n{}",
+        case.id,
+        outcome.source.stderr
+    );
+    let same = outcome.emitted.status.success() && outcome.emitted.stdout == outcome.source.stdout;
+    assert!(
+        !outcome.accepted || same,
+        "{}: the gate accepted a split whose entry diverges from the source; source status={:?}, stdout={:?}, stderr={:?}; emitted status={:?}, stdout={:?}, stderr={:?}",
+        case.id,
+        outcome.source.status,
+        outcome.source.stdout,
+        outcome.source.stderr,
+        outcome.emitted.status,
+        outcome.emitted.stdout,
+        outcome.emitted.stderr
+    );
+    let observed = match (outcome.accepted, same) {
+        (true, true) => CaseOutcome::AcceptedMatch,
+        (true, false) => unreachable!("accepted divergence was asserted while outcome was alive"),
+        (false, true) => CaseOutcome::RefusedMatch,
+        (false, false) => CaseOutcome::RefusedDivergent,
+    };
+    if let Some(expected) = expected_control {
+        assert_eq!(
+            observed,
+            expected,
+            "{}: control expected {expected:?}, observed {observed:?}; source status={:?}, stdout={:?}, stderr={:?}; emitted status={:?}, stdout={:?}, stderr={:?}",
+            case.id,
+            outcome.source.status,
+            outcome.source.stdout,
+            outcome.source.stderr,
+            outcome.emitted.status,
+            outcome.emitted.stdout,
+            outcome.emitted.stderr
+        );
+    }
+    eprintln!("{}: {observed:?}", case.id);
+}
+
+/// Register every semantic row separately so the harness owns scheduling and filtering.
+fn trials() -> Vec<Trial> {
+    let mut trials = vec![Trial::test(
+        "case_registry_covers_the_original_matrix_once",
+        || {
+            assert_case_registry();
+            Ok(())
+        },
+    )];
+    trials.extend(case_registry().into_iter().map(|case| {
+        Trial::test(case.id.clone(), move || {
+            run_case(&case);
+            Ok(())
+        })
+    }));
+    trials
+}
+
+fn main() {
+    let args = Arguments::from_args();
+    libtest_mimic::run(&args, trials()).exit();
 }

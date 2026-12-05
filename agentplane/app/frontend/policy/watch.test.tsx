@@ -6,17 +6,16 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { useIdentities, usePolicyResources, type BindingSelector } from "./watch";
-import type { WatchHandlers } from "../watch_stream";
+import type { WatchHandlers } from "../transport/watch_stream";
 import { ServiceAccountSchema } from "../../../proto/identity_pb";
 
 const watches = vi.hoisted(() => new Map<string, WatchHandlers>());
-vi.mock("../watch_stream", () => ({
+vi.mock("../transport/watch_stream", () => ({
   followWatch: (url: string, handlers: WatchHandlers) => {
     watches.set(url, handlers);
     return () => watches.delete(url);
   },
 }));
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 afterEach(async () => {
@@ -81,7 +80,7 @@ it("waits for both snapshots, fences removals, and clears stale data on reconnec
     )
   );
   expect([...watches.keys()].sort()).toEqual([
-    "/upstream/policy/v1/policy-bindings:watch?subject.namespace=agents&subject.name=alice",
+    "/upstream/policy/v1/policy-bindings:watch?subject.namespace=agents&subject.name=alice&includeEgressDiagnostics=true",
     "/upstream/policy/v1/policy-sets:watch",
   ]);
   await act(async () => {
@@ -116,9 +115,19 @@ it("waits for both snapshots, fences removals, and clears stale data on reconnec
 });
 
 it.each<[BindingSelector, string]>([
-  [{ case: "identity", value: "fake-agent" }, "/upstream/policy/v1/policy-bindings:watch?identity=fake-agent"],
-  [{ case: "everyIdentity", value: true }, "/upstream/policy/v1/policy-bindings:watch?everyIdentity=true"],
-])("watches the bindings an identity selector names", async (selector, url) => {
+  [
+    { case: "identity", value: "fake-agent" },
+    "/upstream/policy/v1/policy-bindings:watch?identity=fake-agent&includeEgressDiagnostics=true",
+  ],
+  [
+    { case: "everyIdentity", value: true },
+    "/upstream/policy/v1/policy-bindings:watch?everyIdentity=true&includeEgressDiagnostics=true",
+  ],
+  [
+    { case: "everyBinding", value: true },
+    "/upstream/policy/v1/policy-bindings:watch?everyBinding=true&includeEgressDiagnostics=true",
+  ],
+])("watches the bindings the selector matches", async (selector, url) => {
   await mount(<Selected selector={selector} fence="" />);
   expect([...watches.keys()].sort()).toEqual([url, "/upstream/policy/v1/policy-sets:watch"]);
 });

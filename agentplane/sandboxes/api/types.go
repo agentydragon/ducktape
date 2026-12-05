@@ -116,9 +116,8 @@ type SandboxSpec struct {
 	// Omitted is false so older Sandbox manifests keep automatic wake disabled.
 	// +kubebuilder:default=false
 	WakeOnSend bool `json:"wakeOnSend,omitempty"`
-	// ResumePolicy controls whether the Sandbox's own principal, its exact live execution
-	// ServiceAccount or the Identity it acts as, may request resume. Omitted policy and fields
-	// default to deny.
+	// ResumePolicy controls whether queued work of the Identity the Sandbox acts as may wake it.
+	// Omitted policy and fields default to deny.
 	ResumePolicy *ResumePolicy `json:"resumePolicy,omitempty"`
 	// WakeGeneration is bumped by whoever wakes the Sandbox. An idle-suspended Sandbox runs again once it
 	// differs from the generation it was suspended at.
@@ -135,10 +134,6 @@ type SandboxSpec struct {
 	// nothing runs, so an incarnation never changes identity; the next start acts as the new one.
 	// "Nothing runs" is the controller's last status report: never reconciled, or stopStage Stopped.
 	Identity *IdentityRef `json:"identity,omitempty"`
-	// PolicySets names the PolicySets in the Sandbox's namespace its ServiceAccount is bound to.
-	// +listType=set
-	// +kubebuilder:validation:items:MinLength=1
-	PolicySets []string `json:"policySets,omitempty"`
 	// InboxTags are the groups the Sandbox's Session inboxes take messages as: a `session_inbox_access` rule
 	// targeting one of them covers the Sandbox while it holds the tag.
 	// +listType=set
@@ -158,9 +153,8 @@ type IdentityRef struct {
 
 // ResumePolicy contains independent resume permissions for the Sandbox's own principal.
 type ResumePolicy struct {
-	// AllowOwnServiceAccount permits the Sandbox's exact live execution ServiceAccount to request
-	// resume while the Sandbox is idle-suspended, and queued work of the Identity the Sandbox acts
-	// as to wake it then. It does not authorize overriding a requested stop.
+	// AllowOwnServiceAccount lets queued work of the Identity the Sandbox acts as wake it while it is
+	// idle-suspended. It grants no explicit resume and does not authorize overriding a requested stop.
 	// +kubebuilder:default=false
 	// +kubebuilder:validation:Optional
 	AllowOwnServiceAccount bool `json:"allowOwnServiceAccount,omitempty"`
@@ -220,7 +214,7 @@ type AutosuspendBlocker struct {
 	SessionID *string                  `json:"sessionId,omitempty"`
 }
 
-// ValidateAutosuspendBlockers rejects malformed and duplicate runner Lease facts.
+// ValidateAutosuspendBlockers rejects malformed and duplicate Runtime facts.
 func ValidateAutosuspendBlockers(blockers []AutosuspendBlocker) error {
 	seen := make(map[string]struct{}, len(blockers))
 	for _, blocker := range blockers {
@@ -371,6 +365,12 @@ type Sandbox struct {
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	Spec              SandboxSpec   `json:"spec"`
 	Status            SandboxStatus `json:"status,omitempty"`
+}
+
+// StopRequested reports whether an operator or the Sandbox's owner asked it to stop: it is set not to run, or it was
+// suspended on request.
+func (s *Sandbox) StopRequested() bool {
+	return !s.Spec.Running || (s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == SuspendedByRequested)
 }
 
 // +kubebuilder:object:root=true

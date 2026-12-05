@@ -2,11 +2,15 @@
 
 use debundle_e2e_graph_support::{FixtureGraphExt, GraphFixture, program_graph_path};
 use std::fs;
-use std::path::Path;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use debundle_e2e_support::{
-    FixtureOpts, TreeFixture, debundler_path, run_fixture, run_tree_graph_fixture, tree_spec_args,
+    FixtureOpts, TreeFixture, TreeRun, assert_node_output, debundler_path, parse_stdout_json,
+    process, read_tree, run_fixture_with_graphs, run_tree_graph_fixture, runner_path,
+    tree_spec_args, write_tree_fixture,
 };
 use tempfile::TempDir;
 
@@ -14,75 +18,59 @@ fn stderr(output: &std::process::Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-fn assert_mismatch(fixture: &GraphFixture, expected: &str) -> serde_json::Value {
-    let output = fixture.command(&["coverage", "--format", "json"]);
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+fn assert_graph_mismatch(output: &std::process::Output, expected: &str) -> serde_json::Value {
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(output));
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["kind"], "graph_compatibility");
     assert_eq!(json["mismatch"]["reason"], expected);
+    json
+}
+
+fn assert_mismatch(fixture: &GraphFixture, expected: &str) -> serde_json::Value {
+    let output = fixture.command(&["coverage", "--format", "json"]);
+    let json = assert_graph_mismatch(&output, expected);
     assert!(json["mismatch"]["regenerate_command"].is_array());
     json
 }
 
 struct AliasGraphFixture {
-    _root: TempDir,
-    source_root: std::path::PathBuf,
-    source_file: std::path::PathBuf,
-    modules: std::path::PathBuf,
-    graph: std::path::PathBuf,
+    run: TreeRun,
+    source_root: PathBuf,
+    source_file: PathBuf,
+    modules: PathBuf,
+    graph: PathBuf,
 }
 
 impl AliasGraphFixture {
     fn new() -> Self {
-        let root = TempDir::new().unwrap();
-        let source_root = root.path().join("snapshot");
-        let source_file = source_root.join("provider.js");
-        fs::create_dir_all(&source_root).unwrap();
-        fs::write(&source_file, "const value = 42;\nconsole.log(value);\n").unwrap();
+        let workspace = write_tree_fixture(&TreeFixture {
+            chunks: &[("provider", "const value = 42;\nconsole.log(value);\n")],
+            module_roots: &[("provider", "provider")],
+            modules: &[(
+                "provider/provider.yaml",
+                "source_matches:\n  - match: 'const value = 42;'\n    bindings: [value]\n",
+            )],
+        });
         fs::write(
-            root.path().join("js-files.txt"),
+            workspace.root().join("js-files.txt"),
             "provider.js\tvirtual/chunk.js\n",
         )
         .unwrap();
 
-        let modules = root.path().join("modules/provider");
-        fs::create_dir_all(&modules).unwrap();
-        fs::write(
-            modules.join("provider.yaml"),
-            "source_matches:\n  - match: 'const value = 42;'\n    bindings: [value]\n",
-        )
-        .unwrap();
-
-        let config = root.path().join("spec_config.yaml");
-        fs::write(
-            &config,
-            "main_chunk_id: provider\nmodule_roots:\n  provider: provider\ninputs:\n  root: snapshot\n  js_list_path: js-files.txt\nwrite_js_tree: true\nunassigned_mode:\n  provider: { kind: inline_in_entry }\n",
-        )
-        .unwrap();
-        let vendor_marks = root.path().join("vendor_marks.yaml");
-        fs::write(&vendor_marks, "vendor_marks: []\n").unwrap();
-        let out_root = root.path().join("out");
-        let output = Command::new(debundler_path())
-            .arg("run")
-            .arg("--graphs")
-            .args(tree_spec_args(root.path()))
-            .arg("--out-root")
-            .arg(&out_root)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-
+        let run = workspace.run(&["--graphs"]);
+        assert!(run.result.status.success(), "{}", run.result.stderr);
+        let source_root = run.root().join("snapshot");
         Self {
-            graph: out_root.join("reports/tree/provider/dependency_graph.json.gz"),
-            _root: root,
+            source_file: source_root.join("provider.js"),
             source_root,
-            source_file,
-            modules,
+            modules: run.root().join("modules/provider"),
+            graph: run.report_root.join("provider/dependency_graph.json.gz"),
+            run,
         }
+    }
+
+    fn root(&self) -> &Path {
+        self.run.root()
     }
 
     fn command(
@@ -105,30 +93,41 @@ impl AliasGraphFixture {
         if let Some(graph_source_root) = graph_source_root {
             command.arg("--graph-source-root").arg(graph_source_root);
         }
-        command.output().unwrap()
+        if args.starts_with(&["modules", "propose"]) {
+            command
+                .arg("--tree-config")
+                .arg(self.root().join("spec_config.yaml"));
+        }
+        debundle_e2e_support::process::debundle_output(&mut command)
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 }
 
-fn assert_success(output: &std::process::Output) {
-    assert!(
-        output.status.success(),
-        "status={:?}\nstdout={}\nstderr={}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout),
-        stderr(output)
+fn query_json(output: &std::process::Output) -> serde_json::Value {
+    process::assert_success(output);
+    parse_stdout_json(output)
+}
+
+#[track_caller]
+fn assert_coverage_requests_value(output: &std::process::Output) {
+    let report = query_json(output);
+    assert_eq!(
+        report["rows"][0]["requested_binding_ids"],
+        serde_json::json!(["value"])
     );
 }
 
-fn query_json(output: &std::process::Output) -> serde_json::Value {
-    assert_success(output);
-    serde_json::from_slice(&output.stdout).unwrap()
-}
-
-fn assert_graph_mismatch(output: &std::process::Output, expected: &str) {
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(output));
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["kind"], "graph_compatibility");
-    assert_eq!(json["mismatch"]["reason"], expected);
+#[track_caller]
+fn assert_inspects_value(output: &std::process::Output) {
+    let report = query_json(output);
+    assert!(
+        report["files"][0]["statements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|statement| statement["source"].as_str().unwrap().contains("value = 42")),
+        "{report:#}"
+    );
 }
 
 #[test]
@@ -139,35 +138,77 @@ fn aliased_chunk_sources_use_the_verified_physical_input_for_queries() {
     for output in [
         fixture.command(&["coverage"], None, None),
         fixture.command(&["coverage"], Some(&fixture.source_root), None),
-        fixture.command(&["modules", "propose"], Some(&fixture.source_root), None),
     ] {
-        let report = query_json(&output);
-        assert!(report["rows"].as_array().is_some() || report["proposals"].as_array().is_some());
+        assert_coverage_requests_value(&output);
     }
-    let coverage = query_json(&fixture.command(&["coverage"], None, None));
-    assert_eq!(
-        coverage["rows"][0]["requested_binding_ids"],
-        serde_json::json!(["value"])
-    );
+    let proposal =
+        query_json(&fixture.command(&["modules", "propose"], Some(&fixture.source_root), None));
+    assert_eq!(proposal["status"], "found", "{proposal}");
+    assert!(proposal["plan"].is_object(), "{proposal}");
 
     let describe =
         query_json(&fixture.command(&["describe", "value"], Some(&fixture.source_root), None));
     assert_eq!(describe["source_unit_ids"], serde_json::json!(["unit:0"]));
-    let inspected = query_json(&fixture.command(&["inspect-source", "--id", "unit:0"], None, None));
-    assert!(
-        inspected["files"][0]["statements"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|statement| statement["source"].as_str().unwrap().contains("value = 42"))
-    );
+    assert_inspects_value(&fixture.command(&["inspect-source", "--id", "unit:0"], None, None));
+
+    let plan = fixture.root().join("peel.json");
+    fs::write(&plan, serde_json::to_vec(&proposal["plan"]).unwrap()).unwrap();
+    let config = fixture.root().join("spec_config.yaml");
+    let before = read_tree(&fixture.modules);
+    let config_before = fs::read(&config).unwrap();
+    for mut args in [
+        vec!["modules", "check"],
+        vec!["modules", "apply", "--dry-run"],
+    ] {
+        args.extend([
+            "--plan",
+            plan.to_str().unwrap(),
+            "--tree-config",
+            config.to_str().unwrap(),
+        ]);
+        process::assert_success(&fixture.command(&args, Some(&fixture.source_root), None));
+        assert_eq!(read_tree(&fixture.modules), before);
+        assert_eq!(fs::read(&config).unwrap(), config_before);
+    }
+    process::assert_success(&fixture.command(
+        &[
+            "modules",
+            "apply",
+            "--plan",
+            plan.to_str().unwrap(),
+            "--tree-config",
+            config.to_str().unwrap(),
+        ],
+        Some(&fixture.source_root),
+        None,
+    ));
+    let out_root = fixture.root().join("after-peel");
+    let materialized = debundle_e2e_support::process::debundle_output(
+        Command::new(runner_path()).args(tree_spec_args(fixture.root(), &out_root)),
+    )
+    .unwrap();
+    process::assert_success(&materialized);
+    assert_node_output(&out_root.join("app/provider/entry.js"), "42\n", "");
 }
 
 #[test]
 fn aliased_source_match_remains_resolvable_by_the_graph_edit_gate() {
     let fixture = AliasGraphFixture::new();
-    let output = fixture.command(&["bindings", "assign", "value:next"], None, None);
-    assert_success(&output);
+    let import_order = fixture.root().join("import-order.json");
+    fs::write(&import_order, serde_json::to_vec(&["next"]).unwrap()).unwrap();
+    let import_order = import_order.to_str().unwrap();
+    let output = fixture.command(
+        &[
+            "bindings",
+            "assign",
+            "value:next",
+            "--import-order",
+            import_order,
+        ],
+        None,
+        None,
+    );
+    process::assert_success(&output);
     assert!(fixture.modules.join("next.yaml").is_file());
 
     assert_graph_mismatch(
@@ -216,7 +257,7 @@ fn aliased_chunk_sources_keep_root_and_shadow_guards_during_relocation() {
     );
     fs::remove_file(fallback_shadow).unwrap();
 
-    let relocated_root = fixture._root.path().join("relocated-source");
+    let relocated_root = fixture.root().join("relocated-source");
     fs::create_dir_all(relocated_root.join("snapshot")).unwrap();
     fs::copy(
         &fixture.source_file,
@@ -224,39 +265,24 @@ fn aliased_chunk_sources_keep_root_and_shadow_guards_during_relocation() {
     )
     .unwrap();
     fs::copy(
-        fixture._root.path().join("js-files.txt"),
+        fixture.root().join("js-files.txt"),
         relocated_root.join("js-files.txt"),
     )
     .unwrap();
     fs::remove_file(&fixture.source_file).unwrap();
-    let relocated_coverage =
-        query_json(&fixture.command(&["coverage"], None, Some(&relocated_root)));
-    assert_eq!(
-        relocated_coverage["rows"][0]["requested_binding_ids"],
-        serde_json::json!(["value"])
-    );
     let relocated_selector_root = relocated_root.join("snapshot");
-    let relocated_inspection = query_json(&fixture.command(
+    for selector_root in [None, Some(relocated_selector_root.as_path())] {
+        assert_coverage_requests_value(&fixture.command(
+            &["coverage"],
+            selector_root,
+            Some(&relocated_root),
+        ));
+    }
+    assert_inspects_value(&fixture.command(
         &["inspect-source", "--id", "unit:0"],
         Some(&relocated_selector_root),
         Some(&relocated_root),
     ));
-    assert!(
-        relocated_inspection["files"][0]["statements"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|statement| statement["source"].as_str().unwrap().contains("value = 42"))
-    );
-    let relocated_coverage_with_selector_root = query_json(&fixture.command(
-        &["coverage"],
-        Some(&relocated_selector_root),
-        Some(&relocated_root),
-    ));
-    assert_eq!(
-        relocated_coverage_with_selector_root["rows"][0]["requested_binding_ids"],
-        serde_json::json!(["value"])
-    );
 
     fs::write(
         relocated_root.join("snapshot/provider.js"),
@@ -271,18 +297,15 @@ fn aliased_chunk_sources_keep_root_and_shadow_guards_during_relocation() {
 
 #[test]
 fn flat_graph_unit_inspection_checks_source_without_module_tree_scope() {
-    let fixture = run_fixture(FixtureOpts::new(
-        "const answer = 42; console.log(answer);\n",
-        vec![],
-    ));
+    let fixture = run_fixture_with_graphs(
+        FixtureOpts::new("const answer = 42; console.log(answer);\n", vec![])
+            .with_import_order(&["residual"]),
+    );
     let root = fixture.out_root.parent().unwrap().parent().unwrap();
     let source_root = root.join("snapshot");
     let source = source_root.join(format!("{}.js", fixture.chunk_id));
     let modules = root.join("modules/main");
-    let graph = fixture
-        .report_root
-        .join(&fixture.chunk_id)
-        .join("dependency_graph.json.gz");
+    let graph = fixture.dependency_graph_path();
     let unit = fixture
         .dependency_graph()
         .nodes
@@ -291,19 +314,20 @@ fn flat_graph_unit_inspection_checks_source_without_module_tree_scope() {
         .expect("flat fixture source unit")
         .id;
     let inspect = |selection: &str, selector_root: &Path| {
-        std::process::Command::new(debundler_path())
-            .arg("inspect-source")
-            .arg("--id")
-            .arg(selection)
-            .arg("--graph")
-            .arg(&graph)
-            .arg("--modules")
-            .arg(&modules)
-            .arg("--source-root")
-            .arg(selector_root)
-            .args(["--format", "json"])
-            .output()
-            .unwrap()
+        debundle_e2e_support::process::debundle_output(
+            std::process::Command::new(debundler_path())
+                .arg("inspect-source")
+                .arg("--id")
+                .arg(selection)
+                .arg("--graph")
+                .arg(&graph)
+                .arg("--modules")
+                .arg(&modules)
+                .arg("--source-root")
+                .arg(selector_root)
+                .args(["--format", "json"]),
+        )
+        .unwrap()
     };
     let output = inspect(&unit, &source_root);
     assert!(output.status.success(), "{}", stderr(&output));
@@ -320,25 +344,16 @@ fn flat_graph_unit_inspection_checks_source_without_module_tree_scope() {
                 .any(|id| id.as_str() == Some(unit.as_str())))
     );
 
-    let output = inspect("answer", &source_root);
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let rejection: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(rejection["mismatch"]["reason"], "module_scope");
+    assert_graph_mismatch(&inspect("answer", &source_root), "module_scope");
 
     let wrong_root = TempDir::new().unwrap();
     let wrong_source = wrong_root.path().join(format!("{}.js", fixture.chunk_id));
     fs::create_dir_all(wrong_source.parent().unwrap()).unwrap();
     fs::copy(&source, wrong_source).unwrap();
-    let output = inspect(&unit, wrong_root.path());
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let rejection: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(rejection["mismatch"]["reason"], "selector_source_root");
+    assert_graph_mismatch(&inspect(&unit, wrong_root.path()), "selector_source_root");
 
     fs::write(&source, "const answer = 43; console.log(answer);\n").unwrap();
-    let output = inspect(&unit, &source_root);
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let rejection: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(rejection["mismatch"]["reason"], "file");
+    assert_graph_mismatch(&inspect(&unit, &source_root), "file");
 }
 
 #[test]
@@ -369,9 +384,7 @@ fn selector_root_must_resolve_to_analyzed_source_file() {
         "--format",
         "json",
     ]);
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let rejection: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(rejection["mismatch"]["reason"], "selector_source_root");
+    assert_graph_mismatch(&output, "selector_source_root");
 }
 
 #[test]
@@ -379,14 +392,47 @@ fn fallback_source_search_cannot_shadow_analyzed_file() {
     let fixture = GraphFixture::acyclic_pair();
     let shadow = fixture.modules.parent().unwrap().join("main.js");
     fs::copy(fixture.source_path(), shadow).unwrap();
-    let output = fixture
-        .process(&["coverage", "--format", "json"])
-        .env_remove("DEBUNDLE_SOURCE_ROOT")
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let rejection: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(rejection["mismatch"]["reason"], "selector_source_root");
+    let output = debundle_e2e_support::process::debundle_output(
+        fixture
+            .process(&["coverage", "--format", "json"])
+            .env_remove("DEBUNDLE_SOURCE_ROOT"),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
+    assert_graph_mismatch(&output, "selector_source_root");
+}
+
+#[test]
+fn non_module_yaml_is_verified_without_becoming_a_module() {
+    let workspace = write_tree_fixture(&TreeFixture {
+        chunks: &[("main", "const value = 42; console.log(value);")],
+        module_roots: &[("main", "main")],
+        modules: &[(
+            "main/value.yaml",
+            "source_matches:\n  - match: 'const value = 42;'\n    bindings: [value]\n",
+        )],
+    });
+    let modules = workspace.root().join("modules/main");
+    let sidecar = modules.join("notes.yml");
+    fs::write(&sidecar, "owner: example").unwrap();
+    let run = workspace.run(&["--graphs"]);
+    assert!(run.result.status.success(), "{}", run.result.stderr);
+
+    let coverage = || {
+        debundle_e2e_support::process::debundle_output(
+            Command::new(debundler_path())
+                .args(["coverage", "--format", "json", "--graph"])
+                .arg(run.report_root.join("main/dependency_graph.json.gz"))
+                .arg("--modules")
+                .arg(&modules),
+        )
+        .unwrap()
+    };
+    assert_coverage_requests_value(&coverage());
+    fs::write(&sidecar, "owner: changed").unwrap();
+    assert_graph_mismatch(&coverage(), "file");
+    fs::write(&sidecar, "owner: example").unwrap();
+    fs::write(modules.join("added.yml"), "").unwrap();
+    assert_graph_mismatch(&coverage(), "yaml_membership");
 }
 
 #[test]
@@ -401,15 +447,13 @@ fn existing_added_and_deleted_yaml_reject_before_edit() {
         }
         let before = fs::read(fixture.modules.join("b.yaml")).unwrap();
         let output = fixture.command(&["bindings", "assign", "beta:a"]);
-        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-        let rejection: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(
-            rejection["mismatch"]["reason"],
+        assert_graph_mismatch(
+            &output,
             if mutation == "existing" {
                 "file"
             } else {
                 "yaml_membership"
-            }
+            },
         );
         assert_eq!(fs::read(fixture.modules.join("b.yaml")).unwrap(), before);
     }
@@ -445,6 +489,69 @@ fn config_assumption_and_engine_change_reject() {
 }
 
 #[test]
+fn changed_runner_is_rejected_and_regenerates_with_the_installed_runner() {
+    let fixture = GraphFixture::acyclic_pair();
+    let install = TempDir::new().unwrap();
+    let cli = install.path().join("debundle");
+    let runner = install.path().join("debundle-run");
+    fs::copy(debundler_path(), &cli).unwrap();
+    fs::copy(runner_path(), &runner).unwrap();
+
+    let coverage = |graph: &Path| {
+        process::debundle_output(
+            Command::new(&cli)
+                .env_clear()
+                .args(["coverage", "--format", "json", "--graph"])
+                .arg(graph)
+                .arg("--modules")
+                .arg(&fixture.modules)
+                .arg("--source-root")
+                .arg(fixture.root().join("snapshot")),
+        )
+        .unwrap()
+    };
+    process::assert_success(&coverage(&fixture.graph));
+
+    // Change only the producer bytes while keeping the executable runnable.
+    let permissions = fs::metadata(&runner).unwrap().permissions();
+    fs::set_permissions(
+        &runner,
+        fs::Permissions::from_mode(permissions.mode() | 0o200),
+    )
+    .unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&runner)
+        .unwrap()
+        .write_all(b"changed runner\n")
+        .unwrap();
+    fs::set_permissions(&runner, permissions).unwrap();
+
+    let rejected = assert_graph_mismatch(&coverage(&fixture.graph), "engine");
+    let argv: Vec<_> = rejected["mismatch"]["regenerate_command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|arg| arg.as_str().unwrap())
+        .collect();
+    assert_eq!(Path::new(argv[0]), runner.canonicalize().unwrap());
+    assert!(argv[1].starts_with("--"), "{argv:?}");
+    let cwd = rejected["mismatch"]["regenerate_cwd"].as_str().unwrap();
+    let replay = process::debundle_output(
+        Command::new(argv[0])
+            .env_clear()
+            .current_dir(cwd)
+            .args(&argv[1..]),
+    )
+    .unwrap();
+    process::assert_success(&replay);
+    let out_root = Path::new(argv[argv.iter().position(|arg| *arg == "--out-root").unwrap() + 1]);
+    let graph = out_root.join("reports/tree/main/dependency_graph.json.gz");
+    process::assert_success(&coverage(&graph));
+    assert_node_output(&out_root.join("app/main/entry.js"), "2\n", "");
+}
+
+#[test]
 fn provider_chunk_analysis_option_invalidates_consumer_graph() {
     let run = run_tree_graph_fixture(
         &TreeFixture {
@@ -465,17 +572,16 @@ fn provider_chunk_analysis_option_invalidates_consumer_graph() {
     let mut text = fs::read_to_string(&config).unwrap();
     text.push_str("chunk_analysis_options:\n  provider:\n    trusted_dataflow_summaries: true\n");
     fs::write(config, text).unwrap();
-    let output = std::process::Command::new(debundler_path())
-        .args(["coverage", "--graph"])
-        .arg(run.report_root.join("main/dependency_graph.json.gz"))
-        .arg("--modules")
-        .arg(run.root().join("modules/main"))
-        .args(["--format", "json"])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let rejection: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(rejection["mismatch"]["reason"], "file");
+    let output = debundle_e2e_support::process::debundle_output(
+        std::process::Command::new(debundler_path())
+            .args(["coverage", "--graph"])
+            .arg(run.report_root.join("main/dependency_graph.json.gz"))
+            .arg("--modules")
+            .arg(run.root().join("modules/main"))
+            .args(["--format", "json"]),
+    )
+    .unwrap();
+    assert_graph_mismatch(&output, "file");
 }
 
 #[test]
@@ -534,19 +640,18 @@ fn wrong_chunk_scope_with_same_binding_is_rejected() {
     assert!(run.result.status.success(), "{}", run.result.stderr);
     let graph = run.report_root.join("main/dependency_graph.json.gz");
     let wrong = run.root().join("modules/dependency");
-    let output = std::process::Command::new(debundler_path())
-        .arg("coverage")
-        .arg("--graph")
-        .arg(&graph)
-        .arg("--modules")
-        .arg(&wrong)
-        .arg("--format")
-        .arg("json")
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let rejection: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(rejection["mismatch"]["reason"], "module_scope");
+    let output = debundle_e2e_support::process::debundle_output(
+        std::process::Command::new(debundler_path())
+            .arg("coverage")
+            .arg("--graph")
+            .arg(&graph)
+            .arg("--modules")
+            .arg(&wrong)
+            .arg("--format")
+            .arg("json"),
+    )
+    .unwrap();
+    let rejection = assert_graph_mismatch(&output, "module_scope");
     assert_eq!(rejection["mismatch"]["chunk_id"], "main");
     assert_eq!(rejection["mismatch"]["actual"], wrong.to_str().unwrap());
 }
@@ -573,24 +678,22 @@ fn explicit_roots_allow_relocated_graph_and_spec() {
     let graph = relocated
         .path()
         .join("out/reports/tree/main/dependency_graph.json.gz");
-    let output = fixture
-        .process(&[
-            "--spec-root",
-            relocated.path().to_str().unwrap(),
-            "--graph-source-root",
-            relocated.path().to_str().unwrap(),
-            "coverage",
-            "--graph",
-            graph.to_str().unwrap(),
-            "--modules",
-            relocated.path().join("modules/main").to_str().unwrap(),
-            "--source-root",
-            relocated.path().join("snapshot").to_str().unwrap(),
-            "--format",
-            "json",
-        ])
-        .output()
-        .unwrap();
+    let output = debundle_e2e_support::process::debundle_output(&mut fixture.process(&[
+        "--spec-root",
+        relocated.path().to_str().unwrap(),
+        "--graph-source-root",
+        relocated.path().to_str().unwrap(),
+        "coverage",
+        "--graph",
+        graph.to_str().unwrap(),
+        "--modules",
+        relocated.path().join("modules/main").to_str().unwrap(),
+        "--source-root",
+        relocated.path().join("snapshot").to_str().unwrap(),
+        "--format",
+        "json",
+    ]))
+    .unwrap_or_else(|err| panic!("{err}"));
     assert!(output.status.success(), "{}", stderr(&output));
 }
 
@@ -611,8 +714,8 @@ fn relocated_mismatch_recipe_rebuilds_after_original_inputs_are_removed() {
     let graph = relocated
         .path()
         .join("out/reports/tree/main/dependency_graph.json.gz");
-    let output = std::process::Command::new(debundler_path())
-        .args([
+    let output = debundle_e2e_support::process::debundle_output(
+        std::process::Command::new(debundler_path()).args([
             "--spec-root",
             relocated.path().to_str().unwrap(),
             "--graph-source-root",
@@ -626,18 +729,21 @@ fn relocated_mismatch_recipe_rebuilds_after_original_inputs_are_removed() {
             relocated.path().join("snapshot").to_str().unwrap(),
             "--format",
             "json",
-        ])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let rejection: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(rejection["mismatch"]["reason"], "file");
+        ]),
+    )
+    .unwrap();
+    let rejection = assert_graph_mismatch(&output, "file");
     let command = rejection["mismatch"]["regenerate_command"]
         .as_array()
         .unwrap()
         .iter()
         .map(|arg| arg.as_str().unwrap().to_string())
         .collect::<Vec<_>>();
+    assert_eq!(
+        Path::new(&command[0]),
+        runner_path().canonicalize().unwrap()
+    );
+    assert!(command[1].starts_with("--"), "{command:?}");
     assert!(
         command
             .iter()
@@ -650,11 +756,12 @@ fn relocated_mismatch_recipe_rebuilds_after_original_inputs_are_removed() {
     );
     let cwd = rejection["mismatch"]["regenerate_cwd"].as_str().unwrap();
     assert_eq!(cwd, relocated.path().to_str().unwrap());
-    let replay = std::process::Command::new(&command[0])
-        .args(&command[1..])
-        .current_dir(cwd)
-        .output()
-        .unwrap();
+    let replay = debundle_e2e_support::process::debundle_output(
+        std::process::Command::new(&command[0])
+            .args(&command[1..])
+            .current_dir(cwd),
+    )
+    .unwrap();
     assert!(replay.status.success(), "{}", stderr(&replay));
 }
 
@@ -668,8 +775,8 @@ fn source_only_relocation_keeps_spec_paths_in_regeneration_recipe() {
         "const beta = 3; const alpha = beta + 1; console.log(alpha);\n",
     )
     .unwrap();
-    let output = std::process::Command::new(debundler_path())
-        .args([
+    let output = debundle_e2e_support::process::debundle_output(
+        std::process::Command::new(debundler_path()).args([
             "--graph-source-root",
             relocated_source.path().to_str().unwrap(),
             "coverage",
@@ -681,12 +788,10 @@ fn source_only_relocation_keeps_spec_paths_in_regeneration_recipe() {
             relocated_source.path().join("snapshot").to_str().unwrap(),
             "--format",
             "json",
-        ])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let rejection: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(rejection["mismatch"]["reason"], "file");
+        ]),
+    )
+    .unwrap();
+    let rejection = assert_graph_mismatch(&output, "file");
     let argv = rejection["mismatch"]["regenerate_command"]
         .as_array()
         .unwrap();
@@ -715,22 +820,22 @@ fn source_only_relocation_keeps_spec_paths_in_regeneration_recipe() {
 fn env_only_run_records_replayable_absolute_argv_across_cwd() {
     let fixture = GraphFixture::acyclic_pair();
     let out = fixture.root().join("env_out");
-    let result = std::process::Command::new(debundler_path())
-        .current_dir(fixture.root())
-        .args([
-            "run",
-            "--graphs",
-            "--tree-config",
-            "spec_config.yaml",
-            "--tree-modules",
-            "modules",
-            "--tree-vendor-marks",
-            "vendor_marks.yaml",
-        ])
-        .env("DEBUNDLE_TREE_SOURCE_ROOT", fixture.root())
-        .env("DEBUNDLE_OUT", &out)
-        .output()
-        .unwrap();
+    let result = debundle_e2e_support::process::debundle_output(
+        std::process::Command::new(runner_path())
+            .current_dir(fixture.root())
+            .args([
+                "--graphs",
+                "--tree-config",
+                "spec_config.yaml",
+                "--tree-modules",
+                "modules",
+                "--tree-vendor-marks",
+                "vendor_marks.yaml",
+            ])
+            .env("DEBUNDLE_TREE_SOURCE_ROOT", fixture.root())
+            .env("DEBUNDLE_OUT", &out),
+    )
+    .unwrap();
     assert!(result.status.success(), "{}", stderr(&result));
     let graph = out.join("reports/tree/main/dependency_graph.json.gz");
     let program_graph: serde_json::Value =
@@ -746,19 +851,22 @@ fn env_only_run_records_replayable_absolute_argv_across_cwd() {
         .iter()
         .map(|arg| arg.as_str().unwrap())
         .collect::<Vec<_>>();
+    assert_eq!(Path::new(argv[0]), runner_path().canonicalize().unwrap());
+    assert!(argv[1].starts_with("--"), "{argv:?}");
     assert!(argv.contains(&"--tree-source-root"));
     assert!(argv.contains(&"--out-root"));
     assert!(argv.contains(&fixture.root().to_str().unwrap()));
     assert!(argv.contains(&out.to_str().unwrap()));
     fs::remove_dir_all(&out).unwrap();
     let other_cwd = TempDir::new().unwrap();
-    let replay = std::process::Command::new(argv[0])
-        .args(&argv[1..])
-        .current_dir(other_cwd.path())
-        .env_remove("DEBUNDLE_TREE_SOURCE_ROOT")
-        .env_remove("DEBUNDLE_OUT")
-        .output()
-        .unwrap();
+    let replay = debundle_e2e_support::process::debundle_output(
+        std::process::Command::new(argv[0])
+            .args(&argv[1..])
+            .current_dir(other_cwd.path())
+            .env_remove("DEBUNDLE_TREE_SOURCE_ROOT")
+            .env_remove("DEBUNDLE_OUT"),
+    )
+    .unwrap();
     assert!(replay.status.success(), "{}", stderr(&replay));
     assert!(graph.exists());
 }

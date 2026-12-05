@@ -1,15 +1,15 @@
-"""The Grafana instance (run by grafana-operator), its Postgres, route, datasources and
-dashboards. A dashboard authored here is `dashboards/<name>.json` beside this module plus its
-entry in `grafana_dashboard_inputs.FILE_DASHBOARDS`.
-"""
+"""The Grafana instance, its Postgres, route, datasources and dashboards."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy, KustomizationSpecHealthChecks
 from grafana_grafana_crds.org.integreatly.grafana import (
+    Grafana,
+    GrafanaSpec,
     GrafanaSpecClient,
     GrafanaSpecDeployment,
     GrafanaSpecDeploymentSpec,
@@ -21,30 +21,31 @@ from grafana_grafana_crds.org.integreatly.grafana import (
     GrafanaSpecDeploymentSpecTemplateSpecContainersEnvValueFromSecretKeyRef,
 )
 from grafana_grafanadashboard_crds.org.integreatly.grafana import (
+    GrafanaDashboard,
+    GrafanaDashboardSpec,
     GrafanaDashboardSpecDatasources,
     GrafanaDashboardSpecGrafanaCom,
     GrafanaDashboardSpecInstanceSelector,
 )
 from grafana_grafanadatasource_crds.org.integreatly.grafana import (
+    GrafanaDatasource,
+    GrafanaDatasourceSpec,
     GrafanaDatasourceSpecDatasource,
     GrafanaDatasourceSpecInstanceSelector,
 )
+from python.runfiles import Runfiles
 
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.grafana_dashboards import DashboardFile
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
-from cluster.cdk8s.monitoring import mimir
-from cluster.cdk8s.monitoring.grafana_dashboard_inputs import FILE_DASHBOARDS
-from cluster.cdk8s.providers.grafana_operator.grafana import Grafana
-from cluster.cdk8s.providers.grafana_operator.grafana_dashboard import GrafanaDashboard
-from cluster.cdk8s.providers.grafana_operator.grafana_datasource import GrafanaDatasource
+from cluster.cdk8s.monitoring import loki_endpoints, mimir
+from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.secret_ref import SecretKey, SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
+_DASHBOARD_DIR = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/monitoring/dashboards"
 _NAME = "grafana"
-_NAMESPACE = "monitoring"
 HOSTNAME = "grafana.allegedly.works"
 GRAFANA_BASE_URL = f"https://{HOSTNAME}"
 # Adopt Tempo's existing Grafana identity so saved references continue to resolve.
@@ -57,29 +58,20 @@ LOKI_DATASOURCE_UID = "fc9a18f9-6955-4e40-95c1-66e32e7e8431"
 SERVICE = ServiceRef(
     name=f"{_NAME}-service",
     port=Port(name="grafana", number=3000),
-    pods=Pods(namespace=_NAMESPACE, labels=(("app", _NAME),)),
+    pods=Pods(namespace=NAMESPACE, labels=(("app", _NAME),)),
 )
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/grafana-instance"
 DATABASE = cluster.PostgresRef(
     name="grafana-db-ovh",
-    namespace=_NAMESPACE,
+    namespace=NAMESPACE,
     # The credentials CNPG generated for the retired `grafana-db`, which this cluster was cloned
     # from; the role's password came with the clone.
-    app_secret=SecretRef(namespace=_NAMESPACE, name="grafana-db-app"),
+    app_secret=SecretRef(namespace=NAMESPACE, name="grafana-db-app"),
 )
-_ADMIN = SecretRef(namespace=_NAMESPACE, name="grafana-admin-password")
-_OIDC = SecretRef(namespace=_NAMESPACE, name="grafana-oidc-config")
+_ADMIN = SecretRef(namespace=NAMESPACE, name="grafana-admin-password")
+_OIDC = SecretRef(namespace=NAMESPACE, name="grafana-oidc-config")
 # The label the Grafana CR carries and every dashboard and datasource selects.
 INSTANCE_LABELS = {"dashboards": _NAME}
-
-
-def _dashboard_file(name: str) -> DashboardFile:
-    return DashboardFile(
-        source=f"cluster/cdk8s/monitoring/dashboards/{name}.json", config_map=f"{name}-dashboard", namespace=_NAMESPACE
-    )
-
-
-DASHBOARDS = [_dashboard_file(name) for name in FILE_DASHBOARDS]
 
 
 def _database(chart: Chart) -> None:
@@ -117,93 +109,96 @@ def _grafana(chart: Chart) -> None:
     Grafana(
         chart,
         "grafana",
-        metadata=ApiObjectMetadata(name=_NAME, namespace=_NAMESPACE, labels=INSTANCE_LABELS),
-        client=GrafanaSpecClient(use_kube_auth=True),
-        config={
-            "server": {"root_url": GRAFANA_BASE_URL},
-            "security": {
-                # Expanded at runtime from GF_SECURITY_ADMIN_{USER,PASSWORD} env vars below.
-                # init-time only: Grafana writes the admin user to PostgreSQL on first boot.
-                "admin_user": "${GF_SECURITY_ADMIN_USER}",
-                "admin_password": "${GF_SECURITY_ADMIN_PASSWORD}",
+        metadata=ApiObjectMetadata(name=_NAME, namespace=NAMESPACE, labels=INSTANCE_LABELS),
+        spec=GrafanaSpec(
+            version="docker.io/grafana/grafana:12.4.16@sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7",
+            client=GrafanaSpecClient(use_kube_auth=True),
+            config={
+                "server": {"root_url": GRAFANA_BASE_URL},
+                "security": {
+                    # Expanded at runtime from GF_SECURITY_ADMIN_{USER,PASSWORD} env vars below.
+                    # init-time only: Grafana writes the admin user to PostgreSQL on first boot.
+                    "admin_user": "${GF_SECURITY_ADMIN_USER}",
+                    "admin_password": "${GF_SECURITY_ADMIN_PASSWORD}",
+                },
+                "database": {
+                    "type": "postgres",
+                    "host": f"{DATABASE.rw.host}:{DATABASE.rw.port.number}",
+                    "name": _NAME,
+                    "user": _NAME,
+                    "password": "${GF_DATABASE_PASSWORD}",
+                    "ssl_mode": "require",
+                },
+                "plugins": {"preinstall": "grafana-clock-panel,grafana-clickhouse-datasource@4.20.0"},
+                "auth.generic_oauth": {
+                    "enabled": "true",
+                    "name": "Authentik",
+                    "scopes": "openid email profile",
+                    "auth_url": "https://auth.allegedly.works/application/o/authorize/",
+                    "token_url": "http://authentik-server.authentik/application/o/token/",
+                    "api_url": "http://authentik-server.authentik/application/o/userinfo/",
+                    "client_id": "${GF_AUTH_GENERIC_OAUTH_CLIENT_ID}",
+                    "client_secret": "${GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET}",
+                    "role_attribute_path": "contains(groups[*], 'Grafana Admins') && 'Admin' || 'Viewer'",
+                    "allow_sign_up": "true",
+                },
+                "auth.jwt": {
+                    # Operator authenticates via K8s projected service account token (audience:
+                    # operator.grafana.com). No admin password required for automation.
+                    "enabled": "true",
+                    "header_name": "Authorization",
+                    "username_claim": "sub",
+                    "email_claim": "sub",
+                    # auto_sign_up: creates the operator's K8s identity as a Grafana user on first
+                    # auth. Scoped to JWT auth only — does not affect Authentik OAuth logins.
+                    "auto_sign_up": "true",
+                    "jwk_set_url": "https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS}/openid/v1/jwks",
+                    "jwk_set_bearer_token_file": "/var/run/secrets/kubernetes.io/serviceaccount/token",
+                    "expect_claims": '{"aud": "operator.grafana.com"}',
+                    "role_attribute_path": (
+                        "contains(sub, 'system:serviceaccount:monitoring:grafana-operator') && 'GrafanaAdmin' || 'None'"
+                    ),
+                },
             },
-            "database": {
-                "type": "postgres",
-                "host": f"{DATABASE.rw.host}:{DATABASE.rw.port.number}",
-                "name": _NAME,
-                "user": _NAME,
-                "password": "${GF_DATABASE_PASSWORD}",
-                "ssl_mode": "require",
-            },
-            "plugins": {"preinstall": "grafana-clock-panel,grafana-clickhouse-datasource@4.20.0"},
-            "auth.generic_oauth": {
-                "enabled": "true",
-                "name": "Authentik",
-                "scopes": "openid email profile",
-                "auth_url": "https://auth.allegedly.works/application/o/authorize/",
-                "token_url": "http://authentik-server.authentik/application/o/token/",
-                "api_url": "http://authentik-server.authentik/application/o/userinfo/",
-                "client_id": "${GF_AUTH_GENERIC_OAUTH_CLIENT_ID}",
-                "client_secret": "${GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET}",
-                "role_attribute_path": "contains(groups[*], 'Grafana Admins') && 'Admin' || 'Viewer'",
-                "allow_sign_up": "true",
-            },
-            "auth.jwt": {
-                # Operator authenticates via K8s projected service account token (audience:
-                # operator.grafana.com). No admin password required for automation.
-                "enabled": "true",
-                "header_name": "Authorization",
-                "username_claim": "sub",
-                "email_claim": "sub",
-                # auto_sign_up: creates the operator's K8s identity as a Grafana user on first
-                # auth. Scoped to JWT auth only — does not affect Authentik OAuth logins.
-                "auto_sign_up": "true",
-                "jwk_set_url": "https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS}/openid/v1/jwks",
-                "jwk_set_bearer_token_file": "/var/run/secrets/kubernetes.io/serviceaccount/token",
-                "expect_claims": '{"aud": "operator.grafana.com"}',
-                "role_attribute_path": (
-                    "contains(sub, 'system:serviceaccount:monitoring:grafana-operator') && 'GrafanaAdmin' || 'None'"
-                ),
-            },
-        },
-        deployment=GrafanaSpecDeployment(
-            spec=GrafanaSpecDeploymentSpec(
-                template=GrafanaSpecDeploymentSpecTemplate(
-                    spec=GrafanaSpecDeploymentSpecTemplateSpec(
-                        containers=[
-                            GrafanaSpecDeploymentSpecTemplateSpecContainers(
-                                name=_NAME,
-                                env=[
-                                    # Extend Go TLS trust to include the cluster CA (required for JWKS
-                                    # endpoint verification). SSL_CERT_DIR is a Go standard env var —
-                                    # overrides the default cert dir search list.
-                                    GrafanaSpecDeploymentSpecTemplateSpecContainersEnv(
-                                        name="SSL_CERT_DIR",
-                                        value="/etc/ssl/certs:/var/run/secrets/kubernetes.io/serviceaccount",
-                                    ),
-                                    # Secret key names don't match GF_* env var names — explicit mapping.
-                                    _secret_env("GF_SECURITY_ADMIN_USER", _ADMIN.key("admin-user")),
-                                    _secret_env("GF_SECURITY_ADMIN_PASSWORD", _ADMIN.key("admin-password")),
-                                    _secret_env("GF_DATABASE_PASSWORD", DATABASE.app_secret.key("password")),
-                                    *(
-                                        _secret_env(key, _OIDC.key(key))
-                                        for key in (
-                                            "GF_AUTH_GENERIC_OAUTH_CLIENT_ID",
-                                            "GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET",
-                                        )
-                                    ),
-                                ],
-                            )
-                        ]
+            deployment=GrafanaSpecDeployment(
+                spec=GrafanaSpecDeploymentSpec(
+                    template=GrafanaSpecDeploymentSpecTemplate(
+                        spec=GrafanaSpecDeploymentSpecTemplateSpec(
+                            containers=[
+                                GrafanaSpecDeploymentSpecTemplateSpecContainers(
+                                    name=_NAME,
+                                    env=[
+                                        # Extend Go TLS trust to include the cluster CA (required for JWKS
+                                        # endpoint verification). SSL_CERT_DIR is a Go standard env var —
+                                        # overrides the default cert dir search list.
+                                        GrafanaSpecDeploymentSpecTemplateSpecContainersEnv(
+                                            name="SSL_CERT_DIR",
+                                            value="/etc/ssl/certs:/var/run/secrets/kubernetes.io/serviceaccount",
+                                        ),
+                                        # Secret key names don't match GF_* env var names — explicit mapping.
+                                        _secret_env("GF_SECURITY_ADMIN_USER", _ADMIN.key("admin-user")),
+                                        _secret_env("GF_SECURITY_ADMIN_PASSWORD", _ADMIN.key("admin-password")),
+                                        _secret_env("GF_DATABASE_PASSWORD", DATABASE.app_secret.key("password")),
+                                        *(
+                                            _secret_env(key, _OIDC.key(key))
+                                            for key in (
+                                                "GF_AUTH_GENERIC_OAUTH_CLIENT_ID",
+                                                "GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET",
+                                            )
+                                        ),
+                                    ],
+                                )
+                            ]
+                        )
                     )
                 )
-            )
+            ),
         ),
     )
     https_route(
         chart,
         "route",
-        metadata=ApiObjectMetadata(name=_NAME, namespace=_NAMESPACE),
+        metadata=ApiObjectMetadata(name=_NAME, namespace=NAMESPACE),
         hostnames=[HOSTNAME],
         backend=SERVICE,
         hsts=False,
@@ -215,9 +210,10 @@ def _datasource(chart: Chart, name: str, datasource: GrafanaDatasourceSpecDataso
     GrafanaDatasource(
         chart,
         f"datasource-{name}",
-        metadata=ApiObjectMetadata(name=name, namespace=_NAMESPACE),
-        instance_selector=GrafanaDatasourceSpecInstanceSelector(match_labels=INSTANCE_LABELS),
-        datasource=datasource,
+        metadata=ApiObjectMetadata(name=name, namespace=NAMESPACE),
+        spec=GrafanaDatasourceSpec(
+            instance_selector=GrafanaDatasourceSpecInstanceSelector(match_labels=INSTANCE_LABELS), datasource=datasource
+        ),
     )
 
 
@@ -244,9 +240,7 @@ def _datasources(chart: Chart) -> None:
             type="loki",
             access="proxy",
             # SimpleScalable: reads go to the read Deployment's Service.
-            # The single-binary `loki` Service was removed when we switched
-            # off SingleBinary mode.
-            url="http://loki-read.loki.svc.cluster.local:3100",
+            url=loki_endpoints.READ_URL,
             is_default=False,
             editable=True,
             json_data={"maxLines": 1000},
@@ -292,92 +286,102 @@ def _datasources(chart: Chart) -> None:
     )
 
 
-def _dashboard(
+def dashboard(
     chart: Chart,
     name: str,
     *,
     datasources: Mapping[str, str] | None = None,
     folder: str | None = None,
-    config_map: DashboardFile | None = None,
+    json: str | None = None,
     grafana_com: GrafanaDashboardSpecGrafanaCom | None = None,
 ) -> None:
-    """`datasources` maps each dashboard input to a datasource name."""
+    """A GrafanaDashboard the Grafana instance selects; `datasources` maps each input to its literal
+    datasource name or UID substitution."""
     GrafanaDashboard(
         chart,
         f"dashboard-{name}",
-        metadata=ApiObjectMetadata(name=name, namespace=_NAMESPACE),
-        instance_selector=GrafanaDashboardSpecInstanceSelector(match_labels=INSTANCE_LABELS),
-        folder=folder,
-        datasources=[
-            GrafanaDashboardSpecDatasources(input_name=input_name, datasource_name=datasource)
-            for input_name, datasource in datasources.items()
-        ]
-        if datasources
-        else None,
-        config_map_ref=config_map.config_map_ref() if config_map else None,
-        grafana_com=grafana_com,
+        metadata=ApiObjectMetadata(name=name, namespace=NAMESPACE),
+        spec=GrafanaDashboardSpec(
+            instance_selector=GrafanaDashboardSpecInstanceSelector(match_labels=INSTANCE_LABELS),
+            folder=folder,
+            datasources=[
+                GrafanaDashboardSpecDatasources(input_name=input_name, datasource_name=datasource)
+                for input_name, datasource in datasources.items()
+            ]
+            if datasources
+            else None,
+            json=json,
+            grafana_com=grafana_com,
+        ),
     )
+
+
+@dataclass(frozen=True)
+class LocalDashboard:
+    name: str
+    folder: str
+    datasources: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class GrafanaComDashboard:
+    name: str
+    folder: str
+    datasources: tuple[tuple[str, str], ...]
+    dashboard_id: int
+    revision: int
+
+
+type Dashboard = LocalDashboard | GrafanaComDashboard
+
+
+_DASHBOARD_DEFINITIONS: tuple[Dashboard, ...] = (
+    LocalDashboard("authentik", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("buildbuddy-executor-pool", "CI", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard(
+        "zot-cache-image-pulls", "Cluster & Platform", (("DS_LOKI", LOKI_DATASOURCE_UID), ("DS_MIMIR", "mimir"))
+    ),
+    LocalDashboard("interface-flap-frequency", "Network", (("DS_LOKI", LOKI_DATASOURCE_UID), ("DS_MIMIR", "mimir"))),
+    LocalDashboard("node-memory", "Nodes & Hardware", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("cluster-storage-io", "Storage", (("DS_LOKI", LOKI_DATASOURCE_UID), ("DS_MIMIR", "mimir"))),
+    LocalDashboard("s3-operations", "Storage", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("cluster-disk-usage", "Storage", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("piraeus-storage", "Storage", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("storage-service-details", "Storage", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("io-pressure", "Storage", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("home-network-overview", "Network", (("DS_LOKI", LOKI_DATASOURCE_UID), ("DS_MIMIR", "mimir"))),
+    LocalDashboard("cpap-gateway-disk", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("tabbyapi", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("flux-cluster", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("rugged-power", "Nodes & Hardware", (("DS_MIMIR", "mimir"),)),
+    GrafanaComDashboard("cert-manager", "Cluster & Platform", (("datasource", "Mimir"),), 20842, 3),
+    GrafanaComDashboard("cloudnative-pg", "Cluster & Platform", (("DS_PROMETHEUS", "Mimir"),), 20417, 3),
+    LocalDashboard("cilium-agent", "Network", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("etcd", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("gpu", "Nodes & Hardware", (("DS_MIMIR", "mimir"),)),
+    # Node Exporter Full includes hwmon thresholds and fan-speed panels for every node-exporter target.
+    GrafanaComDashboard("node-exporter-full", "Nodes & Hardware", (("ds_prometheus", "Mimir"),), 1860, 45),
+)
 
 
 def _dashboards(chart: Chart) -> None:
-    for name, dashboard in FILE_DASHBOARDS.items():
-        _dashboard(
-            chart, name, datasources=dashboard.datasources, folder=dashboard.folder, config_map=_dashboard_file(name)
-        )
-    _dashboard(
-        chart,
-        "cert-manager",
-        datasources={"datasource": "Mimir"},
-        folder="Cluster & Platform",
-        grafana_com=GrafanaDashboardSpecGrafanaCom(id=20842, revision=3),
-    )
-    _dashboard(
-        chart,
-        "authentik",
-        datasources={"DS_PROMETHEUS": "Mimir"},
-        folder="Cluster & Platform",
-        grafana_com=GrafanaDashboardSpecGrafanaCom(id=14837, revision=2),
-    )
-    _dashboard(
-        chart,
-        "cloudnative-pg",
-        datasources={"DS_PROMETHEUS": "Mimir"},
-        folder="Cluster & Platform",
-        grafana_com=GrafanaDashboardSpecGrafanaCom(id=20417, revision=3),
-    )
-    _dashboard(
-        chart,
-        "cilium-agent",
-        datasources={"DS_PROMETHEUS": "Mimir"},
-        folder="Network",
-        grafana_com=GrafanaDashboardSpecGrafanaCom(id=16611, revision=1),
-    )
-    _dashboard(
-        chart,
-        "etcd",
-        datasources={"DS_PROMETHEUS": "Mimir"},
-        folder="Cluster & Platform",
-        grafana_com=GrafanaDashboardSpecGrafanaCom(id=3070, revision=3),
-    )
-    # NVIDIA DCGM Exporter dashboard (power/temp/clocks, PCIe, XID). Backed by the
-    # DCGM metrics from dcgm_exporter/exporter.py via Mimir.
-    _dashboard(
-        chart,
-        "gpu",
-        datasources={"DS_PROMETHEUS": "Mimir"},
-        folder="Nodes & Hardware",
-        grafana_com=GrafanaDashboardSpecGrafanaCom(id=12239, revision=2),
-    )
-    # Upstream Node Exporter Full dashboard. Its Hardware Misc row includes
-    # hwmon temperature thresholds and fan-speed panels for every node-exporter
-    # target; the datasource binding points those panels at Mimir.
-    _dashboard(
-        chart,
-        "node-exporter-full",
-        datasources={"ds_prometheus": "Mimir"},
-        folder="Nodes & Hardware",
-        grafana_com=GrafanaDashboardSpecGrafanaCom(id=1860, revision=45),
-    )
+    for definition in _DASHBOARD_DEFINITIONS:
+        if isinstance(definition, LocalDashboard):
+            dashboard(
+                chart,
+                definition.name,
+                datasources=dict(definition.datasources),
+                folder=definition.folder,
+                json=(_DASHBOARD_DIR / f"{definition.name}.json").read_text(),
+            )
+        else:
+            dashboard(
+                chart,
+                definition.name,
+                datasources=dict(definition.datasources),
+                folder=definition.folder,
+                grafana_com=GrafanaDashboardSpecGrafanaCom(id=definition.dashboard_id, revision=definition.revision),
+            )
 
 
 def chart(app: App) -> Chart:
@@ -404,10 +408,10 @@ def grafana_instance(
         deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
         health_checks=[
             KustomizationSpecHealthChecks(
-                api_version="postgresql.cnpg.io/v1", kind="Cluster", name=DATABASE.name, namespace=_NAMESPACE
+                api_version="postgresql.cnpg.io/v1", kind="Cluster", name=DATABASE.name, namespace=NAMESPACE
             ),
             KustomizationSpecHealthChecks(
-                api_version="apps/v1", kind="Deployment", name=f"{_NAME}-deployment", namespace=_NAMESPACE
+                api_version="apps/v1", kind="Deployment", name=f"{_NAME}-deployment", namespace=NAMESPACE
             ),
         ],
         timeout="5m",

@@ -1,0 +1,5 @@
+[
+  { "source": "entry.mjs", "target": "one.mjs", "units": [0] },
+  { "source": "entry.mjs", "target": "rest.mjs", "units": [2, 3] },
+  { "source": "entry.mjs", "target": "bar.mjs", "units": [4] }
+]

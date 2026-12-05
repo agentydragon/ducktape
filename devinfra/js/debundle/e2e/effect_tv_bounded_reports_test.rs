@@ -32,6 +32,34 @@ console.log(written, read);\n";
 }
 
 #[test]
+fn reordered_read_write_initializers_keep_one_complete_cell_conflict() {
+    let source = "const first = (globalThis.marker = 1, globalThis.marker);\n\
+const second = (globalThis.marker = 2, globalThis.marker);\n\
+console.log(first, second);\n";
+    let fixture = run_rejection_fixture_with_args(
+        FixtureOpts::new(
+            source,
+            vec![logical_module("second", &[Member::new("second")])],
+        )
+        .with_unassigned_mode(unassigned_mode_inline()),
+        &["--effect-conflicts-jsonl"],
+        1,
+    );
+    let report = fixture.effect_translation_validation();
+    let rows = read_jsonl(&fixture.report_path("effect_conflicts.jsonl"));
+    assert_full_rows_match_summary(&report, &rows);
+    let cells = rows
+        .iter()
+        .flat_map(|row| row["cells"].as_array().unwrap())
+        .filter(|cell| cell["cell"]["kind"] == "global_prop" && cell["cell"]["key"] == "marker")
+        .collect::<Vec<_>>();
+    assert_eq!(cells.len(), 1, "{rows:#?}");
+    for field in ["first_read", "first_write", "later_read", "later_write"] {
+        assert!(cells[0][field].is_object(), "{field}: {:#}", cells[0]);
+    }
+}
+
+#[test]
 fn default_report_bounds_examples_without_losing_exact_counts() {
     let names = [
         "item0", "item1", "item2", "item3", "item4", "item5", "item6", "item7", "item8", "item9",
@@ -48,10 +76,7 @@ fn default_report_bounds_examples_without_losing_exact_counts() {
         "const tail = {};\nconsole.log(tail);\n",
         names.join(" + ")
     ));
-    let mut modules = vec![logical_module(
-        "outer",
-        &[Member::new("item0"), Member::new("tail")],
-    )];
+    let mut modules = vec![logical_module("outer", &binding_members(["item0", "tail"]))];
     modules.extend(
         names[1..]
             .iter()
@@ -87,12 +112,7 @@ fn default_report_bounds_examples_without_losing_exact_counts() {
     assert_eq!(examples(&report).len(), 20);
     assert_eq!(report["examples_truncated"], true);
     assert_eq!(report["full_detail_export_available"], true);
-    let rows = read_jsonl(
-        &fixture
-            .report_root
-            .join(&fixture.chunk_id)
-            .join("effect_conflicts.jsonl"),
-    );
+    let rows = read_jsonl(&fixture.report_path("effect_conflicts.jsonl"));
     assert_full_rows_match_summary(&report, &rows);
 }
 
@@ -115,11 +135,7 @@ fn bounded_examples_prefer_modeled_rows_after_early_havoc_only_rows() {
     ));
     let mut modules = vec![logical_module(
         "outer",
-        &[
-            Member::new("item0"),
-            Member::new("tail"),
-            Member::new("reader"),
-        ],
+        &binding_members(["item0", "tail", "reader"]),
     )];
     modules.extend(
         names[1..]
@@ -199,6 +215,16 @@ fn assert_full_rows_match_summary(summary: &Value, rows: &[Value]) {
             row["cells"].as_array().unwrap().len() as u64
         );
         assert!(row["first_opacity"].is_object() && row["later_opacity"].is_object());
+        for cell in row["cells"].as_array().unwrap() {
+            let observed = |field: &str| cell[field]["kind"] == "observed";
+            let expected = (observed("first_write")
+                && (observed("later_read") || observed("later_write")))
+                || (observed("later_write") && observed("first_read"));
+            assert_eq!(
+                cell["observed_conflict"], expected,
+                "full CLI row preserves the evidence-based conflict formula: {cell:#}"
+            );
+        }
     }
     let limit = summary["example_limit"].as_u64().unwrap() as usize;
     let mut selected_indexes = rows
@@ -271,12 +297,7 @@ fn full_stream_retains_cells_beyond_examples_and_pair_dispositions() {
             vec![
                 logical_module(
                     "a_writer",
-                    &[
-                        Member::new("state0"),
-                        Member::new("peek"),
-                        Member::new("first"),
-                        Member::new("tail"),
-                    ],
+                    &binding_members(["state0", "peek", "first", "tail"]),
                 ),
                 logical_module("b_reader", &[Member::new("second")]),
                 logical_module("c_reader", &[Member::new("third")]),
@@ -341,8 +362,7 @@ fn accepted_dry_run_refuses_requested_export_without_writing_it() {
         "const value = 1;\nexport { value };\n",
         vec![logical_module("values", &[Member::new("value")])],
     ));
-    let result = run_debundle(&[
-        "run",
+    let result = run_materializer(&[
         "--spec",
         fixture.spec_path.to_str().unwrap(),
         "--dry-run",
@@ -408,9 +428,9 @@ fn export_chunk_filter_requires_export_and_rejects_unknown_chunks() {
             "Invalid relative path",
         ),
     ] {
-        let mut args = vec!["run", "--spec", fixture.spec_path.to_str().unwrap()];
+        let mut args = vec!["--spec", fixture.spec_path.to_str().unwrap()];
         args.extend(flags);
-        let result = run_debundle(&args);
+        let result = run_materializer(&args);
         assert!(!result.status.success());
         assert!(
             String::from_utf8_lossy(&result.stderr).contains(diagnostic),

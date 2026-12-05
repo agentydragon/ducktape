@@ -57,7 +57,7 @@ spec:
         kind: HelmRepository
         name: backube
         namespace: flux-system
-      version: 0.16.0
+      version: 0.17.0
   install:
     crds: CreateReplace
     remediation:

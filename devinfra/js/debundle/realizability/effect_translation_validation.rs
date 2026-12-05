@@ -8,16 +8,19 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, btree_map};
 use std::ops::Bound::{Excluded, Unbounded};
 
-use analysis::DependencyGraph;
-use analysis::analysis_inputs::{CommutingStatementsRef, ProofDependencies};
-use analysis::facts::{
-    CellOverlap, CellOverlapIndex, InitializationEffectEvidence, InitializationEffects,
-    OwnerInitializationCoverageRefusal, OwnerInitializationCoverageRefusalReason, RootAttempt,
-    RootAttemptCounts, StatementFacts, UnknownEffectCoverage,
+use analysis::facts::cell_overlap::{CellOverlap, CellOverlapIndex};
+use analysis::facts::initialization_effects::{
+    InitializationEffectEvidence, InitializationEffects, OwnerInitializationCoverageRefusal,
+    OwnerInitializationCoverageRefusalReason, RootAttempt, RootAttemptCounts,
+    UnknownEffectCoverage,
 };
-use analysis::graph::{AppliedCommutingPremise, CellOverlapReport, EffectCellReport};
+use analysis::facts::statement_facts::{EffectCell, StatementFacts};
 use analysis::ids::ModuleId;
-use analysis::module_assignment::ModuleAssignment;
+use analysis_vocabulary::inputs::{CommutingStatementsRef, ProofDependencies};
+use analysis_vocabulary::report_schema::EffectCellReport;
+use graph::DependencyGraph;
+use graph::module_assignment::ModuleAssignment;
+use graph::{AppliedCommutingPremise, CellOverlapReport};
 use serde::{Serialize, Serializer, ser::SerializeSeq};
 use source_identity::SourceUnitId;
 use source_identity::SourceUnitOrdinal;
@@ -49,7 +52,7 @@ pub struct LegacyEdgeComparisonCounts {
 #[derive(Debug, Clone, Serialize)]
 pub struct EffectCoverageReport {
     pub statement_count: usize,
-    pub covered_owner_dependencies: analysis::analysis_inputs::ProofDependencies,
+    pub covered_owner_dependencies: analysis_vocabulary::inputs::ProofDependencies,
     pub unknown_coverage: BTreeMap<UnknownEffectCoverage, usize>,
     pub owner_coverage_refusals: BTreeMap<OwnerInitializationCoverageRefusalReason, usize>,
     pub root_attempts: RootAttemptCounts,
@@ -292,9 +295,9 @@ pub struct EffectConflictDiagnosticRow<'a> {
 #[derive(Serialize)]
 pub struct EffectOpacity<'a> {
     pub unknown_coverage: &'a BTreeSet<UnknownEffectCoverage>,
-    pub dataflow_opacity: &'a BTreeSet<analysis::DataflowOpacityCause>,
+    pub dataflow_opacity: &'a BTreeSet<analysis::facts::statement_facts::DataflowOpacityCause>,
     pub incomplete_execution: bool,
-    pub execution_losses: &'a [analysis::execution_evidence::ExecutionPrecisionLoss],
+    pub execution_losses: &'a [analysis_vocabulary::execution_evidence::ExecutionPrecisionLoss],
     pub opaque_heap: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner_coverage_refusal: Option<&'a OwnerInitializationCoverageRefusal>,
@@ -391,11 +394,38 @@ impl Serialize for EffectConflictCells<'_> {
     }
 }
 
-type CellParticipants = BTreeMap<SourceUnitOrdinal, SourceUnitId>;
+#[derive(Clone, Copy, Default)]
+struct ObservedAccess {
+    read: bool,
+    write: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct CellAccess {
+    reader: bool,
+    writer: bool,
+    observed: ObservedAccess,
+}
+
+#[derive(Clone, Copy)]
+struct CellParticipant {
+    unit: SourceUnitId,
+    observed: ObservedAccess,
+}
+
+type CellParticipants = BTreeMap<SourceUnitOrdinal, CellParticipant>;
+type ParticipantRange<'a> = btree_map::Range<'a, SourceUnitOrdinal, CellParticipant>;
+
+struct ParticipantStream<'a> {
+    overlap: Option<CellOverlap>,
+    participants: ParticipantRange<'a>,
+    current: CellParticipant,
+    later: ObservedAccess,
+}
 
 #[derive(Default)]
 struct CellParticipantIndexes {
-    readers: CellOverlapIndex<CellParticipants>,
+    readers_without_writes: CellOverlapIndex<CellParticipants>,
     writers: CellOverlapIndex<CellParticipants>,
 }
 
@@ -561,45 +591,7 @@ fn assess_effect_relocation<E>(
             .collect::<BTreeSet<_>>(),
         "effect facts and assignment graph must name exactly the same source units",
     );
-    let mut coverage = EffectCoverageReport {
-        statement_count: effects.len(),
-        covered_owner_dependencies: Default::default(),
-        unknown_coverage: BTreeMap::new(),
-        owner_coverage_refusals: BTreeMap::new(),
-        root_attempts: RootAttemptCounts::default(),
-        legacy_dataflow_opaque_statements: 0,
-        incomplete_execution_statements: 0,
-        precision_loss_statements: 0,
-        opaque_heap_statements: 0,
-        havoc_statements: 0,
-    };
-    for effect in effects.values() {
-        if let Some(dependencies) = effect.coverage_dependencies {
-            coverage.covered_owner_dependencies.extend(dependencies);
-        }
-        for domain in &effect.unknown_coverage {
-            *coverage.unknown_coverage.entry(*domain).or_default() += 1;
-        }
-        if let Some(refusal) = &effect.owner_coverage_refusal {
-            *coverage
-                .owner_coverage_refusals
-                .entry(refusal.reason)
-                .or_default() += 1;
-        }
-        match effect.root_attempt {
-            Some(RootAttempt::Sealed) => coverage.root_attempts.sealed += 1,
-            Some(RootAttempt::Rewound(reason)) => {
-                *coverage.root_attempts.rewound.entry(reason).or_default() += 1;
-            }
-            None => {}
-        }
-        coverage.legacy_dataflow_opaque_statements +=
-            usize::from(!effect.dataflow_opacity.is_empty());
-        coverage.incomplete_execution_statements += usize::from(effect.incomplete_execution);
-        coverage.precision_loss_statements += usize::from(!effect.execution_losses.is_empty());
-        coverage.opaque_heap_statements += usize::from(effect.opaque_heap);
-        coverage.havoc_statements += usize::from(effect.has_havoc());
-    }
+    let coverage = effect_coverage_report(&effects);
     let mut counts = EffectConflictCounts::default();
     let emitted = emitted_order.rows();
     let has_reordering = emitted.windows(2).any(|pair| pair[0].1 > pair[1].1);
@@ -631,36 +623,33 @@ fn assess_effect_relocation<E>(
             .push(premise);
     }
     let mut cells = CellParticipantIndexes::default();
-    let mut nonempty: BTreeMap<SourceUnitOrdinal, SourceUnitId> = BTreeMap::new();
-    let mut havoc: BTreeMap<SourceUnitOrdinal, SourceUnitId> = BTreeMap::new();
+    let mut nonempty: CellParticipants = BTreeMap::new();
+    let mut havoc: CellParticipants = BTreeMap::new();
     for (_, ordinal, unit) in emitted.iter().copied() {
         let current = &effects[&unit];
+        let current_accesses = cell_accesses(current);
         // Merge ordered suffix iterators by partner. This retains only one
         // pair's cells, even if one statement conflicts with many partners on
         // many cells. The merge is output-sensitive, including Havoc pairs.
         let mut ranges = Vec::new();
         let mut pending = BinaryHeap::new();
-        for cell in current
-            .reads
-            .keys()
-            .chain(current.writes.keys())
-            .chain(&current.allocates)
-            .collect::<BTreeSet<_>>()
-        {
+        for (cell, access) in &current_accesses {
             for (overlap, participants) in cells.writers.overlapping(cell) {
                 push_range(
                     &mut ranges,
                     &mut pending,
                     Some(overlap),
+                    access.observed,
                     participants.range((Excluded(ordinal), Unbounded)),
                 );
             }
-            if current.writes.contains_key(cell) || current.allocates.contains(cell) {
-                for (overlap, participants) in cells.readers.overlapping(cell) {
+            if access.writer {
+                for (overlap, participants) in cells.readers_without_writes.overlapping(cell) {
                     push_range(
                         &mut ranges,
                         &mut pending,
                         Some(overlap),
+                        access.observed,
                         participants.range((Excluded(ordinal), Unbounded)),
                     );
                 }
@@ -676,6 +665,7 @@ fn assess_effect_relocation<E>(
                 &mut ranges,
                 &mut pending,
                 None,
+                ObservedAccess::default(),
                 wildcard_partners.range((Excluded(ordinal), Unbounded)),
             );
         }
@@ -757,8 +747,9 @@ fn assess_effect_relocation<E>(
                 emit_pair(previous, conflict)?;
             }
             let (_, conflict) = active.get_or_insert_with(|| (partner, PairConflict::default()));
-            if let Some(overlap) = &ranges[cursor].0 {
-                let observed = observed_conflict(&effects[&partner], current, overlap);
+            let stream = &ranges[cursor];
+            if let Some(overlap) = &stream.overlap {
+                let observed = observed_conflict(stream.current.observed, stream.later);
                 conflict
                     .cells
                     .entry(overlap.clone())
@@ -767,8 +758,9 @@ fn assess_effect_relocation<E>(
             } else {
                 conflict.havoc = true;
             }
-            if let Some((&next_ordinal, &next_partner)) = ranges[cursor].1.next() {
-                pending.push(Reverse((next_ordinal, next_partner, cursor)));
+            if let Some((&next_ordinal, &next_participant)) = ranges[cursor].participants.next() {
+                ranges[cursor].current = next_participant;
+                pending.push(Reverse((next_ordinal, next_participant.unit, cursor)));
             }
         }
         if let Some((partner, conflict)) = active {
@@ -777,24 +769,15 @@ fn assess_effect_relocation<E>(
         drop(ranges);
         // All queries precede insertion, so a statement never conflicts with
         // itself. No pair-premise decision mutates these participants.
-        for cell in current.reads.keys() {
-            cells
-                .readers
-                .get_or_default(cell.clone())
-                .insert(ordinal, unit);
-        }
-        for cell in current.writes.keys().chain(&current.allocates) {
-            cells
-                .writers
-                .get_or_default(cell.clone())
-                .insert(ordinal, unit);
-        }
-        if !current.is_empty() {
-            nonempty.insert(ordinal, unit);
-        }
-        if current.has_havoc() {
-            havoc.insert(ordinal, unit);
-        }
+        record_participants(
+            &mut cells,
+            &mut nonempty,
+            &mut havoc,
+            &current_accesses,
+            current,
+            unit,
+            ordinal,
+        );
     }
     let decision = if !has_reordering {
         debug_assert_eq!(counts.pairs, 0, "a non-inverted order has no conflicts");
@@ -836,6 +819,130 @@ fn assess_effect_relocation<E>(
     })
 }
 
+/// Coverage and opacity counts over every statement's effect facts.
+fn effect_coverage_report(
+    effects: &BTreeMap<SourceUnitId, InitializationEffects<'_>>,
+) -> EffectCoverageReport {
+    let mut coverage = EffectCoverageReport {
+        statement_count: effects.len(),
+        covered_owner_dependencies: Default::default(),
+        unknown_coverage: BTreeMap::new(),
+        owner_coverage_refusals: BTreeMap::new(),
+        root_attempts: RootAttemptCounts::default(),
+        legacy_dataflow_opaque_statements: 0,
+        incomplete_execution_statements: 0,
+        precision_loss_statements: 0,
+        opaque_heap_statements: 0,
+        havoc_statements: 0,
+    };
+    for effect in effects.values() {
+        if let Some(dependencies) = effect.coverage_dependencies {
+            coverage.covered_owner_dependencies.extend(dependencies);
+        }
+        for domain in &effect.unknown_coverage {
+            *coverage.unknown_coverage.entry(*domain).or_default() += 1;
+        }
+        if let Some(refusal) = &effect.owner_coverage_refusal {
+            *coverage
+                .owner_coverage_refusals
+                .entry(refusal.reason)
+                .or_default() += 1;
+        }
+        match effect.root_attempt {
+            Some(RootAttempt::Sealed) => coverage.root_attempts.sealed += 1,
+            Some(RootAttempt::Rewound(reason)) => {
+                *coverage.root_attempts.rewound.entry(reason).or_default() += 1;
+            }
+            None => {}
+        }
+        coverage.legacy_dataflow_opaque_statements +=
+            usize::from(!effect.dataflow_opacity.is_empty());
+        coverage.incomplete_execution_statements += usize::from(effect.incomplete_execution);
+        coverage.precision_loss_statements += usize::from(!effect.execution_losses.is_empty());
+        coverage.opaque_heap_statements += usize::from(effect.opaque_heap);
+        coverage.havoc_statements += usize::from(effect.has_havoc());
+    }
+    coverage
+}
+
+/// How a statement reads, writes or allocates each effect cell.
+fn cell_accesses<'e>(
+    current: &'e InitializationEffects<'_>,
+) -> BTreeMap<&'e EffectCell, CellAccess> {
+    let mut current_accesses = BTreeMap::new();
+    for (cell, evidence) in &current.reads {
+        let access = current_accesses
+            .entry(cell)
+            .or_insert_with(CellAccess::default);
+        access.reader = true;
+        access.observed.read = evidence.is_observed();
+    }
+    for (cell, evidence) in &current.writes {
+        let access = current_accesses
+            .entry(cell)
+            .or_insert_with(CellAccess::default);
+        access.writer = true;
+        access.observed.write = evidence.is_observed();
+    }
+    for cell in &current.allocates {
+        current_accesses
+            .entry(cell)
+            .or_insert_with(CellAccess::default)
+            .writer = true;
+    }
+    current_accesses
+}
+
+/// Indexes a swept statement as a partner for every later statement.
+fn record_participants(
+    cells: &mut CellParticipantIndexes,
+    nonempty: &mut CellParticipants,
+    havoc: &mut CellParticipants,
+    current_accesses: &BTreeMap<&EffectCell, CellAccess>,
+    current: &InitializationEffects<'_>,
+    unit: SourceUnitId,
+    ordinal: SourceUnitOrdinal,
+) {
+    for (cell, access) in current_accesses {
+        let participant = CellParticipant {
+            unit,
+            observed: access.observed,
+        };
+        // Every access queries prior writers, retaining complete evidence.
+        // Read/write participants therefore need only the writer index.
+        if access.reader && !access.writer {
+            cells
+                .readers_without_writes
+                .get_or_default((*cell).clone())
+                .insert(ordinal, participant);
+        }
+        if access.writer {
+            cells
+                .writers
+                .get_or_default((*cell).clone())
+                .insert(ordinal, participant);
+        }
+    }
+    if !current.is_empty() {
+        nonempty.insert(
+            ordinal,
+            CellParticipant {
+                unit,
+                observed: ObservedAccess::default(),
+            },
+        );
+    }
+    if current.has_havoc() {
+        havoc.insert(
+            ordinal,
+            CellParticipant {
+                unit,
+                observed: ObservedAccess::default(),
+            },
+        );
+    }
+}
+
 fn effect_domains_closed(effects: &InitializationEffects<'_>) -> bool {
     !effects.has_havoc() && effects.owner_coverage_refusal.is_none()
 }
@@ -861,31 +968,223 @@ fn units_in_inversions(
     involved
 }
 
-fn observed_conflict(
-    a: &InitializationEffects<'_>,
-    b: &InitializationEffects<'_>,
+fn observed_conflict(earlier: ObservedAccess, later: ObservedAccess) -> bool {
+    (earlier.write && (later.read || later.write)) || (later.write && earlier.read)
+}
+
+#[cfg(test)]
+fn observed_conflict_from_effects(
+    earlier: &InitializationEffects<'_>,
+    later: &InitializationEffects<'_>,
     overlap: &CellOverlap,
 ) -> bool {
     let observed = |value: Option<&InitializationEffectEvidence>| {
         value.is_some_and(InitializationEffectEvidence::is_observed)
     };
-    (observed(a.writes.get(overlap.left()))
-        && (observed(b.reads.get(overlap.right())) || observed(b.writes.get(overlap.right()))))
-        || (observed(b.writes.get(overlap.right())) && observed(a.reads.get(overlap.left())))
+    (observed(earlier.writes.get(overlap.left()))
+        && (observed(later.reads.get(overlap.right()))
+            || observed(later.writes.get(overlap.right()))))
+        || (observed(later.writes.get(overlap.right()))
+            && observed(earlier.reads.get(overlap.left())))
 }
 
-type ParticipantRange<'a> = btree_map::Range<'a, SourceUnitOrdinal, SourceUnitId>;
 type PendingParticipant = Reverse<(SourceUnitOrdinal, SourceUnitId, usize)>;
 
 fn push_range<'participants>(
-    ranges: &mut Vec<(Option<CellOverlap>, ParticipantRange<'participants>)>,
+    ranges: &mut Vec<ParticipantStream<'participants>>,
     pending: &mut BinaryHeap<PendingParticipant>,
     overlap: Option<CellOverlap>,
+    later: ObservedAccess,
     mut range: ParticipantRange<'participants>,
 ) {
-    if let Some((&ordinal, &partner)) = range.next() {
+    if let Some((&ordinal, &participant)) = range.next() {
         let cursor = ranges.len();
-        ranges.push((overlap, range));
-        pending.push(Reverse((ordinal, partner, cursor)));
+        ranges.push(ParticipantStream {
+            overlap,
+            participants: range,
+            current: participant,
+            later,
+        });
+        pending.push(Reverse((ordinal, participant.unit, cursor)));
+    }
+}
+
+#[cfg(test)]
+mod observed_access_tests {
+    use super::*;
+
+    use analysis::facts::cell_overlap::CellOverlapLaw;
+    use analysis_vocabulary::inputs::AnalysisInputs;
+    use analyze::analyze_chunk;
+    use source_identity::SourceUnitId;
+
+    fn access_map<'a>(
+        effects: &'a InitializationEffects<'_>,
+    ) -> BTreeMap<&'a EffectCell, CellAccess> {
+        let mut accesses = BTreeMap::new();
+        for (cell, evidence) in &effects.reads {
+            let access = accesses.entry(cell).or_insert_with(CellAccess::default);
+            access.reader = true;
+            access.observed.read = evidence.is_observed();
+        }
+        for (cell, evidence) in &effects.writes {
+            let access = accesses.entry(cell).or_insert_with(CellAccess::default);
+            access.writer = true;
+            access.observed.write = evidence.is_observed();
+        }
+        for cell in &effects.allocates {
+            accesses
+                .entry(cell)
+                .or_insert_with(CellAccess::default)
+                .writer = true;
+        }
+        accesses
+    }
+
+    #[test]
+    fn parsed_effect_pairs_match_the_previous_evidence_lookups() {
+        let source = "const items = [1];\n\
+            const firstItem = items[0];\n\
+            items[0] = 2;\n\
+            const size = items.length;\n\
+            function peek() { return globalThis.marker; }\n\
+            const callbackResult = JSON.parse(\"[0]\").map(peek);\n\
+            globalThis.marker = firstItem;\n\
+            const marker = globalThis.marker;\n";
+        let module = raw_js_test_support::parse(source);
+        let facts = analyze_chunk(&module, &AnalysisInputs::default(), None).facts;
+        let effects = facts
+            .iter()
+            .map(StatementFacts::initialization_effects)
+            .collect::<Vec<_>>();
+        assert!(effects.iter().any(|effects| !effects.allocates.is_empty()));
+        assert!(
+            effects
+                .iter()
+                .flat_map(|effects| effects.reads.values())
+                .any(|evidence| !evidence.is_observed())
+                || effects
+                    .iter()
+                    .flat_map(|effects| effects.writes.values())
+                    .any(|evidence| !evidence.is_observed()),
+            "parsed callback accesses retain assumed provenance"
+        );
+
+        let mut exact = false;
+        let mut alias = false;
+        let mut read_write = false;
+        let mut allocation_overlap = false;
+        let mut compared_observed = false;
+        let mut compared_assumed = false;
+        for (earlier_index, earlier) in effects.iter().enumerate() {
+            let earlier_accesses = access_map(earlier);
+            let mut readers = CellOverlapIndex::<CellParticipants>::default();
+            let mut writers = CellOverlapIndex::<CellParticipants>::default();
+            let participant = CellParticipant {
+                // The oracle indexes one owner at a time and never reads this identity.
+                unit: SourceUnitId(0),
+                observed: ObservedAccess::default(),
+            };
+            for (cell, access) in &earlier_accesses {
+                let participant = CellParticipant {
+                    observed: access.observed,
+                    ..participant
+                };
+                if access.reader {
+                    readers
+                        .get_or_default((*cell).clone())
+                        .insert(earlier.ordinal, participant);
+                }
+                if access.writer {
+                    writers
+                        .get_or_default((*cell).clone())
+                        .insert(earlier.ordinal, participant);
+                }
+            }
+
+            for later in effects.iter().skip(earlier_index + 1) {
+                for (cell, access) in access_map(later) {
+                    for (overlap, participants) in writers.overlapping(cell) {
+                        let indexed = participants
+                            .get(&earlier.ordinal)
+                            .expect("the earlier writer is indexed");
+                        let expected = observed_conflict_from_effects(earlier, later, &overlap);
+                        assert_eq!(
+                            observed_conflict(indexed.observed, access.observed),
+                            expected,
+                            "writer-index overlap: {overlap:?}"
+                        );
+                        match overlap.law() {
+                            CellOverlapLaw::ExactCell => exact = true,
+                            CellOverlapLaw::ArrayContentsIndexOrLength => alias = true,
+                        }
+                        read_write |= (indexed.observed.read && access.observed.write)
+                            || (indexed.observed.write && access.observed.read);
+                        compared_observed |= expected;
+                        compared_assumed |= [
+                            earlier.reads.get(overlap.left()),
+                            earlier.writes.get(overlap.left()),
+                            later.reads.get(overlap.right()),
+                            later.writes.get(overlap.right()),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .any(|evidence| !evidence.is_observed());
+                        allocation_overlap |= earlier.allocates.contains(overlap.left())
+                            && !earlier.writes.contains_key(overlap.left())
+                            && !indexed.observed.write;
+                    }
+                    if access.writer {
+                        for (overlap, participants) in readers.overlapping(cell) {
+                            let indexed = participants
+                                .get(&earlier.ordinal)
+                                .expect("the earlier reader is indexed");
+                            let expected = observed_conflict_from_effects(earlier, later, &overlap);
+                            assert_eq!(
+                                observed_conflict(indexed.observed, access.observed),
+                                expected,
+                                "reader-index overlap: {overlap:?}"
+                            );
+                            match overlap.law() {
+                                CellOverlapLaw::ExactCell => exact = true,
+                                CellOverlapLaw::ArrayContentsIndexOrLength => alias = true,
+                            }
+                            read_write |= indexed.observed.read && access.observed.write;
+                            compared_observed |= expected;
+                            compared_assumed |= [
+                                earlier.reads.get(overlap.left()),
+                                earlier.writes.get(overlap.left()),
+                                later.reads.get(overlap.right()),
+                                later.writes.get(overlap.right()),
+                            ]
+                            .into_iter()
+                            .flatten()
+                            .any(|evidence| !evidence.is_observed());
+                            allocation_overlap |= earlier.allocates.contains(overlap.left())
+                                && !earlier.writes.contains_key(overlap.left())
+                                && !indexed.observed.write;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(exact, "parsed source exercises exact-cell overlaps");
+        assert!(alias, "parsed array accesses exercise the shared alias law");
+        assert!(
+            read_write,
+            "parsed source exercises observed read/write pairs"
+        );
+        assert!(
+            allocation_overlap,
+            "an allocation remains a non-observed writer"
+        );
+        assert!(
+            compared_observed,
+            "parsed source exercises observed conflicts"
+        );
+        assert!(
+            compared_assumed,
+            "parsed source exercises assumed provenance"
+        );
     }
 }

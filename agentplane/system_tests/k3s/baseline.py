@@ -5,6 +5,7 @@ Per-action workloads and their cleanup live in stack.py and must certify cleanli
 """
 
 import contextlib
+import dataclasses
 import hashlib
 import io
 import json
@@ -18,8 +19,9 @@ import tarfile
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Sequence, Set
+from collections.abc import Callable, Iterator, Sequence, Set
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +41,30 @@ CONTAINERD_DEBUG_SOCKET = "/run/k3s/containerd/debug.sock"
 WORKING_SET_SAMPLE_SECONDS = 10
 # k3s/defs.bzl imports every fixture and guest image under this repository with a fixture-local tag.
 FIXTURE_IMAGE_REPOSITORY = "git.allegedly.works/ducktape-ci/"
+# A kept image store shares the worker's work disk with a file cache that grows toward its cap. Below this
+# much free space an action has too little room for its image imports and one RAM checkpoint, so the
+# store is dropped. Not the scheduler's `EstimatedFreeDiskBytes`: a full cache would then keep the store from ever being kept.
+RETAINED_IMAGE_STORE_MIN_FREE_BYTES = 20 * 10**9
+_IMAGE_STORE_MARKER = Path("agent/containerd/.stack-state.json")
+
+
+@dataclasses.dataclass
+class ContainerdProfileCapture:
+    """A bounded pprof request window and the import envelope it is intended to cover."""
+
+    phase_span_name: str | None = None
+    phase_start_unix_ns: int | None = None
+    phase_end_unix_ns: int | None = None
+    phase_start_event_name: str | None = None
+    phase_end_event_name: str | None = None
+
+    def record_phase_start(self, start_unix_ns: int, event_name: str) -> None:
+        self.phase_start_unix_ns = start_unix_ns
+        self.phase_start_event_name = event_name
+
+    def record_phase_end(self, end_unix_ns: int, event_name: str) -> None:
+        self.phase_end_unix_ns = end_unix_ns
+        self.phase_end_event_name = event_name
 
 
 def run(
@@ -124,25 +150,49 @@ def _archive_json(archive: tarfile.TarFile, name: str, value: object) -> None:
 
 def _prepare_docker_namespaces() -> None:
     """Let nested K3s manage the action's private network and cgroup namespaces."""
-    if not Path("/.dockerenv").exists() or Path("/proc/self/cgroup").read_text().strip() != "0::/":
+    if not Path("/.dockerenv").exists():
         raise RuntimeError("expected a Docker action with private namespaces")
+    membership = Path("/proc/self/cgroup").read_text().strip()
+    if membership not in {"0::/", "0::/init"}:
+        raise RuntimeError("expected a Docker action with private namespaces")
+
+    network_sysctls = "/proc/sys/net"
+    root = Path("/sys/fs/cgroup")
+    network_read_only = os.statvfs(network_sysctls).f_flag & os.ST_RDONLY
+    cgroup_read_only = os.statvfs(root).f_flag & os.ST_RDONLY
+    if membership == "0::/init":
+        # A recycled action inherits the mounts and delegation established by its first K3s start.
+        # Check that this process is in the mounted init group before trusting that delegation.
+        init_procs = root / "init/cgroup.procs"
+        if not (network_read_only or cgroup_read_only) and init_procs.is_file():
+            controllers = set((root / "cgroup.controllers").read_text().split())
+            delegated = set((root / "cgroup.subtree_control").read_text().split())
+            if controllers and controllers <= delegated and str(os.getpid()) in init_procs.read_text().split():
+                return
+        raise RuntimeError("Docker action in /init lacks prepared network or cgroup namespaces")
+
     # kube-proxy and the CNI configure network sysctls. Keep the guest-wide /proc/sys
     # read-only; these sysctls belong to the action's network namespace.
-    network_sysctls = "/proc/sys/net"
-    if os.statvfs(network_sysctls).f_flag & os.ST_RDONLY:
+    if network_read_only:
         run("mount", "--bind", network_sysctls, network_sysctls)
         run("mount", "-o", "remount,rw,bind", network_sysctls)
-    root = Path("/sys/fs/cgroup")
-    if not os.statvfs(root).f_flag & os.ST_RDONLY:
-        return
-    run("mount", "-o", "remount,rw", str(root))
+    if cgroup_read_only:
+        run("mount", "-o", "remount,rw", str(root))
+        _enable_child_cgroup_controllers(root)
+
+
+def _enable_child_cgroup_controllers(root: Path) -> None:
     # Like kind's entrypoint, move existing processes out before enabling child controllers.
     # https://github.com/kubernetes-sigs/kind/blob/main/images/base/files/usr/local/bin/entrypoint
     init = root / "init"
     init.mkdir(exist_ok=True)
-    for pid in (root / "cgroup.procs").read_text().split():
-        with contextlib.suppress(ProcessLookupError):
-            (init / "cgroup.procs").write_text(pid)
+    # A process can fork after the snapshot but before it is moved. Its child remains in
+    # root, so drain again until no parent remains there to fork into it. A single pass can
+    # leave tasks behind and make enabling domain controllers fail with EBUSY.
+    while pids := (root / "cgroup.procs").read_text().split():
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                (init / "cgroup.procs").write_text(pid)
     controllers = (root / "cgroup.controllers").read_text().split()
     (root / "cgroup.subtree_control").write_text(" ".join(f"+{controller}" for controller in controllers))
 
@@ -155,16 +205,24 @@ def node_ip() -> str:
         return str(probe.getsockname()[0])
 
 
+def _data_directory() -> Path:
+    directory = Path(os.environ.get("AGENTPLANE_K3S_DATA_DIR", "/var/lib/k3s-env"))
+    if not directory.is_absolute():
+        raise ValueError("AGENTPLANE_K3S_DATA_DIR must be absolute")
+    return directory
+
+
 class K3s:
     def __init__(self, work: Path, binary: Path) -> None:
         self.work = work
         self.binary = binary
         self.kubeconfig = work / "kubeconfig"
-        self.data_dir = Path("/var/lib/k3s-env")
+        self.data_dir = _data_directory()
         self.node_ip = node_ip()
         self._database_cleanup = contextlib.ExitStack()
         # CRI publishes an imported image's config-ID alias before its pinned tag.
         self._fixture_image_ids: set[str] = set()
+        self._image_store_binary_digest: str | None = None
 
     def protect_image_layouts(self, images: dict[str, Path]) -> None:
         """Protect current fixture images even before CRI publishes their named references."""
@@ -202,6 +260,39 @@ class K3s:
             timeout=timeout,
             stdout_only=stdout_only,
         )
+
+    def image_store_is_retainable(self) -> bool:
+        """Whether the image store a previous stack left may seed this one.
+
+        Blobs are digest-addressed, so a stale store cannot serve the wrong image; the policy only bounds
+        disk use and distrusts a store whose last stack did not stop cleanly."""
+        marker = self.data_dir / _IMAGE_STORE_MARKER
+        if not marker.exists():
+            return False
+        previous = json.loads(marker.read_text())
+        if previous["state"] != "clean":
+            logger.warning("dropping the image store: its last stack did not stop cleanly")
+            return False
+        with self.binary.open("rb") as binary:
+            digest = hashlib.file_digest(binary, "sha256").hexdigest()
+        if previous["binary_sha256"] != digest:
+            logger.info("dropping the image store: its k3s binary changed")
+            return False
+        free = shutil.disk_usage(self.data_dir).free
+        if free < RETAINED_IMAGE_STORE_MIN_FREE_BYTES:
+            logger.warning(
+                "dropping the image store: %s bytes free, need %s", free, RETAINED_IMAGE_STORE_MIN_FREE_BYTES
+            )
+            return False
+        return True
+
+    def _write_image_store_state(self, state: str) -> None:
+        assert self._image_store_binary_digest is not None
+        marker = self.data_dir / _IMAGE_STORE_MARKER
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        temporary = marker.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"state": state, "binary_sha256": self._image_store_binary_digest}))
+        temporary.replace(marker)
 
     @tracer.start_as_current_span("system_test.k3s.start")
     def start(
@@ -245,6 +336,17 @@ class K3s:
         diagnostics = self.data_dir / "agent/etc/containerd/config-v3.toml.d/diagnostics.toml"
         diagnostics.parent.mkdir(parents=True, exist_ok=True)
         diagnostics.write_text(f'[debug]\n  address = "{CONTAINERD_DEBUG_SOCKET}"\n')
+        if not detached:
+            with self.binary.open("rb") as binary:
+                self._image_store_binary_digest = hashlib.file_digest(binary, "sha256").hexdigest()
+            self._write_image_store_state("dirty")
+        env = None
+        if detached:
+            # Containerd and its shims survive this Bazel action. Their exec
+            # helpers need a directory that remains available to later actions.
+            runtime_tmp = self.work / "tmp"
+            runtime_tmp.mkdir(mode=0o700, exist_ok=True)
+            env = os.environ | {"TMPDIR": str(runtime_tmp), "XDG_RUNTIME_DIR": str(runtime_tmp)}
         process = subprocess.Popen(
             [
                 str(self.binary),
@@ -273,7 +375,13 @@ class K3s:
                 f"api-audiences=https://kubernetes.default.svc.cluster.local,k3s,{KUBERNETES_AUDIENCE}",
                 "--kubelet-arg",
                 "feature-gates=ImageVolume=true",
+                # Kubelet refreshes mounted Secret volumes on its sync loop (1 min default). Renewal scenarios
+                # wait for the new certificate to appear in the running Pod; a short period keeps that wait
+                # on the real projection path without idling for most of a minute.
+                "--kubelet-arg",
+                "sync-frequency=5s",
             ],
+            env=env,
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=detached,
@@ -366,9 +474,23 @@ class K3s:
                 log.write(json.dumps({"undeclared_images": undeclared, "output": output}) + "\n")
 
     def report_storage(self, stage: str) -> None:
-        """Capture the filesystem and kubelet signals behind node-pressure evictions."""
+        """Capture node-pressure evidence without turning a diagnostic timeout into a fixture failure."""
         output = undeclared_outputs_dir() / "storage" / stage
         output.mkdir(parents=True, exist_ok=True)
+
+        def capture(name: str, collect: Callable[[], str]) -> None:
+            try:
+                content = collect()
+            except subprocess.TimeoutExpired as exc:
+                # communicate() returns captured bytes on timeout even with text=True.
+                partial = b"".join(
+                    part.encode() if isinstance(part, str) else part
+                    for part in (exc.stdout, exc.stderr)
+                    if part is not None
+                ).decode(errors="replace")
+                content = f"{partial}\nDiagnostic command timed out: {exc}\n"
+            (output / name).write_text(content)
+
         paths = ["/", "/workspace", "/var/lib/kubelet", str(self.data_dir / "agent/containerd")]
         paths.append(str(self.data_dir / "agent/containerd/io.containerd.snapshotter.v1.overlayfs"))
         for name, command in [
@@ -377,20 +499,29 @@ class K3s:
             ("containerd-usage.txt", ["du", "-x", "-B1", "--max-depth=2", str(self.data_dir / "agent/containerd")]),
             ("images.txt", [str(self.binary), "ctr", "--address", CONTAINERD_SOCKET, "-n", "k8s.io", "images", "ls"]),
         ]:
-            (output / name).write_text(run(*command, check=False, timeout=15))
-        (output / "cri-images.json").write_text(self.crictl("images", "-o", "json", check=False))
+            capture(name, partial(run, *command, check=False, timeout=15))
+        capture("cri-images.json", partial(self.crictl, "images", "-o", "json", check=False))
         for name, resource in [
             ("summary.json", "/api/v1/nodes/env/proxy/stats/summary"),
             ("config.json", "/api/v1/nodes/env/proxy/configz"),
             ("metrics.txt", "/api/v1/nodes/env/proxy/metrics"),
         ]:
-            (output / name).write_text(
-                self.kubectl("get", "--raw", resource, "--request-timeout=5s", check=False, timeout=10)
+            capture(
+                name, partial(self.kubectl, "get", "--raw", resource, "--request-timeout=5s", check=False, timeout=10)
             )
-        (output / "resources.yaml").write_text(
-            self.kubectl(
-                "get", "nodes,pods,events", "-A", "-o", "yaml", "--request-timeout=5s", check=False, timeout=10
-            )
+        capture(
+            "resources.yaml",
+            partial(
+                self.kubectl,
+                "get",
+                "nodes,pods,events",
+                "-A",
+                "-o",
+                "yaml",
+                "--request-timeout=5s",
+                check=False,
+                timeout=10,
+            ),
         )
 
     @contextlib.contextmanager
@@ -408,6 +539,8 @@ class K3s:
         def sample() -> None:
             with (output / "working-sets.jsonl").open("a") as log:
                 while not stop.wait(WORKING_SET_SAMPLE_SECONDS):
+                    # CPU counters are read without the API server, so a starved node still records why.
+                    cpu = _cpu_counters()
                     try:
                         raw = self.kubectl(
                             "get",
@@ -419,6 +552,8 @@ class K3s:
                         )
                     except RuntimeError, subprocess.TimeoutExpired:
                         logger.warning("kubelet stats summary unavailable", exc_info=True)
+                        log.write(json.dumps({"time": time.time(), "cpu": cpu}) + "\n")
+                        log.flush()
                         continue
                     summary = json.loads(raw)
                     pods = {
@@ -438,7 +573,19 @@ class K3s:
                                 key = f"{namespace}/{name}"
                                 peaks[key] = max(peaks.get(key, 0), working_set)
                     node = summary["node"].get("memory", {})
-                    log.write(json.dumps({"time": time.time(), "node": node, "pods": pods}) + "\n")
+                    node_cpu = summary["node"].get("cpu", {}).get("usageNanoCores")
+                    log.write(
+                        json.dumps(
+                            {
+                                "time": time.time(),
+                                "node": node,
+                                "node_cpu_nanocores": node_cpu,
+                                "cpu": cpu,
+                                "pods": pods,
+                            }
+                        )
+                        + "\n"
+                    )
                     log.flush()
 
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="working-sets") as sampling:
@@ -457,43 +604,227 @@ class K3s:
                 raise error
 
     @contextlib.contextmanager
-    def profile_containerd(self, kind: str, seconds: int, destination: Path) -> Iterator[None]:
-        """Capture a bounded, real Go profiler sample without delaying stack readiness."""
+    def profile_containerd(
+        self, kind: str, seconds: int, destination: Path, *, max_output_bytes: int, phase_span_name: str | None = None
+    ) -> Iterator[ContainerdProfileCapture]:
+        """Capture a duration- and size-bounded native Go profile without blocking imports.
+
+        The pprof endpoint only returns its complete response after the requested duration. If the
+        caller exits early, terminating the client closes that response, so the partial artifact is
+        retained with metadata that marks it incomplete rather than being called a valid profile.
+        """
+        if kind not in {"profile", "trace"}:
+            raise ValueError(f"unsupported containerd profile kind: {kind}")
+        if seconds < 1 or max_output_bytes < 1:
+            raise ValueError("containerd profile duration and output limit must be positive")
         if not Path(CONTAINERD_DEBUG_SOCKET).is_socket():
             raise RuntimeError("containerd debug socket is unavailable")
-        with destination.open("wb") as output, destination.with_suffix(destination.suffix + ".log").open("wb") as log:
-            process = subprocess.Popen(
-                [
-                    str(self.binary),
-                    "ctr",
-                    "pprof",
-                    "--debug-socket",
-                    CONTAINERD_DEBUG_SOCKET,
-                    kind,
-                    f"--seconds={seconds}s",
-                ],
-                stdout=output,
-                stderr=log,
+
+        log_path = destination.with_suffix(destination.suffix + ".log")
+        metadata_path = destination.with_suffix(destination.suffix + ".json")
+        capture = ContainerdProfileCapture(phase_span_name=phase_span_name)
+        capture_started_unix_ns = time.time_ns()
+        capture_started = time.monotonic()
+        response_bytes = 0
+        output_bytes = 0
+        truncated = False
+        output_write_errors: list[OSError] = []
+        status = "failed"
+        exit_code: int | None = None
+        process_exit_observed_monotonic: float | None = None
+        context_exit_wait_seconds: float | None = None
+        process: subprocess.Popen[bytes] | None = None
+        reader: threading.Thread | None = None
+
+        def save_metadata() -> None:
+            elapsed_seconds = time.monotonic() - capture_started
+            phase_start_offset = (
+                (capture.phase_start_unix_ns - capture_started_unix_ns) / 1_000_000_000
+                if capture.phase_start_unix_ns is not None
+                else None
             )
+            phase_end_offset = (
+                (capture.phase_end_unix_ns - capture_started_unix_ns) / 1_000_000_000
+                if capture.phase_end_unix_ns is not None
+                else None
+            )
+            phase_timestamps_ordered = (
+                capture.phase_start_unix_ns is None
+                or capture.phase_end_unix_ns is None
+                or capture.phase_end_unix_ns >= capture.phase_start_unix_ns
+            )
+            phase_within_requested_window = (
+                status == "complete"
+                and phase_timestamps_ordered
+                and phase_start_offset is not None
+                and phase_end_offset is not None
+                and phase_start_offset >= 0
+                and phase_end_offset <= seconds
+            )
+            phase_overlap_seconds = (
+                max(0.0, min(phase_end_offset, seconds) - max(phase_start_offset, 0.0))
+                if phase_timestamps_ordered and phase_start_offset is not None and phase_end_offset is not None
+                else None
+            )
+            process_exit_observed_after = (
+                process_exit_observed_monotonic - capture_started
+                if process_exit_observed_monotonic is not None
+                else None
+            )
+            metadata = {
+                "kind": kind,
+                "format": "go-pprof-cpu" if kind == "profile" else "go-runtime-trace",
+                "status": status,
+                "complete": status == "complete",
+                "truncated": truncated,
+                "requested_duration_seconds": seconds,
+                "output_limit_bytes": max_output_bytes,
+                "response_bytes": response_bytes,
+                "output_bytes": output_bytes,
+                "exit_code": exit_code,
+                "capture_started_unix_ns": capture_started_unix_ns,
+                "capture_context_elapsed_seconds": round(elapsed_seconds, 6),
+                "process_exit_observed_after_seconds": (
+                    round(process_exit_observed_after, 6) if process_exit_observed_after is not None else None
+                ),
+                "process_exit_observation_semantics": (
+                    "time when the test observed process exit; may be later than actual exit or sampling end"
+                ),
+                "context_exit_wait_seconds": (
+                    round(context_exit_wait_seconds, 6) if context_exit_wait_seconds is not None else None
+                ),
+                "context_exit_wait_semantics": "process wait at context exit; excludes output drain and metadata writes",
+                "capture_start_semantics": "test-host time immediately before launching k3s ctr pprof",
+                "phase_span_name": capture.phase_span_name,
+                "phase_trace_artifact": "test-spans.jsonl" if capture.phase_span_name is not None else None,
+                "phase_start_event_name": capture.phase_start_event_name,
+                "phase_end_event_name": capture.phase_end_event_name,
+                "phase_start_unix_ns": capture.phase_start_unix_ns,
+                "phase_end_unix_ns": capture.phase_end_unix_ns,
+                "phase_start_offset_seconds": round(phase_start_offset, 6) if phase_start_offset is not None else None,
+                "phase_end_offset_seconds": round(phase_end_offset, 6) if phase_end_offset is not None else None,
+                "phase_coverage_basis": (
+                    "phase boundary offsets relative to client launch; pprof does not expose server sampling start"
+                    if capture.phase_span_name is not None
+                    else None
+                ),
+                "phase_sample_start_acknowledged": False if capture.phase_span_name is not None else None,
+                "phase_timestamps_ordered": phase_timestamps_ordered,
+                "phase_within_requested_client_window": phase_within_requested_window,
+                "phase_overlap_seconds": round(phase_overlap_seconds, 6) if phase_overlap_seconds is not None else None,
+                "post_phase_exit_observation_seconds": (
+                    round(max(0.0, process_exit_observed_after - phase_end_offset), 6)
+                    if phase_end_offset is not None and process_exit_observed_after is not None and status == "complete"
+                    else None
+                ),
+                "log": log_path.name,
+            }
             try:
-                yield
-            except BaseException:
+                metadata_path.write_text(json.dumps(metadata, indent=2) + "\n")
+            except OSError:
+                logger.exception("could not write containerd profile metadata to %s", metadata_path)
+
+        try:
+            with destination.open("wb") as output, log_path.open("wb") as log:
+                process = subprocess.Popen(
+                    [
+                        str(self.binary),
+                        "ctr",
+                        "pprof",
+                        "--debug-socket",
+                        CONTAINERD_DEBUG_SOCKET,
+                        kind,
+                        f"--seconds={seconds}s",
+                    ],
+                    stdout=subprocess.PIPE,
+                    stderr=log,
+                )
+                assert process.stdout is not None
+                profile_output = process.stdout
+
+                def copy_limited_output() -> None:
+                    nonlocal response_bytes, output_bytes, truncated
+                    while chunk := profile_output.read(1024 * 1024):
+                        response_bytes += len(chunk)
+                        remaining = max_output_bytes - output_bytes
+                        if remaining > 0:
+                            accepted = chunk[:remaining]
+                            try:
+                                output.write(accepted)
+                            except OSError as exc:
+                                output_write_errors.append(exc)
+                            else:
+                                output_bytes += len(accepted)
+                        if len(chunk) > remaining:
+                            truncated = True
+                    try:
+                        output.flush()
+                    except OSError as exc:
+                        output_write_errors.append(exc)
+
+                reader = threading.Thread(target=copy_limited_output, name=f"{kind}-profile-output", daemon=True)
+                reader.start()
+                try:
+                    yield capture
+                except BaseException:
+                    status = "cancelled"
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            exit_code = process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            exit_code = process.wait()
+                    else:
+                        exit_code = process.returncode
+                    process_exit_observed_monotonic = time.monotonic()
+                    reader.join()
+                    raise
+                else:
+                    context_exit_wait_started = time.monotonic()
+                    try:
+                        exit_code = process.wait(timeout=seconds + 10)
+                    except subprocess.TimeoutExpired as exc:
+                        status = "timed_out"
+                        process.kill()
+                        exit_code = process.wait()
+                        process_exit_observed_monotonic = time.monotonic()
+                        context_exit_wait_seconds = process_exit_observed_monotonic - context_exit_wait_started
+                        reader.join()
+                        raise RuntimeError(f"containerd {kind} profiler timed out; see {log_path.name}") from exc
+                    process_exit_observed_monotonic = time.monotonic()
+                    context_exit_wait_seconds = process_exit_observed_monotonic - context_exit_wait_started
+                    reader.join()
+                    if output_write_errors:
+                        status = "failed"
+                        raise RuntimeError(
+                            f"could not save containerd {kind} profile to {destination}"
+                        ) from output_write_errors[0]
+                    if exit_code or response_bytes == 0:
+                        status = "failed"
+                        raise RuntimeError(f"containerd {kind} profiler failed ({exit_code}); see {log_path.name}")
+                    status = "truncated" if truncated else "complete"
+                    if truncated:
+                        logger.warning(
+                            "containerd %s profile exceeded %s bytes; retained a marked partial artifact at %s",
+                            kind,
+                            max_output_bytes,
+                            destination,
+                        )
+        finally:
+            if process is not None and process.poll() is None:
                 process.terminate()
                 try:
-                    process.wait(timeout=5)
+                    exit_code = process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     process.kill()
-                    process.wait()
-                raise
-            else:
-                try:
-                    code = process.wait(timeout=seconds + 10)
-                except subprocess.TimeoutExpired as exc:
-                    process.kill()
-                    process.wait()
-                    raise RuntimeError(f"containerd {kind} profiler timed out; see {log.name}") from exc
-                if code or destination.stat().st_size == 0:
-                    raise RuntimeError(f"containerd {kind} profiler failed ({code}); see {log.name}")
+                    exit_code = process.wait()
+                process_exit_observed_monotonic = time.monotonic()
+            if reader is not None:
+                reader.join()
+            if process is not None and process.stdout is not None:
+                process.stdout.close()
+            save_metadata()
 
     @tracer.start_as_current_span("system_test.k3s.stop")
     def stop(self, process: subprocess.Popen[bytes]) -> None:
@@ -506,6 +837,8 @@ class K3s:
         process.wait(timeout=STOP_TIMEOUT_SECONDS)
         self._database_cleanup.close()
         self.cleanup_stopped()
+        if self._image_store_binary_digest is not None:
+            self._write_image_store_state("clean")
 
     def cleanup_stopped(self) -> None:
         """Remove Pods after an owned detached server has exited between test actions."""
@@ -563,8 +896,12 @@ class K3s:
         # Sweep after imports consume half the starting headroom. Native filesystem
         # checks avoid per-image CRI round trips.
         prune_below_bytes = filesystem.f_bavail * filesystem.f_frsize // 2
+        usable = self._usable_images(images)
         for image, layout in images.items():
-            with tracer.start_as_current_span("system_test.image.import", attributes={"image": image}):
+            with tracer.start_as_current_span("system_test.image.import", attributes={"image": image}) as span:
+                span.set_attribute("image.import.skipped", image in usable)
+                if image in usable:
+                    continue
                 index = json.loads((layout / "index.json").read_text())
                 for descriptor in index["manifests"]:
                     descriptor.setdefault("annotations", {})["org.opencontainers.image.ref.name"] = image
@@ -580,6 +917,55 @@ class K3s:
         # Retargeting to a fully cached version can also leave an old alias, without growing
         # the store during the group. Reclaim those aliases before yielding to the fixture.
         self.prune_unused_images()
+
+    @tracer.start_as_current_span("system_test.images.check_usable")
+    def _usable_images(self, images: dict[str, Path]) -> set[str]:
+        # Filter in containerd, then let its native platform content and snapshotter checks
+        # establish usability. Quiet output is an explicit list-of-ready-references API,
+        # rather than the human table whose columns vary across containerd releases.
+        filters = []
+        config_ids = {}
+        for image, layout in images.items():
+            manifests = json.loads((layout / "index.json").read_text())["manifests"]
+            if len(manifests) == 1:
+                algorithm, digest = manifests[0]["digest"].split(":", 1)
+                manifest = json.loads((layout / "blobs" / algorithm / digest).read_text())
+                if "config" not in manifest:
+                    continue
+                config_ids[image] = manifest["config"]["digest"]
+                filters.append(
+                    f"name=={json.dumps(image)},target.digest=={manifests[0]['digest']},"
+                    'labels."io.cri-containerd.pinned"==pinned'
+                )
+        if not filters:
+            return set()
+        ready = set(
+            run(
+                str(self.binary),
+                "ctr",
+                "--address",
+                CONTAINERD_SOCKET,
+                "-n",
+                "k8s.io",
+                "images",
+                "check",
+                "--quiet",
+                "--snapshotter",
+                "overlayfs",
+                *filters,
+                stdout_only=True,
+            ).splitlines()
+        )
+        # The CRI plugin observes imports asynchronously. Its cached pin must also be
+        # published before a future Sandbox can rely on the registry-less local tag.
+        pinned = {
+            tag
+            for image in json.loads(self.crictl("images", "-o", "json"))["images"]
+            if image.get("pinned")
+            for tag in image.get("repoTags", [])
+            if image["id"] == config_ids.get(tag)
+        }
+        return ready & pinned
 
     def _stored_blobs(self) -> set[str]:
         """The OCI layout paths (`blobs/sha256/<hex>`) of the blobs containerd holds."""
@@ -651,6 +1037,18 @@ class K3s:
                 )
                 parts.append(f"--- {pod}\n{logs}\n--- previous\n{previous}")
         return "\n".join(parts)
+
+
+def _cpu_counters() -> dict[str, str]:
+    """Return `/proc/loadavg` and the aggregate CPU, `procs_running` and `procs_blocked` lines of `/proc/stat`.
+
+    The aggregate line's steal column separates host contention from starvation inside the guest. The RBE
+    kernel has no `/proc/pressure`."""
+    stat = Path("/proc/stat").read_text().splitlines()
+    return {
+        "loadavg": Path("/proc/loadavg").read_text().strip(),
+        **{line.split()[0]: line for line in stat if line.startswith(("cpu ", "procs_running", "procs_blocked"))},
+    }
 
 
 _BASELINE_ROOT = Path("/var/lib/k3s-persistence-v7")
@@ -759,6 +1157,7 @@ def fingerprint(
 ) -> str:
     digest = hashlib.sha256(b"k3s-persistence-v7\0")
     digest.update(b"tmpfs\0" if layers_in_memory else b"disk\0")
+    digest.update(str(_data_directory()).encode() + b"\0")
     for name, path in [
         ("k3s", binary),
         ("baseline.py", Path(__file__)),
@@ -814,6 +1213,21 @@ def stop_owned(k3s: K3s, previous: dict[str, Any]) -> None:
     _record_baseline_transition("stop_owned_end", k3s.data_dir)
 
 
+def retain_running_baseline() -> bool:
+    """Whether teardown leaves k3s running for the next action on a recycled runner.
+
+    Retention needs BuildBuddy's executor persistence permission. A suite whose running baseline exceeds the
+    executor's paused-runner memory cap sets `AGENTPLANE_K3S_RETAIN_RUNNING=0`: teardown stops k3s, and the
+    recycled runner keeps only the digest-addressed image store on its data disk. The variable can only
+    disable retention, so it may come from the test's ordinary environment."""
+    if os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") != "1":
+        return False
+    retain = os.environ.get("AGENTPLANE_K3S_RETAIN_RUNNING")
+    if retain not in {None, "0", "1"}:
+        raise ValueError(f"AGENTPLANE_K3S_RETAIN_RUNNING must be 0 or 1: {retain=}")
+    return retain != "0"
+
+
 def stop_previous() -> None:
     """Leave retention mode by stopping only the server recorded in the ownership marker."""
     if _BASELINE_MARKER.exists():
@@ -854,10 +1268,11 @@ def _executor_action_workspace_root() -> Path | None:
     return root
 
 
-def _write_executor_snapshot_invalidation_marker() -> None:
+def discard_executor_runner() -> None:
+    """Tell BuildBuddy to remove this action's Docker runner or VM snapshot after upload."""
     workspace_root = _executor_action_workspace_root()
     if workspace_root is None:
-        raise RuntimeError("cannot identify authorized BuildBuddy action workspace for snapshot invalidation")
+        raise RuntimeError("cannot identify authorized BuildBuddy action workspace for runner discard")
     (workspace_root / _INVALIDATE_SNAPSHOT_MARKER).touch()
 
 
@@ -869,7 +1284,7 @@ def invalidate_snapshot_on_action_error(*, enabled: bool) -> Iterator[None]:
     except BaseException as original_error:
         if enabled and os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") == "1":
             try:
-                _write_executor_snapshot_invalidation_marker()
+                discard_executor_runner()
             except Exception as marker_error:
                 logger.exception("could not invalidate BuildBuddy snapshot after persistent stack failure")
                 original_error.add_note(f"BuildBuddy snapshot invalidation marker failed: {marker_error!r}")
@@ -877,50 +1292,64 @@ def invalidate_snapshot_on_action_error(*, enabled: bool) -> Iterator[None]:
 
 
 def open_baseline(source: Path, fingerprint: str, *, layers_in_memory: bool) -> tuple[K3s, dict[str, Any], bool]:
-    # Protect diagnostic callers too: only BuildBuddy's remote exec property grants this lifecycle.
-    if os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") != "1":
-        raise RuntimeError("retaining k3s requires BuildBuddy's executor persistence permission")
-    _BASELINE_ROOT.mkdir(exist_ok=True)
-    binary = _BASELINE_ROOT / "k3s"
-    k3s = K3s(_BASELINE_ROOT, binary)
-    previous = json.loads(_BASELINE_MARKER.read_text()) if _BASELINE_MARKER.exists() else None
-    if previous is not None:
-        if previous.get("state") not in {"clean", "dirty"}:
-            raise RuntimeError("invalid persistence state marker")
-        if previous["fingerprint"] == fingerprint and previous["state"] == "clean":
-            try:
-                current = _baseline_identity(k3s, int(previous["identity"]["pid"]))
-            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-                logger.warning("retained k3s is unhealthy; rebuilding the owned baseline: %s", exc)
+    with tracer.start_as_current_span("system_test.k3s.baseline.open") as span:
+        # Protect diagnostic callers too: only BuildBuddy's remote exec property grants this lifecycle.
+        if os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") != "1":
+            raise RuntimeError("retaining k3s requires BuildBuddy's executor persistence permission")
+        span.set_attribute("persistence.fingerprint", fingerprint)
+        span.set_attribute("persistence.layers_in_memory", layers_in_memory)
+        span.set_attribute("persistence.reason", "missing_marker")
+        _BASELINE_ROOT.mkdir(exist_ok=True)
+        binary = _BASELINE_ROOT / "k3s"
+        k3s = K3s(_BASELINE_ROOT, binary)
+        previous = json.loads(_BASELINE_MARKER.read_text()) if _BASELINE_MARKER.exists() else None
+        if previous is not None:
+            if previous.get("state") not in {"clean", "dirty"}:
+                raise RuntimeError("invalid persistence state marker")
+            span.set_attribute("persistence.previous_fingerprint", previous["fingerprint"])
+            span.set_attribute("persistence.previous_state", previous["state"])
+            if previous["fingerprint"] == fingerprint and previous["state"] == "clean":
+                try:
+                    current = _baseline_identity(k3s, int(previous["identity"]["pid"]))
+                except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                    span.set_attribute("persistence.reason", "unhealthy")
+                    logger.warning("retained k3s is unhealthy; rebuilding the owned baseline: %s", exc)
+                else:
+                    if current == previous["identity"]:
+                        span.set_attribute("persistence.outcome", "warm")
+                        span.set_attribute("persistence.reason", "reused")
+                        previous["state"] = "dirty"
+                        write_marker(previous)
+                        return k3s, previous, True
+                    span.set_attribute("persistence.reason", "identity_changed")
+                    logger.warning("retained k3s identity changed; rebuilding the owned baseline")
             else:
-                if current == previous["identity"]:
-                    previous["state"] = "dirty"
-                    write_marker(previous)
-                    return k3s, previous, True
-                logger.warning("retained k3s identity changed; rebuilding the owned baseline")
-        else:
-            logger.info(
-                "rebuilding k3s baseline: state=%s, inputs_match=%s",
-                previous["state"],
-                previous["fingerprint"] == fingerprint,
-            )
-        stop_owned(k3s, previous)
-        _BASELINE_MARKER.unlink()
-    shutil.copy2(source, binary)
-    previous_outputs = os.environ.get("TEST_UNDECLARED_OUTPUTS_DIR")
-    os.environ["TEST_UNDECLARED_OUTPUTS_DIR"] = str(_BASELINE_ROOT)
-    try:
-        process = k3s.start(layers_in_memory=layers_in_memory, detached=True)
-    finally:
-        if previous_outputs is None:
-            os.environ.pop("TEST_UNDECLARED_OUTPUTS_DIR", None)
-        else:
-            os.environ["TEST_UNDECLARED_OUTPUTS_DIR"] = previous_outputs
-    # Until the marker is durable, this action still owns the process directly. A failed identity
-    # probe or marker write must not leave an unmarked detached server for the next action to reset.
-    with contextlib.ExitStack() as starting:
-        starting.callback(k3s.stop, process)
-        marker = {"state": "dirty", "fingerprint": fingerprint, "identity": _baseline_identity(k3s, process.pid)}
-        write_marker(marker)
-        starting.pop_all()
-    return k3s, marker, False
+                span.set_attribute(
+                    "persistence.reason", "dirty" if previous["state"] == "dirty" else "fingerprint_mismatch"
+                )
+                logger.info(
+                    "rebuilding k3s baseline: state=%s, inputs_match=%s",
+                    previous["state"],
+                    previous["fingerprint"] == fingerprint,
+                )
+            stop_owned(k3s, previous)
+            _BASELINE_MARKER.unlink()
+        shutil.copy2(source, binary)
+        previous_outputs = os.environ.get("TEST_UNDECLARED_OUTPUTS_DIR")
+        os.environ["TEST_UNDECLARED_OUTPUTS_DIR"] = str(_BASELINE_ROOT)
+        try:
+            process = k3s.start(layers_in_memory=layers_in_memory, detached=True)
+        finally:
+            if previous_outputs is None:
+                os.environ.pop("TEST_UNDECLARED_OUTPUTS_DIR", None)
+            else:
+                os.environ["TEST_UNDECLARED_OUTPUTS_DIR"] = previous_outputs
+        # Until the marker is durable, this action still owns the process directly. A failed identity
+        # probe or marker write must not leave an unmarked detached server for the next action to reset.
+        with contextlib.ExitStack() as starting:
+            starting.callback(k3s.stop, process)
+            marker = {"state": "dirty", "fingerprint": fingerprint, "identity": _baseline_identity(k3s, process.pid)}
+            write_marker(marker)
+            starting.pop_all()
+        span.set_attribute("persistence.outcome", "cold")
+        return k3s, marker, False

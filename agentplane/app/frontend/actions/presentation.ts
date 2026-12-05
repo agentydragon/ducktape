@@ -1,5 +1,5 @@
 import { toJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
-import { TimestampSchema, ValueSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { ValueSchema } from "@bufbuild/protobuf/wkt";
 
 import {
   ExecutionErrorSchema,
@@ -8,7 +8,7 @@ import {
   type ActionIdentity,
   type ActionRequest,
   type Execution,
-} from "../../../action_service/action_service_pb";
+} from "../../../action_service/api/contracts/action_service_pb";
 
 /** The tool renderers and notification text consume the argument JSON the caller submitted. */
 export function actionArguments(request: ActionRequest): JsonObject {
@@ -30,16 +30,25 @@ export function actionIdentity(request: ActionRequest): ActionIdentity {
   return request.action;
 }
 
-export function actionCaller(request: ActionRequest): NonNullable<ActionRequest["caller"]> {
-  if (request.caller === undefined) throw new Error("The Action Service omitted ActionRequest.caller.");
-  return request.caller;
-}
+/** Newer caller kinds may be unknown to this UI, so the wire contract can omit both known forms. */
+export type ActionCaller =
+  | { kind: "service-account"; account: NonNullable<ActionRequest["caller"]>; uid?: string }
+  | { kind: "identity"; identity: NonNullable<ActionRequest["callerIdentity"]> }
+  | { kind: "unknown" };
 
-export function timestampText(value: Timestamp | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  const json = toJson(TimestampSchema, value);
-  if (typeof json !== "string") throw new Error("The Action Service returned an invalid timestamp.");
-  return json;
+export function actionCaller(request: ActionRequest): ActionCaller {
+  if (request.caller !== undefined && request.callerIdentity !== undefined) {
+    throw new Error("The Action Service returned multiple ActionRequest callers.");
+  }
+  if (request.caller !== undefined) {
+    return {
+      kind: "service-account",
+      account: request.caller,
+      ...(request.callerUid === undefined ? {} : { uid: request.callerUid }),
+    };
+  }
+  if (request.callerIdentity !== undefined) return { kind: "identity", identity: request.callerIdentity };
+  return { kind: "unknown" };
 }
 
 export function mcpLifecycleLabel(value: McpLifecycle): string {
@@ -57,7 +66,7 @@ export function mcpLifecycleLabel(value: McpLifecycle): string {
     case McpLifecycle.STOPPED:
       return "stopped";
     default:
-      throw new Error(`Unknown MCP lifecycle state (${value}).`);
+      return `unknown (${value})`;
   }
 }
 
@@ -79,6 +88,6 @@ export function mcpUnavailableReasonLabel(value: McpUnavailableReason | undefine
     case McpUnavailableReason.SUPERVISOR_STOPPED:
       return "supervisor_stopped";
     default:
-      throw new Error(`Unknown MCP unavailable reason (${value}).`);
+      return `unknown (${value})`;
   }
 }

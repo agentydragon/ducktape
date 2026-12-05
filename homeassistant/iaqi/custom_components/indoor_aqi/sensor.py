@@ -111,19 +111,8 @@ def parse_timedelta(value) -> timedelta:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities):
     yaml_cfg = entry.data
 
-    # The user might define "monitors" as a list:
-    # indoor_aqi:
-    #   monitors:
-    #     - name: "Rai's room AQI"
-    #       unique_id: "rai_s_room_aqi"
-    #       sensors:
-    #         co2: sensor.xxxx
-    #         pm25: sensor.yyyy
-    #   stale_time: "3600"
-
-    # Look for "monitors" or fallback to a single "sensors" block.
+    # A top-level sensors block describes a single monitor.
     monitors = yaml_cfg.get("monitors", [])
-    # Single block fallback for sensors config
     if not monitors and "sensors" in yaml_cfg:
         monitors = [yaml_cfg]
 
@@ -234,27 +223,20 @@ class IndoorAQISensor(SensorEntity):
             overall = min(subindices)  # 0..100 (lowest=worst, highest=best)
             self._state = overall
 
-            bottlenecks = []
             bottleneck_details = []
 
             # Sort components by IAQI value (ascending) and process those within 5 points of minimum
             # This ensures bottlenecks are ordered from worst to least bad
             for pollutant, value in sorted(iaqi_components.items(), key=lambda x: x[1]):
-                if value <= overall + 5:  # Components within 5 points of minimum
-                    bottlenecks.append(pollutant)
-
-                    # Create human-readable detail with pollutant name, value and unit
-                    if pollutant_info := POLLUTANTS.get(pollutant):
-                        bottleneck_details.append(
-                            f"{pollutant_info.name}: {raw_values[pollutant]} {pollutant_info.unit}"
-                        )
+                # Components within 5 points of minimum; include their readable details.
+                if value <= overall + 5 and (pollutant_info := POLLUTANTS.get(pollutant)):
+                    bottleneck_details.append(f"{pollutant_info.name}: {raw_values[pollutant]} {pollutant_info.unit}")
 
             # Create a human-readable bottleneck string
             bottleneck_string = ", ".join(bottleneck_details)
         else:
             overall = None
             self._state = None
-            bottlenecks = []
             bottleneck_string = ""
 
         if overall is None:

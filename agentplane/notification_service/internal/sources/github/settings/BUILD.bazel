@@ -1,0 +1,25 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "settings",
+    srcs = [
+        "retention.go",
+        "settings.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings",
+    visibility = ["//agentplane/notification_service:__subpackages__"],
+    deps = [
+    ],
+)
+
+go_test(
+    name = "settings_test",
+    srcs = [
+        "retention_test.go",
+        "settings_test.go",
+    ],
+    embed = [":settings"],
+    deps = [
+        "@com_github_go_viper_mapstructure_v2//:mapstructure",
+    ],
+)

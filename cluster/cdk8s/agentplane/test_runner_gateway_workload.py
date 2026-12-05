@@ -1,21 +1,28 @@
-"""The Gateway shares a TLS gRPC listener and uses mTLS connections to runner Pods."""
+"""The Dispatcher listener and its Environments/sampler mTLS client credentials."""
 
 from dataclasses import replace
 from pathlib import PurePosixPath
-from typing import Any, cast
+from typing import Any
 
 import pytest_bazel
 import yaml
-from cdk8s import App, Chart, Testing as Cdk8sTesting
+from cdk8s import App
+from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
-from agentplane.environment_runtime_transport.config import SESSION_DISPATCHER_URI
-from agentplane.runner_gateway.settings import Settings
-from agentplane.subjects import ServiceAccountRef
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    APP_URI,
+    CENTRAL_SAMPLER_URI,
+    GATEWAY_SESSIONS_URI,
+    NOTIFICATIONS_URI,
+    SANDBOX_CONTROLLER_URI,
+    SESSION_DISPATCHER_URI,
+)
+from agentplane.session_dispatcher.settings import Settings
 from cluster.cdk8s.agentplane import (
     actions,
     app,
-    chart as agentplane_chart,
     egress,
     environment_sandbox,
     history_service,
@@ -23,117 +30,82 @@ from cluster.cdk8s.agentplane import (
     runner_gateway,
     runner_gateway_workload,
     sandbox_controller,
-    session_dispatcher,
     staging,
-    workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import SessionDelegationProps
-from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
-from util.settings_contract import env_name
+from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
 
 
-def _resource(documents: list[dict[str, Any]], kind: str, name: str) -> dict[str, Any]:
-    return one(doc for doc in documents if doc["kind"] == kind and doc["metadata"]["name"] == name)
-
-
-def _gateway_settings(documents: list[dict[str, Any]], container: dict[str, Any]) -> dict[str, Any]:
-    """Each setting as the Gateway reads it: the container's literal env var, else the mounted file's key."""
-    file = yaml.safe_load(_resource(documents, "ConfigMap", f"{runner_gateway.NAME}-settings")["data"]["settings.yaml"])
-    env = {entry["name"]: entry["value"] for entry in container["env"] if "value" in entry}
-    return {
-        **file,
-        **{
-            field: env[env_name(Settings, field)] for field in Settings.model_fields if env_name(Settings, field) in env
-        },
-    }
-
-
-def _gateway_objects(app: App) -> list[dict[str, Any]]:
-    chart = staging.delivery_chart(app)
-    return cast(list[dict[str, Any]], Cdk8sTesting.synth(chart))
-
-
-def test_environment_provisions_the_gateway_identity_from_the_workload_issuer(
-    staging_manifests: list[dict[str, Any]],
+def test_dispatcher_serves_and_dials_with_its_respective_identities(
+    staging_delivery_manifests: list[dict[str, Any]],
 ) -> None:
-    workload_issuer = {"kind": WORKLOAD_ISSUER.kind, "name": WORKLOAD_ISSUER.name}
-    gateway_certificate = _resource(staging_manifests, "Certificate", agentplane_chart.RUNNER_GATEWAY_CERTIFICATE)
-    spec = gateway_certificate["spec"]
-    assert spec["secretName"] == runner_gateway.GATEWAY_TLS_SECRET
-    assert spec["issuerRef"] == workload_issuer
-    assert spec["uris"] == ["spiffe://agentplane/runner-gateway"]
-    assert set(spec["usages"]) == {"digital signature", "client auth"}
-    assert spec["privateKey"]["rotationPolicy"] == "Always"
+    docs = staging_delivery_manifests
+    deployment = find_resource(docs, "Deployment", runner_gateway.NAME)
+    pod = deployment["spec"]["template"]["spec"]
+    container = one(pod["containers"])
+    volumes = {volume["name"]: volume for volume in pod["volumes"]}
+    mounts = {PurePosixPath(mount["mountPath"]): volumes[mount["name"]] for mount in container["volumeMounts"]}
 
-    workload_certificate = _resource(staging_manifests, "Certificate", f"{runner_gateway.NAME}-workload")
-    workload_spec = workload_certificate["spec"]
-    assert workload_spec["secretName"] == f"{runner_gateway.NAME}-workload-tls"
-    assert workload_spec["issuerRef"] == workload_issuer
-    assert workload_spec["uris"] == [SESSION_DISPATCHER_URI]
-    assert set(workload_spec["usages"]) == {"digital signature", "server auth"}
-    assert workload_spec["privateKey"]["rotationPolicy"] == "Always"
+    env = {entry["name"]: entry for entry in container["env"] if entry["name"].startswith("AGENTPLANE_SESSIONS_")}
+    assert env.keys() <= {Settings.config_file_env, Settings.dispatcher_database_url_env}
+    path = PurePosixPath(env[Settings.config_file_env]["value"])
+    settings = config_map_yaml(docs, mounts[path.parent]["configMap"]["name"], path.name)
+
+    rpc = settings["rpc"]
+    auth = one(rpc["auth"])
+    assert auth["mode"] == "spiffe"
+    gateway = settings["gateway_tls"]
+    sampler = settings["central_sampler"]["tls"]
+    assert gateway["server_uri"] == SANDBOX_CONTROLLER_URI
+    assert sampler["server_uri"] == CENTRAL_SAMPLER_URI
+    assert gateway["client_uri"] == sampler["client_uri"] == GATEWAY_SESSIONS_URI
+    for field in ("cert_file", "key_file", "ca_file"):
+        assert sampler[field] == gateway[field]
+    assert auth["ca_file"] == gateway["ca_file"]
+
+    for tls, expected_uri in ((rpc["tls"], SESSION_DISPATCHER_URI), (gateway, GATEWAY_SESSIONS_URI)):
+        for field, key in (("cert_file", "tls.crt"), ("key_file", "tls.key")):
+            path = PurePosixPath(tls[field])
+            secret = mounts[path.parent]["secret"]
+            paths = {item["key"]: item["path"] for item in secret["items"]} if "items" in secret else {key: key}
+            assert paths[key] == path.name
+            cert = one(
+                doc["spec"]
+                for doc in docs
+                if doc["kind"] == "Certificate"
+                and doc["metadata"]["namespace"] == deployment["metadata"]["namespace"]
+                and doc["spec"]["secretName"] == secret["secretName"]
+            )
+            assert cert["uris"] == [expected_uri]
+            assert cert["privateKey"]["rotationPolicy"] == "Always"
 
 
-def test_gateway_preserves_services_and_fences_listener_ingress(scratch_app: App) -> None:
-    docs = _gateway_objects(scratch_app)
-    root = Chart(scratch_app, "root-services", disable_resource_name_hashes=True)
-    runner_gateway_workload.add_stable_services(root, staging.ENV)
-    root_docs = cast(list[dict[str, Any]], Cdk8sTesting.synth(root))
+def test_gateway_preserves_services_and_fences_listener_ingress(
+    staging_manifests: list[dict[str, Any]], staging_delivery_manifests: list[dict[str, Any]]
+) -> None:
+    docs = staging_delivery_manifests
     assert not [doc for doc in docs if doc["kind"] == "Service"]
-    deployment = _resource(docs, "Deployment", runner_gateway.NAME)
+    deployment = find_resource(docs, "Deployment", runner_gateway.NAME)
     pod = deployment["spec"]["template"]["spec"]
     assert not pod.get("initContainers")
-    container = one(c for c in pod["containers"] if c["name"] == "runner-gateway")
+    container = one(c for c in pod["containers"] if c["name"] == runner_gateway.NAME)
     assert pod["serviceAccountName"] == runner_gateway.NAME
     listener_ports = {port["name"]: port["containerPort"] for port in container["ports"]}
-    settings = _gateway_settings(docs, container)
+    settings = config_map_yaml(docs, f"{runner_gateway.NAME}-settings", "settings.yaml")
+    assert settings["policy_namespace"] == staging.ENV.namespace
     assert settings["rpc"]["listen_address"] == "0.0.0.0:8080"
     assert int(settings["rpc"]["listen_address"].rsplit(":", 1)[1]) == listener_ports["grpc"]
-    assert settings["rpc"]["tls"] == {
-        "cert_file": "/run/agentplane/workload-tls/tls.crt",
-        "key_file": "/run/agentplane/workload-tls/tls.key",
+    assert set(settings["dispatcher_service_callers"]) == {ACTIONS_URI, APP_URI, NOTIFICATIONS_URI}
+    service = find_resource(staging_manifests, "Service", runner_gateway.NAME)["spec"]
+    assert service["selector"] == {"app.kubernetes.io/name": runner_gateway.NAME}
+    assert service["selector"].items() <= deployment["spec"]["template"]["metadata"]["labels"].items()
+    assert one(service["ports"]) == {
+        "name": "grpc",
+        "port": 8080,
+        "protocol": "TCP",
+        "targetPort": listener_ports["grpc"],
     }
-    bearer_auth = one(item for item in settings["rpc"]["auth"] if item["mode"] == "kubernetes_bearer")
-    assert set(bearer_auth["audiences"]) == {session_dispatcher.TOKEN_AUDIENCE, runner_gateway.TOKEN_AUDIENCE}
-    spiffe_auth = one(item for item in settings["rpc"]["auth"] if item["mode"] == "spiffe")
-    assert spiffe_auth == {"mode": "spiffe", "ca_file": workload_tls.TRUST_BUNDLE_FILE}
-    assert settings["dispatcher_audience"] == session_dispatcher.TOKEN_AUDIENCE
-    assert settings["gateway_audience"] == runner_gateway.TOKEN_AUDIENCE
-    assert settings["gateway_tls"] == {
-        "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt",
-        "server_uri": SESSION_DISPATCHER_URI,
-    }
-    assert settings["runner_security"] == {
-        "mode": "mtls",
-        "tls": {
-            "cert_file": f"{runner_gateway.GATEWAY_TLS_MOUNT_PATH}/tls.crt",
-            "key_file": f"{runner_gateway.GATEWAY_TLS_MOUNT_PATH}/tls.key",
-            "ca_file": f"{runner_gateway.GATEWAY_TLS_MOUNT_PATH}/ca.crt",
-        },
-    }
-    assert set(settings["dispatcher_callers"]) == {
-        f"{staging.ENV.namespace}/{app.NAME}",
-        f"{staging.ENV.namespace}/{notifications.NAME}",
-        f"{staging.ENV.namespace}/{actions.NAME}",
-    }
-    assert settings["operator_callers"] == [f"{staging.ENV.namespace}/{app.NAME}"]
-    assert settings["environment_launchers"] == [f"{staging.ENV.namespace}/{actions.NAME}"]
-    assert f"{staging.ENV.namespace}/{runner_gateway.NAME}" in settings["gateway_callers"]
-    assert f"{staging.ENV.namespace}/{app.NAME}" in settings["wake_callers"]
-    for service_name in (runner_gateway.NAME, session_dispatcher.NAME):
-        service = _resource(root_docs, "Service", service_name)["spec"]
-        assert service["selector"]
-        assert all(
-            deployment["spec"]["template"]["metadata"]["labels"][key] == value
-            for key, value in service["selector"].items()
-        )
-        assert all(port["targetPort"] == listener_ports[port["name"]] for port in service["ports"])
-    gateway_service = _resource(root_docs, "Service", runner_gateway.NAME)["spec"]
-    assert one(port for port in gateway_service["ports"] if port["name"] == "grpc")["port"] == 8080
-    assert {port["name"] for port in gateway_service["ports"]} == {"grpc"}
-    dispatcher_service = _resource(root_docs, "Service", session_dispatcher.NAME)["spec"]
-    assert {port["name"] for port in dispatcher_service["ports"]} == {"grpc"}
-    policy = _resource(docs, "CiliumNetworkPolicy", runner_gateway.NAME.removeprefix("agentplane-"))["spec"]
+    policy = find_resource(docs, "CiliumNetworkPolicy", runner_gateway.NAME)["spec"]
     ingress = {
         (endpoint["matchLabels"].get("app.kubernetes.io/name"), port["port"])
         for rule in policy["ingress"]
@@ -142,43 +114,24 @@ def test_gateway_preserves_services_and_fences_listener_ingress(scratch_app: App
     }
     assert (app.NAME, "8080") in ingress
     assert (notifications.NAME, "8080") in ingress
-    assert (runner_gateway.NAME, "8080") in ingress
-    assert (egress.NAME, str(runner_gateway.service(staging.ENV.namespace).pod_port)) in ingress
-    assert (sandbox_controller.NAME, "8080") in ingress
-    runner_label = environment_sandbox.pods(staging.ENV.namespace).selector["app.kubernetes.io/name"]
-    assert (runner_label, "8090") not in ingress
-    runner_egress = {
-        (endpoint["matchLabels"].get("app.kubernetes.io/name"), str(port["port"]))
-        for rule in policy["egress"]
-        for endpoint in rule.get("toEndpoints", [])
-        for port in rule.get("toPorts", [{}])[0].get("ports", [])
-    }
-    assert (runner_label, str(environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT)) in runner_egress
-    role = _resource(docs, "Role", runner_gateway.NAME.removeprefix("agentplane-"))
-    assert {resource for rule in role["rules"] for resource in rule["resources"]} >= {
-        "pods",
-        "sandboxes",
-        "leases",
-        "endpointslices",
-        "virtualmachines",
-        "virtualmachineinstances",
-    }
-    assert "patch" in one(rule for rule in role["rules"] if rule["resources"] == ["sandboxes"])["verbs"]
+    assert (runner_gateway.NAME, "8080") not in ingress
+    assert (egress.NAME, str(runner_gateway.sessions_service(staging.ENV.namespace).pod_port)) in ingress
+    assert (sandbox_controller.NAME, "8080") not in ingress
+    # Sessions reaches Sandboxes only through EnvironmentService, without Kubernetes API credentials.
+    assert find_resource(docs, "ServiceAccount", runner_gateway.NAME)["automountServiceAccountToken"] is False
+    pod = find_resource(docs, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
+    assert pod["automountServiceAccountToken"] is False
+    assert not any(
+        doc["kind"] in {"ClusterRole", "ClusterRoleBinding"} and "token-reviewer" in doc["metadata"]["name"]
+        for doc in docs
+    )
 
 
 def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manifests: list[dict[str, Any]]) -> None:
-    namespace = staging.ENV.namespace
-    actions_account = f"{namespace}/{actions.NAME}"
-    gateway = yaml.safe_load(
-        _resource(staging_manifests, "ConfigMap", f"{runner_gateway.NAME}-settings")["data"]["settings.yaml"]
-    )
-    history = yaml.safe_load(
-        _resource(staging_manifests, "ConfigMap", f"{history_service.NAME}-config")["data"]["config.yaml"]
-    )
-    gateway_delegation = gateway["delegation"]
-    assert gateway_delegation["actor"] == actions_account
-    assert gateway_delegation["caller_namespaces"] == [namespace]
-    assert gateway_delegation["identity_callers"] is True
+    gateway = config_map_yaml(staging_manifests, f"{runner_gateway.NAME}-settings", "settings.yaml")
+    history = config_map_yaml(staging_manifests, f"{history_service.NAME}-config", "config.yaml")
+    gateway_delegation = gateway["dispatcher_service_delegation"]
+    assert gateway_delegation["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
     assert gateway_delegation["methods"] == [
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
@@ -190,15 +143,9 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
-        "/agentplane.environments.v1.EnvironmentService/ListEnvironments",
-        "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
-        "/agentplane.environments.v1.EnvironmentService/WatchEnvironment",
-        "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment",
     ]
-    history_delegation = history["delegation"]
-    assert history_delegation["actor"] == actions_account
-    assert history_delegation["caller_namespaces"] == [namespace]
-    assert history_delegation["identity_callers"] is True
+    history_delegation = history["service_delegation"]
+    assert history_delegation["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
     assert history_delegation["methods"] == [
         "/agentplane.history_service.HistoryService/ReadSessionEvents",
         "/agentplane.history_service.HistoryService/FollowSession",
@@ -211,32 +158,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.history_service.HistoryService/FindSessions",
         "/agentplane.history_service.HistoryService/WatchSessionSummaries",
     ]
-
-
-def test_empty_operator_callers_are_omitted(scratch_app: App) -> None:
-    chart = runner_gateway_workload.serving_chart(scratch_app, env=staging.ENV, operator_callers={})
-    docs = cast(list[dict[str, Any]], Cdk8sTesting.synth(chart))
-    settings = yaml.safe_load(_resource(docs, "ConfigMap", f"{runner_gateway.NAME}-settings")["data"]["settings.yaml"])
-
-    assert "operator_callers" not in settings
-    assert settings["environment_launchers"] == [f"{staging.ENV.namespace}/{actions.NAME}"]
-
-
-def test_gateway_can_explicitly_configure_operator_and_delegated_resume(scratch_app: App) -> None:
-    env = replace(staging.ENV, namespace="test-agentplane", wake_caller_accounts=frozenset())
-    operator = ServiceAccountRef(namespace=env.namespace, name=app.NAME)
-    resume_method = "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment"
-    chart = runner_gateway_workload.serving_chart(
-        scratch_app,
-        env=env,
-        operator_callers={operator: app.service(env.namespace).pods},
-        extra_delegated_methods=(resume_method,),
-    )
-    docs = cast(list[dict[str, Any]], Cdk8sTesting.synth(chart))
-    settings = yaml.safe_load(_resource(docs, "ConfigMap", f"{runner_gateway.NAME}-settings")["data"]["settings.yaml"])
-
-    assert settings["operator_callers"] == [f"{env.namespace}/{app.NAME}"]
-    assert resume_method in settings["delegation"]["methods"]
+    assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI]
 
 
 def test_session_delegation_is_a_dispatcher_caller_without_wake_authority(scratch_app: App) -> None:
@@ -251,42 +173,17 @@ def test_session_delegation_is_a_dispatcher_caller_without_wake_authority(scratc
         ),
     )
     chart = runner_gateway_workload.serving_chart(scratch_app, env=env)
-    docs = cast(list[dict[str, Any]], Cdk8sTesting.synth(chart))
-    settings = yaml.safe_load(_resource(docs, "ConfigMap", f"{runner_gateway.NAME}-settings")["data"]["settings.yaml"])
-    assert set(settings["dispatcher_callers"]) == {
-        f"{env.namespace}/{app.NAME}",
-        f"{env.namespace}/{notifications.NAME}",
-        f"{env.namespace}/{actions.NAME}",
-    }
-    assert "operator_callers" not in settings
-    assert settings["environment_launchers"] == []
-    assert f"{env.namespace}/{actions.NAME}" not in settings["wake_callers"]
-
-
-def test_the_settings_file_the_gateway_reads_is_mounted_beside_its_token(scratch_app: App) -> None:
-    docs = _gateway_objects(scratch_app)
-    pod = _resource(docs, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
-    container = one(c for c in pod["containers"] if c["name"] == "runner-gateway")
-    path = PurePosixPath(one(entry["value"] for entry in container["env"] if entry["name"] == Settings.config_file_env))
-    mounted = {mount["mountPath"]: mount["name"] for mount in container["volumeMounts"]}
-    volumes = {volume["name"]: volume for volume in pod["volumes"]}
-    settings_map = _resource(docs, "ConfigMap", f"{runner_gateway.NAME}-settings")
-    tls_volume = volumes[mounted[runner_gateway.GATEWAY_TLS_MOUNT_PATH]]["projected"]
-    assert tls_volume["defaultMode"] == 0o440
-    secret_source = one(source["secret"] for source in tls_volume["sources"] if "secret" in source)
-    assert secret_source["name"] == runner_gateway.GATEWAY_TLS_SECRET
-    assert {item["path"] for item in secret_source["items"]} == {"tls.crt", "tls.key"}
-    trust_source = one(source["configMap"] for source in tls_volume["sources"] if "configMap" in source)
-    # Runners and the Gateway's own leaf come from the workload CA, so it verifies them alone.
-    assert trust_source["name"] == "agentplane-workload-ca-bundle"
-    assert trust_source["items"] == [{"key": "ca-certificates.crt", "path": "ca.crt"}]
-    assert volumes[mounted[str(path.parent)]]["configMap"]["name"] == settings_map["metadata"]["name"]
-    assert path.name in settings_map["data"]
-    assert "projected" in volumes[mounted["/var/run/secrets/agentplane-runner-gateway"]]
+    config = one(
+        node
+        for node in chart.node.find_all()
+        if isinstance(node, ConfigMap) and node.name == f"{runner_gateway.NAME}-settings"
+    )
+    settings = yaml.safe_load(config.data["settings.yaml"])
+    assert set(settings["dispatcher_service_callers"]) == {APP_URI, NOTIFICATIONS_URI}
 
 
 def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: list[dict[str, Any]]) -> None:
-    routes = _resource(staging_manifests, "CiliumNetworkPolicy", "platform-route-clients")["spec"]
+    routes = find_resource(staging_manifests, "CiliumNetworkPolicy", "platform-route-clients")["spec"]
     routed_services = {
         endpoint["matchLabels"].get("app.kubernetes.io/name")
         for rule in routes["egress"]
@@ -294,7 +191,7 @@ def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: li
     }
     assert runner_gateway.NAME not in routed_services
 
-    gateway = _resource(staging_manifests, "CiliumNetworkPolicy", "runner-gateway")["spec"]
+    gateway = find_resource(staging_manifests, "CiliumNetworkPolicy", runner_gateway.NAME)["spec"]
     assert all(
         port["port"] != "8090"
         for rule in gateway["ingress"]
@@ -302,7 +199,7 @@ def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: li
         for port in target["ports"]
     )
     runner_label = environment_sandbox.pods(staging.ENV.namespace).selector["app.kubernetes.io/name"]
-    assert any(
+    assert not any(
         endpoint["matchLabels"].get("app.kubernetes.io/name") == runner_label
         and any(
             port["port"] == str(environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT)
@@ -312,9 +209,9 @@ def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: li
         for rule in gateway["egress"]
         for endpoint in rule.get("toEndpoints", [])
     )
-    runner_listener = _resource(staging_manifests, "CiliumNetworkPolicy", "environment-tools-listener")["spec"]
-    gateway_label = runner_gateway.service(staging.ENV.namespace).pods.selector["app.kubernetes.io/name"]
-    assert any(
+    runner_listener = find_resource(staging_manifests, "CiliumNetworkPolicy", "environment-tools-listener")["spec"]
+    gateway_label = runner_gateway.sessions_service(staging.ENV.namespace).pods.selector["app.kubernetes.io/name"]
+    assert not any(
         endpoint["matchLabels"].get("app.kubernetes.io/name") == gateway_label
         and any(
             port["port"] == str(environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT)
@@ -324,6 +221,50 @@ def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: li
         for rule in runner_listener["ingress"]
         for endpoint in rule.get("fromEndpoints", [])
     )
+
+
+def test_dispatcher_senders_have_credentials_and_egress(staging_manifests: list[dict[str, Any]]) -> None:
+    pod = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
+    container = one(pod["containers"])
+    settings = config_map_yaml(staging_manifests, f"{runner_gateway.NAME}-settings", "settings.yaml")
+    callers = set(settings["dispatcher_service_callers"])
+    senders = (app.NAME, notifications.NAME, actions.NAME)
+    assert callers == {
+        uri
+        for sender in senders
+        for uri in find_resource(staging_manifests, "Certificate", f"{sender}-workload")["spec"]["uris"]
+    }
+    database = find_resource(staging_manifests, "Database", "session-dispatcher")["spec"]
+    assert database["name"] == "session_dispatcher"
+    assert database["owner"] == "session_dispatcher"
+    assert {item["name"]: item.get("valueFrom") for item in container["env"]}[
+        "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL"
+    ] == {"secretKeyRef": {"name": "postgres-session-dispatcher", "key": "uri"}}
+    for sender in senders:
+        policy = find_resource(staging_manifests, "CiliumNetworkPolicy", sender)["spec"]
+        assert any(
+            target["matchLabels"].get("app.kubernetes.io/name") == runner_gateway.NAME
+            for rule in policy["egress"]
+            for target in rule.get("toEndpoints", [])
+        )
+
+
+def test_app_reads_its_serving_database_uri(staging_manifests: list[dict[str, Any]]) -> None:
+    pod = find_resource(staging_manifests, "Deployment", app.NAME)["spec"]["template"]["spec"]
+    container = one(container for container in pod["containers"] if container["name"] == "app")
+    database_url = one(variable for variable in container["env"] if variable["name"] == "AGENTPLANE_DATABASE_URL")
+    assert database_url == {
+        "name": "AGENTPLANE_DATABASE_URL",
+        "valueFrom": {"secretKeyRef": {"name": "postgres-app", "key": "uri"}},
+    }
+
+
+def test_app_uses_dispatcher_grpc_target(staging_manifests: list[dict[str, Any]]) -> None:
+    service = find_resource(staging_manifests, "Service", runner_gateway.sessions_service(staging.ENV.namespace).name)
+    grpc_port = one(port for port in service["spec"]["ports"] if port["name"] == "grpc")
+    endpoint = f"{service['metadata']['name']}.{staging.ENV.namespace}.svc.cluster.local:{grpc_port['port']}"
+    app_config = config_map_yaml(staging_manifests, "app-config", "config.yaml")
+    assert app_config["session_dispatcher_target"] == endpoint
 
 
 if __name__ == "__main__":

@@ -30,6 +30,7 @@ const reactProjects = [
   "agentplane/app/frontend/**",
   "aiquota/frontend/**",
   "airlock/frontend/**",
+  "attendant/viewer/**",
   "devinfra/claude/session_export/frontend/**",
   "finance/augur/frontend/**",
   "finance/plaid/spend/ui/**",
@@ -99,9 +100,10 @@ export default [
   // These scripts execute in browser pages or service workers.
   {
     files: [
-      "util/testing/frontend_visual/assets/capture_diagnostics.js",
-      "util/testing/frontend_visual/assets/capture_diagnostics_fixture.js",
-      "util/testing/frontend_visual/assets/frozen_clock.js",
+      "attendant/fetch.js",
+      "testing/frontend_visual/assets/capture_diagnostics.js",
+      "testing/frontend_visual/assets/capture_diagnostics_fixture.js",
+      "testing/frontend_visual/assets/frozen_clock.js",
     ],
     languageOptions: {
       sourceType: "script",
@@ -177,6 +179,12 @@ export default [
   // Without this they trip no-undef under js.recommended's env-less default.
   {
     files: ["**/*.mjs"],
+    languageOptions: { globals: globals.node },
+  },
+
+  // Debundle Lean fixtures: input bundles and expected outputs that the tests load in Node.
+  {
+    files: ["devinfra/js/debundle/lean/**/fixtures/**/*.js"],
     languageOptions: { globals: globals.node },
   },
 ];

@@ -29,6 +29,7 @@ type Bearer struct {
 }
 type ProviderHTTPConfig struct {
 	ID, Origin, OwnerToken, RouteToken, CAFile string
+	OperationTimeout                           time.Duration
 }
 type proxy struct {
 	providers map[string]ProviderHTTPConfig
@@ -176,16 +177,11 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		proxyError(w, 403, "forbidden")
 		return
 	}
-	origin, err := url.Parse(provider.Origin)
-	if err != nil || origin.Scheme != "https" || origin.Host == "" || origin.User != nil || (origin.Path != "" && origin.Path != "/") || origin.RawQuery != "" || origin.Fragment != "" {
-		proxyError(w, 502, "upstream_unavailable")
-		return
-	}
 	target := strings.TrimSuffix(provider.Origin, "/") + "/internal/proxy/" + instance + escaped(path)
 	if r.URL.RawQuery != "" {
 		target += "?" + r.URL.RawQuery
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), provider.OperationTimeout)
 	defer cancel()
 	upstream, err := http.NewRequestWithContext(ctx, r.Method, target, r.Body)
 	if err != nil {

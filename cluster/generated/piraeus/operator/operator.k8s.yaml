@@ -31,7 +31,7 @@ spec:
         kind: HelmRepository
         name: piraeus-operator
         namespace: flux-system
-      version: 2.12.0
+      version: 2.12.1
   install:
     remediation:
       retries: 3
@@ -41,5 +41,10 @@ spec:
     installCRDs: true
     nodeSelector:
       topology.kubernetes.io/region: hil
+    operator:
+      resources:
+        requests:
+          cpu: 200m
+          memory: 192Mi
     podDisruptionBudget:
       enabled: false

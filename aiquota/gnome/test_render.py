@@ -17,18 +17,15 @@ bottom of the menu — so reviewers see the indicator's icons / pace
 labels and the menu's headers / bars / forecast strings in one image.
 The fixtures themselves document the scenario each render covers.
 
-There is no checked-in pixel golden — the renders publish to the PR's
-visual-review page via structured output records (see
-devinfra/pr_visuals/plans/goldens_to_pr_visuals.md); the hard gate is
-that gnome-shell boots, the extension reaches ENABLED, and every
-fixture opens its menu and screenshots successfully.
+The shared GNOME session waits for the extension to reach ENABLED. The
+parametrized render test opens the menu and captures it for every fixture.
+See `devinfra/pr_visuals/README.md` for the review policy.
 """
 
 from __future__ import annotations
 
 import json
 import re
-import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -40,13 +37,12 @@ import pytest_bazel
 from python.runfiles import Runfiles
 
 from aiquota.testing.quota_fixtures import FIXTURE_NAMES, load_quota_view_fixture, meter_quota_view
-from devinfra.oci.oci import load_oci_image
 from devinfra.testing.output_writer import BoundTestOutputs
-from gnome.test_image import gnome_shell_test
 from gnome.testing.fake_daemon import fake_daemon
 from gnome.testing.session import GnomeMenuCapture, GnomeSession, gnome_session, string_reply, wait_until
 
-_EXTENSION_ZIP = "ducktape/aiquota/gnome/aiquota.zip"
+pytest_plugins = ("gnome.testing.fixtures",)
+
 _EXTENSION_UUID = "aiquota@allegedly.works"
 _EMPTY_FIXTURE = "empty"
 
@@ -111,20 +107,6 @@ def test_extension_metadata_supports_gnome_50(extension_dir: Path) -> None:
     metadata = json.loads((extension_dir / "metadata.json").read_text())
 
     assert "50" in metadata["shell-version"]
-
-
-@pytest.fixture(scope="module")
-def gnome_shell_test_image() -> str:
-    return load_oci_image(gnome_shell_test.LAYOUT_RLOCATION)
-
-
-@pytest.fixture(scope="module")
-def extension_dir(runfiles: Runfiles, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Unzip the distribution zip into a single dir for bind-mounting."""
-    dest = tmp_path_factory.mktemp("claude-quota-ext")
-    with zipfile.ZipFile(runfiles.root() / _EXTENSION_ZIP) as z:
-        z.extractall(dest)
-    return dest
 
 
 @pytest.fixture(scope="module")
@@ -206,6 +188,65 @@ def test_banked_reset_visibility(
             session.close_menu()
 
 
+def test_quota_bars_toggle_provider_details(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
+    _reload_fixture(session, "binding_summary")
+    session.open_menu()
+    try:
+        assert len(_ProviderPopup(session, "codex").windows) == 2
+        for index in (0, 1):
+            assert session.call("GetDetailsOpen", "codex") == b"(false,)\n"
+            assert session.call("ActivateMeter", "codex", str(index)) == b"(true,)\n"
+            assert session.call("GetDetailsOpen", "codex") == b"(true,)\n"
+            if index == 0:
+                capture_menu.capture(session.open_menu(), label="Expanded quota bars", checkpoint="bar-details")
+            assert session.call("ActivateMeter", "codex", str(index)) == b"(true,)\n"
+    finally:
+        session.close_menu()
+
+
+def test_live_shaped_multiple_accounts(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
+    _reload_fixture(session, "multi_account_live_shape")
+    pro = _ProviderPopup(session, "codex:example-pro")
+    maximum = _ProviderPopup(session, "codex:example-max")
+    assert len(pro.windows) == len(maximum.windows) == 1
+    assert "35%" in pro.windows[0]
+    assert "80%" in maximum.windows[0]
+    assert "1,235 credits" in maximum.header
+    assert json.loads(string_reply(session.call("GetPanelProviders"))) == [
+        "claude:example-claude",
+        "codex:example-pro",
+        "codex:example-max",
+    ]
+    session.open_menu()
+    try:
+        capture_menu.capture(session.open_menu(), label="Multiple accounts collapsed", checkpoint="collapsed")
+        assert session.call("ActivateMeter", "codex:example-pro", "0") == b"(true,)\n"
+        assert session.call("GetDetailsOpen", "codex:example-pro") == b"(true,)\n"
+        assert session.call("GetDetailsOpen", "codex:example-max") == b"(false,)\n"
+        capture_menu.capture(session.open_menu(), label="Multiple accounts first expanded", checkpoint="first-expanded")
+        assert session.call("ActivateMeter", "codex:example-max", "0") == b"(true,)\n"
+        assert session.call("GetDetailsOpen", "codex:example-pro") == b"(false,)\n"
+        assert session.call("GetDetailsOpen", "codex:example-max") == b"(true,)\n"
+        capture_menu.capture(
+            session.open_menu(), label="Multiple accounts second expanded", checkpoint="second-expanded"
+        )
+    finally:
+        session.close_menu()
+
+
+def test_balance_only_provider_keeps_details_toggle(session: GnomeSession) -> None:
+    _reload_fixture(session, "openai_platform_credits")
+    session.open_menu()
+    try:
+        popup = _ProviderPopup(session, "openai_platform")
+        assert not popup.windows
+        assert popup.details
+        session.call("SetDetailsOpen", "openai_platform", "true")
+        assert session.call("GetDetailsOpen", "openai_platform") == b"(true,)\n"
+    finally:
+        session.close_menu()
+
+
 def test_zero_resets_move_into_details_when_a_different_window_passes_reset(session: GnomeSession) -> None:
     _reload_fixture(session, "banked_resets_exhausted")
     popup = _ProviderPopup(session, "codex")
@@ -221,7 +262,8 @@ def test_zero_resets_move_into_details_when_a_different_window_passes_reset(sess
 def test_claude_prepaid_balance(session: GnomeSession) -> None:
     _reload_fixture(session, "claude_prepaid_balance")
     popup = _ProviderPopup(session, "claude")
-    assert popup.header == "Claude — Prepaid balance: $123.45"
+    assert popup.header == "Claude — Balance: $123"
+    assert "Claude prepaid credits" in popup.details
     assert not popup.balance
 
 
@@ -258,21 +300,21 @@ def test_claude_reset_grants(session: GnomeSession) -> None:
 def test_claude_prepaid_balance_unavailable(session: GnomeSession) -> None:
     _reload_fixture(session, "claude_prepaid_balance_unavailable")
     popup = _ProviderPopup(session, "claude")
-    assert popup.header == "Claude — Prepaid balance: unavailable"
+    assert popup.header == "Claude — Balance: unavailable"
     assert not popup.balance
 
 
 def test_claude_prepaid_balance_stale(session: GnomeSession) -> None:
     _reload_fixture(session, "claude_prepaid_balance_stale")
     balance = _ProviderPopup(session, "claude").balance
-    assert "Prepaid balance: $123.45" in balance
+    assert "Balance: $123" in balance
     assert "stale 1h ago" in balance
 
 
 def test_stale_fallback(session: GnomeSession) -> None:
     _reload_fixture(session, "stale_fallback")
     popup = _ProviderPopup(session, "claude")
-    assert "Prepaid balance: $123.45" in popup.header
+    assert "Balance: $123" in popup.header
     status = popup.status
     assert "Refresh failed" in status
     assert "Stale · observation" in status
@@ -288,12 +330,19 @@ def test_warnings_precede_readings_and_spend_precedes_windows(session: GnomeSess
     finally:
         session.close_menu()
 
+    _reload_fixture(session, "hot")
+    popup = _ProviderPopup(session, "claude")
+    assert "Extra usage enabled" not in popup.status
+    assert "Extra spend this month: $3,142 of $5,000 limit · extra usage enabled" in popup.text("GetSpendText")
+    assert any("100%" in window for window in popup.windows)
+    assert "⚡" in popup.panel
+
     _reload_fixture(session, "extra_enabled_not_burning")
     session.open_menu()
     try:
         popup = _ProviderPopup(session, "claude")
         assert "Extra spend" not in popup.status
-        assert "Extra spend this month: $2,324.85" in popup.text("GetSpendText")
+        assert "Extra spend this month: $2,325" in popup.text("GetSpendText")
         positions = json.loads(popup.text("GetRowPositions"))
         assert positions["spend"] < positions["window"]
     finally:
@@ -306,7 +355,7 @@ def test_monthly_spend_is_history_even_when_disabled_or_refresh_failed(
 ) -> None:
     _reload_fixture(session, fixture_name)
     popup = _ProviderPopup(session, "claude")
-    assert "Extra spend this month: $25.50 of $100 limit" in popup.text("GetSpendText")
+    assert "Extra spend this month: $26 of $100 limit" in popup.text("GetSpendText")
     assert "Extra spend" not in popup.status
     assert "No quota or balance readings" not in popup.status
     if popup.windows:
@@ -316,11 +365,14 @@ def test_monthly_spend_is_history_even_when_disabled_or_refresh_failed(
             assert positions["spend"] < positions["window"]
         finally:
             session.close_menu()
-    assert "extra usage enabled" not in popup.status
-    assert "⚡" not in popup.panel
     if fixture_name == "extra_spend_fallback":
-        assert "Stale · observation" in popup.status
+        assert "Stale · observation" not in popup.status
         assert "Refresh failed" in popup.status
+        assert "extra usage enabled" in popup.text("GetSpendText")
+        assert "⚡" in popup.panel
+    else:
+        assert "extra usage enabled" not in popup.status
+        assert "⚡" not in popup.panel
 
 
 @pytest.mark.parametrize("fixture_name", ["multi_window_reset_pending", "stale_paid_signals"])
@@ -363,18 +415,20 @@ def test_openai_platform_credits(session: GnomeSession) -> None:
     _reload_fixture(session, "openai_platform_credits")
     popup = _ProviderPopup(session, "openai_platform")
     grants = popup.grants
-    assert popup.header == "OpenAI API — Available balance: $125.75"
-    assert "Grant: $100.00 left" in grants
-    assert "Grant: $25.75 left" in grants
+    assert popup.header == "OpenAI API — Balance: $126"
+    assert not popup.balance
+    assert "Grant: $100 left" in grants
+    assert "Grant: $26 left" in grants
     assert "expires" in grants
-    assert "original $100.00" in popup.details
+    assert "original $100.00" not in popup.details
+    assert "original $30.00" in popup.details
     assert string_reply(session.call("GetEmptyLabelText")) == "AI quota"
 
 
 def test_platform_credits_with_subscription_resets(session: GnomeSession) -> None:
     _reload_fixture(session, "platform_credits_with_subscription_resets")
     claude = _ProviderPopup(session, "claude")
-    assert "Prepaid balance: $25.75" in claude.header
+    assert "Balance: $26" in claude.header
     assert len(claude.windows) == 2
 
     codex = _ProviderPopup(session, "codex")
@@ -386,8 +440,9 @@ def test_platform_credits_with_subscription_resets(session: GnomeSession) -> Non
 
     openai = _ProviderPopup(session, "openai_platform")
     grants = openai.grants
-    assert "Available balance: $60.00" in openai.header
-    assert "Grant: $60.00" in grants
+    assert "Balance: $60" in openai.header
+    assert not openai.balance
+    assert "Grant: $60" in grants
     assert "Jun 1" in grants
 
 
@@ -403,6 +458,29 @@ def test_wire_fields(session: GnomeSession) -> None:
     assert "internal-only" not in "\n".join(windows)
 
 
+def test_panel_pace_unit_setting(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
+    _reload_fixture(session, "binding_summary")
+    claude = _ProviderPopup(session, "claude")
+    codex = _ProviderPopup(session, "codex")
+    zai = _ProviderPopup(session, "zai")
+    assert claude.panel == "+10 pp"
+    assert codex.panel == "+18 pp"
+    assert zai.panel == "-15 pp"
+    setting = ("set", "org.gnome.shell.extensions.aiquota", "panel-show-pace-unit")
+    try:
+        session.gsettings(*setting, "false")
+        wait_until(
+            lambda: claude.panel == "+10" and codex.panel == "+18" and zai.panel == "-15", "panel did not update"
+        )
+        assert "+10 pp" in claude.details
+        geometry = session.open_menu()
+        capture_menu.capture(geometry, label="Panel pace without unit", checkpoint="compact-pace")
+    finally:
+        session.close_menu()
+        session.gsettings(*setting, "true")
+        wait_until(lambda: claude.panel == "+10 pp", "panel did not restore pace units")
+
+
 def test_binding_summary(session: GnomeSession) -> None:
     _reload_fixture(session, "binding_summary")
     assert "+10 pp" in _ProviderPopup(session, "claude").panel
@@ -413,9 +491,12 @@ def test_binding_summary(session: GnomeSession) -> None:
 
 def test_peak_burn_identifies_affected_models_in_compact_menu(session: GnomeSession) -> None:
     _reload_fixture(session, "zai_peak")
-    burn = _ProviderPopup(session, "zai").burn
+    popup = _ProviderPopup(session, "zai")
+    burn = popup.burn
     assert "3x burn until" in burn
     assert "GLM-5.3, GLM-5-Turbo" in burn
+    assert "Thu 06:00-10:00" not in burn
+    assert "Thu 06:00-10:00" in popup.details
     geometry = session.open_menu()
     try:
         assert geometry[2] <= 480, f"peak scope widens popup: {geometry}"
@@ -466,9 +547,27 @@ def test_paid_credits(session: GnomeSession) -> None:
     codex = _ProviderPopup(session, "codex")
     windows = codex.windows
     assert len(windows) == 2
-    assert "Codex — Paid credits:" in codex.header
+    assert "Codex — 2,746 credits" in codex.header
     assert "Banked resets: 0" in codex.reset
+    assert "Included quota exhausted" not in codex.status
+    assert "paid credits available" not in codex.status
+    assert any("100%" in window for window in windows)
     assert "⚡" in codex.panel
+
+
+def test_active_extra_usage_falls_back_to_status_without_monthly_spend_row(
+    session: GnomeSession, fixture_json_dir: Path
+) -> None:
+    _reload_fixture(session, "hot")
+    data = json.loads((fixture_json_dir / "hot.json").read_text())
+    claude = next(provider for provider in data["providers"] if provider["provider"] == "claude")
+    claude["monthly_extra_spend"] = None
+    session.call("SetViewForTest", json.dumps(data))
+
+    popup = _ProviderPopup(session, "claude")
+    assert "Extra usage enabled" in popup.status
+    assert "Extra spend" not in popup.text("GetSpendText")
+    assert "100%" in " ".join(popup.windows)
 
 
 def test_observed_account_2026_11_04(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
@@ -479,8 +578,8 @@ def test_observed_account_2026_11_04(session: GnomeSession, capture_menu: GnomeM
     openai = _ProviderPopup(session, "openai_platform")
     assert len(claude.windows) == 1
     assert len(codex.windows) == 1
-    assert "Claude — Prepaid balance:" in claude.header
-    assert "Codex — Paid credits:" in codex.header
+    assert "Claude — Balance:" in claude.header
+    assert "Codex — 45,191 credits" in codex.header
     assert not claude.balance
     assert not codex.balance
     assert json.loads(string_reply(session.call("GetPanelProviders"))) == ["claude", "codex"]
@@ -492,6 +591,9 @@ def test_observed_account_2026_11_04(session: GnomeSession, capture_menu: GnomeM
     assert re.findall(r"expires ([^·\n]+)", openai_grants) == ["Dec 1", "Jan 1, 2027", "Feb 1, 2027"]
     assert "scope:" not in grants
     assert "managed-agents-onprem" in anthropic.details
+    assert "Promo grant: $198 left" not in anthropic.details
+    assert "Promo grant: original" in anthropic.details
+    assert "exact remaining $197.93" in anthropic.details
 
     geometry = session.open_menu()
     try:
@@ -508,11 +610,12 @@ def test_observed_account_2026_11_04(session: GnomeSession, capture_menu: GnomeM
 def test_anthropic_organization_headers_and_group_transitions(session: GnomeSession) -> None:
     popup = _ProviderPopup(session, "anthropic_platform")
     _reload_fixture(session, "platform_credits_with_subscription_resets")
-    assert popup.header == "Anthropic API — Shared org — Available balance: $75.00"
+    assert popup.header == "Anthropic API · Shared org"
     (single,) = popup.groups
-    assert single["header"] == single["balance"] == ""
-    assert "Grant: $50.00" in single["grants"]
-    assert "Promo grant: $25.00" in single["grants"]
+    assert single["header"] == ""
+    assert single["balance"] == "Balance: $75"
+    assert "Grant: $50" in single["grants"]
+    assert "Promo grant: $25" in single["grants"]
     assert "scope: Claude API (Sonnet)" in single["grants"]
     assert "Shared org" not in single["grants"]
     assert "Shared org" not in popup.details
@@ -520,10 +623,11 @@ def test_anthropic_organization_headers_and_group_transitions(session: GnomeSess
     _reload_fixture(session, "anthropic_platform_credits")
     assert popup.header == "Anthropic API"
     main, secondary = popup.groups
-    assert main["header"] == "Main org — Available balance: $123.45"
-    assert secondary["header"] == "Secondary org — Available balance: $50.00"
-    assert main["balance"] == secondary["balance"] == ""
-    assert "Grant: $85.00" in main["grants"]
+    assert main["header"] == "Main org"
+    assert secondary["header"] == "Secondary org"
+    assert main["balance"] == "Balance: $123"
+    assert secondary["balance"] == "Balance: $50"
+    assert "Grant: $85" in main["grants"]
     assert "Promo grant" in main["grants"]
     assert "scope: Claude API (Sonnet), Claude Code" in main["grants"]
     assert "scope: unscoped" not in main["grants"]
@@ -532,7 +636,7 @@ def test_anthropic_organization_headers_and_group_transitions(session: GnomeSess
     assert secondary["grants"] == ""
 
     _reload_fixture(session, "platform_credits_with_subscription_resets")
-    assert popup.header == "Anthropic API — Shared org — Available balance: $75.00"
+    assert popup.header == "Anthropic API · Shared org"
     assert len(popup.groups) == 1
 
 
@@ -545,11 +649,35 @@ def test_anthropic_balance_error_remains_visible_under_its_header(
     session.close_menu()
     session.call("SetViewForTest", json.dumps(data))
     popup = _ProviderPopup(session, "anthropic_platform")
-    assert popup.header == "Anthropic API — Shared org"
-    assert popup.groups[0]["balance"] == "Available balance: lookup failed"
+    assert popup.header == "Anthropic API · Shared org"
+    assert popup.groups[0]["balance"] == "Balance: lookup failed"
     details = popup.details
-    assert "Available balance: example lookup failure" in details
+    assert "Balance: example lookup failure" in details
     assert "Shared org" not in details
+
+
+def test_disconnected_fallback_uses_provider_and_balance_age_deadlines(
+    session: GnomeSession, fixture_json_dir: Path
+) -> None:
+    _reload_fixture(session, "claude_prepaid_balance_stale")
+    data = json.loads((fixture_json_dir / "claude_prepaid_balance_stale.json").read_text())
+    claude = next(provider for provider in data["providers"] if provider["provider"] == "claude")
+    claude["display"]["source"] = "last_success"
+    claude["stale_since"] = None
+    claude["stale_at"] = "2026-01-15T12:10:00Z"
+    claude["error_summary"] = "Refresh failed"
+    claude["balances"][0].update(stale_since=None, observed_at="2026-01-15T11:55:00Z", stale_at="2026-01-15T12:05:00Z")
+    session.call("SetStreamStatus", "disconnected", "cached view retained")
+    session.call("SetViewForTest", json.dumps(data))
+    popup = _ProviderPopup(session, "claude")
+    assert "Stale" not in popup.status
+    assert "Refresh failed" in popup.status
+    assert "stale" not in popup.balance
+    session.call("SetPresentationTime", str(datetime.fromisoformat("2026-01-15T12:05:00Z").timestamp() * 1000))
+    assert "Stale" not in popup.status
+    assert "stale 10m ago" in popup.balance
+    session.call("SetPresentationTime", str(datetime.fromisoformat("2026-01-15T12:10:00Z").timestamp() * 1000))
+    assert "Stale" in popup.status
 
 
 def test_render_distinct_prepaid_and_quota_staleness(
@@ -567,7 +695,7 @@ def test_render_distinct_prepaid_and_quota_staleness(
 
     popup = _ProviderPopup(session, "claude")
     assert "Stale · observation 1h old" in popup.status
-    assert "Prepaid balance: $123.45 · stale 2h ago" in popup.balance
+    assert "Balance: $123 · stale 2h ago" in popup.balance
 
     geometry = session.open_menu()
     try:
@@ -578,30 +706,52 @@ def test_render_distinct_prepaid_and_quota_staleness(
         session.close_menu()
 
 
+def test_view_connection_error_is_visible(session: GnomeSession, fixture_json_dir: Path) -> None:
+    _reload_fixture(session, "hot")
+    data = json.loads((fixture_json_dir / "hot.json").read_text())
+    data["connection_error"] = "ConnectError: DNS lookup failed"
+    session.call("SetStreamStatus", "connected", "")
+    session.call("SetViewForTest", json.dumps(data))
+    assert "ConnectError: DNS lookup failed" in string_reply(session.call("GetStreamStatus"))
+
+
 def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
-    session.close_menu()
-    session.reload("/fixtures/hot.json")
-    session.call("SetStreamStatus", "disconnected", "Connection to quota API was lost")
-    session.call("SetSyncState", "958", "1019", "1000")
-    session.wait_for_paint()
-    stream_status = string_reply(session.call("GetStreamStatus")).lower()
-    assert "\n" not in stream_status
-    assert "last attempt 42s ago" in stream_status
-    assert "retry in 19s" in stream_status
-    assert "connection to quota api was lost" not in stream_status
-    assert "connection to quota api was lost" in string_reply(session.call("GetConnectionDetails")).lower()
-    session.call("SetSyncState", "958", "1019", "1001")
-    stream_status = string_reply(session.call("GetStreamStatus")).lower()
-    assert "\n" not in stream_status
-    assert "last attempt 43s ago" in stream_status
-    assert "retry in 18s" in stream_status
-    session.call("SetSyncState", "958", "1019", "1000")
-    session.wait_for_paint()
-    geometry = session.open_menu()
-    try:
-        capture_menu.capture(geometry, label="stream disconnected")
-    finally:
-        session.close_menu()
+    _reload_fixture(session, "hot")
+    last_view = string_reply(session.call("GetCurrentView"))
+    error = "ReadError: Connection to quota API was lost"
+    with fake_daemon(session, destination=_FAKE_DBUS_DEST, object_path=_FAKE_DBUS_PATH) as daemon:
+        daemon.call("SetViewSilently", last_view)
+        session.call("ConnectDaemon")
+        wait_until(lambda: daemon.counters()[0] == 1, "extension did not request initial view")
+        daemon.call("ReleaseGetView")
+        daemon.call("EmitStreamStatus", "disconnected", error)
+        wait_until(
+            lambda: string_reply(session.call("GetConnectionDetails")) == f"Desktop sync error: {error}",
+            "daemon Error property did not reach the visible popup row",
+        )
+        assert string_reply(session.call("GetCurrentView")) == last_view
+
+        session.call("SetSyncState", "958", "1019", "1000")
+        stream_status = string_reply(session.call("GetStreamStatus"))
+        assert stream_status == "Disconnected · last attempt 42s ago · retry in 19s"
+        session.call("SetSyncState", "958", "1019", "1001")
+        assert string_reply(session.call("GetStreamStatus")) == "Disconnected · last attempt 43s ago · retry in 18s"
+        session.call("SetSyncState", "958", "1019", "1000")
+        geometry = session.open_menu()
+        try:
+            capture_menu.capture(geometry, label="stream disconnected")
+        finally:
+            session.close_menu()
+
+        daemon.call("EmitStreamStatus", "connected", "")
+        wait_until(
+            lambda: (
+                string_reply(session.call("GetConnectionDetails")) == ""
+                and string_reply(session.call("GetStreamStatus")) == "Connected"
+            ),
+            "popup did not clear the error on reconnect",
+        )
+    wait_until(lambda: string_reply(session.call("GetDaemonOwner")) == "", "extension did not observe daemon shutdown")
 
 
 def test_render_disconnected_without_snapshot(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
@@ -634,6 +784,7 @@ def test_view_signal_wins_getter_and_owner_restart_invalidates_reply(session: Gn
         daemon.call("ReleaseGetView")
         assert string_reply(session.call("GetCurrentView")) == signal_view
         assert daemon.counters() == (1, 1, 0)
+        assert string_reply(session.call("GetStreamStatus")) == "Connected"
 
         daemon.call("SetViewSilently", _view_json(3))
         session.call("FetchView")
@@ -667,7 +818,7 @@ def test_client_freshness_deadline_suppresses_cached_projections(session: GnomeS
     session.call("SetViewForTest", json.dumps(data))
     codex = _ProviderPopup(session, "codex")
     rows = "\n".join(codex.windows)
-    assert "exhausts" not in rows
+    assert "0% in" not in rows
     assert "on pace" not in rows
     assert " pace:" not in codex.details
 

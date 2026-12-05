@@ -3,14 +3,21 @@
 import base64
 import hashlib
 import json
-import re
 from collections.abc import Iterable
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel, Field
 
 from devinfra.bazel.workspace import get_build_workspace_directory
+
+REPO = "agentydragon/ducktape"
+RELEASE_DOWNLOAD_BASE = f"https://github.com/{REPO}/releases/download"
+
+
+def release_asset_url(tag: str, filename: str) -> str:
+    return f"{RELEASE_DOWNLOAD_BASE}/{quote(tag, safe='')}/{quote(filename, safe='')}"
 
 
 def sources_path() -> Path:
@@ -43,30 +50,13 @@ class ArtifactTargets(BaseModel):
     pins: dict[str, ArtifactTarget]
 
 
-_HEX_SUFFIX_RE = re.compile(r"^[0-9a-f]{7}$|^[0-9a-f]{12}$")
-
-
-def is_tag_for_pkg(tag: str, pkg: str) -> bool:
-    """Match `{pkg}-{7hex}` or `{pkg}-{12hex}` exactly, avoiding prefix collisions."""
-    prefix = f"{pkg}-"
-    if not tag.startswith(prefix):
-        return False
-    return _HEX_SUFFIX_RE.match(tag[len(prefix) :]) is not None
-
-
-def tag_package(tag: str) -> str | None:
-    """Return the package a release tag belongs to, or None if it is not one of ours."""
-    pkg, _, suffix = tag.rpartition("-")
-    return pkg if pkg and _HEX_SUFFIX_RE.match(suffix) else None
-
-
 class Artifact(BaseModel, frozen=True):
     pkg: str = Field(description="artifact pin name (artifact-pins.json key)")
     filename: str = Field(description="Artifact filename attached to the GitHub release")
     tag_pkg: str | None = Field(
         default=None,
         description=(
-            "Release tag prefix (e.g. 'aiquota' matches 'aiquota-<sha>' tags). "
+            "Release component (e.g. 'aiquota' matches 'release/aiquota/sha256-<hash>'). "
             "Defaults to `pkg`. Use when multiple artifact pins share a single release tag."
         ),
     )
@@ -76,19 +66,30 @@ class Artifact(BaseModel, frozen=True):
         return self.tag_pkg or self.pkg
 
 
-def artifacts_from_json(artifact_targets_json: str, skills_registry_json: str) -> list[Artifact]:
-    """Managed pins from one source revision's two registry documents."""
+def _skill_artifacts(registry_json: str) -> list[Artifact]:
+    """One pin-managed Artifact per Nix-enabled skill in the registry.
+
+    Each skill releases independently as `release/skill-<name>/sha256-<hash>` carrying a single
+    `<name>.skill` asset. Nix-enabled skills also get a `skill-<name>` pin in
+    artifact-pins.json.
+    """
+    registry = json.loads(registry_json)
+    return [Artifact(pkg=s["pkg"], filename=s["filename"]) for s in registry["skills"] if s.get("nix", True)]
+
+
+def _release_artifacts(artifact_targets_json: str) -> list[Artifact]:
     targets = ArtifactTargets.model_validate_json(artifact_targets_json)
-    registry = json.loads(skills_registry_json)
-    releases = [
+    return [
         Artifact(pkg=pkg, filename=target.filename, tag_pkg=target.release if target.release != pkg else None)
         for pkg, target in targets.pins.items()
     ]
-    skills = [Artifact(pkg=s["pkg"], filename=s["filename"]) for s in registry["skills"] if s.get("nix", True)]
-    return [*releases, *skills]
 
 
-ARTIFACTS = artifacts_from_json(artifact_targets_path().read_text(), skills_registry_path().read_text())
+def parse_artifacts(artifact_targets_json: str, skills_registry_json: str) -> list[Artifact]:
+    return [*_release_artifacts(artifact_targets_json), *_skill_artifacts(skills_registry_json)]
+
+
+ARTIFACTS = parse_artifacts(artifact_targets_path().read_text(), skills_registry_path().read_text())
 
 
 def _sha256_of_chunks(chunks: Iterable[bytes]) -> str:

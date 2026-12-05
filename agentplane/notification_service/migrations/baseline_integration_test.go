@@ -3,7 +3,6 @@ package migrations
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -11,38 +10,27 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
+
 	"github.com/pressly/goose/v3"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
-	_ "github.com/lib/pq"
 )
 
 var integrationDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(Up, func(database *postgres.Database) int {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer cancel()
-		if err := database.PrepareCloneTemplate(ctx); err != nil {
-			fmt.Fprintln(os.Stderr, "prepare migrated PostgreSQL clone template:", err)
-			return 1
-		}
-		integrationDatabase = database
-		return m.Run()
-	}))
+	os.Exit(postgres.RunIntegrationTestsWithCloneTemplate(m, Up, &integrationDatabase))
 }
 
 func cloneDatabase(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("postgres", integrationDatabase.Clone(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := postgres.Open(t, integrationDatabase.Clone(t))
 	db.SetMaxOpenConns(4)
-	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
 
@@ -53,18 +41,17 @@ func resetSchema(t *testing.T, db *sql.DB) {
 	}
 }
 
-func newStore(db *sql.DB) *store.Store {
-	return store.New(db, store.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000})
+func newStore(db *sql.DB) *subscriptionstore.Store {
+	return subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
 }
 
-func seedSubscription(t *testing.T, db *sql.DB, sessionID string) (model.ServiceAccount, store.Subscription) {
+func seedSubscription(t *testing.T, db *sql.DB, sessionID string) (subscriptionstore.Owner, subscriptionstore.Subscription) {
 	t.Helper()
-	owner := model.ServiceAccount{Namespace: "notifications-test", Name: "adoption"}
-	subscription, err := newStore(db).Subscribe(t.Context(), owner, model.Subscribe{
-		DestinationRef: model.DestinationRef{Namespace: owner.Namespace, Name: owner.Name, UID: "adoption-uid"},
-		SessionID:      sessionID, IdempotencyKey: "adoption-subscription",
-		Source: model.ActionsSource{RequestID: uuid.New()}, LifetimeDays: 7,
-	}, nil, "test-account-uid")
+	owner := subscriptionstore.Owner{Identity: model.Identity{Name: "baseline-identity", UID: "baseline-identity-uid"}}
+	subscription, err := newStore(db).Subscribe(t.Context(), owner, sourceadapter.Subscribe{
+		SessionID: sessionID, IdempotencyKey: "adoption-subscription",
+		Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), LifetimeDays: 7,
+	}, sourceadapter.ActionsAuthorization{})
 	if err != nil {
 		t.Fatal("seed subscription:", err)
 	}
@@ -74,9 +61,10 @@ func seedSubscription(t *testing.T, db *sql.DB, sessionID string) (model.Service
 func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 	db := cloneDatabase(t)
 	owner, subscription := seedSubscription(t, db, "fresh-session")
-	inboxes, err := newStore(db).ListInboxes(t.Context(), store.AccountOwner{Account: owner, AccountUID: "test-account-uid", SandboxUID: "adoption-uid"})
-	if err != nil || len(inboxes) != 1 || inboxes[0].ID != subscription.InboxID {
-		t.Fatalf("fresh inboxes = %+v, error %v", inboxes, err)
+	var owned int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM subscription WHERE id = $1 AND session_id = $2 AND owner_identity_name = $3 AND owner_identity_uid = $4`,
+		subscription.ID, subscription.SessionID, owner.Identity.Name, owner.Identity.UID).Scan(&owned); err != nil || owned != 1 {
+		t.Fatalf("fresh owned subscription rows = %d, error %v", owned, err)
 	}
 	assertApplied(t, db, 15)
 	if err := applyBaseline(t.Context(), db); err != nil {

@@ -1,26 +1,37 @@
-//! `debundle run --analysis` over a saved `debundle analyze` artifact
-//! reproduces a direct `debundle run`, including its refusals.
+//! `debundle-run --analysis` over a saved `debundle analyze` artifact
+//! reproduces a direct `debundle-run`, including its refusals.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
+use analysis_projection::AnalysisSpec;
 use debundle_e2e_support::saved_analysis::*;
 use debundle_e2e_support::*;
 use serde_json::{Value, json};
 
-/// Parser-owned unresolved identity must survive both fresh and restored
-/// analysis paths. The explicit member rename introduces `unbound_value` in
-/// the same moved module as an unchanged `typeof unbound_value` reference.
-#[test]
-fn unresolved_target_capture_refusal_matches_direct_and_saved_analysis() {
-    let (staged, _fixture) = staged(FixtureOpts::new(
-        r#"const source_value = "A";
+const UNRESOLVED_CAPTURE_SOURCE: &str = r#"const source_value = "A";
 function read() {
   return source_value + typeof unbound_value;
 }
 console.log(read());
 export { source_value, read };
-"#,
+"#;
+
+/// Parser-owned unresolved identity must survive both fresh and restored
+/// analysis paths. The explicit member rename introduces `unbound_value` in
+/// the same moved module as an unchanged `typeof unbound_value` reference;
+/// accepting the rename would change the entry output from `Aundefined` to
+/// `Astring`.
+#[test]
+fn unresolved_target_capture_refusal_matches_direct_and_saved_analysis() {
+    let baseline = run_fixture(
+        FixtureOpts::new(UNRESOLVED_CAPTURE_SOURCE, vec![])
+            .with_unassigned_mode(unassigned_mode_inline()),
+    );
+    assert_preserved_entry_output(&baseline, "Aundefined\n");
+
+    let (staged, _fixture) = staged(FixtureOpts::new(
+        UNRESOLVED_CAPTURE_SOURCE,
         vec![logical_module(
             "values",
             &[
@@ -30,13 +41,17 @@ export { source_value, read };
         )],
     ));
 
-    for (label, invocation) in [
+    let invocations = [
         ("direct", staged.run(&[])),
-        (
-            "saved analysis",
-            staged.run(&["--analysis", path(&staged.artifact)]),
-        ),
-    ] {
+        ("saved analysis", staged.run_saved(&[])),
+    ];
+    for (_, invocation) in &invocations {
+        if invocation.result.status.success() {
+            let entry = invocation.output_root().join("app/static/app/entry.js");
+            assert_node_output(&entry, "Astring\n", "");
+        }
+    }
+    for (label, invocation) in invocations {
         assert_eq!(
             invocation.result.status.code(),
             Some(1),
@@ -71,7 +86,8 @@ fn linkage_export_effects_survive_saved_analysis() {
         FixtureOpts::new(
             "const first = 1;\nexport { first };\nconst second = 2;\nconsole.log(first, second);\n",
             vec![logical_module("second", &[Member::new("second")])],
-        ),
+        )
+        .with_import_order(&["second", "residual"]),
         &[],
     );
 }
@@ -92,26 +108,13 @@ export { first, second };
 "#,
             vec![logical_module(
                 "results",
-                &[Member::new("first"), Member::new("second")],
+                &binding_members(["first", "second"]),
             )],
         )
         .with_extra_chunks(&[("static/provider", provider)]),
     );
 
-    let direct = staged.run(&[]);
-    assert_ok(&direct.result, "direct run of shared imported impure calls");
-    let loaded = staged.run(&["--analysis", path(&staged.artifact)]);
-    assert_ok(
-        &loaded.result,
-        "run shared imported impure calls from analysis",
-    );
-    assert_same_invocation_trees(&direct, &loaded);
-
-    let direct_entry = direct.output_root().join("app/static/app/entry.js");
-    let loaded_entry = loaded.output_root().join("app/static/app/entry.js");
-    assert_node_output(&direct_entry, "1 2\n", "");
-    assert_node_output(&loaded_entry, "1 2\n", "");
-
+    let [direct, _] = staged.assert_fresh_saved_parity(&[], 0, "1 2\n", "1 2\n");
     let graph: Value = read_gzip_json(
         &direct
             .output_root()
@@ -203,11 +206,12 @@ fn assert_lexical_authority_staged_parity(
         source,
         vec![logical_module("all", members)],
     ));
-    let direct = staged.run(&[]);
-    assert_ok(&direct.result, "direct lexical-authority run");
-    let direct_out = direct.output_root();
-    let direct_graph: Value =
-        read_gzip_json(&direct_out.join("reports/tree/static/app/dependency_graph.json.gz"));
+    let [direct, loaded] = staged.assert_fresh_saved_parity(&[], 0, "41\n", "41\n");
+    let direct_graph: Value = read_gzip_json(
+        &direct
+            .output_root()
+            .join("reports/tree/static/app/dependency_graph.json.gz"),
+    );
     let direct_result = graph_node_for_binding(&direct_graph, "result");
     let direct_execution = &direct_result["synchronous_execution"];
     assert_eq!(direct_execution["complete"], true, "{direct_execution:#}");
@@ -231,16 +235,6 @@ fn assert_lexical_authority_staged_parity(
         "the observed readSeed effect must remain in the graph: {direct_graph:#}"
     );
 
-    let analysis = path(&staged.artifact).to_owned();
-    let loaded = staged.run(&["--analysis", analysis.as_str()]);
-    assert_ok(&loaded.result, "run from saved analysis artifact");
-    assert_same_invocation_trees(&direct, &loaded);
-    assert_node_output(&direct_out.join("app/static/app/entry.js"), "41\n", "");
-    assert_node_output(
-        &loaded.output_root().join("app/static/app/entry.js"),
-        "41\n",
-        "",
-    );
     let loaded_graph: Value = read_gzip_json(
         &loaded
             .output_root()
@@ -258,51 +252,27 @@ fn assert_lexical_authority_staged_parity(
 fn lexical_effect_authority_and_fallback_survive_staged_artifact_round_trip() {
     assert_lexical_authority_staged_parity(
         "const seed = 41;\nconst values = [];\nfunction readSeed() { values.push(seed); return seed; }\nvar result = readSeed();\nconsole.log(result);\n",
-        &[
-            Member::new("seed"),
-            Member::new("values"),
-            Member::new("readSeed"),
-            Member::new("result"),
-        ],
+        &binding_members(["seed", "values", "readSeed", "result"]),
         "operation_receipt",
     );
     assert_lexical_authority_staged_parity(
         "const seed = 41;\nfunction readSeed() { return seed; }\nvar result = readSeed();\nconsole.log(result);\n",
-        &[
-            Member::new("seed"),
-            Member::new("readSeed"),
-            Member::new("result"),
-        ],
+        &binding_members(["seed", "readSeed", "result"]),
         "operation_receipt",
     );
     assert_lexical_authority_staged_parity(
         "const seed = 41;\nconst later = 99;\nfunction readSeed() { return seed; }\nconst alias = { run: readSeed, dormant: () => later }.run;\nvar result = alias();\nconsole.log(result);\n",
-        &[
-            Member::new("seed"),
-            Member::new("later"),
-            Member::new("readSeed"),
-            Member::new("alias"),
-            Member::new("result"),
-        ],
+        &binding_members(["seed", "later", "readSeed", "alias", "result"]),
         "ordered_root_initializer_uncovered",
     );
     assert_lexical_authority_staged_parity(
         "const seed = 41;\nfunction readSeed() { return seed; }\nvar result = (readSeed(), readSeed());\nconsole.log(result);\n",
-        &[
-            Member::new("seed"),
-            Member::new("readSeed"),
-            Member::new("result"),
-        ],
+        &binding_members(["seed", "readSeed", "result"]),
         "operation_receipt",
     );
     assert_lexical_authority_staged_parity(
         "const seed = 41;\nfunction readSeed() { return seed; }\nconst alias = readSeed;\nvar result = (alias(), alias());\nconsole.log(result);\n",
-        &[
-            Member::new("seed"),
-            Member::new("readSeed"),
-            Member::new("alias"),
-            Member::new("result"),
-        ],
+        &binding_members(["seed", "readSeed", "alias", "result"]),
         "ordered_root_initializer_uncovered",
     );
 }
@@ -332,23 +302,16 @@ fn captured_value_bindings_survive_saved_program_summary() {
     let (staged, _fixture) = staged(opts);
     // The premise provider belongs to the static-request closure, but is not a
     // materialization root. Analyze must retain it from canonical source sites.
-    let projection: Value = rmp_serde::from_slice(&fs::read(&staged.projection).unwrap()).unwrap();
-    assert_eq!(projection["analysed_chunks"], json!(["static/app"]));
+    let projection = AnalysisSpec::decode(&fs::read(&staged.projection).unwrap()).unwrap();
+    assert_eq!(projection.analysed_chunks(), ["static/app"]);
+    let declaration = &projection.source_sites.value_inputs["static/peer"][0];
+    assert_eq!(declaration.binding, "captured");
+    assert_eq!(declaration.body_index, 0);
     assert_eq!(
-        projection["source_sites"]["value_inputs"]["static/peer"][0],
-        json!({"binding": "captured", "body_index": 0}),
+        projection.source_sites.source_sha256["static/peer"],
+        source_sha256(PROVIDER)
     );
-    assert!(projection["source_sites"]["source_sha256"]["static/peer"].is_string());
-    let direct = staged.run(&[]);
-    assert_ok(&direct.result, "direct captured-value run");
-    let saved = staged.run(&["--analysis", path(&staged.artifact)]);
-    assert_ok(&saved.result, "saved captured-value run");
-    assert_same_invocation_trees(&direct, &saved);
-    assert_node_output(
-        &saved.output_root().join("app/static/app/entry.js"),
-        "41\n",
-        "",
-    );
+    staged.assert_fresh_saved_parity(&[], 0, "41\n", "41\n");
 }
 
 fn assert_reexported_value_input_provider_is_in_saved_summary(bridge: &str) {
@@ -381,27 +344,13 @@ fn assert_reexported_value_input_provider_is_in_saved_summary(bridge: &str) {
 
     // The source premise belongs to the request closure, while only the
     // consumer remains a selected analysis root.
-    let projection: Value = rmp_serde::from_slice(&fs::read(&staged.projection).unwrap()).unwrap();
-    assert_eq!(projection["analysed_chunks"], json!(["static/app"]));
-    assert_eq!(
-        projection["source_sites"]["value_inputs"]["static/peer"][0],
-        json!({"binding": "captured", "body_index": 0}),
-    );
+    let projection = AnalysisSpec::decode(&fs::read(&staged.projection).unwrap()).unwrap();
+    assert_eq!(projection.analysed_chunks(), ["static/app"]);
+    let declaration = &projection.source_sites.value_inputs["static/peer"][0];
+    assert_eq!(declaration.binding, "captured");
+    assert_eq!(declaration.body_index, 0);
 
-    let direct = staged.run(&[]);
-    assert_ok(&direct.result, "direct re-exported captured-value run");
-    let saved = staged.run(&["--analysis", path(&staged.artifact)]);
-    assert_ok(&saved.result, "saved re-exported captured-value run");
-    assert_same_invocation_trees(&direct, &saved);
-
-    let source_entry = staged.root().join("snapshot/static/app.js");
-    let direct_entry = direct.output_root().join("app/static/app/entry.js");
-    let saved_entry = saved.output_root().join("app/static/app/entry.js");
-    for entry in [&source_entry, &direct_entry, &saved_entry] {
-        assert_node_output(entry, "41 true\n", "");
-    }
-
-    for invocation in [&direct, &saved] {
+    for invocation in staged.assert_fresh_saved_parity(&[], 0, "41 true\n", "41 true\n") {
         let program: Value = read_gzip_json(
             &invocation
                 .output_root()
@@ -450,7 +399,7 @@ fn assert_unproved_reexported_primitive_refusal_matches_saved(provider: &str) {
             vec![
                 logical_module_with_anon(
                     "compute",
-                    &[Member::new("callback"), Member::new("computed")],
+                    &binding_members(["callback", "computed"]),
                     &["globalThis.saved = callback;"],
                 ),
                 logical_module_with_anon("later", &[Member::new("later")], &["later = 42;"]),
@@ -463,7 +412,7 @@ fn assert_unproved_reexported_primitive_refusal_matches_saved(provider: &str) {
     );
     let artifact = fs::read(&staged.artifact).unwrap();
     let direct = staged.run(&[]);
-    let saved = staged.run(&["--analysis", path(&staged.artifact)]);
+    let saved = staged.run_saved(&[]);
 
     for (invocation, label) in [(&direct, "direct"), (&saved, "saved")] {
         assert_eq!(
@@ -525,13 +474,7 @@ fn accepted_split_matches_a_direct_run() {
             "const value = 1;\nconst closure = () => { throw value; };\nconst erased = (globalThis.marker = 1, 1);\nconst first = 1, second = 2;\nexport { value, closure, erased, first, second };\n",
             vec![logical_module(
                 "all",
-                &[
-                    Member::new("value"),
-                    Member::new("closure"),
-                    Member::new("erased"),
-                    Member::new("first"),
-                    Member::new("second"),
-                ],
+                &binding_members(["value", "closure", "erased", "first", "second"]),
             )],
         ),
         &[],
@@ -554,17 +497,9 @@ export { read };\n",
         )
         .with_unassigned_mode(unassigned_mode_inline()),
     );
-    let direct = staged.run(&[]);
-    assert_ok(&direct.result, "direct global-resolution run");
-    let saved = staged.run(&["--analysis", path(&staged.artifact)]);
-    assert_ok(&saved.result, "saved global-resolution run");
-    assert_same_invocation_trees(&direct, &saved);
-    for invocation in [&direct, &saved] {
-        assert_node_output(
-            &invocation.output_root().join("app/static/app/entry.js"),
-            "undefined:number\n",
-            "",
-        );
+    for invocation in
+        staged.assert_fresh_saved_parity(&[], 0, "undefined:number\n", "undefined:number\n")
+    {
         let report: Value = read_json(
             &invocation
                 .output_root()
@@ -591,10 +526,12 @@ fn callback_factory_privacy_decision_matches_saved_analysis() {
              const wrapped = {initializer};\nconst later = 42;\nconsole.log(wrapped());\n"
         );
         assert_staged_run_matches(
-            FixtureOpts::new(&source, vec![]).with_extra_chunks(&[(
-                "static/peer",
-                "export function factory(callback) { return () => callback(); }\n",
-            )]),
+            FixtureOpts::new(&source, vec![])
+                .with_import_order(&["residual"])
+                .with_extra_chunks(&[(
+                    "static/peer",
+                    "export function factory(callback) { return () => callback(); }\n",
+                )]),
             &["--effect-conflicts-jsonl"],
         );
     }
@@ -614,12 +551,7 @@ fn lexical_and_compound_class_heritage_match_saved_analysis() {
                 &source,
                 vec![logical_module(
                     "classes",
-                    &[
-                        Member::new("Core"),
-                        Member::new("holder"),
-                        Member::new("Derived"),
-                        Member::new("later"),
-                    ],
+                    &binding_members(["Core", "holder", "Derived", "later"]),
                 )],
             ),
             &["--effect-conflicts-jsonl"],
@@ -641,10 +573,13 @@ fn destructuring_split_refusal_matches_with_saved_facts() {
     // Build a matching analysis artifact while the source has one explicit
     // destructuring owner, then change only the module assignment to create the
     // conflicting request. Assignment edits do not change these saved facts.
-    let (staged, _fixture) = staged(FixtureOpts::new(
-        source,
-        vec![logical_module("left_module", &[Member::new("left")])],
-    ));
+    let (staged, _fixture) = staged(
+        FixtureOpts::new(
+            source,
+            vec![logical_module("left_module", &[Member::new("left")])],
+        )
+        .with_import_order(&["left_module", "residual"]),
+    );
     let mut spec: serde_yaml::Value =
         serde_yaml::from_str(&fs::read_to_string(&staged.spec).unwrap()).unwrap();
     let right_module = serde_yaml::from_str(
@@ -658,9 +593,13 @@ fn destructuring_split_refusal_matches_with_saved_facts() {
             serde_yaml::Value::String("right_module".into()),
             right_module,
         );
+    spec["import_order"]["static/app"]
+        .as_sequence_mut()
+        .unwrap()
+        .push(serde_yaml::Value::String("right_module".into()));
     fs::write(&staged.spec, serde_yaml::to_string(&spec).unwrap()).unwrap();
     let direct = staged.run(&[]);
-    let from_artifact = staged.run(&["--analysis", path(&staged.artifact)]);
+    let from_artifact = staged.run_saved(&[]);
 
     assert!(
         !direct.result.status.success(),
@@ -704,7 +643,7 @@ console.log(left, right);\nexport { left, right };\n";
         source,
         vec![logical_module(
             "left_module",
-            &[Member::new("left"), Member::new("right")],
+            &binding_members(["left", "right"]),
         )],
     ));
     let mut spec: serde_yaml::Value =
@@ -726,10 +665,14 @@ console.log(left, right);\nexport { left, right };\n";
         )
         .unwrap(),
     );
+    spec["import_order"]["static/app"]
+        .as_sequence_mut()
+        .unwrap()
+        .push(serde_yaml::Value::String("right_module".into()));
     fs::write(&staged.spec, serde_yaml::to_string(&spec).unwrap()).unwrap();
 
     let direct = staged.run(&[]);
-    let from_artifact = staged.run(&["--analysis", path(&staged.artifact)]);
+    let from_artifact = staged.run_saved(&[]);
 
     assert!(
         !direct.result.status.success(),
@@ -760,81 +703,45 @@ fn composed_global_sites_and_dependencies_round_trip() {
 }
 
 #[test]
-fn inferred_and_selected_set_spread_bindings_survive_saved_analysis() {
-    const DECLARATION: &str = "var seed = new Set(['a', 'b']), sibling = new Set(['x']), copied = new Set([...seed, 'c']);";
+fn inferred_set_spread_bindings_survive_saved_analysis() {
     const SOURCE: &str = "console.log('before');\nvar seed = new Set(['a', 'b']), sibling = new Set(['x']), copied = new Set([...seed, 'c']);\nconsole.log('after', copied.size);\nexport {};\n";
-    for selected in [false, true] {
-        let mut opts = FixtureOpts::new(
-            SOURCE,
-            vec![logical_module(
-                "sets",
-                &[
-                    Member::new("seed"),
-                    Member::new("sibling"),
-                    Member::new("copied"),
-                ],
-            )],
-        );
-        if selected {
-            let inputs = [
-                ("seed", NativeOperationKind::SetFromPrimitiveArray),
-                ("sibling", NativeOperationKind::SetFromPrimitiveArray),
-                ("copied", NativeOperationKind::SetFromSetSpread),
-            ]
-            .into_iter()
-            .map(|(binding, operation)| NativeOperationInputContract {
-                selector: SourceUnitSelector::SourceMatch(source_match_selector(
-                    DECLARATION,
-                    &[binding],
-                )),
-                operation,
-                audited_source_sha256: source_sha256(SOURCE),
-                note: None,
-            })
-            .collect();
-            opts = opts.with_native_operation_inputs("static/app", inputs);
-        }
-        let (staged, _fixture) = staged(opts);
-        let direct = staged.run(&[]);
-        assert_ok(&direct.result, "direct Set spread run");
-        let loaded = staged.run(&["--analysis", path(&staged.artifact)]);
-        assert_ok(&loaded.result, "Set spread run from saved analysis");
-        assert_same_invocation_trees(&direct, &loaded);
-        for invocation in [&direct, &loaded] {
-            assert_node_output(
-                &invocation.output_root().join("app/static/app/entry.js"),
-                "before\nafter 3\n",
-                "",
-            );
-        }
-        let graph: Value = read_gzip_json(
-            &loaded
-                .output_root()
-                .join("reports/tree/static/app/dependency_graph.json.gz"),
-        );
-        let execution = &graph_node_for_binding(&graph, "copied")["synchronous_execution"];
-        assert_eq!(execution["complete"], true, "{execution:#}");
-        if selected {
-            assert!(
-                execution["native_operation_input_uses"]
-                    .as_array()
-                    .expect("selected Set spread input uses")
-                    .iter()
-                    .any(|use_site| {
-                        use_site["evidence"]["operation"] == "set_from_set_spread"
-                            && use_site["evidence"]["selected_binding"] == "copied"
-                    }),
-                "{execution:#}"
-            );
-        } else {
-            assert!(
-                execution["inference_uses"]
-                    .as_array()
-                    .expect("Set spread inference uses")
-                    .iter()
-                    .any(|proof| proof["conclusion"] == "primitive_set_iteration"),
-                "{execution:#}"
-            );
-        }
-    }
+    let opts = FixtureOpts::new(
+        SOURCE,
+        vec![logical_module(
+            "sets",
+            &binding_members(["seed", "sibling", "copied"]),
+        )],
+    );
+    let (staged, _fixture) = staged(opts);
+    let [_, loaded] =
+        staged.assert_fresh_saved_parity(&[], 0, "before\nafter 3\n", "before\nafter 3\n");
+    let graph: Value = read_gzip_json(
+        &loaded
+            .output_root()
+            .join("reports/tree/static/app/dependency_graph.json.gz"),
+    );
+    let execution = &graph_node_for_binding(&graph, "copied")["synchronous_execution"];
+    assert_eq!(execution["complete"], true, "{execution:#}");
+    assert!(
+        execution["inference_uses"]
+            .as_array()
+            .expect("Set spread inference uses")
+            .iter()
+            .any(|proof| proof["conclusion"] == "primitive_set_iteration"),
+        "{execution:#}"
+    );
+}
+
+#[test]
+fn unselected_provider_preserves_redeclarations_and_hygiene_on_replay() {
+    assert_staged_entry_output(
+        FixtureOpts::new(
+            "import { read } from './bridge.js';\nconst value = read();\nconsole.log(value);\n",
+            vec![logical_module("value", &[Member::new("value")])],
+        ).with_extra_chunks(&[
+            ("static/bridge", "export { read } from './provider.js';\n"),
+            ("static/provider", "var value = 1; var value = 2;\nexport function read() { return ((value) => value)(40) + value; }\n"),
+        ]).with_unassigned_mode(unassigned_mode_inline()),
+        "42\n",
+    );
 }

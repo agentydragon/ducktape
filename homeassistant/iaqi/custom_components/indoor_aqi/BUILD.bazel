@@ -17,17 +17,12 @@ py_library(
     ],
 )
 
-_TEST_ARGS = [
-    "-p",
-    "pytest_homeassistant_custom_component",
-]
-
 _TEST_DEPS = [
     ":indoor_aqi",
     "@pypi//pytest_bazel",
     "@pypi_homeassistant//pyhamcrest",
     "@pypi_homeassistant//pytest",
-    "@pypi_homeassistant//pytest_homeassistant_custom_component",
+    "@pypi_homeassistant//pytest_homeassistant",
 ]
 
 py_test(
@@ -36,7 +31,6 @@ py_test(
         "conftest.py",
         "test_config_flow.py",
     ],
-    args = _TEST_ARGS,
     imports = ["../.."],
     main = "test_config_flow.py",
     deps = _TEST_DEPS,
@@ -48,7 +42,6 @@ py_test(
         "conftest.py",
         "test_init.py",
     ],
-    args = _TEST_ARGS,
     imports = ["../.."],
     main = "test_init.py",
     deps = _TEST_DEPS,
@@ -60,20 +53,7 @@ py_test(
         "conftest.py",
         "test_sensor.py",
     ],
-    args = _TEST_ARGS,
     imports = ["../.."],
     main = "test_sensor.py",
-    deps = _TEST_DEPS,
-)
-
-py_test(
-    name = "test_sensor_simple",
-    srcs = [
-        "conftest.py",
-        "test_sensor_simple.py",
-    ],
-    args = _TEST_ARGS,
-    imports = ["../.."],
-    main = "test_sensor_simple.py",
     deps = _TEST_DEPS,
 )

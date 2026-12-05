@@ -4,7 +4,7 @@
 use source_identity::{ChunkId, ChunkTable};
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 mod emission;
 mod export_surface;
 mod import_rewrites;
@@ -17,15 +17,12 @@ mod strip;
 mod validate;
 mod wrappers;
 
-use swc_common::{DUMMY_SP, SyntaxContext};
+use swc_common::DUMMY_SP;
 use swc_ecma_ast::*;
 use swc_ecma_visit::{Visit, VisitWith};
 
-use artifact::list_chunk_file_paths;
 use binding_targets::declaration_ids;
-pub use emission::{
-    EmissionRewriteOutput, apply_emission_rewrites_in_place, write_planned_vendor_outputs,
-};
+pub use emission::{apply_emission_rewrites_in_place, write_planned_vendor_outputs};
 use export_surface::collect_local_idents_by_export_name;
 pub use import_rewrites::{
     DeferredImport, IdentRewriteTarget, LocalExportRewrite, PartialSwapIdentRewriter,
@@ -38,6 +35,7 @@ pub use manifests::*;
 pub use output_imports::{
     MaterializedOutputChunkIndex, bundled_facade_import_source, resolve_partial_swap_import_target,
 };
+pub use passthrough::rewrite_peeled_module_imports;
 pub use plan::{
     BundledReplacementExportIdentity, VendorImportAction, VendorPlanOptions, VendorResolutionPlan,
     build_vendor_resolution_plan,
@@ -63,63 +61,6 @@ use spec::PartialSwapKind;
 // facade so the residual strip can drop the old implementation),
 // consumed by `emission::emit_vendor_residual`, and the manifest
 // projection.
-
-/// Project the plan's partial / bundled-partial resolutions into the
-/// wire manifest maps, folding the merged per-symbol rewrite counts
-/// from every application site (lowering construction, pass-through
-/// rewrite, bundled self-rewrite) into `references_rewritten` — the
-/// manifest counts **emitted** references regardless of which site
-/// produced them.
-pub fn build_partial_swap_resolutions(
-    plan: &VendorResolutionPlan,
-    rewrite_counts: &BTreeMap<(ChunkId, String), usize>,
-) -> Result<(
-    BTreeMap<String, ChunkPartialSwapResolution>,
-    BTreeMap<String, ChunkBundledPartialSwapResolution>,
-)> {
-    let mut partial: BTreeMap<String, ChunkPartialSwapResolution> = plan
-        .partial_swaps
-        .values()
-        .map(|entry| (entry.chunk_path.clone(), entry.resolution.clone()))
-        .collect();
-    let mut bundled: BTreeMap<String, ChunkBundledPartialSwapResolution> = plan
-        .bundled_partial_swaps
-        .values()
-        .map(|entry| (entry.chunk_path.clone(), entry.resolution.clone()))
-        .collect();
-    for ((chunk_id, chunk_export), count) in rewrite_counts {
-        let symbol_resolution = if let Some(entry) = plan.partial_swaps.get(chunk_id) {
-            partial
-                .get_mut(&entry.chunk_path)
-                .and_then(|resolution| resolution.symbols.get_mut(chunk_export))
-        } else if let Some(entry) = plan.bundled_partial_swaps.get(chunk_id) {
-            bundled
-                .get_mut(&entry.chunk_path)
-                .and_then(|resolution| resolution.symbols.get_mut(chunk_export))
-        } else {
-            bail!(
-                "vendor rewrite counts reference `{chunk_export}` on chunk {}, which has no partial-swap plan",
-                plan_chunk_name(plan, *chunk_id),
-            );
-        };
-        if let Some(symbol_resolution) = symbol_resolution {
-            symbol_resolution.references_rewritten += count;
-        }
-    }
-    Ok((partial, bundled))
-}
-
-fn plan_chunk_name(plan: &VendorResolutionPlan, chunk_id: ChunkId) -> String {
-    plan.partial_swaps
-        .get(&chunk_id)
-        .map(|entry| entry.resolution.chunk_id.clone())
-        .or_else(|| {
-            plan.bundled_partial_swaps
-                .get(&chunk_id)
-                .map(|entry| entry.resolution.chunk_id.clone())
-        })
-        .unwrap_or_else(|| format!("#{}", chunk_id.0))
-}
 
 /// Map each top-level binding name to its hygiene-preserving `Id`
 /// (`(atom, SyntaxContext)`). Used to resolve a manifest-recorded
@@ -270,39 +211,6 @@ fn make_named_reexport(source: &str, orig: &str, exported: &str) -> ModuleItem {
     )
 }
 
-/// `new URL("<source>", import.meta.url)` — the pass-through rewriter's
-/// replacement for a canonicalized `new Worker("<source>")` string
-/// argument (worker URLs must be module-relative at runtime).
-fn new_url_expr(source: &str) -> Expr {
-    Expr::New(NewExpr {
-        span: DUMMY_SP,
-        ctxt: SyntaxContext::empty(),
-        callee: Box::new(Expr::Ident(Ident::new_no_ctxt("URL".into(), DUMMY_SP))),
-        args: Some(vec![
-            ExprOrSpread {
-                spread: None,
-                expr: Box::new(Expr::Lit(Lit::Str(Str {
-                    span: DUMMY_SP,
-                    value: source.into(),
-                    raw: None,
-                }))),
-            },
-            ExprOrSpread {
-                spread: None,
-                expr: Box::new(Expr::Member(MemberExpr {
-                    span: DUMMY_SP,
-                    obj: Box::new(Expr::MetaProp(MetaPropExpr {
-                        span: DUMMY_SP,
-                        kind: MetaPropKind::ImportMeta,
-                    })),
-                    prop: MemberProp::Ident(IdentName::new("url".into(), DUMMY_SP)),
-                })),
-            },
-        ]),
-        type_args: None,
-    })
-}
-
 /// `export * as <exported> from "<source>"`.
 fn make_namespace_reexport(source: &str, exported: &str) -> ModuleItem {
     named_export_module_item(
@@ -328,7 +236,7 @@ fn make_namespace_reexport(source: &str, exported: &str) -> ModuleItem {
 ///   for swapped members;
 /// * `export *` silently drops the swapped names from the re-exporter.
 ///
-/// The plan-time gate (`plan.rs::validate_consumer_shapes`) rejects
+/// The plan-time check rejects
 /// these shapes in input space before any emission. This scan is not a
 /// redundant tripwire behind it: it re-checks the post-materialize
 /// artifact, covering directives that lowering moved into or
@@ -349,102 +257,11 @@ pub fn validate_partial_swap_consumers(
     files: &artifact::EmissionFiles,
     plan: &VendorResolutionPlan,
 ) -> Result<()> {
-    let artifact = files.files();
-    let references = files.indexes();
-    let chunk_table = &artifact.chunk_table;
-    let swapped_by_chunk: BTreeMap<ChunkId, BTreeSet<String>> = plan
-        .partial_swaps
-        .iter()
-        .map(|(chunk_id, partial)| (*chunk_id, partial.symbols.keys().cloned().collect()))
-        .chain(
-            plan.bundled_partial_swaps
-                .iter()
-                .map(|(chunk_id, bundled)| (*chunk_id, bundled.symbols.keys().cloned().collect())),
-        )
-        .collect();
-    if swapped_by_chunk.is_empty() {
-        return Ok(());
-    }
-    let materialized_index = MaterializedOutputChunkIndex::build(chunk_table);
-    // Full-swap chunks are excluded from the emission set; their files
-    // are never emitted, so their directives are not consumers (same
-    // rule as the plan-time gate).
-    let full_swap_chunks = plan.full_swap_chunk_ids();
-    for chunk_artifact in &artifact.chunks {
-        let caller_chunk_id = chunk_artifact.chunk_id;
-        if full_swap_chunks.contains(&caller_chunk_id) {
-            continue;
-        }
-        let caller_chunk_name = chunk_table.name(caller_chunk_id);
-        for file_path in list_chunk_file_paths(&chunk_artifact.js) {
-            let Some(ast) = chunk_artifact
-                .js
-                .get_file(&file_path)
-                .and_then(|file| file.ast())
-            else {
-                continue;
-            };
-            for item in &ast.module.body {
-                let ModuleItem::ModuleDecl(decl) = item else {
-                    continue;
-                };
-                let Some(source) = crate::validate::consumer_directive_source(decl) else {
-                    continue;
-                };
-                let Some(target_chunk_id) = resolve_partial_swap_import_target(
-                    &source,
-                    caller_chunk_id,
-                    &file_path,
-                    references,
-                    chunk_table,
-                    &materialized_index,
-                ) else {
-                    continue;
-                };
-                let Some(swapped) = swapped_by_chunk.get(&target_chunk_id) else {
-                    continue;
-                };
-                let consumer = format!("{caller_chunk_name}/{file_path}");
-                check_partial_swap_consumer_decl(
-                    decl,
-                    swapped,
-                    &consumer,
-                    chunk_table.name(target_chunk_id),
-                )?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn check_partial_swap_consumer_decl(
-    decl: &ModuleDecl,
-    swapped: &BTreeSet<String>,
-    consumer: &str,
-    target_chunk_name: &str,
-) -> Result<()> {
-    validate::check_consumer_directive(
-        decl,
-        consumer,
-        target_chunk_name,
-        swapped.contains("default"),
-        || swapped.iter().cloned().collect::<Vec<_>>().join(","),
-        |imported| {
-            if swapped.contains(imported) {
-                bail!(
-                    "partial-swap consumer gate: {consumer} imports swapped name `{imported}` from partially-swapped vendor chunk {target_chunk_name}; the rewrite did not cover this consumer and the stripped chunk no longer exports it"
-                );
-            }
-            Ok(())
-        },
-        |orig| {
-            if swapped.contains(orig) {
-                bail!(
-                    "partial-swap consumer gate: {consumer} re-exports swapped name `{orig}` from partially-swapped vendor chunk {target_chunk_name}; this re-export shape has no live rewrite (kind=member symbols and bundled swaps cannot be expressed as re-exports) and the stripped chunk no longer exports it"
-                );
-            }
-            Ok(())
-        },
+    validate::check_partial_swap_consumers(
+        files.files(),
+        files.indexes(),
+        plan,
+        validate::PartialSwapConsumerStage::Emitted,
     )
 }
 
@@ -452,29 +269,6 @@ fn check_partial_swap_consumer_decl(
 mod tests {
     use super::*;
     use swc_ecma_visit::VisitMutWith;
-
-    #[test]
-    fn worker_url_rewrite_uses_import_meta_url_as_base() {
-        let Expr::New(new_expr) = new_url_expr("../worker.js") else {
-            panic!("expected new URL expression");
-        };
-        let args = new_expr.args.expect("new URL args");
-        assert_eq!(args.len(), 2);
-        let Expr::Member(member) = &*args[1].expr else {
-            panic!("expected import.meta.url member expression");
-        };
-        assert!(matches!(
-            &*member.obj,
-            Expr::MetaProp(MetaPropExpr {
-                kind: MetaPropKind::ImportMeta,
-                ..
-            })
-        ));
-        let MemberProp::Ident(prop) = &member.prop else {
-            panic!("expected ident member property");
-        };
-        assert_eq!(prop.sym.as_ref(), "url");
-    }
 
     #[test]
     fn partial_swap_rewriter_preserves_namespace_iife_initializer_target() {

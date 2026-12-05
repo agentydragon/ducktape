@@ -4,19 +4,22 @@
 //! flattened lane, rewound, unless that execution seals the owner; so does
 //! an admitted root expression statement.
 
-use super::super::effect_coverage::RootInitializerIdentity;
-use super::super::execution_index::{Call, CallKind};
 use super::super::interpreter::{Executor, LocalActivation, Outcome};
-use super::super::kernel::frame::SelectedValue;
-use super::super::local_operations::LocalBody;
-use super::super::value_model::{Context, ValueExpr, Values};
 use super::operands::RootOperands;
-use crate::execution_evidence::{AssumedEffectReason, ExecutionOperation};
-use crate::facts::{OwnerInitializationCoverageRefusalReason, RootAttempt, RootAttemptRewind};
+use analysis::facts::binding_effect_coverage::RootInitializerIdentity;
+use analysis::facts::initialization_effects::{
+    OwnerInitializationCoverageRefusalReason, RootAttempt, RootAttemptRewind,
+};
+use analysis_vocabulary::execution_evidence::{AssumedEffectReason, ExecutionOperation};
+use execution_index::{Call, CallKind};
+use kernel::frame::SelectedValue;
 use source_identity::SourceUnitOrdinal;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use swc_common::DUMMY_SP;
 use swc_ecma_ast::Id;
+use value_model::local_operations::LocalBody;
+use value_model::{Context, ValueExpr, Values};
 
 pub(super) struct RootBody {
     pub(super) outcome: Outcome,
@@ -123,7 +126,7 @@ fn execute_statement(
 fn attempt_seal(
     executor: &Executor<'_, '_>,
     outcome: &Outcome,
-    lexical_root_calls: Option<&[Call]>,
+    lexical_root_calls: Option<&[Arc<Call>]>,
 ) -> Result<(), RootAttemptRewind> {
     use RootAttemptRewind::*;
     let seal = |failed: bool, reason| if failed { Err(reason) } else { Ok(()) };
@@ -169,7 +172,7 @@ fn attempt_seal(
 
 /// The root's own call and construction sites, which its lexical receipt
 /// must cover.
-pub(super) fn expected_root_calls(calls: &[Call]) -> BTreeSet<(u32, u32)> {
+pub(super) fn expected_root_calls(calls: &[Arc<Call>]) -> BTreeSet<(u32, u32)> {
     calls
         .iter()
         .filter(|call| matches!(call.kind, CallKind::Call | CallKind::New))
@@ -245,6 +248,11 @@ fn execute_flat(executor: &mut Executor<'_, '_>, root: &mut RootOperands<'_>) ->
         &BTreeSet::new(),
         certified_deferred_write,
     );
+    executor.publish_destructuring_target_receivers(
+        &index.top_destructuring_member_receivers[fact.ordinal.0],
+        top_env,
+        top_captures,
+    );
     if !certified_deferred_write {
         executor.promote_callback_result_writes(
             &index.top_callback_result_writes[fact.ordinal.0],
@@ -291,7 +299,6 @@ fn settle(
         fact,
         ordered_initializer,
         private_factory_result,
-        ref mut settled_array_elements,
         ref mut global_object_aliases,
         ..
     } = *root;
@@ -329,10 +336,14 @@ fn settle(
         outcome.executed_owners.remove(&fact.ordinal);
     }
     if index.opaque_top.contains(&fact.ordinal) {
-        outcome.unsupported(ExecutionOperation::OpaqueExecution, fact.ordinal, DUMMY_SP);
+        outcome.unsupported(
+            &executor.inputs.metrics,
+            ExecutionOperation::OpaqueExecution,
+            fact.ordinal,
+            DUMMY_SP,
+        );
     }
     outcome.effects.complete = outcome.complete;
-    outcome.effects.settled_array_elements = std::mem::take(settled_array_elements);
     if !outcome.complete {
         executor.widen_native_effects();
         executor.unsettle_incomplete_reach(fact, &outcome.effects);

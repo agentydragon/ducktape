@@ -11,15 +11,16 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, w
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.runner_gateway.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.system_tests.driver.agent import WORKING_DIRECTORY, Agent, scripted_turn_with_admission_and_history
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.system_tests.driver.agent import Agent, scripted_turn_with_admission_and_history
+from agentplane.system_tests.driver.app_sandbox import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes, wait_until_running
+from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 
 _RUNNER_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-credential"
-# agentplane/workload_identity/issuer: the labels it stamps on a record's Certificate and Secret.
+# agentplane/identity/credentials/issuer: the labels it stamps on a record's Certificate and Secret.
 _RECORD_UID_LABEL = "agentplane.allegedly.works/workload-credential-uid"
 _CREDENTIAL_ID_LABEL = "agentplane.allegedly.works/workload-credential-id"
 
@@ -88,62 +89,18 @@ async def _open_agent(
     view: environment_service_pb2.EnvironmentDescriptor,
     harness: session_pb2.Harness,
     model_name: str,
-    *,
-    cwd: str = WORKING_DIRECTORY,
 ) -> Agent:
     agent = await Agent.create(
         client,
         dispatcher,
         sandbox=view.target.name,
         sandbox_uid=view.target.uid,
+        identity_name=view.identity_name,
         harness=harness,
         model=model_name,
-        cwd=cwd,
     )
     await client.wait_for_thread_feed(agent.thread_id, timeout_s=REQUEST_SECONDS)
     return agent
-
-
-async def cert_manager_reissues_a_deleted_tls_secret(cluster: Cluster) -> None:
-    name = f"test-reissue-{uuid4().hex[:8]}"
-    await cluster.kubectl(
-        "apply",
-        "-f",
-        "-",
-        body={
-            "apiVersion": "cert-manager.io/v1",
-            "kind": "Certificate",
-            "metadata": {"name": name},
-            "spec": {
-                "secretName": name,
-                "issuerRef": {"name": "agentplane-workload", "kind": "ClusterIssuer"},
-                # A one-segment service URI: the admission policy lets the manifest applier request it.
-                "uris": [f"spiffe://agentplane/{name}"],
-                "privateKey": {"algorithm": "ECDSA", "size": 256, "rotationPolicy": "Always"},
-                "usages": ["digital signature", "server auth"],
-            },
-        },
-    )
-    await cluster.kubectl("wait", "--for=condition=Ready", f"certificate/{name}", f"--timeout={REQUEST_SECONDS}s")
-    original = json.loads(await cluster.kubectl("get", "secret", name, "-o", "json"))
-    certificate = json.loads(await cluster.kubectl("get", "certificate", name, "-o", "json"))
-    revision = certificate["status"]["revision"]
-    await cluster.kubectl("delete", "secret", name, "--wait=false")
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(REQUEST_SECONDS),
-        wait=wait_fixed(1),
-        retry=retry_if_exception_type(AssertionError),
-        reraise=True,
-    ):
-        with attempt:
-            encoded = await cluster.kubectl("get", "secret", name, "--ignore-not-found", "-o", "json")
-            assert encoded
-            replacement = json.loads(encoded)
-            assert replacement["metadata"]["uid"] != original["metadata"]["uid"]
-            certificate = json.loads(await cluster.kubectl("get", "certificate", name, "-o", "json"))
-            assert certificate["status"]["revision"] > revision
-            assert any(c["type"] == "Ready" and c["status"] == "True" for c in certificate["status"]["conditions"])
-    assert replacement["data"]["tls.crt"] != original["data"]["tls.crt"]
 
 
 async def pod_mtls_session_survives_replacement_and_keeps_history(

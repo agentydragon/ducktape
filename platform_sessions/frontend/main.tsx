@@ -1,328 +1,50 @@
+import "@mantine/core/styles.css";
 import {
-  Accordion,
   Alert,
-  Badge,
   Button,
   Card,
-  Code,
   Container,
   Flex,
   Group,
   MantineProvider,
   NativeSelect,
   Stack,
-  Table,
   Text,
   Textarea,
   Title,
 } from "@mantine/core";
-import "@mantine/core/styles.css";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-
-type JsonObject = Record<string, unknown>;
-type Instruction = { text: string; command?: string };
-type Integration = { id: string; type: string; instructions: Instruction[] };
-type SessionExport = { version: 1; provider: string; session: JsonObject };
-type Detail = { key: string; value: unknown; format?: "time" | "duration" };
-type SessionStatus = { state: string; message: string; help?: string; details: Detail[] };
-type ImportResult = { kind: "success" | "error" | "pending"; message: string };
-
-function object(value: unknown): JsonObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : {};
-}
-
-function identifyExport(value: string): SessionExport | null {
-  if (new TextEncoder().encode(value).length > 65536) return null;
-  try {
-    const payload: unknown = JSON.parse(value);
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
-    const candidate = payload as JsonObject;
-    const session = candidate.session;
-    if (
-      Object.keys(candidate).length !== 3 ||
-      candidate.version !== 1 ||
-      typeof candidate.provider !== "string" ||
-      !session ||
-      typeof session !== "object" ||
-      Array.isArray(session)
-    )
-      return null;
-    return { version: 1, provider: candidate.provider, session: session as JsonObject };
-  } catch {
-    return null;
-  }
-}
-
-function endpoint(id: string): string {
-  return `/api/v1/instances/${encodeURIComponent(id)}`;
-}
-
-function formatDetail(item: Detail): string {
-  if (item.value === null || item.value === undefined || item.value === "") return "Not available";
-  if (item.format === "time") {
-    const date = new Date(String(item.value));
-    return Number.isNaN(date.getTime()) ? "Not available" : date.toLocaleString();
-  }
-  if (item.format === "duration") {
-    if (typeof item.value !== "number" || !Number.isFinite(item.value) || item.value < 0) return "Not available";
-    const days = Math.floor(item.value / 86400);
-    const hours = Math.floor((item.value % 86400) / 3600);
-    const minutes = Math.floor((item.value % 3600) / 60);
-    return `${days}d ${hours}h ${minutes}m`;
-  }
-  return String(item.value);
-}
-
-const detailLabels: Record<string, string> = {
-  imported_at: "Imported",
-  age_seconds: "Age at check",
-  checked_at: "Last checked",
-  outcome: "Last check result",
-};
-
-const importErrorMessages: Record<string, string> = {
-  invalid_session: "The session string is invalid. Extract a new one.",
-  reauth_required: "The provider requires a fresh sign-in. Sign in and copy a fresh export.",
-  security_challenge: "The provider blocked verification with a security challenge. The new session was not installed.",
-  outcome_unknown: "The import outcome is unknown. Check the session status before trying again.",
-  outcome_unknown_invalid_response:
-    "The provider returned an unexpected response. The import outcome is unknown; check the session status before retrying.",
-  outcome_unknown_http:
-    "The provider returned an HTTP error. The import outcome is unknown; check the session status before retrying.",
-  verification_timeout:
-    "Verification timed out. The import may have completed; check the session status before retrying.",
-  upstream_unavailable:
-    "Could not connect to the provider. The import may have completed; check the session status before retrying.",
-  invalid_response: "The provider returned an unexpected response. Check the session status before retrying.",
-  storage_error: "Could not access session storage. Check the session status and service logs before retrying.",
-};
-
-// The management API returns provider protobuf messages directly. Render them here rather than
-// maintaining a second server-side status schema.
-function protobufStatus(data: JsonObject): SessionStatus {
-  const snapshot = object(data.snapshot);
-  const states: Record<string, [string, string]> = {
-    SESSION_STATE_NO_SESSION: ["uninitialized", "No session configured"],
-    SESSION_STATE_UNVERIFIED: ["not_checked", "Session not yet verified"],
-    SESSION_STATE_VERIFIED: ["ready", "Session last known to be verified"],
-    SESSION_STATE_REAUTHENTICATION_REQUIRED: ["reauth_required", "Session needs reauthentication"],
-    SESSION_STATE_CHALLENGE_REQUIRED: ["challenge", "Provider security challenge"],
-    SESSION_STATE_OUTCOME_UNKNOWN: ["outcome_unknown", "Session outcome unknown"],
-    SESSION_STATE_STORAGE_ERROR: ["storage_error", "Could not read session state"],
-  };
-  const [state, fallback] = states[String(snapshot.state)] ?? ["unavailable", "Status unavailable"];
-  const probe = object(snapshot.lastProbe);
-  const failure = object(probe.failure);
-  const probeOutcome = probe.outcome === "PROBE_OUTCOME_FAILURE" ? failure.reason : probe.outcome;
-  const probeMessage =
-    typeof probeOutcome === "string"
-      ? probeOutcome
-          .replace(/^PROBE_(OUTCOME|FAILURE_REASON)_/, "")
-          .replaceAll("_", " ")
-          .toLowerCase()
-      : snapshot.lastProbe == null
-        ? "Not checked yet"
-        : "Check outcome unknown";
-  const imported = snapshot.importedAt;
-  const checked = probe.completedAt;
-  const age =
-    typeof imported === "string" && typeof checked === "string"
-      ? Math.max(0, Math.floor((Date.parse(checked) - Date.parse(imported)) / 1000))
-      : null;
-  const ownerPresentation = object(snapshot.ownerPresentation);
-  return {
-    state,
-    message: typeof ownerPresentation.message === "string" ? ownerPresentation.message : fallback,
-    help: typeof ownerPresentation.help === "string" ? ownerPresentation.help : undefined,
-    details: [
-      { key: "imported_at", value: imported, format: "time" },
-      { key: "age_seconds", value: age, format: "duration" },
-      { key: "checked_at", value: checked, format: "time" },
-      { key: "outcome", value: probeMessage },
-    ],
-  };
-}
-
-function protobufImportMessage(data: JsonObject): string {
-  if (data.outcome === "IMPORT_OUTCOME_REJECTED") return importErrorMessages.invalid_session;
-  if (data.outcome === "IMPORT_OUTCOME_REAUTHENTICATION_REQUIRED") return importErrorMessages.reauth_required;
-  if (data.outcome === "IMPORT_OUTCOME_CHALLENGE_REQUIRED") return importErrorMessages.security_challenge;
-  if (data.outcome === "IMPORT_OUTCOME_UPSTREAM_UNAVAILABLE") return importErrorMessages.upstream_unavailable;
-  const failure = data.outcome === "IMPORT_OUTCOME_FAILURE" ? object(data.failure) : {};
-  if (failure.reason === "IMPORT_FAILURE_REASON_INVALID_RESPONSE") return importErrorMessages.invalid_response;
-  if (failure.reason === "IMPORT_FAILURE_REASON_STORAGE_ERROR") return importErrorMessages.storage_error;
-  if (failure.reason === "IMPORT_FAILURE_REASON_UPSTREAM_HTTP_ERROR") {
-    const status = failure.upstreamHttpStatus;
-    return Number.isInteger(status) && Number(status) >= 100 && Number(status) <= 599
-      ? `The provider returned HTTP ${status}. Check the session status before retrying.`
-      : importErrorMessages.upstream_unavailable;
-  }
-  const unknown = data.outcome === "IMPORT_OUTCOME_UNKNOWN" ? object(data.outcomeUnknown) : {};
-  if (unknown.reason === "UNKNOWN_OUTCOME_REASON_TIMEOUT") return importErrorMessages.verification_timeout;
-  if (unknown.reason === "UNKNOWN_OUTCOME_REASON_UPSTREAM_UNREACHABLE") return importErrorMessages.upstream_unavailable;
-  if (unknown.reason === "UNKNOWN_OUTCOME_REASON_INVALID_RESPONSE")
-    return importErrorMessages.outcome_unknown_invalid_response;
-  if (unknown.reason === "UNKNOWN_OUTCOME_REASON_UPSTREAM_HTTP_ERROR") {
-    const status = unknown.upstreamHttpStatus;
-    return Number.isInteger(status) && Number(status) >= 100 && Number(status) <= 599
-      ? `The provider returned HTTP ${status}. The import outcome is unknown; check the session status before retrying.`
-      : importErrorMessages.outcome_unknown_http;
-  }
-  return importErrorMessages.outcome_unknown;
-}
-
-function protobufCandidate(payload: SessionExport): { mediaType: string; formatVersion: string; candidate: string } {
-  let binary = "";
-  for (const byte of new TextEncoder().encode(JSON.stringify(payload))) binary += String.fromCharCode(byte);
-  return { mediaType: "application/json", formatVersion: "1", candidate: btoa(binary) };
-}
-
-function instructionsFrom(value: unknown): Instruction[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((entry): Instruction[] => {
-    const instruction = object(entry);
-    if (typeof instruction.text !== "string") return [];
-    return [
-      {
-        text: instruction.text,
-        ...(typeof instruction.command === "string" ? { command: instruction.command } : {}),
-      },
-    ];
-  });
-}
-
-function integrationsFrom(value: unknown): Integration[] {
-  const data = object(value);
-  if (!Array.isArray(data.instances)) throw new Error("Invalid integrations");
-  return data.instances.map((entry) => {
-    const item = object(entry);
-    const ref = object(item.ref);
-    if (typeof ref.instanceId !== "string" || typeof ref.providerId !== "string")
-      throw new Error("Invalid integration");
-    return {
-      id: ref.instanceId,
-      type: ref.providerId,
-      instructions: instructionsFrom(object(item.info).instructions),
-    };
-  });
-}
-
-function signedOut(response: Response): boolean {
-  if (response.status !== 401) return false;
-  window.location.assign("/auth/login");
-  return true;
-}
-
-function stateColor(state: string): string {
-  if (state === "ready") return "green";
-  if (state === "reauth_required" || state === "storage_error") return "red";
-  if (state === "challenge" || state === "outcome_unknown") return "orange";
-  if (state === "not_checked") return "yellow";
-  return "gray";
-}
-
-function IntegrationCard({
-  info,
-  status,
-  checking,
-  importing,
-  onVerify,
-}: {
-  info: Integration;
-  status: SessionStatus | undefined;
-  checking: boolean;
-  importing: boolean;
-  onVerify: (integration: Integration) => Promise<void>;
-}) {
-  const current = status ?? { state: "checking", message: "Checking session…", details: [] };
-  return (
-    <Card
-      component="section"
-      withBorder
-      padding="lg"
-      radius="md"
-      flex="1 1 24rem"
-      miw={0}
-      aria-label={`${info.id} integration`}
-    >
-      <Stack gap="md">
-        <Group justify="space-between" align="flex-start">
-          <Title order={3} style={{ overflowWrap: "anywhere" }}>
-            {info.id}
-          </Title>
-          <Badge
-            color={stateColor(current.state)}
-            variant="light"
-            h="auto"
-            py={4}
-            styles={{ label: { whiteSpace: "normal", overflowWrap: "anywhere" } }}
-            aria-live="polite"
-          >
-            {current.message}
-          </Badge>
-        </Group>
-        {current.help ? (
-          <Text c="dimmed" size="sm">
-            {current.help}
-          </Text>
-        ) : null}
-        {current.details.length > 0 ? (
-          <Table aria-label={`${info.id} session details`}>
-            <Table.Tbody>
-              {current.details.map((detail) => (
-                <Table.Tr key={detail.key}>
-                  <Table.Th scope="row">{detailLabels[detail.key] ?? detail.key}</Table.Th>
-                  <Table.Td>
-                    {detail.key === "outcome" && typeof detail.value === "string"
-                      ? detail.value.replaceAll("_", " ")
-                      : formatDetail(detail)}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        ) : null}
-        <Button variant="default" onClick={() => void onVerify(info)} disabled={importing} loading={checking}>
-          Check again
-        </Button>
-        <Accordion variant="contained">
-          <Accordion.Item value="instructions">
-            <Accordion.Control>Export instructions</Accordion.Control>
-            <Accordion.Panel>
-              {info.instructions.length === 0 ? (
-                <Text c="dimmed">No export instructions are available.</Text>
-              ) : (
-                <Stack gap="sm">
-                  {info.instructions.map((instruction, index) => (
-                    <div key={`${index}-${instruction.text}`}>
-                      <Text>{instruction.text}</Text>
-                      {instruction.command ? <Code block>{instruction.command}</Code> : null}
-                    </div>
-                  ))}
-                </Stack>
-              )}
-            </Accordion.Panel>
-          </Accordion.Item>
-        </Accordion>
-      </Stack>
-    </Card>
-  );
-}
+import {
+  endpoint,
+  identifyExport,
+  integrationRefreshIntervalMs,
+  integrationsFrom,
+  object,
+  protobufCandidate,
+  protobufImportMessage,
+  protobufStatus,
+  signedOut,
+  type ImportResult,
+  type Integration,
+  type ManualProbe,
+  type SessionStatus,
+} from "./session_model";
+import { IntegrationCard } from "./integration_card";
 
 function App() {
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({});
   const [checking, setChecking] = useState<Record<string, boolean>>({});
+  const [probeMessages, setProbeMessages] = useState<Record<string, ManualProbe>>({});
   const [integrationError, setIntegrationError] = useState<string | null>(null);
   const [sessionText, setSessionText] = useState("");
   const [selectedInstance, setSelectedInstance] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const importingRef = useRef(false);
-  const integrationsRef = useRef(integrations);
+  const integrationRefreshSequence = useRef(0);
   const refreshSequence = useRef(new Map<string, number>());
-  integrationsRef.current = integrations;
 
   const refresh = useCallback(async (integration: Integration) => {
     const sequence = (refreshSequence.current.get(integration.id) ?? 0) + 1;
@@ -346,34 +68,64 @@ function App() {
     }
   }, []);
 
+  const refreshAfterInteractive = (integration: Integration) => {
+    setProbeMessages((current) => {
+      const next = { ...current };
+      delete next[integration.id];
+      return next;
+    });
+    setStatuses((current) => ({
+      ...current,
+      [integration.id]: { state: "checking", message: "Checking session…", details: [] },
+    }));
+    void refresh(integration);
+  };
+
+  const refreshIntegrations = useCallback(async () => {
+    const sequence = ++integrationRefreshSequence.current;
+    const response = await fetch("/api/instances", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (signedOut(response)) return null;
+    if (!response.ok) throw new Error("Integrations unavailable");
+    const data: unknown = await response.json();
+    const entries = integrationsFrom(data);
+    if (sequence !== integrationRefreshSequence.current || importingRef.current) return null;
+    setIntegrations(entries);
+    setIntegrationError(null);
+    return entries;
+  }, []);
+
   useEffect(() => {
     let current = true;
     const initialize = async () => {
       try {
-        const response = await fetch("/api/v1/instances", {
-          credentials: "same-origin",
-          cache: "no-store",
-        });
-        if (signedOut(response)) return;
-        if (!response.ok) throw new Error("Integrations unavailable");
-        const data: unknown = await response.json();
-        const entries = integrationsFrom(data);
-        if (!current) return;
-        setIntegrations(entries);
+        const entries = await refreshIntegrations();
+        if (!current || !entries) return;
         await Promise.all(entries.map(refresh));
       } catch {
-        if (current) setIntegrationError("Could not load integrations. Reload the page to try again.");
+        if (current) setIntegrationError("Could not load integrations. We'll retry automatically in 30 seconds.");
       }
     };
     void initialize();
     const timer = window.setInterval(() => {
-      if (!importingRef.current) void Promise.all(integrationsRef.current.map(refresh));
-    }, 30000);
+      if (importingRef.current) return;
+      void refreshIntegrations()
+        .then((entries) => {
+          if (!current || !entries || importingRef.current) return;
+          return Promise.all(entries.map(refresh));
+        })
+        .catch(() => {
+          // Keep the last good metadata and status visible until a later refresh succeeds.
+        });
+    }, integrationRefreshIntervalMs);
     return () => {
       current = false;
       window.clearInterval(timer);
+      integrationRefreshSequence.current++;
     };
-  }, [refresh]);
+  }, [refresh, refreshIntegrations]);
 
   const identified = useMemo(() => identifyExport(sessionText.trim()), [sessionText]);
   const matches = useMemo(
@@ -399,18 +151,72 @@ function App() {
       });
       if (signedOut(response)) return;
       if (!response.ok) throw new Error("Verification unavailable");
+      const result = object(object(await response.json()).result);
+      const messages: Record<string, string> = {
+        verified: "Last check: verified.",
+        reauthenticationRequired: "Last check: sign in again.",
+        challengeRequired: "Last check: security challenge required.",
+        upstreamUnavailable: "Last check: provider unavailable.",
+        outcomeUnknown: "Last check: outcome unknown; credentials may have changed.",
+        noSession: "Last check: no session configured.",
+        failure: "Last check: failed.",
+      };
+      const outcome = Object.keys(messages).find((name) => Object.prototype.hasOwnProperty.call(result, name));
+      setProbeMessages((current) => ({
+        ...current,
+        [integration.id]: {
+          message: (outcome && messages[outcome]) ?? "Last check: outcome unknown.",
+          outcome:
+            !outcome || outcome === "outcomeUnknown"
+              ? "unknown"
+              : outcome.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase(),
+          completedAt: typeof result.completedAt === "string" ? result.completedAt : undefined,
+        },
+      }));
       await refresh(integration);
+      if (outcome === "outcomeUnknown" || !outcome)
+        setStatuses((current) => ({
+          ...current,
+          [integration.id]: {
+            ...(current[integration.id] ?? { details: [] }),
+            state: "outcome_unknown",
+            message: "Check outcome unknown",
+          },
+        }));
     } catch {
+      setProbeMessages((current) => ({
+        ...current,
+        [integration.id]: { message: "Last check: outcome unknown; credentials may have changed.", outcome: "unknown" },
+      }));
       setStatuses((current) => ({
         ...current,
         [integration.id]: {
           ...(current[integration.id] ?? { state: "unavailable", details: [] }),
-          message: "Verification unavailable",
+          state: "outcome_unknown",
+          message: "Check outcome unknown",
         },
       }));
     } finally {
       setChecking((current) => ({ ...current, [integration.id]: false }));
     }
+  };
+
+  const finishInteractiveSignIn = async (integration: Integration) => {
+    const response = await fetch(`${endpoint(integration.id)}:finishInteractiveSignIn`, {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (signedOut(response)) throw new Error("signed out");
+    if (!response.ok) throw new Error("Could not confirm sign-in. Check the session status before trying again.");
+    const result = object(object(await response.json()).result);
+    await refresh(integration);
+    if (Object.prototype.hasOwnProperty.call(result, "challengeRequired"))
+      throw new Error("The provider requires a security challenge. Complete it in the browser, then finish again.");
+    if (Object.prototype.hasOwnProperty.call(result, "reauthenticationRequired"))
+      throw new Error("Sign-in is incomplete. Continue in the browser, then finish again.");
+    if (!Object.prototype.hasOwnProperty.call(result, "verified"))
+      throw new Error("Sign-in could not be verified. Check the session status before trying again.");
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -439,6 +245,13 @@ function App() {
     }
     importingRef.current = true;
     setImporting(true);
+    setProbeMessages((current) => {
+      const next = { ...current };
+      delete next[selected.id];
+      return next;
+    });
+    setSessionText("");
+    setSelectedInstance(null);
     try {
       setImportResult({ kind: "pending", message: `Verifying the ${selected.id} session…` });
       const response = await fetch(`${endpoint(selected.id)}:importSession`, {
@@ -448,20 +261,29 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(protobufCandidate(payload)),
       });
-      if (signedOut(response)) return;
-      const data: unknown = await response.json();
-      const result = object(data);
-      if (response.ok && result.outcome === "IMPORT_OUTCOME_INSTALLED") {
-        setSessionText("");
-        setSelectedInstance(null);
-        setImportResult({ kind: "success", message: `${selected.id} session imported.` });
-      } else {
-        setImportResult({ kind: "error", message: protobufImportMessage(result) });
-      }
+      if (!response.ok) throw new Error("Import unavailable");
+      const result = object(await response.json());
+      const outcomes = [
+        "installed",
+        "rejected",
+        "reauthenticationRequired",
+        "challengeRequired",
+        "upstreamUnavailable",
+        "failure",
+        "outcomeUnknown",
+      ];
+      const selectedOutcomes = outcomes.filter((field) => Object.prototype.hasOwnProperty.call(result, field));
+      if (selectedOutcomes.length !== 1) throw new Error("Invalid import result");
+      setImportResult(
+        selectedOutcomes[0] === "installed"
+          ? { kind: "success", message: `${selected.id} session imported.` }
+          : { kind: "error", message: `${protobufImportMessage(result)} Obtain a fresh export before importing again.` }
+      );
     } catch {
       setImportResult({
         kind: "error",
-        message: "The connection was interrupted. Check the session status before trying again.",
+        message:
+          "The import outcome is unknown. Obtain a fresh export before importing again; do not reuse the submitted export.",
       });
     } finally {
       importingRef.current = false;
@@ -500,7 +322,10 @@ function App() {
                     status={statuses[integration.id]}
                     checking={Boolean(checking[integration.id])}
                     importing={importing}
+                    manualProbe={probeMessages[integration.id]}
                     onVerify={verify}
+                    onFinish={finishInteractiveSignIn}
+                    onBrowserStatusChange={refreshAfterInteractive}
                   />
                 ))}
               </Flex>
@@ -516,7 +341,8 @@ function App() {
                     Import a session
                   </Title>
                   <Text c="dimmed">
-                    Open an integration’s export instructions above, copy its session, then paste it here.
+                    Open an integration’s export instructions above, copy its session, then paste it here. If the
+                    response is interrupted, obtain a fresh export before importing again.
                   </Text>
                 </div>
                 <form onSubmit={(event) => void submit(event)}>

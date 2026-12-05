@@ -1,9 +1,9 @@
-load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
-# gazelle:resolve py agentplane.central_sampler.sampler_pb2_grpc //agentplane/central_sampler:sampler_pb2_grpc
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
 # gazelle:resolve py cert_manager_crds //cluster/cdk8s/providers/cert_manager:certificate
 # gazelle:resolve py cert_manager_clusterissuer_crds //cluster/cdk8s/providers/cert_manager:clusterissuer
+# gazelle:resolve py kubevirt_virtualmachine_crds //cluster/cdk8s/providers/kubevirt:virtualmachine
 # gazelle:resolve py trust_manager_crds //cluster/cdk8s/providers/cert_manager:bundle
 
 load("@rules_oci//oci:defs.bzl", "oci_image")
@@ -124,43 +124,61 @@ py_test(
     size = "medium",
     srcs = ["test_render.py"],
     data = [
-        ":rendered/local-model-firecracker.json",
-        ":rendered/local-model-mcp-fixtures.json",
-        ":rendered/local-model-vm.json",
+        "//agentplane/system_tests/suites:firecracker_manifests.json",
+        "//agentplane/system_tests/suites:history_manifests.json",
+        "//agentplane/system_tests/suites:mcp_manifests.json",
+        "//agentplane/system_tests/suites:mcp_services_manifests.json",
+        "//agentplane/system_tests/suites:pod_manifests.json",
+        "//agentplane/system_tests/suites:pod_native_manifests.json",
+        "//agentplane/system_tests/suites:probe_manifests.json",
+        "//agentplane/system_tests/suites:recovery_manifests.json",
+        "//agentplane/system_tests/suites:vm_manifests.json",
+        "//agentplane/system_tests/suites:vm_native_host_root_manifests.json",
+        "//agentplane/system_tests/suites:vm_native_manifests.json",
         "@nodejs_linux_amd64//:bin/node",
     ],
     env = {
         "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
-        "K3S_FIXTURE_RLOCATION": "$(rlocationpath :rendered/local-model-mcp-fixtures.json)",
-        "K3S_FIRECRACKER_FIXTURE_RLOCATION": "$(rlocationpath :rendered/local-model-firecracker.json)",
-        "K3S_VM_FIXTURE_RLOCATION": "$(rlocationpath :rendered/local-model-vm.json)",
+        "K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:recovery_manifests.json)",
+        "K3S_CENTRAL_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:history_manifests.json)",
+        "K3S_DEFAULT_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:probe_manifests.json)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:mcp_manifests.json)",
+        "K3S_FIRECRACKER_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:firecracker_manifests.json)",
+        "K3S_POD_NATIVE_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_native_manifests.json)",
+        "K3S_MCP_SERVICES_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:mcp_services_manifests.json)",
+        "K3S_POD_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_manifests.json)",
+        "K3S_VM_NATIVE_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_native_manifests.json)",
+        "K3S_VM_NATIVE_HOST_ROOT_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_native_host_root_manifests.json)",
+        "K3S_VM_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_manifests.json)",
     },
     deps = [
         ":fixture_chart",
         ":fixture_database",
         ":rendered_fixture",
         "//:conftest",
-        "//agentplane/central_sampler:settings",
+        "//agentplane/egress:settings",
         "//agentplane/env/runtime:harness",
-        "//agentplane/environment_runtime_transport:config",
+        "//agentplane/llm_ingress:settings",
         "//agentplane/mcp_edge:oauth_settings",
-        "//agentplane/mcp_edge:settings",
-        "//agentplane/runner_gateway:settings",
+        "//agentplane/net/peertls:config",
+        "//agentplane/sampler:settings",
         "//agentplane/sandboxes/runtimeconfig:model_catalog",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/k3s:namespaces",
         "//agentplane/system_tests/vm:block_storage",
         "//agentplane/system_tests/vm:configuration",
+        "//agentplane/system_tests/vm:guest_root",
         "//agentplane/system_tests/vm:infrastructure",
         "//agentplane/system_tests/vm:sandboxes",
-        "//agentplane/workload_auth:audience",
         "//cluster/cdk8s/agentplane:central_sampler",
         "//cluster/cdk8s/agentplane:environment_firecracker",
+        "//cluster/cdk8s/agentplane:environment_service",
         "//cluster/cdk8s/agentplane:environment_vm",
         "//cluster/cdk8s/agentplane:history_service",
         "//cluster/cdk8s/agentplane:llm_ingress",
+        "//cluster/cdk8s/agentplane:mcp_edge",
         "//cluster/cdk8s/agentplane:runner_gateway",
-        "//cluster/cdk8s/agentplane:session_dispatcher",
+        "//cluster/cdk8s/agentplane:workload_tls",
         "//util:settings_contract",
         "@pypi//bcrypt",
         "@pypi//more_itertools",
@@ -173,15 +191,17 @@ py_test(
 )
 
 py_library(
-    name = "system_test_target",
+    name = "pytest_plugin",
     testonly = True,
-    srcs = ["system_test_target.py"],
+    srcs = ["pytest_plugin.py"],
     visibility = ["//agentplane/system_tests:__subpackages__"],
     deps = [
         ":rendered_fixture",
         ":stack",
         ":virtualization",
+        "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/k3s:baseline",
         "//util:net",
         "@pypi//pytest",
@@ -196,17 +216,19 @@ py_library(
     visibility = ["//agentplane/system_tests:__subpackages__"],
     deps = [
         ":certificates",
+        ":mcp_access",
         ":operator_tokens",
         ":process_traces",
         ":rendered_fixture",
         ":virtualization",
         "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:port_forward",
+        "//agentplane/system_tests/driver:identity",
+        "//agentplane/system_tests/driver:policy_service",
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/k3s:baseline",
         "//agentplane/system_tests/k3s:namespaces",
         "//agentplane/system_tests/k3s:pki_infrastructure",
-        "//agentplane/testing:tls",
+        "//agentplane/system_tests/vm:guest_root",
         "//cluster/cdk8s/agentplane:namespaces",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//pyyaml",
@@ -223,6 +245,7 @@ py_library(
         ":dex",
         ":fixture_database",
         ":launch_preset",
+        ":local_models",
         ":rendered_fixture",
         ":runtime_grant",
         ":send_grant",
@@ -232,17 +255,21 @@ py_library(
         "//agentplane/action_service/sandbox:binding",
         "//agentplane/app:oidc",
         "//agentplane/app:settings",
-        "//agentplane/central_sampler:settings",
-        "//agentplane/crds:policyset",
         "//agentplane/env:config",
         "//agentplane/env/runtime:harness",
-        "//agentplane/environment_runtime_transport:config",
-        "//agentplane/notification_service:settings",
+        "//agentplane/identity/operator:settings",
+        "//agentplane/net/peertls:config",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/sampler:settings",
+        "//agentplane/sandboxes/runtimeconfig:model_catalog",
+        "//agentplane/system_tests/driver:native_auth",
         "//agentplane/system_tests/k3s:namespaces",
         "//agentplane/system_tests/vm:block_storage",
         "//agentplane/system_tests/vm:configuration",
+        "//agentplane/system_tests/vm:guest_root",
         "//cluster/cdk8s:agent_access_profiles",
-        "//cluster/cdk8s:secret_ref",
+        "//cluster/cdk8s:public_web_pki",
+        "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/agentplane:actions",
         "//cluster/cdk8s/agentplane:app",
         "//cluster/cdk8s/agentplane:app_settings",
@@ -252,10 +279,14 @@ py_library(
         "//cluster/cdk8s/agentplane:egress",
         "//cluster/cdk8s/agentplane:egress_credentials",
         "//cluster/cdk8s/agentplane:environment",
+        "//cluster/cdk8s/agentplane:environment_firecracker",
+        "//cluster/cdk8s/agentplane:environment_guest",
         "//cluster/cdk8s/agentplane:environment_sandbox",
+        "//cluster/cdk8s/agentplane:environment_service",
         "//cluster/cdk8s/agentplane:environment_vm",
         "//cluster/cdk8s/agentplane:history_service",
         "//cluster/cdk8s/agentplane:kubernetes_accounts",
+        "//cluster/cdk8s/agentplane:launcher_relay",
         "//cluster/cdk8s/agentplane:llm_ingress",
         "//cluster/cdk8s/agentplane:mcp_edge",
         "//cluster/cdk8s/agentplane:model_selections",
@@ -267,23 +298,37 @@ py_library(
         "//cluster/cdk8s/agentplane:runner_gateway_workload",
         "//cluster/cdk8s/agentplane:sandbox_controller",
         "//cluster/cdk8s/agentplane:sandbox_pod",
-        "//cluster/cdk8s/agentplane:session_dispatcher",
+        "//cluster/cdk8s/agentplane:service_database",
         "//cluster/cdk8s/agentplane:workload_certificate_admission",
         "//cluster/cdk8s/agentplane:workload_tls",
         "//cluster/cdk8s/cert_manager:cluster_ca",
+        "//cluster/cdk8s/kubevirt:virtual_machine",
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/cert_manager:bundle",
-        "//cluster/cdk8s/providers/cert_manager:cert_manager_bundle",
-        "//cluster/cdk8s/providers/cert_manager:cert_manager_certificate",
         "//cluster/cdk8s/providers/cert_manager:certificate",
-        "//cluster/cdk8s/providers/cert_manager:cluster_issuer",
+        "//cluster/cdk8s/providers/cert_manager:certificate_private_key",
         "//cluster/cdk8s/providers/cert_manager:clusterissuer",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
+        "//cluster/cdk8s/providers/kubevirt:virtualmachine",
         "//model_catalog:catalog",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
-        "@pypi//more_itertools",
+        "@pypi//protobuf",
         "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "fixture_finalization",
+    srcs = ["fixture_finalization.py"],
+    deps = [
+        ":dex",
+        ":fixture_chart",
+        ":rendered_fixture",
+        "//cluster/cdk8s/agentplane:environment",
+        "@pypi//cdk8s",
+        "@pypi//constructs",
     ],
 )
 
@@ -297,12 +342,12 @@ py_library(
         ":mcp_fixture_servers",
         ":mcp_servers",
         ":rendered_fixture",
-        "//agentplane:subjects",
-        "//agentplane/action_service/policies:resources",
         "//agentplane/mcp_edge:oauth_settings",
         "//agentplane/system_tests/k3s:namespaces",
         "//cluster/cdk8s/agentplane:actions",
         "//cluster/cdk8s/agentplane:environment",
+        "//cluster/cdk8s/providers/agentplane:policy_set",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
         "@pypi//bcrypt",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -334,102 +379,16 @@ py_library(
     name = "render_fixture",
     testonly = True,
     srcs = ["render_fixture.py"],
-    deps = [
-        ":fixture_chart",
-        ":rendered_fixture",
-        "//agentplane/system_tests/k3s:namespaces",
-    ],
-)
-
-py_binary(
-    name = "render_fixture_bin",
-    testonly = True,
-    main_module = "agentplane.system_tests.deployment.render_fixture",
-    deps = [":render_fixture"],
-)
-
-py_library(
-    name = "render_mcp_fixture",
-    testonly = True,
-    srcs = ["render_mcp_fixture.py"],
-    deps = [
-        ":dex",
-        ":fixture_chart",
-        ":mcp_fixture_chart",
-        ":render_fixture",
-        ":rendered_fixture",
-        "//agentplane/system_tests/k3s:namespaces",
-    ],
-)
-
-py_binary(
-    name = "render_mcp_fixture_bin",
-    testonly = True,
-    main_module = "agentplane.system_tests.deployment.render_mcp_fixture",
-    deps = [":render_mcp_fixture"],
-)
-
-# Each output has a separate action. Ordinary and VM renderers use the common chart; only the MCP
-# output depends on its fixture servers and Dex additions. Runtime values stay placeholders.
-genrule(
-    name = "render_local_model",
-    testonly = True,
-    outs = ["rendered/local-model.json"],
-    cmd = "JSII_NODE=$(execpath @nodejs_linux_amd64//:bin/node) K3S_FIXTURE_VARIANT=local-model K3S_FIXTURE_DIR=$(RULEDIR)/rendered $(execpath :render_fixture_bin)",
-    tools = [
-        ":render_fixture_bin",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
-    visibility = ["//agentplane/system_tests:__subpackages__"],
-)
-
-genrule(
-    name = "render_local_model_vm",
-    testonly = True,
-    outs = ["rendered/local-model-vm.json"],
-    cmd = "JSII_NODE=$(execpath @nodejs_linux_amd64//:bin/node) K3S_FIXTURE_VARIANT=local-model-vm K3S_FIXTURE_DIR=$(RULEDIR)/rendered $(execpath :render_fixture_bin)",
-    tools = [
-        ":render_fixture_bin",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
-    visibility = ["//agentplane/system_tests:__subpackages__"],
-)
-
-genrule(
-    name = "render_public_litellm",
-    testonly = True,
-    outs = ["rendered/public-litellm.json"],
-    cmd = "JSII_NODE=$(execpath @nodejs_linux_amd64//:bin/node) K3S_FIXTURE_VARIANT=public-litellm K3S_FIXTURE_DIR=$(RULEDIR)/rendered $(execpath :render_fixture_bin)",
-    tools = [
-        ":render_fixture_bin",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
-    visibility = ["//agentplane/system_tests:__subpackages__"],
-)
-
-genrule(
-    name = "render_local_model_mcp_fixtures",
-    testonly = True,
-    outs = ["rendered/local-model-mcp-fixtures.json"],
-    cmd = "JSII_NODE=$(execpath @nodejs_linux_amd64//:bin/node) K3S_FIXTURE_DIR=$(RULEDIR)/rendered $(execpath :render_mcp_fixture_bin)",
-    tools = [
-        ":render_mcp_fixture_bin",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
-    visibility = ["//agentplane/system_tests:__subpackages__"],
+    deps = [":rendered_fixture"],
 )
 
 py_library(
     name = "fixture_database",
     srcs = ["fixture_database.py"],
-    data = [
-        "bootstrap.sql",
-        "bootstrap_central_sampler.sql",
-        "postgres_entrypoint.sh",
-    ],
+    data = ["postgres_entrypoint.sh"],
     deps = [
         "//cluster/cdk8s:secret_ref",
-        "//cluster/cdk8s/agentplane:environment",
+        "//cluster/cdk8s/agentplane:service_database",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
@@ -437,50 +396,12 @@ py_library(
     ],
 )
 
-py_test(
-    name = "test_render_determinism",
-    size = "medium",
-    srcs = ["test_render_determinism.py"],
-    data = [
-        ":render_fixture_variants_for_test_bin",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
-    env = {
-        "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
-        "K3S_RENDERER_RLOCATION": "$(rlocationpath :render_fixture_variants_for_test_bin)",
-    },
-    deps = [
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_library(
-    name = "render_fixture_variants_driver",
-    testonly = True,
-    srcs = ["render_fixture_variants_driver.py"],
-    deps = [
-        ":render_fixture",
-        ":render_mcp_fixture",
-    ],
-)
-
-py_binary(
-    name = "render_fixture_variants_for_test_bin",
-    testonly = True,
-    main_module = "agentplane.system_tests.deployment.render_fixture_variants_driver",
-    deps = [":render_fixture_variants_driver"],
-)
-
 py_library(
     name = "dex",
     srcs = ["dex.py"],
     deps = [
-        "//agentplane/action_service:operator_oidc_settings",
         "//agentplane/app:action_federation_settings",
+        "//agentplane/identity/operator:settings",
         "//agentplane/system_tests/k3s:namespaces",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:pod_policy",
@@ -519,6 +440,7 @@ py_library(
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/k3s:pki_infrastructure",
         "//devinfra/testing:undeclared_outputs",
+        "@pypi//cryptography",
     ],
 )
 
@@ -527,6 +449,7 @@ py_library(
     testonly = True,
     srcs = ["process_traces.py"],
     deps = [
+        "//testing:threaded_http",
         "@pypi//grpcio",
         "@pypi//opentelemetry_proto",
         "@pypi//protobuf",
@@ -558,7 +481,7 @@ pkg_tar(
     name = "deletion_test_disk_bin",
     srcs = [
         ":deletion_test_runtime_file",
-        "//agentplane/cli:agentplane",
+        "//agentplane/cli/cmd:agentplane",
         "//agentplane/env/runtime/execution/cmd:agentplane-execution-service",
     ],
     mode = "0755",
@@ -606,17 +529,17 @@ py_test(
     srcs = ["test_pki_lifecycle.py"],
     data = [
         ":pki_lifecycle_images",
-        ":rendered/local-model.json",
         "//agentplane/crds",
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "//agentplane/system_tests/suites:probe_manifests.json",
         K3S_BINARY,
-        "@cert_manager_v1_21_2_release//file",
+        "@cert_manager_v1_21_3_release//file",
     ],
     env = {
         "K3S_BINARY_RLOCATION": "$(rlocationpath " + K3S_BINARY + ")",
-        "K3S_FIXTURE_RLOCATION": "$(rlocationpath :rendered/local-model.json)",
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:probe_manifests.json)",
         "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pki_lifecycle_images)",
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_2_release//file)",
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
         "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
     },
     exec_properties = K3S_EXEC_PROPERTIES,
@@ -650,19 +573,54 @@ py_test(
     ],
 )
 
-genrule(
-    name = "render_local_model_firecracker",
-    testonly = True,
-    outs = ["rendered/local-model-firecracker.json"],
-    cmd = "JSII_NODE=$(execpath @nodejs_linux_amd64//:bin/node) K3S_FIXTURE_VARIANT=local-model-firecracker K3S_FIXTURE_DIR=$(RULEDIR)/rendered $(execpath :render_fixture_bin)",
-    tools = [
-        ":render_fixture_bin",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
-    visibility = ["//agentplane/system_tests:__subpackages__"],
-)
-
 py_library(
     name = "svid_box",
     srcs = ["svid_box.py"],
+)
+
+py_library(
+    name = "local_models",
+    srcs = ["local_models.py"],
+    deps = [
+        "//agentplane/proto:session_pb2",
+        "//model_catalog:catalog",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_pytest_plugin",
+    srcs = ["test_pytest_plugin.py"],
+    deps = [
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "mcp_access",
+    srcs = ["mcp_access.py"],
+    deps = [
+        ":operator_tokens",
+        ":rendered_fixture",
+        "//agentplane/system_tests/driver:port_forward",
+        "//agentplane/system_tests/k3s:baseline",
+        "//agentplane/testing:tls",
+    ],
+)
+
+py_library(
+    name = "suite_deployment",
+    testonly = True,
+    srcs = ["suite_deployment.py"],
+    deps = [
+        ":fixture_chart",
+        ":fixture_database",
+        ":fixture_finalization",
+        ":rendered_fixture",
+        "//cluster/cdk8s/agentplane:service_database",
+    ],
 )

@@ -14,26 +14,29 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use analysis::analysis_inputs::{HostBehaviorKey, ProgramPremiseKey};
 use analysis::reports::spec_lint::{
     ChunkSpecLint, InconclusiveReason, InferableReason, InferenceVerdict, LintFinding, LintRule,
     LintedAnnotation, LoaderKeyUses, PurityHintOwner,
 };
+use analysis_vocabulary::inputs::{HostBehaviorKey, ProgramPremiseKey};
 use anyhow::{Context, Result, ensure};
 use clap::Args as ClapArgs;
+use command_output::write_report;
 use output_layout::SPEC_LINT_REPORT;
-use peel::{OutputFormat, print_report};
-use pipeline::{AnnotationProbe, AnnotationProbeRun, load_transform_spec_source};
+use peel::output_format::OutputFormat;
+use pipeline::{AnnotationProbe, AnnotationProbeRun};
 use serde::Serialize;
 use serde_json::Value;
 use spec::{MemberPurity, ReentryFreeOperation, TransformSpec};
+use std::io::Write;
 use transform_command::TransformArgs;
+use transform_inputs::load_transform_spec_source;
 
 use crate::validate::run_captured_pass;
 
 #[derive(Debug, ClapArgs)]
 pub struct SpecLintArgs {
-    /// The `--spec` / `--tree-config` / package-root flags of `debundle run`.
+    /// The `--spec` / `--tree-config` / package-root flags of `debundle-run`.
     #[command(flatten)]
     pub transform: TransformArgs,
 
@@ -221,14 +224,22 @@ impl ProbeTarget {
     }
 }
 
-pub fn run(args: SpecLintArgs) -> Result<()> {
+pub fn run(
+    stderr: &mut (dyn std::io::Write + Send),
+    args: SpecLintArgs,
+    output: &mut dyn Write,
+) -> Result<()> {
     let format = OutputFormat::resolve(args.format);
     if let Some(max_probes) = args.max_probes {
         ensure!(max_probes > 0, "--max-probes must be positive");
     }
-    let cli = args.transform.clone().resolve()?;
+    let cli = args.transform.context.clone().resolve()?;
     let spec = load_transform_spec_source(&cli.spec_source)?;
-    let pass = run_captured_pass(args.transform.clone())?;
+    let pass = run_captured_pass(
+        stderr,
+        args.transform.clone(),
+        selector_resolve::Elimination::Allowed,
+    )?;
     let reports: Vec<(String, ChunkSpecLint)> = pass.chunk_reports(SPEC_LINT_REPORT)?;
     if reports.is_empty()
         && let Some(error) = pass.error
@@ -308,9 +319,13 @@ pub fn run(args: SpecLintArgs) -> Result<()> {
         probes: Vec::new(),
     };
     if args.probe_analysis {
-        probe_annotations(&args, &cli, &spec, &mut report)?;
+        probe_annotations(stderr, &args, &cli, &spec, &mut report)?;
     }
-    print_report(&report, format, render_text).context("writing spec lint output")
+    write_report(&report, format, output, |report, out| {
+        out.push_str(&render_text(report)?);
+        Ok(())
+    })
+    .context("writing spec lint output")
 }
 
 /// The loader keys the spec sets to a value the loader closure accepts:
@@ -339,8 +354,9 @@ fn authored_loader_host_keys(host: &spec::HostBehavior) -> Vec<HostBehaviorKey> 
 /// some analysis consumed (an unconsumed one is already exact). A probed
 /// annotation's finding replaces its cheap lead.
 fn probe_annotations(
+    stderr: &mut (dyn std::io::Write + Send),
     args: &SpecLintArgs,
-    cli: &pipeline::TransformRequest,
+    cli: &transform_inputs::TransformRequest,
     spec: &TransformSpec,
     report: &mut SpecLintReport,
 ) -> Result<()> {
@@ -394,7 +410,9 @@ fn probe_annotations(
     let scratch = tempfile::tempdir().context("creating probe scratch dir")?;
     let baseline_root = scratch.path().join("baseline");
     let mut probed = Vec::new();
-    let baseline = match probe.run(probe.spec(), &baseline_root)? {
+    let baseline = match command_diagnostics::run(stderr, |diagnostics| {
+        probe.run(probe.spec(), &baseline_root, diagnostics)
+    })? {
         AnnotationProbeRun::Accepted => Some(report_tree(&baseline_root)?),
         AnnotationProbeRun::Rejected(error) | AnnotationProbeRun::Inconclusive(error) => {
             let error = format!("{error:#}");
@@ -419,7 +437,9 @@ fn probe_annotations(
             }
             let root = scratch.path().join(format!("probe-{index}"));
             let started = Instant::now();
-            let verdict = match probe.run(&target.withhold(probe.spec())?, &root)? {
+            let verdict = match command_diagnostics::run(stderr, |diagnostics| {
+                probe.run(&target.withhold(probe.spec())?, &root, diagnostics)
+            })? {
                 AnnotationProbeRun::Accepted if report_tree(&root)? == baseline => {
                     Some(InferenceVerdict::Inferable {
                         reason: InferableReason::WithheldRunUnchanged,
@@ -541,53 +561,20 @@ fn report_tree(root: &Path) -> Result<BTreeMap<PathBuf, String>> {
     Ok(files)
 }
 
-/// The snake_case spelling a serialized key carries.
-fn snake(value: &impl Serialize) -> String {
-    serde_json::to_string(value).unwrap_or_default()
-}
-
-fn render_text(report: &SpecLintReport, out: &mut String) {
+fn render_text(report: &SpecLintReport) -> Result<String> {
+    let mut out = String::new();
     for finding in &report.findings {
         let (severity, verdict) = match &finding.verdict {
             InferenceVerdict::Inferable { reason } => (
                 "warning",
                 format!(
                     "inferable ({}); remove it in a reviewed spec edit and revalidate",
-                    match reason {
-                        InferableReason::NoSequencedEdge => "no sequenced edge joins the endpoints",
-                        InferableReason::SummarizedEndpoints =>
-                            "the endpoints' summarized effects touch disjoint cells",
-                        InferableReason::NoAdmissionViolation =>
-                            "the chunk has no violation to override",
-                        InferableReason::WithheldRunUnchanged =>
-                            "withholding it alone leaves every report unchanged",
-                        InferableReason::NeverConsumed => "no analysis consumed it",
-                    }
+                    reason.explanation()
                 ),
             ),
-            InferenceVerdict::Inconclusive { reason } => (
-                "note",
-                format!(
-                    "inconclusive ({})",
-                    match reason {
-                        InconclusiveReason::PurityClassification { .. } =>
-                            "the binding classifies without the hint; other consumers of the \
-                             hint were not probed"
-                                .to_owned(),
-                        InconclusiveReason::BaselineNotAccepted { error } =>
-                            format!("the probe baseline was not accepted: {error}"),
-                        InconclusiveReason::ProbeFailed { error } =>
-                            format!("the withheld run failed to run: {error}"),
-                        InconclusiveReason::NotProbed =>
-                            "not probed: --max-probes reached".to_owned(),
-                        InconclusiveReason::Consumed =>
-                            "consumed by the analysis; --probe-analysis decides whether it is needed"
-                                .to_owned(),
-                        InconclusiveReason::UnlintedChunks =>
-                            "some chunk was not linted, so its uses are unknown".to_owned(),
-                    }
-                ),
-            ),
+            InferenceVerdict::Inconclusive { reason } => {
+                ("note", format!("inconclusive ({})", reason.explanation()))
+            }
         };
         let subject = match &finding.annotation {
             LintedAnnotation::PurityHint {
@@ -607,21 +594,17 @@ fn render_text(report: &SpecLintReport, out: &mut String) {
                 check,
             } => format!("admission override `{check}` at {spec_location}"),
             LintedAnnotation::LoaderHostBehavior { key } => {
-                format!("`host_behavior` loader key {}", snake(key))
+                format!("`host_behavior` loader key {}", serde_json::to_string(key)?)
             }
             LintedAnnotation::LoaderProgramPremise { key } => {
-                format!("`program_premises` loader key {}", snake(key))
+                format!("`program_premises` loader key \"{key}\"")
             }
             LintedAnnotation::TrustedDataflowSummaries { spec_location } => {
                 format!("`trusted_dataflow_summaries` at {spec_location}")
             }
-            LintedAnnotation::ReentryFreeOperation { operation } => format!(
-                "`host_behavior.reentry_free_operations` entry `{}`",
-                serde_json::to_value(operation)
-                    .ok()
-                    .and_then(|value| value.as_str().map(str::to_owned))
-                    .unwrap_or_default()
-            ),
+            LintedAnnotation::ReentryFreeOperation { operation } => {
+                format!("`host_behavior.reentry_free_operations` entry `{operation}`")
+            }
             LintedAnnotation::CommutingStatements {
                 spec_location,
                 a,
@@ -671,4 +654,5 @@ fn render_text(report: &SpecLintReport, out: &mut String) {
         );
     }
     let _ = writeln!(out, "{} finding(s)", report.findings.len());
+    Ok(out)
 }

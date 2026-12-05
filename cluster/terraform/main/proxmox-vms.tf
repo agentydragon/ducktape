@@ -9,7 +9,7 @@ locals {
 # Bootstrap NixOS qcow2 image — minimal SSH-able image for initial VM provisioning.
 # Only rebuilt when rebuild_image=true. After boot, nixos-rebuild deploys the full config.
 module "wyrm2_image" {
-  source        = "../../../terraform/modules/nixos-image"
+  source        = "../../../tf/modules/nixos-image"
   flake_target  = "bootstrap"
   proxmox_host  = var.proxmox_node_name
   repo_root     = local.repo_root
@@ -127,7 +127,7 @@ resource "proxmox_virtual_environment_vm" "wyrm2" {
   # virtio-gl (VirGL): guest GL runs on atlas's iGPU, so Mutter composites
   # with GPU acceleration even when the NVIDIA GPUs are locked up or display-
   # less (plain virtio fell back to llvmpipe → choppy SPICE audio — see
-  # nix/debug/wyrm2/spice_audio/README.md).
+  # nix/debug/wyrm2/spice/audio/README.md).
   vga {
     type   = "virtio-gl"
     memory = 256
@@ -172,7 +172,7 @@ resource "proxmox_virtual_environment_vm" "wyrm2" {
     interface    = "virtio1"
     iothread     = true
     discard      = "on"
-    size         = 500
+    size         = 600
     backup       = false
     replicate    = false
     file_format  = "raw"
@@ -255,7 +255,7 @@ resource "proxmox_virtual_environment_vm" "wyrm2" {
     interface    = "virtio12"
     iothread     = true
     discard      = "on"
-    size         = 150
+    size         = 600
     serial       = "piraeus-ssd"
     backup       = false
     replicate    = false

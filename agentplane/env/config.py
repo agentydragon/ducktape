@@ -5,9 +5,20 @@ from pathlib import Path
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
-from agentplane.environment_runtime_transport.config import Security
+from agentplane.net.peertls.config import Security
 
 CONFIG_DIRECTORY = "/run/agentplane/config"
 CONFIG_FILE = f"{CONFIG_DIRECTORY}/environment-runtime.json"
@@ -16,6 +27,8 @@ CA_BUNDLE = Path("/run/agentplane/trust/ca-certificates.crt")
 JAVA_TRUST_STORE = "/run/agentplane/trust/ca-certificates.p12"
 # Bound millisecond values before the Go loader converts them to signed nanosecond durations.
 _MAX_DURATION_MS = (2**63 - 1) // 1_000_000
+# Systemd takes an unsigned microsecond quota per second.
+_MAX_SYSTEMD_CPU_QUOTA_MICROS = (2**64 - 1) // 10
 
 
 class _RuntimeConfigModel(BaseModel):
@@ -77,7 +90,7 @@ class EnvironmentRuntimeControl(_RuntimeConfigModel):
 class ResourceLimits(_RuntimeConfigModel):
     """A cgroup-v2 budget; CPU quota is per fixed 100,000 microsecond period."""
 
-    cpu_quota_micros: int = Field(gt=0)
+    cpu_quota_micros: int = Field(gt=0, le=_MAX_SYSTEMD_CPU_QUOTA_MICROS)
     memory_max_bytes: int = Field(gt=0)
     pids_max: int = Field(gt=0)
     read_bps: int = Field(gt=0)
@@ -99,6 +112,7 @@ class GuestResources(_RuntimeConfigModel):
     aggregate: ResourceLimits
     process: ResourceLimits
     executor: ResourceLimits | None = None
+    executor_workload: ResourceLimits | None = None
 
     @model_validator(mode="after")
     def internally_consistent(self) -> GuestResources:
@@ -114,15 +128,19 @@ class GuestResources(_RuntimeConfigModel):
             raise ValueError("aggregate CPU quota must not exceed service CPU quota")
         if self.aggregate.pids_max > self.service_pids_max:
             raise ValueError("aggregate PID max must not exceed service PID max")
-        if self.executor is not None:
-            if self.executor.memory_max_bytes > self.service_memory_high_bytes - self.aggregate.memory_max_bytes:
-                raise ValueError("harness and executor memory caps must fit below service memory high")
-            if self.executor.pids_max >= self.service_pids_max - self.aggregate.pids_max:
-                raise ValueError(
-                    "harness and executor PID caps must leave room for Environment Runtime and supervisors"
-                )
-            if self.executor.cpu_quota_micros > self.service_cpu_quota_micros:
-                raise ValueError("executor CPU quota must fit within Environment Runtime service quota")
+        memory_headroom = self.service_memory_high_bytes - self.aggregate.memory_max_bytes
+        pids_headroom = self.service_pids_max - self.aggregate.pids_max
+        for name, limits in (("executor", self.executor), ("executor workload", self.executor_workload)):
+            if limits is None:
+                continue
+            if limits.memory_max_bytes > memory_headroom:
+                raise ValueError(f"{name} memory cap must fit within remaining service memory high")
+            if limits.pids_max >= pids_headroom:
+                raise ValueError(f"{name} PID cap must leave room for Environment Runtime and supervisors")
+            if limits.cpu_quota_micros > self.service_cpu_quota_micros:
+                raise ValueError(f"{name} CPU quota must fit within Environment Runtime service quota")
+            memory_headroom -= limits.memory_max_bytes
+            pids_headroom -= limits.pids_max
         if self.process.memory_max_bytes > self.aggregate.memory_max_bytes:
             raise ValueError("process memory max must not exceed aggregate memory max")
         if self.process.cpu_quota_micros > self.aggregate.cpu_quota_micros:
@@ -172,8 +190,98 @@ class Harness(_RuntimeConfigModel):
         return value
 
 
+CodexScalar = StrictBool | StrictInt | StrictFloat | StrictStr
+CodexConfigValue = CodexScalar | list[CodexScalar]
+
+
+class Codex(Harness):
+    config: Mapping[str, CodexConfigValue] | None = Field(
+        default=None,
+        description=(
+            "Codex config keys, as dotted paths to scalars or arrays of scalars, passed as `-c` overrides to the "
+            "shared app-server. Keys Agentplane sets itself are rejected at startup."
+        ),
+    )
+    turn_diff_notifications: bool | None = Field(
+        default=None,
+        description="Receive aggregate turn diff notifications on the shared app-server connection; omitted disables them.",
+    )
+
+
+class NativeExecutionLimits(_RuntimeConfigModel):
+    max_sessions: int | None = Field(default=None, gt=0)
+    max_processes_per_session: int | None = Field(default=None, gt=0)
+    max_files_per_session: int | None = Field(default=None, gt=0)
+    max_writes_per_process: int | None = Field(default=None, gt=0)
+    max_processes: int | None = Field(default=None, gt=0)
+    max_output_bytes_per_process: int | None = Field(default=None, gt=0)
+    max_output_bytes: int | None = Field(default=None, gt=0)
+    max_writes: int | None = Field(default=None, gt=0)
+    max_read_bytes: int | None = Field(default=None, gt=0)
+    max_stdin_queue_bytes_per_process: int | None = Field(default=None, gt=0)
+    max_stdin_queue_bytes: int | None = Field(default=None, gt=0)
+    max_stdin_queue_chunks_per_process: int | None = Field(default=None, gt=0)
+    session_retention_seconds: int | None = Field(default=None, gt=0)
+    process_retention_seconds: int | None = Field(default=None, gt=0)
+
+
+class CodexProtocolLimits(_RuntimeConfigModel):
+    max_message_bytes: int | None = Field(default=None, gt=0)
+    max_concurrent_requests: int | None = Field(default=None, gt=0)
+    max_open_files: int | None = Field(default=None, gt=0)
+    max_buffered_http_bytes: int | None = Field(default=None, gt=0)
+    max_walk_depth: int | None = Field(default=None, gt=0)
+    max_walk_directories: int | None = Field(default=None, gt=0)
+    max_walk_entries: int | None = Field(default=None, gt=0)
+    max_walk_response_bytes: int | None = Field(default=None, gt=0)
+    max_discovery_roots: int | None = Field(default=None, gt=0)
+    max_discovery_depth: int | None = Field(default=None, gt=0)
+    max_discovery_directories: int | None = Field(default=None, gt=0)
+    max_discovery_entries: int | None = Field(default=None, gt=0)
+    max_discovery_file_bytes: int | None = Field(default=None, gt=0)
+    max_discovery_bundle_bytes: int | None = Field(default=None, gt=0)
+    max_read_file_bytes: int | None = Field(default=None, gt=0)
+    max_read_directory_entries: int | None = Field(default=None, gt=0)
+
+
+class ExecutionLimits(_RuntimeConfigModel):
+    native: NativeExecutionLimits | None = None
+    codex: CodexProtocolLimits | None = None
+
+
+class CompanionExecutorOwner(_RuntimeConfigModel):
+    kind: Literal["companion"] = "companion"
+    socket: str
+
+    @field_validator("socket")
+    @classmethod
+    def absolute_socket(cls, value: str) -> str:
+        if not Path(value).is_absolute():
+            raise ValueError("companion ownership socket must be absolute")
+        return value
+
+
+class SystemdExecutorOwner(_RuntimeConfigModel):
+    kind: Literal["systemd"] = "systemd"
+
+
 class Executor(_RuntimeConfigModel):
     url: str
+    owner: Annotated[CompanionExecutorOwner | SystemdExecutorOwner, Field(discriminator="kind")]
+    placement: Literal["direct", "systemd"]
+    implementation: Literal["native", "codex"] = "native"
+    limits: ExecutionLimits | None = None
+
+    @model_validator(mode="after")
+    def valid_execution(self) -> Self:
+        if self.implementation == "codex" and self.limits is not None:
+            raise ValueError("execution limits require the native implementation")
+        if self.placement == "systemd":
+            if self.implementation != "native":
+                raise ValueError("systemd executor placement requires the native implementation")
+            if not isinstance(self.owner, SystemdExecutorOwner):
+                raise ValueError("systemd executor placement requires a systemd owner")
+        return self
 
     @field_validator("url")
     @classmethod
@@ -195,42 +303,37 @@ class Executor(_RuntimeConfigModel):
         return value
 
 
-class ContainerExecutor(Executor):
-    socket: str
-
-    @field_validator("socket")
-    @classmethod
-    def absolute_socket(cls, value: str) -> str:
-        if not Path(value).is_absolute():
-            raise ValueError("container executor socket must be absolute")
-        return value
-
-
-class VMExecutor(Executor):
-    """Loopback exec-server endpoint supervised by the guest systemd manager."""
-
-
-class PodEnvironment(_RuntimeConfigModel):
-    kind: Literal["pod"] = "pod"
+class PID1Environment(_RuntimeConfigModel):
     supervision: Literal["pid1"]
-    executor: ContainerExecutor | None = None
+    executor: Executor | None = None
+
+    @model_validator(mode="after")
+    def valid_executor_owner(self) -> Self:
+        if self.executor is not None and not isinstance(self.executor.owner, CompanionExecutorOwner):
+            raise ValueError("PID 1 environment supervision requires a companion executor owner")
+        return self
 
 
-class VMEnvironment(_RuntimeConfigModel):
-    kind: Literal["vm"] = "vm"
+class SystemdEnvironment(_RuntimeConfigModel):
+    supervision: Literal["systemd"]
     resources: GuestResources
     console_autologin: bool = False
     agent_uid: int = Field(ge=1, le=4_294_967_295)
     agent_gid: int = Field(ge=1, le=4_294_967_295)
     block_devices: Sequence[str] = Field(min_length=1)
-    executor: VMExecutor | None = None
+    executor: Executor | None = None
 
     @model_validator(mode="after")
-    def valid_supervision(self) -> VMEnvironment:
+    def valid_supervision(self) -> SystemdEnvironment:
         if any(not Path(path).is_absolute() for path in self.block_devices):
             raise ValueError("block-device paths must be absolute")
+        if self.executor is not None and not isinstance(self.executor.owner, SystemdExecutorOwner):
+            raise ValueError("systemd environment supervision requires a systemd executor owner")
         if (self.executor is None) != (self.resources.executor is None):
             raise ValueError("executor endpoint and resource budget must be supplied together")
+        systemd_placement = self.executor is not None and self.executor.placement == "systemd"
+        if systemd_placement != (self.resources.executor_workload is not None):
+            raise ValueError("systemd executor placement and executor workload budget must be supplied together")
         return self
 
 
@@ -253,7 +356,11 @@ class CodexReadiness(_RuntimeConfigModel):
 class Configuration(_RuntimeConfigModel):
     """All Environment Runtime policy supplied by its template, separate from Sandbox launch identity."""
 
-    version: Literal[2]
+    version: Literal[3]
+    log_level: Literal["debug", "info", "warn", "error"] | None = Field(
+        default=None,
+        description="Runtime log threshold; omission keeps info. Debug includes journal failure caller stacks.",
+    )
     session_reconcile_concurrency: int | None = Field(
         default=None,
         gt=0,
@@ -271,9 +378,9 @@ class Configuration(_RuntimeConfigModel):
     environment_runtime_environment: EnvironmentVariables = Field(default_factory=EnvironmentVariables)
     harness_environment: EnvironmentVariables
     claude: Harness | None = None
-    codex: Harness | None = None
+    codex: Codex | None = None
     codex_readiness: CodexReadiness | None = None
-    environment: Annotated[PodEnvironment | VMEnvironment, Field(discriminator="kind")]
+    environment: Annotated[PID1Environment | SystemdEnvironment, Field(discriminator="supervision")]
     debug_checkpoint: DebugCheckpoint | None = None
 
     @model_validator(mode="after")

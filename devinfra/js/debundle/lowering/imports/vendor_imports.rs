@@ -9,13 +9,12 @@
 
 use source_identity::{ChunkId, ChunkTable};
 use vendor::{
-    DeferredImport, IdentRewriteTarget, MaterializedOutputChunkIndex, VendorImportAction,
-    VendorImportRewrites, VendorResolutionPlan, bundled_facade_import_source,
-    resolve_partial_swap_import_target,
+    DeferredImport, MaterializedOutputChunkIndex, VendorImportAction, VendorImportRewrites,
+    VendorResolutionPlan, bundled_facade_import_source, resolve_partial_swap_import_target,
 };
 
 use artifact::ArtifactIndexes;
-use frontend_elaboration::source_ast::{RuntimeImportInfo, RuntimeImportKind};
+use selector_ownership::source_ast::{RuntimeImportInfo, RuntimeImportKind};
 use std::collections::BTreeMap;
 use swc_ecma_ast::*;
 
@@ -48,19 +47,12 @@ pub(crate) struct VendorReimportOracle<'a> {
 }
 
 impl<'a> VendorReimportOracle<'a> {
-    /// `None` when the plan carries no partial / bundled swaps and no
-    /// boundary renames — classification would never fire. (Full-swap
-    /// marks are covered: every `swap` mark contributes a
-    /// boundary-rename plan entry.)
     pub(crate) fn new(
         plan: &'a VendorResolutionPlan,
         chunk_table: &'a ChunkTable,
         references: &'a ArtifactIndexes,
     ) -> Option<Self> {
-        if !plan.has_partial_swaps()
-            && !plan.has_bundled_partial_swaps()
-            && !plan.has_boundary_renames()
-        {
+        if !plan.rewrites_imports() {
             return None;
         }
         Some(Self {
@@ -69,6 +61,30 @@ impl<'a> VendorReimportOracle<'a> {
             references,
             materialized_index: MaterializedOutputChunkIndex::build(chunk_table),
         })
+    }
+
+    /// Apply the same plan-driven import surgery to source declarations
+    /// carried by a moved atomic group, after their URLs and local names have
+    /// been rewritten for the materialized destination.
+    pub(crate) fn rewrite_peeled_imports(
+        &self,
+        body: &mut Vec<ModuleItem>,
+        source_chunk_id: ChunkId,
+        target_file: &str,
+        references_by_symbol: &mut BTreeMap<(ChunkId, String), usize>,
+    ) {
+        let rewrites = vendor::rewrite_peeled_module_imports(
+            body,
+            source_chunk_id,
+            target_file,
+            self.plan,
+            self.references,
+            self.chunk_table,
+            &self.materialized_index,
+        );
+        for (key, count) in rewrites {
+            *references_by_symbol.entry(key).or_insert(0) += count;
+        }
     }
 
     /// Classify one runtime re-import by the chunk its source directive
@@ -119,14 +135,8 @@ pub(crate) struct PlannedVendorReimports<'a> {
     /// External package / facade import decls replacing claimed
     /// re-imports; appended to the runtime re-import block.
     pub(crate) external_imports: Vec<ModuleItem>,
-    /// Body replacements for member-access / named-rename claimed
-    /// bindings, applied by `PartialSwapIdentRewriter` after the sealed
-    /// rename application (like the runtime-URL rewrite).
-    pub(crate) body_rewrites: BTreeMap<Id, IdentRewriteTarget>,
-    /// Whole-import replacements already counted at construction
-    /// (namespace / default / named-without-alias kinds), summed into
-    /// the manifest's per-symbol `references_rewritten`.
-    pub(crate) references_rewritten: BTreeMap<(ChunkId, String), usize>,
+    /// Direct import counts and body replacements collected from the same directives.
+    pub(crate) rewrites: VendorImportRewrites,
 }
 
 pub(crate) fn plan_vendor_reimports<'a>(
@@ -140,14 +150,12 @@ pub(crate) fn plan_vendor_reimports<'a>(
         retained: BTreeMap::new(),
         imported_overrides: BTreeMap::new(),
         external_imports: Vec::new(),
-        body_rewrites: BTreeMap::new(),
-        references_rewritten: BTreeMap::new(),
+        rewrites: VendorImportRewrites::default(),
     };
     let Some(oracle) = oracle else {
         planned.retained = needed;
         return planned;
     };
-    let mut rewrites = VendorImportRewrites::default();
     for (local_id, info) in needed {
         let (chunk, chunk_export, action) =
             match oracle.classify(info, source_chunk_id, source_entry_file) {
@@ -176,7 +184,8 @@ pub(crate) fn plan_vendor_reimports<'a>(
                 }
             };
         planned.external_imports.extend(
-            rewrites
+            planned
+                .rewrites
                 .materialize(action, local_id, chunk, chunk_export, |path| {
                     bundled_facade_import_source(
                         oracle.chunk_table,
@@ -189,7 +198,5 @@ pub(crate) fn plan_vendor_reimports<'a>(
                 .map(DeferredImport::into_module_item),
         );
     }
-    planned.body_rewrites = rewrites.body_rewrites;
-    planned.references_rewritten = rewrites.references_rewritten;
     planned
 }

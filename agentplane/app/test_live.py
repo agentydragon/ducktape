@@ -5,6 +5,7 @@ import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 import grpc
 import httpx
@@ -19,24 +20,26 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from agentplane.app.testing.egress_proxy import FakeEgressAdmin, decision
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
-from agentplane.app.testing.runner_gateway import APP, DISPATCHER_AUDIENCE, GATEWAY, GATEWAY_AUDIENCE
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.egress import egress_admin_pb2, egress_admin_pb2_grpc
+from agentplane.egress.api.admin import egress_admin_pb2, egress_admin_pb2_grpc
 from agentplane.grpc.serving import serving
-from agentplane.history_service.client import HistoryServiceClient
+from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.runner_gateway.testing.gateway_process import GatewayProcess, run_gateway
-from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND
+from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
+from agentplane.proto import identity_pb2, session_pb2
+from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND, SANDBOXES_PLURAL
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
-from agentplane.subjects import ServiceAccountRef
+from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess, run_gateway
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
-# gazelle:include_dep //agentplane/app:integration_fixtures
-pytest_plugins = ("agentplane.app.integration_fixtures",)
+# gazelle:include_dep //agentplane/app/testing:integration_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
 @pytest.fixture
-async def seeded(namespace: SandboxNamespace) -> None:
+async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControllers) -> None:
     runner, _ = await namespace.runner("runner-1")
     await namespace.core_v1.create_namespaced_service_account(
         namespace.name,
@@ -56,9 +59,15 @@ async def seeded(namespace: SandboxNamespace) -> None:
         ),
     )
     await namespace.sandbox("shelved", running=False)
-    await namespace.egress_policy_set("github", [{"hosts": ["api.github.com"], "methods": ["GET"]}])
-    await namespace.policy_binding("runner-1-picked", subject=namespace.account("runner-1"), policy_sets=["github"])
-    await namespace.policy_binding("elsewhere", subject=namespace.account("shelved"), policy_sets=["github"])
+    policy = await policy_controllers.serving(namespace.name)
+    async with policy.client(POLICY_MANAGER_URI) as manager:
+        await manager.create_policy_set(
+            "github", {"rules": [{"type": "egress", "hosts": ["api.github.com"], "methods": ["GET"]}]}
+        )
+        for name, account in (("runner-1-picked", "runner-1"), ("elsewhere", "shelved")):
+            await manager.create_policy_binding(
+                name, {"subject": {"namespace": namespace.name, "name": account}, "policySets": ["github"]}
+            )
 
 
 @pytest.fixture
@@ -94,29 +103,17 @@ async def app_config(
 
 @pytest.fixture
 async def gateway_service(
-    namespace: SandboxNamespace, api_server: KubernetesApiServer, dispatcher_database_url: str, tmp_path: Path
+    namespace: SandboxNamespace,
+    api_server: KubernetesApiServer,
+    policy_controllers: PolicyControllers,
+    dispatcher_database_url: str,
 ) -> AsyncIterator[GatewayProcess]:
-    workload = ServiceAccountRef(namespace=namespace.name, name=GATEWAY.name)
-    gateway_token_file = tmp_path / "runner-gateway-token"
-    gateway_token_file.write_text(await api_server.workload_token(workload, [GATEWAY_AUDIENCE]))
     async with run_gateway(
         api_server.kubeconfig,
         database_url=dispatcher_database_url,
-        namespace=namespace.name,
-        dispatcher_callers=(APP,),
-        gateway_callers=(APP, workload),
-        workload=workload,
-        environment_readers=(APP,),
-        dispatcher_audience=DISPATCHER_AUDIENCE,
-        gateway_audience=GATEWAY_AUDIENCE,
-        runner_proxy_token_file=gateway_token_file,
+        policy_controller=await policy_controllers.serving(namespace.name),
     ) as service:
         yield service
-
-
-@pytest.fixture
-def namespace_gateway(gateway_service: GatewayProcess, app_token_file: Path) -> GatewayAccess:
-    return GatewayAccess(gateway_service.target, app_token_file, gateway_service.client_tls)
 
 
 async def _watch_results(response: httpx.Response) -> AsyncIterator[dict[str, object]]:
@@ -128,6 +125,13 @@ async def _watch_results(response: httpx.Response) -> AsyncIterator[dict[str, ob
             if not isinstance(result, dict):
                 raise AssertionError(f"watch returned an invalid result envelope: {envelope!r}")
             yield result
+
+
+async def _wait_updates_connected(stream: AsyncIterator[dict[str, object]], *, connected: bool) -> dict[str, object]:
+    async for result in stream:
+        if result["updatesConnected"] is connected:
+            return result
+    raise AssertionError(f"watch ended before updatesConnected became {connected}")
 
 
 async def test_the_streams_need_a_caller(app: AppProcess) -> None:
@@ -144,33 +148,58 @@ async def test_the_streams_need_a_caller(app: AppProcess) -> None:
             assert (await unauthenticated.get(route)).status_code == 401
 
 
-async def test_environment_thread_rpc_reports_history_unavailable(
+async def test_history_summary_watch_does_not_create_app_thread_metadata(
+    http: httpx.AsyncClient, event_logs: SessionHistory
+) -> None:
+    async with (
+        asyncio.timeout(10),
+        http.stream(
+            "GET", "/upstream/history/v1/session-summaries:watch", headers={"Accept": "application/x-ndjson"}
+        ) as response,
+    ):
+        stream = _watch_results(response)
+        assert await anext(stream) == {"changed": {}}
+        thread_id = uuid4()
+        await event_logs.seed("runner-1", str(thread_id))
+        assert await anext(stream) == {"changed": {}}
+
+        summary = await http.get(f"/upstream/history/v1/sessions/{thread_id}/summary")
+        assert summary.status_code == 200, summary.text
+        metadata = await http.get(f"/upstream/app/v1/threads/{thread_id}")
+        assert metadata.status_code == 404
+        page = (await http.get("/upstream/app/v1/threads")).json()
+        assert page["threads"] == []
+
+        await ThreadHTTP(http).rename(thread_id, "Explicit App metadata")
+        page = (await http.get("/upstream/app/v1/threads")).json()
+        assert [thread["threadId"] for thread in page["threads"]] == [str(thread_id)]
+
+
+async def test_thread_metadata_list_does_not_depend_on_history(
     db_url: str,
-    history_client: HistoryServiceClient,
+    history_service: GoHistoryService,
     namespace: SandboxNamespace,
     api_server: KubernetesApiServer,
     app_config: dict[str, object],
     refused_address: str,
-    namespace_gateway: GatewayAccess,
+    gateway_access: GatewayAccess,
 ) -> None:
     async with (
         app_process(
             db_url,
-            history_client,
+            history_service,
             sandboxes=SandboxesAccess(api_server.kubeconfig, namespace.name),
-            gateway=namespace_gateway,
+            gateway=gateway_access,
             config=app_config | {"history_service_target": refused_address, "history_service_request_timeout_s": 0.5},
         ) as app,
         httpx.AsyncClient(base_url=app.url, cookies=app.cookies, headers={"Origin": app.url}) as http,
         asyncio.timeout(10),
     ):
-        environments = await http.get("/upstream/environments/v1/environments", params={"limit": 100})
-        assert environments.status_code == 200, environments.text
-        uid = next(
-            item["target"]["uid"] for item in environments.json()["items"] if item["target"]["name"] == "runner-1"
-        )
-        response = await http.get("/upstream/app/v1/threads", params={"sandbox_uid": uid})
-        assert response.status_code == 503, response.text
+        thread_id = uuid4()
+        await ThreadHTTP(http).rename(thread_id, "Metadata without History")
+        response = await http.get("/upstream/app/v1/threads")
+        assert response.status_code == 200, response.text
+        assert [thread["threadId"] for thread in response.json()["threads"]] == [str(thread_id)]
 
 
 async def test_thread_metadata_watch_follows_replica_commits(
@@ -178,17 +207,19 @@ async def test_thread_metadata_watch_follows_replica_commits(
     namespace: SandboxNamespace,
     event_logs: SessionHistory,
     db_url: str,
-    history_client: HistoryServiceClient,
+    history_service: GoHistoryService,
     api_server: KubernetesApiServer,
     app_config: dict[str, object],
-    namespace_gateway: GatewayAccess,
+    gateway_access: GatewayAccess,
+    session_dispatcher: SessionDispatcherClient,
+    policy_controllers: PolicyControllers,
 ) -> None:
     async with (
         app_process(
             db_url,
-            history_client,
+            history_service,
             sandboxes=SandboxesAccess(api_server.kubeconfig, namespace.name),
-            gateway=namespace_gateway,
+            gateway=gateway_access,
             config=app_config,
         ) as replica,
         httpx.AsyncClient(base_url=replica.url, cookies=replica.cookies, headers={"Origin": replica.url}) as other,
@@ -204,12 +235,54 @@ async def test_thread_metadata_watch_follows_replica_commits(
             initial = await anext(stream)
             assert initial["changed"] == {}
             assert initial["updatesConnected"] is True
-            # A Thread of a Sandbox without a Pod archives without asking a runner.
             thread_id = await event_logs.seed("shelved", "test-global-thread")
-            assert (await anext(stream))["changed"] == {}
-            await store.wait(thread_id)
+            controller = await policy_controllers.serving(namespace.name)
+            identity = await controller.create_identity("test-archive-identity", "Test archive execution Identity")
+            sandbox = await namespace.patch_status(SANDBOXES_PLURAL, "shelved", {"stopStage": "Stopped"})
+            await namespace.patch(
+                SANDBOXES_PLURAL, "shelved", {"spec": {"identity": {"name": "test-archive-identity"}}}
+            )
+            await session_dispatcher.unary(
+                session_dispatcher.stub.CreateSession,
+                session_dispatcher_pb2.CreateSessionRequest(
+                    session_id=str(thread_id),
+                    identity=identity_pb2.Identity(name=identity.identity.name, uid=identity.identity.uid),
+                    spec=session_pb2.SessionSpec(
+                        placement=session_pb2.SessionPlacement(
+                            environment_hosted=session_pb2.EnvironmentHostedPlacement(
+                                environment=session_pb2.ExactEnvironment(
+                                    name="shelved", uid=sandbox["metadata"]["uid"]
+                                ),
+                                harness=session_pb2.HARNESS_CODEX,
+                            )
+                        ),
+                        cwd="/test-workspace",
+                        model="test-model",
+                    ),
+                ),
+            )
+            # Archiving requires the Dispatcher's confirmed suspension, even with no Runtime Pod.
+            activity_watch = session_dispatcher.stub.WatchSessions(session_dispatcher_pb2.WatchSessionsRequest())
+            try:
+                async for frame in activity_watch:
+                    if frame.session.session_id == str(thread_id) and frame.session.status.activity.HasField(
+                        "environment_down"
+                    ):
+                        assert (
+                            frame.session.status.activity.environment_down.cause
+                            == session_dispatcher_pb2.SessionActivity.EnvironmentDown.SUSPENDED
+                        )
+                        break
+                else:
+                    raise AssertionError("Dispatcher activity watch ended before confirming suspension")
+            finally:
+                activity_watch.cancel()
             page = (await http.get("/upstream/app/v1/threads", params={"include_archived": "true"})).json()
-            assert [thread["threadId"] for thread in page["threads"]] == [str(thread_id)]
+            assert page["threads"] == []
+            await store.rename(thread_id, "Added in another app replica")
+            assert (await anext(stream))["changed"] == {}
+            page = (await http.get("/upstream/app/v1/threads", params={"include_archived": "true"})).json()
+            assert page["threads"][0]["threadId"] == str(thread_id)
             await store.rename(thread_id, "Renamed in another app replica")
             assert (await anext(stream))["changed"] == {}
             page = (await http.get("/upstream/app/v1/threads", params={"include_archived": "true"})).json()
@@ -222,11 +295,13 @@ async def test_thread_metadata_watch_follows_replica_commits(
 
 
 async def test_thread_metadata_list_returns_newest_page_and_archived_count(
-    http: httpx.AsyncClient, event_logs: SessionHistory, store: ThreadHTTP
+    http: httpx.AsyncClient, store: ThreadHTTP
 ) -> None:
-    oldest, middle, newest = [await event_logs.seed("runner-1", f"test-window-thread-{n}") for n in range(3)]
-    for thread_id in (oldest, middle, newest):
-        await store.wait(thread_id)
+    oldest, middle, newest = uuid4(), uuid4(), uuid4()
+    for thread_id, name in zip(
+        (oldest, middle, newest), ("Oldest metadata", "Middle metadata", "Newest metadata"), strict=True
+    ):
+        await store.rename(thread_id, name)
     page = (await http.get("/upstream/app/v1/threads", params={"limit": 1})).json()
     assert ([thread["threadId"] for thread in page["threads"]], bool(page["nextPageToken"])) == ([str(newest)], True)
     assert page.get("archivedCount", 0) == 0
@@ -237,21 +312,20 @@ async def test_thread_metadata_list_returns_newest_page_and_archived_count(
 
 
 async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
-    event_logs: SessionHistory,
     engine: AsyncEngine,
     database_reconnect_gate: tuple[str, asyncio.Event],
-    history_client: HistoryServiceClient,
+    history_service: GoHistoryService,
     namespace: SandboxNamespace,
     app_config: dict[str, object],
-    namespace_gateway: GatewayAccess,
+    gateway_access: GatewayAccess,
 ) -> None:
     database_url, reconnect = database_reconnect_gate
     async with (
         app_process(
             database_url,
-            history_client,
+            history_service,
             sandboxes=SandboxesAccess(namespace.kubeconfig, namespace.name),
-            gateway=namespace_gateway,
+            gateway=gateway_access,
             config=app_config,
         ) as app,
         httpx.AsyncClient(base_url=app.url, cookies=app.cookies, headers={"Origin": app.url}) as http,
@@ -271,11 +345,13 @@ async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
                 )
             )
             assert terminated.scalars().all() == [True]
-        assert (await anext(stream))["updatesConnected"] is False
-        thread_id = await event_logs.seed("runner-1", "test-during-listener-gap")
+        # A healthy metadata invalidation may already be buffered before the listener loss.
+        # The watch reports current state on each wakeup, not only connection transitions.
+        await _wait_updates_connected(stream, connected=False)
+        thread_id = uuid4()
+        await ThreadHTTP(http).rename(thread_id, "Metadata during listener gap")
         reconnect.set()
-        recovered = await anext(stream)
-        assert recovered["updatesConnected"] is True
+        await _wait_updates_connected(stream, connected=True)
         page = (await http.get("/upstream/app/v1/threads")).json()
         assert [thread["threadId"] for thread in page["threads"]] == [str(thread_id)]
 

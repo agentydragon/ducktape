@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -169,7 +170,7 @@ func TestAnExpiredIdentityBindingStopsGrantingWithoutADelete(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
 	agent := Identity{Name: "test-agent", UID: "test-uid"}
-	index.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: agent.Name, UID: agent.UID}})
+	index.PutIdentity(auth.Identity{Name: agent.Name, UID: string(agent.UID)})
 	expiresAt := metav1.NewTime(time.Now().Add(time.Second))
 	index.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-expiring"},
@@ -207,7 +208,7 @@ func TestAnIdentityChangeSignalsReaders(t *testing.T) {
 	agent := Identity{Name: "test-agent", UID: "test-uid"}
 
 	changed := index.Changed()
-	index.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: agent.Name, UID: agent.UID}})
+	index.PutIdentity(auth.Identity{Name: agent.Name, UID: string(agent.UID)})
 	if !closed(changed) || len(index.Grants(agent)) != 1 {
 		t.Errorf("after the Identity appeared: signalled %v, grants %+v", closed(changed), index.Grants(agent))
 	}
@@ -233,4 +234,55 @@ func testSet(name string, rules int) *policyapi.PolicySet {
 		set.Spec.Rules = append(set.Spec.Rules, testRule())
 	}
 	return set
+}
+
+func TestIdentityOwnedBindingDoesNotGrantToASameNamedSuccessorBeforeGC(t *testing.T) {
+	index := NewIndex(testRuleType, parseHosts)
+	index.PutPolicySet(testSet("test-own", 1))
+	original := Identity{Name: "test-agent", UID: "first-identity"}
+	index.PutIdentity(auth.Identity{Name: original.Name, UID: string(original.UID)})
+	binding := &policyapi.PolicyBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-launcher", OwnerReferences: []metav1.OwnerReference{
+			{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Sandbox", Name: "target", UID: "target-uid"},
+			{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Identity", Name: original.Name, UID: original.UID},
+		}},
+		Spec: policyapi.PolicyBindingSpec{
+			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: original.Name}}, PolicySets: []string{"test-own"},
+		},
+	}
+	index.PutBinding(binding)
+	if len(index.Grants(original)) != 1 {
+		t.Fatal("original Identity did not receive its grant")
+	}
+	replacement := Identity{Name: original.Name, UID: "replacement-identity"}
+	index.PutIdentity(auth.Identity{Name: replacement.Name, UID: string(replacement.UID)})
+	if len(index.Grants(original)) != 0 || len(index.Grants(replacement)) != 0 || len(index.Bindings(replacement)) != 0 {
+		t.Fatal("a retained binding granted after its owning Identity was replaced")
+	}
+	binding.OwnerReferences[1].UID = replacement.UID
+	index.PutBinding(binding)
+	if len(index.Grants(replacement)) != 1 {
+		t.Fatal("an explicit grant to the replacement was not applied")
+	}
+}
+
+func TestLabelOwnedBindingDoesNotGrantToASameNamedSuccessor(t *testing.T) {
+	index := NewIndex(testRuleType, parseHosts)
+	index.PutPolicySet(testSet("test-own", 1))
+	original := Identity{Name: "test-agent", UID: "first-identity"}
+	index.PutIdentity(auth.Identity{Name: original.Name, UID: string(original.UID)})
+	index.PutBinding(&policyapi.PolicyBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-grant", Labels: map[string]string{policyapi.IdentityUIDLabel: string(original.UID)}},
+		Spec: policyapi.PolicyBindingSpec{
+			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: original.Name}}, PolicySets: []string{"test-own"},
+		},
+	})
+	if len(index.Grants(original)) != 1 {
+		t.Fatal("original Identity did not receive its grant")
+	}
+	replacement := Identity{Name: original.Name, UID: "replacement-identity"}
+	index.PutIdentity(auth.Identity{Name: replacement.Name, UID: string(replacement.UID)})
+	if len(index.Grants(replacement)) != 0 || len(index.Bindings(replacement)) != 0 {
+		t.Fatal("a retained binding granted after its owning Identity was replaced")
+	}
 }

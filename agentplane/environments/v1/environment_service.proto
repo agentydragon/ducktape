@@ -7,6 +7,7 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/environments/v1
 import "agentplane/proto/environment_lifecycle.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/kubernetes.proto";
+import "agentplane/proto/session.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/empty.proto";
@@ -31,6 +32,10 @@ service EnvironmentService {
   rpc GetEnvironment(GetEnvironmentRequest) returns (EnvironmentDescriptor) {
     option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}"};
   }
+  // Live diagnostic evidence, available only to the App service peer. Never wakes an environment.
+  rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
+    option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}:runtime-diagnostics"};
+  }
   // Reports only the currently retained Sandbox-owned WorkloadCredential. Prior records are
   // revoked on stop and cannot provide a complete identity history.
   rpc GetEnvironmentIdentityRecord(GetEnvironmentRequest) returns (EnvironmentIdentityRecord) {
@@ -44,6 +49,11 @@ service EnvironmentService {
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
     option (google.api.http) = {post: "/v1/environments/{target.namespace}/{target.name}:resume" body: "*"};
   }
+  // Automatic wake for a delivery waiting on this Environment, called only by a configured wake
+  // executor (the Session Dispatcher). Applies the requester's automatic-wake policy and advances the
+  // wake generation only while it still equals expected_wake_generation. The executor owns the wake
+  // budget and reserves that generation's attempt before calling. Explicit resume is ResumeEnvironment.
+  rpc WakeEnvironment(WakeEnvironmentRequest) returns (WakeEnvironmentResponse);
   rpc SuspendEnvironment(EnvironmentMutationRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {post: "/v1/environments/{target.namespace}/{target.name}:suspend" body: "*"};
   }
@@ -65,11 +75,12 @@ service EnvironmentService {
 message CreateEnvironmentRequest {
   string name = 1;
   string template = 2;
-  reserved 3, 4, 5, 6;
-  reserved "egress_policies", "action_policy_sets", "kubernetes_grants", "session_defaults";
+  reserved 3, 4, 5, 6, 8;
+  reserved "egress_policies", "action_policy_sets", "kubernetes_grants", "session_defaults", "policy_sets";
   string bootstrap = 7;
-  // PolicySet names to bind, beside the EnvironmentService defaults.
-  repeated string policy_sets = 8;
+  // The Identity the Environment acts as, by name; it must exist. A launch creates the Identity and
+  // grants it PolicySets before this call (PolicyService CreateIdentity, GrantIdentityPolicyBinding).
+  string identity = 14;
   // The app's preset this Environment was made from, recorded as a label; the controller never resolves it.
   optional string preset = 9;
   // Whether an incoming message may resume this Environment after suspension.
@@ -84,9 +95,11 @@ message CreateEnvironmentRequest {
 }
 
 message EnvironmentLaunchOrigin {
+  // Exactly one caller variant is required. The broker remains the authenticated platform actor.
   agentplane.proto.ServiceAccount caller = 1;
   string action_group = 2;
   repeated string launcher_grants = 3;
+  agentplane.proto.Identity caller_identity = 4;
 }
 
 message ListEnvironmentTemplatesResponse {
@@ -144,6 +157,21 @@ message EnvironmentChunk {
 message GetEnvironmentRequest {
   // All three fields are required. A same-name replacement is not the requested target.
   agentplane.proto.EnvironmentTarget target = 1;
+}
+
+message GetRuntimeDiagnosticsRequest {
+  // All three fields identify one exact environment; a replacement is not followed.
+  agentplane.proto.EnvironmentTarget target = 1;
+}
+
+message GetRuntimeDiagnosticsResponse {
+  agentplane.proto.EnvironmentTarget target = 1;
+  // The workload Pod UID used by the fenced read, distinct from the Sandbox UID.
+  string incarnation_uid = 2;
+  // When Environments completed this live read; this is not a cached current-Session view.
+  google.protobuf.Timestamp observed_at = 3;
+  // Includes the Runtime boot ID that was authenticated by this replica's watch.
+  agentplane.proto.EnvironmentRuntimeStatus status = 4;
 }
 
 message EnvironmentIdentityRecord {
@@ -230,6 +258,11 @@ message EnvironmentConfiguration {
   optional string preset = 7;
   bool wake_on_send = 8;
   google.protobuf.Duration idle_suspend_after = 9;
+  // Groups the Environment's Session mailboxes take messages as; a mailbox sender grant targeting
+  // one of them covers the Environment while it holds the tag.
+  repeated string inbox_tags = 10;
+  // Desired running state. False is a requested stop, which automatic wake never overrides.
+  bool running = 11;
 }
 
 message EnvironmentObservedState {
@@ -244,6 +277,8 @@ message EnvironmentObservedState {
   optional string suspended_by = 8;
   google.protobuf.Timestamp idle_suspend_at = 9;
   repeated agentplane.proto.AutosuspendBlocker autosuspend_blockers = 10;
+  // When deletion was requested; set from then until the Environment is gone.
+  google.protobuf.Timestamp deletion_requested_at = 11;
 }
 
 // Caller-specific capabilities and preconditions for actions on this environment.
@@ -303,6 +338,25 @@ message ResumeEnvironmentResponse {
   optional int64 wake_generation = 3;
   agentplane.proto.ResumeEligibility eligibility = 4;
   agentplane.proto.WakeAssessment wake = 5;
+}
+
+message WakeEnvironmentRequest {
+  agentplane.proto.EnvironmentTarget target = 1;
+  // The wake generation the executor observed and reserved an attempt to advance.
+  int64 expected_wake_generation = 2;
+  // Whose automatic-wake policy applies: the effective caller retained with the waiting delivery.
+  oneof requester {
+    // Wakes only an Environment acting as this live Identity, under its resume-policy opt-in.
+    agentplane.proto.Identity identity = 3;
+    // A first-party service's exact SPIFFE ID; it must be one of Environments' wake service callers.
+    string service_spiffe_id = 4;
+  }
+}
+
+message WakeEnvironmentResponse {
+  // REQUESTED with the new generation, or why no wake was written. NOT_EVALUATED with reason
+  // TARGET_CHANGED reports the current generation when it no longer equals the expected one.
+  agentplane.proto.WakeAssessment wake = 1;
 }
 
 message SandboxBinding {

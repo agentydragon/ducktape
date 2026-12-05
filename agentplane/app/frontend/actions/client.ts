@@ -1,16 +1,11 @@
 import { create, fromJson, fromJsonString, toJson } from "@bufbuild/protobuf";
 
-import { fetchText, fetchWithLogin, type Fetcher } from "../client";
-import type { StreamConnection } from "../stream_reader";
-import { followWatch } from "../watch_stream";
+import { fetchText, fetchWithLogin, type Fetcher } from "../transport/client";
+import { required } from "../transport/response_fields";
+import type { StreamConnection } from "../transport/stream_reader";
+import { followWatch } from "../transport/watch_stream";
 import {
   ActionState,
-  ExecutorKind,
-  ExecutionState,
-  McpLifecycle,
-  McpUnavailableReason,
-  PolicyKind,
-  PolicySource,
   Verdict,
   GetActionRequestResponseSchema,
   ListActionGroupsResponseSchema,
@@ -19,44 +14,31 @@ import {
   ListActionRequestsResponseSchema,
   WatchActionGroupsResponseSchema,
   WatchActionRequestsResponseSchema,
+  type WatchActionGroupsResponse,
+  type WatchActionRequestsResponse,
   type ActionGroup,
   type ActionRequest,
   type Decision,
-  type Execution,
   type ListActionRequestHistoryResponse,
-  type PolicyEvidence,
-} from "../../../action_service/action_service_pb";
+} from "../../../action_service/api/contracts/action_service_pb";
 import {
   DecideActionRequestRequestSchema,
   DecideActionRequestResponseSchema,
-} from "../../../action_service/operator_action_service_pb";
+  GetGitHubLabelSummariesResponseSchema,
+  type GetGitHubLabelSummariesResponse,
+  GetGitHubPushFilesPreviewResponseSchema,
+  type GetGitHubPushFilesPreviewResponse,
+  GetGmailResourceSummariesResponseSchema,
+  type GetGmailResourceSummariesResponse,
+  GetGmailThreadSummariesResponseSchema,
+  GetGoogleCalendarEventPreviewResponseSchema,
+  type GetGoogleCalendarEventPreviewResponse,
+  GetGrocyReferenceSummariesResponseSchema,
+  type GrocyReferenceSummary,
+  GetTanaNodeSummariesResponseSchema,
+} from "../../../action_service/api/contracts/operator_action_service_pb";
 
 const ACTIONS_PATH = "/upstream/actions";
-
-function required<T>(value: T | undefined, field: string): T {
-  if (value === undefined) throw new Error(`The Action Service omitted ${field}.`);
-  return value;
-}
-
-function validatePolicyEvidence(value: PolicyEvidence): void {
-  const matched = required(value.matched, "policy evidence match");
-  switch (matched.source) {
-    case PolicySource.RULES:
-      break;
-    default:
-      throw new Error(`The Action Service returned an unknown policy source (${matched.source}).`);
-  }
-  switch (matched.type) {
-    case PolicyKind.EXACT_ACTIONS:
-    case PolicyKind.ARGUMENT_SCHEMA:
-    case PolicyKind.GITHUB_REPOSITORY:
-    case PolicyKind.GITHUB_PUBLIC_REPOSITORY:
-    case PolicyKind.HOME_ASSISTANT_ENTITY_CONTROL:
-      break;
-    default:
-      throw new Error(`The Action Service returned an unknown policy kind (${matched.type}).`);
-  }
-}
 
 function validateDecision(value: Decision): void {
   switch (value.verdict) {
@@ -72,32 +54,25 @@ function validateDecision(value: Decision): void {
       required(value.decider.value.operator, "OperatorDecision.operator");
       break;
     case "policy":
-      if (value.decider.value.evidence !== undefined) validatePolicyEvidence(value.decider.value.evidence);
       break;
     default:
       throw new Error("The Action Service omitted Decision.decider.");
   }
 }
 
-function validateExecution(value: Execution): void {
-  switch (value.state) {
-    case ExecutionState.PENDING_DISPATCH:
-    case ExecutionState.DISPATCHING:
-    case ExecutionState.RUNNING:
-    case ExecutionState.SUCCEEDED:
-    case ExecutionState.FAILED:
-    case ExecutionState.CANCELLED:
-    case ExecutionState.EXECUTION_UNKNOWN:
-      break;
-    default:
-      throw new Error(`The Action Service returned an unknown execution state (${value.state}).`);
-  }
-  required(value.createdAt, "Execution.created_at");
-}
-
 function validateActionRequest(value: ActionRequest): ActionRequest {
   required(value.action, "ActionRequest.action");
-  required(value.caller, "ActionRequest.caller");
+  if (value.caller !== undefined && value.callerIdentity !== undefined) {
+    throw new Error("The Action Service returned an ActionRequest with multiple callers.");
+  }
+  if (value.callerIdentity !== undefined) {
+    if (value.callerIdentity.name === "") {
+      throw new Error("The Action Service returned an Identity caller without a name.");
+    }
+    if (value.callerIdentity.uid === "") {
+      throw new Error("The Action Service returned an Identity caller without a UID.");
+    }
+  }
   required(value.createdAt, "ActionRequest.created_at");
   required(value.updatedAt, "ActionRequest.updated_at");
   switch (value.state) {
@@ -115,47 +90,7 @@ function validateActionRequest(value: ActionRequest): ActionRequest {
       throw new Error(`The Action Service returned an unknown request state (${value.state}).`);
   }
   if (value.decision !== undefined) validateDecision(value.decision);
-  if (value.execution !== undefined) validateExecution(value.execution);
-  return value;
-}
-
-function validateActionGroup(value: ActionGroup): ActionGroup {
-  switch (value.executorKind) {
-    case ExecutorKind.MCP:
-    case ExecutorKind.POD:
-    case ExecutorKind.ORCHESTRATION_V1:
-    case ExecutorKind.SESSION_DELEGATION:
-      break;
-    default:
-      throw new Error(`The Action Service returned an unknown executor kind (${value.executorKind}).`);
-  }
-  if (value.health !== undefined) {
-    switch (value.health.state) {
-      case McpLifecycle.DISCONNECTED:
-      case McpLifecycle.CONNECTING:
-      case McpLifecycle.DISCOVERING:
-      case McpLifecycle.AVAILABLE:
-      case McpLifecycle.DRAINING:
-      case McpLifecycle.STOPPED:
-        break;
-      default:
-        throw new Error(`The Action Service returned an unknown MCP lifecycle state (${value.health.state}).`);
-    }
-    if (value.health.reason !== undefined) {
-      switch (value.health.reason) {
-        case McpUnavailableReason.UNSPECIFIED:
-        case McpUnavailableReason.CONNECT_FAILED:
-        case McpUnavailableReason.DISCOVERY_FAILED:
-        case McpUnavailableReason.INVALID_CATALOG:
-        case McpUnavailableReason.LINKAGE_UNAVAILABLE:
-        case McpUnavailableReason.SESSION_FAILED:
-        case McpUnavailableReason.SUPERVISOR_STOPPED:
-          break;
-        default:
-          throw new Error(`The Action Service returned an unknown MCP unavailable reason (${value.health.reason}).`);
-      }
-    }
-  }
+  if (value.execution !== undefined) required(value.execution.createdAt, "Execution.created_at");
   return value;
 }
 
@@ -184,7 +119,7 @@ export async function listActionRequests(
 
 export async function listActionGroups(): Promise<ActionGroup[]> {
   const response = fromJsonString(ListActionGroupsResponseSchema, await fetchText(`${ACTIONS_PATH}/v1/action-groups`));
-  return response.actionGroups.map(validateActionGroup);
+  return response.actionGroups;
 }
 
 export async function getAction(requestId: string): Promise<ActionRequest> {
@@ -193,6 +128,93 @@ export async function getAction(requestId: string): Promise<ActionRequest> {
     await fetchText(`${ACTIONS_PATH}/v1/action-requests/${encodeURIComponent(requestId)}`)
   );
   return validateActionRequest(required(response.actionRequest, "request"));
+}
+
+/** Live display metadata for a saved receipt. These optional reads never redirect to login. */
+export async function getIntegrationPreviewNames(
+  kind: "gmail" | "tana",
+  requestId: string,
+  signal?: AbortSignal
+): Promise<ReadonlyMap<string, string>> {
+  const timeout = AbortSignal.timeout(3000);
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}`;
+  const options = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store" } as const;
+  if (kind === "gmail") {
+    const { threads } = fromJsonString(
+      GetGmailThreadSummariesResponseSchema,
+      await fetchText(`${path}/gmail-thread-summaries`, options, fetch)
+    );
+    return new Map(threads.map(({ threadId, subject }) => [threadId, subject]));
+  }
+  const { nodes, workspace } = fromJsonString(
+    GetTanaNodeSummariesResponseSchema,
+    await fetchText(`${path}/tana-node-summaries`, options, fetch)
+  );
+  const names = new Map(nodes.map(({ nodeId, name }) => [nodeId, name]));
+  if (workspace !== undefined) names.set(workspace.workspaceId, workspace.name);
+  return names;
+}
+
+export async function getGoogleCalendarPreview(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetGoogleCalendarEventPreviewResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}`;
+  return fromJsonString(
+    GetGoogleCalendarEventPreviewResponseSchema,
+    await fetchText(
+      `${path}/google-calendar-event-preview`,
+      { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" },
+      fetch
+    )
+  );
+}
+
+export async function getGitHubLabelSummaries(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetGitHubLabelSummariesResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/github-label-summaries`;
+  return fromJsonString(
+    GetGitHubLabelSummariesResponseSchema,
+    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  );
+}
+
+export async function getGitHubPushFilesPreview(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetGitHubPushFilesPreviewResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/github-push-files-preview`;
+  return fromJsonString(
+    GetGitHubPushFilesPreviewResponseSchema,
+    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  );
+}
+
+export async function getGmailResourceSummaries(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetGmailResourceSummariesResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/gmail-resource-summaries`;
+  return fromJsonString(
+    GetGmailResourceSummariesResponseSchema,
+    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  );
+}
+
+export async function getGrocyReferenceSummaries(
+  requestId: string,
+  signal: AbortSignal
+): Promise<ReadonlyMap<string, GrocyReferenceSummary>> {
+  const timeout = AbortSignal.timeout(3000);
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}`;
+  const options = { signal: AbortSignal.any([signal, timeout]), cache: "no-store" } as const;
+  const { references } = fromJsonString(
+    GetGrocyReferenceSummariesResponseSchema,
+    await fetchText(`${path}/grocy-reference-summaries`, options, fetch)
+  );
+  return new Map(references.map((summary) => [summary.key, summary]));
 }
 
 export async function actionHistory(
@@ -236,25 +258,9 @@ export async function decideActionById(
   return validateActionRequest(required(response.actionRequest, "decided request"));
 }
 
-export function decideAction(request: ActionRequest, verdict: Verdict): Promise<ActionRequest> {
-  return decideActionById(request.id, request.version, verdict);
-}
-
-export type ActionRequestWatchFrame =
-  | { kind: "snapshot"; requests: ActionRequest[] }
-  | { kind: "snapshot_complete" }
-  | { kind: "upsert"; request: ActionRequest }
-  | { kind: "reconnect_required" };
-
-export type ActionGroupWatchFrame =
-  | { kind: "snapshot"; groups: ActionGroup[] }
-  | { kind: "snapshot_complete" }
-  | { kind: "upsert"; group: ActionGroup }
-  | { kind: "reconnect_required" };
-
 export function followActionRequests(handlers: {
   onOpen: () => void;
-  onFrame: (frame: ActionRequestWatchFrame) => void;
+  onFrame: (frame: WatchActionRequestsResponse) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
   const query = new URLSearchParams({ state: actionStateJson(ActionState.DECISION_PENDING) });
@@ -264,52 +270,30 @@ export function followActionRequests(handlers: {
       const message = fromJson(WatchActionRequestsResponseSchema, result);
       switch (message.frame.case) {
         case "snapshot":
-          handlers.onFrame({
-            kind: "snapshot",
-            requests: message.frame.value.actionRequests.map(validateActionRequest),
-          });
-          break;
-        case "snapshotComplete":
-          handlers.onFrame({ kind: "snapshot_complete" });
+          message.frame.value.actionRequests.forEach(validateActionRequest);
           break;
         case "upsert":
-          handlers.onFrame({ kind: "upsert", request: validateActionRequest(message.frame.value) });
-          break;
-        case "reconnectRequired":
-          handlers.onFrame({ kind: "reconnect_required" });
+          validateActionRequest(message.frame.value);
           break;
         case undefined:
           throw new Error("The Action Service returned an empty request watch frame.");
       }
+      handlers.onFrame(message);
     },
   });
 }
 
 export function followActionGroups(handlers: {
   onOpen: () => void;
-  onFrame: (frame: ActionGroupWatchFrame) => void;
+  onFrame: (frame: WatchActionGroupsResponse) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
   return followWatch(`${ACTIONS_PATH}/v1/action-groups:watch`, {
     ...handlers,
     onFrame: (result) => {
       const message = fromJson(WatchActionGroupsResponseSchema, result);
-      switch (message.frame.case) {
-        case "snapshot":
-          handlers.onFrame({ kind: "snapshot", groups: message.frame.value.actionGroups.map(validateActionGroup) });
-          break;
-        case "snapshotComplete":
-          handlers.onFrame({ kind: "snapshot_complete" });
-          break;
-        case "upsert":
-          handlers.onFrame({ kind: "upsert", group: validateActionGroup(message.frame.value) });
-          break;
-        case "reconnectRequired":
-          handlers.onFrame({ kind: "reconnect_required" });
-          break;
-        case undefined:
-          throw new Error("The Action Service returned an empty group watch frame.");
-      }
+      if (message.frame.case === undefined) throw new Error("The Action Service returned an empty group watch frame.");
+      handlers.onFrame(message);
     },
   });
 }

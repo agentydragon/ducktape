@@ -1,0 +1,39 @@
+package sandboxcontroller
+
+import (
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/selection"
+	kubevirtv1 "kubevirt.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+)
+
+// CacheByObject restricts the manager's cache. Of the kinds the controller creates or watches by the
+// Sandbox label (Pods, PVCs, ConfigMaps and, with KubeVirt, VMs and VMIs) it holds only
+// objects carrying the label, so an unrelated object in the namespace is neither stored nor enqueued.
+// Events carry no labels: it holds those about any Pod. It holds every WorkloadCredential in the
+// namespace, watched by owner reference.
+//
+// Every controller-created object filtered by the Sandbox label carries it.
+func CacheByObject(kubeVirt bool) (map[client.Object]cache.ByObject, error) {
+	labelled, err := labels.NewRequirement(sandboxapi.SandboxLabel, selection.Exists, nil)
+	if err != nil {
+		return nil, err
+	}
+	ours := labels.NewSelector().Add(*labelled)
+	byObject := map[client.Object]cache.ByObject{
+		&corev1.Pod{}:                   {Label: ours},
+		&corev1.PersistentVolumeClaim{}: {Label: ours},
+		&corev1.ConfigMap{}:             {Label: ours},
+		&corev1.Event{}:                 {Field: fields.OneTermEqualSelector("involvedObject.kind", "Pod")},
+	}
+	if kubeVirt {
+		byObject[&kubevirtv1.VirtualMachine{}] = cache.ByObject{Label: ours}
+		byObject[&kubevirtv1.VirtualMachineInstance{}] = cache.ByObject{Label: ours}
+	}
+	return byObject, nil
+}

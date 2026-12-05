@@ -16,12 +16,13 @@ from fastmcp.client.auth.oauth import TokenStorageAdapter
 from google.protobuf.json_format import MessageToDict, ParseDict
 from key_value.aio.stores.memory import MemoryStore
 from mcp.client.auth.oauth2 import OAuthClientProvider
+from mcp.client.auth.utils import extract_resource_metadata_from_www_auth
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import AuthorizationCodeResult, OAuthClientMetadata
 from pydantic import AnyUrl
 
-from agentplane.mcp_edge import connection_service_pb2
+from agentplane.mcp_edge.api.connection import connection_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.operator_login import (
     LoginBlockedError,
@@ -80,7 +81,7 @@ async def _authorize(
     server: str,
     operator: httpx.AsyncClient,
     credentials: OperatorCredentials,
-    account: identity_pb2.ServiceAccount,
+    identity: identity_pb2.Identity,
     browser: httpx.AsyncClient,
     dex_browser: httpx.AsyncClient,
 ) -> AuthorizationCodeResult:
@@ -108,7 +109,7 @@ async def _authorize(
         handle=handle,
         expected_version=preview.version,
         allow=connection_service_pb2.EnrollmentAllow(
-            service_account=account,
+            identity=identity,
             new_connection=connection_service_pb2.NewConnection(display_name="Test external Session coordinator"),
         ),
     )
@@ -136,7 +137,7 @@ async def connected_session(
     server: str,
     operator: httpx.AsyncClient,
     credentials: OperatorCredentials,
-    account: identity_pb2.ServiceAccount,
+    identity: identity_pb2.Identity,
     ca_bundle: Path,
 ) -> AsyncIterator[ExternalMCPSession]:
     """Complete a fresh Connection grant, then yield its authenticated SDK Session.
@@ -174,7 +175,7 @@ async def connected_session(
                     server=server,
                     operator=operator,
                     credentials=credentials,
-                    account=account,
+                    identity=identity,
                     browser=browser,
                     dex_browser=dex_browser,
                 )
@@ -192,14 +193,34 @@ async def connected_session(
                 redirect_handler=redirect,
                 callback_handler=callback,
             )
+            discovery_advertised = False
+
+            async def check_discovery(response: httpx2.Response) -> None:
+                __tracebackhide__ = True
+                nonlocal discovery_advertised
+                if str(response.request.url) == server and response.status_code == 401:
+                    metadata = extract_resource_metadata_from_www_auth(response)
+                    _require(
+                        metadata is not None and _origin(httpx.URL(metadata)) == _origin(httpx.URL(server)),
+                        "MCP challenge did not advertise discovery on the deployed edge",
+                    )
+                    discovery_advertised = True
+
             try:
                 async with asyncio.timeout(60):
                     http = await resources.enter_async_context(
-                        httpx2.AsyncClient(auth=provider, verify=trust, timeout=15, follow_redirects=False)
+                        httpx2.AsyncClient(
+                            auth=provider,
+                            verify=trust,
+                            timeout=15,
+                            follow_redirects=False,
+                            event_hooks={"response": [check_discovery]},
+                        )
                     )
                     read, write = await resources.enter_async_context(streamable_http_client(server, http_client=http))
                     session = await resources.enter_async_context(ClientSession(read, write))
                     await session.initialize()
+                    _require(discovery_advertised, "Deployed MCP edge did not challenge the unauthenticated client")
             except Exception as error:
                 error_type = type(error).__name__
                 del error

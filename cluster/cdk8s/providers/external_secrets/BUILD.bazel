@@ -46,6 +46,16 @@ cdk8s_import(
     visibility = ["//cluster/cdk8s:__subpackages__"],
 )
 
+cdk8s_import(
+    name = "githubaccesstoken",
+    crd = "@external_secrets_crds_bundle//file",
+    crd_name = "githubaccesstokens.generators.external-secrets.io",
+    jsii_module_path = "io/external-secrets/generators",
+    module_name = "eso_github_access_token_crds",
+    module_path = "io/external_secrets/generators",
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+)
+
 # Same KeeperSecurity omission as clustersecretstore.
 cdk8s_import(
     name = "secretstore",
@@ -78,29 +88,6 @@ py_library(
     deps = [
         ":clusterexternalsecret",
         ":externalsecret",
-        "@pypi//cdk8s",
-        "@pypi//constructs",
-    ],
-)
-
-py_library(
-    name = "secret_store",
-    srcs = ["secret_store.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        ":clustersecretstore",
-        ":secretstore",
-        "@pypi//cdk8s",
-        "@pypi//constructs",
-    ],
-)
-
-py_library(
-    name = "password",
-    srcs = ["password.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        ":passwordgenerator",
         "@pypi//cdk8s",
         "@pypi//constructs",
     ],

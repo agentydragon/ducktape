@@ -1,0 +1,123 @@
+/* The persistent left sidebar (`sidebar.tsx`) -- the app shell's own layout lives in `shell.css`,
+   imported by `app.tsx` directly. Mantine's own CSS variables, so colors follow the same
+   light/dark scheme as the rest of the app. */
+
+.agentplane-sidebar {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-body);
+}
+
+/* Straddles the border so the drag target isn't a 1px hairline; the resized width comes from
+   sidebar.tsx's inline `style`, this is only the drag handle's own hit area and hover affordance. */
+.agentplane-sidebar-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+
+.agentplane-sidebar-resize-handle:hover,
+.agentplane-sidebar-resize-handle:focus-visible {
+  background: var(--mantine-primary-color-filled);
+  opacity: 0.5;
+  outline: none;
+}
+
+/* Collapsed by default at every width -- the shared shell topbar's toggle (app.tsx/shell.css) is
+   what shows it. `!important` overrides the resized inline width the same way the phone media
+   query below already does for its own width, so JS never needs to decide whether to apply that
+   style; it always does, and CSS alone decides what "closed" looks like per breakpoint. */
+.agentplane-sidebar:not(.agentplane-sidebar-open) {
+  width: 0 !important;
+  opacity: 0;
+  overflow: hidden;
+  border-right: none;
+}
+
+.agentplane-sidebar-close {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  /* Overrides the resized inline width: dragging a 6px handle on a touch-width sidebar isn't a
+     usable interaction, so the open drawer takes the full screen and the handle is hidden. Hidden
+     by default -- only `.agentplane-sidebar-open` brings it on screen, since there's no room to
+     show it alongside content at this width the way the desktop layout does. */
+  .agentplane-sidebar {
+    display: none;
+    position: fixed;
+    inset: 0;
+    width: 100% !important;
+    z-index: 30;
+  }
+
+  .agentplane-sidebar.agentplane-sidebar-open {
+    display: flex;
+    opacity: 1;
+  }
+
+  .agentplane-sidebar-resize-handle {
+    display: none;
+  }
+
+  /* The full-screen drawer has no dimmed backdrop to tap outside of, so it needs its own close
+     affordance -- unlike the desktop column, which the shell topbar's toggle can always reach. */
+  .agentplane-sidebar.agentplane-sidebar-open .agentplane-sidebar-close {
+    display: inline-flex;
+  }
+
+  .agentplane-sidebar .agentplane-sidebar-header {
+    padding: 4px var(--mantine-spacing-sm);
+  }
+
+  .agentplane-sidebar-new {
+    margin-left: auto;
+  }
+}
+
+.agentplane-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 10px 6px 12px;
+  flex: 0 0 auto;
+}
+
+.agentplane-sidebar-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The thread list scrolls inside the sidebar, above the Actions section. */
+.agentplane-sidebar-body > .agentplane-thread-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.agentplane-sidebar-footer {
+  border-top: 1px solid var(--mantine-color-default-border);
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+/* Keep debugging by the lower-left edge; navigation and connection status stay on the right. */
+.agentplane-sidebar-recorder {
+  margin-right: auto;
+}

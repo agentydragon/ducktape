@@ -8,30 +8,72 @@
 //! callables it invokes (`SynchronousCalls::heap_contents`), and an execution
 //! it cannot complete is a heap-frontier barrier in the graph emitter.
 
+use super::statement_facts::{EffectCell, HeapContentCells, StatementFacts};
 use super::*;
-use crate::facts::abstract_domain::value::{Kind, Value};
+use analysis_domain::allocation_roots::{ArrayOriginCollector, array_candidate_roots_from_origins};
+use analysis_vocabulary::value::{Kind, Value};
+use js_ast::item_var_decl;
+use rustc_hash::{FxHashMap, FxHashSet};
+use value_flow::values::Values;
 
-pub(crate) struct HeapContentProofs<'a> {
+/// Native-read evidence the synchronous interpreter prepared for the chunk.
+pub trait NativeHeapReads {
+    /// The proof, author input (when not census-backed) and premises of a
+    /// native own-data read at `span`.
+    fn native_own_data_read(
+        &self,
+        span: Span,
+    ) -> Option<(
+        analysis_vocabulary::provenance::InferenceUse,
+        Option<analysis_vocabulary::inputs::NativeOperationInputEvidence>,
+        analysis_vocabulary::inputs::ProofDependencies,
+    )>;
+
+    /// Premises under which a direct native `Map` over a primitive entry
+    /// literal touches no existing heap content.
+    fn primitive_map_literal_heap_proof(
+        &self,
+        construction: &NewExpr,
+        flow: &ChunkValueFlow,
+        shadowed: &BTreeSet<&'static str>,
+    ) -> Option<analysis_vocabulary::inputs::ProofDependencies>;
+}
+
+/// Exact native freeze calls on fresh records the synchronous interpreter
+/// certified.
+pub trait FreshFreezeInputs {
+    /// The author input certifying `call`, if the proof covers it.
+    fn input_evidence(
+        &self,
+        call: &CallExpr,
+    ) -> Option<&analysis_vocabulary::inputs::NativeOperationInputEvidence>;
+}
+
+pub struct HeapContentProofs<'a> {
     pub local_class: &'a LocalClassHeapProof,
     pub set_iterable: &'a SetIterableProof,
-    pub fresh_freeze: &'a sync_effects::interpreter::FreshRecordFreezeHeapProof,
-    pub native_reads: &'a sync_effects::interpreter::PreparedSynchronousCallIndex,
+    pub fresh_freeze: &'a dyn FreshFreezeInputs,
+    pub native_reads: &'a dyn NativeHeapReads,
     pub native_facts: &'a ValidatedNativeOperationFacts,
+    pub shadowed: &'a BTreeSet<&'static str>,
 }
 
 /// The heap-content cells of a chunk's bodies, and the report uses of the
 /// native-read certificates the collection consumed per statement.
-pub(crate) struct ChunkHeapContents {
+pub struct ChunkHeapContents {
     /// First-order pre-await body cells of each callable, keyed like the
     /// execution index's callables (the body's span start).
     pub callables: BTreeMap<u32, HeapContentCells>,
+    /// Root syntax with the call's conservative argument-escape contribution
+    /// removed. Used only after that exact call earns a heap-local receipt.
+    pub checked_factory_arguments: BTreeMap<u32, HeapContentCells>,
     pub native_read_uses: Vec<(
-        Vec<crate::analysis_provenance::InferenceUse>,
-        Vec<crate::reports::schema::NativeOperationInputUse>,
+        Vec<analysis_vocabulary::provenance::InferenceUse>,
+        Vec<analysis_vocabulary::report_schema::NativeOperationInputUse>,
     )>,
 }
 
-pub(crate) fn annotate_heap_contents(
+pub fn annotate_heap_contents(
     body: &[TopLevelItemView<'_>],
     value_flow: &ChunkValueFlow,
     proofs: HeapContentProofs<'_>,
@@ -51,29 +93,36 @@ pub(crate) fn annotate_heap_contents(
     );
     let reachability = value_flow.candidate_object_index(&candidates);
     let mut callables = BTreeMap::new();
+    let mut checked_factory_arguments = BTreeMap::new();
     let mut native_read_uses = Vec::with_capacity(body.len());
     for (item, fact) in body.iter().zip(facts) {
-        let mut collector = ArrayContentCollector {
+        let single_initializer = item_var_decl(item.as_module_item()).and_then(|declaration| {
+            let [declarator] = declaration.decls.as_slice() else {
+                return None;
+            };
+            matches!(declarator.name, Pat::Ident(_))
+                .then_some(declarator.init.as_deref())
+                .flatten()
+        });
+        let direct_root_new_site = single_initializer.and_then(|initializer| {
+            let Expr::New(construction) = initializer.unwrap_parens() else {
+                return None;
+            };
+            Some(construction.span.lo.0)
+        });
+        // Keep transient hash sets scoped to this source unit. Repeated body
+        // keys in the item still union here before one ordered merge below.
+        let mut item_callables = FxHashMap::default();
+        let mut collector = ArrayContentCollector::for_statement(
             value_flow,
-            statement_owner: fact.ordinal,
-            local_class_heap_proof: proofs.local_class,
-            set_iterable_proof: proofs.set_iterable,
-            fresh_freeze_proof: proofs.fresh_freeze,
-            native_reads: proofs.native_reads,
-            native_facts: proofs.native_facts,
-            array_reachability: &reachability,
-            array_origins: &origins.0,
-            eager: HeapContentCells::default(),
-            callables: &mut callables,
-            deferred_allocations: BTreeSet::new(),
-            bodies: Vec::new(),
-            heap_native_integrity_uses: BTreeSet::new(),
-            native_read_inferences: BTreeMap::new(),
-            native_read_inputs: BTreeMap::new(),
-            lazy_depth: 0,
-            past_await: false,
-            may_skip_await_depth: 0,
-        };
+            fact.ordinal,
+            &proofs,
+            &reachability,
+            &origins.0,
+            &mut item_callables,
+        );
+        collector.collect_one_shot_arrays = single_initializer.is_some();
+        collector.direct_root_new_site = direct_root_new_site;
         item.as_module_item().visit_with(&mut collector);
         // A local export list wires live bindings without evaluating their
         // values or executing a heap operation. Export reentry and callback
@@ -81,75 +130,158 @@ pub(crate) fn annotate_heap_contents(
         if fact.kind == StatementKind::Export && fact.export_linkage != Some(ExportLinkage::Local) {
             collector.eager.opaque = true;
         }
-        fact.heap_one_shot_allocation =
-            var_decl_of_item(item.as_module_item()).and_then(|declaration| {
-                match declaration.decls.as_slice() {
-                    [declarator] if matches!(declarator.name, Pat::Ident(_)) => {
-                        match declarator.init.as_deref()?.unwrap_parens() {
-                            Expr::Array(array) => Some(EffectCell::ArrayContents(array.span.lo.0)),
-                            Expr::New(construction) => {
-                                let cell = EffectCell::SetContents(construction.span.lo.0);
-                                // A direct eager source occurrence whose exact
-                                // construction is proved fresh. Reuse the same
-                                // one-shot producer as arrays; repeated or
-                                // deferred site exclusion remains downstream.
-                                (value_flow
-                                    .native_set_allocations()
-                                    .contains_key(&construction.span.lo.0)
-                                    && proofs
-                                        .set_iterable
-                                        .heap_constructor_dependencies(
-                                            construction.span,
-                                            fact.ordinal,
-                                        )
-                                        .is_some()
-                                    && collector.eager.allocations.contains(&cell))
-                                .then_some(cell)
-                            }
-                            _ => None,
-                        }
-                    }
-                    _ => None,
+        if let Some(Expr::New(construction)) = single_initializer.map(Expr::unwrap_parens) {
+            let cell = EffectCell::SetContents(construction.span.lo.0);
+            // A direct eager source occurrence whose exact construction is
+            // proved fresh. Repeated or deferred site exclusion remains
+            // downstream, just as for array literals.
+            if value_flow
+                .native_set_allocations()
+                .contains_key(&construction.span.lo.0)
+                && proofs
+                    .set_iterable
+                    .heap_constructor_dependencies(construction.span, fact.ordinal)
+                    .is_some()
+                && collector
+                    .eager
+                    .allocations
+                    .contains(&HeapContentKey::Set(construction.span.lo.0))
+            {
+                collector.one_shot_allocations.insert(cell);
+            }
+        }
+        fact.heap_contents = std::mem::take(&mut collector.eager).finish();
+        fact.heap_one_shot_allocations = std::mem::take(&mut collector.one_shot_allocations);
+        fact.deferred_heap_allocations = std::mem::take(&mut collector.deferred_allocations);
+        fact.heap_native_integrity_uses = std::mem::take(&mut collector.heap_native_integrity_uses)
+            .into_iter()
+            .collect();
+        let native_read_use = (
+            std::mem::take(&mut collector.native_read_inferences)
+                .into_values()
+                .collect(),
+            std::mem::take(&mut collector.native_read_inputs)
+                .into_values()
+                .collect(),
+        );
+        drop(collector);
+        for (key, cells) in std::mem::take(&mut item_callables) {
+            match callables.entry(key) {
+                std::collections::btree_map::Entry::Occupied(mut entry) => {
+                    cells.extend_into(entry.get_mut());
                 }
-            });
-        fact.heap_contents = collector.eager;
-        fact.deferred_heap_allocations = collector.deferred_allocations;
-        fact.heap_native_integrity_uses =
-            collector.heap_native_integrity_uses.into_iter().collect();
-        native_read_uses.push((
-            collector.native_read_inferences.into_values().collect(),
-            collector.native_read_inputs.into_values().collect(),
-        ));
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(cells.finish());
+                }
+            }
+        }
+        native_read_uses.push(native_read_use);
+        // Prepare an argument-evaluation projection only for the small direct
+        // fresh-record call shape. Its own collector cannot change generic
+        // callable summaries, deferred allocations, or native observations.
+        if let Some(span) = item_var_decl(item.as_module_item()).and_then(|declaration| {
+            match declaration.decls.as_slice() {
+                [declarator] if matches!(declarator.name, Pat::Ident(_)) => {
+                    match declarator.init.as_deref()?.unwrap_parens() {
+                        Expr::Call(call)
+                            if matches!(&call.callee, Callee::Expr(callee)
+                                if matches!(callee.unwrap_parens(), Expr::Ident(_)))
+                                && call.args.iter().all(|arg| arg.spread.is_none())
+                                && call.args.iter().any(|arg| {
+                                    matches!(arg.expr.unwrap_parens(), Expr::Object(_))
+                                }) =>
+                        {
+                            Some(call.span.lo.0)
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        }) {
+            let mut unused_callables = FxHashMap::default();
+            let mut projection = ArrayContentCollector::for_statement(
+                value_flow,
+                fact.ordinal,
+                &proofs,
+                &reachability,
+                &origins.0,
+                &mut unused_callables,
+            );
+            projection.checked_factory_call = Some(span);
+            item.as_module_item().visit_with(&mut projection);
+            checked_factory_arguments.insert(span, std::mem::take(&mut projection.eager).finish());
+        }
     }
     ChunkHeapContents {
         callables,
+        checked_factory_arguments,
         native_read_uses,
     }
 }
 
-pub(crate) fn array_candidate_roots(body: &[TopLevelItemView<'_>]) -> BTreeSet<Value> {
-    let mut origins = ArrayOriginCollector::default();
-    for item in body {
-        item.as_module_item().visit_with(&mut origins);
+// These are the only heap-cell kinds emitted by this collector. Keep the
+// durable EffectCell sets ordered without hashing its broader public enum.
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+enum HeapContentKey {
+    Array(u32),
+    Set(u32),
+}
+
+impl HeapContentKey {
+    fn effect_cell(self) -> EffectCell {
+        match self {
+            Self::Array(origin) => EffectCell::ArrayContents(origin),
+            Self::Set(origin) => EffectCell::SetContents(origin),
+        }
     }
-    array_candidate_roots_from_origins(&origins.0)
 }
 
-fn array_candidate_roots_from_origins(origins: &BTreeSet<u32>) -> BTreeSet<Value> {
-    origins
-        .iter()
-        .copied()
-        .map(|site| Value::Alloc(Kind::Object, site))
-        .collect()
-}
-
+// Mutable accumulation is transient; finish restores the stable ordered form
+// consumed by statement facts, saved analysis, and synchronous call summaries.
 #[derive(Default)]
-struct ArrayOriginCollector(BTreeSet<u32>);
+struct HeapContentBuilder {
+    allocations: FxHashSet<HeapContentKey>,
+    reads: FxHashSet<HeapContentKey>,
+    writes: FxHashSet<HeapContentKey>,
+    opaque: bool,
+}
 
-impl Visit for ArrayOriginCollector {
-    fn visit_array_lit(&mut self, node: &ArrayLit) {
-        self.0.insert(node.span.lo.0);
-        node.visit_children_with(self);
+impl HeapContentBuilder {
+    fn extend_into(self, cells: &mut HeapContentCells) {
+        cells.allocations.extend(
+            self.allocations
+                .into_iter()
+                .map(HeapContentKey::effect_cell),
+        );
+        cells
+            .reads
+            .extend(self.reads.into_iter().map(HeapContentKey::effect_cell));
+        cells
+            .writes
+            .extend(self.writes.into_iter().map(HeapContentKey::effect_cell));
+        cells.opaque |= self.opaque;
+    }
+
+    fn finish(self) -> HeapContentCells {
+        HeapContentCells {
+            allocations: self
+                .allocations
+                .into_iter()
+                .map(HeapContentKey::effect_cell)
+                .collect(),
+            reads: self
+                .reads
+                .into_iter()
+                .map(HeapContentKey::effect_cell)
+                .collect(),
+            writes: self
+                .writes
+                .into_iter()
+                .map(HeapContentKey::effect_cell)
+                .collect(),
+            opaque: self.opaque,
+        }
     }
 }
 
@@ -158,50 +290,96 @@ struct ArrayContentCollector<'a> {
     statement_owner: source_identity::SourceUnitOrdinal,
     local_class_heap_proof: &'a LocalClassHeapProof,
     set_iterable_proof: &'a SetIterableProof,
-    fresh_freeze_proof: &'a sync_effects::interpreter::FreshRecordFreezeHeapProof,
-    native_reads: &'a super::sync_effects::interpreter::PreparedSynchronousCallIndex,
+    fresh_freeze_proof: &'a dyn FreshFreezeInputs,
+    native_reads: &'a dyn NativeHeapReads,
     native_facts: &'a ValidatedNativeOperationFacts,
+    shadowed: &'a BTreeSet<&'static str>,
     array_reachability: &'a CandidateObjectIndex<'a>,
     array_origins: &'a BTreeSet<u32>,
     /// The statement's own at-init cells.
-    eager: HeapContentCells,
-    callables: &'a mut BTreeMap<u32, HeapContentCells>,
+    eager: HeapContentBuilder,
+    callables: &'a mut FxHashMap<u32, HeapContentBuilder>,
     /// Allocation sites in any deferred position: their allocation may run
     /// any number of times, at or after this statement.
     deferred_allocations: BTreeSet<EffectCell>,
+    /// A simple top-level initializer evaluates its eager expression syntax at
+    /// most once. Deferred bodies, object setters (including parameter defaults)
+    /// and all class syntax are excluded; the latter can contain static loops.
+    collect_one_shot_arrays: bool,
+    one_shot_allocations: BTreeSet<EffectCell>,
     /// The bodies entered around the cursor, innermost last, each with the
     /// lazy depth its code runs at: an execution-index callable key, or `None`
     /// for an object-literal accessor body, which the interpreter does not
     /// invoke as a callable. A class member's eager parts run in the
     /// enclosing body although its entry is already pushed.
     bodies: Vec<(Option<u32>, u32)>,
-    heap_native_integrity_uses: BTreeSet<crate::reports::schema::NativeIntegrityUse>,
-    native_read_inferences: BTreeMap<u32, crate::analysis_provenance::InferenceUse>,
-    native_read_inputs: BTreeMap<u32, crate::reports::schema::NativeOperationInputUse>,
-    lazy_depth: u32,
-    past_await: bool,
-    may_skip_await_depth: u32,
+    heap_native_integrity_uses: BTreeSet<analysis_vocabulary::report_schema::NativeIntegrityUse>,
+    native_read_inferences: BTreeMap<u32, analysis_vocabulary::provenance::InferenceUse>,
+    native_read_inputs: BTreeMap<u32, analysis_vocabulary::report_schema::NativeOperationInputUse>,
+    position: LazyPosition,
+    checked_factory_call: Option<u32>,
+    direct_root_new_site: Option<u32>,
+}
+
+impl<'a> ArrayContentCollector<'a> {
+    /// One walk of one source-unit statement. The proofs, reachability index
+    /// and origin set are the same for every walk of a statement, so they come
+    /// in together; what a particular walk collects stays at its call site,
+    /// and every other field starts from the collector's own empty state.
+    fn for_statement(
+        value_flow: &'a ChunkValueFlow,
+        statement_owner: source_identity::SourceUnitOrdinal,
+        proofs: &HeapContentProofs<'a>,
+        array_reachability: &'a CandidateObjectIndex<'a>,
+        array_origins: &'a BTreeSet<u32>,
+        callables: &'a mut FxHashMap<u32, HeapContentBuilder>,
+    ) -> Self {
+        Self {
+            value_flow,
+            statement_owner,
+            local_class_heap_proof: proofs.local_class,
+            set_iterable_proof: proofs.set_iterable,
+            fresh_freeze_proof: proofs.fresh_freeze,
+            native_reads: proofs.native_reads,
+            native_facts: proofs.native_facts,
+            shadowed: proofs.shadowed,
+            array_reachability,
+            array_origins,
+            eager: HeapContentBuilder::default(),
+            callables,
+            deferred_allocations: BTreeSet::new(),
+            collect_one_shot_arrays: false,
+            one_shot_allocations: BTreeSet::new(),
+            bodies: Vec::new(),
+            heap_native_integrity_uses: BTreeSet::new(),
+            native_read_inferences: BTreeMap::new(),
+            native_read_inputs: BTreeMap::new(),
+            position: LazyPosition::default(),
+            checked_factory_call: None,
+            direct_root_new_site: None,
+        }
+    }
 }
 
 impl ArrayContentCollector<'_> {
     /// The cells the cursor's position records into: the statement's at-init
     /// cells, the innermost callable's first-order pre-await body, or none
     /// for code that runs only after a suspension or in an accessor body.
-    fn cells(&mut self) -> Option<&mut HeapContentCells> {
-        if self.lazy_depth == 0 {
+    fn cells(&mut self) -> Option<&mut HeapContentBuilder> {
+        if self.position.depth == 0 {
             return Some(&mut self.eager);
         }
-        if self.past_await {
+        if self.position.past_await {
             return None;
         }
         let (key, depth) = *self
             .bodies
             .iter()
             .rev()
-            .find(|(_, depth)| *depth <= self.lazy_depth)?;
+            .find(|(_, depth)| *depth <= self.position.depth)?;
         // Code nested in a body the collector does not key (a getter of an
         // object literal inside a class field) is no callable's body.
-        let key = key.filter(|_| depth == self.lazy_depth)?;
+        let key = key.filter(|_| depth == self.position.depth)?;
         Some(self.callables.entry(key).or_default())
     }
 
@@ -212,12 +390,12 @@ impl ArrayContentCollector<'_> {
         if read {
             cells
                 .reads
-                .extend(ids.iter().map(|id| EffectCell::ArrayContents(*id)));
+                .extend(ids.iter().map(|id| HeapContentKey::Array(*id)));
         }
         if write {
             cells
                 .writes
-                .extend(ids.iter().map(|id| EffectCell::ArrayContents(*id)));
+                .extend(ids.iter().map(|id| HeapContentKey::Array(*id)));
         }
         cells.opaque |= opaque;
     }
@@ -228,24 +406,23 @@ impl ArrayContentCollector<'_> {
         }
     }
 
-    fn record_allocation(&mut self, cell: EffectCell) {
-        if self.lazy_depth > 0 {
-            self.deferred_allocations.insert(cell.clone());
+    fn record_allocation(&mut self, key: HeapContentKey) {
+        if self.position.depth > 0 {
+            self.deferred_allocations.insert(key.effect_cell());
         }
         if let Some(cells) = self.cells() {
-            cells.allocations.insert(cell);
+            cells.allocations.insert(key);
         }
     }
 
     /// Visit a callable as `key`; its body runs one lazy level deeper.
     fn descend_body(&mut self, key: Option<u32>, visit: impl FnOnce(&mut Self)) {
-        self.bodies.push((key, self.lazy_depth + 1));
+        self.bodies.push((key, self.position.depth + 1));
         visit(self);
         self.bodies.pop();
     }
 
-    fn array_ids(&self, expr: &Expr) -> (BTreeSet<u32>, bool) {
-        let values = self.value_flow.values_of_expr(expr);
+    fn array_ids(&self, values: &Values) -> (BTreeSet<u32>, bool) {
         let mut arrays = BTreeSet::new();
         let mut unknown = false;
         let mut possible = 0usize;
@@ -263,8 +440,7 @@ impl ArrayContentCollector<'_> {
         (arrays, ambiguous)
     }
 
-    fn record_set_expr(&mut self, expr: &Expr, read: bool, write: bool, opaque: bool) {
-        let values = self.value_flow.values_of_expr(expr);
+    fn record_set_values(&mut self, values: &Values, read: bool, write: bool, opaque: bool) {
         let mut sets = BTreeSet::new();
         let mut unknown = false;
         let mut count = 0;
@@ -289,18 +465,23 @@ impl ArrayContentCollector<'_> {
         if read {
             cells
                 .reads
-                .extend(sets.iter().map(|site| EffectCell::SetContents(*site)));
+                .extend(sets.iter().map(|site| HeapContentKey::Set(*site)));
         }
         if write {
             cells
                 .writes
-                .extend(sets.iter().map(|site| EffectCell::SetContents(*site)));
+                .extend(sets.iter().map(|site| HeapContentKey::Set(*site)));
         }
         cells.opaque |= opaque;
     }
 
     fn record_array_expr(&mut self, expr: &Expr, read: bool, write: bool, opaque: bool) {
-        let (arrays, ambiguous) = self.array_ids(expr);
+        let values = self.value_flow.values_of_expr(expr);
+        self.record_array_values(&values, read, write, opaque);
+    }
+
+    fn record_array_values(&mut self, values: &Values, read: bool, write: bool, opaque: bool) {
+        let (arrays, ambiguous) = self.array_ids(values);
         if arrays.is_empty() {
             if ambiguous {
                 self.record_opaque();
@@ -312,21 +493,25 @@ impl ArrayContentCollector<'_> {
 
     fn record_escaped_expr(&mut self, expr: &Expr) {
         let values = self.value_flow.values_of_expr(expr);
-        let mut arrays = BTreeSet::new();
+        self.record_escaped_values(&values);
+    }
+
+    fn record_escaped_values(&mut self, values: &Values) {
+        let mut arrays = rustc_hash::FxHashSet::default();
         self.array_reachability
-            .for_values(&values, |origin| match origin {
+            .for_values(values, |origin| match origin {
                 Value::Alloc(Kind::Object, object) if self.array_origins.contains(&object) => {
-                    arrays.insert(EffectCell::ArrayContents(object));
+                    arrays.insert(HeapContentKey::Array(object));
                 }
                 Value::Alloc(Kind::Set, site) => {
-                    arrays.insert(EffectCell::SetContents(site));
+                    arrays.insert(HeapContentKey::Set(site));
                 }
                 _ => {}
             });
         if !arrays.is_empty()
             && let Some(cells) = self.cells()
         {
-            cells.reads.extend(arrays.iter().cloned());
+            cells.reads.extend(arrays.iter().copied());
             cells.writes.extend(arrays);
             cells.opaque = true;
         }
@@ -365,12 +550,12 @@ impl ArrayContentCollector<'_> {
     /// proofs at sites this collector also visits, so this record covers it.
     fn record_native_input_use(
         &mut self,
-        evidence: crate::analysis_inputs::NativeOperationInputEvidence,
+        evidence: analysis_vocabulary::inputs::NativeOperationInputEvidence,
         span: swc_common::Span,
     ) {
         self.native_read_inputs.insert(
             span.lo.0,
-            crate::reports::schema::NativeOperationInputUse {
+            analysis_vocabulary::report_schema::NativeOperationInputUse {
                 evidence,
                 source_location: None,
                 span,
@@ -380,20 +565,11 @@ impl ArrayContentCollector<'_> {
 
     fn record_member_read(&mut self, member: &MemberExpr) {
         if let Some((proof, evidence, _)) = self.native_reads.native_own_data_read(member.span) {
-            if self.native_reads.primitive_class_key_read(member.span) {
-                if let Some(cells) = self.cells() {
-                    cells.opaque = true;
-                    cells.observes_external_heap = true;
-                }
-                // Seed pre-existing storage before any source allocation,
-                // including a possible observation in a deferred body.
-                self.eager.observes_external_heap = true;
-            }
             self.native_read_inferences.insert(member.span.lo.0, proof);
             if let Some(evidence) = evidence {
                 self.native_read_inputs.insert(
                     member.span.lo.0,
-                    crate::reports::schema::NativeOperationInputUse {
+                    analysis_vocabulary::report_schema::NativeOperationInputUse {
                         evidence,
                         source_location: None,
                         span: member.span,
@@ -403,15 +579,17 @@ impl ArrayContentCollector<'_> {
             return;
         }
         let receiver = binding_targets::transparent_target_expr(&member.obj);
-        self.record_set_expr(receiver, true, false, true);
+        let values = self.value_flow.values_of_expr(receiver);
+        self.record_set_values(&values, true, false, true);
         if let Some(opaque) = self.member_content_kind(member) {
-            self.record_array_expr(receiver, true, false, opaque);
+            self.record_array_values(&values, true, false, opaque);
         }
     }
 
     fn record_member_write(&mut self, member: &MemberExpr, read: bool) {
         let receiver = binding_targets::transparent_target_expr(&member.obj);
-        self.record_set_expr(receiver, read, true, true);
+        let values = self.value_flow.values_of_expr(receiver);
+        self.record_set_values(&values, read, true, true);
         if self.member_content_kind(member).is_some() {
             // A static key identifies which array's contents are involved,
             // but it does not prove an own writable data property. The write
@@ -419,22 +597,14 @@ impl ArrayContentCollector<'_> {
             // array escaped. Keep the exact cell plus the opaque barrier;
             // trusted binding/global summaries do not assert descriptor
             // integrity.
-            self.record_array_expr(receiver, read, true, true);
+            self.record_array_values(&values, read, true, true);
         }
     }
 }
 
 impl LazyBoundary for ArrayContentCollector<'_> {
-    fn lazy_depth_mut(&mut self) -> &mut u32 {
-        &mut self.lazy_depth
-    }
-
-    fn past_await_mut(&mut self) -> &mut bool {
-        &mut self.past_await
-    }
-
-    fn may_skip_await_depth_mut(&mut self) -> Option<&mut u32> {
-        Some(&mut self.may_skip_await_depth)
+    fn position(&mut self) -> &mut LazyPosition {
+        &mut self.position
     }
 }
 
@@ -443,8 +613,18 @@ impl Visit for ArrayContentCollector<'_> {
         // Materialization initializes this fresh identity's contents. Keep an
         // allocation cell even when all later observations use an unsupported
         // protocol and therefore cannot name a precise array read.
-        self.record_allocation(EffectCell::ArrayContents(node.span.lo.0));
+        self.record_allocation(HeapContentKey::Array(node.span.lo.0));
+        if self.collect_one_shot_arrays && self.position.depth == 0 {
+            self.one_shot_allocations
+                .insert(EffectCell::ArrayContents(node.span.lo.0));
+        }
         node.visit_children_with(self);
+    }
+
+    fn visit_class(&mut self, node: &Class) {
+        let enclosing = std::mem::replace(&mut self.collect_one_shot_arrays, false);
+        node.visit_children_with(self);
+        self.collect_one_shot_arrays = enclosing;
     }
 
     fn visit_member_expr(&mut self, node: &MemberExpr) {
@@ -467,7 +647,7 @@ impl Visit for ArrayContentCollector<'_> {
 
     fn visit_update_expr(&mut self, node: &UpdateExpr) {
         if let Some(binding_targets::SimpleWriteTarget::Member(member)) =
-            binding_targets::simple_update_target(&node.arg)
+            binding_targets::simple_write_target_expr(&node.arg)
         {
             self.record_member_write(member, true);
             self.visit_member_children(member);
@@ -509,10 +689,21 @@ impl Visit for ArrayContentCollector<'_> {
             self.record_native_input_use(input.evidence.clone(), node.span);
             return;
         }
+        if self.checked_factory_call == Some(node.span.lo.0) {
+            // The later receipt certifies that this exact call only retains
+            // its argument graph. Visit evaluation normally so nested reads,
+            // allocations and effects are still present in the root summary.
+            node.callee.visit_with(self);
+            node.args.visit_with(self);
+            return;
+        }
         match &node.callee {
             Callee::Expr(callee) if let Expr::Member(member) = callee.unwrap_parens() => {
-                self.record_set_expr(&member.obj, true, true, true);
-                self.record_array_expr(&member.obj, true, true, true);
+                {
+                    let values = self.value_flow.values_of_expr(&member.obj);
+                    self.record_set_values(&values, true, true, true);
+                    self.record_array_values(&values, true, true, true);
+                }
                 self.visit_member_children(member);
                 self.record_opaque();
             }
@@ -533,8 +724,11 @@ impl Visit for ArrayContentCollector<'_> {
             Callee::Import(_) | Callee::Super(_) => self.record_opaque(),
         }
         for arg in &node.args {
-            self.record_escaped_expr(&arg.expr);
-            self.record_array_expr(&arg.expr, true, true, true);
+            {
+                let values = self.value_flow.values_of_expr(&arg.expr);
+                self.record_escaped_values(&values);
+                self.record_array_values(&values, true, true, true);
+            }
             arg.visit_with(self);
         }
     }
@@ -561,6 +755,31 @@ impl Visit for ArrayContentCollector<'_> {
             // the platform result remains opaque to every subsequent use.
             return;
         }
+        if self.direct_root_new_site == Some(node.span.lo.0)
+            && let Some(dependencies) = self.native_reads.primitive_map_literal_heap_proof(
+                node,
+                self.value_flow,
+                self.shadowed,
+            )
+        {
+            self.heap_native_integrity_uses
+                .insert(analysis_vocabulary::report_schema::NativeIntegrityUse {
+                    guard: analysis_vocabulary::report_schema::NativeIntegrityGuard::NativeCallIdentity,
+                    value_input_refs: dependencies.value_inputs,
+                    no_accessor_install_refs: dependencies.no_accessor_install_callables,
+                    program_premises: dependencies.program_premises,
+                });
+            // Keep the nested fresh arrays as allocation cells. Their
+            // primitive elements have no evaluation effects or escape path;
+            // the native constructor's Map allocation remains in execution.
+            node.callee.visit_with(self);
+            if let Some(arguments) = &node.args {
+                for argument in arguments {
+                    argument.visit_with(self);
+                }
+            }
+            return;
+        }
         // The projection constrains exact literal sites when present. Keep
         // the previous flow-root admission for nonprojected Set sources.
         let certified_set = self
@@ -571,7 +790,7 @@ impl Visit for ArrayContentCollector<'_> {
                 .native_set_allocations()
                 .contains_key(&node.span.lo.0);
         if certified_set {
-            self.record_allocation(EffectCell::SetContents(node.span.lo.0));
+            self.record_allocation(HeapContentKey::Set(node.span.lo.0));
         }
         if certified_set {
             // The same static proof that seeded this allocation covers its
@@ -582,8 +801,9 @@ impl Visit for ArrayContentCollector<'_> {
                 .dependencies_for_constructor(node.span)
             {
                 self.heap_native_integrity_uses.insert(
-                    crate::reports::schema::NativeIntegrityUse {
-                        guard: crate::reports::schema::NativeIntegrityGuard::SetIterable,
+                    analysis_vocabulary::report_schema::NativeIntegrityUse {
+                        guard:
+                            analysis_vocabulary::report_schema::NativeIntegrityGuard::SetIterable,
                         value_input_refs: dependencies.value_inputs.clone(),
                         no_accessor_install_refs: dependencies
                             .no_accessor_install_callables
@@ -598,7 +818,7 @@ impl Visit for ArrayContentCollector<'_> {
             {
                 self.native_read_inputs.insert(
                     node.span.lo.0,
-                    crate::reports::schema::NativeOperationInputUse {
+                    analysis_vocabulary::report_schema::NativeOperationInputUse {
                         evidence: evidence.clone(),
                         source_location: None,
                         span: node.span,
@@ -617,8 +837,8 @@ impl Visit for ArrayContentCollector<'_> {
         {
             if !dependencies.is_empty() {
                 self.heap_native_integrity_uses.insert(
-                    crate::reports::schema::NativeIntegrityUse {
-                        guard: crate::reports::schema::NativeIntegrityGuard::LocalClassConstruction,
+                    analysis_vocabulary::report_schema::NativeIntegrityUse {
+                        guard: analysis_vocabulary::report_schema::NativeIntegrityGuard::LocalClassConstruction,
                         value_input_refs: dependencies.value_inputs.clone(),
                         no_accessor_install_refs: dependencies
                             .no_accessor_install_callables
@@ -640,8 +860,9 @@ impl Visit for ArrayContentCollector<'_> {
                 // heap state. Visit children below to retain spread-source
                 // reads and every nested allocation/effect.
                 if !certified_set {
-                    self.record_escaped_expr(&arg.expr);
-                    self.record_array_expr(&arg.expr, true, true, true);
+                    let values = self.value_flow.values_of_expr(&arg.expr);
+                    self.record_escaped_values(&values);
+                    self.record_array_values(&values, true, true, true);
                 }
                 arg.visit_with(self);
             }
@@ -649,8 +870,11 @@ impl Visit for ArrayContentCollector<'_> {
     }
 
     fn visit_for_of_stmt(&mut self, node: &ForOfStmt) {
-        self.record_set_expr(&node.right, true, false, true);
-        self.record_array_expr(&node.right, true, false, true);
+        {
+            let values = self.value_flow.values_of_expr(&node.right);
+            self.record_set_values(&values, true, false, true);
+            self.record_array_values(&values, true, false, true);
+        }
         node.visit_children_with(self);
     }
 
@@ -667,8 +891,11 @@ impl Visit for ArrayContentCollector<'_> {
             .set_iterable_proof
             .stable_spread_dependencies(node.expr.span())
             .is_some();
-        self.record_set_expr(&node.expr, true, false, !certified);
-        self.record_array_expr(&node.expr, true, false, !certified);
+        {
+            let values = self.value_flow.values_of_expr(&node.expr);
+            self.record_set_values(&values, true, false, !certified);
+            self.record_array_values(&values, true, false, !certified);
+        }
         node.expr.visit_with(self);
     }
 
@@ -681,14 +908,15 @@ impl Visit for ArrayContentCollector<'_> {
                 .set_iterable_proof
                 .stable_spread_dependencies(token)
                 .is_some();
-            self.record_set_expr(&node.expr, true, false, !certified_set);
+            let values = self.value_flow.values_of_expr(&node.expr);
+            self.record_set_values(&values, true, false, !certified_set);
             // A certified primitive-array source reads its exact allocation
             // contents. Unsupported iterables retain the opaque heap barrier.
             let certified = self
                 .set_iterable_proof
                 .stable_array_spread_dependencies(token)
                 .is_some();
-            self.record_array_expr(&node.expr, true, false, !certified);
+            self.record_array_values(&values, true, false, !certified);
         }
         node.expr.visit_with(self);
     }
@@ -728,7 +956,11 @@ impl Visit for ArrayContentCollector<'_> {
     }
 
     fn visit_setter_prop(&mut self, node: &SetterProp) {
+        // The shared visitor visits parameter patterns outside its lazy body.
+        // A destructuring default there can allocate on every setter call.
+        let enclosing = std::mem::replace(&mut self.collect_one_shot_arrays, false);
         self.descend_body(None, |collector| lazy_visit_setter_prop(collector, node));
+        self.collect_one_shot_arrays = enclosing;
     }
 
     fn visit_if_stmt(&mut self, node: &IfStmt) {
@@ -745,8 +977,8 @@ impl Visit for ArrayContentCollector<'_> {
 
     fn visit_await_expr(&mut self, node: &AwaitExpr) {
         node.visit_children_with(self);
-        if self.may_skip_await_depth == 0 {
-            self.past_await = true;
+        if self.position.may_skip_await_depth == 0 {
+            self.position.past_await = true;
         }
     }
 

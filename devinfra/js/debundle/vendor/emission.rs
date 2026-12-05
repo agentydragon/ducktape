@@ -6,15 +6,13 @@
 //!   non-vendor chunks get the unified directive rewriter
 //!   (`passthrough::rewrite_passthrough_module`: canonicalization,
 //!   boundary-rename mapping, partial-swap consumer surgery).
-//!   Suppress-marked chunks are skipped (hands-off); full-swap chunks
-//!   are excluded from the emission set and never rewritten;
+//!   Full-swap chunks are excluded from the emission set and never rewritten;
 //!   partially-swapped chunks are handled by the residual composition
 //!   below.
 //! * **Vendor residual emission** — each partially / bundled-partially
 //!   swapped chunk's residual is computed by [`emit_vendor_residual`]:
 //!   the canonicalize → self-rewrite → strip composition as one
-//!   function body, so the former stage ordering is structural rather
-//!   than a pipeline concern.
+//!   function body.
 //!
 //! Wrappers, facade bundles, and the bundle copy are emission outputs
 //! written by [`write_planned_vendor_outputs`] (write-gated behind
@@ -30,11 +28,9 @@ use swc_common::GLOBALS;
 use swc_ecma_ast::Id;
 use swc_ecma_visit::VisitMutWith;
 
-use artifact::{
-    ArtifactIndexes, ChunkBundle, FileRole, JsFile, JsFileAstParts, list_chunk_file_paths,
-};
+use artifact::{ArtifactIndexes, ChunkBundle, FileRole, JsFile, JsFileAstParts};
 use js_ast::{GlobalUseElisions, ParsedGlobalUses, ParsedJsModule};
-use spec::PartialSwapSymbol;
+use spec::vendor_marks::PartialSwapSymbol;
 
 use crate::passthrough::{PassthroughContext, rewrite_passthrough_module};
 use crate::plan::{ChunkBundledPartialSwapPlan, VendorResolutionPlan};
@@ -45,22 +41,14 @@ use crate::{
     SelfRewriteOutputs, seed_bundled_partial_swap_self_rewrites,
 };
 
-/// What the emission rewrites changed beyond the file bodies themselves.
-#[derive(Debug, Default)]
-pub struct EmissionRewriteOutput {
-    /// Rewritten references per (swapped chunk, chunk export).
-    pub references_by_symbol: BTreeMap<(ChunkId, String), usize>,
-    /// Prepared-parse global-use sites each vendor residual strip removed.
-    pub global_use_elisions: BTreeMap<ChunkId, GlobalUseElisions>,
-}
-
 /// Body-only emit pass: ASTs are taken out for parallel rewrites and put back
 /// at the same file paths. The caller may retain its output-path indexes.
 pub fn apply_emission_rewrites_in_place(
     artifact: &mut ChunkBundle,
     plan: &VendorResolutionPlan,
     references: &ArtifactIndexes,
-) -> Result<EmissionRewriteOutput> {
+    references_by_symbol: &mut BTreeMap<(ChunkId, String), usize>,
+) -> Result<BTreeMap<ChunkId, GlobalUseElisions>> {
     let chunk_table = artifact.chunk_table.clone();
     let materialized_index = MaterializedOutputChunkIndex::build(&chunk_table);
     let context = PassthroughContext {
@@ -75,24 +63,14 @@ pub fn apply_emission_rewrites_in_place(
     let mut jobs = Vec::new();
     for (chunk_index, chunk_artifact) in artifact.chunks.iter_mut().enumerate() {
         let chunk_id = chunk_artifact.chunk_id;
-        if plan.is_suppressed(chunk_id)
-            || full_swap_chunks.contains(&chunk_id)
+        if full_swap_chunks.contains(&chunk_id)
             || plan.partial_swaps.contains_key(&chunk_id)
             || plan.bundled_partial_swaps.contains_key(&chunk_id)
         {
             continue;
         }
         let chunk_name = chunk_table.name(chunk_id).to_string();
-        for file_path in list_chunk_file_paths(&chunk_artifact.js) {
-            let Some(file) = chunk_artifact.js.get_file(&file_path) else {
-                continue;
-            };
-            // Materialized module files' specifiers are constructed by
-            // lowering from the same plan; only pass-through files
-            // (entries, runtime files) are rewritten here.
-            if file.metadata.role == FileRole::Module || file.ast().is_none() {
-                continue;
-            }
+        for file_path in passthrough_ast_paths(&chunk_artifact.js) {
             let (parts, ast) = chunk_artifact
                 .js
                 .remove_file(&file_path)
@@ -134,7 +112,6 @@ pub fn apply_emission_rewrites_in_place(
             .collect()
     });
 
-    let mut references_by_symbol = BTreeMap::new();
     for result in results {
         for ((chunk_id, chunk_export), count) in result.references_by_symbol {
             if !plan.partial_swaps.contains_key(&chunk_id)
@@ -164,7 +141,7 @@ pub fn apply_emission_rewrites_in_place(
             artifact,
             &chunk_table,
             chunk_id,
-            &partial.chunk_path,
+            &partial.resolution.chunk_path,
             &partial.entry_file,
             &partial.symbols,
             None,
@@ -175,7 +152,7 @@ pub fn apply_emission_rewrites_in_place(
             artifact,
             &chunk_table,
             chunk_id,
-            &bundled.chunk_path,
+            &bundled.resolution.chunk_path,
             &bundled.entry_file,
             &bundled.symbols,
             Some(bundled),
@@ -203,10 +180,7 @@ pub fn apply_emission_rewrites_in_place(
         }
     }
 
-    Ok(EmissionRewriteOutput {
-        references_by_symbol,
-        global_use_elisions,
-    })
+    Ok(global_use_elisions)
 }
 
 struct PassthroughFileJob {
@@ -268,13 +242,7 @@ fn extract_residual_job<'a>(
     }
     let mut files = Vec::new();
     let mut has_entry_ast = false;
-    for file_path in list_chunk_file_paths(js_chunk) {
-        let Some(file) = js_chunk.get_file(&file_path) else {
-            continue;
-        };
-        if file.metadata.role == FileRole::Module || file.ast().is_none() {
-            continue;
-        }
+    for file_path in passthrough_ast_paths(js_chunk) {
         let (parts, ast) = js_chunk
             .remove_file(&file_path)
             .and_then(|file| file.into_ast_parts())
@@ -301,9 +269,10 @@ fn extract_residual_job<'a>(
 /// The residual computation as one function body. Per pass-through
 /// file of the swapped chunk:
 ///
-/// 1. **canonicalize** — the unified directive rewrite (§2.4), which
-///    also applies any consumer-side surgery the chunk's own files need
-///    against *other* swapped chunks;
+/// 1. **canonicalize** — the unified directive rewrite
+///    (`rewrite_passthrough_module`), which also applies any
+///    consumer-side surgery the chunk's own files need against *other*
+///    swapped chunks;
 /// 2. **self-rewrite** (bundled family) — facade import plus internal
 ///    reference re-targeting, seeding the strip's
 ///    `replacement_import_locals`;
@@ -313,10 +282,8 @@ fn extract_residual_job<'a>(
 /// 3. **strip** — split var decls, strip swapped export specifiers,
 ///    sweep unreachable top-level items. The strip-internal soundness
 ///    gates (split-brain, observable-effect privacy, live-reads,
-///    export-surface invariance) live inside the strip and run
-///    unchanged on the same module shape the former stage order
-///    produced — the composition is structural here instead of a
-///    pipeline ordering concern.
+///    export-surface invariance) live inside the strip and run on the
+///    module after steps 1 and 2.
 fn emit_vendor_residual(
     job: ResidualJob<'_>,
     context: &PassthroughContext<'_>,
@@ -379,9 +346,8 @@ fn emit_vendor_residual(
         .iter()
         .position(|(file_path, _, _)| file_path == entry_file)
         .expect("residual job extraction verified the entry AST is present");
-    // Strip the entry last and keep it last in re-insertion order,
-    // matching the former stage order (strip re-appended the entry
-    // after the pass-through and self-rewrite waves).
+    // Strip the entry after the per-file rewrites above (the strip consumes the
+    // `replacement_import_locals` they seed) and re-insert it last.
     let (_, _, entry_ast) = &mut files[entry_index];
     let global_use_elisions = strip_one_chunk_with_replacement_imports(
         &mut entry_ast.module,
@@ -417,4 +383,15 @@ pub fn write_planned_vendor_outputs(plan: &VendorResolutionPlan) -> Result<()> {
         write_planned_bundled_assets(&bundled.assets)?;
     }
     Ok(())
+}
+
+// Lowering constructs module imports from the same plan. Only pass-through
+// entries and runtime files with a retained AST need a rewrite job.
+fn passthrough_ast_paths(chunk: &artifact::JsChunk) -> Vec<String> {
+    chunk
+        .ordered_files()
+        .into_iter()
+        .filter(|file| file.metadata.role != FileRole::Module && file.ast().is_some())
+        .map(|file| file.path.clone())
+        .collect()
 }

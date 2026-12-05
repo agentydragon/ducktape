@@ -1,5 +1,6 @@
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
@@ -15,15 +16,18 @@ filegroup(
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )
 
+TSCONFIG = "//agentplane/app/frontend:tsconfig"
+
 ts_library(
     name = "watch",
     srcs = ["watch.ts"],
-    tsconfig = "//agentplane/app/frontend:tsconfig",
+    tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app/frontend:watch_stream",
+        "//agentplane/app/frontend/transport:watch_collection",
+        "//agentplane/app/frontend/transport:watch_stream",
         "//agentplane/policy/v1:policy_service_pb",
     ],
 )
@@ -40,7 +44,86 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-dom",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend:watch_stream",
+        "//agentplane/app/frontend/transport:watch_stream",
         "//agentplane/proto:identity_pb",
     ],
 )
+
+agentplane_vitest_test(
+    name = "watch_reconnect_test",
+    srcs = ["watch_reconnect.test.tsx"],
+    deps = [
+        ":watch",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//:node_modules/vitest",
+        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/proto:identity_pb",
+    ],
+)
+
+ts_library(
+    name = "state",
+    srcs = ["state.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/app/frontend/ui:status_mark",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "state_test",
+    srcs = ["state.test.ts"],
+    deps = [
+        ":state",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "table",
+    srcs = ["table.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":state",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/app/frontend/egress:credential_watch",
+        "//agentplane/app/frontend/ui:mark_glyph",
+        "//agentplane/app/frontend/ui:status_mark",
+        "//agentplane/app/frontend/ui:time_ago",
+        "//agentplane/egress/api/rules:egress_rules_pb",
+        "//agentplane/policy/api/v1alpha1:policy_types_pb",
+        "//agentplane/policy/v1:policy_service_pb",
+        "//util/frontend:code_block",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "table_test",
+    srcs = ["table.test.tsx"],
+    deps = [
+        ":table",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+check_vitest_specs()

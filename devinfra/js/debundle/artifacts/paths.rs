@@ -7,14 +7,26 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use relative_path::RelativePath;
 
-pub fn relative_module_specifier(from_dir: &Path, target_path: &Path) -> String {
-    let from = module_path_from_path(from_dir);
-    let to = module_path_from_path(target_path);
-    let mut specifier = relative_module_path(&from, &to);
-    if !specifier.starts_with('.') {
-        specifier = format!("./{specifier}");
+/// Whether a source starts with a path prefix recognized by the artifact resolver.
+pub fn is_path_specifier(source: &str) -> bool {
+    source.starts_with('.') || source.starts_with('/')
+}
+
+fn explicit_relative_specifier(path: String) -> String {
+    if path.is_empty() {
+        ".".to_string()
+    } else if matches!(path.as_str(), "." | "..")
+        || path.starts_with("./")
+        || path.starts_with("../")
+    {
+        path
+    } else {
+        format!("./{path}")
     }
-    specifier
+}
+
+pub fn relative_module_specifier(from_dir: &str, to_path: &str) -> String {
+    explicit_relative_specifier(relative_module_path(from_dir, to_path))
 }
 
 pub fn relative_module_path(from_dir: &str, to_path: &str) -> String {
@@ -35,12 +47,7 @@ pub fn relative_module_path(from_dir: &str, to_path: &str) -> String {
 /// this preserves leading `..` components — they are legal in a relative
 /// import specifier.
 pub fn normalize_relative_module_specifier(value: &str) -> String {
-    let normalized = RelativePath::new(value).normalize().to_string();
-    if normalized.is_empty() {
-        ".".to_string()
-    } else {
-        normalized
-    }
+    explicit_relative_specifier(RelativePath::new(value).normalize().to_string())
 }
 
 pub fn chunk_id_for_js_path(js_path: &str) -> Result<String> {
@@ -150,6 +157,25 @@ pub fn module_path_dirname(path: &str) -> String {
         .map(RelativePath::as_str)
         .unwrap_or("")
         .to_string()
+}
+
+/// Output-tree-rooted path of an emitted file: `<chunk_dir>/<file_path>`, where
+/// the chunk dir is the chunk's source path with the `.js` suffix dropped.
+/// Imports resolve against this same coordinate system (see
+/// [`resolve_specifier`]).
+pub fn emitted_file_abs_path(chunk_source_path: &str, file_path: &str) -> String {
+    let chunk_dir = chunk_source_path
+        .strip_suffix(".js")
+        .unwrap_or(chunk_source_path);
+    join_module_path(&[chunk_dir, file_path])
+}
+
+/// Resolve a relative module specifier against the importing file's absolute
+/// path, normalizing `.` / `..` so the result is directly comparable to a
+/// target file's [`emitted_file_abs_path`].
+pub fn resolve_specifier(specifier: &str, importer_abs: &str) -> String {
+    let dir = module_path_dirname(importer_abs);
+    join_module_path(&[dir.as_str(), specifier])
 }
 
 /// First segment of a module path; for an app-relative output file, its chunk id.

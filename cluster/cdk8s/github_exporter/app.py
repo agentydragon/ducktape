@@ -1,6 +1,6 @@
 """GitHub API rate-limit exporters for the human and agent accounts: the upstream REST
 exporter and our GraphQL one, their Services, ServiceMonitors, token ExternalSecrets and
-the Grafana dashboard (`dashboard.json` beside this module).
+the Grafana dashboard (`github_api_quotas.py` beside this module).
 
 The GraphQL exporter's image tag is a placeholder; the hand-written `PINS_DIR` Component,
 which the kustomization includes across the roots, sets it via Flux's image-automation marker.
@@ -15,22 +15,22 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetDeletionPolicy,
     ExternalSecretSpecTargetTemplate,
 )
-from grafana_grafanadashboard_crds.org.integreatly.grafana import GrafanaDashboardSpecInstanceSelector
 from prometheus_operator_crds.com.coreos.monitoring import (
+    ServiceMonitor,
+    ServiceMonitorSpec,
     ServiceMonitorSpecEndpoints,
     ServiceMonitorSpecEndpointsRelabelings,
     ServiceMonitorSpecEndpointsScheme,
     ServiceMonitorSpecSelector,
 )
+from python.runfiles import Runfiles
 
 from cluster.cdk8s import external_creds
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.forgejo_registry import pull_credentials
-from cluster.cdk8s.grafana_dashboards import DashboardFile
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.monitoring import grafana_instance
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
-from cluster.cdk8s.providers.grafana_operator.grafana_dashboard import GrafanaDashboard
-from cluster.cdk8s.providers.prometheus_operator.service_monitor import ServiceMonitor
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/github-exporter"
@@ -46,9 +46,6 @@ _GRAPHQL_HTTP = Port(name="http", number=9172)
 # The tag is a placeholder: `PINS_DIR` sets the real one.
 _GRAPHQL_IMAGE = "git.allegedly.works/ducktape-ci/github-graphql-rate-exporter:unset"
 _TOKEN_DIR = "/var/run/secrets/github"
-DASHBOARD = DashboardFile(
-    source="cluster/cdk8s/github_exporter/dashboard.json", config_map="github-exporter-dashboard", namespace=_NAMESPACE
-)
 
 
 def _token_secret(account: str) -> str:
@@ -97,10 +94,7 @@ def _deployment(
         chart,
         service.name,
         metadata=k8s.ObjectMeta(
-            name=service.name,
-            namespace=_NAMESPACE,
-            labels=labels,
-            annotations={"description": description, "secret.reloader.stakater.com/reload": _token_secret(account)},
+            name=service.name, namespace=_NAMESPACE, labels=labels, annotations={"description": description}
         ),
         spec=k8s.DeploymentSpec(
             replicas=1,
@@ -137,13 +131,6 @@ def _deployment(
     )
 
 
-def _resources(memory_request: str, memory_limit: str) -> k8s.ResourceRequirements:
-    return k8s.ResourceRequirements(
-        requests={"cpu": k8s.Quantity.from_string("10m"), "memory": k8s.Quantity.from_string(memory_request)},
-        limits={"cpu": k8s.Quantity.from_string("100m"), "memory": k8s.Quantity.from_string(memory_limit)},
-    )
-
-
 def _rest_exporter(chart: Chart, service: ServiceRef, account: str) -> None:
     tcp_probe = k8s.TcpSocketAction(port=k8s.IntOrString.from_string(service.port.name))
     _deployment(
@@ -153,7 +140,7 @@ def _rest_exporter(chart: Chart, service: ServiceRef, account: str) -> None:
         description=f"GitHub API rate-limit exporter for the {account} account.",
         container=k8s.Container(
             name="exporter",
-            image="githubexporter/github-exporter:v2.3.1",
+            image="githubexporter/github-exporter:v2.6.0",
             image_pull_policy="IfNotPresent",
             security_context=k8s.SecurityContext(
                 allow_privilege_escalation=False,
@@ -167,11 +154,11 @@ def _rest_exporter(chart: Chart, service: ServiceRef, account: str) -> None:
                 k8s.EnvVar(name="LISTEN_PORT", value=str(service.pod_port)),
                 k8s.EnvVar(name="LOG_LEVEL", value="info"),
             ],
-            ports=[service.port.k8s_container_port()],
+            ports=[service.k8s_container_port()],
             volume_mounts=[k8s.VolumeMount(name="github-token", mount_path=_TOKEN_DIR, read_only=True)],
             liveness_probe=k8s.Probe(tcp_socket=tcp_probe, initial_delay_seconds=10, period_seconds=30),
             readiness_probe=k8s.Probe(tcp_socket=tcp_probe, initial_delay_seconds=5, period_seconds=30),
-            resources=_resources("32Mi", "64Mi"),
+            resources=container_resources(cpu="10m", memory="32Mi", cpu_limit="100m", memory_limit="64Mi"),
         ),
     )
 
@@ -203,11 +190,11 @@ def _graphql_exporter(chart: Chart, service: ServiceRef, account: str) -> None:
                 k8s.EnvVar(name="GITHUB_ACCOUNT", value=account),
                 k8s.EnvVar(name="GITHUB_TOKEN_FILE", value=f"{_TOKEN_DIR}/token"),
             ],
-            ports=[service.port.k8s_container_port()],
+            ports=[service.k8s_container_port()],
             volume_mounts=[k8s.VolumeMount(name="github-token", mount_path=_TOKEN_DIR, read_only=True)],
             liveness_probe=k8s.Probe(http_get=healthz, initial_delay_seconds=10, period_seconds=30),
             readiness_probe=k8s.Probe(http_get=healthz, initial_delay_seconds=5, period_seconds=30),
-            resources=_resources("64Mi", "128Mi"),
+            resources=container_resources(cpu="10m", memory="64Mi", cpu_limit="100m", memory_limit="128Mi"),
         ),
     )
 
@@ -217,7 +204,7 @@ def _kube_service(chart: Chart, service: ServiceRef) -> None:
         chart,
         f"{service.name}-service",
         metadata=k8s.ObjectMeta(name=service.name, namespace=_NAMESPACE, labels=service.labels),
-        spec=k8s.ServiceSpec(selector=service.pods.selector, ports=[service.port.k8s_service_port()]),
+        spec=k8s.ServiceSpec(selector=service.pods.selector, ports=[service.k8s_service_port()]),
     )
 
 
@@ -226,8 +213,9 @@ def _service_monitor(chart: Chart, app: str, endpoint: ServiceMonitorSpecEndpoin
         chart,
         f"{app}-monitor",
         metadata=ApiObjectMetadata(name=app, namespace=_NAMESPACE),
-        selector=ServiceMonitorSpecSelector(match_labels=_app_labels(app)),
-        endpoints=[endpoint],
+        spec=ServiceMonitorSpec(
+            selector=ServiceMonitorSpecSelector(match_labels=_app_labels(app)), endpoints=[endpoint]
+        ),
     )
 
 
@@ -284,37 +272,13 @@ def chart(app: App) -> Chart:
             scrape_timeout="15s",
         ),
     )
-    GrafanaDashboard(
+    grafana_instance.dashboard(
         chart,
-        "dashboard",
-        metadata=ApiObjectMetadata(name="github-exporter", namespace=_NAMESPACE),
-        instance_selector=GrafanaDashboardSpecInstanceSelector(match_labels={"dashboards": "grafana"}),
+        "github-exporter",
+        datasources={"DS_MIMIR": "mimir"},
         folder="GitHub",
-        config_map_ref=DASHBOARD.config_map_ref(),
+        json=(
+            Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/github_exporter/github-api-quotas.json"
+        ).read_text(),
     )
     return chart
-
-
-def github_exporter(
-    flux_chart: Chart,
-    directory: RenderedDirectory,
-    monitoring_namespace: Kustomization,
-    monitoring_crds: Kustomization,
-    external_secrets_operator: Kustomization,
-    grafana_operator: Kustomization,
-) -> Kustomization:
-    return flux_kustomization(
-        flux_chart,
-        "github-exporter",
-        directory,
-        timeout="5m",
-        depends_on=flux_kustomization_depends_on_many(
-            monitoring_namespace,
-            # ServiceMonitor
-            monitoring_crds,
-            external_secrets_operator,
-            # GrafanaDashboard
-            grafana_operator,
-        ),
-        description="GitHub API rate-limit metrics for the human and agent accounts.",
-    )

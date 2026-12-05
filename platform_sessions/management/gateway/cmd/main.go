@@ -1,14 +1,12 @@
-// The platform sessions gateway serves HTTP/JSON and optional gRPC management
-// while each remote provider owns its session and data plane.
+// The platform sessions gateway serves HTTP/JSON management while each remote
+// provider owns its session and data plane.
 package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -19,10 +17,8 @@ import (
 
 	"github.com/agentydragon/ducktape/platform_sessions/frontend"
 	"github.com/agentydragon/ducktape/platform_sessions/management/gateway"
-	providerpb "github.com/agentydragon/ducktape/platform_sessions/provider/v1/providerpb"
+	providerpb "github.com/agentydragon/ducktape/platform_sessions/provider/providerpb"
 	"github.com/bazelbuild/rules_go/go/runfiles"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 )
 
 type instance struct {
@@ -34,14 +30,13 @@ type instancesConfig struct {
 	Integrations []instance `json:"integrations"`
 }
 type connection struct {
-	Origin           string  `json:"origin"`
-	ControlTarget    string  `json:"control_target"`
-	ControlTokenFile string  `json:"control_token_file"`
-	OwnerTokenFile   string  `json:"owner_token_file"`
-	RouteTokenFile   string  `json:"route_token_file"`
-	ControlCAFile    string  `json:"control_ca_file"`
-	HTTPCAFile       string  `json:"http_ca_file"`
-	Timeout          float64 `json:"control_timeout_seconds"`
+	Origin           string `json:"origin"`
+	ControlTarget    string `json:"control_target"`
+	ControlTokenFile string `json:"control_token_file"`
+	OwnerTokenFile   string `json:"owner_token_file"`
+	RouteTokenFile   string `json:"route_token_file"`
+	ControlCAFile    string `json:"control_ca_file"`
+	HTTPCAFile       string `json:"http_ca_file"`
 }
 type bearerConfig struct {
 	Token     string          `json:"token"`
@@ -98,11 +93,8 @@ func run() error {
 		if !ok {
 			return errors.New("missing provider connection")
 		}
-		timeout := c.Timeout
-		if timeout == 0 {
-			timeout = 10
-		}
-		control, err := gateway.ConnectProvider(&providerpb.InstanceRef{ProviderId: item.Type, InstanceId: item.ID}, c.ControlTarget, c.ControlTokenFile, c.ControlCAFile, time.Duration(timeout*float64(time.Second)))
+		timeouts := gateway.DefaultProviderTimeouts()
+		control, err := gateway.ConnectProvider(&providerpb.InstanceRef{ProviderId: item.Type, InstanceId: item.ID}, c.ControlTarget, c.ControlTokenFile, c.ControlCAFile, timeouts)
 		if err != nil {
 			return err
 		}
@@ -116,7 +108,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		providers[item.ID] = gateway.ProviderHTTPConfig{ID: item.ID, Origin: c.Origin, OwnerToken: owner, RouteToken: route, CAFile: c.HTTPCAFile}
+		providers[item.ID] = gateway.ProviderHTTPConfig{ID: item.ID, Origin: c.Origin, OwnerToken: owner, RouteToken: route, CAFile: c.HTTPCAFile, OperationTimeout: timeouts.Operation}
 	}
 	if len(connections) != len(providers) {
 		return errors.New("provider connections must match enabled instances")
@@ -164,28 +156,6 @@ func run() error {
 	handler, err := gateway.HTTPServer(ctx, service, gateway.HTTPConfig{Owner: gateway.OwnerConfig{Issuer: os.Getenv("PLATFORM_SESSIONS_ISSUER"), ClientID: os.Getenv("PLATFORM_SESSIONS_CLIENT_ID"), ClientSecret: os.Getenv("PLATFORM_SESSIONS_CLIENT_SECRET"), SessionSecret: os.Getenv("PLATFORM_SESSIONS_SESSION_SECRET"), PublicBaseURL: os.Getenv("PLATFORM_SESSIONS_PUBLIC_BASE_URL"), AllowedSubject: os.Getenv("PLATFORM_SESSIONS_ALLOWED_SUBJECT")}, Providers: providers, Bearers: bearers, Assets: frontendAssets, ManagementDocument: managementDoc})
 	if err != nil {
 		return err
-	}
-	grpcAddress := os.Getenv("PLATFORM_SESSIONS_GRPC_ADDRESS")
-	if grpcAddress != "" {
-		cert, err := tls.LoadX509KeyPair(os.Getenv("PLATFORM_SESSIONS_GRPC_TLS_CERT"), os.Getenv("PLATFORM_SESSIONS_GRPC_TLS_KEY"))
-		if err != nil {
-			return errors.New("invalid management gRPC TLS credentials")
-		}
-		token, err := secretFile(os.Getenv("PLATFORM_SESSIONS_GRPC_OWNER_TOKEN_FILE"))
-		if err != nil {
-			return err
-		}
-		listener, err := net.Listen("tcp", grpcAddress)
-		if err != nil {
-			return errors.New("could not bind management gRPC")
-		}
-		grpcServer := gateway.GRPCServer(service, token, grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12})))
-		defer grpcServer.Stop()
-		go func() {
-			if err := grpcServer.Serve(listener); err != nil {
-				stop()
-			}
-		}()
 	}
 	port := os.Getenv("PLATFORM_SESSIONS_PORT")
 	if port == "" {

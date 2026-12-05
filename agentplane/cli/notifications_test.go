@@ -1,27 +1,24 @@
-package main
+package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-
-	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationspb"
 )
 
 const subscriptionID = "00000000-0000-0000-0000-0000000000b1"
@@ -50,16 +47,11 @@ func TestSubscribeCreateAcceptsActionSourceAsProtoJSON(t *testing.T) {
 type notificationsServer struct {
 	notificationspb.UnimplementedNotificationsServer
 
-	create  func(*notificationspb.CreateSubscriptionRequest) (*notificationspb.Subscription, error)
-	list    func(*notificationspb.ListSubscriptionsRequest) ([]*notificationspb.Subscription, error)
-	get     func(*notificationspb.GetSubscriptionRequest) (*notificationspb.Subscription, error)
-	renew   func(*notificationspb.RenewSubscriptionRequest) (*notificationspb.Subscription, error)
-	cancel  func(*notificationspb.CancelSubscriptionRequest) (*notificationspb.Subscription, error)
-	send    func(*notificationspb.SendMessageRequest) (*notificationspb.Message, error)
-	lookup  func(*notificationspb.GetMessageRequest) (*notificationspb.Message, error)
-	inboxes func() ([]*notificationspb.Inbox, error)
-	inbox   func(*notificationspb.GetInboxRequest) (*notificationspb.Inbox, error)
-	retire  func(*notificationspb.RetireInboxRequest) error
+	create func(*notificationspb.CreateSubscriptionRequest) (*notificationspb.Subscription, error)
+	list   func(*notificationspb.ListSubscriptionsRequest) ([]*notificationspb.Subscription, error)
+	get    func(*notificationspb.GetSubscriptionRequest) (*notificationspb.Subscription, error)
+	renew  func(*notificationspb.RenewSubscriptionRequest) (*notificationspb.Subscription, error)
+	cancel func(*notificationspb.CancelSubscriptionRequest) (*notificationspb.Subscription, error)
 
 	mu            sync.Mutex
 	calls         []proto.Message
@@ -116,150 +108,18 @@ func (s *notificationsServer) CancelSubscription(ctx context.Context, request *n
 	return &notificationspb.CancelSubscriptionResponse{Subscription: subscription}, err
 }
 
-func (s *notificationsServer) SendMessage(ctx context.Context, request *notificationspb.SendMessageRequest) (*notificationspb.SendMessageResponse, error) {
-	s.record(ctx, request)
-	message, err := s.send(request)
-	return &notificationspb.SendMessageResponse{Message: message}, err
-}
-
-func (s *notificationsServer) GetMessage(ctx context.Context, request *notificationspb.GetMessageRequest) (*notificationspb.GetMessageResponse, error) {
-	s.record(ctx, request)
-	message, err := s.lookup(request)
-	return &notificationspb.GetMessageResponse{Message: message}, err
-}
-
-func (s *notificationsServer) ReadInbox(ctx context.Context, request *notificationspb.ReadInboxRequest) (*notificationspb.ReadInboxResponse, error) {
-	s.record(ctx, request)
-	return &notificationspb.ReadInboxResponse{Inbox: &notificationspb.Inbox{Id: "inbox", SessionId: request.GetSessionId()}}, nil
-}
-
-func (s *notificationsServer) AcknowledgeInbox(ctx context.Context, request *notificationspb.AcknowledgeInboxRequest) (*notificationspb.AcknowledgeInboxResponse, error) {
-	s.record(ctx, request)
-	return &notificationspb.AcknowledgeInboxResponse{Inbox: &notificationspb.Inbox{Id: "inbox", SessionId: request.GetSessionId(), Acknowledged: request.GetThroughCursor()}}, nil
-}
-
-func (s *notificationsServer) ListInboxes(ctx context.Context, request *notificationspb.ListInboxesRequest) (*notificationspb.ListInboxesResponse, error) {
-	s.record(ctx, request)
-	inboxes, err := s.inboxes()
-	return &notificationspb.ListInboxesResponse{Inboxes: inboxes}, err
-}
-
-func (s *notificationsServer) GetInbox(ctx context.Context, request *notificationspb.GetInboxRequest) (*notificationspb.GetInboxResponse, error) {
-	s.record(ctx, request)
-	inbox, err := s.inbox(request)
-	return &notificationspb.GetInboxResponse{Inbox: inbox}, err
-}
-
-func (s *notificationsServer) RetireInbox(ctx context.Context, request *notificationspb.RetireInboxRequest) (*notificationspb.RetireInboxResponse, error) {
-	s.record(ctx, request)
-	return &notificationspb.RetireInboxResponse{}, s.retire(request)
-}
-
-func TestInboxInventoryAndRetirementUseGRPC(t *testing.T) {
-	servicer := &notificationsServer{
-		inboxes: func() ([]*notificationspb.Inbox, error) {
-			return []*notificationspb.Inbox{
-				{Id: "inbox-1", SessionId: "session-1"},
-				{Id: "inbox-2", SessionId: "session-2", Retired: true},
-			}, nil
-		},
-		inbox: func(request *notificationspb.GetInboxRequest) (*notificationspb.Inbox, error) {
-			if request.GetSessionId() == "session-5" {
-				return nil, nil
-			}
-			return &notificationspb.Inbox{Id: "inbox-1", SessionId: request.GetSessionId()}, nil
-		},
-		retire: func(*notificationspb.RetireInboxRequest) error { return nil },
-	}
-	env := notificationsEnv(serveNotifications(t, servicer))
-
-	code, stdout, stderr := invoke(env, "notifications", "inboxes", "--json")
-	if code != 0 {
-		t.Fatalf("inboxes: exit %d: %s", code, stderr)
-	}
-	var listed []json.RawMessage
-	for _, line := range strings.Split(strings.TrimSpace(stdout), "\n") {
-		listed = append(listed, json.RawMessage(line))
-	}
-	if len(listed) != 2 {
-		t.Fatalf("inboxes JSON lines = %q, want two", stdout)
-	}
-	var first, second notificationspb.Inbox
-	if err := protojson.Unmarshal(listed[0], &first); err != nil {
-		t.Fatal(err)
-	}
-	if err := protojson.Unmarshal(listed[1], &second); err != nil {
-		t.Fatal(err)
-	}
-	if first.GetId() != "inbox-1" || second.GetId() != "inbox-2" || !second.GetRetired() {
-		t.Fatalf("listed inboxes = %v, %v", &first, &second)
-	}
-
-	code, stdout, stderr = invoke(env, "notifications", "inbox", "get", "session-3", "--json")
-	if code != 0 {
-		t.Fatalf("inbox get: exit %d: %s", code, stderr)
-	}
-	var got notificationspb.Inbox
-	if err := protojson.Unmarshal([]byte(stdout), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.GetSessionId() != "session-3" {
-		t.Fatalf("inbox get returned session %q, want session-3", got.GetSessionId())
-	}
-
-	code, stdout, stderr = invoke(env, "notifications", "inbox", "get", "session-5")
-	if code != 0 || stdout != "no inbox for session session-5\n" {
-		t.Fatalf("inbox get without an inbox: exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-
-	code, stdout, stderr = invoke(env, "notifications", "inbox", "retire", "session-4", "--json")
-	if code != 0 || stdout != "{}\n" {
-		t.Fatalf("inbox retire: exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	listRequests := received[*notificationspb.ListInboxesRequest](servicer)
-	getRequests := received[*notificationspb.GetInboxRequest](servicer)
-	retireRequests := received[*notificationspb.RetireInboxRequest](servicer)
-	if len(listRequests) != 1 || len(getRequests) != 2 || getRequests[0].GetSessionId() != "session-3" || getRequests[1].GetSessionId() != "session-5" || len(retireRequests) != 1 || retireRequests[0].GetSessionId() != "session-4" {
-		t.Fatalf("inbox requests: list %v, get %v, retire %v", listRequests, getRequests, retireRequests)
-	}
-}
-
-func TestInboxCommandsAddressTheSession(t *testing.T) {
-	s := answering(pullRequestSubscription(1, false))
-	env := notificationsEnv(serveNotifications(t, s))
-	if code, _, stderr := invoke(env, "notifications", "inbox", "read", "session-1", "--after", "2", "--limit", "5"); code != 0 {
-		t.Fatalf("read: %d %s", code, stderr)
-	}
-	if code, _, stderr := invoke(env, "notifications", "inbox", "ack", "session-1", "--through", "4"); code != 0 {
-		t.Fatalf("ack: %d %s", code, stderr)
-	}
-	reads := received[*notificationspb.ReadInboxRequest](s)
-	acks := received[*notificationspb.AcknowledgeInboxRequest](s)
-	if len(reads) != 1 || reads[0].GetSessionId() != "session-1" || reads[0].GetAfterCursor() != 2 || reads[0].GetLimit() != 5 {
-		t.Errorf("reads: %v", reads)
-	}
-	if len(acks) != 1 || acks[0].GetSessionId() != "session-1" || acks[0].GetThroughCursor() != 4 {
-		t.Errorf("acks: %v", acks)
-	}
-}
-
 // serveNotifications runs the Notification gRPC servicer.
 func serveNotifications(t *testing.T, servicer *notificationsServer) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	server := grpc.NewServer()
 	notificationspb.RegisterNotificationsServer(server, servicer)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
-	return "http://" + listener.Addr().String()
+	address := grpcserver.Serve(t, server)
+	return "http://" + address
 }
 
 func pullRequestSubscription(version int64, cancelled bool) *notificationspb.Subscription {
 	return &notificationspb.Subscription{
-		Id: subscriptionID, InboxId: "00000000-0000-0000-0000-0000000000b2", IdempotencyKey: proto.String("k"), Version: proto.Int64(version),
+		Id: subscriptionID, SessionId: "00000000-0000-4000-8000-0000000000b2", IdempotencyKey: proto.String("k"), Version: proto.Int64(version),
 		Cancelled: cancelled, ExpiresAt: timestamppb.New(time.Date(2026, 1, 8, 0, 0, 0, 0, time.UTC)),
 		Source: &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: &notificationspb.GitHubSource{
 			Repository: "owner/repo",
@@ -382,38 +242,6 @@ func TestSubscribeEventsReplaceTheDefaults(t *testing.T) {
 	}
 }
 
-func TestMergeabilityEventFilterHasNoActionsAndInboxSummaryNamesItsPullRequest(t *testing.T) {
-	filters, err := parseEvents([]string{"mergeability_changed"})
-	if err != nil || len(filters) != 1 || filters[0].GetEvent() != notificationspb.GitHubEventName_GITHUB_EVENT_NAME_MERGEABILITY_CHANGED || len(filters[0].GetActions()) != 0 {
-		t.Fatalf("filters = %v, error = %v", filters, err)
-	}
-	if _, err := parseEvents([]string{"mergeability_changed:completed"}); err == nil {
-		t.Fatal("mergeability_changed accepted an action suffix")
-	}
-	line := inboxEntryLine(&notificationspb.InboxEntry{
-		Cursor: 5,
-		Event: &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_GithubMergeability{
-			GithubMergeability: &notificationspb.GitHubMergeabilityEvent{
-				PullRequestNumber: 7, Observation: &notificationspb.GitHubMergeabilityEvent_Sequence{Sequence: 3},
-			},
-		}},
-	})
-	if want := "entry 5  github PR #7 mergeability sequence 3"; line != want {
-		t.Errorf("summary = %q, want %q", line, want)
-	}
-	snapshot := inboxEntryLine(&notificationspb.InboxEntry{
-		Cursor: 6,
-		Event: &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_GithubMergeability{
-			GithubMergeability: &notificationspb.GitHubMergeabilityEvent{
-				PullRequestNumber: 7, Observation: &notificationspb.GitHubMergeabilityEvent_SnapshotVersion{SnapshotVersion: 4},
-			},
-		}},
-	})
-	if want := "entry 6  github PR #7 mergeability snapshot version 4"; snapshot != want {
-		t.Errorf("snapshot summary = %q, want %q", snapshot, want)
-	}
-}
-
 func TestSubscribeOnlyToMergeabilityReplacesTheDefaultEvents(t *testing.T) {
 	servicer := answering(pullRequestSubscription(1, false))
 	invoke(notificationsEnv(serveNotifications(t, servicer)), subscribeArgs("--event", "mergeability_changed")...)
@@ -443,7 +271,7 @@ func TestSubscribeSessionFlagWinsOverTheEnvironment(t *testing.T) {
 
 func TestSubscribeToACancelledKeyExitsConflict(t *testing.T) {
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, answering(pullRequestSubscription(3, true)))), append(subscribeArgs(), "--json")...)
-	if got := errorOf(t, stderr); code != 4 || stdout != "" || got.Code != "ALREADY_EXISTS" || got.Source != sourceClient {
+	if got := errorOf(t, stderr); code != 4 || stdout != "" || got.Code != "ALREADY_EXISTS" || got.Source != "client" {
 		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 4 and empty stdout", code, stdout, got)
 	}
 }
@@ -451,7 +279,7 @@ func TestSubscribeToACancelledKeyExitsConflict(t *testing.T) {
 func TestSubscribeWithAChangedLifetimeExitsConflict(t *testing.T) {
 	servicer := failing(status.Error(codes.AlreadyExists, "idempotency key reused with different arguments"))
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), append(subscribeArgs(), "--json")...)
-	if got := errorOf(t, stderr); code != 4 || stdout != "" || got.Code != "ALREADY_EXISTS" || got.Source != sourceService {
+	if got := errorOf(t, stderr); code != 4 || stdout != "" || got.Code != "ALREADY_EXISTS" || got.Source != "service" {
 		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 4 ALREADY_EXISTS from the service", code, stdout, got)
 	}
 }
@@ -589,7 +417,7 @@ func TestSubscriptionsFollowPagesOf128(t *testing.T) {
 		want int
 	}{{[]string{"--limit", "0"}, total}, {nil, 50}, {[]string{"--limit", "130"}, 130}, {[]string{"--after", ids[99], "--limit", "0"}, total - 100}} {
 		code, stdout, _ := invoke(env, append([]string{"notifications", "subscriptions", "--json"}, tc.args...)...)
-		if got := jsonLines(t, stdout); code != 0 || len(got) != tc.want || got[0]["inboxId"] == nil {
+		if got := jsonLines(t, stdout); code != 0 || len(got) != tc.want || got[0]["sessionId"] == nil {
 			t.Errorf("%v: exit %d with %d subscriptions, want %d", tc.args, code, len(got), tc.want)
 		}
 	}
@@ -607,188 +435,33 @@ func TestSubscribeRequiresSessionID(t *testing.T) {
 	}
 }
 
-const messageID = "00000000-0000-0000-0000-0000000000c1"
+func TestSubscriptionsRejectInvalidRenderedTimestampWithoutPartialText(t *testing.T) {
+	first := pullRequestSubscription(1, false)
+	first.Id = "subscription-1"
+	second := pullRequestSubscription(1, false)
+	second.Id = "subscription-2"
+	second.ExpiresAt = &timestamppb.Timestamp{Seconds: 253402300800}
+	servicer := &notificationsServer{list: func(*notificationspb.ListSubscriptionsRequest) ([]*notificationspb.Subscription, error) {
+		return []*notificationspb.Subscription{first, second}, nil
+	}}
 
-// acceptedMessage is a message to the test recipient's Sandbox as the service pins it.
-func acceptedMessage() *notificationspb.Message {
-	return &notificationspb.Message{
-		Id: messageID, DestinationRef: &notificationspb.DestinationRef{Namespace: "test-recipient-ns", Name: "test-recipient", Uid: "test-recipient-uid"},
-		SessionId: "test-recipient-session", IdempotencyKey: "test-key", AcceptedAt: timestamppb.New(time.Date(2026, 1, 8, 0, 0, 0, 0, time.UTC)),
+	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "subscriptions", "--limit", "0")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "INTERNAL") {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want invalid timestamp and no partial output", code, stdout, stderr)
 	}
 }
 
-// messaging is a servicer whose message RPCs answer with message, or fail with err.
-func messaging(message *notificationspb.Message, err error) *notificationsServer {
-	return &notificationsServer{
-		send:   func(*notificationspb.SendMessageRequest) (*notificationspb.Message, error) { return message, err },
-		lookup: func(*notificationspb.GetMessageRequest) (*notificationspb.Message, error) { return message, err },
+func TestMissingNestedObjectsKeepJSONNullAndRejectText(t *testing.T) {
+	servicer := &notificationsServer{
+		get: func(*notificationspb.GetSubscriptionRequest) (*notificationspb.Subscription, error) { return nil, nil },
 	}
-}
-
-func sendArgs(extra ...string) []string {
-	return append([]string{"notifications", "send", "test-recipient-session"}, extra...)
-}
-
-func TestSendAMessageFromThisSession(t *testing.T) {
-	servicer := messaging(acceptedMessage(), nil)
-	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), sendArgs("--body", "Please review the change.", "--json")...)
-	sent := received[*notificationspb.SendMessageRequest](servicer)
-	if code != 0 || len(sent) != 1 || decodeObject(t, stdout)["id"] != messageID {
-		t.Fatalf("exit %d, %d sends, stdout %q, stderr %q", code, len(sent), stdout, stderr)
-	}
-	want := &notificationspb.SendMessageRequest{
-		SessionId: "test-recipient-session", IdempotencyKey: sent[0].GetIdempotencyKey(), Body: "Please review the change.",
-		FromSession: proto.String("test-session"),
-	}
-	if !proto.Equal(sent[0], want) {
-		t.Errorf("sent %v, want %v: addressed by Session ID, from AGENTPLANE_SESSION_ID", sent[0], want)
-	}
-	// The generated key is on stderr before the POST, for a retry with --key.
-	if got := decodeObject(t, stderr); sent[0].GetIdempotencyKey() == "" || got["idempotency_key"] != sent[0].GetIdempotencyKey() {
-		t.Errorf("stderr %q, want the generated key %q", stderr, sent[0].GetIdempotencyKey())
-	}
-}
-
-func TestSendTakesTheTextFromStdinAndItsOptionsFromFlags(t *testing.T) {
-	servicer := messaging(acceptedMessage(), nil)
 	env := notificationsEnv(serveNotifications(t, servicer))
-	c := newCLI(env, "line one\nline two\n")
-	code := c.run(sendArgs("--body-file", "-", "--from-session", "test-flag-session", "--key", "test-key")...)
-	delete(env, "AGENTPLANE_SESSION_ID")
-	invoke(env, sendArgs("--body", "test body", "--key", "test-key-2")...)
-	sent := received[*notificationspb.SendMessageRequest](servicer)
-	if code != 0 || len(sent) != 2 {
-		t.Fatalf("exit %d, %d sends, stderr %q", code, len(sent), c.stderr.String())
+	args := []string{"notifications", "subscription", subscriptionID}
+	if code, stdout, stderr := invoke(env, append(append([]string{}, args...), "--json")...); code != 0 || stdout != "null\n" {
+		t.Errorf("%v --json: exit %d, stdout %q, stderr %q; want null", args, code, stdout, stderr)
 	}
-	if got := sent[0]; got.GetBody() != "line one\nline two\n" || got.GetSessionId() != "test-recipient-session" ||
-		got.GetFromSession() != "test-flag-session" || got.GetIdempotencyKey() != "test-key" {
-		t.Errorf("sent %v; want stdin as given, the flags' UID, Session and key", got)
-	}
-	if c.stderr.String() != "" {
-		t.Errorf("stderr %q, want nothing when --key is given", c.stderr.String())
-	}
-	if sent[1].FromSession != nil {
-		t.Errorf("from_session %q without AGENTPLANE_SESSION_ID, want none", sent[1].GetFromSession())
-	}
-}
-
-func TestSendRefusesAMalformedCommandBeforeSending(t *testing.T) {
-	servicer := messaging(acceptedMessage(), nil)
-	env := notificationsEnv(serveNotifications(t, servicer))
-	for name, args := range map[string][]string{
-		"extra destination": {"notifications", "send", "test-ns/test-recipient", "test-recipient-session", "--body", "x"},
-		"no text":           sendArgs(),
-		"two texts":         sendArgs("--body", "x", "--body-file", "-"),
-		"missing file":      sendArgs("--body-file", t.TempDir()+"/test-missing"),
-	} {
-		if code, stdout, _ := invoke(env, args...); code != 2 || stdout != "" {
-			t.Errorf("%s: exit %d, stdout %q; want exit 2", name, code, stdout)
-		}
-	}
-	if sent := received[*notificationspb.SendMessageRequest](servicer); len(sent) != 0 {
-		t.Errorf("%d sends, want none", len(sent))
-	}
-}
-
-func TestSendExitsWithWhatTheRefusalAsks(t *testing.T) {
-	for _, tc := range []struct {
-		code codes.Code
-		name string
-		exit int
-	}{
-		{codes.PermissionDenied, "PERMISSION_DENIED", 1},
-		{codes.FailedPrecondition, "FAILED_PRECONDITION", 1},
-		{codes.Unavailable, "UNAVAILABLE", 3},
-		{codes.ResourceExhausted, "RESOURCE_EXHAUSTED", 3},
-		{codes.AlreadyExists, "ALREADY_EXISTS", 4},
-		{codes.NotFound, "NOT_FOUND", 5},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			servicer := messaging(nil, status.Error(tc.code, "test refusal"))
-			exit, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), sendArgs("--body", "x", "--key", "test-key", "--json")...)
-			if got := errorOf(t, stderr); exit != tc.exit || stdout != "" || got.Code != tc.name {
-				t.Errorf("exit %d, stdout %q, envelope %+v; want exit %d", exit, stdout, got, tc.exit)
-			}
-		})
-	}
-}
-
-func TestMessageShowsWhatTheSenderCanFollow(t *testing.T) {
-	message := acceptedMessage()
-	message.Acknowledged = true
-	servicer := messaging(message, nil)
-	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "message", messageID)
-	looked := received[*notificationspb.GetMessageRequest](servicer)
-	if code != 0 || len(looked) != 1 || looked[0].GetMessageId() != messageID {
-		t.Fatalf("exit %d, lookups %v, stderr %q", code, looked, stderr)
-	}
-	for _, want := range []string{messageID, "to test-recipient-ns/test-recipient session test-recipient-session", "accepted 2026-01-08T00:00:00Z", "acknowledged"} {
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout %q does not contain %q", stdout, want)
-		}
-	}
-	if strings.Contains(stdout, "covered") {
-		t.Errorf("stdout %q says covered, which this message is not", stdout)
-	}
-}
-
-func TestInboxSummaryNamesGitHubObservations(t *testing.T) {
-	for _, event := range []struct {
-		name notificationspb.GitHubEventName
-		want string
-	}{
-		{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CHECK_RUN, "entry 7  github check_run observation sequence 12"},
-		{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_STATUS, "entry 7  github status observation sequence 12"},
-		{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PULL_REQUEST, "entry 7  github pull_request observation sequence 12"},
-		{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PULL_REQUEST_REVIEW, "entry 7  github pull_request_review observation sequence 12"},
-	} {
-		line := inboxEntryLine(&notificationspb.InboxEntry{
-			Cursor: 7,
-			Event: &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_GithubObservation{
-				GithubObservation: &notificationspb.GitHubObservationEvent{
-					RepositoryId: 22, Event: event.name, Sequence: 12,
-				},
-			}},
-		})
-		if line != event.want {
-			t.Errorf("summary = %q, want %q", line, event.want)
-		}
-	}
-}
-
-func TestSubscriptionSummarySerializesGitHubStatus(t *testing.T) {
-	raw := []byte(`{
-		"id":"subscription",
-		"source":{"github":{"repository":"owner/repo","subject":{"pullRequest":{"number":7}}}},
-		"version":"1",
-		"github":{
-			"checkRuns":{"lastSuccessAt":"2026-10-27T10:00:00Z","errorKind":"SOURCE_FAILURE_KIND_RATE_LIMITED","error":"check runs rate limited","retryAt":"2026-10-27T10:02:00Z"},
-			"commitStatuses":{"lastSuccessAt":"2026-10-27T11:00:00Z","errorKind":"SOURCE_FAILURE_KIND_ACCESS_DENIED","error":"statuses denied","retryAt":"2026-10-27T11:02:00Z"},
-			"reviews":{"lastSuccessAt":"2026-10-27T12:00:00Z","errorKind":"SOURCE_FAILURE_KIND_UNAVAILABLE","error":"reviews unavailable","retryAt":"2026-10-27T12:02:00Z","refreshingUntil":"2026-10-27T12:03:00Z"}
-		}
-	}`)
-	line, err := subscriptionLine(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, encoded, found := strings.Cut(line, "github status ")
-	if !found {
-		t.Fatalf("summary %q does not include GitHub status", line)
-	}
-	var status notificationspb.GitHubStatus
-	if err := protojson.Unmarshal([]byte(encoded), &status); err != nil {
-		t.Fatal(err)
-	}
-	if status.GetCheckRuns().GetError() != "check runs rate limited" || status.GetCheckRuns().GetErrorKind() != notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_RATE_LIMITED || status.GetCheckRuns().GetRetryAt().AsTime().UTC().Format(time.RFC3339) != "2026-10-27T10:02:00Z" {
-		t.Fatalf("summary did not preserve check-run status: %v", &status)
-	}
-	if status.GetCommitStatuses().GetError() != "statuses denied" || status.GetCommitStatuses().GetErrorKind() != notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_ACCESS_DENIED || status.GetCommitStatuses().GetRetryAt().AsTime().UTC().Format(time.RFC3339) != "2026-10-27T11:02:00Z" {
-		t.Fatalf("summary did not preserve GitHub status: %v", &status)
-	}
-	if status.GetReviews() == nil || status.GetReviews().GetError() != "reviews unavailable" || status.GetReviews().GetErrorKind() != notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_UNAVAILABLE ||
-		status.GetReviews().GetRetryAt().AsTime().UTC().Format(time.RFC3339) != "2026-10-27T12:02:00Z" ||
-		status.GetReviews().GetRefreshingUntil().AsTime().UTC().Format(time.RFC3339) != "2026-10-27T12:03:00Z" {
-		t.Fatalf("summary did not preserve review status: %v", &status)
+	if code, stdout, stderr := invoke(env, args...); code != 1 || stdout != "" || !strings.Contains(stderr, "INTERNAL") {
+		t.Errorf("%v: exit %d, stdout %q, stderr %q; want invalid response without output", args, code, stdout, stderr)
 	}
 }
 

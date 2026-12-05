@@ -1,18 +1,13 @@
 {
   "images": {
     "ai-session-archive-importer": {
-      "target": "//x/ai_session_archive:ingest_image",
-      "test": "//x/ai_session_archive/...",
-      "registry": "forgejo"
-    },
-    "ai-session-archive-migrator": {
-      "target": "//x/ai_session_archive:migrate_image",
-      "test": "//x/ai_session_archive:test_database_migrate",
+      "target": "//ai_session_archive:ingest_image",
+      "test": "//ai_session_archive/...",
       "registry": "forgejo"
     },
     "ai-session-archive-web": {
-      "target": "//x/ai_session_archive:web_image",
-      "test": "//x/ai_session_archive/...",
+      "target": "//ai_session_archive:web_image",
+      "test": "//ai_session_archive/...",
       "registry": "forgejo"
     },
     "airlock": {
@@ -35,13 +30,15 @@
       "test": "//third_party/cli_proxy_api_tests:tests",
       "registry": "forgejo"
     },
+    "roaming-node-controller": {
+      "target": "//cluster/roaming_node_controller:image",
+      "test": "//cluster/roaming_node_controller/...",
+      "registry": "forgejo"
+    },
     "loki-read-proxy": {
       "target": "//cluster/proxies/loki_read_proxy:image",
       "test": "//cluster/proxies/loki_read_proxy/...",
       "registry": "forgejo"
-    },
-    "tofu-controller": {
-      "target": "@ducktape_tofu_controller//:image"
     },
     "platform-sessions-gateway": {
       "target": "//platform_sessions/management/gateway/cmd:image",
@@ -51,6 +48,11 @@
     "crossplane-provider-buildbuddy": {
       "target": "//cluster/providers/buildbuddy:image",
       "test": "//cluster/providers/buildbuddy/...",
+      "registry": "forgejo"
+    },
+    "crossplane-provider-agentplane": {
+      "target": "//cluster/providers/agentplane:image",
+      "test": "//cluster/providers/agentplane/...",
       "registry": "forgejo"
     },
     "props-backend": {
@@ -80,10 +82,6 @@
     "mcp-oauth-facade": {
       "target": "//x/mcp_oauth_facade:image",
       "test": "//x/mcp_oauth_facade/...",
-      "registry": "forgejo"
-    },
-    "osm-mcp": {
-      "target": "//third_party/osmmcp:image",
       "registry": "forgejo"
     },
     "grocy-mcp": {
@@ -130,19 +128,6 @@
       "test": "//study_casino/...",
       "registry": "forgejo"
     },
-    "loom-gym-eval": {
-      "target": "//loom/gym:eval_image",
-      "test": "//loom/gym/..."
-    },
-    "wayback-proxy": {
-      "target": "//loom/wayback/proxy:image",
-      "test": "//loom/wayback/proxy/..."
-    },
-    "wayback-archive": {
-      "target": "//loom/wayback/cache:image",
-      "test": "//loom/wayback/cache:wayback_cache_test",
-      "registry": "forgejo"
-    },
     "authentik-jwt-rotation": {
       "target": "//cluster/rotators/authentik_jwt_rotation:image",
       "test": "//cluster/rotators/authentik_jwt_rotation/...",
@@ -182,16 +167,6 @@
       "test": "//cluster/provisioners/matrix_user_provisioner/...",
       "registry": "forgejo"
     },
-    "firecracker-manager": {
-      "target": "//devinfra/x/firecracker/manager:image"
-    },
-    "fc-vm-pod": {
-      "target": "//devinfra/x/firecracker/vm_pod:image"
-    },
-    "inventree": {
-      "target": "//inventree_utils/rai_plugin:image",
-      "registry": "forgejo"
-    },
     "stalwart": {
       "target": "//cluster/k8s/haku/mailbox/image:image",
       "registry": "forgejo"
@@ -225,8 +200,8 @@
       "registry": "forgejo"
     },
     "agentplane-central-sampler": {
-      "target": "//agentplane/central_sampler/cmd:service_image",
-      "test": "//agentplane/central_sampler/...",
+      "target": "//agentplane/sampler/cmd:service_image",
+      "test": "//agentplane/sampler/...",
       "registry": "forgejo"
     },
     "agentplane-mcp-edge": {
@@ -269,14 +244,14 @@
       "test": "//agentplane/policy_controller/...",
       "registry": "forgejo"
     },
-    "agentplane-sandbox-controller": {
-      "target": "//agentplane/sandbox_controller:image",
-      "test": "//agentplane/sandbox_controller/...",
+    "agentplane-environments": {
+      "target": "//agentplane/environments:image",
+      "test": "//agentplane/environments/...",
       "registry": "forgejo"
     },
-    "agentplane-runner-gateway": {
-      "target": "//agentplane/runner_gateway:image",
-      "test": "//agentplane/runner_gateway/...",
+    "agentplane-sessions": {
+      "target": "//agentplane/session_dispatcher:image",
+      "test": "//agentplane/session_dispatcher/...",
       "registry": "forgejo"
     },
     "agentplane-runner-disk": {

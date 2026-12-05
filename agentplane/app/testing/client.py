@@ -8,40 +8,37 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from http import HTTPStatus
-from types import TracebackType
 from typing import Any, Self
 from urllib.parse import quote
 from uuid import UUID
 
 import grpc
 import httpx
-from google.protobuf.json_format import MessageToDict, ParseDict, ParseError
+from google.protobuf.json_format import MessageToDict, ParseDict
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_fixed
 
 from agentplane.app import app_service_pb2
-from agentplane.app.testing.models import ThreadMetadata, ThreadView, thread_view_from_proto_json
+from agentplane.app.testing.models import ThreadView, thread_view_from_proto_json
+from agentplane.environments.testing.environment_inventory import EnvironmentInventory
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.grpc.calls import ServiceError
-from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
-from agentplane.runner_gateway.dispatcher import session_dispatcher_pb2
-from agentplane.runner_gateway.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.history_service.api.history import history_service_pb2
+from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
+from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
-
-logger = logging.getLogger(__name__)
 
 REQUEST_SECONDS = 30.0
 
 
-# How long a Thread's stream may stay down, reconnecting, before the caller is told. Testing's app
-# Deployment recreates its only replica, which took about three minutes to answer again (migrate
-# initContainer, then startup) when its pod was deleted on 2026-10-13.
+# How long idempotent History reads may retry while the app has no ready replica.
 RECONNECT_SECONDS = 600.0
 RECONNECT_PAUSE_SECONDS = 2.0
 GRPC_UNAVAILABLE = 14
@@ -59,42 +56,38 @@ def _no_app_answered(response: httpx.Response) -> bool:
 
 
 def _thread_not_found(error: BaseException) -> bool:
-    """History has not projected the Thread row yet."""
-    return isinstance(error, httpx.HTTPStatusError) and error.response.status_code == HTTPStatus.NOT_FOUND
-
-
-class SessionStreamError(Exception):
-    """The app ended a session's event stream with an error frame, or it stayed down too long."""
-
-
-class _StreamDroppedError(Exception):
-    """The stream's replica went away; the stream is to be reopened after its last entry."""
+    """The Dispatcher Session or History summary is not available yet."""
+    return (isinstance(error, httpx.HTTPStatusError) and error.response.status_code == HTTPStatus.NOT_FOUND) or (
+        isinstance(error, ServiceError) and error.code == grpc.StatusCode.NOT_FOUND
+    )
 
 
 class Client:
-    """Async context manager over one deployment of the app."""
+    """App API methods over an existing authenticated HTTP client."""
 
-    def __init__(self, *, base_url: str, token: str) -> None:
+    def __init__(self, http: httpx.AsyncClient, *, dispatcher: SessionDispatcherClient | None = None) -> None:
         self.opened_sandbox_uids: set[str] = set()
-        self._http = httpx.AsyncClient(
+        self._http = http
+        self._dispatcher = dispatcher
+
+    @classmethod
+    @asynccontextmanager
+    async def connect(
+        cls, *, base_url: str, token: str, dispatcher: SessionDispatcherClient | None = None
+    ) -> AsyncIterator[Self]:
+        """Own a bearer-authenticated transport for the lifetime of the context."""
+        async with httpx.AsyncClient(
             base_url=base_url.rstrip("/"),
             headers={"Authorization": f"Bearer {token}"},
             timeout=httpx.Timeout(REQUEST_SECONDS),
             follow_redirects=False,
-            event_hooks={"request": [self._inject_trace_context]},
-        )
+            event_hooks={"request": [cls._inject_trace_context]},
+        ) as http:
+            yield cls(http, dispatcher=dispatcher)
 
     @staticmethod
     async def _inject_trace_context(request: httpx.Request) -> None:
         TraceContextTextMapPropagator().inject(request.headers)
-
-    async def __aenter__(self) -> Self:
-        return self
-
-    async def __aexit__(
-        self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None
-    ) -> None:
-        await self._http.aclose()
 
     async def _json(self, method: str, path: str, **kwargs: Any) -> Any:
         """The decoded body, or None for a successful empty lifecycle response."""
@@ -143,26 +136,27 @@ class Client:
         response = await self._json("GET", self._environment_path(target), params={"target.uid": target.uid})
         return ParseDict(response, environment_service_pb2.EnvironmentDescriptor())
 
-    async def runner_status(self, name: str, uid: str) -> session_pb2.EnvironmentRuntimeStatus:
-        response = await self._json("GET", f"/sandboxes/{name}/runner-status", params={"sandbox_uid": uid})
-        return ParseDict(response, session_pb2.EnvironmentRuntimeStatus())
+    async def runtime_diagnostics(self, target: identity_pb2.EnvironmentTarget) -> session_pb2.EnvironmentRuntimeStatus:
+        response = ParseDict(
+            await self._json(
+                "GET", f"{self._environment_path(target)}:runtime-diagnostics", params={"target.uid": target.uid}
+            ),
+            environment_service_pb2.GetRuntimeDiagnosticsResponse(),
+        )
+        if (
+            response.target != target
+            or not response.incarnation_uid
+            or not response.HasField("observed_at")
+            or not response.status.environment_runtime_boot_id
+        ):
+            raise RuntimeError("EnvironmentService returned incomplete or mismatched Runtime evidence")
+        return response.status
 
     async def sandbox_snapshots(self) -> AsyncGenerator[list[environment_service_pb2.EnvironmentDescriptor]]:
         """Yield complete inventories reconstructed from the EnvironmentService watch."""
 
-        def key(environment: environment_service_pb2.EnvironmentDescriptor) -> tuple[str, str]:
-            if (
-                not environment.HasField("target")
-                or not environment.target.namespace
-                or not environment.target.name
-                or not environment.target.uid
-            ):
-                raise RuntimeError("EnvironmentService returned a descriptor without its target")
-            return environment.target.namespace, environment.target.name
-
         while True:
-            pending: dict[tuple[str, str], environment_service_pb2.EnvironmentDescriptor] | None = {}
-            current: dict[tuple[str, str], environment_service_pb2.EnvironmentDescriptor] = {}
+            inventory = EnvironmentInventory()
             reconnect = False
             async with self._http.stream(
                 "GET",
@@ -181,34 +175,8 @@ class Client:
                             break
                         raise RuntimeError(f"Environment watch failed: {envelope['error']}")
                     frame = ParseDict(envelope["result"], environment_service_pb2.WatchEnvironmentsResponse())
-                    match frame.WhichOneof("frame"):
-                        case "snapshot":
-                            if pending is None:
-                                raise RuntimeError("unexpected inventory snapshot chunk")
-                            for environment in frame.snapshot.environments:
-                                pending[key(environment)] = environment
-                        case "snapshot_complete":
-                            if pending is None:
-                                raise RuntimeError("unexpected inventory snapshot completion")
-                            current, pending = pending, None
-                            yield [current[key] for key in sorted(current)]
-                        case "upsert":
-                            if pending is not None:
-                                raise RuntimeError("inventory update before snapshot completion")
-                            environment = frame.upsert
-                            current[key(environment)] = environment
-                            yield [current[key] for key in sorted(current)]
-                        case "removed":
-                            if pending is not None:
-                                raise RuntimeError("inventory removal before snapshot completion")
-                            removed = frame.removed
-                            removed_key = (removed.namespace, removed.name)
-                            previous = current.get(removed_key)
-                            if previous is not None and previous.target.uid == removed.uid:
-                                del current[removed_key]
-                                yield [current[key] for key in sorted(current)]
-                        case _:
-                            raise RuntimeError("Environment watch returned an empty frame")
+                    if (environments := inventory.apply(frame)) is not None:
+                        yield environments
             if not reconnect:
                 raise RuntimeError("the Sandbox inventory stream ended")
             await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
@@ -217,7 +185,9 @@ class Client:
         request = environment_service_pb2.EnvironmentMutationRequest(target=target)
         await self._json("POST", f"{self._environment_path(target)}:suspend", json=MessageToDict(request))
 
-    async def resume_sandbox(self, target: identity_pb2.EnvironmentTarget) -> None:
+    async def resume_sandbox(
+        self, target: identity_pb2.EnvironmentTarget
+    ) -> environment_service_pb2.ResumeEnvironmentResponse:
         request = environment_service_pb2.ResumeEnvironmentRequest(target=target)
         data = await self._json("POST", f"{self._environment_path(target)}:resume", json=MessageToDict(request))
         response = ParseDict(data, environment_service_pb2.ResumeEnvironmentResponse())
@@ -226,6 +196,7 @@ class Client:
             environment_service_pb2.RESUME_OUTCOME_ALREADY_RUNNING,
         ):
             raise RuntimeError(f"Environment resume was not accepted: {response}")
+        return response
 
     async def delete_sandbox(self, target: identity_pb2.EnvironmentTarget) -> None:
         await self._json("DELETE", self._environment_path(target), params={"target.uid": target.uid})
@@ -245,6 +216,7 @@ class Client:
         *,
         dispatcher: SessionDispatcherClient,
         sandbox_uid: str,
+        identity_name: str,
         overrides: dict[str, object] | None = None,
         setup_script: str | None = None,
     ) -> None:
@@ -253,7 +225,12 @@ class Client:
         Retrying with the same Session ID and overrides answers the same Session.
         """
         session = await self.create_session(
-            name, session_id, sandbox_uid=sandbox_uid, overrides=overrides, setup_script=setup_script
+            name,
+            session_id,
+            sandbox_uid=sandbox_uid,
+            identity_name=identity_name,
+            overrides=overrides,
+            setup_script=setup_script,
         )
         await self.wait_for_session_acceptance(dispatcher, session_id, session=session)
 
@@ -263,12 +240,13 @@ class Client:
         session_id: UUID,
         *,
         sandbox_uid: str,
+        identity_name: str,
         overrides: dict[str, object] | None = None,
         setup_script: str | None = None,
     ) -> session_dispatcher_pb2.Session:
         """Create once and return its first durable materialization state."""
         body = app_service_pb2.CreateSessionRequest(
-            session_id=str(session_id), sandbox_uid=sandbox_uid, spec=overrides or {}
+            session_id=str(session_id), sandbox_uid=sandbox_uid, identity_name=identity_name, spec=overrides or {}
         )
         if setup_script is not None:
             body.setup_script.string_value = setup_script
@@ -337,7 +315,7 @@ class Client:
         return thread
 
     async def wait_for_thread_projection(self, thread_id: UUID, *, timeout_s: float) -> ThreadView:
-        """Wait for History's projection after runner admission; only a missing row is retried."""
+        """Wait for Dispatcher membership and a History summary; App metadata is optional."""
         return await AsyncRetrying(
             stop=stop_after_delay(timeout_s),
             wait=wait_fixed(0.2),
@@ -346,106 +324,78 @@ class Client:
         )(self.thread, thread_id)
 
     async def threads(self, *, sandbox_uid: str) -> AsyncGenerator[ThreadView]:
-        """Every retained Thread of this Sandbox incarnation, including archived Threads."""
-        params = {"include_archived": "true", "limit": "200"}
+        """Enumerate Dispatcher Sessions for artifact capture, including those without App metadata."""
+        params = {"limit": "100"}
         while True:
-            page = await self._json("GET", "/upstream/app/v1/threads", params=params)
-            for row in page.get("threads", []):
-                metadata = ThreadMetadata.model_validate(row)
+            if self._dispatcher is not None:
+                page = await self._dispatcher.unary(
+                    self._dispatcher.stub.ListSessions,
+                    session_dispatcher_pb2.ListSessionsRequest(limit=100, page_token=params.get("page_token", "")),
+                )
+            else:
+                page = ParseDict(
+                    await self._json("GET", "/upstream/dispatcher/v1/sessions", params=params),
+                    session_dispatcher_pb2.ListSessionsResponse(),
+                )
+            for session in page.sessions:
+                placement = session.placement
+                environment = (
+                    placement.environment_hosted.environment
+                    if placement.WhichOneof("kind") == "environment_hosted"
+                    else placement.central_sampler_v1.executor_environment
+                )
+                if environment.uid != sandbox_uid:
+                    continue
                 try:
-                    summary = await self._json("GET", f"/upstream/history/v1/sessions/{metadata.thread_id}/summary")
+                    yield await self._thread(session)
                 except httpx.HTTPStatusError as error:
                     if error.response.status_code == HTTPStatus.NOT_FOUND:
                         continue
                     raise
-                history_sandbox = summary.get("sandbox") or {}
-                if history_sandbox.get("uid") == sandbox_uid:
-                    yield thread_view_from_proto_json(row, summary)
-            page_token = page.get("nextPageToken")
-            if not page_token:
+            if not page.next_page_token:
                 return
-            params["page_token"] = page_token
+            params["page_token"] = page.next_page_token
+
+    async def session(self, session_id: UUID) -> session_dispatcher_pb2.Session:
+        """Use an injected native test transport or an operator's generated HTTP facade."""
+        if self._dispatcher is not None:
+            return await self._dispatcher.get_session(str(session_id))
+        response = ParseDict(
+            await self._json("GET", f"/upstream/dispatcher/v1/sessions/{session_id}"),
+            session_dispatcher_pb2.GetSessionResponse(),
+        )
+        return response.session
 
     async def thread(self, thread_id: UUID) -> ThreadView:
-        """The persistent Thread of a created Session; its ID is the Session's public ID."""
-        metadata = await self._json("GET", f"/upstream/app/v1/threads/{thread_id}")
+        """Compose Dispatcher membership, optional App metadata and History in this client."""
+        return await self._thread(await self.session(thread_id))
+
+    async def _thread(self, session: session_dispatcher_pb2.Session) -> ThreadView:
+        thread_id = session.session_id
         summary = await self._json("GET", f"/upstream/history/v1/sessions/{thread_id}/summary")
+        try:
+            metadata = await self._json("GET", f"/upstream/app/v1/threads/{thread_id}")
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code != HTTPStatus.NOT_FOUND:
+                raise
+            metadata = {"threadId": thread_id}
+        metadata["createdAt"] = session.created_at.ToJsonString()
         return thread_view_from_proto_json(metadata, summary)
 
-    async def events(
-        self, thread_id: UUID, *, after: int, read_seconds: float, awaiting_command_id: str | None = None
-    ) -> AsyncGenerator[event_log_pb2.EventEntry]:
-        """The Thread's events from `after`, ending when the app sends the `end` frame, and not before
-        the admission of `awaiting_command_id` (a command submitted after `after`).
+    async def read_session_events(
+        self, thread_id: UUID, *, after_cursor: int = 0, limit: int = 128
+    ) -> history_service_pb2.ReadSessionEventsResponse:
+        """Read one typed History page through the authenticated App facade."""
+        if after_cursor < 0 or not 1 <= limit <= 1000:
+            raise ValueError("invalid session history page")
+        data = await self._json(
+            "GET",
+            f"/upstream/history/v1/sessions/{quote(str(thread_id), safe='')}/events",
+            params={"after_cursor": after_cursor, "limit": limit},
+        )
+        return ParseDict(data, history_service_pb2.ReadSessionEventsResponse())
 
-        A stream that drops without one -- an app rollout or crash, a closed connection, a `502`, `503` or `504`, or the proxy's plain-text `403`, while no replica is up -- is reopened after the last entry yielded, so a
-        caller sees every entry once and in order. An outage that outlasts `RECONNECT_SECONDS`
-        without delivering an entry raises. `read_seconds` bounds how long a single frame may take
-        to arrive, so a wedged session fails a caller rather than hanging it.
-
-        Server-sent events, parsed as the format actually specifies: a frame is terminated by a
-        blank line, `data:` may repeat and is joined with newlines, and a comment line (`:`) is a
-        keepalive. A frame carrying no data resets the parser like any other, so a name never
-        leaks into the frame after it.
-        """
-        timeout = httpx.Timeout(REQUEST_SECONDS, read=read_seconds)
-        url = f"/threads/{thread_id}/events/stream"
-        cursor = after
-        outage_began: float | None = None
-        while True:
-            try:
-                params: dict[str, str | int] = {"after": cursor}
-                if awaiting_command_id is not None:
-                    params["awaiting_command_id"] = awaiting_command_id
-                async with self._http.stream(
-                    "GET", url, params=params, headers={"Accept": "text/event-stream"}, timeout=timeout
-                ) as response:
-                    if _no_app_answered(response):
-                        raise _StreamDroppedError(f"{response.status_code=}")
-                    response.raise_for_status()
-                    kind, data = "message", []
-                    async for line in response.aiter_lines():
-                        if line.startswith(":"):
-                            continue
-                        if line.startswith("event:"):
-                            kind = line.removeprefix("event:").strip()
-                        elif line.startswith("data:"):
-                            data.append(line.removeprefix("data:").strip())
-                        elif not line:
-                            frame, payload = kind, "\n".join(data)
-                            kind, data = "message", []
-                            if frame == "end":
-                                return
-                            if frame == "error":
-                                raise SessionStreamError(f"Thread {thread_id}: {payload}")
-                            if frame == "event" and payload:
-                                entry = _event(payload)
-                                cursor = entry.cursor
-                                outage_began = None
-                                if (
-                                    entry.event.HasField("command_admitted")
-                                    and entry.event.command_admitted.command.command_id == awaiting_command_id
-                                ):
-                                    # A reopened stream starts past the admission, so it must not await it.
-                                    awaiting_command_id = None
-                                yield entry
-                    reason = "the stream closed without an end frame"
-            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadError, httpx.RemoteProtocolError) as error:
-                reason = f"{error!r}"
-            except _StreamDroppedError as error:
-                reason = str(error)
-            outage_began = outage_began if outage_began is not None else time.monotonic()
-            if time.monotonic() - outage_began > RECONNECT_SECONDS:
-                raise SessionStreamError(
-                    f"Thread {thread_id}: no event for {RECONNECT_SECONDS}s after {cursor=}: {reason}"
-                )
-            logger.warning("Thread %s stream dropped (%s); resuming after cursor %d", thread_id, reason, cursor)
-            await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
-
-
-def _event(payload: str) -> event_log_pb2.EventEntry:
-    """One `event` frame's data as an EventEntry; a payload that is not one says so."""
-    try:
-        return ParseDict(json.loads(payload), event_log_pb2.EventEntry())
-    except (ValueError, ParseError) as error:
-        raise SessionStreamError(f"not an EventEntry: {error}: {payload[:400]!r}") from error
+    async def session_summary(self, thread_id: UUID) -> history_service_pb2.SessionSummary:
+        """Read History's raw commit and feed state, without substituting the folded Thread view."""
+        data = await self._json("GET", f"/upstream/history/v1/sessions/{quote(str(thread_id), safe='')}/summary")
+        return ParseDict(data, history_service_pb2.SessionSummary())

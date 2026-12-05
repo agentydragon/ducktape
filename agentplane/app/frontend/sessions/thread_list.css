@@ -1,0 +1,208 @@
+/* The Sandbox-grouped thread list (`thread_list.tsx`), in the sidebar and on the landing page.
+   Mantine's own CSS variables, so colors follow the same light/dark scheme as the rest of the app. */
+
+.agentplane-thread-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Give both links the same text metrics and vertical inset. */
+.agentplane-thread-group-links {
+  display: flex;
+  align-items: stretch;
+  font-size: var(--mantine-font-size-xs);
+  line-height: max(16px, 1.5em);
+}
+.agentplane-thread-group-links > * {
+  padding-block: 10px 4px;
+}
+
+.agentplane-thread-list-group-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--mantine-color-dimmed);
+  padding-inline: 8px;
+  overflow: hidden;
+}
+
+/* Sandbox details select the group header, not the threads beneath it. Keep status colors
+ * (notably suspended) on the icon and link while giving the active group a clear surface. */
+.agentplane-thread-list-group-label.current {
+  background: var(--mantine-primary-color-light);
+  border-radius: var(--mantine-radius-sm);
+  color: var(--mantine-primary-color-filled);
+}
+
+.agentplane-thread-list-group-label .agentplane-thread-list-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agentplane-thread-list-group-link {
+  color: var(--mantine-color-anchor);
+  text-decoration: none;
+  width: 100%;
+}
+
+.agentplane-thread-list-group-link:hover:not(.current) {
+  background: var(--mantine-color-default-hover);
+}
+
+.agentplane-thread-group-links > .agentplane-thread-list-group-label {
+  flex: 1 0 max-content;
+  min-width: 0;
+  max-width: 100%;
+}
+.agentplane-thread-group-links:has(.agentplane-thread-identity-link) > .agentplane-thread-list-group-label {
+  max-width: calc(100% - 24px); /* Keep the 16px fingerprint and its padding available. */
+}
+.agentplane-thread-identity-link {
+  display: inline-flex;
+  align-items: center;
+  min-width: 24px;
+  padding-inline: 4px;
+  text-decoration: none;
+  color: var(--mantine-color-anchor);
+}
+
+/* The name is one unbreakable flex item. When it would wrap below the
+   fingerprint, clip that second line, keeping the icon visible on the first. */
+.agentplane-thread-identity-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: flex-end;
+  column-gap: 4px;
+  height: 1lh;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+.agentplane-thread-identity-content > svg {
+  height: 1lh; /* Reserve the full first line even when the name wraps. */
+}
+.agentplane-thread-identity-content > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+.agentplane-thread-list-state-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.agentplane-thread-list-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: var(--mantine-line-height-sm);
+  color: var(--mantine-color-text);
+  cursor: pointer;
+  border: none;
+  background: none;
+  width: 100%;
+  text-align: left;
+}
+
+.agentplane-thread-list-row:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+/* Before `.current`, so a selected stopped thread still shows the selection. */
+.agentplane-thread-list-row.stopped {
+  color: var(--mantine-color-dimmed);
+}
+
+.agentplane-thread-list-row.current {
+  background: var(--mantine-primary-color-light);
+  color: var(--mantine-primary-color-filled);
+  font-weight: 600;
+}
+
+.agentplane-thread-list-row.archived {
+  opacity: 0.6;
+}
+
+/* The detail sits beside the name while the name keeps at least 12rem, and wraps under it on a
+   narrower pane. */
+.agentplane-thread-list-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  /* The archive button's height (an `xs` ActionIcon), so the row keeps its height while that button
+     is out of flow. */
+  min-height: 18px;
+  align-content: center;
+}
+
+.agentplane-thread-list-row-name {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agentplane-thread-list-row-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+/* The archive button takes room only while its row is hovered or keyboard-focused, so the name gets
+   the full width otherwise. `:focus-visible` rather than `:focus-within`, so a row focused by a click
+   does not keep it open. Hidden, it stays out of flow but focusable: with `display: none`, Tab toward it
+   drops focus to the page, because the row stops matching as focus moves. Without hover (touch), it
+   always shows, since a tap on the row opens the Thread. */
+@media (hover: hover) {
+  .agentplane-thread-list-row:not(:hover, :focus-visible, :has(:focus-visible)) .agentplane-thread-list-row-action {
+    position: absolute;
+    opacity: 0;
+  }
+}
+
+.agentplane-thread-list-archived-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 6px 4px;
+  margin-top: 4px;
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.agentplane-thread-metadata {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr) 10ch;
+  gap: 0.6em;
+  width: min(100%, 23rem);
+}
+.agentplane-thread-metadata > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agentplane-thread-metadata > :last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 48em) {
+  .agentplane-thread-metadata {
+    flex-basis: 100%;
+  }
+}

@@ -1,0 +1,23 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "identity",
+    srcs = [
+        "authentication.go",
+        "identity.go",
+        "svid.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/identity",
+    visibility = ["//agentplane/egress:__subpackages__"],
+    deps = [
+        "//agentplane/egress/internal/decision",
+        "//agentplane/identity/auth",
+        "//agentplane/identity/auth/listener",
+        "//agentplane/identity/credentials/resolver",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//credentials",
+        "@org_golang_google_grpc//metadata",
+        "@org_golang_google_grpc//peer",
+        "@org_golang_google_grpc//status",
+    ],
+)

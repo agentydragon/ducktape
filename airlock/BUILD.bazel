@@ -132,7 +132,9 @@ oci_image(
     entrypoint = py_image_entrypoint("server_bin"),
     env = py_image_env(binary_name = "server_bin"),
     labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [":layers"],
+    tars = [
+        ":layers",
+    ],
     user = "1000:1000",
     visibility = ["//visibility:public"],
 )
@@ -155,7 +157,8 @@ py_test(
         "//airlock/oauth:config",
         "//airlock/oauth:k8s_client",
         "//airlock/oauth:provider",
-        "//util/testing:asgi",
+        "//testing:asgi",
+        "@pypi//authlib",
         "@pypi//httpx",
         "@pypi//itsdangerous",
         "@pypi//pytest",

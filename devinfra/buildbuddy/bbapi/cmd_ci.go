@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	publicpb "github.com/buildbuddy-io/buildbuddy/proto/api/v1/invocation"
+	bespb "github.com/buildbuddy-io/buildbuddy/proto/build_event_stream"
 	invocationpb "github.com/buildbuddy-io/buildbuddy/proto/invocation"
 	"github.com/spf13/cobra"
 )
@@ -17,18 +18,13 @@ import (
 // The public endpoint distinguishes an unknown invocation (an empty list) from
 // a failed request. The internal endpoint reports both as HTTP errors.
 func invocationStatusCmd() *cobra.Command {
-	return &cobra.Command{Use: "status <invocation-id>", Short: "Get invocation state; an unknown invocation returns an empty list", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-		c, err := newClient()
-		if err != nil {
-			return err
-		}
-		defer c.close()
+	return &cobra.Command{Use: "status <invocation-id>", Short: "Get invocation state; an unknown invocation returns an empty list", Args: cobra.ExactArgs(1), RunE: withClient(func(c *client, args []string) error {
 		resp, err := getInvocationStatus(c, args[0])
 		if err != nil {
 			return err
 		}
 		return printProtoJSON(resp)
-	}}
+	})}
 }
 
 func getInvocationStatus(c *client, id string) (*publicpb.GetInvocationResponse, error) {
@@ -42,29 +38,43 @@ func readInvocationEvents(c *client, invocationID string) ([]byte, error) {
 	return c.fetchURL(c.baseURL + "/file/download?" + params.Encode())
 }
 
-func invocationEventsCmd() *cobra.Command {
-	return &cobra.Command{Use: "events <invocation-id>", Short: "Export the raw JSON build event stream", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-		c, err := newClient()
-		if err != nil {
-			return err
+type decodedBuildEvent struct {
+	*bespb.BuildEvent
+	rawJSON json.RawMessage
+}
+
+func decodeBuildEvents(data []byte) ([]decodedBuildEvent, error) {
+	var rawEvents []json.RawMessage
+	if err := json.Unmarshal(data, &rawEvents); err != nil {
+		return nil, fmt.Errorf("parse BES event stream: %w", err)
+	}
+	if rawEvents == nil {
+		return nil, nil
+	}
+	events := make([]decodedBuildEvent, 0, len(rawEvents))
+	for i, raw := range rawEvents {
+		var event bespb.BuildEvent
+		if err := unmarshalJSON(raw, &event); err != nil {
+			return nil, fmt.Errorf("parse BES event %d: %w", i, err)
 		}
-		defer c.close()
+		events = append(events, decodedBuildEvent{BuildEvent: &event, rawJSON: raw})
+	}
+	return events, nil
+}
+
+func invocationEventsCmd() *cobra.Command {
+	return &cobra.Command{Use: "events <invocation-id>", Short: "Export the raw JSON build event stream", Args: cobra.ExactArgs(1), RunE: withClient(func(c *client, args []string) error {
 		body, err := readInvocationEvents(c, args[0])
 		if err != nil {
 			return err
 		}
 		_, err = os.Stdout.Write(body)
 		return err
-	}}
+	})}
 }
 
 func invocationFirstFailureCmd() *cobra.Command {
-	return &cobra.Command{Use: "first-failure <invocation-id>", Short: "Get the first failing test currently indexed by BuildBuddy", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-		c, err := newClient()
-		if err != nil {
-			return err
-		}
-		defer c.close()
+	return &cobra.Command{Use: "first-failure <invocation-id>", Short: "Get the first failing test currently indexed by BuildBuddy", Args: cobra.ExactArgs(1), RunE: withClient(func(c *client, args []string) error {
 		label, err := failedTest(c, args[0], "")
 		if err != nil {
 			return err
@@ -72,7 +82,7 @@ func invocationFirstFailureCmd() *cobra.Command {
 		return json.NewEncoder(os.Stdout).Encode(struct {
 			Label string `json:"label"`
 		}{label})
-	}}
+	})}
 }
 
 var invocationIDPattern = regexp.MustCompile(`^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$`)
@@ -102,12 +112,7 @@ func cancelInvocations(c *client, ids []string) error {
 }
 
 func invocationCancelCmd() *cobra.Command {
-	return &cobra.Command{Use: "cancel <invocation-id>...", Short: "Cancel only the supplied invocations, concurrently", Args: cobra.MinimumNArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-		c, err := newClient()
-		if err != nil {
-			return err
-		}
-		defer c.close()
+	return &cobra.Command{Use: "cancel <invocation-id>...", Short: "Cancel only the supplied invocations, concurrently", Args: cobra.MinimumNArgs(1), RunE: withClient(func(c *client, args []string) error {
 		return cancelInvocations(c, args)
-	}}
+	})}
 }

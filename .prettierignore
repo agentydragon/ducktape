@@ -1,7 +1,3 @@
-# HTML fragments that are intentionally incomplete
-finance/worthy/worthy/index_head.html
-finance/worthy/worthy/index_tail.html
-
 # Jinja2 templates - prettier mangles block/variable tag formatting
 **/*.j2
 
@@ -17,7 +13,7 @@ tana/testdata/**/*.tanapaste
 tana/testdata/**/*.txt
 
 # Logseq export - generated content
-llm/instruct_logseq/**
+x/llm/instruct_logseq/**
 
 # Archived directories - complex formatting that doesn't survive prettier
 x/claude_commands_old/**
@@ -30,27 +26,26 @@ cluster/k8s/flux/flux-system/**
 cluster/k8s/**/*.k8s.yaml
 cluster/parked/**/*.k8s.yaml
 cluster/generated/**
-cluster/k8s/ssh-mcp/flux-kustomization.yaml
 cluster/k8s/ssh-mcp/kustomization.yaml
 
-# The retired Python thread fold generated these golden vectors; threadfold/golden_test.go holds the Go fold to them.
-agentplane/history_service/threadfold/golden.json
+# The retired Python thread fold generated these golden vectors; internal/threadfold/golden_test.go holds the Go fold to them.
+agentplane/history_service/internal/threadfold/golden.json
 
-# The retired Python Notification Service generated these golden vectors; the Go store tests hold the store to them.
-agentplane/notification_service/store/golden.json
+# The retired Python Notification Service generated these golden vectors; the Go inbox tests hold the store to them.
+agentplane/notification_service/internal/subscriptionstore/golden.json
 
 # The Python Action Service generates these golden vectors; test_golden checks exact output.
-agentplane/action_service/store/golden.json
+agentplane/action_service/internal/store/golden.json
 # The Python Action Service generates these golden vectors; test_catalog_golden checks exact output.
-agentplane/action_service/catalog/golden.json
+agentplane/action_service/internal/admission/catalog/golden.json
 # The Python Action Service generates these golden vectors; test_mcp_executor_golden checks exact output.
-agentplane/action_service/mcpexec/golden.json
+agentplane/action_service/internal/mcpexec/golden.json
 # The Python Action Service generates these golden vectors as its generator writes them; regenerating leaves no diff.
-agentplane/action_service/policies/golden.json
+agentplane/action_service/internal/admission/policies/golden.json
 
 # The Python Action Service generates these MCP tools and vectors; test_mcp_golden checks exact output.
-agentplane/mcp_edge/mcpserver/golden.json
-agentplane/mcp_edge/mcpserver/tools.json
+agentplane/mcp_edge/internal/mcpserver/golden.json
+agentplane/mcp_edge/internal/mcpserver/tools.json
 # The Python Action Service generates these golden vectors; sandbox/test_golden checks exact output.
 agentplane/action_service/sandbox/golden.json
 
@@ -58,8 +53,6 @@ agentplane/action_service/sandbox/golden.json
 agentplane/crds/manifests/crd-sandboxes.yaml
 agentplane/crds/manifests/crd-sandboxtemplates.yaml
 agentplane/crds/manifests/crd-egresscredentials.yaml
-agentplane/crds/manifests/crd-policysets.yaml
-agentplane/crds/manifests/crd-policybindings.yaml
 agentplane/crds/manifests/crd-identities.yaml
 agentplane/crds/manifests/crd-kubernetesrolesets.yaml
 agentplane/crds/manifests/crd-serviceaccountgrants.yaml
@@ -74,7 +67,6 @@ cluster/k8s/kustomization.yaml
 
 # Helm chart templates - Go/Jinja templating, not valid YAML
 cluster/charts/**/templates/**
-cluster/k8s/*-chart/templates/**
 # Vendored Browsertrix chart contains both Helm and runtime Jinja templates.
 cluster/charts/browsertrix/**
 
@@ -84,19 +76,12 @@ props/specimens/*/*/code/**
 # Lock files - managed by package managers
 **/pnpm-lock.yaml
 **/package-lock.json
-**/uv.lock
 
-# SOPS-encrypted files - prettier reformats the long encrypted blob, and the
-# attic-jwt-rotation CronJob writes these directly from inside the cluster
-# without running prettier (the rotator container is debian-distroless + sops,
-# no Node.js). When the rotator pushes a re-encrypted file with sops's default
-# 4-space indentation, pre-commit on the next CI run flags it.
-# TODO: have the rotator format with prettier (or stop using prettier on yaml
-# entirely, which would also unblock cluster/k8s/flux/flux-system, kustomization,
-# etc.) and drop these excludes.
-# Glob covers every rotated JWT (claude-web-k8s, haku-k8s, haku-grocy, …) so a new
-# rotation target doesn't break CI until someone adds it here by hand.
+# Keep repository-wide formatting from rewriting existing encrypted files.
 secrets/*-jwt.yaml
 **/*.sops.yaml
 secrets/claude-web-attic.yaml
 secrets/hosts/*-attic.yaml
+
+# This refusal fixture deliberately contains invalid JavaScript.
+devinfra/js/debundle/e2e/cases/realizability/await_in_static_class_field_is_rejected/static/app.js

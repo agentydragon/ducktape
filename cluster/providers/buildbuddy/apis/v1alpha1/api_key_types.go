@@ -20,7 +20,6 @@ import (
 	"reflect"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 )
@@ -52,7 +51,7 @@ type APIKeyParameters struct {
 	Label string `json:"label"`
 
 	// Capabilities are the permissions granted to the key.
-	// +kubebuilder:validation:UniqueItems=true
+	// +listType=set
 	Capabilities []APIKeyCapability `json:"capabilities"`
 
 	// VisibleToDevelopers controls whether BuildBuddy shows the key to
@@ -81,9 +80,9 @@ type APIKeyStatus struct {
 	AtProvider                 APIKeyObservation `json:"atProvider,omitempty"`
 }
 
-// An APIKey manages a group-owned BuildBuddy API key. BuildBuddy returns the
-// generated key value only at creation time; the provider publishes it through
-// writeConnectionSecretToRef and never stores it in the resource spec or status.
+// An APIKey manages a group-owned BuildBuddy API key. The provider requires
+// value readback and publishes the value through writeConnectionSecretToRef;
+// it never stores the value in the resource spec or status.
 // +kubebuilder:object:root=true
 // +kubebuilder:printcolumn:name="READY",type="string",JSONPath=".status.conditions[?(@.type=='Ready')].status"
 // +kubebuilder:printcolumn:name="SYNCED",type="string",JSONPath=".status.conditions[?(@.type=='Synced')].status"
@@ -111,7 +110,5 @@ type APIKeyList struct {
 // APIKey type metadata.
 var (
 	APIKeyKind             = reflect.TypeOf(APIKey{}).Name()
-	APIKeyGroupKind        = schema.GroupKind{Group: Group, Kind: APIKeyKind}.String()
-	APIKeyKindAPIVersion   = APIKeyKind + "." + SchemeGroupVersion.String()
 	APIKeyGroupVersionKind = SchemeGroupVersion.WithKind(APIKeyKind)
 )

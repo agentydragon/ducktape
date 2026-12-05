@@ -10,18 +10,20 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from types import TracebackType
 from typing import Self
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from kubernetes_asyncio import client as k8s_client
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from agentplane import sandbox_resource
-from agentplane.history_service import history_service_pb2
+from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.channels import Channel
 from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
 from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -40,6 +42,7 @@ class History:
         # The runner's latest snapshot per Session, announced again with every push: an announcement replaces the
         # stored feed state, and the service stores it only once the committed entries cover its cursor.
         self._attached: dict[UUID, session_pb2.Attached] = {}
+        self._writers: dict[UUID, ServiceAccountRef] = {}
 
     async def open(
         self, session_id: UUID, *, sandbox_name: str | None = None, sandbox_namespace: str | None = None
@@ -50,6 +53,7 @@ class History:
         writer = WRITER if sandbox_name is None else ServiceAccountRef(namespace=WRITER.namespace, name=sandbox_name)
         if sandbox_name is not None and sandbox_namespace is not None:
             writer = await self._associate_writer_with_sandbox(writer, sandbox_name, sandbox_namespace)
+        self._writers[session_id] = writer
         await self.service.push(session_id, [], writer=writer)
 
     async def _associate_writer_with_sandbox(
@@ -58,7 +62,7 @@ class History:
         """Give scripted writers the live Sandbox identity when a fixture Sandbox exists."""
         custom = k8s_client.CustomObjectsApi(self.service.api.api)
         try:
-            sandbox = await custom.get_namespaced_custom_object(
+            await custom.get_namespaced_custom_object(
                 sandbox_resource.GROUP,
                 sandbox_resource.VERSION,
                 sandbox_namespace,
@@ -70,19 +74,7 @@ class History:
                 raise
             return writer
         writer = ServiceAccountRef(namespace=sandbox_namespace, name=sandbox_name)
-        await self.service.writer_token(writer, pod_name=f"history-writer-{uuid4().hex[:12]}")
-        core = k8s_client.CoreV1Api(self.service.api.api)
-        account = await core.read_namespaced_service_account(writer.name, writer.namespace)
-        account.metadata.owner_references = [
-            k8s_client.V1OwnerReference(
-                api_version=sandbox_resource.SANDBOX_API_VERSION,
-                kind=sandbox_resource.SANDBOX_KIND,
-                name=sandbox_name,
-                uid=sandbox["metadata"]["uid"],
-                controller=True,
-            )
-        ]
-        await core.replace_namespaced_service_account(writer.name, writer.namespace, account)
+        await self.service.writer_channel_credentials(writer)
         return writer
 
     async def record(
@@ -177,10 +169,14 @@ class History:
                     text("SELECT writer_namespace, writer_name FROM session_history WHERE id = :id"), {"id": session_id}
                 )
             ).first()
-        return None if row is None else ServiceAccountRef(namespace=row.writer_namespace, name=row.writer_name)
+        if row is None:
+            return None
+        if row.writer_namespace is None or row.writer_name is None:
+            return self._writers.get(session_id)
+        return ServiceAccountRef(namespace=row.writer_namespace, name=row.writer_name)
 
     async def _bound_writer(self, session_id: UUID) -> ServiceAccountRef:
-        writer = await self._writer(session_id)
+        writer = self._writers.get(session_id) or await self._writer(session_id)
         if writer is None:
             raise ValueError("record the Session first")
         return writer
@@ -232,7 +228,19 @@ class History:
 
 
 @asynccontextmanager
-async def scripted_history(database_url: str, *, api: KubernetesApiServer, directory: Path) -> AsyncIterator[History]:
+async def scripted_history(
+    database_url: str, *, api: KubernetesApiServer, policy_controllers: PolicyControllers, directory: Path
+) -> AsyncIterator[History]:
     """The Go History Service on `database_url`, which the Go migrator has built, and a `History` scripting it."""
-    async with go_history_service(database_url, api=api, directory=directory) as service, History(service) as history:
+    async with (
+        go_history_service(
+            database_url,
+            api=api,
+            policy_controller=await policy_controllers.serving(
+                WRITER.namespace, workload_readers=frozenset({HISTORY_SERVICE_URI})
+            ),
+            directory=directory,
+        ) as service,
+        History(service) as history,
+    ):
         yield history

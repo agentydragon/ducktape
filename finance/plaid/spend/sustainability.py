@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date as date_type, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -11,10 +12,18 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from finance.plaid.spend.allowance import AllowancePolicy, Disposition, Kind, Transaction
+from finance.plaid.spend.account_history import (
+    AccountCoverage,
+    AccountHistory,
+    AccountOpening,
+    CoverageGap,
+    DocumentedHistory,
+)
+from finance.plaid.spend.allowance import AllowancePolicy, Disposition, Transaction
 from finance.plaid.spend.consumption import ConsumptionMode, prepare_consumption
 from finance.plaid.spend.portfolio_models import PortfolioPolicy, PortfolioView
 from finance.plaid.spend.reconciliation import ReconciliationReport, ReportStatus
+from finance.plaid.spend.rules import Kind
 
 _YEAR_DAYS = Decimal("365.2425")
 
@@ -58,52 +67,6 @@ class WithdrawalTax(BaseModel):
         return self
 
 
-class AccountOpening(BaseModel):
-    """Dated evidence of account existence, independently of imported history."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-    earliest: date_type
-    latest: date_type
-    source: str = Field(min_length=1, pattern=r"\S")
-    as_of: date_type
-
-    @model_validator(mode="after")
-    def _ordered_bounds(self) -> AccountOpening:
-        if self.earliest > self.latest:
-            raise ValueError("account opening bounds must be ordered")
-        return self
-
-
-class DocumentedHistory(BaseModel):
-    """Explicit assertion of complete history from a date, with provenance."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-    complete_from: date_type
-    source: str = Field(min_length=1, pattern=r"\S")
-    as_of: date_type
-
-    @model_validator(mode="after")
-    def _dated_coverage(self) -> DocumentedHistory:
-        if self.complete_from > self.as_of:
-            raise ValueError("history coverage cannot start after its evidence date")
-        return self
-
-
-class AccountHistory(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-    opening: AccountOpening | None = None
-    coverage: DocumentedHistory | None = None
-
-    @model_validator(mode="after")
-    def _has_evidence(self) -> AccountHistory:
-        if self.opening is None and self.coverage is None:
-            raise ValueError("account history requires opening or coverage evidence")
-        return self
-
-
 class SustainabilityPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
@@ -114,7 +77,6 @@ class SustainabilityPolicy(BaseModel):
     include_excluded_categories: list[str] = Field(default_factory=list)
     confirmed_refund_rule_ids: list[str] = Field(default_factory=list)
     known_issues: list[str] = Field(default_factory=list)
-    account_history: dict[str, AccountHistory] = Field(default_factory=dict)
 
 
 class SpendingAccountCoverage(BaseModel):
@@ -186,31 +148,6 @@ class Consumption:
         return self.mandatory + self.flexible + self.provisional
 
 
-@dataclass(frozen=True)
-class AccountCoverage:
-    first_recorded: date_type | None
-    evidence: AccountHistory | None
-
-    def covers(self, day: date_type) -> bool:
-        if self.evidence is not None:
-            if self.evidence.opening is not None and day < self.evidence.opening.earliest:
-                return True
-            if self.evidence.coverage is not None:
-                return day >= self.evidence.coverage.complete_from
-        return self.first_recorded is not None and day >= self.first_recorded
-
-
-def empty_portfolio() -> PortfolioView:
-    return PortfolioView(
-        status="unavailable",
-        net_minor_units=None,
-        assets_minor_units=None,
-        liabilities_minor_units=None,
-        excluded_minor_units=None,
-        sources=[],
-    )
-
-
 def disabled_view(now: datetime, time_zone: str, today: date_type) -> SustainabilityView:
     return SustainabilityView(
         generated_at=now,
@@ -231,7 +168,7 @@ def disabled_view(now: datetime, time_zone: str, today: date_type) -> Sustainabi
         tax_adjusted_draw_rate=None,
         effective_tax_rate=None,
         reference_draw_rates=[Decimal("0.03"), Decimal("0.04")],
-        portfolio=empty_portfolio(),
+        portfolio=PortfolioView.unavailable([]),
         history=[],
         issues=["Sustainability is not configured."],
         known_issues=[],
@@ -249,6 +186,8 @@ def calculate_sustainability(
     window_days: int,
     source_issues: list[str],
     account_labels: dict[str, str] | None = None,
+    account_history: Mapping[str, AccountHistory] | None = None,
+    coverage_gaps: Mapping[str, Sequence[CoverageGap]] | None = None,
 ) -> SustainabilityCalculation:
     if now.utcoffset() is None:
         raise ValueError("now must be timezone-aware")
@@ -258,6 +197,7 @@ def calculate_sustainability(
     end = today - timedelta(days=1)
     requested_start = today - timedelta(days=window_days)
     issues = list(source_issues)
+    history_by_account = account_history or {}
     prepared = prepare_consumption(
         allowance,
         transactions,
@@ -277,7 +217,7 @@ def calculate_sustainability(
         day = entry.report_day
         # Even a transfer establishes that a source has some recorded history.
         days_by_account[transaction.account_id].append(day)
-        evidence = policy.account_history.get(transaction.account_id)
+        evidence = history_by_account.get(transaction.account_id)
         if evidence is not None and evidence.opening is not None and day < evidence.opening.earliest:
             contradictory_accounts.add(transaction.account_id)
         if day > end:
@@ -293,8 +233,8 @@ def calculate_sustainability(
     boundaries = []
     for index, account in enumerate(sorted(allowance.spending_account_ids), start=1):
         first_recorded = min(days_by_account[account]) if days_by_account[account] else None
-        evidence = policy.account_history.get(account)
-        boundary = AccountCoverage(first_recorded, evidence)
+        evidence = history_by_account.get(account)
+        boundary = AccountCoverage(first_recorded, evidence, tuple((coverage_gaps or {}).get(account, ())))
         boundaries.append(boundary)
         label = (account_labels or {}).get(account, f"Spending account {index}")
         if account in contradictory_accounts:

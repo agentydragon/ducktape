@@ -1,6 +1,8 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "*", "controlledValues": "RequestsOnly"}]}'
   labels:
     goldilocks.fairwinds.com/vpa-update-mode: auto
   name: langfuse
@@ -132,15 +134,6 @@ spec:
   pluginConfiguration:
     name: barman-cloud.cloudnative-pg.io
   schedule: 0 51 2 * * *
----
-apiVersion: v1
-kind: Secret
-metadata:
-  annotations:
-    kustomize.toolkit.fluxcd.io/ssa: Merge
-  name: langfuse-s3-credentials
-  namespace: langfuse
-type: Opaque
 ---
 apiVersion: seaweed.seaweedfs.com/v1
 kind: Bucket
@@ -298,6 +291,17 @@ spec:
             storage: 2Gi
         storageClassName: piraeus-hdd-local
 ---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: langfuse-valkey-ovh
+  namespace: langfuse
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: langfuse-valkey-ovh
+---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: HelmRepository
 metadata:
@@ -320,7 +324,7 @@ spec:
         kind: HelmRepository
         name: langfuse
         namespace: langfuse
-      version: 2.1.6
+      version: 2.3.0
   install:
     strategy:
       name: RetryOnFailure
@@ -399,14 +403,6 @@ spec:
             secretKeyRef:
               key: LANGFUSE_INIT_USER_PASSWORD
               name: langfuse-secrets
-      affinity:
-        nodeAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - preference:
-                matchExpressions:
-                  - key: node-role.kubernetes.io/control-plane
-                    operator: DoesNotExist
-              weight: 100
       encryptionKey:
         secretKeyRef:
           key: encryption-key
@@ -414,7 +410,7 @@ spec:
       features:
         signUpDisabled: false
       image:
-        tag: 4.67.0
+        tag: 4.91.0
       nextauth:
         secret:
           secretKeyRef:

@@ -15,29 +15,23 @@ from cnpg_cluster_crds.io.cnpg.postgresql import (
     ClusterSpecManagedRolesPasswordSecret,
     ClusterSpecPostgresql,
 )
-from cnpg_database_crds.io.cnpg.postgresql import DatabaseSpecCluster, DatabaseSpecDatabaseReclaimPolicy
+from cnpg_database_crds.io.cnpg.postgresql import (
+    DatabaseSpecDatabaseReclaimPolicy,
+    DatabaseSpecExtensions,
+    DatabaseSpecExtensionsEnsure,
+)
 from constructs import Construct
 
 from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane.service_database import Database, role_secret_name
 from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters shadow the module name.
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
-from cluster.cdk8s.external_secrets.minted_secret import mint_db_role_secret
+from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule
-from cluster.cdk8s.providers.cnpg.database import Database
 
 _CLUSTER_NAME = "postgres"
 
-# The logical databases services own on the shared Cluster; the initdb-owned
-# "app"/trajectory database needs no Database/role of its own. `mcp_edge` is provisioned
-# for the zero-replica edge workload, whose migration waits for the data transfer gate.
-# `sandbox_service` is the History Service database; renaming it moves the data.
-_ROLE_NAMES = ["actions", "egress", "mcp_edge", "notifications", "sandbox_service", "session_dispatcher"]
 _ELECTRIC_ROLE = "electric"
-
-
-def _role_secret_name(role: str) -> str:
-    """PostgreSQL identifiers may contain underscores; Kubernetes Secret names may not."""
-    return f"postgres-{role.replace('_', '-')}"
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
@@ -62,11 +56,9 @@ def _role_credentials(
     mint_db_role_secret(
         scope,
         id,
-        name=_role_secret_name(role),
-        namespace=cluster.namespace,
+        name=role_secret_name(role),
+        cluster=cluster,
         role=role,
-        host=cluster.rw.host,
-        port=cluster.rw.port.number,
         database=database_name or role,
         url_key="uri",
     )
@@ -92,13 +84,18 @@ class Db(Construct):
     def __init__(self, scope: Construct, id: str, env: Environment, props: DbProps) -> None:
         super().__init__(scope, id)
         cluster = postgres(env)
-        roles = [*_ROLE_NAMES, *(["central_sampler"] if env.central_sampler is not None else [])]
+        # CNPG initdb owns app. The optional sampler keeps its database when disabled.
+        roles = [
+            role.value
+            for role in Database
+            if role != Database.APP and (role != Database.CENTRAL_SAMPLER or env.central_sampler is not None)
+        ]
 
         for role in roles:
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
         _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
 
-        cnpg.cluster(
+        postgres_cluster = cnpg.cluster(
             self,
             "cluster",
             ref=cluster,
@@ -112,7 +109,23 @@ class Db(Construct):
             # Every service Deployment's pools and LISTEN connections, summed at full overflow over
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.
-            postgresql=ClusterSpecPostgresql(parameters={"max_slot_wal_keep_size": "512MB", "max_connections": "300"}),
+            postgresql=ClusterSpecPostgresql(
+                parameters={
+                    "max_slot_wal_keep_size": "512MB",
+                    "max_connections": "300",
+                    # Capture the blocker before the sampler's journal deadline. Keep bind values out
+                    # of both successful statement logs and error reports.
+                    "deadlock_timeout": "1s",
+                    "log_lock_waits": "on",
+                    "log_parameter_max_length": "0",
+                    "log_parameter_max_length_on_error": "0",
+                    # Setting a pg_stat_statements.* parameter makes CNPG preload the library
+                    # (a restart); each Database below creates the extension. Per-statement WAL
+                    # and row counts attribute write load to the query that causes it.
+                    "pg_stat_statements.max": "5000",
+                    "pg_stat_statements.track": "top",
+                }
+            ),
             initdb=cnpg.same_owner_initdb("app"),
             wal_archive=props.wal_archive,
             managed=ClusterSpecManaged(
@@ -121,7 +134,7 @@ class Db(Construct):
                         name=role,
                         ensure=ClusterSpecManagedRolesEnsure.PRESENT,
                         login=True,
-                        password_secret=ClusterSpecManagedRolesPasswordSecret(name=_role_secret_name(role)),
+                        password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(role)),
                     )
                     for role in roles
                 ]
@@ -131,24 +144,29 @@ class Db(Construct):
                         ensure=ClusterSpecManagedRolesEnsure.PRESENT,
                         login=True,
                         replication=True,
-                        password_secret=ClusterSpecManagedRolesPasswordSecret(name="postgres-electric"),
+                        password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(_ELECTRIC_ROLE)),
                     )
                 ]
             ),
         )
 
         for role in roles:
-            Database(
+            cnpg.Database(
                 self,
                 f"database-{role}",
                 metadata=ApiObjectMetadata(name=role.replace("_", "-"), namespace=env.namespace),
-                cluster=DatabaseSpecCluster(name=cluster.name),
+                cluster=postgres_cluster,
                 name=role,
                 owner=role,
-                # Disabling the optional sampler must preserve its authored conversations.
+                # Disabling the optional sampler must preserve its authored conversations; the Policy
+                # Controller's database holds the Identity records, and the Environments database will
+                # hold the Sandbox records.
                 database_reclaim_policy=(
                     DatabaseSpecDatabaseReclaimPolicy.RETAIN
-                    if role == "central_sampler"
+                    if role in {Database.CENTRAL_SAMPLER, Database.POLICY, Database.ENVIRONMENTS}
                     else DatabaseSpecDatabaseReclaimPolicy.DELETE
                 ),
+                extensions=[
+                    DatabaseSpecExtensions(name="pg_stat_statements", ensure=DatabaseSpecExtensionsEnsure.PRESENT)
+                ],
             )

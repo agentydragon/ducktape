@@ -1,7 +1,10 @@
-import { fromJson } from "@bufbuild/protobuf";
-import type { Identity } from "../../../policy/v1/policy_service_pb";
-import { ListSessionsResponseSchema, type Session } from "../../../runner_gateway/dispatcher/session_dispatcher_pb";
-import { displayableError, fetchJson, fetchText, HttpError } from "../client";
+import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import {
+  CreateIdentityResponseSchema,
+  GrantIdentityPolicyBindingResponseSchema,
+  type Identity,
+} from "../../../policy/v1/policy_service_pb";
+import { displayableError, fetchJson, fetchText, HttpError } from "../transport/client";
 
 const PRECONDITION_FAILURE = "type.googleapis.com/google.rpc.PreconditionFailure";
 
@@ -14,9 +17,14 @@ export interface Reference {
   name: string;
 }
 
+/** Why the Policy Controller refused, or why the request failed. */
+export type DeleteRefusal = { case: "referenced"; references: Reference[] } | { case: "failed"; error: string };
+
 /** How a delete ended: done, refused for what still names the identity, or failed. */
-export type DeleteOutcome =
-  { case: "deleted" } | { case: "referenced"; references: Reference[] } | { case: "failed"; error: string };
+export type DeleteOutcome = { case: "deleted" } | DeleteRefusal;
+
+/** What a dry-run delete found: the Policy Controller would accept, or why not. */
+export type DeleteCheck = { case: "allowed" } | DeleteRefusal;
 
 function isReferenceKind(type: unknown): type is Reference["kind"] {
   return REFERENCE_KINDS.some((kind) => kind === type);
@@ -48,13 +56,15 @@ function references(body: unknown): Reference[] | null {
   );
 }
 
-/** Deletes exactly this incarnation; the Policy Controller rechecks Flux ownership and references. */
-export async function deleteIdentity(identity: Identity): Promise<DeleteOutcome> {
+/** Sends DeleteIdentity for exactly this incarnation; null when the Policy Controller accepted. */
+async function requestIdentityDelete(identity: Identity, validateOnly: boolean): Promise<DeleteRefusal | null> {
   const { namespace, name, uid } = identity.identity ?? {};
   if (!namespace || !name || !uid) return { case: "failed", error: "Identity has no namespace, name and UID" };
+  const query = new URLSearchParams({ uid });
+  if (validateOnly) query.set("validateOnly", "true");
   try {
     await fetchText(
-      `/upstream/policy/v1/identities/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}?${new URLSearchParams({ uid })}`,
+      `/upstream/policy/v1/identities/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}?${query}`,
       { method: "DELETE" }
     );
   } catch (error) {
@@ -65,25 +75,43 @@ export async function deleteIdentity(identity: Identity): Promise<DeleteOutcome>
     const message = typeof body === "object" && body !== null && "message" in body ? body.message : null;
     return { case: "failed", error: typeof message === "string" ? message : error.message };
   }
-  return { case: "deleted" };
+  return null;
 }
 
-/** Read every Dispatcher page before claiming that no other Session names an Identity. */
-export async function listIdentitySessions(): Promise<Session[]> {
-  const sessions: Session[] = [];
-  const visited = new Set<string>();
-  let token = "";
-  do {
-    const query = new URLSearchParams({ limit: "100" });
-    if (token) query.set("pageToken", token);
-    const response = fromJson(
-      ListSessionsResponseSchema,
-      await fetchJson(`/upstream/dispatcher/v1/sessions?${query}`, { headers: { Accept: "application/json" } })
-    );
-    sessions.push(...response.sessions);
-    token = response.nextPageToken;
-    if (token && visited.has(token)) throw new Error("Dispatcher repeated a Session page token");
-    visited.add(token);
-  } while (token);
-  return sessions;
+/** Deletes exactly this incarnation; the Policy Controller rechecks Flux ownership and references. */
+export async function deleteIdentity(identity: Identity): Promise<DeleteOutcome> {
+  return (await requestIdentityDelete(identity, false)) ?? { case: "deleted" };
+}
+
+/** Runs the Policy Controller's delete checks for this incarnation without deleting it. */
+export async function checkIdentityDelete(identity: Identity): Promise<DeleteCheck> {
+  return (await requestIdentityDelete(identity, true)) ?? { case: "allowed" };
+}
+
+function policyPost(body: Record<string, JsonValue>): RequestInit {
+  return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+/** Creates an Identity in the policy namespace; its creator deletes it. */
+export async function createIdentity(name: string, description: string): Promise<Identity> {
+  const response = fromJson(
+    CreateIdentityResponseSchema,
+    await fetchJson("/upstream/policy/v1/identities", policyPost({ name, description }))
+  );
+  if (!response.identity?.identity?.uid || response.identity.identity.name !== name)
+    throw new Error("PolicyService returned an invalid created Identity");
+  return response.identity;
+}
+
+/** Binds PolicySets to exactly this Identity incarnation, in a binding the Identity owns. */
+export async function grantIdentityPolicyBinding(identity: Identity, policySets: string[]): Promise<void> {
+  const { name, uid } = identity.identity ?? {};
+  if (!name || !uid) throw new Error("Identity has no name and UID");
+  fromJson(
+    GrantIdentityPolicyBindingResponseSchema,
+    await fetchJson(
+      `/upstream/policy/v1/identities/${encodeURIComponent(name)}/policy-bindings`,
+      policyPost({ identityUid: uid, policySets })
+    )
+  );
 }

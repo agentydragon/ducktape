@@ -1,11 +1,12 @@
 """The VM-isolated BuildBuddy workers for opt-in KVM tests."""
 
-import yaml
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import Cpu, k8s
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecIgnore, KustomizationSpecIgnoreTarget
 from keda_scaledobject_crds.sh import keda
 from kubevirt_virtualmachinepool_crds.io.kubevirt.pool import (
+    VirtualMachinePool,
+    VirtualMachinePoolSpec,
     VirtualMachinePoolSpecMaxUnavailable,
     VirtualMachinePoolSpecSelector,
     VirtualMachinePoolSpecVirtualMachineTemplate,
@@ -20,10 +21,6 @@ from kubevirt_virtualmachinepool_crds.io.kubevirt.pool import (
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution,
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms,
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions,
-    VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinityPodAntiAffinity,
-    VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution,
-    VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector,
-    VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions,
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecDomainCpu,
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecDomainCpuFeatures,
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecDomainResources,
@@ -35,36 +32,46 @@ from kubevirt_virtualmachinepool_crds.io.kubevirt.pool import (
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecReadinessProbeHttpGetPort,
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecTolerations,
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecVolumes,
-    VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecVolumesCloudInitNoCloud,
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecVolumesConfigMap,
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecVolumesDataVolume,
     VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecVolumesSecret,
 )
-from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitorSpecSelector
+from prometheus_operator_crds.com.coreos.monitoring import (
+    ServiceMonitor,
+    ServiceMonitorSpec,
+    ServiceMonitorSpecSelector,
+)
+from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import (
+    PrometheusRule,
+    PrometheusRuleSpec,
+    PrometheusRuleSpecGroups,
+)
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import cilium, node_scheduling, piraeus
+from cluster.cdk8s import cilium, node_scheduling, piraeus_storage
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
+from cluster.cdk8s.forgejo_registry import pull_credentials
 from cluster.cdk8s.kubevirt.virtual_machine_pool import container_disk_pool_template
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
-from cluster.cdk8s.monitoring import mimir
+from cluster.cdk8s.monitoring import alloy_endpoints, mimir
 from cluster.cdk8s.oci_cache import zot
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
-from cluster.cdk8s.providers.kubevirt.virtual_machine_pool import VirtualMachinePool
-from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import PrometheusRule, Rule, group
-from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint, ServiceMonitor
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
+from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
+from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
+from cluster.cdk8s.service_ref import Port
 
 NAME = "buildbuddy-kvm-worker"
 NAMESPACE = "buildbuddy-executor"
 # The executor serves Prometheus metrics here (BuildBuddy's default monitoring port), on the guest.
-_METRICS_PORT = 9090
-_METRICS_PORT_NAME = "metrics"
-_NODE_METRICS_PORT = 9100
-_NODE_METRICS_PORT_NAME = "node-metrics"
+_METRICS = Port(name="metrics", number=9090)
+_NODE_METRICS = Port(name="node-metrics", number=9100)
+_SCRAPE_PORTS = (_METRICS, _NODE_METRICS)
 _METRICS_SERVICE = f"{NAME}-metrics"
 # Leave time after BuildBuddy's 24h action timeout for guest services and poweroff.
 _VM_SHUTDOWN_GRACE_SECONDS = 87_000
+_MIN_REPLICA_COUNT = 2
+_MAX_REPLICA_COUNT = 8
 # Selects every worker's pods for one Service, whatever their names.
 _WORKER_LABELS = {"app.kubernetes.io/part-of": NAME}
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
@@ -74,11 +81,9 @@ AUTOSCALER_OUTPUT_DIR = f"{GENERATED_ROOT}/{AUTOSCALER_NAME}"
 # One task can have reservations on several executors. This is a demand proxy,
 # not a count of distinct queued tasks. The assigned CPU gauge is present even
 # before the first task; the queue gauge is created only after a group queues.
-_METRICS_TARGET = f'namespace="{NAMESPACE}",service="{_METRICS_SERVICE}",endpoint="{_METRICS_PORT_NAME}"'
-_WORKER_PODS = (
-    f'max by (namespace, pod) (kube_pod_info{{namespace="{NAMESPACE}",'
-    f'created_by_kind="VirtualMachineInstance",created_by_name=~"{NAME}-[0-9]+"}})'
-)
+_METRICS_TARGET = f'namespace="{NAMESPACE}",service="{_METRICS_SERVICE}",endpoint="{_METRICS.name}"'
+_WORKER_POD_INFO = f'kube_pod_info{{namespace="{NAMESPACE}",created_by_kind="VirtualMachineInstance",created_by_name=~"{NAME}-[0-9]+"}}'
+_WORKER_PODS = f"max by (namespace, pod) ({_WORKER_POD_INFO})"
 _UP = f"up{{{_METRICS_TARGET}}}"
 _REGISTERED = f'buildbuddy_health_check_status{{{_METRICS_TARGET},health_check_name="registered_to_scheduler"}}'
 _HEALTHY_WORKERS = (
@@ -106,80 +111,75 @@ _DEMAND_QUERY = (
 # Eight GiB suffices for the one test CI gates on this pool. During test_firecracker (commit
 # 0b00b93f0bc0a8043fb2afee0b59d653f35812b8, BuildBuddy invocation f6ad2fda-409c-446f-8ade-8ac18f5da377, 2026-11-10)
 # guest memory in use, MemTotal less MemAvailable, peaked at 2.8 GiB on both workers, sampled over the VM console
-# and not retained; an idle worker uses 0.75 GiB. test_firecracker reserves 6 GiB (its EstimatedMemory),
+# and not retained; that Ubuntu worker used 0.75 GiB when idle. test_firecracker reserves 6 GiB (its EstimatedMemory),
 # and the executor advertises 7 GiB (devinfra/buildbuddy/kvm/worker/executor.yaml), which leaves 1 GiB for the guest.
 _MEMORY = Size.gibibytes(8)
-# KubeVirt's curated Ubuntu 24.04 cloud image, mirrored from Canonical with checksum verification.
-_IMAGE = "quay.io/containerdisks/ubuntu:24.04@sha256:ea164c514b308286bdc179b403298efd2d8ae549af518a82a029e1bbb027f3a4"
-_HTTPS_HOSTS = ("remote.buildbuddy.io", "buildbuddy.bbcr.io", "archive.ubuntu.com", "security.ubuntu.com")
-_GUEST_FILES = (
-    "bootstrap.sh",
-    "containerd-mounts.conf",
-    "containerd.toml",
-    "run-executor.sh",
-    "executor.yaml",
-    "executor.service",
-    "daemon.json",
-    "docker-seccomp.json",
-    "modules-load.conf",
-    "modprobe.conf",
-    "sysctl.conf",
-)
-_JOURNALD_DROPIN = """# KubeVirt's guest-console-log collector forwards ttyS0 output to Kubernetes logs.
-# Do not type credentials into the root-autologin serial console; echoed input and
-# journal messages are included in that existing stream.
-[Journal]
-ForwardToConsole=yes
-TTYPath=/dev/ttyS0
-MaxLevelConsole=info
-SystemMaxUse=32M
-SystemKeepFree=192M
-RuntimeMaxUse=16M
-"""
+_NESTED_VIRT_FEATURES = ("svm", "vmx")
+# Fresh-boot and workload evidence for this manual pin: devinfra/buildbuddy/kvm/x/nixos_worker_qualification/results.md.
+_IMAGE = "git.allegedly.works/ducktape-ci/buildbuddy-kvm-worker-spike@sha256:21df8d193ec6d68d5b1a596b49ef18318cc26019560694ed16462aa6e64a87ff"
+_HTTPS_HOSTS = ("remote.buildbuddy.io",)
 
 
-def _cloud_init() -> str:
-    return "#cloud-config\n" + yaml.safe_dump(
-        {
-            "apt": {
-                "primary": [{"arches": ["amd64"], "uri": "https://archive.ubuntu.com/ubuntu"}],
-                "security": [{"arches": ["amd64"], "uri": "https://security.ubuntu.com/ubuntu"}],
-            },
-            "package_update": True,
-            "packages": ["docker.io"],
-            "fs_setup": [{"device": "/dev/disk/by-id/virtio-work", "filesystem": "ext4", "overwrite": False}],
-            "mounts": [
-                ["/dev/disk/by-id/virtio-work", "/buildbuddy", "ext4", "defaults", "0", "2"],
-                ["/dev/disk/by-id/virtio-bbkey", "/run/buildbuddy-key", "iso9660", "ro", "0", "0"],
-                ["/dev/disk/by-id/virtio-bbconfig", "/run/buildbuddy-config", "iso9660", "ro", "0", "0"],
-            ],
-            "write_files": [
-                {
-                    "path": "/etc/systemd/journald.conf.d/90-buildbuddy-kvm-worker.conf",
-                    "permissions": "0644",
-                    "content": _JOURNALD_DROPIN,
-                }
-            ],
-            "runcmd": [
-                ["systemctl", "restart", "systemd-journald.service"],
-                ["apt-get", "install", "-y", "--no-install-recommends", "prometheus-node-exporter"],
-                ["bash", "/run/buildbuddy-config/bootstrap.sh"],
-            ],
-            "power_state": {"mode": "reboot", "delay": "now", "condition": ["test", "-f", "/var/run/reboot-required"]},
-            "ssh_pwauth": False,
-            "disable_root": True,
-        },
-        sort_keys=False,
+def _fresh(selector: str) -> str:
+    return f"({selector} and (time() - timestamp({selector}) < 180))"
+
+
+def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
+    """Model one extra worker for a waiting KubeVirt-sized action."""
+    guest = f'namespace="{NAMESPACE}",service="{_METRICS_SERVICE}",endpoint="{_NODE_METRICS.name}"'
+    fs = f'node_filesystem_avail_bytes{{{guest},mountpoint="/buildbuddy"}}'
+    deleting = f'kube_pod_deletion_timestamp{{namespace="{NAMESPACE}"}}'
+    # Track the four checks independently of any extra checks a later executor may add.
+    checks = "executor_disk_usage|grpc_app_connection|grpc_cache_connection|registered_to_scheduler"
+    health = _fresh(f'buildbuddy_health_check_status{{{_METRICS_TARGET},health_check_name=~"{checks}"}}')
+    per_check = f"min by (namespace, pod, health_check_name) ({health})"
+    per_pod = "by (namespace, pod)"
+    fit_metric = "buildbuddy_kvm_worker:fits_vm_suite"
+
+    def free(resource: str) -> str:
+        available = _fresh(f"buildbuddy_remote_execution_assignable_{resource}{{{_METRICS_TARGET}}}")
+        assigned = _fresh(f"buildbuddy_remote_execution_assigned_{resource}{{{_METRICS_TARGET}}}")
+        return f"(max {per_pod} ({available}) - max {per_pod} ({assigned}))"
+
+    # Boolean comparisons preserve a reported zero. An absent input drops the pod,
+    # so count(fit) measures coverage and sum(fit) counts workers with headroom.
+    # BuildBuddy parses the suite's EstimatedFreeDiskBytes=30GB as 30 GiB.
+    fit = (
+        f"({free('milli_cpu')} >= bool 4000)\n"
+        f"* ({free('ram_bytes')} >= bool {7 * 1024**3})\n"
+        f"* (min {per_pod} ({_fresh(fs)}) >= bool {30 * 1024**3})\n"
+        f"* min {per_pod} ({per_check})\n"
+        f"and (count {per_pod} ({per_check}) == 4)\n"
+        f"and on (namespace, pod) ({_fresh(_REGISTERED)} == 1)\n"
+        f"and on (namespace, pod) ({_fresh(_UP)} == 1)\n"
+        f"and on (namespace, pod) ({_fresh(f'up{{{guest}}}')} == 1)\n"
+        f"and on (namespace, pod) {_fresh(_WORKER_POD_INFO)}\n"
+        f"unless on (namespace, pod) {deleting}"
+    )
+    covered = _fresh(fit_metric)
+    queue = _fresh(f"buildbuddy_remote_execution_queue_length{{{_METRICS_TARGET}}}")
+    waiting = f"sum({queue} and on (namespace, pod) {covered}) > 0"
+    busy = f"sum((max {per_pod} ({_fresh(_ASSIGNED_CPU_METRIC)}) > bool 0) and {covered})"
+    # A missing queue series is normal before a worker's first reservation.
+    # With a queue, hold when an existing worker can fit the suite. Otherwise
+    # propose one more VM. With all queues empty, release idle workers.
+    target = (
+        f"clamp((({_DESIRED_REPLICAS} + (sum({covered}) == bool 0)) and ({waiting}))\n"
+        f"  or ({busy}), {_MIN_REPLICA_COUNT}, {_MAX_REPLICA_COUNT})\n"
+        f"and (count({covered}) == {_DESIRED_REPLICAS})\n"
+        f"or {_DESIRED_REPLICAS}"
+    )
+    return group(
+        f"{NAME}-shadow", [Rule.record(fit_metric, fit), Rule.record("buildbuddy_kvm:shadow_target_workers", target)]
     )
 
 
-def _pool_worker_template() -> VirtualMachinePoolSpecVirtualMachineTemplate:
+def _pool_worker_template(*, image_pull_secret: str) -> VirtualMachinePoolSpecVirtualMachineTemplate:
     """One worker: a VM with a per-VM SSD work disk, in the pool's template types."""
     return container_disk_pool_template(
         labels=_WORKER_LABELS,
         image=_IMAGE,
-        # Only OVH nodes carry the SSD pool sized for this disk.
-        node_selector={"topology.kubernetes.io/region": "hil"},
+        image_pull_secret=image_pull_secret,
         cpu=VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecDomainCpu(
             cores=4,
             model="host-passthrough",
@@ -187,13 +187,15 @@ def _pool_worker_template() -> VirtualMachinePoolSpecVirtualMachineTemplate:
                 VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecDomainCpuFeatures(
                     name=feature, policy="optional"
                 )
-                for feature in ("svm", "vmx")
+                for feature in _NESTED_VIRT_FEATURES
             ],
         ),
+        # Reserve the observed sustained demand while allowing all four vCPUs to burst.
+        # Sizing evidence: devinfra/buildbuddy/debug/kvm_pool_rollout/2026_11_16_kvm_pool_capacity.md.
         resources=VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecDomainResources(
             requests={
                 "cpu": VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecDomainResourcesRequests.from_string(
-                    Cpu.units(4).amount
+                    Cpu.units(2).amount
                 ),
                 "memory": VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecDomainResourcesRequests.from_string(
                     _MEMORY.as_string()
@@ -224,26 +226,10 @@ def _pool_worker_template() -> VirtualMachinePoolSpecVirtualMachineTemplate:
                                 )
                             ]
                         )
-                        for feature in ("svm", "vmx")
+                        for feature in _NESTED_VIRT_FEATURES
                     ]
                 )
-            ),
-            # Keep each worker off any node that already runs another one, whichever kind it is.
-            pod_anti_affinity=VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinityPodAntiAffinity(
-                required_during_scheduling_ignored_during_execution=[
-                    VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution(
-                        topology_key="kubernetes.io/hostname",
-                        label_selector=VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector(
-                            match_expressions=[
-                                VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelectorMatchExpressions(
-                                    key=key, operator="In", values=[value]
-                                )
-                                for key, value in _WORKER_LABELS.items()
-                            ]
-                        ),
-                    )
-                ]
-            ),
+            )
         ),
         # Ready once the executor has registered with BuildBuddy, not merely once the VM runs, so a rollout does
         # not restart the next member while the pool has no executor. `/readyz` answers 200 when registered and 503
@@ -281,12 +267,6 @@ def _pool_worker_template() -> VirtualMachinePoolSpecVirtualMachineTemplate:
                 name="worker-config",
                 config_map=VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecVolumesConfigMap(name=NAME),
             ),
-            "cloudinit": VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecVolumes(
-                name="cloudinit",
-                cloud_init_no_cloud=VirtualMachinePoolSpecVirtualMachineTemplateSpecTemplateSpecVolumesCloudInitNoCloud(
-                    user_data=_cloud_init()
-                ),
-            ),
         },
         # CDI creates one claim per VM from this template: a blank disk image on a filesystem volume on the node's
         # SSD pool. Not a raw block volume: CDI's importer runs as a non-root user, which cannot open the device.
@@ -301,12 +281,12 @@ def _pool_worker_template() -> VirtualMachinePoolSpecVirtualMachineTemplate:
                     source=VirtualMachinePoolSpecVirtualMachineTemplateSpecDataVolumeTemplatesSpecSource(blank={}),
                     storage=VirtualMachinePoolSpecVirtualMachineTemplateSpecDataVolumeTemplatesSpecStorage(
                         access_modes=["ReadWriteOnce"],
-                        storage_class_name=piraeus.SSD_LOCAL_DELETE,
+                        storage_class_name=piraeus_storage.SSD_LOCAL_DELETE,
                         volume_mode="Filesystem",
                         resources=VirtualMachinePoolSpecVirtualMachineTemplateSpecDataVolumeTemplatesSpecStorageResources(
                             requests={
                                 "storage": VirtualMachinePoolSpecVirtualMachineTemplateSpecDataVolumeTemplatesSpecStorageResourcesRequests.from_string(
-                                    "80Gi"
+                                    "120Gi"
                                 )
                             }
                         ),
@@ -326,10 +306,8 @@ def chart(app: App) -> Chart:
         "guest-config",
         metadata=k8s.ObjectMeta(name=NAME, namespace=NAMESPACE),
         data={
-            **{
-                name: (runfiles_root / f"ducktape/devinfra/buildbuddy/kvm/worker/{name}").read_text()
-                for name in _GUEST_FILES
-            },
+            "executor.yaml": (runfiles_root / "ducktape/devinfra/buildbuddy/kvm/worker/executor.yaml").read_text(),
+            "pool": "kvm-vm\n",
             "k3s.yaml": yaml_config({"disable-default-registry-endpoint": True}),
             "registries.yaml": yaml_config(
                 {
@@ -347,33 +325,35 @@ def chart(app: App) -> Chart:
             ),
         },
     )
+    registry_credentials = pull_credentials.forgejo_images_creds_external_secret(
+        chart, "registry-credentials", namespace=NAMESPACE
+    )
     # Each worker registers its own executor in pool `kvm-vm` and runs one action at a time.
     VirtualMachinePool(
         chart,
         "pool",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE, labels=_WORKER_LABELS),
-        selector=VirtualMachinePoolSpecSelector(match_labels=_WORKER_LABELS),
-        virtual_machine_template=_pool_worker_template(),
-        # The pool controller defaults to one, but the /scale subresource fails
-        # unless the field exists. Flux ignores subsequent HPA updates to it.
-        replicas=1,
-        # A template change replaces at most one VM at a time.
-        max_unavailable=VirtualMachinePoolSpecMaxUnavailable.from_number(1),
+        spec=VirtualMachinePoolSpec(
+            selector=VirtualMachinePoolSpecSelector(match_labels=_WORKER_LABELS),
+            virtual_machine_template=_pool_worker_template(image_pull_secret=registry_credentials.name),
+            # Set the initial count to KEDA's minimum; /scale fails if this field is absent.
+            # Flux ignores subsequent HPA updates to it.
+            replicas=_MIN_REPLICA_COUNT,
+            # A template change replaces at most one VM at a time.
+            max_unavailable=VirtualMachinePoolSpecMaxUnavailable.from_number(1),
+        ),
     )
     NetworkPolicy(
         chart,
         "pool-network",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
         endpoint_selector=_WORKER_LABELS,
-        ingress=[
-            IngressRule.from_endpoints(
-                cilium.endpoint_labels("monitoring", "alloy-node"), ports=[_METRICS_PORT, _NODE_METRICS_PORT]
-            )
-        ],
+        ingress=[alloy_endpoints.NODE.admit(*(port.number for port in _SCRAPE_PORTS))],
         egress=[
             cilium.dns_egress(resolves=["*"]),
             EgressRule.to_fqdns(*_HTTPS_HOSTS),
-            EgressRule.to_endpoints(cilium.endpoint_labels(zot.HTTP.pods.namespace, "zot"), zot.HTTP.pod_port),
+            EgressRule.to_fqdns("time.cloudflare.com", port=123, protocol="UDP"),
+            zot.HTTP.egress(),
         ],
     )
     k8s.KubeService(
@@ -381,70 +361,59 @@ def chart(app: App) -> Chart:
         "metrics-service",
         metadata=k8s.ObjectMeta(name=_METRICS_SERVICE, namespace=NAMESPACE, labels=_WORKER_LABELS),
         spec=k8s.ServiceSpec(
-            selector=_WORKER_LABELS,
-            ports=[
-                k8s.ServicePort(
-                    name=_METRICS_PORT_NAME,
-                    port=_METRICS_PORT,
-                    target_port=k8s.IntOrString.from_number(_METRICS_PORT),
-                    protocol="TCP",
-                ),
-                k8s.ServicePort(
-                    name=_NODE_METRICS_PORT_NAME,
-                    port=_NODE_METRICS_PORT,
-                    target_port=k8s.IntOrString.from_number(_NODE_METRICS_PORT),
-                    protocol="TCP",
-                ),
-            ],
-            type="ClusterIP",
+            selector=_WORKER_LABELS, ports=[port.k8s_service_port() for port in _SCRAPE_PORTS], type="ClusterIP"
         ),
     )
     ServiceMonitor(
         chart,
         "service-monitor",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
-        selector=ServiceMonitorSpecSelector(match_labels=_WORKER_LABELS),
-        endpoints=[Endpoint.plain(port=_METRICS_PORT_NAME), Endpoint.plain(port=_NODE_METRICS_PORT_NAME)],
+        spec=ServiceMonitorSpec(
+            selector=ServiceMonitorSpecSelector(match_labels=_WORKER_LABELS),
+            endpoints=[Endpoint.plain(port=port.name) for port in _SCRAPE_PORTS],
+        ),
     )
-    target = f'namespace="{NAMESPACE}",service="{_METRICS_SERVICE}",endpoint="{_METRICS_PORT_NAME}"'
     PrometheusRule(
         chart,
         "prometheus-rule",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
-        groups=[
-            group(
-                NAME,
-                [
-                    Rule.alert(
-                        "BuildBuddyKvmPoolEmpty",
-                        f"absent(up{{{target}}} == 1)",
-                        for_="2m",
-                        labels={"severity": "critical"},
-                        summary="No KVM worker is ready",
-                        description=(
-                            "No BuildBuddy KVM worker has been ready and scrapable for 2 minutes, so tests targeting "
-                            "pool kvm-vm fail immediately instead of queueing."
+        spec=PrometheusRuleSpec(
+            groups=[
+                _shadow_scaling_rules(),
+                group(
+                    NAME,
+                    [
+                        Rule.alert(
+                            "BuildBuddyKvmPoolEmpty",
+                            f"absent({_HEALTHY_WORKERS})",
+                            for_="2m",
+                            labels={"severity": "critical"},
+                            summary="No KVM worker is registered",
+                            description=(
+                                "No BuildBuddy KVM worker has been registered and scrapable for 2 minutes, so tests targeting "
+                                "pool kvm-vm fail immediately instead of queueing."
+                            ),
                         ),
-                    ),
-                    Rule.alert(
-                        "BuildBuddyKvmAutoscalerMetricsMissing",
-                        f"absent({_DEMAND_QUERY})",
-                        for_="5m",
-                        labels={"severity": "warning"},
-                        summary="KVM worker autoscaler lacks pool metrics",
-                        description="KEDA holds the current VM count until fresh pool metrics are available.",
-                    ),
-                    Rule.alert(
-                        "BuildBuddyKvmWorkerNotReporting",
-                        f"{_REPORTING_WORKERS} < {_DESIRED_REPLICAS}",
-                        for_="15m",
-                        labels={"severity": "warning"},
-                        summary="KVM worker has not registered or is not scrapable",
-                        description="The autoscaler holds its current size until every requested worker reports metrics.",
-                    ),
-                ],
-            )
-        ],
+                        Rule.alert(
+                            "BuildBuddyKvmAutoscalerMetricsMissing",
+                            f"absent({_DEMAND_QUERY})",
+                            for_="5m",
+                            labels={"severity": "warning"},
+                            summary="KVM worker autoscaler lacks pool metrics",
+                            description="KEDA holds the current VM count until fresh pool metrics are available.",
+                        ),
+                        Rule.alert(
+                            "BuildBuddyKvmWorkerNotReporting",
+                            f"{_REPORTING_WORKERS} < {_DESIRED_REPLICAS}",
+                            for_="15m",
+                            labels={"severity": "warning"},
+                            summary="KVM worker has not registered or is not scrapable",
+                            description="The autoscaler holds its current size until every requested worker reports metrics.",
+                        ),
+                    ],
+                ),
+            ]
+        ),
     )
     return chart
 
@@ -459,22 +428,22 @@ def autoscaler_chart(app: App) -> Chart:
             scale_target_ref=keda.ScaledObjectSpecScaleTargetRef(
                 api_version=VirtualMachinePool.GVK.api_version, kind=VirtualMachinePool.GVK.kind, name=NAME
             ),
-            min_replica_count=1,
-            max_replica_count=3,
+            min_replica_count=_MIN_REPLICA_COUNT,
+            max_replica_count=_MAX_REPLICA_COUNT,
             polling_interval=30,
             fallback=keda.ScaledObjectSpecFallback(
                 failure_threshold=3,
-                replicas=1,
+                replicas=_MIN_REPLICA_COUNT,
                 behavior=keda.ScaledObjectSpecFallbackBehavior.CURRENT_REPLICAS_IF_HIGHER,
             ),
             advanced=keda.ScaledObjectSpecAdvanced(
                 horizontal_pod_autoscaler_config=keda.ScaledObjectSpecAdvancedHorizontalPodAutoscalerConfig(
                     behavior=keda.ScaledObjectSpecAdvancedHorizontalPodAutoscalerConfigBehavior(
                         scale_up=keda.ScaledObjectSpecAdvancedHorizontalPodAutoscalerConfigBehaviorScaleUp(
-                            stabilization_window_seconds=120,
+                            stabilization_window_seconds=0,
                             policies=[
                                 keda.ScaledObjectSpecAdvancedHorizontalPodAutoscalerConfigBehaviorScaleUpPolicies(
-                                    type="Pods", value=1, period_seconds=900
+                                    type="Pods", value=4, period_seconds=60
                                 )
                             ],
                         ),
@@ -513,7 +482,9 @@ def buildbuddy_kvm_worker(
     kubevirt: Kustomization,
     monitoring_crds: Kustomization,
     piraeus: Kustomization,
+    external_secrets_operator: Kustomization,
 ) -> Kustomization:
+    group, version = VirtualMachinePool.GVK.api_version.split("/", 1)
     return flux_kustomization(
         chart,
         NAME,
@@ -524,29 +495,11 @@ def buildbuddy_kvm_worker(
             KustomizationSpecIgnore(
                 paths=["/spec/replicas"],
                 target=KustomizationSpecIgnoreTarget(
-                    group="pool.kubevirt.io",
-                    version="v1beta1",
-                    kind="VirtualMachinePool",
-                    name=NAME,
-                    namespace=NAMESPACE,
+                    group=group, version=version, kind=VirtualMachinePool.GVK.kind, name=NAME, namespace=NAMESPACE
                 ),
             )
         ],
-        depends_on=flux_kustomization_depends_on_many(executor, kubevirt, monitoring_crds, piraeus),
-    )
-
-
-def autoscaler(
-    chart: Chart,
-    directory: RenderedDirectory,
-    worker: Kustomization,
-    keda_operator: Kustomization,
-    monitoring: Kustomization,
-    mimir_backend: Kustomization,
-) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        AUTOSCALER_NAME,
-        directory,
-        depends_on=flux_kustomization_depends_on_many(worker, keda_operator, monitoring, mimir_backend),
+        depends_on=flux_kustomization_depends_on_many(
+            executor, kubevirt, monitoring_crds, piraeus, external_secrets_operator
+        ),
     )

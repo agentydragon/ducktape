@@ -1,6 +1,6 @@
 """The AT&T gateway exporter (`att_gateway/`): its Deployment on a node on
 the gateway's LAN, Service, ServiceMonitor and the "Home gateway" dashboard
-(`dashboard.json` beside this module). Also the CronJob running the image's syslog
+(`home_gateway.py` beside this module). Also the CronJob running the image's syslog
 reconciler, which keeps the gateway sending its firewall log to alloy-syslog.
 
 The image tag is a placeholder; the hand-written `PINS_DIR` Component sets it via Flux's
@@ -11,29 +11,23 @@ from __future__ import annotations
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import k8s
-from grafana_grafanadashboard_crds.org.integreatly.grafana import (
-    GrafanaDashboardSpecDatasources,
-    GrafanaDashboardSpecInstanceSelector,
-)
 from prometheus_operator_crds.com.coreos.monitoring import (
+    ServiceMonitor,
     ServiceMonitorSpecEndpoints,
     ServiceMonitorSpecEndpointsScheme,
-    ServiceMonitorSpecSelector,
 )
 from pydantic_settings import BaseSettings
+from python.runfiles import Runfiles
 
 from att_gateway.settings import Settings, SyslogLevel, SyslogSettings
 from cluster.cdk8s import pod_policy
 from cluster.cdk8s.att_gateway_exporter import access_code
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.forgejo_registry import pull_credentials
-from cluster.cdk8s.grafana_dashboards import DashboardFile
 from cluster.cdk8s.home_lan import HOME_LAN
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import alloy, grafana_instance
 from cluster.cdk8s.node_scheduling import OPTIPLEX
-from cluster.cdk8s.providers.grafana_operator.grafana_dashboard import GrafanaDashboard
-from cluster.cdk8s.providers.prometheus_operator.service_monitor import ServiceMonitor
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from util.settings_contract import env_name
 
@@ -49,15 +43,9 @@ _SERVICE = ServiceRef(
 )
 # The tag is a placeholder: `PINS_DIR` sets the real one.
 _IMAGE = f"git.allegedly.works/ducktape-ci/{NAME}:unset"
-DASHBOARD = DashboardFile(
-    source="cluster/cdk8s/att_gateway_exporter/dashboard.json", config_map=f"{NAME}-dashboard", namespace=_NAMESPACE
-)
 
 
-_RESOURCES = k8s.ResourceRequirements(
-    requests={"cpu": k8s.Quantity.from_string("10m"), "memory": k8s.Quantity.from_string("64Mi")},
-    limits={"cpu": k8s.Quantity.from_string("200m"), "memory": k8s.Quantity.from_string("128Mi")},
-)
+_RESOURCES = container_resources(cpu="10m", memory="64Mi", cpu_limit="200m", memory_limit="128Mi")
 
 
 def _gateway_env(settings: type[BaseSettings]) -> list[k8s.EnvVar]:
@@ -183,14 +171,13 @@ def chart(app: App) -> Chart:
         chart,
         "service",
         metadata=k8s.ObjectMeta(name=NAME, namespace=_NAMESPACE, labels=_SERVICE.labels),
-        spec=k8s.ServiceSpec(selector=_SERVICE.pods.selector, ports=[_HTTP.k8s_service_port()]),
+        spec=k8s.ServiceSpec(selector=_SERVICE.pods.selector, ports=[_SERVICE.k8s_service_port()]),
     )
     ServiceMonitor(
         chart,
         "monitor",
         metadata=ApiObjectMetadata(name=NAME, namespace=_NAMESPACE),
-        selector=ServiceMonitorSpecSelector(match_labels=_SERVICE.labels),
-        endpoints=[
+        spec=_SERVICE.service_monitor_spec(
             ServiceMonitorSpecEndpoints(
                 port=_HTTP.name,
                 path="/metrics",
@@ -199,40 +186,15 @@ def chart(app: App) -> Chart:
                 interval="60s",
                 scrape_timeout="10s",
             )
-        ],
+        ),
     )
-    GrafanaDashboard(
+    grafana_instance.dashboard(
         chart,
-        "dashboard",
-        metadata=ApiObjectMetadata(name=NAME, namespace=_NAMESPACE),
-        instance_selector=GrafanaDashboardSpecInstanceSelector(match_labels=grafana_instance.INSTANCE_LABELS),
+        NAME,
+        datasources={"DS_LOKI": grafana_instance.LOKI_DATASOURCE_UID, "DS_MIMIR": "mimir"},
         folder="Network",
-        datasources=[GrafanaDashboardSpecDatasources(input_name="DS_LOKI", datasource_name="Loki")],
-        config_map_ref=DASHBOARD.config_map_ref(),
+        json=(
+            Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/att_gateway_exporter/home-gateway.json"
+        ).read_text(),
     )
     return chart
-
-
-def att_gateway_exporter(
-    flux_chart: Chart,
-    directory: RenderedDirectory,
-    monitoring_namespace: Kustomization,
-    access_code_secret: Kustomization,
-    monitoring_crds: Kustomization,
-    grafana_operator: Kustomization,
-) -> Kustomization:
-    return flux_kustomization(
-        flux_chart,
-        NAME,
-        directory,
-        timeout="5m",
-        depends_on=flux_kustomization_depends_on_many(
-            monitoring_namespace,
-            access_code_secret,
-            # ServiceMonitor
-            monitoring_crds,
-            # GrafanaDashboard
-            grafana_operator,
-        ),
-        description="AT&T gateway metrics: WAN, fiber optics, LAN ports, NAT sessions, speed tests.",
-    )

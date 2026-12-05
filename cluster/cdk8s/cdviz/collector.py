@@ -1,34 +1,31 @@
 """The GitHub event collector and database migrations."""
 
 from cdk8s import ApiObjectMetadata, App, Chart, Size
-from cdk8s_plus_34 import Cpu, k8s
+from cdk8s_plus_34 import k8s
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
-from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitorSpecSelector
+from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from python.runfiles import Runfiles
 
 from cluster.cdk8s import cilium, node_scheduling, pod_policy
 from cluster.cdk8s.cdviz import config, timescale
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
+from cluster.cdk8s.namespaces import initial_request_annotations
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
-from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint, ServiceMonitor
+from cluster.cdk8s.volume_claim import volume_claim
+from cluster.cdk8s.vpa_policy import ContainerPolicy
 
 OUTPUT_DIR = f"{config.OUTPUT_DIR}/app"
 IMAGE = (
-    "ghcr.io/cdviz-dev/cdviz-collector:0.53.1@sha256:7d69848b44d608e56db67b8af6b28885071ae593bcda35bf23cdb220ae45dab8"
+    "ghcr.io/cdviz-dev/cdviz-collector:0.54.0@sha256:8d0cf38c2fa7e2743d945f69ceae46b2787e46d13acc4dc567d83970c90e85d4"
 )
 MIGRATION_IMAGE = (
     "ghcr.io/cdviz-dev/cdviz-db-migration:1.5.0@sha256:6bbc4e2b9e3bfbe283571e80eff2d59ca2e9ecb5d50d51f174535af073b2fb1d"
 )
 _DATA = "/var/lib/cdviz"
 _CONFIG = "/etc/cdviz"
-_MIGRATION_RESOURCES = k8s.ResourceRequirements(
-    requests={
-        "cpu": k8s.Quantity.from_string(Cpu.millis(100).amount),
-        "memory": k8s.Quantity.from_string(Size.mebibytes(128).as_string()),
-    },
-    limits={"memory": k8s.Quantity.from_string(Size.mebibytes(256).as_string())},
-)
+_MIGRATION_RESOURCES = container_resources(cpu="100m", memory="128Mi", memory_limit="256Mi")
 
 
 def _database_env() -> list[k8s.EnvVar]:
@@ -51,6 +48,7 @@ def chart(app: App) -> Chart:
         "github_policy.vrl",
         "001_ci_feedback.sql",
         "002_ci_feedback_optimization.sql",
+        "003_ci_feedback_absent_gates.sql",
         "grants.sql",
     ]
     k8s.KubeConfigMap(
@@ -59,22 +57,24 @@ def chart(app: App) -> Chart:
         metadata=k8s.ObjectMeta(name="collector-config", namespace=config.NAMESPACE),
         data={name: (root / name).read_text() for name in files},
     )
-    k8s.KubePersistentVolumeClaim(
+    volume_claim(
         chart,
         "spool",
-        metadata=k8s.ObjectMeta(name="collector-spool", namespace=config.NAMESPACE),
-        spec=k8s.PersistentVolumeClaimSpec(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="seaweedfs-ovh-ssd",
-            resources=k8s.VolumeResourceRequirements(
-                requests={"storage": k8s.Quantity.from_string(Size.gibibytes(1).as_string())}
-            ),
-        ),
+        name="collector-spool-piraeus",
+        namespace=config.NAMESPACE,
+        storage_class="piraeus-ssd-2-autodiskful",
+        size=Size.gibibytes(1).as_string(),
     )
     deployment = k8s.KubeDeployment(
         chart,
         "deployment",
-        metadata=k8s.ObjectMeta(name=config.COLLECTOR.name, namespace=config.NAMESPACE),
+        metadata=k8s.ObjectMeta(
+            name=config.COLLECTOR.name,
+            namespace=config.NAMESPACE,
+            annotations=initial_request_annotations(
+                ContainerPolicy.cpu_and_memory_requests_only(config.COLLECTOR.name)
+            ),
+        ),
         spec=k8s.DeploymentSpec(
             replicas=1,
             strategy=k8s.DeploymentStrategy(type="Recreate"),
@@ -108,6 +108,7 @@ def chart(app: App) -> Chart:
                                 "--single-transaction",
                                 "--file=/etc/cdviz/001_ci_feedback.sql",
                                 "--file=/etc/cdviz/002_ci_feedback_optimization.sql",
+                                "--file=/etc/cdviz/003_ci_feedback_absent_gates.sql",
                                 "--file=/etc/cdviz/grants.sql",
                             ],
                             env=_database_env(),
@@ -116,11 +117,11 @@ def chart(app: App) -> Chart:
                     ],
                     containers=[
                         k8s.Container(
-                            name="collector",
+                            name=config.COLLECTOR.name,
                             image=IMAGE,
                             security_context=k8s.SecurityContext(read_only_root_filesystem=True),
                             args=["connect", "--config", f"{_CONFIG}/collector.toml"],
-                            ports=[config.COLLECTOR.port.k8s_container_port()],
+                            ports=[config.COLLECTOR.k8s_container_port()],
                             liveness_probe=k8s.Probe(
                                 http_get=k8s.HttpGetAction(
                                     path="/healthz", port=k8s.IntOrString.from_number(config.COLLECTOR.port.number)
@@ -131,13 +132,7 @@ def chart(app: App) -> Chart:
                                     path="/readyz", port=k8s.IntOrString.from_number(config.COLLECTOR.port.number)
                                 )
                             ),
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string(Cpu.millis(100).amount),
-                                    "memory": k8s.Quantity.from_string(Size.mebibytes(128).as_string()),
-                                },
-                                limits={"memory": k8s.Quantity.from_string(Size.mebibytes(512).as_string())},
-                            ),
+                            resources=container_resources(cpu="100m", memory="128Mi", memory_limit="512Mi"),
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path=_CONFIG, read_only=True),
                                 k8s.VolumeMount(name="spool", mount_path=_DATA),
@@ -152,7 +147,9 @@ def chart(app: App) -> Chart:
                         k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name="collector-config")),
                         k8s.Volume(
                             name="spool",
-                            persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name="collector-spool"),
+                            persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(
+                                claim_name="collector-spool-piraeus"
+                            ),
                         ),
                         k8s.Volume(
                             name="database", secret=k8s.SecretVolumeSource(secret_name=config.COLLECTOR_PASSWORD.name)
@@ -170,14 +167,13 @@ def chart(app: App) -> Chart:
         chart,
         "service",
         metadata=k8s.ObjectMeta(name=config.COLLECTOR.name, namespace=config.NAMESPACE, labels=config.COLLECTOR.labels),
-        spec=k8s.ServiceSpec(selector=config.COLLECTOR.pods.selector, ports=[config.COLLECTOR.port.k8s_service_port()]),
+        spec=k8s.ServiceSpec(selector=config.COLLECTOR.pods.selector, ports=[config.COLLECTOR.k8s_service_port()]),
     )
     ServiceMonitor(
         chart,
         "monitor",
         metadata=ApiObjectMetadata(name="collector", namespace=config.NAMESPACE),
-        selector=ServiceMonitorSpecSelector(match_labels=config.COLLECTOR.labels),
-        endpoints=[Endpoint.plain(port=config.COLLECTOR.port.name)],
+        spec=config.COLLECTOR.service_monitor_spec(),
     )
     https_route(
         chart,
@@ -237,13 +233,7 @@ def chart(app: App) -> Chart:
                                     ],
                                     env=_database_env(),
                                     security_context=k8s.SecurityContext(read_only_root_filesystem=True),
-                                    resources=k8s.ResourceRequirements(
-                                        requests={
-                                            "cpu": k8s.Quantity.from_string(Cpu.millis(50).amount),
-                                            "memory": k8s.Quantity.from_string(Size.mebibytes(64).as_string()),
-                                        },
-                                        limits={"memory": k8s.Quantity.from_string(Size.mebibytes(128).as_string())},
-                                    ),
+                                    resources=container_resources(cpu="50m", memory="64Mi", memory_limit="128Mi"),
                                 )
                             ],
                         ),

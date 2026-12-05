@@ -15,7 +15,7 @@ The in-process provider consumes Chat Completions messages and maps them to Tana
 private core-message endpoints. The demo below already uses that interface.
 
 LiteLLM's Anthropic Messages endpoint (`POST /v1/messages`) has two reproduced gaps
-with the pinned LiteLLM 1.103.0 adapter:
+with the pinned LiteLLM adapter:
 
 - System-block `cache_control` markers disappear before reaching the Tana provider,
   although the system text survives. Chat Completions preserves those markers.
@@ -150,5 +150,5 @@ For `stream=True`, the provider returns LiteLLM streaming chunks. Plain text
 streaming parses Tana `data: {"type":"text-delta",...}` and AI SDK-style
 `0:"..."` records. Tool streaming parses `llmProxyNext` tool-input events into
 OpenAI-style `delta.tool_calls`; Tana can emit an initial empty `{}` tool
-argument delta before the full JSON arguments, and the demo merges those deltas
-before printing.
+input before the full one, and the provider keeps the non-empty input and emits
+one chunk per tool call.

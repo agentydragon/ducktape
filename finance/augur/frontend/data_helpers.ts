@@ -54,10 +54,6 @@ function currency(result: { currency_code: string; currency_quantum: string } | 
   return { currencyCode: result?.currency_code, currencyQuantum: result?.currency_quantum };
 }
 
-function cu(value: unknown, currencyMeta: CurrencyMetadata | undefined) {
-  return fmtQuanta(value, currencyMeta);
-}
-
 export const SELECTED_ROLLOUT_COLOR = "#0f766e";
 export const FAILED_ROLLOUT_COLOR = "#ef4444";
 // Presentation stays frontend policy, but its keys are exhaustively checked against the
@@ -266,7 +262,7 @@ export function eventMonthIndex(event: RolloutEvent | null | undefined) {
   return Number.isFinite(monthIndex) ? monthIndex : null;
 }
 
-export function eventStateMonthIndex(event: RolloutEvent | null | undefined) {
+function eventStateMonthIndex(event: RolloutEvent | null | undefined) {
   const monthIndex = eventMonthIndex(event);
   return monthIndex == null ? null : monthIndex + 1;
 }
@@ -297,26 +293,24 @@ export function eventAmount(event: RolloutEvent | null | undefined) {
   return event?.amount_quanta ?? null;
 }
 
-export function jurisdictionLabel(jurisdictionId: EventOfKind<"tax_accrual">["jurisdiction_id"] | null | undefined) {
+function jurisdictionLabel(jurisdictionId: EventOfKind<"tax_accrual">["jurisdiction_id"] | null | undefined) {
   if (jurisdictionId === "federal_us") return "federal";
   if (jurisdictionId === "california") return "California";
   return (jurisdictionId ?? "").replace(/_/g, " ");
 }
 
-export function formatDueWithShortfall(
-  amountDueQuanta: unknown,
-  shortfallQuanta: unknown,
-  currencyMeta: CurrencyMetadata
-) {
-  const base = `due ${cu(amountDueQuanta, currencyMeta)}`;
-  return currencyQuantaIsPositive(shortfallQuanta) ? `${base}; shortfall ${cu(shortfallQuanta, currencyMeta)}` : base;
+function formatDueWithShortfall(amountDueQuanta: unknown, shortfallQuanta: unknown, currencyMeta: CurrencyMetadata) {
+  const base = `due ${fmtQuanta(amountDueQuanta, currencyMeta)}`;
+  return currencyQuantaIsPositive(shortfallQuanta)
+    ? `${base}; shortfall ${fmtQuanta(shortfallQuanta, currencyMeta)}`
+    : base;
 }
 
-export function shortfallLabel(event: DueWithShortfallEvent, { ok, shortfall }: { ok: string; shortfall: string }) {
+function shortfallLabel(event: DueWithShortfallEvent, { ok, shortfall }: { ok: string; shortfall: string }) {
   return currencyQuantaIsPositive(event.shortfall_quanta) ? shortfall : ok;
 }
 
-export function taxPaymentLabel(event: EventOfKind<"tax_payment">) {
+function taxPaymentLabel(event: EventOfKind<"tax_payment">) {
   const isShortfall = currencyQuantaIsPositive(event.shortfall_quanta);
   if (event.obligation_type === "estimated_tax")
     return isShortfall ? "Estimated tax shortfall" : "Paid estimated taxes";
@@ -324,29 +318,29 @@ export function taxPaymentLabel(event: EventOfKind<"tax_payment">) {
   return isShortfall ? "Tax payment shortfall" : "Paid taxes";
 }
 
-export function taxAccrualDetail(event: EventOfKind<"tax_accrual">) {
+function taxAccrualDetail(event: EventOfKind<"tax_accrual">) {
   const gain = currencyQuantaAdd(event.ltcg_quanta, event.stcg_quanta);
   const parts = [
-    `ordinary tax ${cu(event.ordinary_tax_quanta, event._currency)}`,
-    `gain tax ${cu(event.capital_gain_tax_quanta, event._currency)}`,
-    `gains ${cu(gain, event._currency)}`,
+    `ordinary tax ${fmtQuanta(event.ordinary_tax_quanta, event._currency)}`,
+    `gain tax ${fmtQuanta(event.capital_gain_tax_quanta, event._currency)}`,
+    `gains ${fmtQuanta(gain, event._currency)}`,
   ];
   if (currencyQuantaIsPositive(event.mortgage_interest_deduction_quanta)) {
     const usedItemized =
       currencyQuantaIsPositive(event.itemized_deduction_quanta) &&
       BigInt(event.itemized_deduction_quanta) > BigInt(event.standard_deduction_quanta);
-    parts.push(`MID ${cu(event.mortgage_interest_deduction_quanta, event._currency)}`);
+    parts.push(`MID ${fmtQuanta(event.mortgage_interest_deduction_quanta, event._currency)}`);
     parts.push(
-      `deduction ${cu(usedItemized ? event.itemized_deduction_quanta : event.standard_deduction_quanta, event._currency)} (${usedItemized ? "itemized" : "standard"})`
+      `deduction ${fmtQuanta(usedItemized ? event.itemized_deduction_quanta : event.standard_deduction_quanta, event._currency)} (${usedItemized ? "itemized" : "standard"})`
     );
   }
   return parts.join("; ");
 }
 
-export function propertyPurchaseDetail(event: EventOfKind<"property_purchase">) {
-  const parts = [`down ${cu(event.down_payment_quanta, event._currency)}`];
+function propertyPurchaseDetail(event: EventOfKind<"property_purchase">) {
+  const parts = [`down ${fmtQuanta(event.down_payment_quanta, event._currency)}`];
   if (currencyQuantaIsPositive(event.mortgage_principal_quanta)) {
-    parts.push(`mortgage ${cu(event.mortgage_principal_quanta, event._currency)}`);
+    parts.push(`mortgage ${fmtQuanta(event.mortgage_principal_quanta, event._currency)}`);
   }
   return parts.join("; ");
 }
@@ -382,10 +376,10 @@ const tlhOperationLabel: Record<EventOfKind<"tlh_financial_effect">["operation"]
   distribution: "distribution",
 };
 
-export const EVENT_FORMATTERS: EventFormatterMap = {
+const EVENT_FORMATTERS: EventFormatterMap = {
   holding_sale: {
     label: (event) => `Sold ${event.asset_label ?? assetDisplayName(event.asset) ?? "asset"}`,
-    detail: (event) => `${fmtNumber(event.units)} units; basis ${cu(event.cost_basis_quanta, event._currency)}`,
+    detail: (event) => `${fmtNumber(event.units)} units; basis ${fmtQuanta(event.cost_basis_quanta, event._currency)}`,
   },
   tlh_financial_effect: {
     label: (event) => {
@@ -393,7 +387,7 @@ export const EVENT_FORMATTERS: EventFormatterMap = {
       return `TLH ${operation}: ${event.portfolio_id}`;
     },
     detail: (event) =>
-      `cash ${cu(event.amount_quanta, event._currency)}; ST gain ${cu(event.short_term_gain_quanta, event._currency)}; LT gain ${cu(event.long_term_gain_quanta, event._currency)}; basis change ${cu(event.basis_change_quanta, event._currency)}; income ${cu(event.income_quanta, event._currency)}`,
+      `cash ${fmtQuanta(event.amount_quanta, event._currency)}; ST gain ${fmtQuanta(event.short_term_gain_quanta, event._currency)}; LT gain ${fmtQuanta(event.long_term_gain_quanta, event._currency)}; basis change ${fmtQuanta(event.basis_change_quanta, event._currency)}; income ${fmtQuanta(event.income_quanta, event._currency)}`,
   },
   monthly_expense: {
     label: (event) => shortfallLabel(event, { ok: "Paid monthly expenses", shortfall: "Monthly expenses shortfall" }),
@@ -413,7 +407,7 @@ export const EVENT_FORMATTERS: EventFormatterMap = {
   mortgage_payment: {
     label: () => "Paid mortgage",
     detail: (event) =>
-      `interest ${cu(event.interest_quanta, event._currency)}; principal ${cu(event.principal_quanta, event._currency)}`,
+      `interest ${fmtQuanta(event.interest_quanta, event._currency)}; principal ${fmtQuanta(event.principal_quanta, event._currency)}`,
   },
   property_tax_payment: {
     label: (event) => shortfallLabel(event, { ok: "Paid property tax", shortfall: "Property tax shortfall" }),
@@ -434,7 +428,7 @@ export const EVENT_FORMATTERS: EventFormatterMap = {
   },
   failure: {
     label: () => "Rollout failed",
-    detail: (event) => `shortfall ${cu(event.shortfall_quanta, event._currency)}`,
+    detail: (event) => `shortfall ${fmtQuanta(event.shortfall_quanta, event._currency)}`,
   },
   set_rented_fraction: {
     label: (event) => {
@@ -451,25 +445,25 @@ export const EVENT_FORMATTERS: EventFormatterMap = {
   },
   capital_improvement: {
     label: () => "Capital improvement",
-    detail: (event) => `${event.property_id}; basis bump ${cu(event.amount_quanta, event._currency)}`,
+    detail: (event) => `${event.property_id}; basis bump ${fmtQuanta(event.amount_quanta, event._currency)}`,
   },
   property_sale: {
     label: () => "Sold property",
     detail: (event) => {
       const parts = [
         `${event.property_id}`,
-        `proceeds ${cu(event.gross_proceeds_quanta, event._currency)}`,
-        `payoff ${cu(event.mortgage_payoff_quanta, event._currency)}`,
-        `net cash ${cu(event.net_cash_to_owner_quanta, event._currency)}`,
+        `proceeds ${fmtQuanta(event.gross_proceeds_quanta, event._currency)}`,
+        `payoff ${fmtQuanta(event.mortgage_payoff_quanta, event._currency)}`,
+        `net cash ${fmtQuanta(event.net_cash_to_owner_quanta, event._currency)}`,
       ];
       if (currencyQuantaIsPositive(event.depreciation_recapture_quanta)) {
-        parts.push(`§1250 ${cu(event.depreciation_recapture_quanta, event._currency)}`);
+        parts.push(`§1250 ${fmtQuanta(event.depreciation_recapture_quanta, event._currency)}`);
       }
       if (currencyQuantaIsPositive(event.section_121_exclusion_quanta)) {
-        parts.push(`§121 ${cu(event.section_121_exclusion_quanta, event._currency)}`);
+        parts.push(`§121 ${fmtQuanta(event.section_121_exclusion_quanta, event._currency)}`);
       }
       if (currencyQuantaIsPositive(event.long_term_capital_gain_quanta)) {
-        parts.push(`LTCG ${cu(event.long_term_capital_gain_quanta, event._currency)}`);
+        parts.push(`LTCG ${fmtQuanta(event.long_term_capital_gain_quanta, event._currency)}`);
       }
       return parts.join("; ");
     },
@@ -486,7 +480,10 @@ export const EVENT_FORMATTERS: EventFormatterMap = {
       return `PE event: ${label}`;
     },
     detail: (event) => {
-      const parts = [`mark ${cu(event.mark_quanta, event._currency)}`, String(event.regime ?? "").replace(/_/g, " ")];
+      const parts = [
+        `mark ${fmtQuanta(event.mark_quanta, event._currency)}`,
+        String(event.regime ?? "").replace(/_/g, " "),
+      ];
       const capacity = Number(event.sale_capacity_fraction);
       if (Number.isFinite(capacity) && capacity < 1) parts.push(`capacity ${(capacity * 100).toFixed(0)}%`);
       const eligible = Number(event.eligible_fraction);
@@ -495,7 +492,7 @@ export const EVENT_FORMATTERS: EventFormatterMap = {
       if (forcedSale > 0) parts.push(`forced sale ${(forcedSale * 100).toFixed(0)}%`);
       if (event.liquidity_blocked) parts.push("liquidity blocked");
       if (currencyQuantaIsPositive(event.forced_recovery_cashout_quanta)) {
-        parts.push(`recovery ${cu(event.forced_recovery_cashout_quanta, event._currency)}`);
+        parts.push(`recovery ${fmtQuanta(event.forced_recovery_cashout_quanta, event._currency)}`);
       }
       return parts.filter(Boolean).join("; ");
     },
@@ -508,12 +505,12 @@ export const EVENT_FORMATTERS: EventFormatterMap = {
     },
     detail: (event) => {
       const parts = [
-        `mark ${cu(event.mark_quanta, event._currency)}`,
-        `shortfall ${cu(event.shortfall_quanta, event._currency)}`,
+        `mark ${fmtQuanta(event.mark_quanta, event._currency)}`,
+        `shortfall ${fmtQuanta(event.shortfall_quanta, event._currency)}`,
         `target ${fmtNumber(event.target_units)} units`,
       ];
       if (currencyQuantaIsPositive(event.proceeds_quanta)) {
-        parts.push(`proceeds ${cu(event.proceeds_quanta, event._currency)}`);
+        parts.push(`proceeds ${fmtQuanta(event.proceeds_quanta, event._currency)}`);
       }
       const capacity = Number(event.sale_capacity_fraction);
       if (Number.isFinite(capacity) && capacity < 1) parts.push(`capacity ${(capacity * 100).toFixed(0)}%`);
@@ -525,104 +522,29 @@ export const EVENT_FORMATTERS: EventFormatterMap = {
   },
 };
 
+type EventFormatter = {
+  label: (event: RolloutEventWithCurrency) => string;
+  detail: (event: RolloutEventWithCurrency) => string;
+};
+
+// `EventFormatterMap` types each entry for its own kind, so an event always meets its own formatter.
+// An unknown kind (a newer backend) has none.
+function formatterFor(event: RolloutEventWithCurrency) {
+  return EVENT_FORMATTERS[event.kind] as EventFormatter | undefined;
+}
+
 export function eventLabel(event: RolloutEventWithCurrency | null | undefined) {
   if (!event) return "Event";
-  switch (event.kind) {
-    case "holding_sale":
-      return EVENT_FORMATTERS.holding_sale.label(event);
-    case "tlh_financial_effect":
-      return EVENT_FORMATTERS.tlh_financial_effect.label(event);
-    case "monthly_expense":
-      return EVENT_FORMATTERS.monthly_expense.label(event);
-    case "outside_rent":
-      return EVENT_FORMATTERS.outside_rent.label(event);
-    case "tax_accrual":
-      return EVENT_FORMATTERS.tax_accrual.label(event);
-    case "tax_payment":
-      return EVENT_FORMATTERS.tax_payment.label(event);
-    case "property_purchase":
-      return EVENT_FORMATTERS.property_purchase.label(event);
-    case "closing_cost_payment":
-      return EVENT_FORMATTERS.closing_cost_payment.label(event);
-    case "mortgage_payment":
-      return EVENT_FORMATTERS.mortgage_payment.label(event);
-    case "property_tax_payment":
-      return EVENT_FORMATTERS.property_tax_payment.label(event);
-    case "hoa_dues_payment":
-      return EVENT_FORMATTERS.hoa_dues_payment.label(event);
-    case "homeowners_insurance_payment":
-      return EVENT_FORMATTERS.homeowners_insurance_payment.label(event);
-    case "property_maintenance_payment":
-      return EVENT_FORMATTERS.property_maintenance_payment.label(event);
-    case "failure":
-      return EVENT_FORMATTERS.failure.label(event);
-    case "set_rented_fraction":
-      return EVENT_FORMATTERS.set_rented_fraction.label(event);
-    case "set_primary_residence":
-      return EVENT_FORMATTERS.set_primary_residence.label(event);
-    case "capital_improvement":
-      return EVENT_FORMATTERS.capital_improvement.label(event);
-    case "property_sale":
-      return EVENT_FORMATTERS.property_sale.label(event);
-    case "private_equity_event":
-      return EVENT_FORMATTERS.private_equity_event.label(event);
-    case "private_equity_opportunity":
-      return EVENT_FORMATTERS.private_equity_opportunity.label(event);
-    default:
-      return "Event";
-  }
+  return formatterFor(event)?.label(event) ?? "Event";
 }
 
 export function eventDetailText(event: RolloutEventWithCurrency | null | undefined) {
   if (!event) return "";
-  switch (event.kind) {
-    case "holding_sale":
-      return EVENT_FORMATTERS.holding_sale.detail(event);
-    case "tlh_financial_effect":
-      return EVENT_FORMATTERS.tlh_financial_effect.detail(event);
-    case "monthly_expense":
-      return EVENT_FORMATTERS.monthly_expense.detail(event);
-    case "outside_rent":
-      return EVENT_FORMATTERS.outside_rent.detail(event);
-    case "tax_accrual":
-      return EVENT_FORMATTERS.tax_accrual.detail(event);
-    case "tax_payment":
-      return EVENT_FORMATTERS.tax_payment.detail(event);
-    case "property_purchase":
-      return EVENT_FORMATTERS.property_purchase.detail(event);
-    case "closing_cost_payment":
-      return EVENT_FORMATTERS.closing_cost_payment.detail(event);
-    case "mortgage_payment":
-      return EVENT_FORMATTERS.mortgage_payment.detail(event);
-    case "property_tax_payment":
-      return EVENT_FORMATTERS.property_tax_payment.detail(event);
-    case "hoa_dues_payment":
-      return EVENT_FORMATTERS.hoa_dues_payment.detail(event);
-    case "homeowners_insurance_payment":
-      return EVENT_FORMATTERS.homeowners_insurance_payment.detail(event);
-    case "property_maintenance_payment":
-      return EVENT_FORMATTERS.property_maintenance_payment.detail(event);
-    case "failure":
-      return EVENT_FORMATTERS.failure.detail(event);
-    case "set_rented_fraction":
-      return EVENT_FORMATTERS.set_rented_fraction.detail(event);
-    case "set_primary_residence":
-      return EVENT_FORMATTERS.set_primary_residence.detail(event);
-    case "capital_improvement":
-      return EVENT_FORMATTERS.capital_improvement.detail(event);
-    case "property_sale":
-      return EVENT_FORMATTERS.property_sale.detail(event);
-    case "private_equity_event":
-      return EVENT_FORMATTERS.private_equity_event.detail(event);
-    case "private_equity_opportunity":
-      return EVENT_FORMATTERS.private_equity_opportunity.detail(event);
-    default:
-      return "";
-  }
+  return formatterFor(event)?.detail(event) ?? "";
 }
 
 export function eventTitle(event: RolloutEventWithCurrency) {
-  return `Month ${eventStateMonthIndex(event) ?? "n/a"}: ${eventLabel(event)} ${cu(eventAmount(event), event?._currency)}`;
+  return `Month ${eventStateMonthIndex(event) ?? "n/a"}: ${eventLabel(event)} ${fmtQuanta(eventAmount(event), event?._currency)}`;
 }
 
 // Rows the target allocation may name, in portfolio order: held securities, then TLH portfolios.

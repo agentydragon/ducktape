@@ -1,43 +1,55 @@
 # Agentplane integration app
 
-The human-facing API is a Go service built from `//agentplane/app/go:agentplane-app` and packaged as
-`//agentplane/app:image`. It proxies Sandbox management through the Runner Gateway's
-`EnvironmentService` with its Pod-bound service token, creates Sessions and submits commands through
-the Session Dispatcher, and uses the Runner
-Gateway for UID-fenced live checks and read-only runner status diagnostics. It reads archived Session
-history and Threads (each Session's conversation projection) from the History Service and synchronizes
+The human-facing API is a Go service built from `//agentplane/app/cmd:agentplane-app` and packaged as
+`//agentplane/app:image`. It proxies Sandbox management through the Sandbox Controller
+`EnvironmentService` with its App service SVID, creates Sessions and submits commands through
+the Session Dispatcher, and reads live Runtime diagnostics through
+`EnvironmentService.GetRuntimeDiagnostics`. The App enforces operator authority at its browser
+boundary and uses its App SVID on the backend connection. Diagnostic evidence includes exact
+Environment, incarnation and boot identity; unavailable evidence never means idle. Running marks follow the Dispatcher's `WatchSessions` through the plain
+`/upstream/dispatcher/` proxy. Unknown observations and disconnected watches never imply idle;
+EnvironmentDown is shown only when the Dispatcher confirms it. The archive mutation handler reads
+Dispatcher `GetSession` before writing App metadata and refuses active turns, pending commands,
+running setup, harness startup or unknown activity, including when History has no summary. It reads archived Session conversation history from the
+History Service, Session membership and materialization from the Dispatcher, and synchronizes
 selected rows and content to the browser through authenticated Electric endpoints. It also presents
 Actions, operator decisions and Connection consent. The staging instance lives in
 `cluster/k8s/agentplane-staging/`.
 
+EnvironmentService calls, diagnostics included, use the required `environment_service` peer and pin
+`spiffe://agentplane/sandbox-controller`.
+The separate `session_dispatcher_tls` pin remains `spiffe://agentplane/session-dispatcher`.
+
 The published API image runs Go. Python remains only for the settings schema consumed by cdk8s,
 test fixtures, and HTTP test clients; app integration tests start the real Go executable.
-The Go app runs its embedded Goose migrations before opening the HTTP listener or starting
-workers. The baseline adopts the existing app schema without dropping operator sessions or Thread
-metadata; the next migration removes the retired `alembic_version_app` marker. Replicas serialize
-migrations with the app's stable advisory lock while older replicas may still serve.
+The Go app runs its embedded Goose migrations before opening the HTTP listener. The baseline
+adopts the existing app schema without dropping operator sessions or Thread metadata. Replicas
+serialize migrations with the app's stable advisory lock while older replicas may still serve.
 
 The API image contains no browser assets. The separate [static frontend](frontend/serving/README.md)
 serves the SPA and service worker on the same public origin through Gateway path routing; API,
 authentication and streaming requests reach this service directly.
 
 The mounted `app-config` YAML's optional `electric_url` enables the authenticated thread-sync API
-and Electric health probe. Omitting it leaves REST and SSE available without Electric; backend
+and Electric health probe. Omitting it leaves the other APIs available without Electric; backend
 lifecycle and model-smoke fixtures use this composition. Electric configuration does not control
 static-file serving. `AGENTPLANE_CONFIG_FILE` is the only environment setting that selects the
 static configuration file; database and OIDC credentials are separate Secret inputs. Deploy the image
 and `app-config` together; during a brief image/config mismatch the new binary fails startup until
 both converge.
 
-The retained-event SSE API follows History's `FollowSession` RPC, resuming upstream renewals from
-its covered cursor. The app adds attachment and terminal feed frames from History summaries;
-protobuf payloads use standard ProtoJSON, with 64-bit integers encoded as decimal strings.
+Direct archive readers use the generated History facade's `ReadSessionEvents` pages. Responses
+use standard ProtoJSON, with 64-bit integers encoded as decimal strings. Readers advance only
+through the returned entries and reported settlement/removal ranges; the page's global watermark
+can be ahead of a full page. Completion predicates belong to the reader: waiting for a successful
+turn requires its exact input command's admission and durable terminal event in a covered prefix. Native backend
+clients can use History's `FollowSession` gRPC stream.
 
 ## Sandbox lifecycle ownership
 
-The Runner Gateway's `EnvironmentService` owns Sandbox creation, templates, suspend, delete, wake
+The Sandbox Controller serves `EnvironmentService` on every replica for Sandbox creation, templates, suspend, delete, wake
 policy, idle suspend policy, and stopped-Sandbox identity changes. The app authenticates the operator and forwards the generated HTTP
-facade with its projected Pod-bound service token. The service applies configured default policy
+facade with its App service SVID, verifying the exact Sandbox Controller server SVID. The service applies configured default policy
 sets and fences mutations on Sandbox UID and resourceVersion. Identity changes additionally use
 Dispatcher's per-Sandbox Session admission lock and retained-Session check. The app still reads Sandbox inventory
 through its existing read routes and watch. The Sandbox Controller reconciles the requested `spec`
@@ -51,16 +63,17 @@ attachments, and app-only provisioning or prompt/bootstrap state, including in v
 [service dependency rule](../docs/service_boundaries.md).
 
 Backend responsibilities needed by another service move to an independent owner, not a temporary
-app endpoint. EnvironmentService in Runner Gateway owns inventory reads, watches and management;
-the app calls its generated authenticated facade. The app retains Thread and policy composition. The [Session Dispatcher](../runner_gateway/dispatcher/README.md)
-owns logical Session records and durable command delivery; the [Runner Gateway](../runner_gateway/README.md) owns the
-runner control stream and authorized live Runner proxy; the
+app endpoint. EnvironmentService on the Sandbox Controller owns inventory reads, watches and management;
+the app calls its generated authenticated facade. The app retains Thread and policy composition. The [Session Dispatcher](../session_dispatcher/dispatcher/README.md)
+owns logical Session records and durable command delivery; [Environments](../environments/README.md)
+owns Runtime transport and the EnvironmentService diagnostics API; the
 [History Service](../history_service/README.md) owns the Session Event archive and its Thread fold.
 The app is a client of each service for its distinct operation. The browser's pure History reads
 use the generated ProtoJSON HTTP surface under `/upstream/history/v1/`; the app forwards them to
-History over gRPC with its projected service token, which stays server-side.
-These reads do not require an app Thread row: History applies the app service account's read policy
-to the requested Session. The app's Thread metadata and Electric routes have their own checks.
+History over gRPC using its App service SVID. History grants that exact SVID its configured read
+scope, while browser-session authorization stays at the App boundary. These reads do not require an
+app Thread row. The app's Thread metadata and Electric routes have their own checks. History watches and
+Electric live shapes end when the app drains and, for a browser session, when it logs out.
 Notifications depends on that backend and Actions, not this app. The app's own state is browser
 sessions and its `thread` table: each Thread, keyed by its Session's ID, with the name and archive
 state an operator sets; like any state the app holds, these are candidates to move into a dedicated
@@ -77,34 +90,33 @@ bbr test //agentplane/app/...
 
 ### While the History Service is down or rolling
 
-Thread lists, Thread views, and retained-event reads fail with the History Service error.
+Session membership and App metadata stay available. History summaries, Thread views, and retained-event
+reads report the History Service error.
 The generated Dispatcher command facade remains available: it validates the Session and current Sandbox
-UID independently of History. The browser retains submitted commands until History can reconcile
-their admission. Resume still reads the History feed state. Sandbox lifecycle and Action review
-keep working. The app’s History watch reconnects on its own, and Sessions recorded meanwhile
-get their Threads once it does.
+UID independently of History. A selected Thread with a live Dispatcher workset can verify retained
+originals and release their browser copies while History is unavailable. Running marks and the
+archive guard read Dispatcher activity independently of History. Sandbox lifecycle and Action review
+keep working. Browser History watches reconnect and refresh summaries when the service recovers.
 
 ## Implementation and testing
 
-- `go/`: configuration, Huma REST routes, raw HTTP streams and the service lifecycle. The generated
-  frontend API comes from `//agentplane/app/go:export_schema_bin`.
-- `go/threads/`: operator-owned Thread metadata. Generated Dispatcher HTTP routes own command submissions.
-  History owns event storage, folding and evidence; `go/historydata/` reads it through gRPC.
-- `go/policyaccess/`: Kubernetes policy projections.
-  The Action Service independently streams its effective policy through its generated facade.
-- `go/proxy/`: authenticated Electric entity/chunk forwarding with current History projection-epoch checks.
+- `internal/server/`: route registration, the HTTP server and service composition.
+- `cmd/`: process signal handling, CLI selection and the `agentplane-app` executable.
+- `internal/threads/`: operator-owned Thread metadata. Generated Dispatcher HTTP routes own command submissions.
+  History owns event storage, folding and evidence; `internal/historydata/` reads it through gRPC.
+- `internal/electricproxy/`: authenticated Electric entity/chunk forwarding with current History projection-epoch checks.
+- `internal/upstream/`: streaming HTTP and in-process facade forwarding to backend services.
   Native service RPCs use generated app-side HTTP gateways with request-bound credentials.
-- `go/auth/` and `go/federation/`: PostgreSQL browser sessions, signed OIDC login and operator token
+- `internal/auth/` and `internal/federation/`: PostgreSQL browser sessions, signed OIDC login and operator token
   exchange. Logout, expiry and replica notifications end browser streams.
-- `go/migrations/` and `runtime.go`: embedded Goose schema and service startup. `runtime.go` uses
-  the shared `agentplane/postgres/migrate` lifecycle before opening the API.
+- `internal/migrations/` and `internal/server/runtime.go`: embedded Goose schema and service startup.
+  The server uses the shared `agentplane/postgres/migrate` lifecycle before opening the API.
 - `settings.py`, `presets.py`, `action_federation_settings.py`, `oidc.py` and
   `sandbox_models.py`: deployment configuration schema used by cdk8s.
 - `agentplane/sandboxes/runtimeconfig`: shared deployment-published model and harness offers read by
   the app and existing-environment discovery.
-- `testing/`: Go process fixtures, real service peers and test-only HTTP DTOs checked against Go's
-  OpenAPI schema. Browser and Electric tests use Chromium, PostgreSQL, History and Electric with
-  the Go API process. k3s tests deploy the packaged Go image.
+- `testing/`: Go process fixtures, real service peers and test-only HTTP DTOs. Browser and Electric tests use
+  Chromium, PostgreSQL, History and Electric with the Go API process. k3s tests deploy the packaged Go image.
 - `frontend/`: React SPA and visual scenarios on the repository's TypeScript/esbuild toolchain.
 
 ## Live views
@@ -113,63 +125,87 @@ get their Threads once it does.
 
 The browser sends `SubmitInput`, `ChangeModel`, `ChangeReasoningEffort`, and `InterruptTurn` through
 the generated `/upstream/dispatcher/v1/sessions/{id}:<verb>` HTTP facade. Each request carries a
-stable command ID and the immutable Sandbox name and UID captured with the retained local command.
-The Dispatcher checks the current Sandbox UID and Session authority. Each command returns its stored
-`Dispatch`, including an exact-turn interrupt. A lost response
-leaves admission unconfirmed, so the browser keeps the command for exact-ID retry and History
-reconciliation. Legacy retained commands without a stored destination remain visible for History
-reconciliation but cannot be resent to a newly resolved Sandbox.
+stable command ID and addresses its Session. The Dispatcher checks Session authority and resolves its
+placement. Each command returns its stored `Dispatch`, including an exact-turn interrupt. If a
+response is lost, the browser keeps the authored command and reads its Dispatch by the original ID on
+reload, reconnect, or Retry. A matching stored command confirms the receipt. A missing live receipt
+permits a Session-addressed retry with the same command ID and payload under Dispatcher's immutable
+Session placement and deleted-Sandbox fence. An unreadable or conflicting receipt leaves the original
+saved. Older commands with uncertain or Sandbox-addressed destinations support read-only status checks.
+
+The App stores operator acknowledgement separately from delivery. An acknowledgement identifies the
+verified OIDC issuer and subject, Session, command ID and exact positive Dispatcher receipt version
+the operator saw. The same operator sees it across browser logins and App replicas. Other operators
+maintain independent attention and history, including for the same receipt. Username changes leave
+preferences intact. Acknowledgements are idempotent and retained across App upgrades. A later revision can request
+attention again, including a changed UNKNOWN outcome. The App records the time of acknowledgement
+and keeps the referenced command and revision discoverable in newest-first pages. Dispatcher and
+History retain authority over the outcome and effects. If the original receipt expires or changes,
+its acknowledgement remains a reference without that original evidence.
+
+The operator-only `/upstream/app/v1/threads/{thread_id}/notice-acknowledgements` collection accepts
+an acknowledgement by POST and lists history by GET (default 25, maximum 100). The collection's
+`:batchGet` method checks up to 100 exact pairs at once. All three operations verify the retained
+Session before reading or writing operator preferences. During rollout, clients receiving a failure
+from an older App replica must keep the notice visible.
 
 The browser follows the Dispatcher's later state of the commands it still holds as queued or delivering
 with `GET /upstream/dispatcher/v1/dispatches:watch?filter.sessionId=…&filter.commandIds=…`. The app's
-authenticated BFF opens the Dispatcher's generated gRPC `WatchDispatches` stream, then sends each frame
-to the browser as ProtoJSON newline-delimited JSON: those commands' Dispatches, a `CaughtUp` frame, then
-a Dispatch whenever one changes. A command with no Dispatch by `CaughtUp` is shown as unknown, since the
-Dispatcher deletes a Sandbox's rows with it. A connection that ends is replaced by a new one, which sends
-the current Dispatches again. Queued and delivering are distinct from
-runner admission, and neither admission nor `HARNESS_CONFIRMED` is presented as an effect. History
-remains the authority for command outcomes. The browser retains the command locally until History
-projects its admission or command row; the app adds no command queue. Deploy the Session Dispatcher
-and authorize the app ServiceAccount before rolling out an app image that requires this setting.
+plain `/upstream/dispatcher/{path...}` proxy forwards to the Dispatcher's gRPC-Gateway facade,
+which emits `WatchDispatches` frames as ProtoJSON newline-delimited JSON: current Dispatches and retained deletion receipts,
+then `CaughtUp`, followed by changed receipts and recurring checkpoints. The browser persists the opaque `resumeToken` after completing a fresh snapshot, then after applying
+each incremental frame, and sends it on reconnects with the same effective filter.
+Only the first `CaughtUp` of a fresh snapshot reconciles missing commands; incremental checkpoints leave
+unchanged commands alone. Deletion receipts may have no Sandbox address. If retention coverage expired
+(`OUT_OF_RANGE`), the browser clears its cursor and takes a fresh snapshot, retaining a visible warning
+that some delivery updates may be missing. A fresh snapshot cannot recover pruned deletion receipts.
+A runner admission proves the command reached the runner journal. History supplies evidence of its effect.
+
+While the selected Thread has a live Session workset, the browser checks attempted commands with
+`BatchGetDispatches`. A current receipt can release the persisted browser copy when the Session,
+command ID, operation and payload match and the receipt agrees with any saved Sandbox name and UID.
+A missing or legacy deletion receipt, an unreadable response, or a workset disconnect during the
+lookup leaves the copy in place. This check only reads receipts. After reload, the conversation
+shows a bounded set of outstanding commands. Delivery history pages through older retained originals.
 
 The `/upstream/dispatcher/…` BFF routes expose generated Dispatcher HTTP reads and writes to a browser
 operator session. Agents and Agentplane services call the Dispatcher over native gRPC, not through the app.
 The BFF routes call generated gRPC methods
-with the app's rotating projected Dispatcher token. Unary routes return ProtoJSON; the watch keeps a
+with the app's service SVID; the staging settings name no `session_dispatcher_token_file`, so no bearer
+metadata is sent. Unary routes return ProtoJSON; the watch keeps a
 bounded initial read before starting its streaming response and then relays frames until the operator
 session ends, the app drains or the browser goes. Reads carry no Thread check, so an operator can read
 the Dispatches of any Session id. Command writes do not check the app's History feed state or model
 catalog before reaching the Dispatcher. The frontend model picker remains catalog-backed; the backend
 and executor report command failures after submission.
 
-The Sandbox page lists retained Sessions from History Thread summaries, so suspension or removal of a
-runner Pod does not clear the inventory. A row's status mark is derived from those last-observed History
-values and the Sandbox's own state, and reads as unconfirmed whenever the Thread watches, the Sandbox inventory watch or the
-Thread-update listener (`updates_connected` in the Thread snapshot) is not current. The Status tab shows the
-Sandbox's state and lets an operator change its wake-on-message and idle-suspend settings, as the list
-does; the Kubernetes conditions and containers below start open only where one is unmet. It reads
-`GET /sandboxes/{name}/runner-status` for current runner process and Session diagnostics; it does not
+The Sandbox page lists Sessions from the Dispatcher's retained inventory, including Sessions that
+History has not recorded. Materialization and required Environment state come from Dispatcher;
+a row's running/idle mark comes from Dispatcher activity and is Unknown while its watch is disconnected.
+The Status tab shows the Sandbox's state and lets an operator change its wake-on-message and idle-suspend
+settings, as the list does; the Kubernetes conditions and containers below start open only where one is
+unmet. It reads
+`GET /upstream/environments/v1/environments/{namespace}/{name}:runtime-diagnostics?target.uid={uid}`
+through the generated EnvironmentService facade for current runner process and Session diagnostics; it does not
 wake a suspended Sandbox. A missing or unavailable runner is
 shown as unavailable, while suspended Sandboxes show that diagnostics are unavailable until resumed.
 Idle Sessions can be archived while their harness process remains live. The UI disables archive for
 observable active turns, setup, or a pending local launch; the server checks whether Session work is
 unfinished before accepting the archive request.
 The app's protobuf-defined `AppService` serves generated HTTP routes at
-`POST /sandboxes/{name}/sessions`, `GET /sandboxes/{name}/runner-status`, and
-`GET /upstream/app/v1/system/status`. The Runner status route returns the existing
-`EnvironmentRuntimeStatus` message and reads the current Runner over native gRPC. System status
+`POST /sandboxes/{name}/sessions` and `GET /upstream/app/v1/system/status`. System status
 returns a `components` list using the generated component-state enum, optional error detail, and
 ProtoJSON `checkedAt` timestamp. It uses the same authenticated caller boundary and refreshes every
 15 seconds in the browser.
 It is an interface for the app's human frontend, not an API for in-cluster services. Backend callers
-use the [Session Dispatcher](../runner_gateway/dispatcher/README.md) directly with a complete
+use the [Session Dispatcher](../session_dispatcher/dispatcher/README.md) directly with a complete
 `SessionSpec` and do not depend on app orchestration. The app interface resolves the Sandbox's
 configured preset, applies the caller's overrides, validates the current Sandbox UID, expands the
 Session ID in `cwd`, and creates app-owned Thread metadata before submitting the resolved spec to
 the Dispatcher with `CreateSession`. Dispatcher owns the durable logical Session, delivery and
 materialization status. Session reads use `GET /upstream/dispatcher/v1/sessions/{session_id}`, which
 the app exposes only to an authenticated operator browser session and forwards with the app's
-Dispatcher service-account token.
+service SVID.
 The partial `spec` is a `Struct` validated as strict `SessionSpec` ProtoJSON: absent keys retain
 preset defaults, while explicit empty, zero and null values clear them. An omitted `setup_script`
 uses the preset; null clears it; a string (including empty) replaces it. Request envelopes and
@@ -180,13 +216,13 @@ current Sandbox identity and harness, while the central-sampler offer uses `cent
 with that same fixed executor environment. Dispatcher validates the placement against the selected
 Sandbox UID; this app flow does not create optional central attachments or environment-free central
 Sessions.
-The generated unary gateway runs the app-owned service in process after cookie-or-reviewed-workload-token
-admission and cookie CSRF checks. Token admission also supports explicitly authorized callers and
-integration tests; it does not make this a backend service API. The app calls the Dispatcher over gRPC.
+The generated unary gateway runs the app-owned service in process after operator-cookie-or-OIDC-ID-token
+admission and cookie CSRF checks. Operator ID-token admission also supports scripts and integration
+tests; it does not make this a backend service API. The app calls the Dispatcher over gRPC.
 
 The returned minimal `Session` contains its ID, placement, timestamps and nested `SessionStatus`; it
 does not expose the immutable spec or instructions. Its materialization state is placement-owner
-progress, not harness state ([Dispatcher contract](../runner_gateway/dispatcher/SPEC.md#session-resource)).
+progress, not harness state ([Dispatcher contract](../session_dispatcher/dispatcher/SPEC.md#session-resource)).
 The browser retains only its caller-minted Session ID after an uncertain response and
 reconciles with `GetSession`, without replaying creation or setup. The app's `CreateSession` response
 returns `session` directly with POST 201.
@@ -225,9 +261,9 @@ The app copies no runner events and folds none. Each runner pushes its Sessions'
 History Service's ingress, and the History Service folds them under per-Session leases
 ([History Service](../history_service/README.md)); the app reads both through the History Service.
 
-A Session gets its Thread from the History Service's watch, which names each Session it records
-on the runner's first push; every stream resumes after the last one the replica opened, and a new
-process starts from the first. Opening a Thread does not restart its harness. A composer may submit
+App metadata rows are created on first title or archive write, independently of History recording.
+Opening a Thread does not restart its harness.
+A composer may submit
 input to an eligible dormant Session; the Dispatcher wakes and admits the Session as needed. A
 suspended Sandbox still follows its `wake_on_send` policy. Exact-turn interruption remains available
 while that turn is active.
@@ -245,10 +281,10 @@ the execution outcome stays separate (a failure is badged, a success is not). To
 their badges even while collapsed, and interrupted items do not become streaming again when
 a later turn starts.
 
-The retained-event SSE API reads archived events through the History Service on whichever replica
-receives its request. The History Service's fold-commit notices and the app's
-transactional `NOTIFY` wake Thread and inventory readers; both are hints, and the History Service's
-cursor remains authoritative.
+The History facade reads archived events through the History Service on whichever app replica
+receives its request. Archive readers capture History's `committed_cursor`, independently of the
+lagging folded Thread view. The History Service's fold-commit notices and the app's transactional
+`NOTIFY` wake Thread and inventory readers; both are hints, and durable reads remain authoritative.
 
 `/#/threads/{id}` combines app-owned Thread metadata from `/upstream/app/v1/threads/{id}` with the
 History Service's generated `/upstream/history/v1/sessions/{id}/summary`, using generated protobuf
@@ -271,10 +307,10 @@ remaining acceptance gates.
 
 Sidebar entries remain navigable after Sandbox deletion. Availability comes from the separate
 live inventory snapshot; suspended/deleted Sandboxes disable runner controls. Unfinished
-retained items are labelled incomplete rather than actively streaming. The Runner Gateway
-owns runner attachment; loading a thread never rebuilds its history.
+retained items are labelled incomplete rather than actively streaming. Environments
+owns Runtime attachment; loading a thread never rebuilds its history.
 
-`test_thread_browser.py` loads the built SPA in hermetic Chromium against real application
+`browser/test_thread_browser.py` loads the built SPA in hermetic Chromium against real application
 processes, PostgreSQL and Electric through a real HTTP/2 ingress. Only the runner source,
 Kubernetes and authentication boundaries are controlled. Its cases are split across Bazel
 shards. Traces and screenshots are test artifacts; inspect the images as well as results.
@@ -297,18 +333,20 @@ The shared Sandbox inventory uses the generated EnvironmentService watch through
 `/upstream/environments/v1/environments:watch`. Protobuf snapshot chunks replace the inventory
 when complete; subsequent upserts and UID-fenced removals update individual Sandboxes. The
 Action Service watch separately streams the execution account's effective Action policy.
-The Sandbox page reads UID-filtered app Thread metadata pages, joins History summaries, and uses them as its retained
-Session inventory; its harness and turn fields are last observed History values. Suspending or
-removing a runner Pod does not clear projected Threads, and the app does not claim their harnesses
-are still running. Archived Threads stay hidden unless the operator chooses **Show archived**. The archived count and page tokens follow the same Sandbox UID.
+The Sandbox page filters the Dispatcher Session inventory by the exact Environment UID, then joins
+App titles/archived state and History summaries. Harness and turn fields remain last-observed
+History values. Sessions without History appear with their materialization state; removing a runner
+Pod does not remove a Session. Archived Threads stay hidden unless the operator chooses **Show archived**.
+The archived count uses the same Dispatcher membership and Sandbox UID filter.
 
 The Egress log watches `/upstream/egress/v1/decisions:watch` through the generated Egress facade.
-The browser follows the exact Environment target and selects its execution ServiceAccount, clearing
-the displayed window when either observation becomes stale. An initial Egress snapshot and subsequent
-additions and removals maintain the recent window for that account, which can include older Sandbox
-incarnations. The app's Egress system-status
+The browser follows the exact Environment target and filters by its Identity, clearing the displayed
+window when either observation becomes stale. A Sandbox without an Identity has no egress log. An
+initial Egress snapshot and subsequent additions and removals maintain the recent window for that
+Identity. The window is the Identity's, not the Sandbox's: it includes every Sandbox using that
+Identity and its earlier incarnations; the tab says so. The app's Egress system-status
 probe uses gRPC health on the same admin endpoint. Runner availability affects operations that need a live Session and
-whether the page can open a new one; it does not determine whether a retained History Thread appears
+whether the page can open a new one; it does not determine whether a retained Dispatcher Session appears
 in the table. Session creation displays progress and prevents duplicate clicks while the request
 runs.
 
@@ -318,7 +356,7 @@ as unavailable while it reconnects rather than treating its old data as current.
 ## Authentication and authorization
 
 Every API route needs a caller; only `/healthz`, `/readyz` and the `/auth/*` endpoints answer without
-one. The separate frontend serves public static files, including `/sw.js`. There are three credentials,
+one. The separate frontend serves public static files, including `/sw.js`. There are two credentials,
 and all are cryptographic:
 
 - **An operator's OIDC session.** The mounted `app-config` YAML's `oidc` section supplies the issuer,
@@ -328,8 +366,6 @@ and all are cryptographic:
   `iss`, stable `sub`, and display `preferred_username` in PostgreSQL behind an opaque signed `__Host-` cookie. Unsafe methods additionally have to be
   same-origin, which is the CSRF defence `SameSite=lax` leaves open. The deployed app requires these
   settings; an app the tests build without them has no login at all.
-  The Go app uses its own cookie encoding and typed pending-login records; neither needs Authlib
-  session compatibility. Switching between the Python and Go images requires signing in again.
 - **An operator's OIDC ID token.** A bearer whose `iss` is the configured issuer is checked as a
   login's ID token is: the issuer's signature, the client ID as its only audience, expiry, and a
   `sub` and `preferred_username`. It makes the same operator caller as a session, with no session
@@ -337,20 +373,11 @@ and all are cryptographic:
   cookie, and no same-origin check applies, since browsers never send it on their own. The keys come
   from the issuer's discovery document; `oidc.static_ed25519_keys` pins keys instead, which the
   settings allow only for an issuer under the reserved `.test` domain. The k3s system tests use that.
-- **A Kubernetes token.** `Authorization: Bearer <token>` goes to TokenReview, which returns the
-  username the API server vouches for. The token has to carry the app's audience
-  (`token_audience` in the mounted YAML, `agentplane` by default), so a token minted for anything
-  else cannot be replayed here, and the username has to appear in the YAML `token_subjects` list,
-  or the app answers 403. The audience
-  would not be a gate on its own: RBAC decides which ServiceAccount a principal may mint a token
-  for, never which audience it asks for, so an unnamed subject is refused however it minted. Empty
-  -- the default -- accepts no token caller at all. On staging the list holds one entry, and an
-  agent mints for the ServiceAccount that exists only to be that identity:
-
   ```sh
-  TOKEN=$(kubectl -n agentplane-staging create token agentplane-agent --audience=agentplane)
-  curl -H "Authorization: Bearer $TOKEN" https://agentplane-staging.allegedly.works/sandboxes
+  curl -H "Authorization: Bearer $AGENTPLANE_SYSTEM_TEST_TOKEN" https://agentplane-staging.allegedly.works/sandboxes
   ```
+
+Kubernetes ServiceAccount tokens are rejected; the app does not call TokenReview.
 
 Nothing is inferred from a request header, and nothing in front of the app authenticates for it:
 the gateway routes straight to the Service. A header set by an authenticating proxy, such as an
@@ -359,20 +386,38 @@ proxy also reaches the Service and forwards caller-supplied headers, so anyone w
 on it could grant themselves egress. The outpost would also stall every SSE stream for 15 seconds,
 since its response writer implements no `Flush()`.
 
+Session titles and archived flags are created in the App metadata table on first write, even before
+History records the Session. Writes preserve the other metadata fields. Archiving recorded Sessions
+retains the existing live-runtime busy check; an absent History summary does not block metadata writes.
+
 ## Sidebar inventory updates
 
-The browser builds the Thread window from the generated app metadata list and History summary reads. It pages app-owned
-metadata until it has enough visible rows, joins summaries in batches, applies name/Sandbox/ID-prefix search, and pins
-the open Thread if it is outside the visible page. The app list response also carries the archived count. Two generated
-HTTP streams invalidate that view: History reports summary changes, and the app reports Thread metadata changes plus
-whether its PostgreSQL listener is connected. The browser re-reads the list after either signal and reconnects each
-watch independently; a listener reconnect signals a re-read, including writes whose notifications were missed while
-disconnected. There is no sidebar polling loop or new notification service.
+The browser's SessionDispatcher protobuf-es client follows `/upstream/dispatcher/v1/sessions:watch`
+through the App's plain proxy to the Dispatcher's gRPC-Gateway JSON facade. The App checks its
+operator-only caller policy and current browser OIDC login; request cancellation, logout, expiry
+and drain end the stream and its upstream native gRPC call. Dispatcher authenticates the App as
+`spiffe://agentplane/app` under the existing service caller grant. Each browser stream has one
+upstream watch. The App holds no Session inventory cache and performs no joins for the browser.
 
-The browser reads the shared Sandbox inventory from its one EnvironmentService watch, which the whole shell shares (sidebar, landing
-page, Sandbox list, and a Thread's top bar and composer), so two views of one Sandbox cannot disagree. Kubernetes
-inventory source loss closes that watch and marks it stale while it reconnects; the Thread list's connection status comes from its History and app watches and
-the PostgreSQL listener state.
+An empty token supplies a snapshot through `CaughtUp`, with no `ListSessions` bootstrap. The browser
+retains the latest applied resume token in memory and resumes on reconnect. `INVALID_ARGUMENT`
+clears the token and rebuilds the inventory from a new snapshot; reloading the page also starts
+empty. Disconnection keeps the previous view with stale health. Tokens advance after applying frames.
+
+Dispatcher records alone determine list membership, newest-first order and Environment grouping.
+The browser joins paged App metadata for titles and archived state and History summaries
+for visible rows. History-only metadata cannot add a Session to the list. Search, archive counts
+and pagination apply to Dispatcher members; the open Session stays pinned outside the visible page.
+A missing History summary yields a row showing Dispatcher materialization, with no invented
+running/idle state. App metadata watch frames reload metadata; summary frames and inventory
+upserts reselect the window. There is no list polling loop. History content continues through
+its existing Electric shapes. The App metadata list and watch expose only App-held titles and
+archived state, keyed by Session ID; metadata creation time orders metadata pages. They do not read
+History, filter by Environment, synthesize membership, or relay History notifications. Browsers get
+summary updates directly from `/upstream/history/v1/session-summaries:watch`.
+
+The shell shares its EnvironmentService inventory watch across its Sandbox views. Thread connection
+health combines the inventory, History and App metadata watches and PostgreSQL listener state.
 
 The landing route (`/`) is the same Thread list as a whole page, with each Thread's harness, model
 and last activity, so a phone opens on its Sandboxes and Threads rather than behind the drawer. The
@@ -380,15 +425,12 @@ sidebar and the landing page share one browser listing and its search.
 
 The retained snapshot stays navigable during an outage, and the browser connection, stale
 Kubernetes watch, and disconnected database listener all show in the topbar's one connection
-indicator rather than as page banners. A Thread's live dot
-requires fresh sources, a running Sandbox, and its last observed harness state; a stale persisted
-RUNNING state alone does not make a suspended or deleted Sandbox look live. The snapshot includes
-the feed's active turn, and how the Thread's last completed turn ended (`last_turn_status`, read
-from the newest stored `turn_completed` entry through a partial index), so the sidebar and
+indicator rather than as page banners. A Thread's status dot follows Dispatcher activity; History
+contributes only how the Thread's last completed turn ended (`last_turn_status`), so the sidebar and
 open-thread composer can use the same status-dot component. These are operational snapshots, not
 replacements for a Thread's runner Event prefix.
 
-Every status indicator is drawn from one table, `frontend/status_mark.ts`, which gives each thread
+Every status indicator is drawn from one table, `frontend/ui/status_mark.ts`, which gives each thread
 and Sandbox status its icon component (a Tabler icon, or one of `custom_mark_icons.tsx`) and color,
 and each thread status also its favicon shape and tab-title glyph. The in-page glyph (`mark_glyph.tsx`)
 and the browser-tab favicon (`thread_favicon.ts`, which hand-draws its own SVG) only render what it
@@ -408,8 +450,8 @@ The Thread composer shows an approximate age of this Thread's latest model-origi
 beside its send controls on wider screens, or at the scrollable Thread history tail on narrow screens.
 The fold records it on the Thread's summary in the same transaction as the events it folds, using
 assistant/reasoning output and generated tool calls/arguments; it ignores tool
-output, user input, harness bookkeeping and turn completion. A migration backfills existing
-logs. The timestamp is a **proxy** for LLM-request recency: model output can arrive well after
+output, user input, harness bookkeeping and turn completion. The timestamp is a **proxy** for
+LLM-request recency: model output can arrive well after
 an upstream request, and a request with no model output may not be represented. The UI does
 not report a provider request time or a cache hit. The value remains meaningful during a
 long-running tool or an active turn, and is unknown when no qualifying event was observed.
@@ -426,35 +468,39 @@ During startup, including message-triggered wake, the hint identifies the Sandbo
 the countdown waits for readiness. Stale inventory shows timing as unavailable. These facts use the
 existing heartbeat, Lease and Sandbox watches; browser countdown ticks send no requests.
 
+## Server timeouts
+
+The mounted App YAML accepts `system_status_timeout_s` (default 5) for status probes and
+`http_read_header_timeout_s` (default 10) for reading an incoming request's headers.
+Both accept whole seconds from 1 through 60. The header deadline does not limit the length
+of a streaming response. Deploy an App image that accepts the keys before adding them to
+a ConfigMap; old images reject unknown settings.
+
 ## Shutdown
 
 SIGTERM or SIGINT begins the Go server's drain. `/readyz` answers 503 while `/healthz` remains a
 liveness check. The server stops accepting new connections; long-lived SSE and upstream stream
 handlers that watch the drain signal end promptly. `http.Server.Shutdown` waits up to
 `shutdown_timeout` seconds from the mounted YAML (5 by default) for active requests. When that wait ends, the runtime
-cancels the app context and waits for background workers before closing the database and clients.
+cancels the app context before closing the database and clients.
 The Deployment keeps its 60-second termination grace period for this sequence; no preStop delay
 consumes that budget.
 
-An unexpected background worker failure starts the same drain, then exits with that error so
-Kubernetes restarts the replica. Failures handled by a worker's retry loop keep retrying. The
-restarted History Session-recording worker replays recorded Sessions; creating an existing Thread is idempotent.
+An unexpected HTTP server failure starts the same drain, then exits with that error so
+Kubernetes restarts the replica.
 
 ## Shape
 
 ```text
-browser (OIDC session)  /  agent (Kubernetes token)
+browser (OIDC session)
    |  REST + Electric sync + inventory SSE, through the cluster gateway
-integration app (Deployment, namespace agentplane-staging)
-   |  Kubernetes API              |  gRPC Dispatcher / live Gateway checks
-Sandbox -> Pod, PVC               v
-                    Session Dispatcher
-                         | runner proxy
-                         Runner Gateway
-                            |  mTLS Runner gRPC
-                    runner process, state dir on the PVC
-                    claude / codex child per session
-                    model traffic to LiteLLM through the egress proxy, which holds the key
+integration app
+   |-- EnvironmentService: inventory, management, GetRuntimeDiagnostics --> Environments
+   |-- gRPC Dispatcher --> Session Dispatcher -- privileged Runtime proxy --> Environments
+                                                                            | mTLS Runtime gRPC
+                                                               Environment Runtime, state PVC
+                                                               Claude / Codex child per Session
+                                                               model traffic through egress
 ```
 
 Kubernetes is the sandbox inventory, including a compact annotation holding its live preset
@@ -493,9 +539,9 @@ Authorize follows only the server-held continuation returned by the authenticate
 Service; no client or browser-provided URL is accepted. Deny grants nothing and leaves a
 terminal page. Completing consent alone does not activate a grant: the MCP edge's OAuth server still
 verifies the same upstream operator and completes issuance. Operator credentials never
-reach the external client. An external-client Action is auto-approved only by an
-PolicyBinding naming its ServiceAccount, otherwise by the operator; clients sharing a
-ServiceAccount share receipts while submitted Actions preserve exact connection provenance.
+reach the external client. An external-client Action is auto-approved only by a
+PolicyBinding naming its Identity, otherwise by the operator; clients sharing an
+Identity share receipts while submitted Actions preserve exact connection provenance.
 
 ## Action review
 
@@ -576,7 +622,9 @@ disconnect use the app's `POST /upstream/actions/v1/operator/mcp-servers/{id}/li
 operator bearer. The provider's
 registered redirect remains the app's public `GET /mcp-linkage/callback`; the app forwards the
 one-shot state capability and authorization code to Action Service and returns the browser to
-`/#/mcp-servers`. No operator bearer is sent with this callback. What a link authorizes and when a linked
+`/#/mcp-servers` with HTTP 303. Missing `state` or `code` returns 400; failures return a
+scrubbed plain-text message while retaining the backend failure status distinctions. No
+operator bearer is sent with this callback. What a link authorizes and when a linked
 group becomes available is the Action Service's contract
 ([its README](../action_service/README.md#action-catalog)).
 
@@ -624,7 +672,7 @@ the requested outcome.
 
 Thread defaults may also include a one-time setup script. The app includes the resolved cwd and
 setup source in `CreateSession`; the placement owner records setup stdout, stderr and completion in
-the Thread event stream, then starts the harness only after setup succeeds. A setup failure is
+Session History, then starts the harness only after setup succeeds. A setup failure is
 recorded against the Session and setup cannot be replayed under the same Session ID. The Sandbox page
 uses the configured cwd template instead of replacing it with a hardcoded workspace path.
 
@@ -642,15 +690,14 @@ up.
 ## Policy bindings
 
 The Sandbox page's Policies tab, carried in the live snapshot frame, lists every `PolicyBinding` naming
-the ServiceAccount the Sandbox runs as, from the generated PolicyService watch.
+the Identity the Sandbox acts as, from the generated PolicyService watch.
 A row is the binding's provenance (git; the Sandbox's own, which its controller keeps equal to the
-Sandbox's policy sets; or an operator's grant), its expiry, and the sets it names, a missing or refused
-one in red. Its icon sums up the verdicts each reader wrote to the binding's status (`KubernetesReady`,
-`ActionsReady`, `EgressReady`): ready when every reader that has judged it accepts its current
-generation, pending while none has or one is behind, refused when one says false or a named set is
-missing or refused. The reasons are the icon's hover text. Expanding a row shows each set's rules of
-every type in the set's order: an egress rule as its hosts, methods, paths and credential, any other as
-the set states it. A binding is the grant, so nothing here depends on the Action Service being asked.
+Sandbox's policy sets; or an operator's grant), its expiry, and the sets it names. Its icon summarizes
+catalog issues and current PolicyBinding conditions, such as `KubernetesReady` and `EnvironmentReady`.
+Expand **Rules** for missing sets, invalid egress rules and their errors, and the specific
+egress rules that still resolve. A binding can have issues and still grant access through its valid
+sets. These catalog diagnostics do not check credentials or propagation to a proxy; verify actual
+access through the proxy you are using.
 
 Revoke requests deletion of an operator's grant; the Policy Controller refuses bindings from git or
 the Sandbox's own, since each would be applied again. **Grant policy sets** requests a binding naming
@@ -667,26 +714,19 @@ snapshot, and changing the Environment incarnation or account discards the prior
 
 ## Decisions
 
-- **Connection direction:** the Runner Gateway dials the runner's private mTLS gRPC server
-  ([runner control](../docs/runner_control.md)); the runner pushes journals to Event ingress.
-  Callers use the per-Sandbox control Service across Pod replacements.
 - **Model credentials:** staging uses a dedicated key for OpenAI/Claude subscription and local
-  Ollama chat routes; testing uses the `cheap-experiments` LiteLLM key. The Pod holds no
-  key: the sidecar strips caller Authorization on the exact-origin SVID route, the central proxy
-  authorizes CONNECT for the Sandbox's ServiceAccount, and the LLM ingress verifies the current
-  Sandbox certificate before it uses its one server-held key. The model endpoint remains governed
-  by the credentialless egress design in [the ADR](../docs/adr_sandbox_proxy_gateway.md) rather
-  than excepted from it.
+  Ollama chat routes; testing uses the `cheap-experiments` LiteLLM key. The Pod holds no key: see
+  [LLM ingress](../llm_ingress/README.md) and the [egress design](../docs/adr_sandbox_proxy_gateway.md).
 - **No gRPC-Web or Connect surface for browsers:** the app stays the one HTTP surface; the schema is
   shared through proto-JSON and generated types instead.
 - **Deletion takes only a suspended sandbox:** it removes the Pod and the volume with everything on
   it, and nothing brings that back. The rule lives in the API rather than in the browser, so it also
   binds the agent driving staging with a token; the two clicks it costs an operator are suspend and
   then delete. A running sandbox answers `DELETE` with 409 and a message saying to suspend it.
-- **Resume is owned by the Runner Gateway:** the browser calls the generated
+- **Resume is owned by EnvironmentService:** the browser calls the generated
   `EnvironmentService.ResumeEnvironment` HTTP facade with the current Sandbox UID; the app
-  forwards it with its Pod-bound service token. The
-  Gateway rechecks target state and operator authority before changing desired state; the app does
+  forwards it to the Sandbox Controller with its App service SVID. The
+  service rechecks target state and operator authority before changing desired state; the app does
   not patch `running` or `wakeGeneration`. A response confirms acceptance only, not readiness.
   `wake_on_send` remains a separate setting for automatic wake caused by queued work.
 - **Raw is additive:** both modes use the same chronological thread blocks and disclosure
@@ -764,7 +804,7 @@ settles it, including shared input confirmations and lifecycle effects.
 
 The Notifications drawer follows the Notification Service's generated Session-addressed inbox,
 entry-summary and subscription watches for the loaded Threads. The app authenticates the browser
-operator and proxies each generated gRPC/HTTP route with its rotating service-account token. The
+operator and proxies each generated gRPC/HTTP route with the app's service SVID. The
 browser consumes generated protobuf types. Summaries include the first 100 retained unacknowledged
 entry identities and safe lifecycle fields, never provider payloads; inspection changes nothing.
 

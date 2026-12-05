@@ -9,12 +9,14 @@ import (
 	"io"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/codexexecserver"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/session"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
-	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/environment_runtime_transport"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/session_instructions"
+	"go.uber.org/zap/zapcore"
 )
 
 type SandboxIdentity struct {
@@ -46,13 +48,14 @@ type SVIDEndpoint struct {
 	ProxyAddress string `json:"proxy_address"`
 }
 
-// EnvironmentRuntimeControlConfiguration exposes the Runner as a Gateway-dialed gRPC server.
+// EnvironmentRuntimeControlConfiguration exposes the Environment Runtime as a Gateway-dialed gRPC server.
 type EnvironmentRuntimeControlConfiguration struct {
 	ListenAddress string                               `json:"listen_address"`
 	Security      environmentruntimetransport.Security `json:"security"`
 }
 
 type Resolved struct {
+	LogLevel                         zapcore.Level
 	Control                          EnvironmentRuntimeControlConfiguration
 	ModelConfigTarget                *string
 	StateDir                         string
@@ -60,18 +63,19 @@ type Resolved struct {
 	Launch                           SandboxLaunch
 	HarnessEnvironment               map[string]string
 	Claude, Codex                    *harness.LaunchConfig
-	VMProcessLauncher                *supervision.SystemdLauncher
-	PodPID1                          bool
+	SystemdLauncher                  *supervision.SystemdLauncher
 	Supervision                      string
-	CodexExecServer                  *codexexecserver.Config
+	ExecutionBackend                 *backend.Config
 	CodexAppServerReadiness          codexappserver.Readiness
+	CodexTurnDiffNotifications       bool
+	CodexConfig                      map[string]any
 	WorkspaceRoot, InitializationCwd string
 	DebugCheckpoint                  *session.DebugCheckpointConfig
 }
 
 func ValidateControlIdentity(control EnvironmentRuntimeControlConfiguration, sandbox SandboxIdentity) error {
 	if err := control.Security.Validate(); err != nil {
-		return fmt.Errorf("Runner control security: %w", err)
+		return fmt.Errorf("Environment Runtime control security: %w", err)
 	}
 	if control.Security.Mode == environmentruntimetransport.Insecure {
 		return nil
@@ -83,15 +87,15 @@ func ValidateControlIdentity(control EnvironmentRuntimeControlConfiguration, san
 	}
 	identity, err := control.Security.TLS.LocalIdentity(x509.ExtKeyUsageServerAuth)
 	if err != nil {
-		return fmt.Errorf("Runner control certificate: %w", err)
+		return fmt.Errorf("Environment Runtime control certificate: %w", err)
 	}
-	workload, err := environmentruntimetransport.ParseWorkloadURI(identity)
+	workload, err := workloadid.Parse(identity)
 	if err != nil {
-		return fmt.Errorf("Runner control certificate: %w", err)
+		return fmt.Errorf("Environment Runtime control certificate: %w", err)
 	}
 	// The Sandbox's WorkloadCredential takes its name; the credential ID tells incarnations apart.
 	if workload.Namespace != sandbox.Namespace || workload.Name != sandbox.Name {
-		return errors.New("Runner control certificate does not name the configured Sandbox namespace and name")
+		return errors.New("Environment Runtime control certificate does not name the configured Sandbox namespace and name")
 	}
 	return nil
 }

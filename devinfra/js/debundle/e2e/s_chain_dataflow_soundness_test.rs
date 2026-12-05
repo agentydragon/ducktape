@@ -1,5 +1,5 @@
 //! Soundness holes in the dataflow-aware S-chain
-//! (`graph.rs::emit_s_chain`, opt-in via
+//! (`graph/build/cell_order.rs::emit_s_chain`, opt-in via
 //! `chunk_analysis_options.<chunk>.dataflow_aware_s_chain`).
 //!
 //! Each test pins one hole by asserting the dependency graph carries the
@@ -21,12 +21,12 @@
 //! - **window/self**: only the literal `globalThis` was treated as
 //!   the global object, despite README claiming otherwise.
 
-use analysis::DependencyGraphReport;
 use analysis_model::DepKind;
 use debundle_e2e_graph_support::{
     FixtureGraphExt, source_unit_for_binding, source_unit_for_ordinal,
 };
 use debundle_e2e_support::*;
+use graph::report::DependencyGraphReport;
 
 /// Assert a `Sequenced` edge `later → earlier` exists (the
 /// "earlier must evaluate first" constraint).
@@ -54,25 +54,18 @@ fn assert_eager_edge(graph: &DependencyGraphReport, reader: &str, declaration: &
     );
 }
 
-#[test]
-fn ordinary_eager_read_stays_before_later_binding_write() {
-    let source = r#"let value = 0;
-const snapshot = value;
-value = 42;
-console.log(snapshot, value);
-export { snapshot, value };
-"#;
+fn assert_eager_read_split_rejected(source: &str) {
     let mut colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "runtime/all",
-            &[Member::new("value"), Member::new("snapshot")],
+            &binding_members(["value", "snapshot"]),
             &["value = 42;", "console.log(snapshot, value);"],
         )],
     )
     .with_unassigned_mode(unassigned_mode_inline());
     colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let fixture = run_fixture(colocated);
+    let fixture = run_fixture_with_graphs(colocated);
     assert_preserved_entry_output(&fixture, "0 42\n");
     let graph = fixture.dependency_graph();
     assert_eager_edge(
@@ -98,46 +91,27 @@ export { snapshot, value };
 }
 
 #[test]
-fn ordinary_eager_read_stays_between_var_initializer_and_reassignment() {
-    let source = r#"var value = 0;
+fn ordinary_eager_read_stays_before_later_binding_write() {
+    assert_eager_read_split_rejected(
+        r#"let value = 0;
 const snapshot = value;
 value = 42;
 console.log(snapshot, value);
 export { snapshot, value };
-"#;
-    let mut colocated = FixtureOpts::new(
-        source,
-        vec![logical_module_with_anon(
-            "runtime/all",
-            &[Member::new("value"), Member::new("snapshot")],
-            &["value = 42;", "console.log(snapshot, value);"],
-        )],
-    )
-    .with_unassigned_mode(unassigned_mode_inline());
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let fixture = run_fixture(colocated);
-    assert_preserved_entry_output(&fixture, "0 42\n");
-    let graph = fixture.dependency_graph();
-    assert_eager_edge(
-        &graph,
-        source_unit_for_ordinal(&graph, 1),
-        source_unit_for_ordinal(&graph, 0),
+"#,
     );
-    assert_sequenced_edge(
-        &graph,
-        source_unit_for_ordinal(&graph, 2),
-        source_unit_for_ordinal(&graph, 1),
-    );
+}
 
-    let mut split = FixtureOpts::new(
-        source,
-        vec![
-            logical_module_with_anon("values/value", &[Member::new("value")], &["value = 42;"]),
-            logical_module("values/snapshot", &[Member::new("snapshot")]),
-        ],
+#[test]
+fn ordinary_eager_read_stays_between_var_initializer_and_reassignment() {
+    assert_eager_read_split_rejected(
+        r#"var value = 0;
+const snapshot = value;
+value = 42;
+console.log(snapshot, value);
+export { snapshot, value };
+"#,
     );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    expect_atomic_conflict_rejection(split, &["values/value", "values/snapshot"], &[]);
 }
 
 #[test]
@@ -152,13 +126,13 @@ export { snapshot, value };
         source,
         vec![logical_module_with_anon(
             "runtime/all",
-            &[Member::new("value"), Member::new("snapshot")],
+            &binding_members(["value", "snapshot"]),
             &["value = 42;", "console.log(snapshot === undefined, value);"],
         )],
     )
     .with_unassigned_mode(unassigned_mode_inline());
     colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
-    let fixture = run_fixture(colocated);
+    let fixture = run_fixture_with_graphs(colocated);
     assert_preserved_entry_output(&fixture, "true 42\n");
     let graph = fixture.dependency_graph();
     assert_sequenced_edge(
@@ -183,7 +157,7 @@ export { snapshot, value };
 /// is the earlier statement.
 #[test]
 fn write_after_read_emits_sequenced_edge() {
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"globalThis.flag = "first";
 const snapshot = globalThis.flag;
@@ -213,7 +187,7 @@ export { snapshot, limit };
 /// observable and must be preserved via the conservative fallback.
 #[test]
 fn console_log_pair_keeps_conservative_order() {
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"const seed = "s";
 console.log("one");
@@ -249,7 +223,7 @@ export { seed, base };
 /// the call statement.
 #[test]
 fn at_init_call_writing_global_in_body_is_ordered_before_reader() {
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"function setup() { globalThis.mode = "ready"; }
 setup();
@@ -262,6 +236,7 @@ export { got };
                 logical_module("mod_read", &[Member::new("got")]),
             ],
         )
+        .with_import_order(&["mod_boot", "mod_read", "residual"])
         .with_dataflow_aware_s_chain(),
     );
     assert_entry_output(&fixture, "ready\n");
@@ -279,7 +254,7 @@ export { got };
 /// after it.
 #[test]
 fn member_write_through_binding_is_ordered_before_reader() {
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"const registry = {};
 registry.mode = "on";
@@ -313,7 +288,7 @@ export { registry, snap };
 /// initial assignment.
 #[test]
 fn global_prop_update_expr_records_write() {
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"globalThis.count = 1;
 globalThis.count++;
@@ -345,7 +320,7 @@ export { got };
 /// chain so they stay ordered after the direct writer.
 #[test]
 fn global_this_alias_read_is_ordered_after_direct_writer() {
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"const g = globalThis;
 globalThis.tag = "x";
@@ -358,6 +333,7 @@ export { g, got };
                 logical_module("mod_read", &[Member::new("got")]),
             ],
         )
+        .with_import_order(&["mod_w", "mod_read", "residual"])
         .with_dataflow_aware_s_chain(),
     );
     assert_entry_output(&fixture, "x\n");
@@ -380,7 +356,7 @@ fn settled_global_alias_member_read_is_a_precise_cell() {
         ("const got = (globalThis.consume?.(g), g.tag);", true),
         ("const got = g[globalThis.key];", true),
     ] {
-        let fixture = run_fixture(
+        let fixture = run_fixture_with_graphs(
             FixtureOpts::new(
                 &format!(
                     "const g = globalThis;\nglobalThis.tag = \"x\";\nglobalThis.other = \"y\";\n{reader}\nconsole.log(got);\nexport {{ g, got }};\n"
@@ -390,7 +366,7 @@ fn settled_global_alias_member_read_is_a_precise_cell() {
                     logical_module_with_anon("mod_o", &[], &[r#"globalThis.other = "y";"#]),
                     logical_module("mod_read", &[Member::new("got")]),
                 ],
-            )
+            ).with_import_order(&["mod_w", "mod_o", "mod_read", "residual"])
             .with_dataflow_aware_s_chain(),
         );
         let graph = fixture.dependency_graph();
@@ -410,7 +386,7 @@ fn settled_global_alias_member_read_is_a_precise_cell() {
 /// `globalThis`; writes through it must hit the same cells.
 #[test]
 fn window_alias_prop_write_orders_reader() {
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"globalThis.window = globalThis;
 window.tag = "w";
@@ -445,7 +421,7 @@ fn indirect_eval_is_a_barrier() {
     // (chunk_admission_test pins that rejection); this fixture opts
     // out via the spec override so the per-statement dataflow
     // bail-out stays exercised on its own.
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"globalThis.alpha = "a";
 const tagB = ((0, eval)("globalThis.beta = globalThis.alpha + 'b'"), "t");

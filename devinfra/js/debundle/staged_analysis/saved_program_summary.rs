@@ -6,22 +6,24 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use analysis::analysis_inputs::saved::{SavedCallableSummary, SavedNativeIntegrity};
-use analysis::analysis_inputs::{
+use analysis_codec::{ContextOrdinals, SavedBinding};
+use analysis_vocabulary::inputs::saved::{SavedCallableSummary, SavedNativeIntegrity};
+use analysis_vocabulary::inputs::{
     ArgumentInputEvidence, ImportedPrimitiveRead, InferredSetConstruction, InferredSetOperation,
     InitializerCallEffectInputRef, NativeOperationInputEvidence, ResolvedArgumentInput,
-    ResolvedBindingValueInput, ResolvedInitializerCallEffectInput, ResolvedNativeOperationInput,
-    StableSetIterableUse, ValueInputEvidence,
+    ResolvedBindingValueInput, ResolvedImportedPrimitiveArraySpreadInput,
+    ResolvedInitializerCallEffectInput, ResolvedNativeOperationInput, StableSetIterableUse,
+    ValueInputEvidence,
 };
-use analysis::facts::abstract_domain::value::Value;
-use analysis_codec::{ContextOrdinals, SavedBinding};
+use analysis_vocabulary::value::Value;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use source_identity::SourceUnitOrdinal;
 use swc_common::Span;
 
 use super::program_summary::ProgramSummary;
-use analysis::purity::saved::{PurityNodeId, PuritySnapshot, RestoredPurities};
+use purity::saved::{PurityNodeId, PuritySnapshot, RestoredPurities};
+use spec_wire::{decode_map, encode_map, try_encode_map};
 
 type RetainedCallbackSignatures = BTreeMap<String, Vec<spec::RetainedCallbackSignature>>;
 
@@ -30,20 +32,18 @@ pub(super) struct SavedProgramSummary<'a> {
     bindings: BTreeMap<String, BTreeMap<String, PurityNodeId>>,
     values: Cow<'a, BTreeMap<String, BTreeMap<String, Value>>>,
     primitive_reads: Cow<'a, BTreeMap<String, BTreeMap<String, ImportedPrimitiveRead>>>,
-    members: Cow<'a, BTreeMap<String, BTreeMap<String, BTreeSet<String>>>>,
     fluent: Cow<'a, BTreeMap<String, BTreeSet<String>>>,
     constructors: Cow<'a, BTreeMap<String, BTreeSet<String>>>,
     imported_callables: BTreeMap<String, BTreeMap<String, SavedCallableSummary<'a>>>,
     /// Required field, nullable value: missing must differ from explicit None.
     #[serde(deserialize_with = "Deserialize::deserialize")]
     native_integrity: Option<SavedNativeIntegrity<'a>>,
-    bundle_globals: Cow<'a, analysis::analysis_inputs::BundleGlobalNames>,
+    bundle_globals: Cow<'a, analysis_vocabulary::inputs::BundleGlobalNames>,
     value_inputs: BTreeMap<String, Vec<SavedValueInput>>,
     native_operation_inputs: BTreeMap<String, Vec<SavedNativeOperationInput>>,
     initializer_call_effect_inputs: BTreeMap<String, Vec<SavedInitializerCallEffectInput>>,
     imported_primitive_array_spread_inputs:
-        BTreeMap<String, Vec<SavedImportedPrimitiveArraySpreadInput>>,
-    stable_set_spreads: BTreeMap<String, BTreeMap<u32, SavedStableSetIterableUse>>,
+        Cow<'a, BTreeMap<String, Vec<ResolvedImportedPrimitiveArraySpreadInput>>>,
     inferred_set_constructions: BTreeMap<String, BTreeMap<u32, SavedInferredSetConstruction>>,
     argument_inputs: BTreeMap<String, Vec<SavedArgumentInput>>,
     stable_imports: Cow<'a, BTreeMap<String, BTreeSet<String>>>,
@@ -66,141 +66,48 @@ impl<'a> SavedProgramSummary<'a> {
         ordinals: &ContextOrdinals,
         purities: &mut PuritySnapshot<'a>,
     ) -> Result<Self> {
-        let bindings = summary
-            .bindings
-            .iter()
-            .map(|(chunk, bindings)| {
-                (
-                    chunk.clone(),
-                    bindings
-                        .iter()
-                        .map(|(name, purity)| (name.clone(), purities.snapshot(purity)))
-                        .collect(),
-                )
-            })
-            .collect();
-        let value_inputs = summary
-            .value_inputs
-            .iter()
-            .map(|(chunk, inputs)| {
-                Ok((
-                    chunk.clone(),
-                    inputs
-                        .iter()
-                        .map(|input| SavedValueInput::snapshot(input, ordinals))
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let imported_callables = summary
-            .imported_callables
-            .iter()
-            .map(|(chunk, callables)| {
-                (
-                    chunk.clone(),
-                    callables
-                        .iter()
-                        .map(|(name, callable)| {
-                            (name.clone(), SavedCallableSummary::snapshot(callable))
-                        })
-                        .collect(),
-                )
-            })
-            .collect();
-        let native_operation_inputs = summary
-            .native_operation_inputs
-            .iter()
-            .map(|(chunk, inputs)| {
-                Ok((
-                    chunk.clone(),
-                    inputs
-                        .iter()
-                        .map(|input| SavedNativeOperationInput::snapshot(input, ordinals))
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let initializer_call_effect_inputs = summary
-            .initializer_call_effect_inputs
-            .iter()
-            .map(|(chunk, inputs)| {
-                Ok((
-                    chunk.clone(),
-                    inputs
-                        .iter()
-                        .map(|input| SavedInitializerCallEffectInput::snapshot(input, ordinals))
-                        .collect::<Result<Vec<_>>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let imported_primitive_array_spread_inputs = summary
-            .imported_primitive_array_spread_inputs
-            .iter()
-            .map(|(chunk, inputs)| {
-                (
-                    chunk.clone(),
-                    inputs
-                        .iter()
-                        .map(SavedImportedPrimitiveArraySpreadInput::snapshot)
-                        .collect(),
-                )
-            })
-            .collect();
-        let stable_set_spreads = summary
-            .stable_set_spreads
-            .iter()
-            .map(|(chunk, spreads)| {
-                Ok((
-                    chunk.clone(),
-                    spreads
-                        .iter()
-                        .map(|(site, spread)| {
-                            Ok((
-                                *site,
-                                SavedStableSetIterableUse::snapshot(spread, ordinals)?,
-                            ))
-                        })
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let inferred_set_constructions = summary
-            .inferred_set_constructions
-            .iter()
-            .map(|(chunk, constructions)| {
-                Ok((
-                    chunk.clone(),
-                    constructions
-                        .iter()
-                        .map(|(site, construction)| {
-                            Ok((
-                                *site,
-                                SavedInferredSetConstruction::snapshot(construction, ordinals)?,
-                            ))
-                        })
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let argument_inputs = summary
-            .argument_inputs
-            .iter()
-            .map(|(chunk, inputs)| {
-                Ok((
-                    chunk.clone(),
-                    inputs
-                        .iter()
-                        .map(|input| SavedArgumentInput::snapshot(input, ordinals))
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
+        let bindings = encode_map(&summary.bindings, |bindings| {
+            encode_map(bindings, |purity| purities.snapshot(purity))
+        });
+        let value_inputs = try_encode_map(&summary.value_inputs, |inputs| {
+            inputs
+                .iter()
+                .map(|input| SavedValueInput::snapshot(input, ordinals))
+                .collect::<Result<_>>()
+        })?;
+        let imported_callables = encode_map(&summary.imported_callables, |callables| {
+            encode_map(callables, SavedCallableSummary::snapshot)
+        });
+        let native_operation_inputs = try_encode_map(&summary.native_operation_inputs, |inputs| {
+            inputs
+                .iter()
+                .map(|input| SavedNativeOperationInput::snapshot(input, ordinals))
+                .collect::<Result<_>>()
+        })?;
+        let initializer_call_effect_inputs =
+            try_encode_map(&summary.initializer_call_effect_inputs, |inputs| {
+                inputs
+                    .iter()
+                    .map(|input| SavedInitializerCallEffectInput::snapshot(input, ordinals))
+                    .collect::<Result<Vec<_>>>()
+            })?;
+        let inferred_set_constructions =
+            try_encode_map(&summary.inferred_set_constructions, |constructions| {
+                try_encode_map(constructions, |construction| {
+                    SavedInferredSetConstruction::snapshot(construction, ordinals)
+                })
+            })?;
+        let argument_inputs = try_encode_map(&summary.argument_inputs, |inputs| {
+            inputs
+                .iter()
+                .map(|input| SavedArgumentInput::snapshot(input, ordinals))
+                .collect::<Result<_>>()
+        })?;
         Ok(Self {
             bindings,
             value_inputs,
             values: Cow::Borrowed(&summary.values),
             primitive_reads: Cow::Borrowed(&summary.primitive_reads),
-            members: Cow::Borrowed(&summary.members),
             fluent: Cow::Borrowed(&summary.fluent),
             constructors: Cow::Borrowed(&summary.constructors),
             imported_callables,
@@ -211,8 +118,9 @@ impl<'a> SavedProgramSummary<'a> {
             bundle_globals: Cow::Borrowed(&summary.bundle_globals),
             native_operation_inputs,
             initializer_call_effect_inputs,
-            imported_primitive_array_spread_inputs,
-            stable_set_spreads,
+            imported_primitive_array_spread_inputs: Cow::Borrowed(
+                &summary.imported_primitive_array_spread_inputs,
+            ),
             inferred_set_constructions,
             argument_inputs,
             stable_imports: Cow::Borrowed(&summary.stable_imports),
@@ -236,129 +144,46 @@ impl<'a> SavedProgramSummary<'a> {
         ordinals: &ContextOrdinals,
         purities: &RestoredPurities,
     ) -> Result<ProgramSummary> {
-        let bindings = self
-            .bindings
-            .into_iter()
-            .map(|(chunk, bindings)| {
-                Ok((
-                    chunk,
-                    bindings
-                        .into_iter()
-                        .map(|(name, id)| Ok((name, purities.get(id)?)))
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let value_inputs = self
-            .value_inputs
-            .into_iter()
-            .map(|(chunk, inputs)| {
-                Ok((
-                    chunk,
-                    inputs
-                        .into_iter()
-                        .map(|input| input.restore(ordinals))
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let imported_callables = self
-            .imported_callables
-            .into_iter()
-            .map(|(chunk, callables)| {
-                Ok((
-                    chunk,
-                    callables
-                        .into_iter()
-                        .map(|(name, callable)| Ok((name, callable.restore()?)))
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let native_operation_inputs = self
-            .native_operation_inputs
-            .into_iter()
-            .map(|(chunk, inputs)| {
-                Ok((
-                    chunk,
-                    inputs
-                        .into_iter()
-                        .map(|input| input.restore(ordinals))
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let initializer_call_effect_inputs = self
-            .initializer_call_effect_inputs
-            .into_iter()
-            .map(|(chunk, inputs)| {
-                Ok((
-                    chunk,
-                    inputs
-                        .into_iter()
-                        .map(|input| input.restore(ordinals))
-                        .collect::<Result<Vec<_>>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let imported_primitive_array_spread_inputs = self
-            .imported_primitive_array_spread_inputs
-            .into_iter()
-            .map(|(chunk, inputs)| {
-                (
-                    chunk,
-                    inputs
-                        .into_iter()
-                        .map(SavedImportedPrimitiveArraySpreadInput::restore)
-                        .collect(),
-                )
-            })
-            .collect();
-        let stable_set_spreads = self
-            .stable_set_spreads
-            .into_iter()
-            .map(|(chunk, spreads)| {
-                Ok((
-                    chunk,
-                    spreads
-                        .into_iter()
-                        .map(|(site, spread)| Ok((site, spread.restore(ordinals)?)))
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let inferred_set_constructions = self
-            .inferred_set_constructions
-            .into_iter()
-            .map(|(chunk, constructions)| {
-                Ok((
-                    chunk,
-                    constructions
-                        .into_iter()
-                        .map(|(site, construction)| Ok((site, construction.restore(ordinals)?)))
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let argument_inputs = self
-            .argument_inputs
-            .into_iter()
-            .map(|(chunk, inputs)| {
-                Ok((
-                    chunk,
-                    inputs
-                        .into_iter()
-                        .map(|input| input.restore(ordinals))
-                        .collect::<Result<_>>()?,
-                ))
-            })
-            .collect::<Result<_>>()?;
+        let bindings = decode_map(self.bindings, |bindings| {
+            decode_map(bindings, |id| purities.get(id))
+        })?;
+        let value_inputs = decode_map(self.value_inputs, |inputs| {
+            inputs
+                .into_iter()
+                .map(|input| input.restore(ordinals))
+                .collect()
+        })?;
+        let imported_callables = decode_map(self.imported_callables, |callables| {
+            decode_map(callables, |callable| callable.restore())
+        })?;
+        let native_operation_inputs = decode_map(self.native_operation_inputs, |inputs| {
+            inputs
+                .into_iter()
+                .map(|input| input.restore(ordinals))
+                .collect()
+        })?;
+        let initializer_call_effect_inputs =
+            decode_map(self.initializer_call_effect_inputs, |inputs| {
+                inputs
+                    .into_iter()
+                    .map(|input| input.restore(ordinals))
+                    .collect()
+            })?;
+        let inferred_set_constructions = decode_map(self.inferred_set_constructions, |c| {
+            decode_map(c, |construction| construction.restore(ordinals))
+        })?;
+        let argument_inputs = decode_map(self.argument_inputs, |inputs| {
+            inputs
+                .into_iter()
+                .map(|input| input.restore(ordinals))
+                .collect()
+        })?;
         Ok(ProgramSummary {
+            structural_flows: Default::default(),
             bindings,
             value_inputs,
             values: self.values.into_owned(),
             primitive_reads: self.primitive_reads.into_owned(),
-            members: self.members.into_owned(),
             fluent: self.fluent.into_owned(),
             constructors: self.constructors.into_owned(),
             imported_callables,
@@ -369,8 +194,9 @@ impl<'a> SavedProgramSummary<'a> {
             bundle_globals: self.bundle_globals.into_owned(),
             native_operation_inputs,
             initializer_call_effect_inputs,
-            imported_primitive_array_spread_inputs,
-            stable_set_spreads,
+            imported_primitive_array_spread_inputs: self
+                .imported_primitive_array_spread_inputs
+                .into_owned(),
             inferred_set_constructions,
             argument_inputs,
             stable_imports: self.stable_imports.into_owned(),
@@ -454,7 +280,9 @@ struct SavedInitializerCallEffectInput {
     provider_chunk: String,
     provider_export: String,
     provider_sha256: String,
-    effective_replacement: Option<analysis::analysis_inputs::EffectiveInitializerCallReplacement>,
+    returns_opaque_function_from_const_primitive: bool,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    effective_replacement: Option<analysis_vocabulary::inputs::EffectiveInitializerCallReplacement>,
     provider_dependency_closure: BTreeSet<String>,
 }
 
@@ -472,6 +300,8 @@ impl SavedInitializerCallEffectInput {
             provider_chunk: input.provider_chunk.clone(),
             provider_export: input.provider_export.clone(),
             provider_sha256: input.provider_sha256.clone(),
+            returns_opaque_function_from_const_primitive: input
+                .returns_opaque_function_from_const_primitive,
             effective_replacement: input.effective_replacement.clone(),
             provider_dependency_closure: input.provider_dependency_closure.clone(),
         })
@@ -487,6 +317,8 @@ impl SavedInitializerCallEffectInput {
             provider_chunk: self.provider_chunk,
             provider_export: self.provider_export,
             provider_sha256: self.provider_sha256,
+            returns_opaque_function_from_const_primitive: self
+                .returns_opaque_function_from_const_primitive,
             effective_replacement: self.effective_replacement,
             provider_dependency_closure: self.provider_dependency_closure,
         })
@@ -502,36 +334,6 @@ struct SavedNativeOperationInput {
     initializer_span: Span,
     call_span: Span,
     initializer_ordinal: SourceUnitOrdinal,
-    spread_source: Option<SavedBinding>,
-    spread_source_span: Option<Span>,
-    spread_token_span: Option<Span>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct SavedImportedPrimitiveArraySpreadInput {
-    evidence: analysis::analysis_inputs::ImportedPrimitiveArraySpreadInputEvidence,
-    consumer_initializer_span: Span,
-    spread_token_spans: Vec<Span>,
-}
-
-impl SavedImportedPrimitiveArraySpreadInput {
-    fn snapshot(
-        input: &analysis::analysis_inputs::ResolvedImportedPrimitiveArraySpreadInput,
-    ) -> Self {
-        Self {
-            evidence: input.evidence.clone(),
-            consumer_initializer_span: input.consumer_initializer_span,
-            spread_token_spans: input.spread_token_spans.clone(),
-        }
-    }
-
-    fn restore(self) -> analysis::analysis_inputs::ResolvedImportedPrimitiveArraySpreadInput {
-        analysis::analysis_inputs::ResolvedImportedPrimitiveArraySpreadInput {
-            evidence: self.evidence,
-            consumer_initializer_span: self.consumer_initializer_span,
-            spread_token_spans: self.spread_token_spans,
-        }
-    }
 }
 
 impl SavedNativeOperationInput {
@@ -544,13 +346,6 @@ impl SavedNativeOperationInput {
             initializer_span: input.initializer_span,
             call_span: input.call_span,
             initializer_ordinal: input.initializer_ordinal,
-            spread_source: input
-                .spread_source
-                .as_ref()
-                .map(|binding| ordinals.snapshot_binding(binding))
-                .transpose()?,
-            spread_source_span: input.spread_source_span,
-            spread_token_span: input.spread_token_span,
         })
     }
 
@@ -563,12 +358,6 @@ impl SavedNativeOperationInput {
             initializer_span: self.initializer_span,
             call_span: self.call_span,
             initializer_ordinal: self.initializer_ordinal,
-            spread_source: self
-                .spread_source
-                .map(|binding| ordinals.restore_binding(binding))
-                .transpose()?,
-            spread_source_span: self.spread_source_span,
-            spread_token_span: self.spread_token_span,
         })
     }
 }
@@ -578,7 +367,7 @@ struct SavedStableSetIterableUse {
     source_span: Span,
     spread_token_span: Span,
     interval_bindings: Vec<SavedBinding>,
-    dependencies: analysis::analysis_inputs::ProofDependencies,
+    dependencies: analysis_vocabulary::inputs::ProofDependencies,
 }
 
 impl SavedStableSetIterableUse {
@@ -613,8 +402,8 @@ impl SavedStableSetIterableUse {
 struct SavedInferredSetConstruction {
     binding: SavedBinding,
     operation: SavedInferredSetOperation,
-    dependencies: analysis::analysis_inputs::ProofDependencies,
-    inference: analysis::analysis_provenance::InferenceUse,
+    dependencies: analysis_vocabulary::inputs::ProofDependencies,
+    inference: analysis_vocabulary::provenance::InferenceUse,
 }
 
 impl SavedInferredSetConstruction {
@@ -677,6 +466,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn initializer_receipt_requires_explicit_result_and_replacement() {
+        let ordinals = ContextOrdinals::new(std::iter::empty::<&swc_ecma_ast::Module>());
+        let binding = ordinals
+            .snapshot_binding(&("slot".into(), swc_common::SyntaxContext::empty()))
+            .expect("empty context has an ordinal");
+        for opaque_result in [false, true] {
+            let input = SavedInitializerCallEffectInput {
+                reference: InitializerCallEffectInputRef {
+                    defining_chunk: "app".into(),
+                    input_index: 0,
+                },
+                binding: binding.clone(),
+                callee: binding.clone(),
+                call_span: swc_common::DUMMY_SP,
+                source_sha256: "source".into(),
+                provider_chunk: "provider".into(),
+                provider_export: "make".into(),
+                provider_sha256: "provider".into(),
+                returns_opaque_function_from_const_primitive: opaque_result,
+                effective_replacement: None,
+                provider_dependency_closure: BTreeSet::new(),
+            };
+            let json = serde_json::to_value(&input).unwrap();
+            let decoded: SavedInitializerCallEffectInput =
+                serde_json::from_value(json.clone()).unwrap();
+            assert_eq!(
+                decoded.returns_opaque_function_from_const_primitive,
+                opaque_result
+            );
+            assert!(decoded.effective_replacement.is_none());
+            for field in [
+                "returns_opaque_function_from_const_primitive",
+                "effective_replacement",
+            ] {
+                let mut missing = json.clone();
+                missing.as_object_mut().unwrap().remove(field);
+                assert!(
+                    serde_json::from_value::<SavedInitializerCallEffectInput>(missing).is_err(),
+                    "missing {field}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn required_saved_summary_fields_cannot_be_omitted() {
         let primitive_reads = BTreeMap::from([(
             "app".to_string(),
@@ -687,7 +521,7 @@ mod tests {
                     provider_module: "provider".to_string(),
                     dependency_closure: BTreeSet::from(["provider".to_string()]),
                     source_cells: BTreeSet::from([
-                        analysis::analysis_inputs::PrimitiveExportCell {
+                        analysis_vocabulary::inputs::PrimitiveExportCell {
                             module: "provider".to_string(),
                             export: "limit".to_string(),
                         },
@@ -696,10 +530,10 @@ mod tests {
             )]),
         )]);
         let summary = ProgramSummary {
+            structural_flows: Default::default(),
             bindings: BTreeMap::new(),
             values: BTreeMap::new(),
             primitive_reads: primitive_reads.clone(),
-            members: BTreeMap::new(),
             fluent: BTreeMap::new(),
             constructors: BTreeMap::new(),
             imported_callables: BTreeMap::new(),
@@ -709,7 +543,6 @@ mod tests {
             native_operation_inputs: BTreeMap::new(),
             initializer_call_effect_inputs: BTreeMap::new(),
             imported_primitive_array_spread_inputs: BTreeMap::new(),
-            stable_set_spreads: BTreeMap::new(),
             inferred_set_constructions: BTreeMap::new(),
             argument_inputs: BTreeMap::new(),
             stable_imports: BTreeMap::new(),
@@ -749,9 +582,7 @@ mod tests {
 
         let decoded: SavedProgramSummary<'static> =
             serde_json::from_value(saved_json).expect("explicit None native census decodes");
-        let restored_purities = PuritySnapshot::default()
-            .finish()
-            .restore()
+        let restored_purities = RestoredPurities::decode(&PuritySnapshot::default().encode())
             .expect("empty purity graph restores");
         let restored = decoded
             .restore(&ordinals, &restored_purities)

@@ -1,0 +1,44 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "informer",
+    srcs = ["informer.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer",
+    visibility = ["//agentplane/action_service:__subpackages__"],
+    deps = [
+        "//agentplane/action_service/internal/admission/policies",
+        "//agentplane/identity/auth",
+        "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy/identitycache",
+        "//agentplane/policy/reader",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/watchhealth",
+        "@io_k8s_apimachinery//pkg/types",
+    ],
+)
+
+go_test(
+    name = "informer_test",
+    size = "medium",
+    srcs = [
+        "fixture_test.go",
+        "informer_test.go",
+    ],
+    embed = [":informer"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/action_service/internal/admission/policies",
+        "//agentplane/action_service/internal/store",
+        "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
+        "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/reader",
+        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/testing/eventually",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/runtime",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@io_k8s_sigs_controller_runtime//pkg/client/fake",
+    ],
+)

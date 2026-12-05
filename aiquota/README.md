@@ -2,8 +2,8 @@
 
 `aiquota` can run as a small in-cluster API and an Authentik-gated browser
 dashboard in addition to the CLI and GNOME extension. Its Kubernetes manifests
-and Deployment are separate from CLIProxyAPI. The API's Codex adapter uses the
-CLIProxyAPI integration; it does not mount or access CLIProxyAPI's OAuth PVC.
+and Deployment are separate from CLIProxyAPI. The API's Claude and Codex adapters
+use the CLIProxyAPI integration; they do not mount or access CLIProxyAPI's OAuth PVC.
 
 ## Endpoints
 
@@ -89,45 +89,81 @@ timestamps. A NetworkManager online transition interrupts backoff or a stalled
 stream so the daemon can reconnect immediately; regular backoff remains active
 when network monitoring is unavailable.
 
-Responses use `Cache-Control: no-store`. The service keeps the most recent
-snapshot in process memory (default 120 seconds). One background quota collector
-runs at the configured poll interval (default 300 seconds), even when ClickHouse
-is not configured and no clients are connected. Authenticated GETs may refresh an
-expired in-memory snapshot on demand; each newly fetched snapshot is published to
-all active event streams. When ClickHouse is configured, that same collector also
-persists each snapshot and readiness continues to wait for the first successful
-write.
+## Provider polling
+
+The API server reads its polling policy from `/etc/aiquota/config.toml`
+(or the path in `AIQUOTA_CONFIG`) at startup. For example, this sets a
+10-minute quota interval with provider calls limited to the scheduled collectors.
+
+```toml
+[polling]
+poll_interval_seconds = 600
+history_interval_seconds = 3600
+refresh_on_read = false
+```
+
+The quota collector starts immediately and waits `poll_interval_seconds` after
+each collection (default 300 seconds). It runs with or without ClickHouse and
+whether or not clients are connected. With ClickHouse configured, the collector
+persists its snapshots and readiness waits for the first successful write.
+
+By default, `refresh_on_read` is true. Authenticated quota and raw GETs or a new
+event stream can refresh an in-memory snapshot once it reaches
+`cache_ttl_seconds` (default 120 seconds). With `refresh_on_read = false`, these
+endpoints serve the latest collector snapshot and return HTTP 503 until the first
+one is available. The response header is `Cache-Control: no-store` in both modes.
+Each new snapshot is published to all active event streams.
+
+Explicit TOML intervals override `AIQUOTA_POLL_INTERVAL_SECONDS`,
+`AIQUOTA_HISTORY_INTERVAL_SECONDS`, and `AIQUOTA_CACHE_TTL_SECONDS` respectively.
+Restart the API server to apply changes.
 
 ## Presentation
 
 The CLI, GNOME popup and browser group subscription quotas separately from API balances.
 Provider headings stay short; labelled balance and grant rows preserve each pool's units,
 organization and product restrictions. Grant rows show remaining value and expiry; expanded
-details add the original amount. Banked resets are separate from monetary and paid-credit balances.
+details add the original amount when it differs from remaining, and exact remaining value
+when rounding hides a fraction. The optional `original_repeats_remaining` presentation hint
+suppresses repeated originals; older payloads without the hint still show the existing
+`original` string.
+Monetary balances use the shared `Balance` label within their provider and organization;
+Claude's separate subscription prepaid pool is identified in details. Banked resets are separate
+from monetary and paid-credit balances.
 Known zero banked resets remain available in details. The default shows zero only when
 included quota is exhausted and no displayed window awaits updated usage after its reset.
 Positive counts stay visible; an unknown count is never shown as zero. Stale readings retain
 their stale warning.
 
-GNOME places a single ungrouped balance in the provider heading for both prepaid money and
-paid credits. Its popup wraps to a bounded width. Broad API promo scopes are shown in
+GNOME places a single ungrouped subscription balance in the provider heading and API balances
+in separate rows. Its popup wraps to a bounded width. Broad API promo scopes are shown in
 details; product or model restrictions remain visible in the default output on all surfaces.
 
 `aiquota --details` expands numeric pace, exact expiry times, all known reset-credit expiries,
-peak schedules and original error messages. The default keeps usage, reset countdowns,
+peak schedules and original error messages. An expanded peak schedule includes the active interval
+and the following windows: its start remains useful context while the compact summary reports when
+the current multiplier ends. The default keeps usage, reset countdowns,
 forecasts and concise error summaries. `--verbose` remains provider-response debugging.
 The tmux segment shows one compact subscription summary per provider and omits API balances.
 GNOME's panel also reserves API balances for its popup.
 
-All surfaces use local 24-hour time with minute precision. Expiries within 14 days include
-the time and timezone; distant expiries show a date, with the year when different. Details
-show the full local timestamp. Forecasts extrapolate average usage since the window started.
+All surfaces use local 24-hour time with minute precision. Expiries within 14 days before or after now include
+the time without a zone label; more distant expiries show a date, with the year when different.
+Details show the full local timestamp and zone. USD summaries show cents for amounts below
+10 major units when needed, a signed less-than-one-cent threshold for smaller nonzero amounts,
+and whole units above 10. Other currencies retain their provider-reported minor-unit precision
+below 10. Exact details appear when rounding hides a difference at the currency's precision;
+provider precision remains in the underlying response. Forecasts extrapolate average usage
+since the window started.
 The meter fill shows quota used and its tick shows elapsed window time.
 
-Provider observations become stale after ten minutes (two default collector intervals),
-or immediately when falling back after a provider error. Transport connection state is
-separate from provider freshness. CLI server failures retain the selected cached reading,
-show an offline warning, and refresh countdowns without fetching providers or choosing a
+Provider observations become stale after ten minutes or two configured quota poll
+intervals, whichever is longer. A failed provider refresh or server connection is shown
+separately and does not by itself make a recent observation stale. Claude prepaid
+balance observations have their own timestamps and use the same age threshold.
+Transport connection state is separate from provider freshness. CLI server failures retain the selected cached reading,
+show an offline warning with the exception type and message,
+and refresh countdowns without fetching providers or choosing a
 different snapshot. Stale forecasts are suppressed. Current paid/extra signals, including
 compact `⚡` markers, also stop when the reading is stale or any displayed window is awaiting
 updated usage. Positive reported extra spend this month remains visible from the selected
@@ -138,9 +174,16 @@ rather than inheriting an older reading with the new timestamp. After a
 reset deadline passes, usage remains the last reported value and the surface says it is
 awaiting updated usage.
 
+Full views show exhaustion in each window and paid-credit availability in its balance row, so
+they do not repeat those facts in a status sentence. When a fresh exhausted window makes extra
+usage enabled, the monthly-spend row carries that state; a status fallback remains when no
+monthly-spend row is present. Monthly spend alone never establishes that the setting is enabled.
+The compact GNOME panel and tmux segment keep their `⚡` signal when current paid or extra usage
+applies.
+
 ## Historical collection
 
-The in-cluster Deployment refreshes Claude and Codex every five minutes even
+The in-cluster Deployment refreshes every enabled provider every five minutes even
 when no API client is active. Each provider snapshot is appended to the shared
 analytics ClickHouse cluster:
 
@@ -165,7 +208,7 @@ GET https://chatgpt.com/backend-api/wham/rate-limit-reset-credits
 per day for the last twelve months. `rate-limit-reset-credits` returns each
 granted reset credit with its type, status and grant time. Both restate their
 whole series on every call, so the first successful poll backfills the period
-before aiquota existed, and a slower `AIQUOTA_HISTORY_INTERVAL_SECONDS`
+before aiquota existed, and a slower `history_interval_seconds`
 (default hourly) collects them without rewriting an unchanged year every five
 minutes.
 
@@ -274,8 +317,8 @@ over ClickHouse's HTTP interface, one statement per request, before it starts
 collecting (`ClickHouseSnapshotSink.apply_schema`); a failure ends the process,
 so the Pod restarts until the schema applies. A schema change therefore ships
 in the same PR as the code that needs it, with no Job or version number to
-bump. Every statement is `CREATE`/`ALTER ... IF NOT EXISTS`, so re-running it
-at every start is safe.
+bump. `CREATE` and column additions use `IF NOT EXISTS`; materialized view
+queries are replaced with the same definition on each start.
 
 ## Credential ownership
 
@@ -289,34 +332,35 @@ an additional writer alongside Claude Code itself. Use this mode only when that
 shared-file ownership and its concurrency risk are acceptable; it is not
 appropriate where another process is the declared sole refresh owner.
 
-### Initial API deployment
-
-The API has one Claude credential path: CLIProxyAPI's authenticated management
-integration. AIQuota does not receive the Claude setup token, mount the
-CLIProxyAPI PVC.
-
 ### CLIProxyAPI integration
 
-The Claude and Codex adapters discover their single available provider
-credential through CLIProxyAPI's authenticated integration endpoint, then ask
-CLIProxyAPI to call the provider's usage endpoint with that credential. The
-`$TOKEN$` substitution and OAuth refresh remain entirely inside CLIProxyAPI;
-aiquota never reads or writes the `ReadWriteOnce` PVC. The integration key is
-the SOPS-managed `cli-proxy-api-management` Secret, injected into both
-Deployments without putting it in the TOML config.
+The deployed API discovers Claude and Codex credentials through CLIProxyAPI's
+management endpoint and requests each account's usage separately. Both deployments
+receive the management key from the SOPS-managed `cli-proxy-api-management`
+Secret. CLIProxyAPI owns the setup token, credential PVC, `$TOKEN$` substitution,
+and OAuth refresh.
 
-CLIProxyAPI's current `/api-call` contract requires an opaque runtime
-`auth_index` for token substitution, so aiquota briefly discovers the one
-available credential for each provider through `/auth-files`. It does not read
-file names, file contents, access tokens, or refresh tokens. If CLIProxyAPI
-adds provider-based selection to `/api-call`, this discovery can be removed.
+`auth_index` selects a credential for a single request. AIQuota identifies
+Codex accounts by the provider account ID in CLIProxyAPI's parsed ID-token
+claims, and Claude accounts by account and organization UUIDs from the profile
+endpoint. The same organization UUID scopes the prepaid balance lookup.
+The API exposes an account ID and, when available, email and reported
+plan category in the authenticated quota response. An account's last success
+and errors are tracked separately. Legacy history has an unknown account; it is
+not attributed retroactively. Percentages from separate accounts are not added.
+If a raw endpoint has multiple matching accounts, pass `?account_id=...`.
 
-CLIProxyAPI can hold multiple credentials for a provider, for example when
-cycling between subscriptions. AIQuota deliberately does not choose between
-them: it fails unless exactly one matching credential is enabled and available.
-The current deployment therefore expects one Claude and one Codex credential;
-support for displaying or cycling multiple subscriptions would be a separate
-explicit feature.
+The server config can provide an owner-chosen label and tier for an account.
+Copy the exact account ID from the authenticated `/v1/quotas` response. A
+configured tier is a user annotation, distinct from `plan_type`, the category
+reported by the provider; the latter may not identify an exact subscription.
+For example:
+
+```toml
+[accounts."codex:provider-account-id"]
+label = "main"
+tier = "Pro"
+```
 
 The CLIProxyAPI management surface is not exposed through the public
 `cli-proxy-api.allegedly.works` route; that route only forwards `/v1` model

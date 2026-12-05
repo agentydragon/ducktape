@@ -7,7 +7,6 @@ export type EffectiveQuota = {
   resetCredits: number | null;
   resetCreditExpiries: string[];
   resetCreditExpiryLookupFailed: boolean;
-  staleSince: string | null;
   error: string | null;
 };
 
@@ -19,7 +18,6 @@ export function effectiveQuota(provider: ProviderView): EffectiveQuota {
     resetCredits: result?.available_reset_credits ?? null,
     resetCreditExpiries: result?.available_reset_credit_expiries ?? [],
     resetCreditExpiryLookupFailed: result?.reset_credit_expiry_lookup_failed ?? false,
-    staleSince: provider.display.source === "last_success" ? provider.display.observed_at : null,
     error: provider.last_output.result.kind === "error" ? provider.last_output.result.error : null,
   };
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"time"
 )
 
@@ -19,20 +21,48 @@ type ProcessConfig struct {
 	// FenceTimeout bounds a managed process's cleanup worker. Zero keeps the
 	// default allowance after StopGrace; it does not change systemd escalation.
 	FenceTimeout time.Duration
+	// ExtraFiles are inherited as descriptors 3, 4, ... in order. Only the PID 1 supervisor passes
+	// them; the caller keeps ownership and may close its copies once Start returns.
+	ExtraFiles []*os.File
 }
 
-// A backend owns all platform-specific process state. Process supplies the
-// shared streams, PID, and completion lifecycle to it.
+// processHandle owns one started execution domain. Done closes after backend
+// cleanup and fencing; Wait reports the backend's exit result.
+type processHandle interface {
+	PID() int
+	Done() <-chan struct{}
+	Stdin() *os.File
+	Stdout() io.Reader
+	Stderr() io.Reader
+	CloseStdin() error
+	Stop(context.Context) error
+	Wait(context.Context) (int, error)
+}
+
+type processStarter interface {
+	WaitStarted(context.Context) error
+}
+
+// A backend owns all platform-specific process state and returns its handle.
 type processBackend interface {
 	validate() error
-	start(context.Context, *Process) error
-	stop(context.Context, *Process) error
+	start(context.Context) (processHandle, error)
 }
 
 type backendFactory func(ProcessConfig) processBackend
 
+var errExtraFilesUnsupported = errors.New("this process supervisor does not pass inherited descriptors")
+
+// rejectedBackend refuses a launch the supervisor cannot honor.
+type rejectedBackend struct{ err error }
+
+func (b rejectedBackend) validate() error { return b.err }
+
+func (b rejectedBackend) start(context.Context) (processHandle, error) { return nil, b.err }
+
 // Supervisor is an immutable factory for native processes.
 type Supervisor struct {
+	commands       *SystemdLauncher
 	systemdScope   SystemdScopeID
 	makeBackend    backendFactory
 	fenceNamespace func(context.Context) error

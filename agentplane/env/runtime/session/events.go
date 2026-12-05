@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	harness "github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/journal"
@@ -12,29 +13,14 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 type pendingReconciliation struct {
-	turnID  string
-	adapter harness.Adapter
-	sources []uint64
-	ready   bool
-}
-
-// observation wraps one generated observation in the Event vocabulary. The generated
-// descriptor owns the mapping, avoiding a second list of observation field names.
-func observation(value proto.Message) *eventpb.Event {
-	e := &eventpb.Event{}
-	d := e.ProtoReflect().Descriptor().Fields()
-	for i := 0; i < d.Len(); i++ {
-		f := d.Get(i)
-		if f.ContainingOneof() != nil && f.Message() != nil && f.Message().FullName() == value.ProtoReflect().Descriptor().FullName() {
-			e.ProtoReflect().Set(f, protoreflect.ValueOfMessage(value.ProtoReflect()))
-			return e
-		}
-	}
-	panic(fmt.Sprintf("%T is not a runner observation", value))
+	turnID    string
+	adapter   harness.Adapter
+	sources   []uint64
+	ready     bool
+	inputOnly bool
 }
 
 func (s *Session) RecordNativeRequest(ctx context.Context, requestID string, kind harness.NativeRequestKind, commandIDs []string) error {
@@ -63,17 +49,17 @@ func (s *Session) apply(entry *eventlogpb.EventEntry, ids []string) {
 			s.setup = sessionpb.SetupState_SETUP_STATE_INTERRUPTED
 		}
 	}
-	if e.GetHarnessLaunchFailed() != nil || e.GetSetupInterrupted() != nil || (e.GetSetupFinished() != nil && e.GetSetupFinished().ExitCode != 0) {
-		cursor := entry.Cursor
-		s.failure = &cursor
-	}
 	if e.GetHarnessStarted() != nil {
-		s.failure = nil
+		s.harnessFailure = nil
+	}
+	if e.GetHarnessLaunchFailed() != nil {
+		cursor := entry.Cursor
+		s.harnessFailure = &cursor
 	}
 	if e.GetHarnessExited() != nil {
 		if !e.GetHarnessExited().StoppedByRunner {
 			cursor := entry.Cursor
-			s.failure = &cursor
+			s.harnessFailure = &cursor
 		}
 	}
 	if turn := e.GetTurnStarted(); turn != nil {
@@ -114,6 +100,9 @@ func (s *Session) recordEventUnderWriteGate(ctx context.Context, e *eventpb.Even
 	}
 	s.apply(entry, ids)
 	s.notifyBlockers()
+	// Watch summaries include journal cursor, launch outcome and configuration,
+	// which can change without changing an autosuspend predicate.
+	s.deps.summaryChanged()
 	return entry, nil
 }
 
@@ -144,6 +133,11 @@ func (s *Session) completeTurn(ctx context.Context, turn *eventpb.TurnCompleted,
 		reconciliation = &pendingReconciliation{turnID: turn.TurnId, adapter: adapter, sources: append([]uint64(nil), sources...)}
 		s.reconciliations = append(s.reconciliations, reconciliation)
 	}
+	var inputRecovery *pendingReconciliation
+	if recovery, ok := adapter.(harness.InputRecoveryAdapter); ok && recovery.NeedsInputRecovery() {
+		inputRecovery = &pendingReconciliation{turnID: turn.TurnId, adapter: adapter, inputOnly: true}
+		s.reconciliations = append(s.reconciliations, inputRecovery)
+	}
 	s.mu.Unlock()
 	completed := proto.Clone(turn).(*eventpb.TurnCompleted)
 	ids := []string{}
@@ -155,19 +149,19 @@ func (s *Session) completeTurn(ctx context.Context, turn *eventpb.TurnCompleted,
 		}
 	}
 	removeReconciliation := func() {
-		if reconciliation == nil {
+		if reconciliation == nil && inputRecovery == nil {
 			return
 		}
 		s.mu.Lock()
 		for i, pending := range s.reconciliations {
-			if pending == reconciliation {
-				s.reconciliations = append(s.reconciliations[:i], s.reconciliations[i+1:]...)
-				break
+			if pending == reconciliation || pending == inputRecovery {
+				s.reconciliations[i] = nil
 			}
 		}
+		s.reconciliations = slices.DeleteFunc(s.reconciliations, func(p *pendingReconciliation) bool { return p == nil })
 		s.mu.Unlock()
 	}
-	entry, err := s.recordEventUnderWriteGate(ctx, observation(completed), sources, ids)
+	entry, err := s.recordEventUnderWriteGate(ctx, harness.Observation(completed), sources, ids)
 	if err != nil || entry == nil {
 		removeReconciliation()
 		s.writeMu.Unlock()
@@ -181,6 +175,9 @@ func (s *Session) completeTurn(ctx context.Context, turn *eventpb.TurnCompleted,
 	if reconciliation != nil {
 		reconciliation.ready = true
 	}
+	if inputRecovery != nil {
+		inputRecovery.ready = true
+	}
 	s.mu.Unlock()
 	s.writeMu.Unlock()
 	if completed.Status == eventpb.TurnStatus_TURN_STATUS_PROCESS_LOST {
@@ -188,7 +185,7 @@ func (s *Session) completeTurn(ctx context.Context, turn *eventpb.TurnCompleted,
 		if err != nil {
 			return err
 		}
-		if err := s.Emit(ctx, observation(harness.UnknownReport(completed.TurnId, items, "the harness exited before continuation could be inspected")), nil); err != nil {
+		if err := s.Emit(ctx, harness.Observation(harness.UnknownReport(completed.TurnId, items, "the harness exited before continuation could be inspected")), nil); err != nil {
 			return err
 		}
 	}
@@ -202,22 +199,22 @@ func (s *Session) completeTurn(ctx context.Context, turn *eventpb.TurnCompleted,
 }
 
 func (s *Session) FailCommand(ctx context.Context, id, reason string, sources []uint64) error {
-	_, err := s.recordEvent(ctx, observation(&eventpb.CommandFailed{CommandId: id, Reason: reason}), sources, []string{id})
+	_, err := s.recordEvent(ctx, harness.Observation(&eventpb.CommandFailed{CommandId: id, Reason: reason}), sources, []string{id})
 	return err
 }
 
 func (s *Session) NoopCommand(ctx context.Context, id, reason string, sources []uint64) error {
-	_, err := s.recordEvent(ctx, observation(&eventpb.CommandNoop{CommandId: id, Reason: reason}), sources, []string{id})
+	_, err := s.recordEvent(ctx, harness.Observation(&eventpb.CommandNoop{CommandId: id, Reason: reason}), sources, []string{id})
 	return err
 }
 
 func (s *Session) ModelChanged(ctx context.Context, id, model string, sources []uint64) error {
-	_, err := s.recordEvent(ctx, observation(&eventpb.ModelChanged{CommandId: id, PreviousModel: s.record.InitialModel, Model: model}), sources, []string{id})
+	_, err := s.recordEvent(ctx, harness.Observation(&eventpb.ModelChanged{CommandId: id, PreviousModel: s.record.InitialModel, Model: model}), sources, []string{id})
 	return err
 }
 
 func (s *Session) ReasoningEffortChanged(ctx context.Context, id, effort string, sources []uint64) error {
-	_, err := s.recordEvent(ctx, observation(&eventpb.ReasoningEffortChanged{CommandId: id, PreviousEffort: s.record.InitialReasoningEffort, Effort: effort}), sources, []string{id})
+	_, err := s.recordEvent(ctx, harness.Observation(&eventpb.ReasoningEffortChanged{CommandId: id, PreviousEffort: s.record.InitialReasoningEffort, Effort: effort}), sources, []string{id})
 	return err
 }
 
@@ -242,7 +239,7 @@ func (s *Session) ConfirmUserMessage(ctx context.Context, c harness.UserMessageC
 	if err := s.checkpoint(ctx, "before-user-message-confirmed", c.OriginCommandIDs[0]); err != nil {
 		return err
 	}
-	_, err := s.recordEvent(ctx, observation(&eventpb.HarnessUserMessageConfirmed{HarnessMessageId: c.HarnessMessageID, Text: c.Text, OriginCommandIds: c.OriginCommandIDs, TurnId: c.TurnID}), sources, c.OriginCommandIDs)
+	_, err := s.recordEvent(ctx, harness.Observation(&eventpb.HarnessUserMessageConfirmed{HarnessMessageId: c.HarnessMessageID, Text: c.Text, OriginCommandIds: c.OriginCommandIDs, TurnId: c.TurnID}), sources, c.OriginCommandIDs)
 	if err != nil {
 		return err
 	}
@@ -258,7 +255,7 @@ func (s *Session) checkpoint(ctx context.Context, name, id string) error {
 	if err != nil || reached {
 		return err
 	}
-	if err := s.Emit(ctx, observation(&eventpb.DebugCheckpoint{Name: name, CommandId: id}), nil); err != nil {
+	if err := s.Emit(ctx, harness.Observation(&eventpb.DebugCheckpoint{Name: name, CommandId: id}), nil); err != nil {
 		return err
 	}
 	if err := s.journal.CommitBatch(ctx); err != nil {

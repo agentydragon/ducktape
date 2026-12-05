@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Accordion,
+  ActionIcon,
   Alert,
   Badge,
   Box,
@@ -18,14 +19,16 @@ import {
 } from "@mantine/core";
 import IconChevronDown from "@tabler/icons-react/dist/esm/icons/IconChevronDown.mjs";
 import IconChevronRight from "@tabler/icons-react/dist/esm/icons/IconChevronRight.mjs";
+import IconCopy from "@tabler/icons-react/dist/esm/icons/IconCopy.mjs";
 
-import type { AllowanceView, SpendTransactionRow, SpendTransactionsView } from "./schema";
+import type { ActiveAllowance, SpendTransactionRow, SpendTransactionsView } from "./schema";
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
-import { Metric, Money, money, periodLabels, time } from "./spend_display";
+import { JsonView } from "../../../../util/frontend/json_view";
+import { coverageIssueText, linkedSyncDescription, Metric, Money, money, periodLabels, time } from "./spend_display";
 import { ruleConditionText, ruleKindDisplay } from "./rule_display";
 import type { AllowancePeriodId, RuleKind, TransactionPeriodId } from "./types";
 
-function spendPeriod(allowance: AllowanceView, periodId: AllowancePeriodId) {
+function spendPeriod(allowance: ActiveAllowance, periodId: AllowancePeriodId) {
   return allowance.spend_periods.find((report) => report.period.id === periodId);
 }
 
@@ -149,34 +152,6 @@ function TransactionTitle({ row }: { row: SpendTransactionRow }) {
   );
 }
 
-type PlaidFieldValue = string | number | null | undefined;
-
-function hasSuppliedValue(value: unknown): boolean {
-  if (value == null || value === "") return false;
-  if (Array.isArray(value)) return value.some(hasSuppliedValue);
-  if (typeof value === "object") return Object.values(value).some(hasSuppliedValue);
-  return true;
-}
-
-function PlaidFieldGroup({ title, fields }: { title: string; fields: Array<[string, PlaidFieldValue]> }) {
-  const supplied = fields.filter(([, value]) => hasSuppliedValue(value));
-  if (supplied.length === 0) return null;
-  return (
-    <Stack gap="xs">
-      <Text size="sm" fw={650}>
-        {title}
-      </Text>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
-        {supplied.map(([label, value]) => (
-          <Text key={label} size="sm" style={{ overflowWrap: "anywhere" }}>
-            <strong>{label}:</strong> {value}
-          </Text>
-        ))}
-      </SimpleGrid>
-    </Stack>
-  );
-}
-
 function PlaidSourceFields({ row }: { row: SpendTransactionRow }) {
   const details = row.transaction.details;
   return (
@@ -188,76 +163,8 @@ function PlaidSourceFields({ row }: { row: SpendTransactionRow }) {
             Original amount and running balance are in major currency units. The table and allowance effects use integer
             minor units.
           </Text>
-          {hasSuppliedValue(details) ? (
-            <Stack gap="md">
-              <PlaidFieldGroup
-                title="Source and merchant"
-                fields={[
-                  ["Plaid amount (major units)", details?.amount],
-                  ["ISO currency code", details?.iso_currency_code],
-                  ["Unofficial currency code", details?.unofficial_currency_code],
-                  ["Original description", details?.original_description],
-                  ["Plaid account ID", details?.account_id],
-                  ["Plaid transaction ID", details?.transaction_id],
-                  ["Pending transaction ID", details?.pending_transaction_id],
-                  ["Account owner", details?.account_owner],
-                  ["Check number", details?.check_number],
-                  ["Payment channel", details?.payment_channel],
-                  ["Transaction type", details?.transaction_type],
-                  ["Transaction code", details?.transaction_code],
-                  ["Merchant entity ID", details?.merchant_entity_id],
-                  ["Website", details?.website],
-                  ["Logo URL", details?.logo_url],
-                  ["Category icon URL", details?.personal_finance_category_icon_url],
-                  ["Running balance (major units)", details?.running_balance],
-                  ["Custom entity ID", details?.client_customization?.custom_entity_id],
-                ]}
-              />
-              <PlaidFieldGroup
-                title="Timing and categories"
-                fields={[
-                  ["Plaid date", row.transaction.plaid_date ?? row.transaction.date],
-                  ["Authorized date", details?.authorized_date],
-                  ["Authorized time", details?.authorized_datetime],
-                  ["Posted time", details?.datetime],
-                  ["Personal category", details?.personal_finance_category?.primary],
-                  ["Personal detail", details?.personal_finance_category?.detailed],
-                  ["Personal category confidence", details?.personal_finance_category?.confidence_level],
-                  ["Personal category version", details?.personal_finance_category?.version],
-                  ["Business category", details?.business_finance_category?.primary],
-                  ["Business detail", details?.business_finance_category?.detailed],
-                  ["Business category confidence", details?.business_finance_category?.confidence_level],
-                  ["Legacy categories", details?.category?.join(" / ")],
-                  ["Legacy category ID", details?.category_id],
-                ]}
-              />
-              <PlaidFieldGroup
-                title="Location"
-                fields={[
-                  ["Address", details?.location?.address],
-                  ["City", details?.location?.city],
-                  ["Region", details?.location?.region],
-                  ["Postal code", details?.location?.postal_code],
-                  ["Country", details?.location?.country],
-                  ["Latitude", details?.location?.lat],
-                  ["Longitude", details?.location?.lon],
-                  ["Store number", details?.location?.store_number],
-                ]}
-              />
-              <PlaidFieldGroup
-                title="Transfer metadata"
-                fields={[
-                  ["Reference number", details?.payment_meta?.reference_number],
-                  ["PPD ID", details?.payment_meta?.ppd_id],
-                  ["Payee", details?.payment_meta?.payee],
-                  ["By order of", details?.payment_meta?.by_order_of],
-                  ["Payer", details?.payment_meta?.payer],
-                  ["Payment method", details?.payment_meta?.payment_method],
-                  ["Payment processor", details?.payment_meta?.payment_processor],
-                  ["Reason", details?.payment_meta?.reason],
-                ]}
-              />
-            </Stack>
+          {details != null ? (
+            <JsonView value={details} />
           ) : (
             <Text size="sm" c="dimmed">
               No additional Plaid fields supplied.
@@ -271,8 +178,46 @@ function PlaidSourceFields({ row }: { row: SpendTransactionRow }) {
 
 function TransactionDetails({ row, currency }: { row: SpendTransactionRow; currency: string }) {
   const m = (value: number | null | undefined) => <Money value={value} currency={currency} />;
+  const [copyStatus, setCopyStatus] = useState("");
+  const counterparties = row.transaction.counterparties ?? [];
+  const copyTransaction = async () => {
+    const transaction = row.transaction;
+    const lines = [
+      `Date: ${transaction.date}`,
+      `Plaid date: ${transaction.plaid_date ?? transaction.date}`,
+      `Amount: ${money(transaction.amount_minor_units, transaction.currency, true)} ${transaction.currency}`,
+      `Account: ${transaction.account_label}`,
+      `Status: ${transaction.pending ? "Pending" : "Posted"}`,
+      `Plaid name: ${transaction.name}`,
+      `Merchant: ${transaction.merchant_name || "Unknown"}`,
+      `Plaid category: ${transaction.pfc_detailed || transaction.pfc_primary || "Unknown"}`,
+      `Classification: ${categoryForRow(row)}`,
+      ...(transaction.details?.transaction_id ? [`Plaid transaction ID: ${transaction.details.transaction_id}`] : []),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopyStatus("Copied transaction");
+    } catch {
+      setCopyStatus("Could not copy transaction");
+    }
+  };
   return (
     <Stack gap="sm">
+      <Group gap="xs">
+        <ActionIcon
+          variant="subtle"
+          aria-label="Copy transaction"
+          title="Copy transaction"
+          onClick={() => {
+            void copyTransaction();
+          }}
+        >
+          <IconCopy size={18} />
+        </ActionIcon>
+        <Text size="xs" c="dimmed" role="status">
+          {copyStatus}
+        </Text>
+      </Group>
       <Text size="sm">
         <strong>Allowance:</strong>{" "}
         {row.allowance.disposition
@@ -369,27 +314,12 @@ function TransactionDetails({ row, currency }: { row: SpendTransactionRow; curre
         {row.transaction.pfc_detailed || row.transaction.pfc_primary || "Unknown"} · merchant category code:{" "}
         {row.transaction.merchant_category_code || "Unknown"}
       </Text>
-      {(row.transaction.counterparties?.length ?? 0) > 0 && (
+      {counterparties.length > 0 && (
         <Stack gap={2}>
           <Text size="sm" fw={650}>
             Plaid counterparties
           </Text>
-          {row.transaction.counterparties?.map((counterparty, index) => (
-            <PlaidFieldGroup
-              key={index}
-              title={`${counterparty.name || "Unnamed"} · ${counterparty.type || "Unknown type"}`}
-              fields={[
-                ["Confidence", counterparty.confidence_level],
-                ["Entity ID", counterparty.entity_id],
-                ["Website", counterparty.website],
-                ["Logo URL", counterparty.logo_url],
-                ["Bacs account", counterparty.account_numbers?.bacs?.account],
-                ["Bacs sort code", counterparty.account_numbers?.bacs?.sort_code],
-                ["IBAN", counterparty.account_numbers?.international?.iban],
-                ["BIC", counterparty.account_numbers?.international?.bic],
-              ]}
-            />
-          ))}
+          <JsonView value={counterparties} />
         </Stack>
       )}
       <PlaidSourceFields row={row} />
@@ -566,29 +496,16 @@ export function TransactionsPage({
           row.transaction.currency === activeExcludedFlowFilter.currency);
       return matchesRowFilter && matchesExcludedFlow;
     });
-  const allowance = transactions?.allowance;
-  const currency = allowance?.currency ?? "USD";
+  const spending = transactions?.spending;
+  const allowance = spending?.status === "complete" ? spending.allowance : null;
+  const recent = spending?.status === "partial" || spending?.status === "complete" ? spending.recent : null;
+  const issues = spending?.status === "partial" || spending?.status === "unavailable" ? spending.account_issues : [];
+  const currency = recent?.currency ?? "USD";
   const m = (value: number | null | undefined) => <Money value={value} currency={currency} />;
 
   return (
     <Stack gap="lg">
-      <Group justify="space-between" align="flex-start" gap="md">
-        <div>
-          <Group gap="xs" align="center">
-            <Title order={1} size="h3">
-              Transactions
-            </Title>
-            <HelpTooltip
-              topic="Transactions"
-              description="Positive amounts are charges; negative amounts are credits. Allowance shows the spending counted against your flexible budget; an em dash means no effect. Badges show classification decisions. Open a row for its matching rule and explanation."
-            />
-          </Group>
-        </div>
-        <Badge color="gray" variant="light">
-          Read only
-        </Badge>
-      </Group>
-      <Group justify="space-between" align="end" gap="md">
+      <Group align="center" gap="md">
         <SegmentedControl
           aria-label="Transaction period"
           value={periodId}
@@ -609,6 +526,15 @@ export function TransactionsPage({
             { label: "Allowance effect", value: "effect" },
           ]}
         />
+        <Group gap="xs" ml="auto">
+          <Badge color="gray" variant="light">
+            Read only
+          </Badge>
+          <HelpTooltip
+            topic="Transactions"
+            description="Positive amounts are charges; negative amounts are credits. Allowance shows the spending counted against your flexible budget; an em dash means no effect. Badges show classification decisions. Open a row for its matching rule and explanation."
+          />
+        </Group>
       </Group>
       {error && (
         <Alert color="red" title="Couldn't load transactions">
@@ -622,9 +548,25 @@ export function TransactionsPage({
       )}
       {transactions && (
         <>
-          {allowance?.status !== "active" && (
+          {issues.length > 0 && (
+            <Alert color="yellow" title="Incomplete spending account coverage">
+              <Stack gap={4}>
+                {issues.map((issue, index) => (
+                  <Text key={index} size="sm">
+                    {coverageIssueText(issue)}
+                  </Text>
+                ))}
+                <Text size="sm">
+                  Totals are based on retained transactions. The allowance balance and forecast are unavailable.
+                </Text>
+              </Stack>
+            </Alert>
+          )}
+          {(spending?.status === "unconfigured" || spending?.status === "unavailable") && (
             <Alert color="yellow" title="Allowance classification unavailable">
-              {allowance?.note ?? "No flexible allowance is configured."} Card transactions may still appear below.
+              {spending.status === "unconfigured"
+                ? "No flexible allowance is configured."
+                : "Recent spending data is unavailable."}
             </Alert>
           )}
           {transactions.period.id !== periodId && (
@@ -641,18 +583,14 @@ export function TransactionsPage({
                   detail={`Since ${transactions.period.start}`}
                 />
                 <Metric
-                  label="NET ALLOWANCE SPEND"
-                  value={
-                    allowance?.status === "active"
-                      ? m(transactions.summary.net_allowance_spend_minor_units)
-                      : "Unavailable"
-                  }
+                  label={issues.length > 0 ? "RECORDED ALLOWANCE SPEND" : "NET ALLOWANCE SPEND"}
+                  value={recent ? m(transactions.summary.net_allowance_spend_minor_units) : "Unavailable"}
                   detail="Positive charges less accepted refunds"
                 />
                 <Metric
                   label="NEEDS CLASSIFICATION"
                   value={
-                    allowance?.status === "active"
+                    recent
                       ? `${transactions.summary.unmatched_charge_count} · ${money(
                           transactions.summary.unmatched_charge_minor_units,
                           currency
@@ -691,9 +629,12 @@ export function TransactionsPage({
             <Text size="sm" c="dimmed">
               Showing {shown.length} of {rows.length}
             </Text>
-            <Text size="xs" c="dimmed">
-              View updated {time(transactions.generated_at)} · oldest allowance sync {time(allowance?.last_synced_at)}
-            </Text>
+            <Group gap="xs">
+              <Text size="xs" c="dimmed">
+                View updated {time(transactions.generated_at)} · oldest linked sync {time(recent?.last_synced_at)}
+              </Text>
+              <HelpTooltip topic="Linked sync time" description={linkedSyncDescription} />
+            </Group>
           </Group>
           {shown.length === 0 && (
             <Text size="sm" c="dimmed">

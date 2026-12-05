@@ -1,14 +1,15 @@
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 import pytest_bazel
 
-from devinfra.buildbuddy.ci import collect_profiles
+from devinfra.buildbuddy.ci import collect_profiles, profile_summaries
 
 
 def test_parse_log() -> None:
-    parsed = collect_profiles.parse_log(
+    parsed = profile_summaries.parse_log(
         """
 CI_VM_PROBE_SUMMARY phase=before-test out=/tmp/probes.jsonl previous_run_log=yes stale_current_log=no bazel_servers=1 boot_id=abc uptime=123.4
 CI_VM_PROBE_SERVER pid=556 age=945.0s start=2026-06-10T23:04:45.250000+00:00 sha256=abc123
@@ -62,7 +63,7 @@ CI_VM_PROBE_CAS digest=
 
 
 def test_parse_log_with_github_rendered_ansi() -> None:
-    parsed = collect_profiles.parse_log(
+    parsed = profile_summaries.parse_log(
         """
 CI_BAZEL_COMMAND role=test
 ^[[32mINFO: ^[[mInvocation ID: 80d84017-6804-4fe6-9fdd-4562ff8ea039
@@ -78,7 +79,7 @@ CI_BAZEL_COMMAND role=test
 
 
 def test_bes_summary_extracts_analysis_metrics() -> None:
-    summary = collect_profiles.bes_summary(
+    summary = profile_summaries.bes_summary(
         [
             {"started": {"uuid": "80d84017-6804-4fe6-9fdd-4562ff8ea039", "command": "test", "serverPid": "556"}},
             {
@@ -118,14 +119,24 @@ def test_bes_events_are_read_through_bbapi(monkeypatch: pytest.MonkeyPatch) -> N
     events = [{"started": {"command": "test"}}, {"buildMetrics": {"wallTimeInMs": "123"}}]
     calls: list[list[str]] = []
 
-    def fake_run(argv: list[str], **_kwargs: object) -> collect_profiles.CommandResult:
+    def fake_run(argv: list[str], *, check: bool, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert check
         calls.append(argv)
-        return collect_profiles.CommandResult(argv=argv, stdout=json.dumps(events), stderr="")
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(events), stderr="")
 
-    monkeypatch.setattr(collect_profiles, "run", fake_run)
+    monkeypatch.setattr(subprocess, "run", fake_run)
 
     assert collect_profiles.fetch_bes_events("invocation-123", bbapi=Path("tools/bbapi")) == events
     assert calls == [["tools/bbapi", "invocation", "events", "invocation-123"]]
+
+
+def test_bes_command_failure_keeps_stdout_and_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.CalledProcessError(3, argv, output="partial response", stderr="unavailable")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    with pytest.raises(RuntimeError, match="returncode=3\nstdout=partial response\nstderr=unavailable"):
+        collect_profiles.fetch_bes_events("invocation-123")
 
 
 if __name__ == "__main__":

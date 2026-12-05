@@ -6,6 +6,10 @@ go_library(
     name = "jsonrpc",
     srcs = ["jsonrpc.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/jsonrpc",
+    visibility = [
+        "//agentplane/env:__subpackages__",
+        "//agentplane/sampler:__subpackages__",
+    ],
 )
 
 go_test(

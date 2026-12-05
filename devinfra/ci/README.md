@@ -2,6 +2,38 @@
 
 CI-side utilities and configuration.
 
+## Where Bazel CI runs tests
+
+GitHub Actions drives [Bazel CI](../../.github/workflows/bazel-ci.yml). A BuildBuddy remote runner
+runs Bazel, and Bazel schedules individual test actions on remote executors. PRs select affected
+targets, while devel pushes and graph-wide changes select the full CI target set. A cached test
+result can satisfy either selection.
+
+| Tests                                                                   | Executor and reason                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ordinary tests, including the Agentplane Pod, dispatcher and MCP suites | BuildBuddy-managed executors. These tests run without nested hardware virtualization.                                                                                                                                                                                                                                                               |
+| `//agentplane/system_tests/suites:test_vm`                              | Self-hosted `kvm-vm` pool. The cluster runs the BuildBuddy workers as KubeVirt VMs. Each worker exposes `/dev/kvm` to the Docker test action, so the inner KubeVirt guests for the Claude and Codex scenarios boot with hardware acceleration. The test requires KVM. The measured configuration permits recycling the K3s fixture between actions. |
+| `//agentplane/system_tests/suites:test_firecracker`                     | The same hosted pool supplies the KVM device needed to boot Firecracker guests.                                                                                                                                                                                                                                                                     |
+| `//agentplane/system_tests/suites:test_vm_tcg`                          | Managed BuildBuddy with QEMU software emulation. Run explicitly to compare the same VM cases with the hosted KVM suite.                                                                                                                                                                                                                             |
+
+The hosted VM route was faster and had fewer first-attempt failures in paired runs of the same
+source revisions. The [latency report](https://agentydragon.github.io/ducktape/latency/#vm-shadow)
+and [reliability report](https://agentydragon.github.io/ducktape/reliability/#vm-shadow) track
+the sample, uncertainty and follow-up evidence. Test execution time and time spent waiting for a worker
+are separate measurements.
+
+To compare the two [VM targets](../../agentplane/system_tests/suites/BUILD.bazel) on demand,
+run both at the same revision and force fresh test results:
+
+```sh
+bbr test --test_tag_filters= --nocache_test_results --flaky_test_attempts=2 \
+  //agentplane/system_tests/suites:test_vm //agentplane/system_tests/suites:test_vm_tcg
+```
+
+The completed devel experiment recorded pairs in `vm-pair-<run_id>-<run_attempt>` Actions artifacts.
+Version 2 of `pair.json` identifies the executor directories with `required_route` and `shadow_route`.
+Earlier artifacts stored the required managed results under `managed/` and the hosted KVM results under `shadow/`.
+
 ## PR visual review
 
 The publisher moved with its code to <../pr_visuals/README.md>.
@@ -37,6 +69,8 @@ pins:
 Every published pin corresponds 1:1 to a same-named entry in `nix/artifact-pins.json`. A new
 release can be listed here before its first publish; PR-time source overrides build and check the
 new package, then `sync-pins.yml` adds its pin after the release is reachable from `devel`.
+`//devinfra/ci:test_artifact_pins` requires existing Ducktape pins to use canonical asset URLs for
+the registered release group and filename in the `release/<group>/sha256-<hash>` namespace.
 
 ```text
 releases:
@@ -45,14 +79,14 @@ releases:
     nixPackage:        (optional, default false) has a `.#packages.x86_64-linux.<release_name>`
                        flake output the PR gate builds + imports-checks
     bazelFlags:        (optional) extra flags passed to bazel build
-    releaseMetadata:   (optional, default false) upload a <pkg>.release.json alongside
+    releaseMetadata:   (optional, default false) upload a <binary>.release.json per release binary
     metadataPlatform:  (optional) `platforms` string in that release.json
 ```
 
 Every pin assigned to a release has equal standing. `release-artifact` hashes
 the complete, filename-addressed asset set to build the release tag suffix and
-uploads every asset. For backward compatibility, a one-asset release retains
-the SHA-256 of that asset as its release identity.
+uploads every asset. The identity uses the unstamped build; for a one-asset
+release it is that build's SHA-256. Uploaded stamped assets may hash differently.
 
 `release_assets.py` resolves each asset path from the build event stream by target
 label and checks its basename against `filename`. The planner uses the same
@@ -161,6 +195,20 @@ extension zip come out of one `bazel build //aiquota:aiquota_wheel
 //aiquota/gnome:aiquota_zip` invocation, and `nix/packages/gnome-shell-aiquota.nix`
 consumes both via `artifacts.aiquota` and `artifacts.aiquota-extension`.
 Changing either asset changes the release identity and publishes both assets.
+
+## Release refs
+
+Release tags use `release/<component>/sha256-<hash>`. If a component needs a
+maintenance branch, name it `release/<component>/<release-line>`, for example
+`release/agentplane/1.4`. A tag and a branch are separate Git refs.
+
+## Release retention
+
+[Pruning](../../.github/workflows/prune-releases.yml) runs daily. It deletes
+non-draft, non-prerelease releases whose GitHub `created_at` is over 30 days old,
+except pinned releases and the newest release per component. Deletion removes
+the Git tag as well as the GitHub release. Only `release/<component>/sha256-<hash>`
+tags are managed; historical flat tags are left in place.
 
 ## Bootstrap dependencies
 

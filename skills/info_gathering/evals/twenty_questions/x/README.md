@@ -15,7 +15,7 @@ Two LLM agents alternate turns:
 
 | Framework         | Language | Directory          | Status                                                                                               |
 | ----------------- | -------- | ------------------ | ---------------------------------------------------------------------------------------------------- |
-| PydanticAI        | Python   | `pydantic_ai/`     | Disabled: `pydantic-ai-slim`'s fastmcp toolset has no mcp-sdk >=2.0-compatible release (#5786)       |
+| PydanticAI        | Python   | `pydantic_ai/`     | Structured tool calls with optional MCP scratch execution                                            |
 | LangGraph         | Python   | <langgraph.md>     | Removed: `langchain-mcp-adapters` has no mcp-sdk >=2.0-compatible release (#5786); doc summarizes it |
 | Agent Framework   | Python   | `agent_framework/` | Disabled: `agent-framework-core`'s MCP tracing has no mcp-sdk >=2.0-compatible release (#5786)       |
 | CrewAI            | Python   | <crewai.md>        | Removed: `crewai` has no mcp-sdk >=2.0-compatible release (#5786); doc summarizes it                 |
@@ -38,11 +38,11 @@ bazel run //skills/info_gathering/evals/twenty_questions/x:compare_results_bin -
 ## Shared Infrastructure
 
 - `shared/variants.py` — Variant definitions
-- `shared/result_types.py` — Pydantic models for results
-- `shared/output.py` — File output helpers
+- `../result_types.py` — Pydantic models for results
 - `shared/cli.py` — Common CLI argument parsing
-- `shared/prompts.py` — Prompt loading (references original files via Bazel runfiles)
-- `shared/docker_exec.py` — Lightweight Docker scratch container
+- `shared/game_record.py` — Python framework game bookkeeping and transcript writing
+- `../prompts.py` — Prompt loading (references original files via Bazel runfiles)
+- `skills/eval_infra/docker_exec.py` — Lightweight Docker scratch container
 
 Prompts are not duplicated — they reference the originals at:
 

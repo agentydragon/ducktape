@@ -137,7 +137,7 @@ Check the runner's checkout and patch list when validating linked-worktree work.
 
 ## B. Reuse PostgreSQL images before retaining live databases broadly
 
-[`util/testing/postgres_fixtures.py`](../../../util/testing/postgres_fixtures.py)
+[`testing/postgres_fixtures.py`](../../../testing/postgres_fixtures.py)
 loads images through the existing digest/daemon-ID cache, starts a fresh
 session container and stops it at teardown. Its migrated templates already
 clone a fresh database for each case. Props uses this fixture plus a migrated
@@ -208,7 +208,7 @@ These are concurrent shard costs, not a 54-second end-to-end opportunity.
 
 The fixture also starts a distinct logical-WAL history PostgreSQL server and
 fresh Electric per test. Their lifetime follows database/replication isolation.
-An earlier [complete fixture profile](../../../agentplane/debug/2026_10_31_thread_browser_compute_profile.md)
+An earlier [complete fixture profile](../../../agentplane/app/debug/thread_browser_ci/2026_10_31_thread_browser_compute_profile.md)
 established large first-case setup costs but did not attribute all backend CPU.
 Do not label every setup second as removable PostgreSQL work.
 
@@ -237,7 +237,7 @@ The historical live-PostgreSQL experiment retained a server while resetting
 seven service databases. Five actions passed, but a warm pair took
 243.2/230.1 s versus 234.0/220.5 s with K3s/PKI-only retention. Verification
 cost about 1 s and reset 3–4 s; LLM ingress still needed 23–25 s. That scoped
-negative result remains in [K3s persistence evidence](../../../agentplane/debug/k3s_persistence.md#postgresql-reuse-no-measured-benefit-removed).
+negative result remains in [K3s persistence evidence](../../../agentplane/system_tests/k3s/debug/retained_baseline/k3s_persistence.md#postgresql-reuse-no-measured-benefit-removed).
 It does not measure standalone PostgreSQL fixtures, but it argues against
 reviving K3s PostgreSQL retention as the first optimization.
 
@@ -256,7 +256,7 @@ reviving K3s PostgreSQL retention as the first optimization.
    contract from BuildBuddy.
 
 Other slow paths retain the published report's prior dispositions: cdk8s/YAML and
-Rust compilation are not integration-daemon startup, costly scale tests already
+Rust compilation are not integration-daemon startup, costly benchmarks already
 have manual coverage, and fresh VM supervision/recovery scenarios cannot simply
 be retained away. No claim here shortens every PR's critical path. The proposed
 lifecycle keeps a cold local fixture path; current Docker/browser-on-RBE policy

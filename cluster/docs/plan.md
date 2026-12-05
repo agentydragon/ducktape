@@ -27,21 +27,54 @@ editing a route.
 
 ## Next Actions
 
+- [ ] **Recover CDviz's database and collector.** Investigate the full CNPG
+      volumes and failed retention jobs, preserve the database, and restore
+      the collector after the database has safe free space.
+- [ ] **Investigate Langfuse Valkey latency and worker timeouts.** Its master
+      shares the `ovh-ns103656` HDD with SeaweedFS; observe disk latency,
+      Valkey fsync delays and worker socket timeouts while SeaweedFS vacuum is
+      active and after it stops. Determine whether pacing vacuum or changing
+      placement would help, and trace the timeout mechanism before changing it.
+- [ ] **Make Mimir sizing and restart placement reliable.** Measure recovery
+      resource and storage needs, reconcile VPA recommendations with local-volume
+      placement, and check replay completeness: [issue #21932](https://github.com/agentydragon/ducktape/issues/21932).
+- [ ] **Right-size metrics buffering by node.** The 30-day Alloy WAL window is
+      intended primarily to preserve home-node scrapes during a home internet
+      outage; evaluate shorter windows for OVH and other nodes based on their
+      expected outages and recovery needs. Check how per-node buffering interacts
+      with Mimir's tenant-wide out-of-order window and verify delayed home-node
+      samples still reach queries after replay and block shipping.
+- [ ] **Complete host firewall hardening.** Cilium host ingress policies are
+      enforced on all seven Talos nodes. Keep public Kubernetes API access on
+      TCP 6443 initially; revisit source restrictions after client paths are
+      inventoried. Cilium's host policy matches Nebula source IPs on public
+      interfaces too; verify or add underlay anti-spoofing before trusting
+      those identities. Cilium IPv6 is disabled while host IPv6 is enabled;
+      verify IPv6 exposure and implement IPv6 ingress protection independently.
+      Canary binding the LINSTOR satellite to its Nebula address (including
+      startup when Nebula is unavailable); verify controller connectivity and
+      storage health before rolling the change across nodes.
+- [ ] **Converge the retired Proxmox CSI role.** The bootstrap plan proposes
+      deleting `proxmox_virtual_environment_role.persistent["csi"]`, but
+      `prevent_destroy` blocks it. Check remaining Proxmox ACL references and
+      retain or retire the role through a reviewed state transition without
+      removing the protection from persistent auth. Then review a full plan,
+      including the obsolete Nebula certificate-generation state records.
 - [ ] **Add ReplicationSource for gitea-shared-storage** (and any other
       SeaweedFS-backed PVC holding non-regeneratable state). The named
-      `grocy-{sf,vallejo}` and `tana-mcp` workloads use PVC-to-PVC `rsyncTLS`;
+      `grocy-{sf,vallejo}` workloads use PVC-to-PVC `rsyncTLS`;
       Home Assistant also has a Restic `ReplicationSource` to SeaweedFS.
-      That does not cover Forgejo's shared storage. The Forgejo loss above was
+      That does not cover Forgejo's shared storage. The earlier Forgejo loss was
       survivable only because nothing had been pushed yet, not because we had a
       backup. Destination choice is non-trivial: copying between PVCs on the same
       SeaweedFS cluster doesn't protect against
-      the failure mode we just hit (defeats the grocy/tana pattern when
+      the failure mode we just hit (defeats the grocy pattern when
       the primary is already on SeaweedFS). `local-path-proxmox` was unavailable
       during that incident; reassess it against the current Piraeus storage
       design. Off-cluster object storage (B2 / R2 / OVH Object Storage) remains
       an option and overlaps with the observability-backend decision below.
 - [ ] **Convert PVC backups to snapshot/retention, not Direct rsync.**
-      Current `grocy-{sf,vallejo}` and `tana-mcp` volsync configs use
+      Current `grocy-{sf,vallejo}` volsync configs use
       `copyMethod: Direct` rsync into a single destination PVC. When the
       source PVC ends up empty for any reason — fresh reprovision after a
       node rename, a wipe, accidental delete-and-recreate — the next
@@ -63,9 +96,7 @@ editing a route.
       daily, 4 weekly, 6 monthly) — Restic dedupes so retention is cheap,
       and a source going empty only adds a new snapshot, not destroys
       old ones. Overlaps with the off-cluster object-storage decision in
-      the items above. See
-      <../debug/2026-06-03-ns103711-seaweedfs-data-volume-mount-missing.md>
-      for the close call.
+      the items above.
 - [ ] **Decide whether observability storage stays on SeaweedFS**. Loki,
       Mimir, and Tempo all lost data in the rename. If those backends are
       supposed to survive node-rotation incidents, they should live on
@@ -75,8 +106,7 @@ editing a route.
       static `nebula-mesh.json`, so a node rename stops requiring edits to a fixed
       list of files.
 - [ ] **Test CNPG full self-recovery from node failure** in a controlled setup.
-      During the 2026-06-02 OVH node renames (see
-      `debug/2026-06-02-tofu-apply-hangs-from-rugged-mtu.md`) we deleted
+      During the 2026-06-02 OVH node renames we deleted
       hostname-pinned replica PVCs after node drains. Mixed observations:
       the now-retired `airlock-db` self-recovered to 2/2 in ~70min; `atuin-db`, `plaid-mcp-db`,
       `props-db`, `forgejo-db` got stuck for 2+ hours in
@@ -88,19 +118,6 @@ editing a route.
       never got to creating the PVC before the next restart. Worth reproducing
       without API server pressure: kill one CNPG replica's PVC + pod cleanly,
       observe self-heal vs needing nudging.
-- [ ] **Re-key admin-only SOPS files to include user keys** — admin age key
-      lives only on wyrm2. `.sops.yaml` rules say
-      `secrets/nebula/ca.sops.key` and `k8s/tofu-state/db/credentials.sops.yaml` (among
-      others) should be encrypted to admin + 4 user keys, but the files in git still have
-      only admin. Discovered 2026-05-13 trying to provision the Kimsufi node from rugged.
-      Nebula CA access now blocks certificate rotation only; it no longer blocks routine
-      Tofu applies. The PG backend credentials still block `tofu init` in
-      `tofu-state/db/credentials.sops.yaml`). - Partial workaround for PG backend: fetch creds from k8s instead of SOPS in
-      `cluster/.envrc` — `kubectl -n tofu-state get secret tofu-state-db-credentials`
-      works with current agent RBAC base/user kubeconfig. - Real fix (wyrm2 is up): `sops updatekeys` on every file where `.sops.yaml`
-      lists more recipients than the file actually has. Audit with
-      `for f in $(git ls-files '*.sops.*'); do jq -r '.sops.age[]?.recipient' $f; done`
-      and compare to expected recipients per rule.
 - [ ] **Restore SDR kustomization** — add or unsuspend the SDR Flux Kustomization in the
       central cdk8s chart once the radio hardware is set up at the new place.
 - [ ] **Set up offsite tofu-state backup** — the Proxmox-pinned `pg_dump` CronJob
@@ -120,7 +137,7 @@ editing a route.
       after the rotator is available. Separately decide whether bootstrap or session
       startup should make the newly minted token available before the rotator's Git
       commit/push and local re-source cycle.
-- [ ] Decouple wyrm2 from tofu: `module.wyrm2` in the same TF root as the cluster means
+- [ ] Decouple wyrm2 from tofu: `proxmox_virtual_environment_vm.wyrm2` in the same TF root as the cluster means
       any `tofu apply` risks rebooting wyrm2 (the machine running tofu). The `--exclude`
       flag is a workaround but error-prone. Options: separate TF root for wyrm2, or manage
       wyrm2 VM config purely via NixOS/Proxmox API (no terraform). See postmortem
@@ -157,28 +174,20 @@ editing a route.
       before retiring the local-CSV `gpu-monitor.nix` poller. `DCGM_FI_DEV_XID_ERRORS` is
       unsupported on these cards; Xid-79 events are captured through journal → Loki.
       Optional DCGM experimental-XID and per-GPU PCIe AER work are tracked in
-      `cluster/k8s/TODO.md` (see `debug/atlas/gpu_lockup_20260718_followups.md` #4).
-- [ ] **Roaming node DaemonSet problem** (high priority; recurs for any DaemonSet):
-      Automatic cleanup of stale NotReady roaming nodes remains open; options and
-      evidence are in <plans/offline_node_daemonset_health.md>.
+      `cluster/k8s/TODO.md` (see `debug/atlas/gpu_lockup_20260718/followups.md` #4).
+- [ ] Roaming laptops: resume and restrictive-NAT checks, then alert routing cleanup.
+      <plans/roaming_nodes.md>
 - [ ] Enable roaming-tolerant workloads on rugged (`grocy`, `props`/`props-registry`).
       `proxmox-proxy` likely belongs on `optiplex` rather than a roaming laptop —
       decide placement before moving it.
-- [ ] Fix Goldilocks VPA over-requesting memory on HIL pods. VPA `updateMode: Auto`
-      mutates pod requests on creation but old pods retain stale high values until
-      restarted. This caused grocy-sf to fail scheduling (97% memory requested on HIL
-      workers despite 65-78% actual usage). **Root cause**: Goldilocks auto-creates VPAs
-      with no resource policy, and VPA recommendations accumulate historical peaks.
-      **Proposed solution**: (1) Add `goldilocks.fairwinds.com/vpa-resource-policy`
-      annotations to all namespaces with memory min/max bounds (enforce via Kyverno).
-      (2) Switch VPA `updateMode` from `Auto` to `Initial` for non-critical workloads
-      so stale requests don't block scheduling — let pod restarts pick up new values
-      naturally. (3) Consider running the Kubernetes Descheduler (`k8s-sigs/descheduler`)
-      with `RemoveDuplicates` and `LowNodeUtilization` strategies to spread pods across
-      HIL workers and evict those with grossly inflated requests. Descheduler is the
-      right tool for _rebalancing_ after VPA shrinks requests, but the root fix is
-      bounding VPA recommendations via resource policies so they never balloon in the
-      first place.
+- [ ] Review Goldilocks VPA memory requests on HIL pods. The grocy-sf scheduling
+      incident recorded 97% of HIL worker memory requested despite 65–78% actual use.
+      Source now defaults `auto` VPA namespaces to `controlledValues: RequestsOnly`
+      (<../cdk8s/namespaces.py>), so VPA leaves manifest limits unchanged; it does not
+      bound memory requests. Review the workloads whose requests still threaten scheduling
+      and set evidence-based `minAllowed`/`maxAllowed` policies where useful.
+      Decide separately whether noncritical workloads should use `Initial`; consider a
+      descheduler only if measured post-right-sizing placement still needs rebalancing.
 - Loki + SeaweedFS S3 (MinIO retired 2026-05; Loki/Tempo/Mimir all point at the
   SeaweedFS S3 gateway on OVH):
   - [ ] **Host log capture**: Add durable Talos node-level log collection for
@@ -203,8 +212,8 @@ editing a route.
 - [ ] Proxy outpost HA: shared session storage (1 replica limit, sessions in `/dev/shm`)
 - [ ] Airlock OAuth: upgrade Google scopes (requires new operator consent) — `calendar`, `gmail.send`,
       `gmail.compose`, `drive`, `spreadsheets`
-- [ ] Airlock OAuth: add readonly scopes — Photos, Tasks, Slides, Forms
-- [ ] Airlock OAuth: reflect only access tokens (not refresh tokens) to consumer namespaces
+- [ ] Airlock OAuth: add readonly scopes — Photos and Forms (Tasks and Slides are already
+      configured in <../cdk8s/airlock.py>)
 - [ ] Proxmox: configure its native OIDC realm against Authentik and remove the Authentik
       forward-proxy provider. Retain the nginx transport relay for upstream TLS,
       reachability, and noVNC/xterm.js WebSockets unless Gateway API is separately proven
@@ -233,7 +242,7 @@ See <plans/file_sync_evaluation.md>.
 
 ### Kyverno GitOps Enforcement
 
-Deployed in Audit mode (`require-gitops` ClusterPolicy, 3 replicas).
+Deployed in Audit mode (`require-gitops` ValidatingPolicy, 3 admission-controller replicas).
 
 - [ ] Switch to `Enforce` after validation
 - [ ] Generic operator exclusion (skip resources with `ownerReferences`)
@@ -272,9 +281,8 @@ SPIRE disabled — times out on Talos bootstrap. Nebula provides inter-node encr
 
 ### Firewall Hardening
 
-Restrict K8s API (6443), Talos API (50000-50001), etcd (2379-2380), kubelet
-(10250), Nebula (4242), and VXLAN (8472) to admin IPs and inter-node CIDRs.
-Keep 80/443/53 public.
+Cilium host ingress policies cover the Talos nodes. Outstanding source-spoofing,
+IPv6 and public Kubernetes API work is tracked in Next Actions above.
 
 ### OpenTofu State Backend
 
@@ -316,10 +324,6 @@ Proxmox-only gap.)
       same OVH nodes as the databases, so losing SeaweedFS loses the backups too.
 - [ ] Verify Proxmox ZFS auto-snapshot schedule covers CNPG data directories
 
-### Velero PVC Backup
-
-Scheduled backups of PVCs (Forgejo, Loki, Postgres). No backup strategy currently.
-
 ### CiliumNetworkPolicy Rollout
 
 Most services lack network policies. Goal: default-deny per namespace.
@@ -331,38 +335,6 @@ Most services lack network policies. Goal: default-deny per namespace.
 **Priority 3 -- Remaining**:
 
 - [ ] Cert-Manager, Metrics Server, ESO webhook, Props, Nix cache
-
-### Scoped Historical Logs for `claude-sandbox`
-
-Agents in `claude-sandbox` can't reach Loki — the `ingress` CNP in `loki` only allows
-promtail/grafana/alloy/gatus/authentik, and Loki runs `auth_enabled: false` so the
-CNP is the entire access boundary. Without log access, post-mortems on dead pods
-(e.g. the 2026-05-24 `tana-mcp` livenessProbe kill) are limited to metrics +
-kubelet's short-lived previous-container buffer.
-
-Options, from cheapest to cleanest:
-
-- **A. Allowlist `claude-sandbox` on the `ingress` CNP in `loki`.** ~5 lines. Grants full
-  cluster Loki read; scoping relies on the agent querying only namespaces it has
-  business in (same trust model as `namespace-diagnostics-reader`).
-- **B. `loki-agent-proxy` deployment in `monitoring`.** nginx + njs/Lua that
-  rewrites incoming LogQL `query` params to inject `{namespace=~"<allowlist>"}`
-  before forwarding to `loki-read:3100`. CNP grants `claude-sandbox` → proxy only,
-  not Loki directly. Real per-namespace scoping. Mirrors existing precedent
-  (`tana-mcp` nginx whitelisting `/mcp` + `/health`, `activitywatch`'s `readonly`
-  proxy whitelisting `GET/POST /api/0/query`). Natural allowlist: the
-  `namespace-diagnostics-reader` and `logs-configmaps-reader` binding sets in
-  <agent_rbac.md>.
-- **C. Loki multi-tenancy.** Set `auth_enabled: true`, route per-namespace logs to
-  per-namespace tenants via Alloy/Promtail, grant tenant IDs. Touches every log
-  producer; almost certainly overkill.
-
-Grafana isn't a useful proxy here: OSS Grafana's Loki datasource has no
-label-level access controls (TeamLBAC is Enterprise-only), so routing through
-Grafana shifts the trust boundary without actually scoping access.
-
-Recommendation: **B** when log access starts mattering for routine triage; **A**
-as a stop-gap if the trust-the-agent model is acceptable.
 
 ### Pod Security Standards
 
@@ -407,13 +379,6 @@ fault can cascade.
 
 VPA deployed (`generated/vpa/`). Goldilocks auto-creates VPAs cluster-wide.
 Default mode "Off" (recommendation-only). Enable per namespace.
-
-**TODO**: Require explicit `goldilocks.fairwinds.com/vpa-resource-policy` annotations
-on all namespaces/deployments that use `updateMode: auto`. Without a policy:
-
-- VPA can recommend absurdly low CPU (e.g., 15m) that causes throttling.
-  Consider a Kyverno policy to enforce this cluster-wide. See airlock namespace
-  for working example (JSON format required, not YAML).
 
 CPU limits policy for cold-start-heavy workloads:
 <decisions.md> § "CPU limits policy (VPA)".
@@ -477,12 +442,9 @@ CNPG is 2-instance primary+standby. Low priority -- survives single-node failure
 
 - `BackendTLSPolicy` for internal HTTPS (blocked on [cilium#31352](https://github.com/cilium/cilium/issues/31352))
 - Nix cache signing key -> GitOps Terraform writing a SOPS secret
-- RWX shared storage: Longhorn NFS export (try first), NFS on Proxmox, JuiceFS, SeaweedFS
+- RWX shared storage: the longer-term goal in <plans/piraeus_production.md>
 
 ## Related Documentation
 
 - <bootstrap.md>
 - <troubleshooting.md>
-- <lessons_learned/2025_11_28_eso_password_generator_desync.md>
-
-**Monthly Cost**: OVH Kimsufi bare metal (3× KS-5 + 2× KS-GAME, HIL); refresh figure (was ~EUR64/mo on the retired Hetzner CPX31 fleet).

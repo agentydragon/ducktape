@@ -105,7 +105,7 @@ spec:
     initdb:
       database: cdviz
       owner: cdviz
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-minimal-trixie@sha256:e5fffed938c8b55b41d9a6a88a47424d46f90aa15d807aa60348b85ea5bd498f
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:84dec7a9ef8f378ce785742f66dd5659ebcae8674c062298e74d8d3672dfebab
   instances: 2
   managed:
     roles:
@@ -139,7 +139,7 @@ spec:
       isolationCheck:
         enabled: false
   storage:
-    size: 10Gi
+    size: 40Gi
     storageClass: piraeus-ssd-local
 ---
 apiVersion: postgresql.cnpg.io/v1

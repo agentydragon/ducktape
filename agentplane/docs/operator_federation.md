@@ -155,7 +155,7 @@ deployable defaults:
   token preserves the login token's subject. This is an identity-continuity invariant, not an
   operator authorization list.
 
-Set the Action Service's `operator_oidc` YAML key (or `AGENTPLANE_ACTIONS_OPERATOR_OIDC` JSON) to
+Set the Action Service's `operator_oidc` YAML key to
 the same `issuer`, `audience`, `jwks_uri`, and `token_profile` pins as the app's `target`. Authentik's target
 application policy decides who can obtain the target token; the Action Service does not maintain a
 second subject list.
@@ -179,8 +179,9 @@ The explicit `dex` profile permits this absence while still rejecting a supplied
 `azp`. Both profiles require RS256, a pinned issuer/JWKS, a single string audience equal to the
 configured client, a nonblank subject, and valid integral `iat`/`exp`. Multiple audiences and
 cross-client Dex grants are not supported. Authentik's required `azp` contract is unchanged,
-including for Haku and MCP enrollment callers. The shared implementation lives in
-[`finance/plaid/spend/oidc_principal.py`](../../finance/plaid/spend/oidc_principal.py).
+including for Haku and MCP enrollment callers. The profile logic lives in
+[`agentplane/identity/operator/verifier.go`](../identity/operator/verifier.go) for the Action Service and MCP edge,
+and in [`agentplane/app/internal/federation/verify.go`](../app/internal/federation/verify.go) for the app.
 
 To activate Dex, first deploy app and Action Service images supporting the profile, then set
 `login_token_profile`, `target.token_profile`, and Action Service `token_profile` to `dex` in
@@ -247,9 +248,9 @@ preserve this source contract or update and revalidate the subject mode.
    Kustomization; it contains only the two verification/federation JSON objects, **no target client
    secret, user list, or shared operator bearer**.
 2. Action Service depends on the Terraform layer and Reflector for the Secrets it consumes. It reads
-   `AGENTPLANE_ACTIONS_OPERATOR_OIDC` from the Git-owned ConfigMap and runs its embedded migrations
-   before serving requests or starting workers. The required ConfigMap reference keeps pods from
-   starting until the Actions Kustomization has delivered it. Reloader rolls both consumers when the
+   `operator_oidc` from its required, Git-owned YAML settings ConfigMap and runs its embedded
+   migrations before serving requests or starting workers. The required ConfigMap reference keeps
+   pods from starting until the Actions Kustomization has delivered it. Reloader rolls both consumers when the
    configuration changes.
 3. The app depends on the Action Service and retains its existing database, OIDC client, and session
    signing Secret. Its `action_federation` and static `oidc` settings come from the mounted
@@ -303,13 +304,13 @@ by L7 HTTP inspection of encrypted TLS. A different Gateway/DNS/L7-proxy setup r
 - `//cluster/validation:test_flux_build` and `:test_cluster_integration`: full offline Flux/Kustomize
   manifest rendering and dependency/health-check validation.
 - `//agentplane/app:test_settings`: application Settings environment parsing and OIDC source coexistence.
-- `//agentplane/action_service:config_test`: Go service Settings and catalog validation.
-- `//agentplane/action_service:integration_test`: Go startup, workload and MCP execution, and OAuth edge composition.
-- `//agentplane/app:test_action_api`, `//agentplane/action_service/api:unit_test`, and
-  `//agentplane/action_service/api:integration_test`: signed app-federation flows, Go operator-token
+- `//agentplane/action_service/cmd:config_test`: Go service Settings and catalog validation.
+- `//agentplane/action_service/cmd:integration_test`: Go startup, workload and MCP execution, and OAuth edge composition.
+- `//agentplane/app:test_action_api`, `//agentplane/action_service/internal/rpc:unit_test`, and
+  `//agentplane/action_service/internal/rpc:integration_test`: signed app-federation flows, Go operator-token
   claim verification, and operator-only Action Service admission.
-- `//util:test_oidc_principal`, `//agentplane/app/go/federation:unit_test`, and
-  `//agentplane/app/go/auth:session_integration_test`: strict shared verification, independently
+- `//agentplane/identity/operator:operator_test`, `//agentplane/app/internal/federation:unit_test`, and
+  `//agentplane/app/internal/auth:session_integration_test`: strict shared verification, independently
   selected login/target profiles, serialized login-token renewal, and the signed OIDC login/session
   lifecycle across replicas.
 
@@ -353,13 +354,13 @@ view as the submitting caller.
   callback on another replica, two operators with distinct subjects and no local subject mapping,
   logout replay rejection, wrong issuer/audience/expiry/subject rejection, real MCP single dispatch,
   and login-token renewal through the app, refused renewal included.
-- `//agentplane/app:test_auth_routes`: server-side PKCE/state, stable subject, idle and absolute
+- `//agentplane/app/internal/auth:session_integration_test`: server-side PKCE/state, stable subject, idle and absolute
   expiry, logout and strict same-origin mutations, rejected signed login claims/signatures, state/nonce mismatch, handle
-  rotation and callback replay, alongside the existing Kubernetes caller boundary.
-- `//agentplane/action_service/api:unit_test` verifies signed operator-token claims, including
+  rotation and callback replay; `//agentplane/app/internal/auth:unit_test` keeps the Kubernetes caller boundary.
+- `//agentplane/action_service/internal/rpc:unit_test` verifies signed operator-token claims, including
   arbitrary subjects and rejected issuer/audience/azp/expiry/subject/signature combinations;
-  `//agentplane/action_service/api:integration_test` verifies operator-only HTTP and RPC admission.
-- `//agentplane/action_service/store:store_integration_test` preserves nested credential-looking
+  `//agentplane/action_service/internal/rpc:integration_test` verifies operator-only HTTP and RPC admission.
+- `//agentplane/action_service/internal/store:store_integration_test` preserves nested credential-looking
   arguments and results identically for owner, operator, and service-reader projections; the API
   integration tests cover each principal's read scope and shared receipt.
 

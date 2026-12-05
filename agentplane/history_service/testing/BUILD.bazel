@@ -8,11 +8,18 @@ package(
 
 go_library(
     name = "integration_migrations",
-    srcs = ["integration_migrations.go"],
+    srcs = [
+        "integration_migrations.go",
+        "payload.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/testing",
     deps = [
-        "//agentplane/history_service/migrations",
+        "//agentplane/history_service/api/history:history_service_go_proto",
+        "//agentplane/history_service/internal/migrations",
+        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/testing/kubeapiserver",
         "//agentplane/testing/postgres",
+        "@com_github_google_uuid//:uuid",
     ],
 )
 
@@ -23,12 +30,12 @@ py_library(
         ":go_service",
         "//agentplane/testing:electric_role",
         "//devinfra/oci",
+        "//testing:container_logs",
+        "//testing:postgres",
+        "//testing:ryuk",
         "//third_party/containers:electric_1_8_1",
         "//third_party/containers:postgres_18",
-        "//third_party/containers:ryuk",
         "//util:db_url",
-        "//util/testing:container_logs",
-        "//util/testing:postgres",
         "@pypi//httpx",
         "@pypi//psycopg",
         "@pypi//sqlalchemy",
@@ -42,18 +49,28 @@ py_library(
     srcs = ["fixtures.py"],
     visibility = [
         "//agentplane/app:__pkg__",
+        "//agentplane/app/browser:__pkg__",
+        "//agentplane/app/testing:__pkg__",
         "//agentplane/env/e2e:__pkg__",
         "//agentplane/history_service/fold:__pkg__",
-        "//agentplane/runner_gateway:__pkg__",
+        "//agentplane/sampler:__pkg__",
+        "//agentplane/session_dispatcher:__pkg__",
+        "//agentplane/testing:__pkg__",
         "//agentplane/x/runner_layering:__pkg__",
     ],
     deps = [
         ":go_service",
         ":history",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:fixtures",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/testing:certificate_crd",
         "//agentplane/testing:electric_role",
         "//agentplane/testing:kubernetes_apiserver",
-        "//util/testing:postgres",
+        "//testing:postgres",
         "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pyyaml",
     ],
 )
 
@@ -67,8 +84,10 @@ py_library(
         "//agentplane:sandbox_resource",
         "//agentplane:subjects",
         "//agentplane/history_service:channels",
-        "//agentplane/history_service:history_service_pb2",
+        "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/history_service/fold:models",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:kubernetes_apiserver",
@@ -83,7 +102,7 @@ py_library(
     name = "protojson",
     srcs = ["protojson.py"],
     deps = [
-        "//agentplane/history_service:history_service_pb2",
+        "//agentplane/history_service/api/history:history_service_pb2",
         "@pypi//protobuf",
     ],
 )
@@ -94,7 +113,7 @@ py_test(
     deps = [
         ":protojson",
         "//:conftest",
-        "//agentplane/history_service:history_service_pb2",
+        "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/proto:command_pb2",
         "@pypi//protobuf",
         "@pypi//pytest",
@@ -106,7 +125,18 @@ py_library(
     name = "unstored_ranges",
     srcs = ["unstored_ranges.py"],
     deps = [
-        "//agentplane/history_service:history_service_pb2",
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "session_events",
+    srcs = ["session_events.py"],
+    deps = [
+        ":unstored_ranges",
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/proto:event_log_pb2",
         "@pypi//protobuf",
     ],
 )
@@ -114,23 +144,49 @@ py_library(
 py_library(
     name = "go_service",
     srcs = ["go_service.py"],
-    data = ["//agentplane/history_service:history-service"],
+    data = ["//agentplane/history_service/cmd:history-service"],
     deps = [
         "//agentplane:subjects",
         "//agentplane/grpc:calls",
         "//agentplane/history_service:client",
-        "//agentplane/history_service:history_service_pb2",
-        "//agentplane/history_service:session_ingress_pb2",
-        "//agentplane/history_service:session_ingress_pb2_grpc",
+        "//agentplane/history_service:settings",
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/api/ingress:session_ingress_pb2",
+        "//agentplane/history_service/api/ingress:session_ingress_pb2_grpc",
+        "//agentplane/identity/auth:listener",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:go_process",
         "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:tls",
+        "//devinfra/testing:undeclared_outputs",
+        "//testing:postgres",
         "//util:db_url",
         "//util:net",
-        "//util/testing:postgres",
+        "@pypi//grpcio",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//protobuf",
+        "@pypi//pyyaml",
+        "@pypi//tenacity",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "go_service_test",
+    srcs = ["go_service_test.py"],
+    deps = [
+        ":go_service",
+        "//:conftest",
+        "//agentplane/grpc:calls",
+        "//agentplane/history_service:client",
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/proto:session_pb2",
         "@pypi//grpcio",
         "@pypi//protobuf",
-        "@rules_python//python/runfiles",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )

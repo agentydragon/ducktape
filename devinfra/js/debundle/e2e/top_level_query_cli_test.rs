@@ -1,6 +1,7 @@
 //! Query the artifacts emitted from real JS/spec inputs, through the CLI.
 
 use debundle_e2e_graph_support::GraphFixture;
+use debundle_e2e_support::process;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -132,11 +133,7 @@ fn inspect_source_declarator_selection_bounds_output_and_rejects_ambiguous_names
         "--format",
         "json",
     ]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    process::assert_success(&out);
     assert!(out.stdout.len() <= 1200, "{} bytes", out.stdout.len());
     let bounded: Value = serde_json::from_slice(&out.stdout).unwrap();
     let statement = &bounded["files"][0]["statements"][0];
@@ -219,11 +216,7 @@ fn inspect_source_unit_id_does_not_read_the_current_module_tree() {
         "--format",
         "json",
     ]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    process::assert_success(&out);
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(
         report["files"][0]["statements"][0]["source"],
@@ -305,11 +298,7 @@ fn inspect_source_bounds_long_lines_and_serialized_output() {
         "--format",
         "json",
     ]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    process::assert_success(&out);
     assert!(out.stdout.len() <= 1200, "{} bytes", out.stdout.len());
     let bounded: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(bounded["files"][0]["statements"][0]["index"], 0);
@@ -330,11 +319,7 @@ fn inspect_source_bounds_long_lines_and_serialized_output() {
         "--format",
         "text",
     ]);
-    assert!(
-        text.status.success(),
-        "{}",
-        String::from_utf8_lossy(&text.stderr)
-    );
+    process::assert_success(&text);
     assert!(text.stdout.len() <= 1200, "{} bytes", text.stdout.len());
     assert!(String::from_utf8_lossy(&text.stdout).contains("body[0] bytes="));
 }
@@ -387,17 +372,13 @@ fn inspect_source_rejects_stale_graph_source_and_old_command() {
 }
 
 #[test]
-fn atoms_summary_and_proposals_describe_the_real_graph() {
+fn atoms_summary_describes_the_real_graph() {
     let fixture = fixture();
     let atoms = fixture.json(&["atoms"]);
     assert_eq!(atoms["atomic_groups"].as_array().unwrap().len(), 2);
     let summary = fixture.json(&["graph-summary"]);
     assert_eq!(summary["source_unit_count"], 2);
     assert_eq!(summary["atomic_group_count"], 2);
-    assert!(summary.get("proposal_count").is_none());
-    assert!(summary.get("diagnostic_count").is_none());
-    let proposals = fixture.json(&["modules", "propose", "--size-cap-lines", "10000"]);
-    assert!(!proposals["proposals"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -483,7 +464,7 @@ fn source_match_claims_combine_with_members() {
 }
 
 #[test]
-fn anonymous_only_module_path_dispatches_before_proposal_prefix() {
+fn anonymous_only_module_path_dispatches_as_a_module_id() {
     let fixture = GraphFixture::new(
         "console.log(\"task\");\n",
         &[(
@@ -520,44 +501,6 @@ fn anonymous_only_module_path_dispatches_before_proposal_prefix() {
 }
 
 #[test]
-fn duplicate_anonymous_statements_are_advisory_not_landable_proposals() {
-    let fixture = GraphFixture::new("console.log(\"task\");\nconsole.log(\"task\");\n", &[]);
-    let report = fixture.json(&["modules", "propose", "--size-cap-lines", "10000"]);
-    let proposals = report["proposals"].as_array().unwrap();
-    // Real sequencing edges may group both statements into one proposal.
-    // Whichever assignment the heuristic chooses, neither ambiguous source_unit is
-    // addressable by a unique selector, and no containing proposal is landable.
-    let mut unaddressable: Vec<_> = proposals
-        .iter()
-        .flat_map(|p| {
-            p["unaddressable_anonymous_source_unit_ids"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|id| id.as_str().unwrap())
-        })
-        .collect();
-    unaddressable.sort_unstable();
-    assert_eq!(unaddressable, ["unit:0", "unit:1"]);
-    assert!(proposals.iter().all(|p| p["landable_today"] == false));
-}
-
-#[test]
-fn stale_proposal_and_diagnostic_ids_report_their_kind_and_recovery_command() {
-    let fixture = fixture();
-    for (id, kind) in [
-        ("auto_partition_0499", "proposal"),
-        ("diagnostic:size_cap_0001", "diagnostic"),
-    ] {
-        let out = fixture.command(&["inspect-source", "--id", id]);
-        assert!(!out.status.success());
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.contains(&format!("{kind} id {id:?}")), "{stderr}");
-        assert!(stderr.contains("debundle modules propose"), "{stderr}");
-    }
-}
-
-#[test]
 fn describe_text_includes_binding_home_module_paths() {
     let fixture = GraphFixture::new(
         "const a = 1; console.log(a);",
@@ -567,11 +510,7 @@ fn describe_text_includes_binding_home_module_paths() {
         )],
     );
     let out = fixture.command(&["describe", "a", "--format", "text"]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    process::assert_success(&out);
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("runtime/plugins"), "{text}");
     let report = fixture.json(&["describe", "a"]);
@@ -590,16 +529,6 @@ fn module_home_fixture() -> GraphFixture {
             "members: [{name: Middle, selector: {binding: {name: middle}}}]\n",
         )],
     )
-}
-
-/// The string at `field` of every element of `report[key]`.
-fn field_of_each<'a>(report: &'a Value, key: &str, field: &str) -> Vec<&'a str> {
-    report[key]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| item[field].as_str().unwrap())
-        .collect()
 }
 
 fn atomic_group_bindings(report: &Value) -> Vec<&str> {
@@ -651,60 +580,6 @@ fn atoms_filters_residual_and_renamed_atomic_groups_and_groups_them_by_destinati
             .any(|ids| **ids == json!(["atomic:0", "atomic:1", "atomic:3"])),
         "{groups:?}"
     );
-}
-
-#[test]
-fn coverage_matches_proposals_to_module_claims_only_on_request() {
-    let fixture = module_home_fixture();
-    let row = |report: &Value, path: &str| {
-        report["rows"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["path"] == path)
-            .unwrap_or_else(|| panic!("no {path} row in {report}"))
-            .clone()
-    };
-
-    let plain = fixture.json(&["coverage"]);
-    assert_eq!(field_of_each(&plain, "rows", "path"), ["home/middle"]);
-    assert!(
-        row(&plain, "home/middle")
-            .get("matching_proposal_ids")
-            .is_none()
-    );
-
-    let proposed = fixture.json(&["coverage", "--include-proposals"]);
-    assert_eq!(
-        row(&proposed, "home/middle")["matching_proposal_ids"],
-        json!([])
-    );
-}
-
-#[test]
-fn describe_joins_graph_and_spec_context_and_runs_the_proposer_only_on_request() {
-    let fixture = module_home_fixture();
-    let report = fixture.json(&["describe", "primary"]);
-    assert_eq!(report["source_unit_ids"], json!(["unit:0"]));
-    assert_eq!(
-        field_of_each(&report, "incoming_edges", "source"),
-        ["unit:1", "unit:3"]
-    );
-    assert_eq!(
-        field_of_each(&report, "neighbor_source_units", "id"),
-        ["unit:1", "unit:3"]
-    );
-    assert_eq!(report["binding_homes"], json!([]));
-    assert_eq!(report["atomic_groups"][0]["id"], "atomic:0");
-    assert!(report.get("module_proposals").is_none());
-    assert!(report.get("module_proposal_diagnostics").is_none());
-
-    let report = fixture.json(&["describe", "primary", "--include-proposals"]);
-    assert_eq!(
-        report["module_proposals"][0]["proposed_module_id"],
-        "auto_partition_0000"
-    );
-    assert!(report["module_proposal_diagnostics"].is_array());
 }
 
 #[test]
@@ -984,22 +859,46 @@ fn inspect_source_context_is_clamped_to_the_source_file() {
 }
 
 #[test]
-fn modules_propose_limit_keeps_a_prefix_and_reports_the_total() {
-    let fixture = module_home_fixture();
-    // A one-line cap keeps the three residual owners in separate proposals.
-    let args = ["modules", "propose", "--size-cap-lines", "1"];
-    let all = fixture.json(&args);
-    assert_eq!(all["proposals"].as_array().unwrap().len(), 3);
-    assert!(all.get("limits").is_none());
-
-    let mut limited_args = args.to_vec();
-    limited_args.extend(["--limit", "1"]);
-    let limited = fixture.json(&limited_args);
-    assert_eq!(limited["proposals"], json!([all["proposals"][0].clone()]));
-    assert_eq!(limited["proposals"][0]["landable_today"], true);
-    assert_eq!(limited["limits"]["limit"], 1);
-    assert_eq!(
-        limited["limits"]["sections"]["proposals"],
-        json!({"total": 3, "emitted": 1, "truncated": true})
+fn modules_propose_searches_unseeded_residuals_and_accepts_reviewed_scope() {
+    let fixture = GraphFixture::new(
+        "const anchor = 1;\nconst dep = 2;\nconst consumer = dep + 1;\nconsole.log(anchor, consumer);\n",
+        &[(
+            "home.yaml",
+            "members: [{selector: {binding: {name: anchor}}}]\n",
+        )],
     );
+
+    let tree_config = fixture.root().join("spec_config.yaml");
+    let result = fixture.json(&[
+        "modules",
+        "propose",
+        "--tree-config",
+        tree_config.to_str().unwrap(),
+    ]);
+    assert_eq!(result["status"], "found", "{result}");
+    assert!(result["plan"].is_object(), "{result}");
+    assert!(result["residual_units_extracted"].as_u64().unwrap() > 0);
+
+    let [consumer, dep] = fixture.source_units_for_bindings(["consumer", "dep"]);
+    let only_units = fixture.root().join("only-units.json");
+    fs::write(
+        &only_units,
+        serde_json::to_vec(&json!([consumer.clone(), dep])).unwrap(),
+    )
+    .unwrap();
+    let only_units = only_units.to_str().unwrap();
+    let scoped = fixture.json(&[
+        "modules",
+        "propose",
+        "--tree-config",
+        tree_config.to_str().unwrap(),
+        "--into",
+        "scoped",
+        "--only-units",
+        only_units,
+        "--require",
+        &consumer,
+    ]);
+    assert_eq!(scoped["status"], "found", "{scoped}");
+    assert_eq!(scoped["residual_units_extracted"], 2);
 }

@@ -9,23 +9,26 @@ import (
 
 	cachepb "github.com/buildbuddy-io/buildbuddy/proto/cache"
 	executionpb "github.com/buildbuddy-io/buildbuddy/proto/execution_stats"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 func executionCmd() *cobra.Command {
+	var runner bool
 	cmd := &cobra.Command{
 		Use:   "execution <invocation-id>",
 		Short: "List executions for an invocation (default), or use subcommands",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-			defer c.close()
+		Long: "List an invocation's executions with a runner summary (warm: resumed VM snapshot and its " +
+			"age, or reused runner task number; cold; executor host) and worker phase timings. " +
+			"--runner prints the full Firecracker VMMetadata and ExecutionAuxiliaryMetadata.",
+		Args: cobra.ExactArgs(1),
+		RunE: withClient(func(c *client, args []string) error {
 			req := &executionpb.GetExecutionRequest{
 				ExecutionLookup: &executionpb.ExecutionLookup{
 					InvocationId: args[0],
 				},
+				// Runner metadata only travels in the cached ExecuteResponse.
+				InlineExecuteResponse: true,
 			}
 			resp, err := c.rpc.GetExecution(context.Background(), req)
 			if err != nil {
@@ -34,22 +37,60 @@ func executionCmd() *cobra.Command {
 			if jsonOutput {
 				return printProtoJSON(resp)
 			}
+			if runner {
+				return printExecutionRunners(resp.GetExecution())
+			}
 			t := newTable()
-			t.header("EXECUTION", "STAGE", "STATUS")
+			t.header("EXECUTION", "MNEMONIC", "TARGET", "STAGE", "STATUS", "RUNNER", "PHASES")
 			for _, ex := range resp.GetExecution() {
 				status := "OK"
 				if s := ex.GetStatus(); s != nil && s.GetCode() != 0 {
 					status = fmt.Sprintf("code=%d %s", s.GetCode(), s.GetMessage())
 				}
-				t.row(ex.GetExecutionId(), ex.GetStage().String(), status)
+				r, err := runnerMetadata(ex)
+				if err != nil {
+					return err
+				}
+				md := ex.GetExecutedActionMetadata()
+				t.row(ex.GetExecutionId(), ex.GetActionMnemonic(), ex.GetTargetLabel(), ex.GetStage().String(),
+					status, r.summary(md), phases(md))
 			}
 			t.flush()
 			return nil
-		},
+		}),
 	}
+	cmd.Flags().BoolVar(&runner, "runner", false, "Print each execution's full runner metadata")
 	cmd.AddCommand(executionSearchCmd())
 	cmd.AddCommand(executionFilesCmd())
+	cmd.AddCommand(executionWaitCmd())
 	return cmd
+}
+
+func printExecutionRunners(executions []*executionpb.Execution) error {
+	for _, ex := range executions {
+		r, err := runnerMetadata(ex)
+		if err != nil {
+			return err
+		}
+		md := ex.GetExecutedActionMetadata()
+		fmt.Printf("%s %s %s\n  %s | %s\n", ex.GetExecutionId(), ex.GetActionMnemonic(), ex.GetTargetLabel(),
+			r.summary(md), phases(md))
+		var messages []proto.Message
+		if r.vm != nil {
+			messages = append(messages, r.vm)
+		}
+		if r.aux != nil {
+			messages = append(messages, r.aux)
+		}
+		for _, m := range messages {
+			b, err := protojson.MarshalOptions{Multiline: true, Indent: "  "}.Marshal(m)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("%s\n", b)
+		}
+	}
+	return nil
 }
 
 func executionSearchCmd() *cobra.Command {
@@ -58,12 +99,8 @@ func executionSearchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "search",
 		Short: "Search remote executions across invocations",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-			defer c.close()
+		RunE: withClient(func(c *client, _ []string) error {
+			var err error
 			if repo == "" {
 				repo, err = detectRepoURL()
 				if err != nil {
@@ -96,7 +133,7 @@ func executionSearchCmd() *cobra.Command {
 			}
 			t.flush()
 			return nil
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&repo, "repo", "", "Repository URL (default: auto-detect from git)")
 	cmd.Flags().Int32Var(&count, "count", 20, "Number of results to return")
@@ -113,12 +150,7 @@ func executionFilesCmd() *cobra.Command {
 			"than the 100-page safety limit. The execution ID is the one shown by " +
 			"`bbapi execution <invocation-id>`.",
 		Args: cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, args []string) error {
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-			defer c.close()
+		RunE: withClient(func(c *client, args []string) error {
 			out := &cachepb.GetExecutionDownloadsResponse{}
 			var pageToken string
 			for i := 0; i < 100; i++ { // bound pagination as a safety cap
@@ -158,7 +190,7 @@ func executionFilesCmd() *cobra.Command {
 			}
 			t.flush()
 			return nil
-		},
+		}),
 	}
 	cmd.Flags().Int32Var(&pageSize, "page-size", 0, "Results per page (0 = server default)")
 	return cmd

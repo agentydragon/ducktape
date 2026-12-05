@@ -12,14 +12,11 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
 - [Action Service](action_service/README.md): ActionRequests, Decisions, auto-approval policies,
   upstream MCP execution and the gRPC/HTTP APIs used by the MCP edge.
 - [MCP edge](mcp_edge/README.md): external Connection/OAuth authority and `/mcp`; forwards authenticated Actions calls over gRPC.
-- [Runner Gateway](runner_gateway/README.md): one process providing runner state observation,
-  authorized live Runner proxy, [Session Dispatcher](runner_gateway/dispatcher/README.md) durable queue,
-  and `EnvironmentService` inventory (`ListEnvironments`, `WatchEnvironments`, immediate
-  `GetEnvironment`, current-state `WatchEnvironment`), Sandbox creation/templates/management,
-  and explicit resume through shared lifecycle machinery.
-  New serving Pods run the queue migration before starting ([deployment](runner_gateway/README.md#deployment)).
+- [Sessions](session_dispatcher/README.md) durably admits and delivers Session commands, serves
+  activity watches and Session mailboxes, and applies automatic wake policy for delivery. See
+  [deployment and schema migrations](session_dispatcher/README.md#deployment).
 - [History Service](history_service/README.md): retained Session history, read by the
-  integration app and the Notification service.
+  integration app and other authorized clients.
 - [Environment Runtime](env/README.md) and [native drivers](native/README.md): manage the Sandbox
   environment and run Claude Code or Codex through Runtime, which journals Session activity;
   Runtime delivers those journals to History.
@@ -28,10 +25,13 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
 - [Egress proxy](egress/README.md): authenticates sandbox workloads and substitutes credentials.
 - [Policy Controller](policy_controller/README.md): expires `PolicyBinding`s and keeps the
   RoleBindings they grant.
-- [Sandbox Controller](sandbox_controller/README.md): reconciles `Sandbox` into its ServiceAccount,
-  `PolicyBinding`, state PVC and Pods or a KubeVirt VM.
+- The [Sandbox Controller](environments/README.md) reconciles `Sandbox` Identity credentials,
+  retained state PVCs, and Pods or KubeVirt VMs. It serves EnvironmentService for inventory,
+  creation, management, and explicit resume on every replica. See
+  [deployment and runtime settings](environments/README.md#running).
 - [LLM ingress](llm_ingress/README.md): authenticated hop in front of LiteLLM.
-- [Notification service](notification_service/README.md): subscriptions and session inboxes.
+- [Notification service](notification_service/README.md): provider subscriptions, source
+  processing and event appends to Session mailboxes.
 - [Indexing](x/indexing/README.md): Git semantic search.
 - [Integration app](app/README.md): the human-facing frontend over the services above, and a
   client of them. Its static browser shell has a separate [frontend image](app/frontend/serving/README.md).
@@ -41,15 +41,25 @@ and its [Pipe CRD](https://github.com/tg123/sshpiper/blob/v1.6.1/plugin/kubernet
 The cluster is configured to retain that CRD through a [non-pruning Flux Kustomization](../cluster/cdk8s/sshpiper_crds/flux_kustomizations.py);
 this does not imply an SSH proxy is currently deployed.
 
-The opt-in [central code-mode sampler](central_sampler/README.md) keeps sampling, JavaScript
+The opt-in [Sampler](sampler/README.md) keeps sampling, JavaScript
 and continuation in a separate service and database; the Sandbox supplies only its executor.
 Wrapped Codex and Claude continue to sample and execute inside their Sandbox. Staging enables the
 optional cdk8s sampler with shared Responses routes and a separate direct-API selection. Existing
 native Sessions retain their harness. The sampler selects direct Anthropic Messages API routes
 independently; those direct models are not offered by the Codex or Claude harnesses. Responses calls
-use LLM ingress with the projected workload token, while Anthropic calls use a separate mounted API
-key and a host-pinned Cilium egress rule. The [k3s sampler scenarios](system_tests/README.md#central-sampler)
-use the same workload construct, including its database migration and projected service-account credentials.
+use LLM ingress with the sampler service SVID and typed Identity/Session delegation. Anthropic calls
+use a separate mounted API key and a host-pinned Cilium egress rule. The [k3s sampler scenarios](system_tests/README.md#central-sampler)
+use the same workload construct, including its database migration and service SVIDs.
+
+The Dispatcher watches the sampler's HarnessHost as well as delivering central Session commands.
+One leased watch supplies current central activity; stream loss or lease expiry reads Unknown.
+
+```mermaid
+flowchart LR
+    browser[App browser] -->|plain HTTP proxy: WatchSessions| app[Integration app]
+    app -->|App SVID mTLS: WatchSessions + archive GetSession| dispatcher[Session Dispatcher]
+    dispatcher -->|Sessions SVID mTLS; commands + HarnessHost WatchSessions| sampler[Central sampler]
+```
 
 ## Go service images
 
@@ -60,7 +70,8 @@ bundle add `//third_party/debian_slim:cacerts`. Environment Runtime uses the env
 
 ## System overview
 
-Service boundaries and traffic are independent of environment or replica layout. The [system overview](docs/system_overview.md#system-overview) shows deployed services, traffic, database ownership and focused per-path diagrams.
+The [system overview](docs/system_overview.md#system-overview) shows service boundaries, traffic,
+database ownership, and rollout routing, with focused diagrams for each path.
 
 ## Implemented contracts
 

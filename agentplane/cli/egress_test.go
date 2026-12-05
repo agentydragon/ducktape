@@ -1,13 +1,15 @@
-package main
+package cli
 
 import (
 	"context"
 	"fmt"
-	"net"
 	"strings"
 	"testing"
 
-	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/egress_rulespb"
+	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -56,13 +58,17 @@ func TestRulesTextShowsHowToPresentTheCredential(t *testing.T) {
 			"Authorization: Bearer agentplane-credential-test-credential  or  X-Test-Key: agentplane-credential-test-credential",
 		},
 		{
-			"a method from a newer service is named", `[{"method":"METHOD_FUTURE"}]`,
-			"METHOD_FUTURE agentplane-credential-test-credential (see --json)",
+			"a method from a newer service is named", `[{"method":99}]`,
+			"99 agentplane-credential-test-credential (see --json)",
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			stdout, err := rulesText([]byte(rulesWith(tc.targets)))
+			rules := &egressrulespb.GetRulesResponse{}
+			if err := protojson.Unmarshal([]byte(rulesWith(tc.targets)), rules); err != nil {
+				t.Fatal(err)
+			}
+			stdout, err := rulesText(rules)
 			want := "subject test-ns/test-sandbox\n" + rule + tc.want + "  d\n" + openRule
 			if err != nil || strings.TrimSpace(stdout) != want {
 				t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
@@ -72,8 +78,11 @@ func TestRulesTextShowsHowToPresentTheCredential(t *testing.T) {
 }
 
 func TestRulesTextNamesAnIdentityCaller(t *testing.T) {
-	stdout, err := rulesText([]byte(`{"identity":{"name":"test-agent"},"policies":[{"name":"test-policy","rules":[{"hosts":["open.example.test"]}]}]}`))
-	if want := "identity test-agent\ntest-policy  open.example.test  *  *"; err != nil || strings.TrimSpace(stdout) != want {
+	stdout, err := rulesText(&egressrulespb.GetRulesResponse{
+		Caller:   &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: "test-agent", Uid: "test-uid"}},
+		Policies: []*egressrulespb.Policy{{Name: "test-policy", Rules: []*egressrulespb.Rule{{Hosts: []string{"open.example.test"}}}}},
+	})
+	if want := "identity  test-agent  test-uid\ntest-policy  open.example.test  *  *"; err != nil || strings.TrimSpace(stdout) != want {
 		t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
 	}
 }
@@ -97,16 +106,11 @@ func newEgressFake(t *testing.T) (*egressFake, string) {
 	for _, variable := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
 		t.Setenv(variable, "")
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	server := grpc.NewServer()
 	fake := &egressFake{response: &egressrulespb.GetRulesResponse{}}
 	egressrulespb.RegisterEgressRulesServer(server, fake)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() { server.Stop(); _ = listener.Close() })
-	return fake, "http://" + listener.Addr().String()
+	address := grpcserver.Serve(t, server)
+	return fake, "http://" + address
 }
 
 func TestEgressRulesUsesGRPCAndDisplaysTheResponse(t *testing.T) {
@@ -129,7 +133,7 @@ func TestEgressRulesUsesGRPCAndDisplaysTheResponse(t *testing.T) {
 	}
 	fake.err = status.Error(codes.PermissionDenied, "refused")
 	code, _, _ = invoke(egressEnv(endpoint), "egress", "rules")
-	if code != exitRefused {
+	if code != invocation.ExitRefused {
 		t.Errorf("refusal exit %d", code)
 	}
 }

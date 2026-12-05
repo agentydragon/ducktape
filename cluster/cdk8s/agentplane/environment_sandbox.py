@@ -1,14 +1,14 @@
 """The runner's boxes, behind the egress path every agentplane box shares (sandbox_pod.py): the
-runner SandboxTemplate (agentplane/sandbox_controller), which adds the harness runner and a state
+runner SandboxTemplate (agentplane/environments), which adds the harness runner and a state
 volume, and the fence its Pods share. Each deployment names and images its own Pod execution
 environments: a `EnvironmentSandboxTemplate` takes the SandboxTemplate name it offers and the image it runs, and
 a deployment adds as many as it offers (staging one, on the ducktape tools image; the k3s fixture one,
 on an image of its own). Every one of them shares this module's fence, which selects Pods by label.
 
-A runner template names no ServiceAccount, and the environment creates none for them: the Sandbox
-controller runs every Sandbox's Pod as the Sandbox's own account, which it owns and creates before
-the Pod (agentplane/sandbox_controller/identity.go), so an account named in a template is never
-used and would only invite the assumption that runner Pods share one.
+A runner template names no ServiceAccount, and the environment creates none for it. The Sandbox
+controller runs each Pod as the namespace's default account with token automount disabled, so a
+template cannot give a Sandbox a ServiceAccount identity; its explicit projected volumes are the
+workload's credentials.
 
 The templates' container images carry the same `unset` placeholder tag as the app's Deployment:
 kustomize's `images:` transformer patches by image name across every resource in the Kustomization,
@@ -17,49 +17,56 @@ so image-pins/ covers them too.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
 
-from cdk8s import ApiObject, ApiObjectMetadata, JsonPatch
+from agentplane_sandboxtemplate_crds.works.allegedly.agentplane import (
+    SandboxTemplate,
+    SandboxTemplateSpec,
+    SandboxTemplateSpecWorkspaceVolumeLayoutType,
+)
+from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ConfigMap, k8s
 from constructs import Construct
 
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.egress import sidecar_config
+from agentplane.egress.platform_routes import PLATFORM_ROUTES_LISTEN_ADDRESS
 from agentplane.env import config as configuration
 from agentplane.env.config import (
     CONFIG_FILE,
     LAUNCH_FILE,
+    CodexConfigValue,
     CodexReadiness,
+    CompanionExecutorOwner,
     Configuration,
-    ContainerExecutor,
     Endpoint,
     EnvironmentRuntimeControl,
+    Executor,
     Harness,
-    PodEnvironment,
+    PID1Environment,
     SVIDEndpoint,
 )
-from agentplane.environment_runtime_transport.config import HISTORY_SERVICE_URI, MTLS, TLS
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI, MTLS, TLS
 from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.session_instructions.platform_instructions import SessionRuntime
-from cluster.cdk8s import cilium
+from cluster.cdk8s import cilium, piraeus_storage
 from cluster.cdk8s.agentplane import (
     egress,
-    environment_firecracker,
+    environment_service,
     environment_vm,
     history_service,
-    launcher_relay,
     llm_ingress,
     platform_routes,
-    runner_gateway,
     sandbox_pod,
     telemetry,
+    template_storage,
     workload_routes,
 )
+from cluster.cdk8s.agentplane.codex_config import codex_config
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy, isolate_ingress
 from cluster.cdk8s.service_ref import Pods
 from cluster.cdk8s.settings_file import SettingsFile
@@ -68,13 +75,12 @@ from cluster.cdk8s.settings_file import SettingsFile
 NAME = "environment-tools"
 _POD_LABEL_NAME = "agentplane-environment-runtime"
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
-_STORAGE_CLASS = "piraeus-hdd-local"
 _LABELS = {"app.kubernetes.io/name": _POD_LABEL_NAME}
+ENVIRONMENT_RUNTIME_LABELS = {**_LABELS, **telemetry.EMITTER_ENVIRONMENT_RUNTIME_CLASS_LABELS}
 ENVIRONMENT_RUNTIME_SERVICE_PORT = 9090
 _ENVIRONMENT_RUNTIME_TLS_PATH = "/run/agentplane/environment-runtime-tls"
 # Shared by the Runner configuration, its container volumeMount, and the
 # SandboxTemplate's state volume -- all three must name the same volume.
-_STATE_VOLUME_NAME = "state"
 # The environment disk image's `bin/` (//agentplane/env/images:disk_image): Environment Runtime,
 # Runtime, Execution Service and `agentplane`, mounted read-only the way the VM guest mounts its
 # erofs. Runtime is Pod PID 1; the Execution Service companion gets a separate PID namespace.
@@ -83,7 +89,6 @@ _ENVIRONMENT_DIR = "/run/agentplane/environment"
 _ENVIRONMENT_RUNTIME_BINARY = f"{_ENVIRONMENT_DIR}/bin/agentplane-environment-runtime"
 _EXECUTION_SERVICE_BINARY = f"{_ENVIRONMENT_DIR}/bin/agentplane-execution-service"
 _STATE_DIR = "/state"
-_WORKSPACE_VOLUME_NAME = "workspace"
 _WORKSPACE_DIR = WORKSPACE_ROOT
 _HOME_VOLUME_NAME = "home"
 _HOME_DIR = "/home/runner"
@@ -137,167 +142,6 @@ def pods(namespace: str) -> Pods:
     return Pods(namespace=namespace, labels=tuple(_LABELS.items()))
 
 
-def workspace_volume_spec(
-    state_volume: dict[str, Any],
-    *,
-    layout_type: Literal["DirectoryTree", "RawDiskImage", "BlockFilesystem"],
-    storage_class: str | None = None,
-) -> dict[str, Any]:
-    """The workspace claim follows the state claim, with layout-derived volume mode and optional class."""
-    layout: dict[str, str] = {"type": layout_type}
-    if layout_type != "DirectoryTree":
-        layout["filesystem"] = "ext4"
-    claim = {**state_volume["claim"], "volumeMode": "Block" if layout_type == "BlockFilesystem" else "Filesystem"}
-    if storage_class is not None:
-        if not storage_class:
-            raise ValueError("storage_class cannot be empty")
-        claim["storageClassName"] = storage_class
-    return {"name": _WORKSPACE_VOLUME_NAME, "claim": claim, "layout": layout}
-
-
-class EnvironmentSandbox(Construct):
-    """The environment's Pod execution environment, plus the VM template and relay when enabled. Fleet
-    network and route fences are added separately. A VM workspace can name a distinct class when its
-    Block claim needs a different provisioner from the state filesystem. A hermetic fixture with no
-    trace collector can disable the Pod runner and sidecar SDKs without changing the VM guest."""
-
-    def __init__(
-        self,
-        scope: Construct,
-        id: str,
-        env: Environment,
-        *,
-        name: str,
-        image: str,
-        key_files: Sequence[KeyFile] = (),
-        vm_workspace_storage_class: str | None = None,
-        storage_class: str = _STORAGE_CLASS,
-        environment_runtime_resources: k8s.ResourceRequirements | None = None,
-        executor_resources: k8s.ResourceRequirements | None = None,
-        sidecar_resources: k8s.ResourceRequirements | None = None,
-        image_pull_secret_name: str | None = sandbox_pod.SECRET_NAME,
-        trust_mounts: Sequence[k8s.VolumeMount] | None = None,
-        session_reconcile_concurrency: int | None = None,
-        pod_codex_readiness: CodexReadiness | None = None,
-        vm_codex_readiness: CodexReadiness | None = None,
-        disable_otel_sdk: bool = False,
-    ) -> None:
-        super().__init__(scope, id)
-        if vm_workspace_storage_class is not None:
-            if not vm_workspace_storage_class:
-                raise ValueError("vm_workspace_storage_class cannot be empty")
-            if not env.vm_sandboxes:
-                raise ValueError("vm_workspace_storage_class requires vm_sandboxes")
-        self.env = env
-        namespace = env.namespace
-        template = EnvironmentSandboxTemplate(
-            self,
-            "runner-template",
-            env,
-            name=name,
-            image=image,
-            key_files=key_files,
-            storage_class=storage_class,
-            environment_runtime_resources=environment_runtime_resources,
-            executor_resources=executor_resources,
-            sidecar_resources=sidecar_resources,
-            image_pull_secret_name=image_pull_secret_name,
-            trust_mounts=trust_mounts,
-            session_reconcile_concurrency=session_reconcile_concurrency,
-            codex_readiness=pod_codex_readiness,
-            disable_otel_sdk=disable_otel_sdk,
-        )
-        if env.vm_sandboxes:
-            launcher_relay.LauncherRelayPolicy(
-                self,
-                "launcher-relay",
-                namespace=namespace,
-                runner_pod=template.spec["pod"],
-                settings_config_map=template.add_launcher_relay_settings(name="launcher-relay-egress-sidecar"),
-            )
-            # VM claim storage is separate from the runner Pod's state claim. Copy it before
-            # selecting the VM class so the Pod template keeps its own storage policy.
-            state_volume = template.spec["stateVolume"]
-            state_claim = {**state_volume["claim"], "volumeMode": "Filesystem"}
-            if env.vm_storage_class is not None:
-                state_claim["storageClassName"] = env.vm_storage_class
-            vm_state_volume = {**state_volume, "claim": state_claim}
-            workspace_storage_class = vm_workspace_storage_class
-            if workspace_storage_class is None:
-                workspace_storage_class = env.vm_storage_class
-            environment_vm.EnvironmentVmTemplate(
-                self,
-                "environment-vm-template",
-                env,
-                labels={**_LABELS, **telemetry.EMITTER_ENVIRONMENT_RUNTIME_CLASS_LABELS},
-                state_volume=vm_state_volume,
-                workspace_volume=workspace_volume_spec(
-                    vm_state_volume, layout_type="BlockFilesystem", storage_class=workspace_storage_class
-                ),
-                platform_instructions=platform_instructions(
-                    env, session_runtime=SessionRuntime.NATIVE_HARNESS, egress_host=launcher_relay.GUEST_GATEWAY
-                ),
-                harness_env=agent_cli_environment(service_urls(env, egress_host=launcher_relay.GUEST_GATEWAY)),
-                session_reconcile_concurrency=session_reconcile_concurrency,
-                codex_readiness=vm_codex_readiness,
-            )
-
-        if env.firecracker_sandboxes:
-            guest_gateway = environment_firecracker.GATEWAY
-            state_volume = template.spec["stateVolume"]
-            claim = {
-                **state_volume["claim"],
-                "volumeMode": "Filesystem",
-                "resources": {"requests": {"storage": "100Gi"}},
-            }
-            if env.vm_storage_class is not None:
-                claim["storageClassName"] = env.vm_storage_class
-            firecracker_state = {
-                **state_volume,
-                "claim": claim,
-                "layout": {"type": "RawDiskImage", "filesystem": "ext4"},
-            }
-            firecracker_workspace = workspace_volume_spec(firecracker_state, layout_type="RawDiskImage")
-            firecracker_workspace["claim"]["resources"] = state_volume["claim"]["resources"]
-            environment_firecracker.EnvironmentFirecrackerTemplate(
-                self,
-                "firecracker-template",
-                env,
-                labels={**_LABELS, **telemetry.EMITTER_ENVIRONMENT_RUNTIME_CLASS_LABELS},
-                state_volume=firecracker_state,
-                workspace_volume=firecracker_workspace,
-                runner_image=environment_vm.RUNNER_DISK_IMAGE,
-                platform_instructions=platform_instructions(
-                    env, session_runtime=SessionRuntime.NATIVE_HARNESS, egress_host=guest_gateway
-                ),
-                harness_env=agent_cli_environment(service_urls(env, egress_host=guest_gateway)),
-                image_pull_secret_name=image_pull_secret_name,
-                session_reconcile_concurrency=session_reconcile_concurrency,
-                codex_readiness=vm_codex_readiness,
-            )
-
-    def add_platform_resources(self) -> None:
-        """Add the fleet runner network and platform-route fences."""
-        namespace = self.env.namespace
-        proxy_egress = [cilium.dns_egress(), egress.proxy(namespace).egress()]
-        NetworkPolicy(
-            self,
-            "networkpolicy",
-            metadata=ApiObjectMetadata(name=NAME.removeprefix("agentplane-"), namespace=namespace),
-            endpoint_selector=pods(namespace).selector,
-            ingress=isolate_ingress(),
-            egress=proxy_egress,
-        )
-        platform_routes.PlatformRouteFences(self, "platform-routes", namespace=namespace, clients=pods(namespace))
-        NetworkPolicy(
-            self,
-            "environment-runtime-listener",
-            metadata=ApiObjectMetadata(name=f"{NAME.removeprefix('agentplane-')}-listener", namespace=namespace),
-            endpoint_selector=pods(namespace).selector,
-            ingress=[runner_gateway.service(namespace).pods.admit(ENVIRONMENT_RUNTIME_SERVICE_PORT)],
-        )
-
-
 class EnvironmentSandboxTemplate(Construct):
     """One Pod execution environment: the runner Pod and storage wiring, as SandboxTemplate `name`, on
     image `image`. `key_files` are the caller's Secrets to project into its workload containers; the
@@ -314,7 +158,7 @@ class EnvironmentSandboxTemplate(Construct):
         name: str,
         image: str,
         key_files: Sequence[KeyFile] = (),
-        storage_class: str = _STORAGE_CLASS,
+        storage_class: str = piraeus_storage.HDD_LOCAL,
         environment_runtime_resources: k8s.ResourceRequirements | None = None,
         executor_resources: k8s.ResourceRequirements | None = None,
         sidecar_resources: k8s.ResourceRequirements | None = None,
@@ -322,7 +166,7 @@ class EnvironmentSandboxTemplate(Construct):
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
         session_reconcile_concurrency: int | None = None,
         codex_readiness: CodexReadiness | None = None,
-        disable_otel_sdk: bool = False,
+        codex_config_values: Mapping[str, CodexConfigValue],
     ) -> None:
         super().__init__(scope, id)
         self.env = env
@@ -338,17 +182,16 @@ class EnvironmentSandboxTemplate(Construct):
         self.trust_mounts = trust_mounts if trust_mounts is not None else sandbox_pod.proxy_trust_mounts()
         self.session_reconcile_concurrency = session_reconcile_concurrency
         self.codex_readiness = codex_readiness
-        self.disable_otel_sdk = disable_otel_sdk
+        self.codex_config_values = codex_config_values
         self.agent_cli_env = agent_cli_environment(service_urls(env))
         if not env.isolated_codex_executor and executor_resources is not None:
             raise ValueError("executor_resources cannot be set when isolated Codex execution is disabled")
-        # The SandboxTemplate's spec: its `pod`, and the `stateVolume` the VM template shares.
         self.spec = self._add_sandbox_template()
 
     def _execution_mounts(self) -> list[k8s.VolumeMount]:
         return [
-            k8s.VolumeMount(name=_STATE_VOLUME_NAME, mount_path=_STATE_DIR),
-            k8s.VolumeMount(name=_WORKSPACE_VOLUME_NAME, mount_path=_WORKSPACE_DIR),
+            k8s.VolumeMount(name=template_storage.STATE, mount_path=_STATE_DIR),
+            k8s.VolumeMount(name=template_storage.WORKSPACE, mount_path=_WORKSPACE_DIR),
             k8s.VolumeMount(name=_ENVIRONMENT_VOLUME_NAME, mount_path=_ENVIRONMENT_DIR, read_only=True),
             *self.trust_mounts,
         ]
@@ -362,8 +205,10 @@ class EnvironmentSandboxTemplate(Construct):
 
     def _executor_container(self) -> k8s.Container:
         health_get = k8s.HttpGetAction(path="/healthz", port=k8s.IntOrString.from_number(_EXECUTOR_HEALTH_PORT))
+        # Restarting this container ends every native session and process in the Sandbox. Under node-wide CPU
+        # starvation one 2 s probe miss is normal, so require three consecutive misses (~15 s) before restarting.
         liveness_probe = k8s.Probe(
-            http_get=health_get, initial_delay_seconds=5, period_seconds=5, timeout_seconds=2, failure_threshold=1
+            http_get=health_get, initial_delay_seconds=5, period_seconds=5, timeout_seconds=2, failure_threshold=3
         )
         # Readiness can check immediately without restarting a container that is still starting.
         readiness_probe = k8s.Probe(http_get=health_get, period_seconds=2, timeout_seconds=2, failure_threshold=1)
@@ -380,7 +225,7 @@ class EnvironmentSandboxTemplate(Construct):
                 "--health-listen",
                 f":{_EXECUTOR_HEALTH_PORT}",
                 "--binary",
-                "/bin/codex",
+                _EXECUTION_SERVICE_BINARY,
             ],
             working_dir=_STATE_DIR,
             security_context=sandbox_pod.workload_security_context(),
@@ -388,10 +233,7 @@ class EnvironmentSandboxTemplate(Construct):
                 self.env, [*sandbox_pod.proxy_environment(), *(key.env() for key in self.key_files)]
             ),
             resources=self.executor_resources
-            or k8s.ResourceRequirements(
-                requests={"cpu": k8s.Quantity.from_string("250m"), "memory": k8s.Quantity.from_string("512Mi")},
-                limits={"cpu": k8s.Quantity.from_string("2"), "memory": k8s.Quantity.from_string("2Gi")},
-            ),
+            or container_resources(cpu="250m", memory="1Gi", cpu_limit="2", memory_limit="4Gi"),
             liveness_probe=liveness_probe,
             readiness_probe=readiness_probe,
             volume_mounts=[
@@ -417,7 +259,7 @@ class EnvironmentSandboxTemplate(Construct):
         )
         llm_url = llm_ingress.proxied_url(self.env.namespace)
         config = Configuration(
-            version=2,
+            version=3,
             session_reconcile_concurrency=self.session_reconcile_concurrency,
             codex_readiness=self.codex_readiness,
             state_dir=_STATE_DIR,
@@ -435,22 +277,27 @@ class EnvironmentSandboxTemplate(Construct):
                 ),
             ),
             ingress=Endpoint(
-                target=f"{history_service.service(self.env.namespace).fqdn}:{history_service.service(self.env.namespace).pod_port}",
+                target=history_service.service(self.env.namespace).authority,
                 svid=SVIDEndpoint(
                     server_uri=HISTORY_SERVICE_URI, proxy_address=f"127.0.0.1:{sandbox_pod.SIDECAR_LISTEN_PORT}"
                 ),
             ),
-            model_config_target=platform_routes.model_config(self.env.namespace).local_target,
+            model_config_target=PLATFORM_ROUTES_LISTEN_ADDRESS,
             platform_instructions=platform_instructions(self.env, session_runtime=SessionRuntime.NATIVE_HARNESS),
             harness_environment=configuration.EnvironmentVariables(
                 inherit=tuple(dict.fromkeys((*self.env.harness_inherited_env, *harness_env))),
                 values={"HOME": _HOME_DIR},
             ),
             claude=Harness(binary="/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
-            codex=Harness(binary="/bin/codex", base_url=f"{llm_url}/v1", token_env="OPENAI_API_KEY"),
-            environment=PodEnvironment(
+            codex=codex_config(binary="/bin/codex", llm_url=llm_url, config=self.codex_config_values),
+            environment=PID1Environment(
                 supervision="pid1",
-                executor=ContainerExecutor(url=_EXECUTOR_URL, socket=_EXECUTOR_SOCKET)
+                executor=Executor(
+                    url=_EXECUTOR_URL,
+                    owner=CompanionExecutorOwner(socket=_EXECUTOR_SOCKET),
+                    implementation="native",
+                    placement="direct",
+                )
                 if self.env.isolated_codex_executor
                 else None,
             ),
@@ -478,14 +325,13 @@ class EnvironmentSandboxTemplate(Construct):
                         for key, value in telemetry.service_environment(
                             self.env.namespace,
                             "agentplane-environment-runtime",
-                            endpoint=platform_routes.telemetry_endpoint(),
+                            endpoint=platform_routes.listener_url(),
                         ).items()
                     ),
                     *(key.env() for key in self.key_files),
                     # On the container and not just on the harness children the runner spawns.
                     *sandbox_pod.proxy_environment(),
                     *(k8s.EnvVar(name=name, value=value) for name, value in self.agent_cli_env.items()),
-                    *([k8s.EnvVar(name="OTEL_SDK_DISABLED", value="true")] if self.disable_otel_sdk else []),
                     # Harnesses require these API-key variables, but the sidecar's exact-origin
                     # SVID route strips Authorization before the LLM ingress receives the request.
                     k8s.EnvVar(name="ANTHROPIC_AUTH_TOKEN", value=_SVID_ROUTE_AUTH_VALUE),
@@ -493,10 +339,7 @@ class EnvironmentSandboxTemplate(Construct):
                 ],
             ),
             resources=self.environment_runtime_resources
-            or k8s.ResourceRequirements(
-                requests={"cpu": k8s.Quantity.from_string("500m"), "memory": k8s.Quantity.from_string("1Gi")},
-                limits={"cpu": k8s.Quantity.from_string("2"), "memory": k8s.Quantity.from_string("4Gi")},
-            ),
+            or container_resources(cpu="500m", memory="1Gi", cpu_limit="2", memory_limit="4Gi"),
             ports=[k8s.ContainerPort(name="env-runtime", container_port=ENVIRONMENT_RUNTIME_SERVICE_PORT)],
             volume_mounts=[
                 *self._execution_mounts(),
@@ -519,7 +362,9 @@ class EnvironmentSandboxTemplate(Construct):
             self,
             self.env,
             name=name,
-            platform_routes=platform_routes.sidecar_routes(self.env.namespace, listen_host=bind_host),
+            platform_routes=platform_routes.listener(
+                *platform_routes.runner_routes(self.env.namespace), listen_host=bind_host
+            ),
             workload_routes=workload_routes.sidecar_routes(self.env.namespace),
             listen_address=(f"{bind_host}:{sandbox_pod.SIDECAR_LISTEN_PORT}" if listen_host is not None else None),
             proxy_transport=sidecar_config.TLSProxyTransport(
@@ -531,10 +376,10 @@ class EnvironmentSandboxTemplate(Construct):
             ),
         )
 
-    def _add_sandbox_template(self) -> dict[str, Any]:
+    def _add_sandbox_template(self) -> SandboxTemplateSpec:
         sidecar_settings = self._add_sidecar_settings(name=f"{self.name}-egress-sidecar")
         pod = sandbox_pod.render_pod_template(
-            {**_LABELS, **telemetry.EMITTER_ENVIRONMENT_RUNTIME_CLASS_LABELS},
+            ENVIRONMENT_RUNTIME_LABELS,
             sandbox_pod.pod_spec(
                 self.env,
                 workload=self._environment_runtime_container(),
@@ -563,31 +408,39 @@ class EnvironmentSandboxTemplate(Construct):
                 sidecar_resources=self.sidecar_resources,
                 image_pull_secret_name=self.image_pull_secret_name,
                 enable_telemetry=True,
-                disable_otel_sdk=self.disable_otel_sdk,
                 keep_sidecar_until_workload_exit=True,
+                fs_group_change_policy="OnRootMismatch",
             ),
         )
-        state_volume = {
-            "name": _STATE_VOLUME_NAME,
-            "layout": {"type": "DirectoryTree"},
-            "claim": {
-                # The StorageClass selects Piraeus' hdd pool; WaitForFirstConsumer lets LINSTOR's
-                # topology-aware provisioner place both strict-local claims on a node with that pool.
-                "storageClassName": self.storage_class,
-                "accessModes": ["ReadWriteOnce"],
-                "resources": {"requests": {"storage": "10Gi"}},
-            },
-        }
-        spec = {
-            "pod": pod,
-            "stateVolume": state_volume,
-            "workspaceVolume": workspace_volume_spec(state_volume, layout_type="DirectoryTree"),
-        }
-        ApiObject(
-            self,
-            "sandboxtemplate",
-            api_version=f"{GROUP}/{VERSION}",
-            kind="SandboxTemplate",
-            metadata=ApiObjectMetadata(name=self.name, namespace=self.env.namespace),
-        ).add_json_patch(JsonPatch.add("/spec", spec))
+        spec = SandboxTemplateSpec(
+            pod=pod,
+            state_volume=template_storage.state_volume(self.storage_class),
+            workspace_volume=template_storage.workspace_volume(
+                self.storage_class, SandboxTemplateSpecWorkspaceVolumeLayoutType.DIRECTORY_TREE
+            ),
+        )
+        SandboxTemplate(
+            self, "sandboxtemplate", metadata=ApiObjectMetadata(name=self.name, namespace=self.env.namespace), spec=spec
+        )
         return spec
+
+    def add_platform_resources(self, scope: Construct) -> None:
+        """Add the network and platform-route fences for every environment runtime Pod."""
+        namespace = self.env.namespace
+        proxy_egress = [cilium.dns_egress(), egress.proxy(namespace).egress()]
+        NetworkPolicy(
+            scope,
+            "networkpolicy",
+            metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
+            endpoint_selector=pods(namespace).selector,
+            ingress=isolate_ingress(),
+            egress=proxy_egress,
+        )
+        platform_routes.PlatformRouteFences(scope, "platform-routes", namespace=namespace, clients=pods(namespace))
+        NetworkPolicy(
+            scope,
+            "environment-runtime-listener",
+            metadata=ApiObjectMetadata(name=f"{NAME}-listener", namespace=namespace),
+            endpoint_selector=pods(namespace).selector,
+            ingress=[environment_service.environments_service(namespace).pods.admit(ENVIRONMENT_RUNTIME_SERVICE_PORT)],
+        )

@@ -4,20 +4,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 use swc_atoms::Atom;
-use swc_common::{Mark, SyntaxContext};
 use swc_ecma_ast::Id;
-
-/// Construct the hygiene-aware `Id` for a chunk-top-level binding.
-/// SWC's `resolver` pass assigns `ctxt = SyntaxContext::empty().apply_mark(top_level_mark)`
-/// to every top-level binding in a parsed `Module`. Spec-derived
-/// String names (which carry no ctxt) are resolved to their `Id` by
-/// pairing the sym with this canonical ctxt.
-pub fn top_level_id(sym: &str, top_level_mark: Mark) -> Id {
-    (
-        Atom::from(sym),
-        SyntaxContext::empty().apply_mark(top_level_mark),
-    )
-}
 
 /// Identity of a destination in the module-quotient graph and schedule.
 /// Planned outputs use dense indices into `planned_modules`; a materialized
@@ -49,6 +36,17 @@ impl EntryDestination {
     }
 }
 
+/// Source of a named import claimed for re-export from a logical module.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub enum ImportedSourceTarget {
+    /// A path in the emitted output tree, resolved from an indexed chunk or a
+    /// source-relative request that has no indexed artifact target.
+    OutputPath(String),
+    /// An external module request whose identity must remain unchanged.
+    /// Loader and evaluation checks decide whether relocating it is sound.
+    ExternalSpecifier(String),
+}
+
 /// How a top-level binding in the chunk relates to the split. See
 /// docs/design.md "Two binding kinds".
 #[derive(Debug, Clone)]
@@ -60,22 +58,17 @@ pub enum BindingKind {
     /// for a dependency-graph node.
     Owned { module: ModuleId },
     /// Introduced by an `import { imported_name as <local> } from
-    /// "<source>"` in the chunk's top-level body. The value lives in
-    /// another chunk; exactly one planned output re-exports it under
-    /// its chosen public name (the spec's duplicate-claim check
-    /// rejects two modules claiming the same import).
+    /// "<source>"` in the chunk's top-level body. Exactly one planned
+    /// output re-exports it under its chosen public name (the spec's
+    /// duplicate-claim check rejects two modules claiming the same import).
     Imported {
         /// The original imported name from the source chunk (e.g. "j"
         /// for `import { j as a } from "..."`). An `Atom` rather than
         /// `Id`: export names are pure labels, no hygiene context
         /// applies.
         imported_name: Atom,
-        /// Output-tree-rooted absolute path of the import source
-        /// (e.g. `"static/vendor.js"`). Already resolved against the
-        /// chunk's directory + the artifact's source-chunk index;
-        /// emit-time path resolution is just `relative(dest_dir,
-        /// imported_from)`.
-        imported_from: String,
+        /// Resolved output path or unchanged external module specifier.
+        imported_source: ImportedSourceTarget,
         /// Logical module that claimed this imported binding via a
         /// `kind: import_specifier` member.
         re_exporter: ModuleId,
@@ -111,10 +104,6 @@ pub struct BindingId {
 impl BindingId {
     pub fn new(chunk_id: ChunkId, swc_id: Id) -> Self {
         Self { chunk_id, swc_id }
-    }
-
-    pub fn chunk_id(&self) -> ChunkId {
-        self.chunk_id
     }
 
     pub fn swc_id(&self) -> &Id {
@@ -205,7 +194,7 @@ impl LocalBindings<'_> {
 #[cfg(test)]
 mod binding_id_tests {
     use super::*;
-    use swc_common::{GLOBALS, Globals};
+    use swc_common::{GLOBALS, Globals, Mark, SyntaxContext};
 
     #[test]
     fn catalogue_checks_chunk_and_keeps_swc_hygiene() {
@@ -261,7 +250,7 @@ mod binding_id_tests {
 
 /// A planned module produced from the spec for the current chunk.
 /// Projection of `ModulePlan` carrying the fields downstream emit
-/// helpers consume (`cross_module_imports_for_body`,
+/// helpers consume (`cross_module_imports_for_plan`,
 /// `source_chunk_imports_for_moved_body`, etc.).
 #[derive(Debug, Clone)]
 pub struct PlannedModule {

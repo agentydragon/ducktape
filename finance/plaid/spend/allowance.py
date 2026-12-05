@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from datetime import UTC, date as date_type, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, Json, TypeAdapter, ValidationError, field_validator, model_validator
 
+from finance.plaid.spend.counterparty import PlaidCounterparty
 from finance.plaid.spend.reconciliation import (
     ReconciliationReport,
     ReversalIssue,
@@ -22,17 +23,7 @@ from finance.plaid.spend.reconciliation import (
     ReversalPairResolution,
     ReversalRole,
 )
-
-
-class _AllowanceModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class Kind(StrEnum):
-    FLEXIBLE = "flexible"
-    FIXED = "fixed"
-    EXCLUDED = "excluded"
-    REVIEW = "review"
+from finance.plaid.spend.rules import AllOf, AllowanceModel, ClassificationFields, DateRange, Kind, ReversalPair, Rule
 
 
 class Status(StrEnum):
@@ -79,7 +70,7 @@ type TransactionPeriodId = Literal[PeriodId.CREDIT_CYCLE, PeriodId.ROLLING_7D, P
 type EstimatePeriodId = Literal[PeriodId.ROLLING_7D, PeriodId.ROLLING_30D]
 
 
-class Period(_AllowanceModel):
+class Period(AllowanceModel):
     """Inclusive calendar dates for a spend, pace, or forecast report."""
 
     id: PeriodId
@@ -91,26 +82,27 @@ class Period(_AllowanceModel):
         return cls(id=period_id, start=period_id.start(today, cycle_start), end=today)
 
 
-class UnmatchedCharges(_AllowanceModel):
+class UnmatchedCharges(AllowanceModel):
     count: int
     amount_minor_units: int
 
 
-class AllowanceSpendPeriod(_AllowanceModel):
+class AllowanceSpendPeriod(AllowanceModel):
     period: Period
     counted_from: date_type = Field(description="Allowance spend starts no earlier than activation.")
     spend_minor_units: int
 
 
-class RecordedPacePeriod(_AllowanceModel):
+class RecordedPacePeriod(AllowanceModel):
     """Positive recorded purchases can include history before allowance activation."""
 
     period: Period
+    recorded_spend_minor_units: int
     observed_daily_minor_units: int | None
     unmatched_charges: UnmatchedCharges | None = None
 
 
-class ForecastView(_AllowanceModel):
+class ForecastView(AllowanceModel):
     """Burst-adjusted estimate with the period that supplied its purchase history."""
 
     basis_period: Period
@@ -120,201 +112,7 @@ class ForecastView(_AllowanceModel):
     alert_state: PaceAlert
 
 
-class NamePrefix(_AllowanceModel):
-    type: Literal["name_prefix"] = "name_prefix"
-    field: Literal["name", "merchant_name"]
-    prefix: str = Field(min_length=2)
-
-
-class NameContains(_AllowanceModel):
-    type: Literal["name_contains"] = "name_contains"
-    field: Literal["name", "merchant_name"]
-    substring: str = Field(min_length=2)
-
-
-class CategoryExact(_AllowanceModel):
-    type: Literal["category_exact"] = "category_exact"
-    field: Literal["pfc_primary", "pfc_detailed"]
-    value: str = Field(min_length=2)
-
-
-class AmountExact(_AllowanceModel):
-    type: Literal["amount_exact"] = "amount_exact"
-    value: str = Field(pattern=r"^-?\d+(\.\d{1,4})?$")
-
-
-class AmountSign(_AllowanceModel):
-    type: Literal["amount_sign"] = "amount_sign"
-    sign: Literal["negative", "zero", "positive"]
-
-
-class DateRange(_AllowanceModel):
-    """Inclusive Plaid transaction-date bounds for a historical or one-off match."""
-
-    type: Literal["date_range"] = "date_range"
-    start: date_type | None = Field(default=None, description="Inclusive first Plaid transaction date to match.")
-    end: date_type | None = Field(default=None, description="Inclusive last Plaid transaction date to match.")
-
-    @model_validator(mode="after")
-    def _valid_bounds(self) -> DateRange:
-        if self.start is None and self.end is None:
-            raise ValueError("date range requires a start or end")
-        if self.start is not None and self.end is not None and self.start > self.end:
-            raise ValueError("date range start must not be after end")
-        return self
-
-
-class FieldExact(_AllowanceModel):
-    type: Literal["field_exact"] = "field_exact"
-    field: Literal["name", "merchant_name", "account_type", "merchant_category_code"]
-    value: str | bool
-
-
-class CounterpartyExact(_AllowanceModel):
-    type: Literal["counterparty_exact"] = "counterparty_exact"
-    counterparty_type: str = Field(min_length=1)
-    name: str = Field(min_length=1)
-
-
-class PlaidCounterpartyBacs(BaseModel):
-    model_config = ConfigDict(extra="ignore", frozen=True)
-    account: str | None = None
-    sort_code: str | None = None
-
-
-class PlaidCounterpartyInternational(BaseModel):
-    model_config = ConfigDict(extra="ignore", frozen=True)
-    iban: str | None = None
-    bic: str | None = None
-
-
-class PlaidCounterpartyNumbers(BaseModel):
-    model_config = ConfigDict(extra="ignore", frozen=True)
-    bacs: PlaidCounterpartyBacs | None = None
-    international: PlaidCounterpartyInternational | None = None
-
-
-class PlaidCounterparty(BaseModel):
-    model_config = ConfigDict(extra="ignore", frozen=True)
-    type: str | None = None
-    name: str | None = None
-    entity_id: str | None = None
-    website: str | None = None
-    logo_url: str | None = None
-    confidence_level: str | None = None
-    account_numbers: PlaidCounterpartyNumbers | None = None
-
-
-_COUNTERPARTIES_JSON = TypeAdapter(Json[list[PlaidCounterparty]])
 _DATETIME = TypeAdapter(datetime)
-
-
-type SimpleCondition = (
-    NamePrefix | NameContains | CategoryExact | AmountExact | AmountSign | DateRange | FieldExact | CounterpartyExact
-)
-
-
-class AnyOf(_AllowanceModel):
-    type: Literal["any_of"] = "any_of"
-    conditions: list[Annotated[SimpleCondition, Field(discriminator="type")]] = Field(min_length=2)
-
-
-class AllOf(_AllowanceModel):
-    type: Literal["all_of"] = "all_of"
-    conditions: list[Annotated[SimpleCondition | AnyOf, Field(discriminator="type")]] = Field(min_length=2)
-
-
-type Condition = SimpleCondition | AnyOf | AllOf
-
-
-_MAX_ONE_OFF_WINDOW_DAYS = 31
-
-
-def _is_identity(condition: Condition) -> bool:
-    """Whether a condition identifies a merchant or movement, rather than only bounding a date or sign."""
-    if isinstance(condition, AllOf | AnyOf):
-        return any(_is_identity(part) for part in condition.conditions)
-    return not isinstance(condition, DateRange | AmountSign)
-
-
-def _validate_observed_selector(condition: Condition, subject: str) -> None:
-    if not isinstance(condition, AllOf):
-        raise ValueError(f"{subject} must be an all_of of conditions")
-    window = next((part for part in condition.conditions if isinstance(part, DateRange)), None)
-    if window is None or window.start is None or window.end is None:
-        raise ValueError(f"{subject} requires a bounded date_range with both start and end")
-    if (window.end - window.start).days > _MAX_ONE_OFF_WINDOW_DAYS:
-        raise ValueError(f"{subject} window must span at most {_MAX_ONE_OFF_WINDOW_DAYS} days")
-    if not any(_is_identity(part) for part in condition.conditions):
-        raise ValueError(f"{subject} requires a name, category, amount, field, or counterparty condition")
-
-
-class RuleScope(StrEnum):
-    """What a rule claims to be about: a recurring pattern, or one observed transaction."""
-
-    PATTERN = "pattern"
-    ONE_OFF = "one_off"
-
-
-class Rule(_AllowanceModel):
-    """One classification decision: a condition and the kind it assigns.
-
-    Every decision is the same object, and precedence is its position in `AllowancePolicy.rules`: the first
-    condition that matches governs the transaction. A `one_off` states a fact about one observed transaction
-    and is placed above the patterns it corrects; a `pattern` states a standing rule that may be wrong for a
-    given purchase. Nothing else differs between them -- the same matcher, the same kinds, the same
-    accounting -- and a one-off addresses a transaction by a bounded match rather than by Plaid transaction
-    id, because relinking an account rewrites those ids and silently dangles any id-addressed correction.
-    """
-
-    condition: Annotated[Condition, Field(discriminator="type")]
-    kind: Kind
-    scope: RuleScope = Field(
-        default=RuleScope.PATTERN,
-        description="One_off narrows this decision to observed transactions and requires a key and a note.",
-    )
-    id: str | None = Field(
-        default=None,
-        min_length=3,
-        max_length=60,
-        pattern=r"^[a-z0-9][a-z0-9._/-]*$",
-        description="Stable, human-written key, required for a one_off and reported with each matched transaction.",
-    )
-    analysis_category: str | None = Field(default=None, min_length=1)
-    description: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=240,
-        description="Human-readable rationale: why this classification is right, and who confirmed it when.",
-    )
-
-    @model_validator(mode="after")
-    def _scope_matches_condition(self) -> Rule:
-        if self.scope == RuleScope.PATTERN:
-            if self.id is not None:
-                raise ValueError("only a one_off rule takes an id; a standing rule is addressed by its number")
-            return self
-        if self.id is None:
-            raise ValueError("a one_off rule requires an id: a key to cite the correction by")
-        if self.description is None:
-            raise ValueError("a one_off rule requires a description: why this is the right classification")
-        _validate_observed_selector(self.condition, "a one_off")
-        return self
-
-
-class ReversalPair(_AllowanceModel):
-    """An asserted full reversal, addressed by two bounded, uniquely matching selectors."""
-
-    id: str = Field(min_length=3, max_length=60, pattern=r"^[a-z0-9][a-z0-9._/-]*$")
-    description: str = Field(min_length=1, max_length=240)
-    original: AllOf
-    reversal: AllOf
-
-    @model_validator(mode="after")
-    def _bounded_selectors(self) -> ReversalPair:
-        _validate_observed_selector(self.original, "original selector")
-        _validate_observed_selector(self.reversal, "reversal selector")
-        return self
 
 
 class AnalysisCategory(BaseModel):
@@ -334,7 +132,7 @@ class AnalysisCategory(BaseModel):
         return value
 
 
-class AllowancePolicy(_AllowanceModel):
+class AllowancePolicy(AllowanceModel):
     monthly_minor_units: int = Field(gt=0)
     activation_at: date_type
     spending_account_ids: set[str] = Field(min_length=1)
@@ -467,27 +265,30 @@ class TransactionDecision:
         return self.rule.kind if self.rule is not None else None
 
 
-class AllowanceView(_AllowanceModel):
-    status: Status
+class ActiveAllowance(AllowanceModel):
+    status: Literal["active"] = "active"
     currency: str
     monthly_minor_units: int
     daily_reference_minor_units: int
     activation_at: date_type
     time_zone: str
-    available_minor_units: int | None
-    next_credit_at: datetime | None
+    available_minor_units: int
+    next_credit_at: datetime
     posted_minor_units: int
     pending_minor_units: int
     review_minor_units: int
     review_transaction_count: int
     unmatched_refunds_minor_units: int
     spend_periods: list[AllowanceSpendPeriod]
-    recorded_pace_periods: list[RecordedPacePeriod]
     forecast: ForecastView
     spending_signal: PaceAlert
     last_synced_at: datetime | None
     note: str | None = None
     prior_carry_minor_units: int = 0
+
+
+class AllowanceView(ActiveAllowance):
+    recorded_pace_periods: list[RecordedPacePeriod]
 
 
 @dataclass(frozen=True)
@@ -507,76 +308,31 @@ def month_anniversary(start: datetime, months: int) -> datetime:
     return start.replace(year=year, month=month, day=min(start.day, calendar.monthrange(year, month)[1]))
 
 
-def matches_fields(fields: Transaction | Mapping[str, object], condition: Condition) -> bool:
-    """Match policy conditions against a mapping or a runtime model object."""
-
-    def value(field: str) -> object | None:
-        if isinstance(fields, Mapping):
-            return fields.get(field)
-        return getattr(fields, field, None)
-
-    if isinstance(condition, AllOf):
-        return all(matches_fields(fields, part) for part in condition.conditions)
-    if isinstance(condition, AnyOf):
-        return any(matches_fields(fields, part) for part in condition.conditions)
-    if isinstance(condition, CategoryExact):
-        category = value(condition.field)
-        return category == condition.value
-    if isinstance(condition, AmountExact):
-        amount = value("amount")
-        try:
-            return amount is not None and Decimal(str(amount)) == Decimal(condition.value)
-        except ArithmeticError:
-            return False
-    if isinstance(condition, AmountSign):
-        amount = value("amount")
-        try:
-            number = Decimal(str(amount))
-        except ArithmeticError:
-            return False
-        return (
-            number < 0 if condition.sign == "negative" else number > 0 if condition.sign == "positive" else number == 0
+def classification_fields(transaction: Transaction | Mapping[str, object]) -> ClassificationFields:
+    """Normalize each supported caller representation once, before matching rules."""
+    if isinstance(transaction, Mapping):
+        return ClassificationFields(
+            name=transaction.get("name"),
+            merchant_name=transaction.get("merchant_name"),
+            pfc_primary=transaction.get("pfc_primary"),
+            pfc_detailed=transaction.get("pfc_detailed"),
+            amount=transaction.get("amount"),
+            date=transaction.get("date"),
+            account_type=transaction.get("account_type"),
+            merchant_category_code=transaction.get("merchant_category_code"),
+            counterparties=transaction.get("counterparties"),
         )
-    if isinstance(condition, DateRange):
-        actual = value("date")
-        if isinstance(actual, datetime):
-            actual = actual.date()
-        elif isinstance(actual, str):
-            try:
-                actual = date_type.fromisoformat(actual)
-            except ValueError:
-                return False
-        return (
-            isinstance(actual, date_type)
-            and (condition.start is None or actual >= condition.start)
-            and (condition.end is None or actual <= condition.end)
-        )
-    if isinstance(condition, FieldExact):
-        actual = value(condition.field)
-        if isinstance(actual, str) and isinstance(condition.value, str):
-            return actual.casefold() == condition.value.casefold()
-        return actual == condition.value
-    if isinstance(condition, CounterpartyExact):
-        counterparties = value("counterparties")
-        if isinstance(counterparties, str):
-            try:
-                counterparties = _COUNTERPARTIES_JSON.validate_python(counterparties)
-            except ValidationError:
-                return False
-        return isinstance(counterparties, list) and any(
-            isinstance(counterparty, PlaidCounterparty)
-            and isinstance(counterparty.type, str)
-            and counterparty.type.casefold() == condition.counterparty_type.casefold()
-            and isinstance(counterparty.name, str)
-            and counterparty.name.casefold() == condition.name.casefold()
-            for counterparty in counterparties
-        )
-    name = value(condition.field)
-    if name is None:
-        return False
-    if isinstance(condition, NamePrefix):
-        return isinstance(name, str) and name.casefold().startswith(condition.prefix.casefold())
-    return isinstance(name, str) and condition.substring.casefold() in name.casefold()
+    return ClassificationFields(
+        name=transaction.name,
+        merchant_name=transaction.merchant_name,
+        pfc_primary=transaction.pfc_primary,
+        pfc_detailed=transaction.pfc_detailed,
+        amount=transaction.amount,
+        date=transaction.date,
+        account_type=transaction.account_type,
+        merchant_category_code=transaction.merchant_category_code,
+        counterparties=transaction.counterparties,
+    )
 
 
 def matching_rule(transaction: Transaction | Mapping[str, object], rules: list[Rule]) -> Rule | None:
@@ -585,7 +341,8 @@ def matching_rule(transaction: Transaction | Mapping[str, object], rules: list[R
     Ordering is the whole precedence story, so a one_off correction is written where it reads -- above the
     patterns it narrows -- rather than in a list whose priority is implied by its type.
     """
-    return next((rule for rule in rules if matches_fields(transaction, rule.condition)), None)
+    fields = classification_fields(transaction)
+    return next((rule for rule in rules if rule.condition.matches(fields)), None)
 
 
 def superseded_pending_keys(transactions: list[Transaction]) -> set[tuple[str, str]]:
@@ -619,10 +376,15 @@ def resolve_reversal_pairs(
         and transaction.report_day(time_zone) <= today
         and not (transaction.pending and (transaction.account_id, transaction.transaction_id) in superseded)
     }
+    fields = (
+        {key: classification_fields(transaction) for key, transaction in retained.items()}
+        if policy.reversal_pairs
+        else {}
+    )
     matches = [
         (
-            {key for key, transaction in retained.items() if matches_fields(transaction, pair.original)},
-            {key for key, transaction in retained.items() if matches_fields(transaction, pair.reversal)},
+            {key for key, transaction_fields in fields.items() if pair.original.matches(transaction_fields)},
+            {key for key, transaction_fields in fields.items() if pair.reversal.matches(transaction_fields)},
         )
         for pair in policy.reversal_pairs
     ]
@@ -781,6 +543,26 @@ def prepare_accounting(
     )
 
 
+class AccountingPreparationCache:
+    """One exact ledger snapshot; never reuse across changed facts, policy or local day."""
+
+    def __init__(self) -> None:
+        self._entry: tuple[tuple[str, str, date_type, tuple[str, ...]], PreparedAccounting] | None = None
+
+    def prepare(
+        self, transactions: list[Transaction], *, allowance: AllowancePolicy, time_zone: ZoneInfo, today: date_type
+    ) -> PreparedAccounting:
+        key = (allowance.model_dump_json(), time_zone.key, today, tuple(t.model_dump_json() for t in transactions))
+        if self._entry is not None and self._entry[0] == key:
+            return self._entry[1]
+        snapshot = [transaction.model_copy(deep=True) for transaction in transactions]
+        prepared = prepare_accounting(
+            snapshot, allowance=allowance.model_copy(deep=True), time_zone=time_zone, today=today
+        )
+        self._entry = (key, prepared)
+        return prepared
+
+
 def accounting_disposition(entry: PreparedTransaction, policy: AccountingPolicy) -> Disposition:
     """One inclusion decision; views specify which economic effects they measure."""
     if entry.superseded_pending:
@@ -809,37 +591,27 @@ def accounting_disposition(entry: PreparedTransaction, policy: AccountingPolicy)
     return Disposition.COUNTED
 
 
-def calculate(
-    policy: AllowancePolicy,
-    transactions: list[Transaction],
-    *,
-    time_zone: ZoneInfo,
-    now: datetime,
-    last_synced_at: datetime | None,
-    decisions: list[TransactionDecision] | None = None,
-    estimate_period_id: EstimatePeriodId | None = None,
-) -> AllowanceCalculation:
-    if now.utcoffset() is None:
-        raise ValueError("now must be timezone-aware")
-    now = now.astimezone(UTC)
-    zone = time_zone
-    local_now = now.astimezone(zone)
-    start = datetime.combine(policy.activation_at, datetime.min.time(), tzinfo=zone)
-    if start > now:
-        raise ValueError("allowance start date cannot be in the future")
+@dataclass(frozen=True)
+class AllowanceActivity:
+    included: list[Purchase]
+    held_refunds_minor_units: int
+    recorded_pace_periods: list[RecordedPacePeriod]
 
-    credits = 0
-    while month_anniversary(start, credits) <= now:
-        credits += 1
-    next_credit = month_anniversary(start, credits)
-    prepared = prepare_accounting(transactions, allowance=policy, time_zone=zone, today=local_now.date())
+
+def allowance_activity(
+    policy: AllowancePolicy,
+    prepared: PreparedAccounting,
+    *,
+    today: date_type,
+    decisions: list[TransactionDecision] | None = None,
+) -> AllowanceActivity:
+    """Calculate recorded activity without making claims about account coverage."""
     accounting_policy = AccountingPolicy(
         currency=policy.currency, counted_kinds=frozenset({Kind.FLEXIBLE, Kind.REVIEW}), credits=CreditTreatment.HOLD
     )
     # Keep each included purchase once, with its category and posting state.
     included: list[Purchase] = []
     rolling_periods = tuple(period_id for period_id in PeriodId if period_id.rolling_days is not None)
-    today = local_now.date()
     rolling_starts = {period_id: period_id.start(today) for period_id in rolling_periods}
     positive_by_period = dict.fromkeys(rolling_periods, 0)
     unmatched_count_by_period = dict.fromkeys(rolling_periods, 0)
@@ -871,13 +643,13 @@ def calculate(
     for entry in prepared.entries:
         transaction = entry.transaction
         day = entry.report_day
-        if not min(start.date(), *rolling_starts.values()) <= day <= today:
+        if not min(policy.activation_at, *rolling_starts.values()) <= day <= today:
             continue
         disposition = accounting_disposition(entry, accounting_policy)
         amount = entry.amount_minor_units
         rule = entry.rule
         if disposition != Disposition.COUNTED:
-            if disposition == Disposition.HELD_REFUND and day >= start.date():
+            if disposition == Disposition.HELD_REFUND and day >= policy.activation_at:
                 unmatched += -amount
             # Preserve the API's absence of a rule on transport-ineligible rows.
             reported_rule = (
@@ -899,7 +671,7 @@ def calculate(
             if effect and (rule is None or rule.kind == Kind.REVIEW):
                 unmatched_count_by_period[period_id] += 1
                 unmatched_minor_units_by_period[period_id] += effect
-        if day >= start.date():
+        if day >= policy.activation_at:
             included.append(
                 Purchase(
                     transaction=transaction, minor_units=amount, needs_review=rule is None or rule.kind == Kind.REVIEW
@@ -908,11 +680,62 @@ def calculate(
         record(
             entry,
             rule,
-            Disposition.COUNTED if day >= start.date() else Disposition.PACE_ONLY,
-            allowance_minor_units=amount if day >= start.date() else 0,
+            Disposition.COUNTED if day >= policy.activation_at else Disposition.PACE_ONLY,
+            allowance_minor_units=amount if day >= policy.activation_at else 0,
             pace_effects_minor_units=pace_effects,
         )
 
+    days_since_start = (today - policy.activation_at).days + 1
+    recorded_pace_periods: list[RecordedPacePeriod] = []
+    for period_id in rolling_periods:
+        days = period_id.rolling_days
+        assert days is not None
+        positive = positive_by_period[period_id]
+        observed = positive // days if positive else 0 if days_since_start >= days else None
+        recorded_pace_periods.append(
+            RecordedPacePeriod(
+                period=Period.for_id(period_id, today),
+                recorded_spend_minor_units=positive,
+                observed_daily_minor_units=observed,
+                unmatched_charges=UnmatchedCharges(
+                    count=unmatched_count_by_period[period_id],
+                    amount_minor_units=unmatched_minor_units_by_period[period_id],
+                ),
+            )
+        )
+    return AllowanceActivity(included, unmatched, recorded_pace_periods)
+
+
+def calculate(
+    policy: AllowancePolicy,
+    transactions: list[Transaction],
+    *,
+    time_zone: ZoneInfo,
+    now: datetime,
+    last_synced_at: datetime | None,
+    decisions: list[TransactionDecision] | None = None,
+    estimate_period_id: EstimatePeriodId | None = None,
+    prepared: PreparedAccounting | None = None,
+) -> AllowanceCalculation:
+    if now.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    now = now.astimezone(UTC)
+    zone = time_zone
+    local_now = now.astimezone(zone)
+    start = datetime.combine(policy.activation_at, datetime.min.time(), tzinfo=zone)
+    if start > now:
+        raise ValueError("allowance start date cannot be in the future")
+
+    credits = 0
+    while month_anniversary(start, credits) <= now:
+        credits += 1
+    next_credit = month_anniversary(start, credits)
+    if prepared is None:
+        prepared = prepare_accounting(transactions, allowance=policy, time_zone=zone, today=local_now.date())
+    today = local_now.date()
+    activity = allowance_activity(policy, prepared, today=today, decisions=decisions)
+    included = activity.included
+    recorded_pace_periods = activity.recorded_pace_periods
     posted = sum(p.minor_units for p in included if not p.transaction.pending)
     pending = sum(p.minor_units for p in included if p.transaction.pending)
     review = sum(p.minor_units for p in included if p.needs_review and p.minor_units > 0)
@@ -926,29 +749,14 @@ def calculate(
         for period in (Period.for_id(period_id, today, cycle_start) for period_id in PeriodId)
     ]
     days_since_start = (today - start.date()).days + 1
-    recorded_pace_periods: list[RecordedPacePeriod] = []
-    for period_id in rolling_periods:
-        days = period_id.rolling_days
-        assert days is not None
-        positive = positive_by_period[period_id]
-        observed = positive // days if positive else 0 if days_since_start >= days else None
-        recorded_pace_periods.append(
-            RecordedPacePeriod(
-                period=Period.for_id(period_id, today),
-                observed_daily_minor_units=observed,
-                unmatched_charges=UnmatchedCharges(
-                    count=unmatched_count_by_period[period_id],
-                    amount_minor_units=unmatched_minor_units_by_period[period_id],
-                ),
-            )
-        )
     forecast_basis = estimate_period_id or policy.forecast_basis_period_id
     basis_days = forecast_basis.rolling_days
     assert basis_days is not None
-    recent_positive = positive_by_period[forecast_basis]
+    basis_report = next(report for report in recorded_pace_periods if report.period.id == forecast_basis)
+    recent_positive = basis_report.recorded_spend_minor_units
     elapsed_days = min(basis_days, days_since_start)
     since_start_positive = sum(
-        max(0, p.minor_units) for p in included if p.transaction.report_day(zone) >= rolling_starts[forecast_basis]
+        max(0, p.minor_units) for p in included if p.transaction.report_day(zone) >= basis_report.period.start
     )
     # History can inform the pace without becoming an opening allowance debt.
     # Early post-start bursts should not disappear into the full-window average.
@@ -967,9 +775,7 @@ def calculate(
         else PaceAlert.NORMAL
     )
     reference_rate = daily_reference(policy.monthly_minor_units)
-    basis_observed = next(
-        period.observed_daily_minor_units for period in recorded_pace_periods if period.period.id == forecast_basis
-    )
+    basis_observed = basis_report.observed_daily_minor_units
     signal = (
         PaceAlert.EXCEEDED
         if available <= 0
@@ -982,9 +788,10 @@ def calculate(
     current_cycle_spend = next(
         report.spend_minor_units for report in spend_periods if report.period.id == PeriodId.CREDIT_CYCLE
     )
-    reconciliation = prepared.reconciliation.for_period(start=min(start.date(), *rolling_starts.values()), end=today)
+    reconciliation = prepared.reconciliation.for_period(
+        start=min(start.date(), PeriodId.ROLLING_30D.start(today)), end=today
+    )
     view = AllowanceView(
-        status=Status.ACTIVE,
         currency=policy.currency,
         monthly_minor_units=policy.monthly_minor_units,
         daily_reference_minor_units=round_minor_units(reference_rate, precision=0),
@@ -996,7 +803,7 @@ def calculate(
         pending_minor_units=pending,
         review_minor_units=review,
         review_transaction_count=sum(1 for p in included if p.needs_review and p.minor_units > 0),
-        unmatched_refunds_minor_units=unmatched,
+        unmatched_refunds_minor_units=activity.held_refunds_minor_units,
         spend_periods=spend_periods,
         recorded_pace_periods=recorded_pace_periods,
         forecast=ForecastView(

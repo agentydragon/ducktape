@@ -2,28 +2,42 @@
 
 Gaps to close if a workflow needs them; none is committed.
 
+## Identity grants in the Sandbox launch form
+
+Today the form can grant selected policy sets to a newly created Identity. Selecting an existing
+Identity uses its current grants. After launch the Sandbox Policies tab can show, grant and revoke
+bindings. A change to a shared Identity affects every Sandbox that uses it.
+
+- Should the launch form list an existing Identity's bindings read-only and keep preset suggestions
+  confined to new Identities, or offer an explicit way to add grants to an existing Identity?
+- Should the same grant control appear for new and existing Identities? Place it below the Identity
+  picker and distinguish existing bindings from proposed additions.
+
 ## Thread tool schemas generated from their implementations
 
-`threads/shell_calls.ts` mirrors Claude Code's
-`Bash` input and the arguments `env/runtime/codex/adapter.go` records for `commandExecution` by hand, strictly, so
+`sessions/shell_calls.ts` mirrors Claude Code's
+`Bash` input and the arguments `env/runtime/internal/harnesses/codex/adapter.go` records for `commandExecution` by hand, strictly, so
 a field a harness adds sends every such call to the JSON view while the tests still pass.
 
 ## Thread view UX
+
+The [October disclosure review](../../debug/thread_view_weirdness.md) records remaining feedback on
+wrapped output counts, failure indicators, and the raw-frame layout.
 
 - **Consider squashing the "observation" naming layer**: not remembered as a deliberate design choice. `Event`
   (`agentplane/proto/event.proto`)'s payload is a `oneof` field literally named `observation`; that name then propagated
   outward into Runtime's observation handling, History's `ReadSessionObservations` and
   `ReadNativeFrames` APIs, and the debug UI
-  (`threads/chronological_debug.tsx`'s "Observation N raw frames"). Worth revisiting whether this is a distinction worth
+  (`sessions/thread_evidence.tsx`'s "Observation N raw frames"). Worth revisiting whether this is a distinction worth
   keeping or whether it should just say "Event" everywhere a stored `Event` is meant.
 - **Bubble chrome and the user bubble's blue read as unnecessary decoration**: `.transcript-user-bubble`
-  (`threads/conversation.css` ~line 40) fills the operator's bubble with `var(--mantine-color-blue-light)`; feedback
+  (`util/frontend/transcript/message.css` ~line 5) fills the operator's bubble with `var(--mantine-color-blue-light)`; feedback
   was grey would do, since role already reads from position (right-aligned) without needing a hue. More broadly,
   consider dropping bubble/card chrome across `EntityCard` altogether -- the user bubble's background, and the
-  bordered card an opened tool call or reasoning step gets (`DisclosureCard` in `disclosure.tsx`) -- and distinguishing rows
+  bordered card an opened tool call or reasoning step gets (`DisclosureCard` in `util/frontend/disclosure.tsx`) -- and distinguishing rows
   by their text and a light shade of grey instead, reserving actual color for when it's semantically meaningful
-  (as the prominent-lifecycle `Alert color="red"` at ~line 376 and the failed-tool-call `Badge color="red"` at
-  ~line 444 already do).
+  (as the prominent-lifecycle `Alert color="red"` at ~line 717 and the failed-tool-call `Badge color="red"` at
+  ~line 847 of `sessions/thread_cards.tsx` already do).
 - **Repeated recovery interruption badges on phones**: review whether multiple `Interrupted` badges in recovery history can be grouped or visually softened while preserving each item's distinct recovery meaning.
 
 ## Hidden characters in ordinary Action text
@@ -35,18 +49,9 @@ from quieter formatting markers. Ordinary Action titles and descriptions still r
 thread tool call's one-line summaries other than a shell command's (the model's description, a
 tool's JSON); decide whether they also need inline markers or an approval-card warning.
 
-## Durable local storage for thread windows
-
-`RetainedThreads` (`threads/electric_sync.tsx`) keeps the last few left threads' rows, complete bodies and log
-positions in memory, so it covers switching threads but not a reload or a second tab, which still read every
-row and body again. Consider persisting them in IndexedDB, keyed by thread, projection epoch, owner and
-generation, so a reload only catches up from the saved log position. It needs a size budget with eviction,
-invalidation when the epoch changes, and a decision on whether the proxy's per-user authorization allows
-keeping thread content at rest in the browser.
-
 ## Bound reading thread bodies ahead by size
 
-A window reads the bodies of every row it holds (`PayloadShape.readAhead` in `threads/electric_sync.tsx`), but a
+A window reads the bodies of every row it holds (`PayloadShape.readAhead` in `sessions/electric/shape.ts`), but a
 payload reference carries `chunk_count` and no byte size, so the only bound on a read ahead is 20 bodies per
 read. A large tool output is read, and kept in memory with its thread's retained window, whether or not it is
 ever opened. Consider putting `content_bytes`, which the payload manifest already stores, on the reference so the
@@ -59,5 +64,5 @@ client can leave bodies past a size to be read when shown, and a memory budget a
 ## System page probes
 
 The System page does not probe the Kubernetes API, whose reachability the app has but does not probe
-(the live views show only the watch's freshness). Consider a Kubernetes API probe beside the others in `app/go/runtime.go` if an
+(the live views show only the watch's freshness). Consider a Kubernetes API probe beside the others in `app/internal/server/runtime.go` if an
 operator wants to see it there.

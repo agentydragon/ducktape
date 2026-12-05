@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
+	systemdops "github.com/agentydragon/ducktape/agentplane/env/runtime/supervision/internal/systemd"
 	systemd "github.com/coreos/go-systemd/v22/dbus"
 	"github.com/godbus/dbus/v5"
 )
@@ -36,6 +36,11 @@ type SystemdOwner struct {
 	ScopeID           SystemdScopeID
 }
 
+// RuntimeOwner is the Environment Runtime service, with the scope's native processes bound to its invocation.
+func RuntimeOwner(scope SystemdScopeID) SystemdOwner {
+	return SystemdOwner{Unit: runtimeUnit, LifetimeDirectory: runtimeLifetimeDirectory, ScopeID: scope}
+}
+
 // SystemdLauncher describes systemd-owned containment, independently of a launch.
 // Scope declarations snapshot this configuration before reconciliation performs I/O.
 type SystemdLauncher struct {
@@ -43,12 +48,12 @@ type SystemdLauncher struct {
 	AgentUID, AgentGID             uint32
 	BlockDevices                   []string
 	AggregateLimits, ProcessLimits ResourceLimits
-	launchReady                    *atomic.Bool
+	launchReady                    <-chan struct{}
 	scope                          string
 	lifetimeUnit                   string
 	lifetimeMarker                 string
 	startTransient                 func(context.Context, *systemd.Conn, string, []systemd.Property, chan<- string) (int, error)
-	reapSnapshot                   func(context.Context, *systemd.Conn, string) (SystemdUnitSnapshot, error)
+	reapSnapshot                   func(context.Context, *systemd.Conn, string) (systemdops.UnitSnapshot, error)
 }
 
 // ValidateProcessLimits checks values and ensures one process remains within its aggregate budget.
@@ -60,18 +65,6 @@ func (p *SystemdLauncher) ValidateProcessLimits(limits ResourceLimits) error {
 		return errors.New("process resource limits exceed aggregate limits")
 	}
 	return nil
-}
-
-type systemdExec struct {
-	Path      string
-	Arguments []string
-	Flags     []string
-}
-
-type systemdCondition struct {
-	Type            string
-	Trigger, Negate bool
-	Parameter       string
 }
 
 type systemdDeviceLimit struct {
@@ -88,7 +81,7 @@ func (p *SystemdLauncher) properties(limits ResourceLimits) ([]systemd.Property,
 		return nil, err
 	}
 	props := []systemd.Property{
-		property("CPUQuotaPerSecUSec", uint64(limits.CPUQuotaMicros)*10), property("CPUQuotaPeriodUSec", CPUPeriodMicros),
+		property("CPUQuotaPerSecUSec", uint64(limits.CPUQuotaMicros)*(1_000_000/CPUPeriodMicros)), property("CPUQuotaPeriodUSec", CPUPeriodMicros),
 		property("MemoryMax", uint64(limits.MemoryMaxBytes)), property("MemorySwapMax", uint64(0)), property("TasksMax", uint64(limits.PidsMax)),
 	}
 	for name, rate := range map[string]uint64{"IOReadBandwidthMax": limits.ReadBPS, "IOWriteBandwidthMax": limits.WriteBPS, "IOReadIOPSMax": limits.ReadIOPS, "IOWriteIOPSMax": limits.WriteIOPS} {
@@ -151,7 +144,7 @@ func (p *SystemdLauncher) configureScope(stateDir, sandboxUID string, owner Syst
 	if sandboxUID == "" {
 		return errors.New("VM supervision requires a Sandbox owner UID")
 	}
-	if p.Slice != WorkloadSlice && p.Slice != ExecutorSlice {
+	if p.Slice != WorkloadSlice && p.Slice != ExecutorSlice && p.Slice != CommandSlice {
 		return errors.New("invalid native systemd slice")
 	}
 	if p.AgentUID == 0 || p.AgentGID == 0 {
@@ -160,8 +153,10 @@ func (p *SystemdLauncher) configureScope(stateDir, sandboxUID string, owner Syst
 	if err := p.AggregateLimits.Validate(); err != nil {
 		return err
 	}
-	if err := p.ValidateProcessLimits(p.ProcessLimits); err != nil {
-		return err
+	if p.Slice != CommandSlice {
+		if err := p.ValidateProcessLimits(p.ProcessLimits); err != nil {
+			return err
+		}
 	}
 
 	sum := sha256.Sum256([]byte(systemdScopeIdentity(stateDir, sandboxUID, owner)))
@@ -200,14 +195,14 @@ func (p *SystemdLauncher) reconcileScope(ctx context.Context, owner SystemdOwner
 		return err
 	}
 	for _, unit := range units {
-		service, err := ReadSystemdUnit(ctx, conn, unit.Name)
+		service, err := systemdops.Read(ctx, conn, unit.Name)
 		if err != nil {
 			return err
 		}
 		if service.Slice != p.Slice {
 			continue
 		}
-		if err := FenceSystemdUnit(ctx, conn, unit.Name, SystemdFence{Ordered: true}); err != nil {
+		if err := systemdops.FenceUnit(ctx, conn, unit.Name, systemdops.UnitFence{Ordered: true}); err != nil {
 			return fmt.Errorf("fence prior native unit %s: %w", unit.Name, err)
 		}
 		_ = conn.ResetFailedUnitContext(ctx, unit.Name)
@@ -246,11 +241,39 @@ func (p *SystemdLauncher) prepareOwner(owner SystemdOwner) error {
 func (p *SystemdLauncher) newSupervisor() *Supervisor {
 	prepared := *p
 	prepared.BlockDevices = append([]string(nil), p.BlockDevices...)
+	if prepared.Slice == CommandSlice {
+		return &Supervisor{commands: &prepared}
+	}
 	return &Supervisor{makeBackend: func(config ProcessConfig) processBackend {
+		if len(config.ExtraFiles) > 0 {
+			return rejectedBackend{errExtraFilesUnsupported}
+		}
 		launcher := prepared
 		launcher.BlockDevices = append([]string(nil), prepared.BlockDevices...)
-		return &systemdBackend{config: config, launcher: &launcher}
+		backend := systemdops.NewBackend(systemdops.BackendConfig{
+			Command: config.Command, Environment: environment(config.Env), Dir: config.Dir, StopGrace: config.StopGrace,
+			Scope: launcher.scope, Slice: launcher.Slice, LifetimeMarker: launcher.lifetimeMarker, ParentUnit: launcher.parentUnit(),
+			LaunchReady: func() bool { return launcher.launchReady == nil || scopeReady(launcher.launchReady) },
+			Properties:  func() ([]systemd.Property, error) { return launcher.properties(launcher.ProcessLimits) },
+			Identity:    launcher.identityProperties(), OpenConnection: openSystemdConnection,
+			StartTransient: launcher.startTransient, ReapSnapshot: launcher.reapSnapshot, Property: property,
+		})
+		return &systemdProcessBackend{backend: backend}
 	}}
+}
+
+// systemdProcessBackend adapts the private systemd handle to the generic
+// supervision backend contract.
+type systemdProcessBackend struct{ backend *systemdops.Backend }
+
+func (b *systemdProcessBackend) validate() error { return b.backend.Validate() }
+
+func (b *systemdProcessBackend) start(ctx context.Context) (processHandle, error) {
+	handle, err := b.backend.Start(ctx)
+	if handle == nil {
+		return nil, err
+	}
+	return handle, err
 }
 
 // systemd removes the owner directory synchronously when the service dies. An

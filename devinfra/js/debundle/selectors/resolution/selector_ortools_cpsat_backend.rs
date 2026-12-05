@@ -6,8 +6,6 @@
 //! repeatedly to list the values each projected variable supports.
 
 use std::collections::BTreeSet;
-use std::error::Error;
-use std::fmt;
 use std::num::{NonZeroI32, NonZeroUsize};
 
 use cp_model_proto::operations_research::sat::{ConstraintProto, CpSolverStatus};
@@ -43,11 +41,32 @@ impl Default for CpSatSettings {
 }
 
 #[derive(thiserror::Error, Debug, PartialEq, Eq)]
-#[error("{name} must be {expected}, got `{value}`")]
+#[error("{name} must be {expected}, got `{value}`", name = .setting.environment_variable(), expected = .setting.expected())]
 pub struct InvalidSetting {
-    name: &'static str,
-    value: String,
-    expected: &'static str,
+    pub setting: CpSatSetting,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CpSatSetting {
+    SearchWorkers,
+    MaxTimeSeconds,
+}
+
+impl CpSatSetting {
+    pub fn environment_variable(self) -> &'static str {
+        match self {
+            Self::SearchWorkers => NUM_SEARCH_WORKERS_ENV,
+            Self::MaxTimeSeconds => MAX_TIME_SECONDS_ENV,
+        }
+    }
+
+    fn expected(self) -> &'static str {
+        match self {
+            Self::SearchWorkers => "a positive integer",
+            Self::MaxTimeSeconds => "a positive number",
+        }
+    }
 }
 
 impl CpSatSettings {
@@ -66,28 +85,26 @@ impl CpSatSettings {
     fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, InvalidSetting> {
         let lookup = |name| lookup(name).filter(|value| !value.is_empty());
         let mut settings = Self::default();
-        if let Some(value) = lookup(NUM_SEARCH_WORKERS_ENV) {
+        if let Some(value) = lookup(CpSatSetting::SearchWorkers.environment_variable()) {
             settings.num_search_workers = value
                 .parse::<i32>()
                 .ok()
                 .filter(|workers| *workers > 0)
                 .and_then(NonZeroI32::new)
                 .ok_or(InvalidSetting {
-                    name: NUM_SEARCH_WORKERS_ENV,
+                    setting: CpSatSetting::SearchWorkers,
                     value,
-                    expected: "a positive integer",
                 })?;
         }
-        if let Some(value) = lookup(MAX_TIME_SECONDS_ENV) {
+        if let Some(value) = lookup(CpSatSetting::MaxTimeSeconds.environment_variable()) {
             settings.max_time_seconds = Some(
                 value
                     .parse::<f64>()
                     .ok()
                     .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
                     .ok_or(InvalidSetting {
-                        name: MAX_TIME_SECONDS_ENV,
+                        setting: CpSatSetting::MaxTimeSeconds,
                         value,
-                        expected: "a positive number",
                     })?,
             );
         }
@@ -130,32 +147,15 @@ impl SelectorProblemBackend for OrToolsCpSatBackend {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum OrToolsCpSatBackendError {
-    InvalidProblem(InvalidProblem),
+    #[error("invalid CP-SAT problem: {0}")]
+    InvalidProblem(#[source] InvalidProblem),
     /// CP-SAT rejected the model it was given.
+    #[error("CP-SAT rejected the model: {0}")]
     ModelInvalid(String),
-    Solve(SolveError),
-}
-
-impl fmt::Display for OrToolsCpSatBackendError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidProblem(err) => write!(f, "invalid CP-SAT problem: {err}"),
-            Self::ModelInvalid(reason) => write!(f, "CP-SAT rejected the model: {reason}"),
-            Self::Solve(err) => write!(f, "CP-SAT solve failed: {err}"),
-        }
-    }
-}
-
-impl Error for OrToolsCpSatBackendError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::InvalidProblem(err) => Some(err),
-            Self::Solve(err) => Some(err),
-            Self::ModelInvalid(_) => None,
-        }
-    }
+    #[error("CP-SAT solve failed: {0}")]
+    Solve(#[source] SolveError),
 }
 
 impl From<InvalidProblem> for OrToolsCpSatBackendError {
@@ -189,7 +189,7 @@ fn search_support(
             status: BackendSolveStatus::Unsatisfiable,
             assignment_coverage: BackendAssignmentCoverage::TargetSupportComplete,
             assignments: Vec::new(),
-            diagnostic: None,
+            stop_reason: None,
             fixed_variables: BTreeSet::new(),
         },
         Finished::Complete { capped } => BackendSolveResult {
@@ -204,20 +204,17 @@ fn search_support(
                 BackendAssignmentCoverage::TargetSupportComplete
             },
             assignments: search.assignments(),
-            diagnostic: None,
+            stop_reason: None,
             fixed_variables: BTreeSet::new(),
         },
         Finished::Stopped => BackendSolveResult {
             status: BackendSolveStatus::Unknown,
             assignment_coverage: BackendAssignmentCoverage::Sample,
-            diagnostic: Some(
-                if search.rows.is_empty() {
-                    "CP-SAT returned UNKNOWN"
-                } else {
-                    "CP-SAT stopped before proving complete target support"
-                }
-                .to_string(),
-            ),
+            stop_reason: Some(if search.rows.is_empty() {
+                selector_ir::SolverStopReason::CpSatUnknown
+            } else {
+                selector_ir::SolverStopReason::IncompleteTargetSupport
+            }),
             assignments: search.assignments(),
             fixed_variables: search.proven_fixed.iter().copied().collect(),
         },
@@ -382,7 +379,7 @@ impl SupportSearch<'_> {
 #[cfg(test)]
 mod tests {
     use selector_test_fixtures::{
-        broad_specific_targets, call_argument_use, declared_binding, source_unit_fact,
+        broad_specific_targets, declared_binding, member_read, source_unit_fact,
     };
     use source_identity::SourceUnitOrdinal;
     use std::collections::BTreeSet;
@@ -525,6 +522,15 @@ mod tests {
         })
     }
 
+    #[track_caller]
+    fn assert_complete(result: &BackendSolveResult, status: BackendSolveStatus) {
+        assert_eq!(result.status, status);
+        assert_eq!(
+            result.assignment_coverage,
+            BackendAssignmentCoverage::TargetSupportComplete
+        );
+    }
+
     #[test]
     fn multiple_projection_rows_are_ambiguous() {
         let result = solve(&CompiledSelectorProblem {
@@ -533,11 +539,7 @@ mod tests {
             ..problem()
         });
 
-        assert_eq!(result.status, BackendSolveStatus::Ambiguous);
-        assert_eq!(
-            result.assignment_coverage,
-            BackendAssignmentCoverage::TargetSupportComplete
-        );
+        assert_complete(&result, BackendSolveStatus::Ambiguous);
         assert_eq!(result.assignments.len(), 2);
     }
 
@@ -549,11 +551,7 @@ mod tests {
             ..problem()
         });
 
-        assert_eq!(result.status, BackendSolveStatus::Satisfiable);
-        assert_eq!(
-            result.assignment_coverage,
-            BackendAssignmentCoverage::TargetSupportComplete
-        );
+        assert_complete(&result, BackendSolveStatus::Satisfiable);
         assert_eq!(result.assignments.len(), 1);
         assert!(row_has(&result.assignments[0], 0, 0));
         assert_eq!(result.assignments[0].values.len(), 1);
@@ -571,11 +569,7 @@ mod tests {
             ..problem()
         });
 
-        assert_eq!(result.status, BackendSolveStatus::Satisfiable);
-        assert_eq!(
-            result.assignment_coverage,
-            BackendAssignmentCoverage::TargetSupportComplete
-        );
+        assert_complete(&result, BackendSolveStatus::Satisfiable);
         assert_eq!(result.assignments.len(), 1);
         assert!(row_has(&result.assignments[0], 0, 1));
         assert!(row_has(&result.assignments[0], 1, 3));
@@ -611,11 +605,7 @@ mod tests {
             ..problem()
         });
 
-        assert_eq!(result.status, BackendSolveStatus::Unsatisfiable);
-        assert_eq!(
-            result.assignment_coverage,
-            BackendAssignmentCoverage::TargetSupportComplete
-        );
+        assert_complete(&result, BackendSolveStatus::Unsatisfiable);
         assert!(result.assignments.is_empty());
     }
 
@@ -633,11 +623,7 @@ mod tests {
             ..problem()
         });
 
-        assert_eq!(result.status, BackendSolveStatus::Unsatisfiable);
-        assert_eq!(
-            result.assignment_coverage,
-            BackendAssignmentCoverage::TargetSupportComplete
-        );
+        assert_complete(&result, BackendSolveStatus::Unsatisfiable);
         assert!(result.assignments.is_empty());
     }
 
@@ -651,11 +637,7 @@ mod tests {
             ..problem()
         });
 
-        assert_eq!(result.status, BackendSolveStatus::Satisfiable);
-        assert_eq!(
-            result.assignment_coverage,
-            BackendAssignmentCoverage::TargetSupportComplete
-        );
+        assert_complete(&result, BackendSolveStatus::Satisfiable);
         assert_eq!(result.assignments.len(), 1);
         assert!(row_has(&result.assignments[0], 0, 1));
         assert!(row_has(&result.assignments[0], 1, 1));
@@ -726,11 +708,7 @@ mod tests {
             ..problem()
         });
 
-        assert_eq!(result.status, BackendSolveStatus::Satisfiable);
-        assert_eq!(
-            result.assignment_coverage,
-            BackendAssignmentCoverage::TargetSupportComplete
-        );
+        assert_complete(&result, BackendSolveStatus::Satisfiable);
         assert_eq!(result.assignments.len(), 1);
         assert!(row_has(&result.assignments[0], 0, 0));
         assert_eq!(result.assignments[0].values.len(), 1);
@@ -747,11 +725,7 @@ mod tests {
             ..problem()
         });
 
-        assert_eq!(result.status, BackendSolveStatus::Satisfiable);
-        assert_eq!(
-            result.assignment_coverage,
-            BackendAssignmentCoverage::TargetSupportComplete
-        );
+        assert_complete(&result, BackendSolveStatus::Satisfiable);
         assert_eq!(result.assignments.len(), 1);
         assert!(row_has(&result.assignments[0], 0, 2));
         assert!(row_has(&result.assignments[0], 1, 0));
@@ -771,11 +745,7 @@ mod tests {
             ..problem()
         });
 
-        assert_eq!(result.status, BackendSolveStatus::Ambiguous);
-        assert_eq!(
-            result.assignment_coverage,
-            BackendAssignmentCoverage::TargetSupportComplete
-        );
+        assert_complete(&result, BackendSolveStatus::Ambiguous);
         assert!(result.assignments.len() <= 1 + 5 + 5 * 4);
         for variable in 0..5 {
             assert_eq!(
@@ -797,11 +767,7 @@ mod tests {
             ..problem()
         });
 
-        assert_eq!(result.status, BackendSolveStatus::Ambiguous);
-        assert_eq!(
-            result.assignment_coverage,
-            BackendAssignmentCoverage::TargetSupportComplete
-        );
+        assert_complete(&result, BackendSolveStatus::Ambiguous);
         assert_eq!(values_of(&result, 0), BTreeSet::from([3]));
         assert_eq!(values_of(&result, 1), BTreeSet::from([0, 1]));
         assert_eq!(values_of(&result, 2), BTreeSet::from([0, 1, 2]));
@@ -1038,12 +1004,12 @@ mod tests {
     }
 
     #[test]
-    fn cpsat_solves_passed_to_call_of_source_unit_allowed_tuple() {
+    fn cpsat_solves_reads_member_of_source_unit_allowed_tuple() {
         let mut program = SelectorProgram::default();
         let registry_source_unit =
             program.add_variable(VariableDomain::SourceUnit, Some("registry".to_string()));
-        let widget_source_unit =
-            program.add_variable(VariableDomain::SourceUnit, Some("widget".to_string()));
+        let reader_source_unit =
+            program.add_variable(VariableDomain::SourceUnit, Some("reader".to_string()));
         let registry_target = program.add_target(
             registry_source_unit,
             "module",
@@ -1051,11 +1017,11 @@ mod tests {
                 export_name: Some("Registry".to_string()),
             },
         );
-        let widget_target = program.add_target(
-            widget_source_unit,
+        let reader_target = program.add_target(
+            reader_source_unit,
             "module",
             ClaimKind::Binding {
-                export_name: Some("RegisteredWidget".to_string()),
+                export_name: Some("RegistryReader".to_string()),
             },
         );
         program.add_atom(SelectorAtom::SourceUnitDeclaresBinding {
@@ -1066,42 +1032,31 @@ mod tests {
                 value: "registry".to_string(),
             },
         });
-        program.add_atom(SelectorAtom::PassedToCallOfSourceUnit {
+        program.add_atom(SelectorAtom::ReadsMemberOfSourceUnit {
             source_unit: SourceUnitTerm::Var {
-                id: widget_source_unit,
+                id: reader_source_unit,
             },
-            callee_object: SourceUnitTerm::Var {
+            object: SourceUnitTerm::Var {
                 id: registry_source_unit,
             },
-            callee_member: StringTerm::Const {
-                value: "register".to_string(),
+            member: StringTerm::Const {
+                value: "entries".to_string(),
             },
-            arg_index: Some(1),
         });
-        program.require_all_different(vec![registry_target, widget_target]);
+        program.require_all_different(vec![registry_target, reader_target]);
 
         let mut facts = SelectorFactStore::default();
         facts.push(source_unit_fact(10, 0, "var_decl"));
         facts.push(declared_binding(10, "registry"));
-        facts.push(source_unit_fact(20, 1, "class"));
-        facts.push(declared_binding(20, "Widget"));
-        facts.push(call_argument_use("Widget", Some("registry"), "register", 1));
-        facts.push(source_unit_fact(30, 2, "class"));
-        facts.push(declared_binding(30, "WrongIndex"));
-        facts.push(call_argument_use(
-            "WrongIndex",
-            Some("registry"),
-            "register",
-            0,
-        ));
-        facts.push(source_unit_fact(40, 3, "class"));
-        facts.push(declared_binding(40, "WrongObject"));
-        facts.push(call_argument_use(
-            "WrongObject",
-            Some("otherRegistry"),
-            "register",
-            1,
-        ));
+        facts.push(source_unit_fact(20, 1, "function"));
+        facts.push(declared_binding(20, "reader"));
+        facts.push(member_read(1, Some("registry"), "entries"));
+        facts.push(source_unit_fact(30, 2, "function"));
+        facts.push(declared_binding(30, "wrongMember"));
+        facts.push(member_read(2, Some("registry"), "size"));
+        facts.push(source_unit_fact(40, 3, "function"));
+        facts.push(declared_binding(40, "wrongObject"));
+        facts.push(member_read(3, Some("otherRegistry"), "entries"));
 
         let backend = OrToolsCpSatBackend::default();
         let result = solve_with_backend(&program, &facts, &backend).unwrap();
@@ -1117,12 +1072,12 @@ mod tests {
             })
         );
         assert_eq!(
-            result.outcome_for(widget_target),
+            result.outcome_for(reader_target),
             Some(&ClaimOutcome::Unique {
                 claim: ResolvedClaim {
                     source_unit: SourceUnitId(20),
                     statement_ordinal: SourceUnitOrdinal(1),
-                    binding: Some("Widget".to_string()),
+                    binding: Some("reader".to_string()),
                 }
             })
         );

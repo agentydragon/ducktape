@@ -1,14 +1,15 @@
 //! A checked implicit constructor can be reordered without executing its
 //! deferred methods or field callbacks during module initialization.
 
-use analysis::Purity;
-use analysis::analysis_inputs::{ProofDependencies, ValueInputRef};
-use analysis::analysis_provenance::InferenceRule;
-use analysis::reports::schema::{
-    InferenceUseReport, NativeIntegrityGuard, NativeIntegrityUse, SourceUnitReport,
+use analysis_vocabulary::inputs::{ProofDependencies, ValueInputRef};
+use analysis_vocabulary::provenance::InferenceRule;
+use analysis_vocabulary::purity::Purity;
+use analysis_vocabulary::report_schema::{
+    InferenceUseReport, NativeIntegrityGuard, NativeIntegrityUse,
 };
 use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
+use graph::report::SourceUnitReport;
 use std::collections::BTreeSet;
 
 const REGISTRY_SOURCE: &str = r#"globalThis.events = [];
@@ -30,7 +31,7 @@ export { a, b, c, Registry };
 fn registry_modules() -> Vec<LogicalModuleEntry> {
     vec![logical_module(
         "registry",
-        &[Member::new("Registry"), Member::new("b")],
+        &binding_members(["Registry", "b"]),
     )]
 }
 
@@ -65,14 +66,7 @@ export function enter() {
             provider,
             vec![logical_module_with_anon(
                 "callbacks/wrapped",
-                &[
-                    Member::new("Holder"),
-                    Member::new("create"),
-                    Member::new("prefix"),
-                    Member::new("dynamic"),
-                    Member::new("command"),
-                    Member::new("later"),
-                ],
+                &binding_members(["Holder", "create", "prefix", "dynamic", "command", "later"]),
                 &["enter();"],
             )],
         )
@@ -87,17 +81,10 @@ export function enter() {
             vec![
                 logical_module_with_anon(
                     "callbacks/wrapped",
-                    &[
-                        Member::new("Holder"),
-                        Member::new("create"),
-                        Member::new("command"),
-                    ],
+                    &binding_members(["Holder", "create", "command"]),
                     &["enter();"],
                 ),
-                logical_module(
-                    "values/dynamic",
-                    &[Member::new("prefix"), Member::new("dynamic")],
-                ),
+                logical_module("values/dynamic", &binding_members(["prefix", "dynamic"])),
                 logical_module("values/later", &[Member::new("later")]),
             ],
         )
@@ -110,9 +97,9 @@ export function enter() {
 
 #[test]
 fn inferred_implicit_class_construction_breaks_a_live_array_sequenced_cycle() {
-    let fixture = assert_pure_cycle_break(
-        REGISTRY_SOURCE,
-        registry_modules(),
+    let fixture = assert_pure_cycle_break_with_opts(
+        FixtureOpts::new(REGISTRY_SOURCE, registry_modules())
+            .with_import_order(&["registry", "residual"]),
         "registry",
         &["class Registry", "const b = new Registry"],
         &["const a"],
@@ -130,9 +117,8 @@ fn inferred_implicit_class_construction_breaks_an_array_free_sequenced_cycle() {
             "globalThis.events += 'clear';",
         )
         .replace("globalThis.events.join(\",\")", "globalThis.events");
-    let fixture = assert_pure_cycle_break(
-        &source,
-        registry_modules(),
+    let fixture = assert_pure_cycle_break_with_opts(
+        FixtureOpts::new(&source, registry_modules()).with_import_order(&["registry", "residual"]),
         "registry",
         &["class Registry", "const b = new Registry"],
         &["const a"],
@@ -169,9 +155,9 @@ console.log(c, globalThis.events.join(","));
 export {{ a, b, c, Registry }};
 "#
         );
-        let fixture = assert_pure_cycle_break(
-            &source,
-            registry_modules(),
+        let fixture = assert_pure_cycle_break_with_opts(
+            FixtureOpts::new(&source, registry_modules())
+                .with_import_order(&["registry", "residual"]),
             "registry",
             &["class Registry", "const b = new Registry"],
             &["const a"],
@@ -204,13 +190,7 @@ export { saved, Checker, Command, create, command, later };
         vec![
             logical_module_with_anon(
                 "command",
-                &[
-                    Member::new("saved"),
-                    Member::new("Checker"),
-                    Member::new("Command"),
-                    Member::new("create"),
-                    Member::new("command"),
-                ],
+                &binding_members(["saved", "Checker", "Command", "create", "command"]),
                 &[
                     "globalThis.saved = saved;",
                     "globalThis.savedChecker = Checker;",
@@ -245,7 +225,8 @@ export {{ saved, Checker, Command, create, command, later }};
                 logical_module("command", &[Member::new("command")]),
                 logical_module("value", &[Member::new("later")]),
             ],
-        ),
+        )
+        .with_import_order(&["command", "residual", "value"]),
         &["command", "value"],
         &[],
     );
@@ -300,9 +281,10 @@ export {{ a, b, c, Registry }};
             &source,
             vec![logical_module(
                 "registry",
-                &[Member::new("Registry"), Member::new("b")],
+                &binding_members(["Registry", "b"]),
             )],
-        ),
+        )
+        .with_import_order(&["registry", "residual"]),
         &["registry", "residual"],
     );
 }
@@ -362,24 +344,19 @@ const c = b ? a : 0;
 console.log(c);
 export { a, b, c, Registry };
 "#;
-    let rejected = run_rejection_fixture(FixtureOpts::new(
-        source,
-        vec![logical_module_with_anon(
-            "registry",
-            &[Member::new("Registry"), Member::new("b")],
-            &["Registry = class { value = 2; };"],
-        )],
-    ));
+    let rejected = run_rejection_fixture_with_graphs(
+        FixtureOpts::new(
+            source,
+            vec![logical_module_with_anon(
+                "registry",
+                &binding_members(["Registry", "b"]),
+                &["Registry = class { value = 2; };"],
+            )],
+        )
+        .with_import_order(&["registry", "residual"]),
+    );
     let graph = rejected.dependency_graph();
-    let constructed = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "b")
-        })
-        .expect("construction source unit");
+    let constructed = node_declaring(&graph, "b");
     let purity = serde_json::to_value(&constructed.purity).unwrap();
     assert_eq!(purity["kind"], "not_pure");
     assert!(
@@ -405,17 +382,20 @@ fn constructor_arguments_stay_sequenced() {
 #[test]
 fn asserted_pure_field_calls_do_not_supply_a_heap_certificate() {
     let source = "const values = [];\nconst a = (() => 1)();\nfunction read() { const first = values.length; values.push(42); return first; }\nclass Registry { value = read(); }\nconst b = new Registry();\nconst c = b ? a : 0;\nconsole.log(c);\n";
-    let rejected = run_rejection_fixture(FixtureOpts::new(
-        source,
-        vec![logical_module(
-            "registry",
-            &[
-                Member::new("Registry").with_purity(MemberPurity::PureNew),
-                Member::new("read").with_purity(MemberPurity::Pure),
-                Member::new("b"),
-            ],
-        )],
-    ));
+    let rejected = run_rejection_fixture_with_graphs(
+        FixtureOpts::new(
+            source,
+            vec![logical_module(
+                "registry",
+                &[
+                    Member::new("Registry").with_purity(MemberPurity::PureNew),
+                    Member::new("read").with_purity(MemberPurity::Pure),
+                    Member::new("b"),
+                ],
+            )],
+        )
+        .with_import_order(&["registry", "residual"]),
+    );
     let graph = rejected.dependency_graph();
     let construction = graph
         .nodes
@@ -435,17 +415,13 @@ fn asserted_pure_field_calls_do_not_supply_a_heap_certificate() {
 #[test]
 fn certified_new_keeps_other_same_statement_constructor_and_argument_effects() {
     let source = "const values = [];\nfunction read() { globalThis.observed = values.length; return 0; }\nclass Registry { value = 1; }\nconst { missing = new Registry(read()) } = new Registry();\nvalues.push(42);\nconsole.log(globalThis.observed, missing.value);\n";
-    let fixture = run_fixture(FixtureOpts::new(
+    let fixture = run_fixture_with_graphs(FixtureOpts::new(
         source,
         vec![
             logical_module("values", &[Member::new("values")]),
             logical_module(
                 "a_reader",
-                &[
-                    Member::new("read"),
-                    Member::new("Registry"),
-                    Member::new("missing"),
-                ],
+                &binding_members(["read", "Registry", "missing"]),
             ),
             logical_module_with_anon("z_mutation", &[], &["values.push(42);"]),
         ],
@@ -478,14 +454,14 @@ fn certified_class_shape_keeps_earlier_binding_initialization_observations() {
         FixtureOpts::new(
             source,
             vec![
-                logical_module("maker", &[Member::new("make"), Member::new("before")]),
+                logical_module("maker", &binding_members(["make", "before"])),
                 logical_module("registry", &[Member::new("Registry")]),
             ],
         ),
         &["maker", "registry"],
         &[],
     );
-    let fixture = run_fixture(FixtureOpts::new(source, vec![]));
+    let fixture = run_fixture(FixtureOpts::new(source, vec![]).with_import_order(&["residual"]));
     assert_preserved_entry_output(&fixture, "ReferenceError\n");
 }
 
@@ -509,20 +485,17 @@ fn certified_construction_retains_deferred_field_and_getter_captures() {
                 vec![
                     logical_module(
                         "reader",
-                        &[
-                            Member::new("Registry"),
-                            Member::new("registry"),
-                            Member::new("probe"),
-                            Member::new("before"),
-                        ],
+                        &binding_members(["Registry", "registry", "probe", "before"]),
                     ),
                     logical_module("value", &[Member::new("later")]),
                 ],
-            ),
+            )
+            .with_import_order(&["reader", "residual", "value"]),
             &["reader", "value"],
             &[],
         );
-        let fixture = run_fixture(FixtureOpts::new(&source, vec![]));
+        let fixture =
+            run_fixture(FixtureOpts::new(&source, vec![]).with_import_order(&["residual"]));
         assert_preserved_entry_output(&fixture, "ReferenceError 0\n");
     }
 }
@@ -549,12 +522,7 @@ console.log(before);
             vec![
                 logical_module_with_anon(
                     "reader",
-                    &[
-                        Member::new("Registry"),
-                        Member::new("registry"),
-                        Member::new("probe"),
-                        Member::new("before"),
-                    ],
+                    &binding_members(["Registry", "registry", "probe", "before"]),
                     &["registry.items.push(() => later);"],
                 ),
                 logical_module("value", &[Member::new("later")]),
@@ -563,7 +531,7 @@ console.log(before);
         &["reader", "value"],
         &[],
     );
-    let fixture = run_fixture(FixtureOpts::new(source, vec![]));
+    let fixture = run_fixture(FixtureOpts::new(source, vec![]).with_import_order(&["residual"]));
     assert_preserved_entry_output(&fixture, "ReferenceError\n");
 }
 
@@ -615,14 +583,11 @@ fn composition_options<'a>(source: &'a str, anonymous: &'a [&'a str]) -> Fixture
         source,
         vec![logical_module_with_anon(
             "registry",
-            &[
-                Member::new("Registry"),
-                Member::new("registry"),
-                Member::new("unique"),
-            ],
+            &binding_members(["Registry", "registry", "unique"]),
             anonymous,
         )],
     )
+    .with_import_order(&["registry", "residual"])
     .with_extra_chunks(CAPTURE_CHUNKS)
     .with_extra_files(OPAQUE_FILES)
     .with_value_inputs("static/peer", vec![captured_input()])
@@ -660,8 +625,8 @@ fn expected_purity(value_inputs: BTreeSet<ValueInputRef>) -> Purity {
 
 #[test]
 fn composed_native_set_and_local_class_proofs_keep_captured_input_provenance() {
-    let fixture = assert_pure_cycle_break_with_opts(
-        composition_options(COMPOSITION_SOURCE, &[]),
+    let fixture = assert_pure_cycle_break_with_graphs_and_opts(
+        composition_options(COMPOSITION_SOURCE, &[]).with_import_order(&["residual", "registry"]),
         "registry",
         &[
             "const unique = new Set",
@@ -767,8 +732,9 @@ fn composed_proofs_reject_native_set_mutation_and_unsafe_field_initializers() {
         "const unique = new Set(['a', 'b']);",
         &format!("{SET_MUTATION}\nconst unique = new Set(['a', 'b']);"),
     );
-    let mutated_fixture = run_fixture(
+    let mutated_fixture = run_fixture_with_graphs(
         FixtureOpts::new(&mutated, vec![])
+            .with_import_order(&["residual"])
             .with_extra_chunks(CAPTURE_CHUNKS)
             .with_extra_files(OPAQUE_FILES)
             .with_value_inputs("static/peer", vec![captured_input()]),
@@ -779,8 +745,8 @@ fn composed_proofs_reject_native_set_mutation_and_unsafe_field_initializers() {
     );
     // The adder write reaches `new Set(['a', 'b'])`, which calls it, but not
     // the empty `#values = new Set()`, which never reads it.
-    let graph =
-        run_rejection_fixture(composition_options(&mutated, &[SET_MUTATION])).dependency_graph();
+    let graph = run_rejection_fixture_with_graphs(composition_options(&mutated, &[SET_MUTATION]))
+        .dependency_graph();
     assert!(
         !node_declaring(&graph, "unique")
             .synchronous_execution
@@ -797,8 +763,9 @@ fn composed_proofs_reject_native_set_mutation_and_unsafe_field_initializers() {
         "#values = new Set();",
         "#values = (globalThis.runtimeSettings.events.push('field'), new Set());",
     );
-    let unsafe_fixture = run_fixture(
+    let unsafe_fixture = run_fixture_with_graphs(
         FixtureOpts::new(&unsafe_field, vec![])
+            .with_import_order(&["residual"])
             .with_extra_chunks(CAPTURE_CHUNKS)
             .with_extra_files(OPAQUE_FILES)
             .with_value_inputs("static/peer", vec![captured_input()]),
@@ -817,15 +784,17 @@ fn composed_proof_rejects_rebound_class_bindings() {
         "const registry = new Registry();",
         &format!("{REBOUND_REGISTRY}\nconst registry = new Registry();"),
     );
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(&source, vec![])
+            .with_import_order(&["residual"])
             .with_extra_chunks(CAPTURE_CHUNKS)
             .with_extra_files(OPAQUE_FILES)
             .with_value_inputs("static/peer", vec![captured_input()]),
     );
     assert_preserved_entry_output(&fixture, COMPOSITION_OUTPUT);
 
-    let rejected = run_rejection_fixture(composition_options(&source, &[REBOUND_REGISTRY]));
+    let rejected =
+        run_rejection_fixture_with_graphs(composition_options(&source, &[REBOUND_REGISTRY]));
     let graph = rejected.dependency_graph();
     let construction = node_declaring(&graph, "registry");
     let Purity::NotPure { reasons } = &construction.purity else {
@@ -834,7 +803,7 @@ fn composed_proof_rejects_rebound_class_bindings() {
     assert!(
         reasons
             .iter()
-            .any(|reason| reason.rule == analysis::PurityRule::UnknownNew)
+            .any(|reason| reason.rule == analysis_vocabulary::purity::PurityRule::UnknownNew)
     );
 }
 
@@ -849,7 +818,7 @@ const later = 40;
 console.log(registry);
 export { Registry, registry, later };
 "#;
-    let fixture = run_fixture(FixtureOpts::new(source, vec![]));
+    let fixture = run_fixture(FixtureOpts::new(source, vec![]).with_import_order(&["residual"]));
     assert_preserved_entry_output(&fixture, "ReferenceError\n");
 
     expect_atomic_conflict_rejection(
@@ -858,12 +827,13 @@ export { Registry, registry, later };
             vec![
                 logical_module_with_anon(
                     "registry",
-                    &[Member::new("Registry"), Member::new("registry")],
+                    &binding_members(["Registry", "registry"]),
                     &["globalThis.saved = () => later;"],
                 ),
                 logical_module("value", &[Member::new("later")]),
             ],
-        ),
+        )
+        .with_import_order(&["registry", "residual", "value"]),
         &["registry", "value"],
         &[],
     );

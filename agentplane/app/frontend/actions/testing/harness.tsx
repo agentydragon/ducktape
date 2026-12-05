@@ -1,3 +1,5 @@
+import { appActionRendering } from "../rendering/index";
+import { ActionRenderingContext } from "../rendering/dispatch";
 import { MantineProvider } from "@mantine/core";
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { type ReactNode, act } from "react";
@@ -6,8 +8,7 @@ import { afterEach, vi } from "vitest";
 import { create, fromJson, type JsonObject } from "@bufbuild/protobuf";
 import { TimestampSchema, ValueSchema } from "@bufbuild/protobuf/wkt";
 
-import { api } from "../../client";
-import { createAppQueryClient } from "../../query";
+import { createAppQueryClient } from "../../transport/query";
 import {
   ActionRequestSchema,
   ActionState,
@@ -20,8 +21,9 @@ import {
   type ActionGroup,
   type ActionRequest,
   type ListActionRequestHistoryResponse,
-} from "../../../../action_service/action_service_pb";
-import type { McpServerLinkage } from "../../../../action_service/operator_action_service_pb";
+} from "../../../../action_service/api/contracts/action_service_pb";
+import type { McpServerLinkage } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import { parseCallToolResult, type CallToolResult } from "../call_tool_result";
 import {
   actionGroupUpsertProtoJson,
   actionGroupsSnapshotCompleteProtoJson,
@@ -42,8 +44,6 @@ import {
 } from "./proto_fixtures";
 
 /** Shared fixtures, stand-ins for the network, and mounting for the Action views' suites. */
-
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 export const DECISION_NOTE = "test decision note";
 export const ACTION_REQUEST_WATCH = "/upstream/actions/v1/action-requests:watch?state=ACTION_STATE_DECISION_PENDING";
@@ -151,6 +151,13 @@ export function sshExec(state: ActionState, returned: Record<string, unknown> = 
   return row;
 }
 
+/** `value` as a `CallToolResult`, throwing for a fixture that is not one. */
+export function toolResult(value: unknown): CallToolResult {
+  const result = parseCallToolResult(value);
+  if (result === null) throw new Error("the fixture is not a CallToolResult");
+  return result;
+}
+
 const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivElement; queryClient: QueryClient }> = [];
 
 function actionResponse(path: string, value: unknown): unknown {
@@ -252,10 +259,21 @@ export class TestNdjsonWatch {
   readonly response: Response;
   readonly url: string;
   readonly signal: AbortSignal | undefined;
+  /** Whether this stream already sent its one snapshot. */
+  snapshotSent = false;
 
   static waitForOpen(url: string): Promise<TestNdjsonWatch> {
     const opened = TestNdjsonWatch.opened.get(url);
     if (opened !== undefined) return Promise.resolve(opened);
+    return new Promise((resolve) => {
+      const waiters = TestNdjsonWatch.openWaiters.get(url) ?? [];
+      waiters.push(resolve);
+      TestNdjsonWatch.openWaiters.set(url, waiters);
+    });
+  }
+
+  /** The next watch opened on `url`, even when one is already open there. */
+  static waitForNext(url: string): Promise<TestNdjsonWatch> {
     return new Promise((resolve) => {
       const waiters = TestNdjsonWatch.openWaiters.get(url) ?? [];
       waiters.push(resolve);
@@ -293,6 +311,7 @@ export class TestNdjsonWatch {
 
   sendActionRequests(value: readonly ActionRequest[]): void {
     if (this.controller === undefined) return;
+    this.snapshotSent = true;
     this.controller.enqueue(
       this.encoder.encode(
         `${JSON.stringify({ result: actionRequestsSnapshotProtoJson(value) })}\n${JSON.stringify({ result: actionRequestsSnapshotCompleteProtoJson() })}\n`
@@ -302,6 +321,7 @@ export class TestNdjsonWatch {
 
   sendActionGroups(value: readonly ActionGroup[]): void {
     if (this.controller === undefined) return;
+    this.snapshotSent = true;
     this.controller.enqueue(
       this.encoder.encode(
         `${JSON.stringify({ result: actionGroupsSnapshotProtoJson(value) })}\n${JSON.stringify({ result: actionGroupsSnapshotCompleteProtoJson() })}\n`
@@ -311,6 +331,7 @@ export class TestNdjsonWatch {
 
   sendMcpLinkages(value: readonly McpServerLinkage[]): void {
     if (this.controller === undefined) return;
+    this.snapshotSent = true;
     this.controller.enqueue(
       this.encoder.encode(
         `${JSON.stringify({ result: mcpLinkagesSnapshotProtoJson(value) })}\n${JSON.stringify({ result: mcpLinkagesSnapshotCompleteProtoJson() })}\n`
@@ -396,15 +417,34 @@ export async function mount(node: ReactNode): Promise<HTMLDivElement> {
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
-        <MantineProvider env="test">{node}</MantineProvider>
+        <ActionRenderingContext.Provider value={appActionRendering}>
+          <MantineProvider env="test">{node}</MantineProvider>
+        </ActionRenderingContext.Provider>
       </QueryClientProvider>
     );
   });
   return container;
 }
 
-/** Pushes one snapshot down the latest stream, or the one opened on `url`; a string goes as the
- * frame's raw data. */
+/** Ends the watch open on `url` as a planned renewal does, and returns the one the page opens next. */
+export async function reopen(url: string): Promise<TestNdjsonWatch> {
+  const ended = TestNdjsonWatch.opened.get(url);
+  if (ended === undefined) throw new Error(`No watch is open for ${url}`);
+  const next = TestNdjsonWatch.waitForNext(url);
+  return act(async () => {
+    ended.sendRaw(JSON.stringify({ result: { reconnectRequired: {} } }));
+    ended.close();
+    await vi.waitFor(() => {
+      if (!ended.signal?.aborted) throw new Error("The ended watch was not released.");
+    });
+    // Skip the reconnect backoff.
+    window.dispatchEvent(new Event("online"));
+    return next;
+  });
+}
+
+/** Pushes one snapshot down the latest stream, or the one opened on `url`, on a fresh stream once
+ * that one sent its snapshot; a string goes as the frame's raw data. */
 export async function send(value: string | readonly ActionFixture[], url?: string): Promise<void> {
   let watchUrl =
     url === undefined
@@ -423,6 +463,9 @@ export async function send(value: string | readonly ActionFixture[], url?: strin
     watchUrl ??= url === undefined ? ACTION_REQUEST_WATCH : undefined;
     if (watchUrl !== undefined) watch = await TestNdjsonWatch.waitForOpen(watchUrl);
   }
+  // A stream sends one snapshot; a new one comes on the next stream.
+  if (watch !== undefined && watchUrl !== undefined && typeof value !== "string" && watch.snapshotSent)
+    watch = await reopen(watchUrl);
   if (watch !== undefined && typeof value !== "string") {
     await act(async () => {
       if (watchUrl === ACTION_GROUP_WATCH) {
@@ -501,8 +544,6 @@ export interface Sent {
   body: unknown;
 }
 
-const ejects: (() => void)[] = [];
-
 /** Answers the app's API in place of the network until the test ends, recording what was sent. An
  * answer is a JSON body or a ready `Response`; `undefined` fails the request as unexpected. */
 export function answerApi(answer: (sent: Sent) => unknown): Sent[] {
@@ -512,24 +553,6 @@ export function answerApi(answer: (sent: Sent) => unknown): Sent[] {
     return answer(entry);
   };
   installActionFetch();
-  const middleware = {
-    async onRequest({ request }: { request: Request }) {
-      const url = new URL(request.url, "https://app.invalid");
-      const text = await request.text();
-      const entry = {
-        method: request.method,
-        path: url.pathname,
-        query: url.searchParams,
-        body: text ? (JSON.parse(text) as unknown) : undefined,
-      };
-      sent.push(entry);
-      const answered = await answer(entry);
-      if (answered === undefined) throw new Error(`unexpected ${entry.method} ${entry.path}`);
-      return answered instanceof Response ? answered : Response.json(answered);
-    },
-  };
-  api.use(middleware);
-  ejects.push(() => api.eject(middleware));
   return sent;
 }
 
@@ -565,7 +588,6 @@ afterEach(async () => {
     item.queryClient.clear();
     item.container.remove();
   }
-  for (const eject of ejects.splice(0)) eject();
   for (const watch of TestNdjsonWatch.opened.values()) watch.close();
   TestNdjsonWatch.reset();
   actionAnswer = () => undefined;

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # Operator kustomizations and the CRD kinds they manage.
-# Kustomizations with empty sets are part of the operator layer but don't define CRDs.
 # A kind two providers share is written `Kind.group`.
 OPERATOR_CRDS: dict[str, set[str]] = {
     "external-secrets-operator": {
@@ -11,22 +10,28 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "ClusterExternalSecret",
         "SecretStore",
         "ClusterSecretStore",
+        "GithubAccessToken",
         "Password",
         "Fake",
         "VaultDynamicSecret",
     },
-    "external-secrets": set(),
     # The HelmRelease in this Kustomization installs ExternalDNS's DNSEndpoint CRD.
     "external-dns": {"DNSEndpoint"},
     "cert-manager": {"Certificate", "CertificateRequest", "Issuer", "ClusterIssuer"},
-    "cert-manager-config": set(),
     "cert-manager-trust": {"Bundle"},
-    "cert-manager-environment": set(),
-    "cluster-ca": set(),
     "crossplane": {"Provider.pkg.crossplane.io", "DeploymentRuntimeConfig.pkg.crossplane.io"},
     "crossplane-provider-buildbuddy": {
         "Secret.buildbuddy.m.allegedly.works",
         "ProviderConfig.buildbuddy.m.allegedly.works",
+    },
+    "crossplane-provider-agentplane": {
+        "Identity.agentplane.m.allegedly.works",
+        "PolicySet.agentplane.m.allegedly.works",
+        "PolicyBinding.agentplane.m.allegedly.works",
+        "ManagedServiceAccount.agentplane.m.allegedly.works",
+        "ServiceAccountGrant.agentplane.m.allegedly.works",
+        "KubernetesRoleSet.agentplane.m.allegedly.works",
+        "EgressCredential.agentplane.m.allegedly.works",
     },
     "crossplane-provider-litellm": {
         "Key.litellm.m.crossplane.io",
@@ -36,8 +41,7 @@ OPERATOR_CRDS: dict[str, set[str]] = {
     },
     "crossplane-provider-opentofu": {"Workspace.opentofu.upbound.io", "ProviderConfig.opentofu.upbound.io"},
     "keda": {"ScaledJob", "ScaledObject", "TriggerAuthentication"},
-    "kyverno": {"ClusterPolicy", "Policy", "CleanupPolicy"},
-    "kyverno-policies": set(),
+    "kyverno": {"ClusterPolicy", "Policy", "MutatingPolicy", "NamespacedDeletingPolicy", "ValidatingPolicy"},
     "tofu-controller": {"Terraform"},
     # The CRDs, not the HelmRelease: prometheus-operator's only admission webhooks
     # are failurePolicy: Ignore and cover prometheusrules/alertmanagerconfigs, so
@@ -56,7 +60,6 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "ServiceMonitor",
         "ThanosRuler",
     },
-    "monitoring-stack": set(),
     "cnpg": {
         "Cluster",
         "Backup",
@@ -99,15 +102,7 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "VolumeSnapshotSource",
         "VolumeUploadSource",
     },
-    "openclaw-operator": {"OpenClawInstance", "OpenClawSelfConfig"},
     "agentplane-crds": {
-        "EgressCredential",
-        "PolicySet",
-        "PolicyBinding",
-        "Identity",
-        "KubernetesRoleSet",
-        "ServiceAccountGrant",
-        "ManagedServiceAccount",
         "WorkloadCredential",
         "Sandbox.agentplane.allegedly.works",
         "SandboxTemplate.agentplane.allegedly.works",
@@ -130,9 +125,6 @@ OPERATOR_CRDS: dict[str, set[str]] = {
     "clickhouse-operator": {"ClickHouseInstallation", "ClickHouseKeeperInstallation"},
     "volsync": {"ReplicationDestination", "ReplicationSource"},
     "snapshot-controller-crds": {"VolumeSnapshotClass"},
-    # TODO: if non-GHCR image automations are added, add a separate entry here
-    # (e.g. "flux-image-automation-dockerhub": {"ImageRepository", ...}).
-    "flux-image-automation-ghcr": {"ImageRepository", "ImagePolicy", "ImageUpdateAutomation"},
 }
 
 # Derived: CRD kind -> operator name (for error messages)

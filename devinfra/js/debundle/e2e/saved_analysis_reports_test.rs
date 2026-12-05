@@ -29,7 +29,7 @@ fn assert_export_filter_changes_only_sinks(
     )];
     let opts = FixtureOpts::new(
         "import { value } from './peer.js';\nconst first = value + 1;\nconst second = 2;\nconst tail = second;\nconsole.log(first, tail);\nexport { first, second, tail };\n",
-        vec![logical_module("outer", &[Member::new("first"), Member::new("tail")]), logical_module("inner", &[Member::new("second")])],
+        vec![logical_module("outer", &binding_members(["first", "tail"])), logical_module("inner", &[Member::new("second")])],
     ).with_extra_chunks(&[("static/peer", "globalThis.externalMarker = 1;\nexport const value = 1;\n")]).with_extra_chunk_logical_modules(&extra_modules);
     let (staged, _fixture) = staged(opts);
     let all = staged.run(export_args);
@@ -86,9 +86,18 @@ fn export_filter_changes_only_jsonl_sinks_and_keeps_staged_facts() {
 #[test]
 fn full_report_filter_changes_only_sinks_and_keeps_staged_facts() {
     assert_export_filter_changes_only_sinks(
-        &["--full-report", "translation-validation"],
+        &["--full-report", "translation_validation"],
         "--full-report-chunk",
         "translation_validation.full.jsonl",
+    );
+}
+
+#[test]
+fn residual_atomic_report_matches_staged_run_and_filters_chunks() {
+    assert_export_filter_changes_only_sinks(
+        &["--full-report", "residual_atomic_groups"],
+        "--full-report-chunk",
+        "residual_atomic_groups.json",
     );
 }
 
@@ -99,7 +108,7 @@ fn full_translation_report_matches_direct_and_staged_runs() {
         &[
             "--emit-on-rejection",
             "--full-report",
-            "translation-validation",
+            "translation_validation",
         ],
     );
 }
@@ -108,14 +117,14 @@ fn full_translation_report_matches_direct_and_staged_runs() {
 fn full_reentry_export_matches_staged_and_filters_only_sinks() {
     assert_staged_run_matches(
         split_with_pure_import(),
-        &["--full-report", "export-reentry"],
+        &["--full-report", "export_reentry"],
     );
     assert_staged_run_matches(
         rejected_split(),
-        &["--emit-on-rejection", "--full-report", "export-reentry"],
+        &["--emit-on-rejection", "--full-report", "export_reentry"],
     );
     assert_export_filter_changes_only_sinks(
-        &["--full-report", "export-reentry"],
+        &["--full-report", "export_reentry"],
         "--full-report-chunk",
         "export_reentry.full.json",
     );
@@ -157,7 +166,7 @@ fn default_reports_are_graph_free_and_full_export_reuses_the_analysis() {
         p.file_name()
             .is_some_and(|n| n == "dependency_graph.json.gz" || n == "program_graph.json.gz")
     }));
-    let full_run = staged.run(&["--analysis", path(&staged.artifact)]);
+    let full_run = staged.run_saved(&[]);
     assert_ok(&full_run.result, "full graphs from shared analysis");
     let full = tree(&full_run.output_root());
     let without_graphs = |files: BTreeMap<PathBuf, Vec<u8>>| {
@@ -181,8 +190,7 @@ fn default_reports_are_graph_free_and_full_export_reuses_the_analysis() {
     assert_eq!(without_graphs(small_files), without_graphs(full));
     let small_export = staged.root().join("small-report-export");
     assert_ok(
-        &command(&[
-            "run",
+        &materializer_command(&[
             "--spec",
             path(&staged.spec),
             "--analysis",
@@ -264,13 +272,7 @@ fn reports_only_keeps_typed_rejection_without_emitting_a_program() {
             .exists()
     );
     let export = staged.root().join("rejected-export");
-    let result = staged.run(&[
-        "--analysis",
-        path(&staged.artifact),
-        "--reports-only",
-        path(&export),
-        "--emit-on-rejection",
-    ]);
+    let result = staged.run_saved(&["--reports-only", path(&export), "--emit-on-rejection"]);
     assert_eq!(
         result.result.status.code(),
         Some(3),
@@ -297,8 +299,7 @@ fn reports_only_requires_analysis_and_keeps_final_program_validation() {
         vec![logical_module("missing", &[Member::new("missing")])],
     ));
     let export = staged.root().join("invalid-export");
-    let contradictory = command(&[
-        "run",
+    let contradictory = materializer_command(&[
         "--spec",
         path(&staged.spec),
         "--analysis",
@@ -321,8 +322,7 @@ fn reports_only_requires_analysis_and_keeps_final_program_validation() {
         "{}",
         contradictory.stderr
     );
-    let dry = command(&[
-        "run",
+    let dry = materializer_command(&[
         "--spec",
         path(&staged.spec),
         "--analysis",
@@ -332,20 +332,14 @@ fn reports_only_requires_analysis_and_keeps_final_program_validation() {
         "--dry-run",
     ]);
     assert_eq!(dry.status.code(), Some(2), "{}", dry.stderr);
-    let no_analysis = command(&[
-        "run",
+    let no_analysis = materializer_command(&[
         "--spec",
         path(&staged.spec),
         "--reports-only",
         path(&export),
     ]);
     assert_eq!(no_analysis.status.code(), Some(2), "{}", no_analysis.stderr);
-    let result = staged.run(&[
-        "--analysis",
-        path(&staged.artifact),
-        "--reports-only",
-        path(&export),
-    ]);
+    let result = staged.run_saved(&["--reports-only", path(&export)]);
     assert_eq!(
         result.result.status.code(),
         Some(1),

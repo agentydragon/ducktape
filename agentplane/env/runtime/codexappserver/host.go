@@ -1,12 +1,10 @@
 package codexappserver
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,19 +12,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/oneoff"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/codex"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/harnesses/codex"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/oneoff"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/cosi-project/runtime/pkg/controller"
 	"github.com/cosi-project/runtime/pkg/state"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
-	"go.uber.org/zap"
 )
 
 // Attachment is one Session's stable routing identity for a process incarnation. Callbacks
@@ -34,7 +31,7 @@ import (
 type Attachment struct {
 	ID     string
 	Frames func(context.Context, [][]byte) error
-	Stderr func(context.Context, string) error
+	Stderr func(context.Context, []byte) error
 	End    func(context.Context, int) error
 }
 
@@ -72,20 +69,22 @@ func resolveDuration(name string, value *time.Duration, defaultValue time.Durati
 }
 
 type Dependencies struct {
-	Context            context.Context
-	State              state.State
-	Workers            *sync.WaitGroup
-	Processes          *supervision.Host
-	Supervisor         *supervision.Supervisor
-	HarnessEnvironment map[string]string
-	StateDir           string
-	RequestAdmission   RequestAdmission
-	Admission          lifecycle.EnvironmentAdmissionGuard
-	ExecServerURL      string
-	ExecutionReady     func(context.Context) (bool, error)
-	Readiness          Readiness
-	OnError            func(error)
-	OnChange           func()
+	Context               context.Context
+	State                 state.State
+	Workers               *sync.WaitGroup
+	Processes             *supervision.Host
+	Supervisor            *supervision.Supervisor
+	HarnessEnvironment    map[string]string
+	StateDir              string
+	RequestAdmission      RequestAdmission
+	Admission             lifecycle.EnvironmentAdmissionGuard
+	ExecServerURL         string
+	ExecutionReady        func(context.Context) (bool, error)
+	Readiness             Readiness
+	TurnDiffNotifications bool
+	Config                map[string]any
+	OnError               func(error)
+	OnChange              func()
 }
 
 // Host owns the one shared Codex process and its protocol readers.
@@ -124,10 +123,6 @@ func (p *Process) ID() string                           { return p.process.ID() 
 func (p *Process) Process() *supervision.ManagedProcess { return p.process }
 func (p *Process) PID() int                             { return p.process.PID() }
 func (p *Process) Running() bool                        { return p.process.Running() }
-func (p *Process) WriteLine(ctx context.Context, frame string) error {
-	return p.process.WriteLine(ctx, frame)
-}
-
 func (p *Process) RegisterSent(host *Attachment, frame json.RawMessage) error {
 	return p.router.Sent(host, frame)
 }
@@ -326,7 +321,7 @@ func (c *Host) initialize(ctx context.Context, owner *Attachment, generation uin
 	defer func() { observability.End(span, resultErr) }()
 	startup, cancel := context.WithTimeout(ctx, c.deps.Readiness.StartupTimeout)
 	defer cancel()
-	command, err := codex.ServerCommand(c.launch)
+	command, err := codex.ServerCommand(c.launch, c.deps.Config)
 	if err != nil {
 		return err
 	}
@@ -341,7 +336,7 @@ func (c *Host) initialize(ctx context.Context, owner *Attachment, generation uin
 	if c.deps.ExecServerURL != "" {
 		env["CODEX_EXEC_SERVER_URL"] = c.deps.ExecServerURL
 	}
-	initialize, initialized, err := codex.InitializeFrames()
+	initialize, initialized, err := codex.InitializeFrames(c.deps.TurnDiffNotifications)
 	if err != nil {
 		return err
 	}
@@ -451,9 +446,6 @@ func (p *Process) readError() error {
 // each read's frames are committed in one batch per Session.
 func (c *Host) readStdout(p *Process) {
 	defer p.readers.Done()
-	buffer := make([]byte, supervision.ReadBatchBytes)
-	var framer harness.StdoutFramer
-	var readErr error
 	initializing := true
 	route := func(lines [][]byte) error {
 		var order []*Attachment
@@ -480,35 +472,7 @@ func (c *Host) readStdout(p *Process) {
 		}
 		return nil
 	}
-	for {
-		n, err := p.process.Stdout().Read(buffer)
-		if n > 0 {
-			batch := framer.Feed(buffer[:n])
-			if batch.Err != nil && !batch.PendingTooLong {
-				readErr = batch.Err
-			} else {
-				readErr = route(batch.Lines)
-				if readErr == nil {
-					readErr = batch.Err
-				}
-			}
-			if readErr != nil {
-				break
-			}
-		}
-		if err != nil {
-			if err == io.EOF {
-				lines := framer.Finish()
-				if len(lines) > 0 {
-					readErr = route(lines)
-				}
-			}
-			if err != io.EOF && readErr == nil {
-				readErr = err
-			}
-			break
-		}
-	}
+	readErr := harness.ReadFramedStdout(p.process.Stdout(), route)
 	if readErr != nil {
 		p.recordReadError(readErr)
 		c.deps.OnError(readErr)
@@ -533,30 +497,24 @@ func (c *Host) readStdout(p *Process) {
 // readStderr records the app-server's diagnostics in every hosted Session: none of it names a thread.
 func (c *Host) readStderr(p *Process) {
 	defer p.readers.Done()
-	buffer := make([]byte, 4096)
-	for {
-		n, err := p.process.Stderr().Read(buffer)
-		if n > 0 {
-			text := string(bytes.ToValidUTF8(buffer[:n], []byte("�")))
-			hosts := p.router.Hosts()
-			if len(hosts) == 0 {
-				zap.L().Info("Codex app-server stderr", zap.String("process", p.process.ID()), zap.String("text", text))
-			}
-			for _, s := range hosts {
-				if e := s.Stderr(c.deps.Context, text); e != nil {
-					p.recordReadError(e)
-					c.deps.OnError(e)
-					return
-				}
+	err := harness.ReadChunks(p.process.Stderr(), func(chunk []byte) error {
+		hosts := p.router.Hosts()
+		if len(hosts) == 0 {
+			// Nothing to attribute it to: pass it through to the Runtime's own stderr unchanged.
+			if _, err := os.Stderr.Write(chunk); err != nil {
+				return err
 			}
 		}
-		if err != nil {
-			if err != io.EOF {
-				p.recordReadError(err)
-				c.deps.OnError(err)
+		for _, s := range hosts {
+			if err := s.Stderr(c.deps.Context, chunk); err != nil {
+				return err
 			}
-			return
 		}
+		return nil
+	})
+	if err != nil {
+		p.recordReadError(err)
+		c.deps.OnError(err)
 	}
 }
 

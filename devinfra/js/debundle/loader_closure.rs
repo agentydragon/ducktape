@@ -17,6 +17,7 @@
 //! failures grow with it, so a target is closed only in the completed closure;
 //! no rule consumes an intermediate verdict.
 
+use spec::NodeBuiltinModuleExt;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -25,8 +26,8 @@ use spec::{
     SynchronousLoadRunsAppCallbacks,
 };
 
-use crate::analysis_inputs::{HostBehaviorKey, ProgramPremiseKey, ProofDependencies};
-use crate::inference::{FactContext, IterativeInference, IterativeRules};
+use analysis_vocabulary::inputs::{HostBehaviorKey, ProgramPremiseKey, ProofDependencies};
+use inference::{FactContext, IterativeInference, IterativeRules};
 use source_identity::ChunkId;
 
 /// Why a target is not loader-closed. A report keeps the first witness and the
@@ -526,6 +527,7 @@ impl<W: Clone + Ord> IterativeRules for LoaderClosureRules<'_, W> {
     type Fact = Fact<W>;
     type Rule = Rule;
 
+    type MergeScratch = ();
     fn evaluate(&self, rule: &Rule, context: &mut impl FactContext<Key, Fact<W>>) {
         match *rule {
             Rule::Reach(chunk) => self.evaluate_reach(chunk, context),

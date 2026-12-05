@@ -1,16 +1,11 @@
 //! Exposes the predicates behind export-reentry policy selection.
 
-use debundle_e2e_graph_support::FixtureGraphExt;
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 use serde_json::Value;
-use std::path::PathBuf;
 
 const CHUNK_ID: &str = "static/provider";
 const REPORT_NAME: &str = "export_reentry.json";
-
-fn report_path(report_root: &std::path::Path, chunk_id: &str) -> PathBuf {
-    report_root.join(chunk_id).join(REPORT_NAME)
-}
 
 fn has_loader_failure(report: &Value, reason: &str, source_chunk: &str) -> bool {
     report["loader"]["failures"]
@@ -43,18 +38,19 @@ fn builtin_policy(leaves: &[NodeBuiltinModule]) -> HostBehavior {
 
 #[test]
 fn selected_builtin_leaves_are_reported_with_source_uses() {
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             "import { join } from 'path';\nimport { readFile } from 'node:fs/promises';\nexport const value = join('a', 'b');\n",
             vec![],
         )
         .with_chunk_id(CHUNK_ID)
+        .with_chunk_import_order(CHUNK_ID, &["residual"])
         .with_host_behavior(builtin_policy(&[
             NodeBuiltinModule::Path,
             NodeBuiltinModule::FsPromises,
         ])),
     );
-    let report: Value = read_json(&report_path(&fixture.report_root, CHUNK_ID));
+    let report: Value = read_json(&fixture.report_path(REPORT_NAME));
     assert_eq!(report["policy"], "no_static_importer_reentry");
     assert_eq!(report["closure_blockers"]["examples"], Value::Array(vec![]));
     assert_eq!(
@@ -74,7 +70,7 @@ fn selected_builtin_leaves_are_reported_with_source_uses() {
     );
     assert_eq!(
         report["host_builtin_leaves"]["examples"][0]["builtin"],
-        "fs/promises"
+        "fs_promises"
     );
     assert_eq!(
         report["host_builtin_leaves"]["examples"][0]["request_count"],
@@ -93,15 +89,7 @@ fn selected_builtin_leaves_are_reported_with_source_uses() {
         1
     );
     let graph = fixture.dependency_graph();
-    let value = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "value")
-        })
-        .expect("exported imported-call unit");
+    let value = node_declaring(&graph, "value");
     assert!(
         !value.purity.is_pure(),
         "builtin leaf must not grant call purity"
@@ -116,12 +104,13 @@ fn declared_bun_modules_and_node_builtins_are_static_leaves() {
             vec![],
         )
         .with_chunk_id(CHUNK_ID)
+        .with_chunk_import_order(CHUNK_ID, &["residual"])
         .with_host_behavior(HostBehavior {
             reentry_free_bun_modules: [BunModule::Ws, BunModule::Undici].into_iter().collect(),
             ..builtin_policy(&[NodeBuiltinModule::Querystring, NodeBuiltinModule::Assert])
         }),
     );
-    let report: Value = read_json(&report_path(&fixture.report_root, CHUNK_ID));
+    let report: Value = read_json(&fixture.report_path(REPORT_NAME));
     assert_eq!(report["policy"], "no_static_importer_reentry");
     let leaves: Vec<_> = report["host_builtin_leaves"]["examples"]
         .as_array()
@@ -153,9 +142,10 @@ fn unselected_bare_and_replacement_packages_remain_unresolved() {
             vec![],
         )
         .with_chunk_id(CHUNK_ID)
+        .with_chunk_import_order(CHUNK_ID, &["residual"])
         .with_host_behavior(builtin_policy(&[NodeBuiltinModule::Path])),
     );
-    let report: Value = read_json(&report_path(&fixture.report_root, CHUNK_ID));
+    let report: Value = read_json(&fixture.report_path(REPORT_NAME));
     assert_eq!(report["policy"], "conservative");
     assert_eq!(
         report["host_builtin_leaves"]["examples"][0]["specifier"],
@@ -179,9 +169,10 @@ fn attributed_builtin_request_remains_unsupported() {
             vec![],
         )
         .with_chunk_id(CHUNK_ID)
+        .with_chunk_import_order(CHUNK_ID, &["residual"])
         .with_host_behavior(builtin_policy(&[NodeBuiltinModule::Path])),
     );
-    let report: Value = read_json(&report_path(&fixture.report_root, CHUNK_ID));
+    let report: Value = read_json(&fixture.report_path(REPORT_NAME));
     assert_eq!(report["policy"], "conservative");
     assert!(has_reason(
         &report,
@@ -205,9 +196,10 @@ fn builtin_leaf_set_is_closed_and_unused_assertion_is_not_evidence() {
     let fixture = run_fixture(
         FixtureOpts::new("export const value = 1;", vec![])
             .with_chunk_id(CHUNK_ID)
+            .with_chunk_import_order(CHUNK_ID, &["residual"])
             .with_host_behavior(builtin_policy(&[NodeBuiltinModule::Path])),
     );
-    let report: Value = read_json(&report_path(&fixture.report_root, CHUNK_ID));
+    let report: Value = read_json(&fixture.report_path(REPORT_NAME));
     assert_eq!(report["host_builtin_leaves"]["total"], 0);
 }
 
@@ -223,11 +215,12 @@ fn builtin_leaf_does_not_remove_application_require_or_static_cycle_blockers() {
             vec![],
         )
         .with_chunk_id(CHUNK_ID)
+        .with_chunk_import_order(CHUNK_ID, &["residual"])
         .with_extra_chunks(&extra_chunks)
         .with_admission_overrides(&["a5_import_meta"])
         .with_host_behavior(builtin_policy(&[NodeBuiltinModule::Path])),
     );
-    let report: Value = read_json(&report_path(&fixture.report_root, CHUNK_ID));
+    let report: Value = read_json(&fixture.report_path(REPORT_NAME));
     assert_eq!(report["policy"], "conservative");
     assert_eq!(
         report["host_builtin_leaves"]["examples"][0]["specifier"],
@@ -253,9 +246,10 @@ fn supported_case_reports_no_static_importer_reentry() {
             "export const value = 1;\n",
             vec![logical_module("values", &[Member::new("value")])],
         )
-        .with_chunk_id(CHUNK_ID),
+        .with_chunk_id(CHUNK_ID)
+        .with_chunk_import_order(CHUNK_ID, &["values"]),
     );
-    let report: Value = read_json(&report_path(&fixture.report_root, CHUNK_ID));
+    let report: Value = read_json(&fixture.report_path(REPORT_NAME));
 
     assert_eq!(report["policy"], "no_static_importer_reentry");
     assert_eq!(
@@ -283,9 +277,10 @@ fn static_import_of_empty_source_does_not_block_export_reentry_proof() {
                 vec![logical_module("values", &[Member::new("value")])],
             )
             .with_chunk_id(CHUNK_ID)
+            .with_chunk_import_order(CHUNK_ID, &["values"])
             .with_extra_chunks(&extra_chunks),
         );
-        let report: Value = read_json(&report_path(&fixture.report_root, CHUNK_ID));
+        let report: Value = read_json(&fixture.report_path(REPORT_NAME));
         assert_eq!(report["policy"], expected_policy);
         assert_eq!(
             has_reason(
@@ -301,20 +296,26 @@ fn static_import_of_empty_source_does_not_block_export_reentry_proof() {
 
 #[test]
 fn reports_independent_global_and_static_closure_blockers() {
+    let bundle_root = CaseWorkspace::default();
+    let bundle_path = bundle_root.path().join("replacement.mjs");
+    write_text_file(
+        &bundle_root.path().join("package.json"),
+        r#"{"name":"fixture-provider","version":"1.0.0"}"#,
+    );
+    write_text_file(
+        &bundle_path,
+        "export const other = 1;\nexport const replacement = { other };\n",
+    );
     let vendor_marks = [(
         "static/vendor.js",
-        VendorMark {
-            identity: "fake-package".to_string(),
-            role: Default::default(),
-            level: VendorLevel::Suppress,
-        },
+        bundled_vendor_mark(bundle_path, &["other"]),
     )];
     let extra_chunks = [(
         "static/vendor",
         "import './provider.js';\nawait Promise.resolve();\nexport const other = 1;\n",
     )];
     let extra_files = [("static/missing.js", "export {};\n")];
-    let fixture = run_fixture(
+    let fixture = run_fixture_with_args(
         FixtureOpts::new(
             r#"const load = globalThis["require"];
 import "./vendor.js" with { type: "javascript" };
@@ -324,11 +325,16 @@ export const value = 1;
             vec![],
         )
         .with_chunk_id(CHUNK_ID)
+        .with_chunk_import_order(CHUNK_ID, &["residual"])
         .with_extra_chunks(&extra_chunks)
         .with_extra_files(&extra_files)
         .with_vendor_marks(&vendor_marks),
+        &[
+            "--package-root",
+            &format!("fixture-provider={}", bundle_root.path().display()),
+        ],
     );
-    let report: Value = read_json(&report_path(&fixture.report_root, CHUNK_ID));
+    let report: Value = read_json(&fixture.report_path(REPORT_NAME));
 
     assert_eq!(report["policy"], "conservative");
     assert!(has_loader_failure(&report, "opaque_loader_site", CHUNK_ID));
@@ -376,10 +382,11 @@ fn incomplete_artifact_is_reported_for_selected_chunk() {
             vec![logical_module("values", &[Member::new("value")])],
         )
         .with_chunk_id(CHUNK_ID)
+        .with_chunk_import_order(CHUNK_ID, &["values"])
         .with_extra_chunks(&extra_chunks)
         .with_prune_other_chunks(),
     );
-    let report: Value = read_json(&report_path(&fixture.report_root, CHUNK_ID));
+    let report: Value = read_json(&fixture.report_path(REPORT_NAME));
 
     assert_eq!(report["policy"], "conservative");
     assert!(has_reason(
@@ -392,21 +399,25 @@ fn incomplete_artifact_is_reported_for_selected_chunk() {
 
 #[test]
 fn dry_run_rejection_keeps_report_and_accept_path_stays_silent() {
-    let rejected = run_dry_run_rejection_fixture(FixtureOpts::new(
-        r#"function wrap(x) { return { ref: x }; }
+    let rejected = run_dry_run_rejection_fixture_with_graphs(
+        FixtureOpts::new(
+            r#"function wrap(x) { return { ref: x }; }
 const a = "a";
 const b = wrap(a);
 const c = "c";
 const d = wrap(c);
 export { a, b, c, d };
 "#,
-        vec![
-            logical_module("mod_x", &[Member::new("a"), Member::new("d")]),
-            logical_module("mod_y", &[Member::new("b"), Member::new("c")]),
-        ],
-    ));
+            vec![
+                logical_module("mod_x", &binding_members(["a", "d"])),
+                logical_module("mod_y", &binding_members(["b", "c"])),
+            ],
+        )
+        .with_import_order(&["mod_x", "mod_y", "residual"]),
+    );
     assert!(!rejected.cycles().is_empty());
-    let rejection_report: Value = read_json(&report_path(&rejected.report_root, "static/app"));
+    let rejection_report: Value =
+        read_json(&rejected.report_root.join("static/app").join(REPORT_NAME));
     assert_eq!(rejection_report["policy"], "no_static_importer_reentry");
 
     let accepted = run_dry_run_fixture(FixtureOpts::new(
@@ -414,7 +425,11 @@ export { a, b, c, d };
         vec![logical_module("values", &[Member::new("value")])],
     ));
     assert!(
-        !report_path(&accepted.report_root, "static/app").exists(),
+        !accepted
+            .report_root
+            .join("static/app")
+            .join(REPORT_NAME)
+            .exists(),
         "accepted dry run must not write export-reentry diagnostics",
     );
 }
@@ -443,6 +458,7 @@ fn bounded_loader_evidence_keeps_complete_explicit_export() {
     let opts = || {
         FixtureOpts::new(&source, vec![])
             .with_chunk_id(CHUNK_ID)
+            .with_chunk_import_order(CHUNK_ID, &["residual"])
             .with_extra_chunks(&chunks)
             .with_host_behavior(HostBehavior {
                 loader_result_for_evaluating_module: Some(LoaderResultForEvaluatingModule::Throws),
@@ -452,7 +468,7 @@ fn bounded_loader_evidence_keeps_complete_explicit_export() {
     };
     let default = run_fixture(opts());
     assert_entry_output(&default, "ready\n");
-    let default_summary: Value = read_json(&report_path(&default.report_root, CHUNK_ID));
+    let default_summary: Value = read_json(&default.report_path(REPORT_NAME));
     // Fail old unbounded output before requesting the newly introduced flag.
     let requests = &default_summary["loader"]["requests"];
     if let Some(legacy) = requests.as_array() {
@@ -467,11 +483,11 @@ fn bounded_loader_evidence_keeps_complete_explicit_export() {
     }
     let full_path = |root: &std::path::Path| root.join(CHUNK_ID).join("export_reentry.full.json");
     assert!(!full_path(&default.report_root).exists());
-    let exported = run_fixture_with_args(opts(), &["--full-report", "export-reentry"]);
-    let summary: Value = read_json(&report_path(&exported.report_root, CHUNK_ID));
+    let exported = run_fixture_with_args(opts(), &["--full-report", "export_reentry"]);
+    let summary: Value = read_json(&exported.report_path(REPORT_NAME));
     assert_eq!(
         summary,
-        read_json::<Value>(&report_path(&default.report_root, CHUNK_ID))
+        read_json::<Value>(&default.report_path(REPORT_NAME))
     );
     let complete: Value = read_json(&full_path(&exported.report_root));
     assert_eq!(summary["policy"], complete["policy"]);
@@ -523,30 +539,29 @@ fn full_reentry_selection_preserves_errors_and_refuses_suppressed_reports() {
     let fixture =
         write_validate_fixture_spec(FixtureOpts::new("export const value = 7;\n", vec![]));
     for flags in [
-        vec!["--full-report", "export-reentry", "--dry-run"],
+        vec!["--full-report", "export_reentry", "--dry-run"],
         vec![
             "--full-report",
-            "export-reentry",
+            "export_reentry",
             "--full-report-chunk",
             "static/typo",
         ],
     ] {
-        let mut args = vec!["run", "--spec", fixture.spec_path.to_str().unwrap()];
+        let mut args = vec!["--spec", fixture.spec_path.to_str().unwrap()];
         args.extend(flags);
-        let result = run_debundle(&args);
+        let result = run_materializer(&args);
         assert_eq!(result.status.code(), Some(1), "{result:?}");
     }
     let invalid = write_validate_fixture_spec(FixtureOpts::new(
         "export const value = 7;\n",
         vec![logical_module("missing", &[Member::new("absent")])],
     ));
-    let result = run_debundle(&[
-        "run",
+    let result = run_materializer(&[
         "--spec",
         invalid.spec_path.to_str().unwrap(),
         "--emit-on-rejection",
         "--full-report",
-        "export-reentry",
+        "export_reentry",
     ]);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     assert!(

@@ -1,32 +1,16 @@
 # gazelle:ignore
 
 load("//devinfra/python:defs.bzl", "py_library")
+load("//grafana:dashboard.bzl", "grafana_dashboard")
 load("//grafana/visual_tests:visual_test.bzl", "grafana_dashboard_visual_test")
 
-exports_files(
-    [
-        "aiquota-history.json",
-        "home-network-overview.json",
-    ],
-    visibility = [
-        "//cluster/cdk8s/monitoring:__pkg__",
-    ],
-)
-
-filegroup(
-    name = "dashboards",
-    srcs = glob(["*.json"]),
-    visibility = [
-        "//cluster/cdk8s/monitoring:__pkg__",
-        "//grafana/skill:__pkg__",
-    ],
-)
+package(default_visibility = ["//cluster/cdk8s:__subpackages__"])
 
 py_library(
     name = "piraeus_metrics",
     testonly = True,
     srcs = ["piraeus_metrics.py"],
-    deps = ["//util/testing/frontend_visual:context"],
+    deps = ["//testing/frontend_visual:context"],
 )
 
 grafana_dashboard_visual_test(
@@ -124,4 +108,190 @@ grafana_dashboard_visual_test(
     name = "zot_cache_image_pulls_dashboard_visual_test",
     dashboard = ":zot-cache-image-pulls.json",
     fixture_data = ":visual_fixtures/zot-cache-image-pulls.json",
+)
+
+py_library(
+    name = "foundation",
+    srcs = ["foundation.py"],
+    deps = ["@pypi//grafana_foundation_sdk"],
+)
+
+grafana_dashboard(
+    name = "buildbuddy_executor_pool",
+    srcs = ["buildbuddy_executor_pool.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "authentik",
+    srcs = ["authentik.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "zot_cache_image_pulls",
+    srcs = ["zot_cache_image_pulls.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "interface_flap_frequency",
+    srcs = ["interface_flap_frequency.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "node_memory",
+    srcs = ["node_memory.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "cluster_storage_io",
+    srcs = ["cluster_storage_io.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "s3_operations",
+    srcs = ["s3_operations.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "cluster_disk_usage",
+    srcs = ["cluster_disk_usage.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "piraeus_storage",
+    srcs = ["piraeus_storage.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "storage_service_details",
+    srcs = ["storage_service_details.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "io_pressure",
+    srcs = ["io_pressure.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "home_network_overview",
+    srcs = ["home_network_overview.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "cpap_gateway_disk",
+    srcs = ["cpap_gateway_disk.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "tabbyapi",
+    srcs = ["tabbyapi.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "flux_cluster",
+    srcs = ["flux_cluster.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "gpu",
+    srcs = ["gpu.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "rugged_power",
+    srcs = ["rugged_power.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "aiquota_history",
+    srcs = ["aiquota_history.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "cilium_agent",
+    srcs = ["cilium_agent.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "etcd",
+    srcs = ["etcd.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
 )

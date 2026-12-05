@@ -1,0 +1,190 @@
+package subscriptionstore
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	"github.com/google/uuid"
+)
+
+// LeaseDuration is how long a claim holds a subscription, and so how long a worker's fenced writes can succeed
+// after it claimed.
+const LeaseDuration = 30 * time.Second
+
+// ErrClaimLost is a write by a worker whose claim expired or was taken over.
+var ErrClaimLost = errors.New("subscription claim lost")
+
+var subscriptionLease = lease.Table{Name: "subscription", Key: []string{"id"}, Holder: "claim", Until: "claim_until"}
+
+// Claim is a subscription a worker holds under a lease. Every write made for a claim is fenced: it fails with
+// ErrClaimLost unless the lease is still this worker's.
+type Claim struct {
+	SubscriptionID uuid.UUID
+	SessionID      string
+	// Owner is the execution Identity the subscription was created for.
+	Owner Owner
+	held  lease.Lease
+}
+
+// ClaimSource leases the subscription whose source has been due longest, or returns nil when no source is due.
+func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
+	var claim *Claim
+	err := s.transaction(ctx, func(tx transaction.Tx) error {
+		var found Claim
+		err := tx.QueryRowContext(ctx, `
+			SELECT id, session_id, owner_identity_name, owner_identity_uid FROM subscription
+			WHERE NOT cancelled AND expires_at > now() AND next_attempt <= now()
+				AND (claim_until IS NULL OR claim_until <= now())
+			ORDER BY next_attempt LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
+			&found.SubscriptionID, &found.SessionID, &found.Owner.Identity.Name, &found.Owner.Identity.UID,
+		)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// The locked row was selected with an expired or no lease.
+		found.held, err = subscriptionLease.Acquire(ctx, tx, []any{found.SubscriptionID}, LeaseDuration)
+		if err != nil {
+			return err
+		}
+		// Other replicas must account for this lease's expiry.
+		if err := notify(ctx, tx); err != nil {
+			return err
+		}
+		claim = &found
+		return nil
+	})
+	return claim, err
+}
+
+// FenceClaimTx locks the claimed subscription for update, or fails with ErrClaimLost when the claim no longer
+// holds it.
+func FenceClaimTx(ctx context.Context, tx transaction.Tx, claim Claim) error {
+	if err := subscriptionLease.Fence(ctx, tx, claim.held); errors.Is(err, lease.ErrLost) {
+		return ErrClaimLost
+	} else if err != nil {
+		return err
+	}
+	return nil
+}
+
+// fencedTransaction runs f in a transaction that holds the claimed subscription locked.
+func (s *Store) fencedTransaction(ctx context.Context, claim Claim, f func(tx transaction.Tx) error) error {
+	return s.transaction(ctx, func(tx transaction.Tx) error {
+		if err := FenceClaimTx(ctx, tx, claim); err != nil {
+			return err
+		}
+		return f(tx)
+	})
+}
+
+// ReleaseSource gives a source claim back without changing any deadline.
+func (s *Store) ReleaseSource(ctx context.Context, claim Claim) error {
+	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
+		if err := subscriptionLease.Release(ctx, tx, claim.held); err != nil {
+			return err
+		}
+		return notify(ctx, tx)
+	})
+}
+
+// NextSourceWorkAt is the earliest durable source deadline after a subscription lease expires. Nil when no live
+// subscription has source work scheduled.
+func (s *Store) NextSourceWorkAt(ctx context.Context) (*time.Time, error) {
+	return s.nextDeadline(ctx, `
+		SELECT min(greatest(next_attempt, claim_until)) FROM subscription
+		WHERE NOT cancelled AND expires_at > now() AND next_attempt IS NOT NULL`)
+}
+
+// nextDeadline reads the one deadline query selects, nil when it selects none.
+func (s *Store) nextDeadline(ctx context.Context, query string) (*time.Time, error) {
+	var deadline sql.NullTime
+	if err := s.db.QueryRowContext(ctx, query).Scan(&deadline); err != nil {
+		return nil, err
+	}
+	if !deadline.Valid {
+		return nil, nil
+	}
+	return utc(deadline.Time), nil
+}
+
+// DueSubscription is a subscription whose source is due to be read.
+type DueSubscription struct {
+	Subscription
+	SourceState sourceadapter.DueState
+	// Generation moves on each time GitHub ingress wakes the subscription, so that a read made before can tell
+	// that it may have missed a delivery.
+	Generation int64
+}
+
+// Source returns the claimed subscription if its source is still due, or nil: a subscription cancelled, expired
+// or rescheduled since it was claimed is not.
+func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, error) {
+	var afterSequence, app, installation, repository sql.NullInt64
+	var generation int64
+	subscription, err := scanSubscription(s.db.QueryRowContext(ctx, `
+		SELECT `+subscriptionColumns+`, s.actions_after_sequence, s.generation, s.github_app_id, s.github_installation_id,
+			s.github_repository_id FROM subscription s
+		WHERE s.id = $1 AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()`, claim.SubscriptionID),
+		now(), &afterSequence, &generation, &app, &installation, &repository)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	due := DueSubscription{
+		Subscription: subscription,
+		SourceState:  sourceadapter.DecodeDueState(subscription.Source, afterSequence, app, installation, repository),
+		Generation:   generation,
+	}
+	return &due, nil
+}
+
+// SourceFailed records that the subscription's source could not be processed, and defers its next attempt by
+// retryAfter. The failure's start moves only when its kind changes. A subscription that was cancelled, expired
+// or renewed since it was read as source (its version moved) keeps its state.
+func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscription, kind model.SourceFailureKind, message string, retryAfter time.Duration) error {
+	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
+		failed := now()
+		result, err := tx.ExecContext(ctx, `
+			UPDATE subscription SET next_attempt = $4,
+				error_since = CASE WHEN error_kind IS DISTINCT FROM $5 THEN $3 ELSE error_since END,
+				error_kind = $5, error = $6, error_observed_at = $3
+			WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $7 AND expires_at > $3`,
+			source.ID, claim.SessionID, failed, failed.Add(retryAfter), kind, message, source.Version)
+		if err != nil {
+			return err
+		}
+		return notifyIfChanged(ctx, tx, result)
+	})
+}
+
+// SourceDeferred postpones the subscription's next attempt to until, without recording a failure.
+func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source Subscription, until time.Time) error {
+	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
+		result, err := tx.ExecContext(ctx,
+			`UPDATE subscription SET next_attempt = $3 WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $4`,
+			source.ID, claim.SessionID, until, source.Version)
+		if err != nil {
+			return err
+		}
+		return notifyIfChanged(ctx, tx, result)
+	})
+}
+
+func notifyIfChanged(ctx context.Context, tx transaction.Tx, result sql.Result) error {
+	changed, err := result.RowsAffected()
+	if err != nil || changed == 0 {
+		return err
+	}
+	return notify(ctx, tx)
+}

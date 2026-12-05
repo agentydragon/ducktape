@@ -7,6 +7,10 @@ Auth-aware remote MCP server for [Grocy](https://grocy.info/), one per household
 
 Deploy, spec refresh and end-to-end verification: <docs/operations.md>.
 
+Agent evals against a fresh Grocy container per case: <eval/cli.py> (backlog: <eval/TODO.md>). Why we stayed on Grocy: <docs/grocy_alternatives_2026_04.md>.
+
+`GROCY_MCP_CONFIG_FILE`, when set, must name a regular YAML file; the server fails startup if it is missing.
+
 ## Auth
 
 FastMCP `OIDCProxy` handles user-facing MCP OAuth against Authentik (the MCP server is **not**
@@ -32,11 +36,11 @@ tools only.
   build time by <fix_openapi_spec.py>): every route needs a `TOOL_OVERRIDES` entry in
   <tool_metadata.py> (name, extra description, `enabled`), or the build raises. Output schemas
   are stripped (Grocy's are unreliable; e2e tests are the contract). Generated tools get the
-  per-call client through <../mcp_infra/request_scoped_openapi.py>: FastMCP binds the configured
+  per-call client through <request_scoped_openapi.py>: FastMCP binds the configured
   client to each generated tool, so the transform binds the `Depends` client to an invocation-local
   copy while preserving the generated route metadata.
-- **Custom batch tools** in <batch_tools.py> (`register_batch_tools`) replace single-shot routes
-  with N-item operations via `asyncio.gather`. A failed item is reported `ok=False` without
+- **Custom batch tools** (`register_batch_tools` in <batch_tools.py>, one `*_tools.py` module per tool group, shared retry policy in <batch_context.py>) replace single-shot routes
+  with N-item operations via `asyncio.gather`. A failed item is reported as `kind: "error"` without
   aborting the rest. Stock operations return a `transaction_id` per item for
   `transaction_undo`; there is no cross-item atomicity (Grocy has no client batch transaction).
 

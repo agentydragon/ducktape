@@ -1,12 +1,8 @@
-"""tofu-controller: its HelmRepository and the HelmRelease, the `Terraform` CRD, and the Flux
-image automation that rolls the controller image.
+"""Upstream tofu-controller chart, its separately managed CRD, and runner image tracking.
 
-The controller image is ours, built from the upstream commit pinned by
-`third_party/tofu_controller`. Its CRD accepts a Flux `ExternalArtifact` as a `Terraform`
-source, so we install that CRD instead of the chart's (the HelmRelease skips CRDs), and a
-post-renderer grants the chart's manager ClusterRole read access to ExternalArtifacts. The
-runner pods' image is ours too (`cluster/tf_runner`: upstream's runner with every provider
-baked in). `PINS_DIR` sets both images in the HelmRelease.
+The pinned CRD comes from the same chart release. Flux applies it separately because Helm
+does not upgrade CRDs in a chart's crds directory. The runner image extends the matching
+upstream release with the cluster's provider mirror. Pin it alongside the chart for coordinated rollout.
 
 `values` is an untyped dict: Helm values carry no schema for `cdk8s_import` to ingest.
 """
@@ -18,48 +14,26 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecInstall,
     HelmReleaseSpecInstallCrds,
     HelmReleaseSpecInstallRemediation,
-    HelmReleaseSpecPostRenderers,
-    HelmReleaseSpecPostRenderersKustomize,
-    HelmReleaseSpecPostRenderersKustomizePatches,
-    HelmReleaseSpecPostRenderersKustomizePatchesTarget,
     HelmReleaseSpecUpgrade,
     HelmReleaseSpecUpgradeCrds,
 )
+from flux_imagerepository_crds.io.fluxcd.toolkit.image import ImageRepository, ImageRepositorySpec
 from python.runfiles import Runfiles
 
 from cluster.cdk8s import flux, terraform
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.image_automation import newest_ci_tag_policy
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
-from cluster.cdk8s.providers.flux.image_repository import ImageRepository
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+from cluster.cdk8s.providers.vpa.policy import requests_only_vpa
 
 NAME = "tofu-controller"
 NAMESPACE = "flux-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/tofu-controller"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
-# GHCR, not the Forgejo registry: the Forgejo pull credential's user is created by a Terraform
-# this controller applies, so a Forgejo-hosted controller or runner could never start on a fresh
-# cluster.
-IMAGE = "ghcr.io/agentydragon/tofu-controller"
+VPA_NAME = f"{NAME}-vpa"
+VPA_OUTPUT_DIR = f"{GENERATED_ROOT}/{VPA_NAME}"
 RUNNER_NAME = "tf-runner"
 RUNNER_IMAGE = "ghcr.io/agentydragon/tf-runner"
-_CRD = "ducktape_tofu_controller/infra.contrib.fluxcd.io_terraforms.yaml"
-# The pinned chart predates ExternalArtifact support; the controller reads and watches them.
-_EXTERNAL_ARTIFACT_RBAC_PATCH = """\
-- op: add
-  path: /rules/-
-  value:
-    apiGroups: [source.toolkit.fluxcd.io]
-    resources: [externalartifacts]
-    verbs: [get, list, watch]
-- op: add
-  path: /rules/-
-  value:
-    apiGroups: [source.toolkit.fluxcd.io]
-    resources: [externalartifacts/status]
-    verbs: [get]
-"""
+_CRD = "tofu_controller_crd/file/crds.yaml"
 
 
 def chart(app: App) -> Chart:
@@ -76,39 +50,19 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://flux-iac.github.io/tofu-controller"),
         chart="tofu-controller",
-        version="0.16.5",
+        version="0.17.0",
         interval="15m",
         install=HelmReleaseSpecInstall(
             crds=HelmReleaseSpecInstallCrds.SKIP, remediation=HelmReleaseSpecInstallRemediation(retries=3)
         ),
         upgrade=HelmReleaseSpecUpgrade(crds=HelmReleaseSpecUpgradeCrds.SKIP),
-        post_renderers=[
-            HelmReleaseSpecPostRenderers(
-                kustomize=HelmReleaseSpecPostRenderersKustomize(
-                    patches=[
-                        HelmReleaseSpecPostRenderersKustomizePatches(
-                            target=HelmReleaseSpecPostRenderersKustomizePatchesTarget(
-                                kind="ClusterRole", name="tofu-manager-role"
-                            ),
-                            patch=_EXTERNAL_ARTIFACT_RBAC_PATCH,
-                        ),
-                        # The pinned chart has no feature-gate value; upstream defaults it off.
-                        HelmReleaseSpecPostRenderersKustomizePatches(
-                            target=HelmReleaseSpecPostRenderersKustomizePatchesTarget(kind="Deployment", name=NAME),
-                            patch=(
-                                "- op: add\n"
-                                "  path: /spec/template/spec/containers/0/args/-\n"
-                                "  value: --feature-gates=ExternalArtifact=true\n"
-                            ),
-                        ),
-                    ]
-                )
-            )
-        ],
         values={
-            # Gitops Terraform CRs read the ducktape GitRepository in the Flux namespace.
+            "featureGates": {"externalArtifact": True},
+            # Gitops Terraform CRs read their module's `ExternalArtifact` in `flux.NAMESPACE`, not their own.
             "allowCrossNamespaceRefs": terraform.NAMESPACE != flux.NAMESPACE,
             "runner": {
+                # Upgrade the runner and chart together (cluster/tf_runner/README.md).
+                "image": {"repository": RUNNER_IMAGE, "tag": "devel-20261120070342-4f193ce"},
                 "grpc": {"maxMessageSize": 50},  # MB, default 4 — defense against repo growth
                 "serviceAccount": {"annotations": {"eks.amazonaws.com/role-arn": ""}},  # Not needed for on-prem
             },
@@ -119,28 +73,19 @@ def chart(app: App) -> Chart:
             "logLevel": "info",
         },
     )
-    for name, image in ((NAME, IMAGE), (RUNNER_NAME, RUNNER_IMAGE)):
-        newest_ci_tag_policy(
+    newest_ci_tag_policy(
+        chart,
+        ImageRepository(
             chart,
-            ImageRepository(
-                chart,
-                f"{name}-image-repository",
-                metadata=ApiObjectMetadata(name=name, namespace=NAMESPACE),
-                image=image,
-                interval="5m",
-            ),
-        )
+            f"{RUNNER_NAME}-image-repository",
+            metadata=ApiObjectMetadata(name=RUNNER_NAME, namespace=NAMESPACE),
+            spec=ImageRepositorySpec(image=RUNNER_IMAGE, interval="5m"),
+        ),
+    )
     return chart
 
 
-def tofu_controller(
-    chart: Chart, directory: RenderedDirectory, kyverno: Kustomization, flux_image_automation_ghcr: Kustomization
-) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        NAME,
-        directory,
-        interval="10m0s",
-        timeout="10m0s",
-        depends_on=flux_kustomization_depends_on_many(kyverno, flux_image_automation_ghcr),
-    )
+def vpa_chart(app: App) -> Chart:
+    chart = Chart(app, VPA_NAME, disable_resource_name_hashes=True)
+    requests_only_vpa(chart, NAME, namespace=NAMESPACE, container_name=NAME, update_mode="Initial")
+    return chart

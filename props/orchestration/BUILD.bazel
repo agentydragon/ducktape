@@ -30,8 +30,8 @@ py_library(
     srcs = ["agent_credentials.py"],
     visibility = ["//props:__subpackages__"],
     deps = [
+        "//props/db:async_database",
         "//props/db:config",
-        "//util:db_url",
         "@pypi//sqlalchemy",
     ],
 )
@@ -48,6 +48,7 @@ py_library(
     visibility = ["//props:__subpackages__"],
     deps = [
         ":agent_credentials",
+        ":agent_run",
         ":executor",
         "//props/core:agent_types",
         "//props/core:ids",
@@ -93,6 +94,7 @@ py_library(
     visibility = ["//props:__subpackages__"],
     deps = [
         ":agent_registry",
+        ":agent_run",
         ":executor",
         "//props/core:agent_types",
         "//props/core:ids",
@@ -125,7 +127,7 @@ py_test(
     name = "test_grader_supervisor",
     srcs = ["test_grader_supervisor.py"],
     deps = [
-        ":agent_registry",
+        ":agent_run",
         ":executor",
         ":grader_supervisor",
         "//:conftest",
@@ -143,6 +145,7 @@ py_test(
     requires_docker = True,
     deps = [
         ":agent_registry",
+        ":agent_run",
         ":executor",
         "//:conftest",
         "//props:conftest",
@@ -155,8 +158,20 @@ py_test(
         "//props/testing/fixtures:db",
         "//props/testing/fixtures:runs",
         "//props/testing/fixtures:scopes",
-        "//util/testing:postgres_fixtures",
+        "//testing:postgres_fixtures",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "agent_run",
+    srcs = ["agent_run.py"],
+    visibility = ["//props:__subpackages__"],
+    deps = [
+        ":executor",
+        "//props/core:agent_types",
+        "//props/core:ids",
+        "//props/db:models",
     ],
 )

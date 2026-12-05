@@ -4,7 +4,7 @@ Trusted publisher for PR visual reviews. The "Publish PR visuals" workflow
 (`.github/workflows/pr-visuals-publish.yml`) runs `publisher.py` after completed PR
 (same-repo or agent fork) and `devel` Bazel CI runs, including failed ones. A
 cancelled CI run stops visual publication and closes any announced check. For
-completed runs, it finds the commit's Bazel invocations, collects targets whose undeclared
+completed runs, it derives the triggering run's Bazel invocation ID and collects targets whose undeclared
 outputs contain structured records under `test-outputs/records/` (schema `devinfra/testing/output_records.py`),
 publishes an immutable review bundle and shared PNGs to
 `s3.allegedly.works/pr-visuals`, and upserts a singleton review comment on the PR.
@@ -13,30 +13,47 @@ target the run covered — this needs a download-mode flag
 (<devinfra/docs/bazel_caching.md> § Undeclared test outputs under BwoB).
 
 The comment leads with CI/baseline warnings and change counts, then groups changed
-targets by impact (top two expanded), linking each to its gallery page and CI run;
-it is capped at 55,000 characters, with omitted targets in the gallery. The gallery
-index uses the same ordering (sortable by name or changed-screenshot count); per-test
-pages show Before beside After in fixed-aspect frames, and explain the missing diff
-overlay when dimensions change. `//devinfra/pr_visuals:test_gallery_visual` captures
-the index and a test page on desktop and mobile.
+targets by impact (top two expanded) and links each target to its gallery page and CI
+run. It reserves room for every target summary, then allocates screenshot comparisons
+one at a time in impact order across targets; an oversized screenshot is skipped so
+later smaller comparisons can still appear. The 55,000-character limit includes the
+publisher metadata marker, unchanged-target summary, and omission counts. Long labels
+are shortened in the comment, and omitted screenshots or target summaries are counted
+with a full-gallery link. The gallery index uses the same ordering (sortable by name
+or changed-screenshot count); per-test pages show Before beside After in fixed-aspect
+frames, and explain the missing diff overlay when dimensions change.
+`//devinfra/pr_visuals:test_gallery_visual` captures the index and a test page on
+desktop and mobile.
 
-Publisher internals — invocation discovery, PR resolution, cancelled-run handling,
+Publisher internals — invocation selection, PR resolution, cancelled-run handling,
 baseline resolution, check-runs, storage layout, releases: <docs/publisher.md>.
 The framework-independent record format and identity contract are described in
 <docs/test_output_protocol.md>.
+
+## Review policy
+
+- **Behavior and render health gate CI.** Keep behavioral assertions and shared
+  render-health checks. Wait for the intended application state before capture
+  and fail on render errors, including uncaught browser errors.
+- **Pixel changes get human review on the PR.** Inspect the published screenshots
+  and compare them with the baseline when available. The `PR visual diffs` check
+  is advisory. Keep generated test screenshots out of Git.
+- **Keep diagnostics in Bazel undeclared outputs.** Visual comparisons use only
+  records with the `screenshot` role. Logs, traces, and diagnostic captures are
+  available in the test outputs. [Test output protocol](docs/test_output_protocol.md).
 
 ## Opting a visual test in
 
 Automatic with a shared harness:
 
 - Python browser tests (`py_visual_test`, or `py_test` with a real server):
-  `VisualPage.capture()` from `util.testing.frontend_visual.capture` writes a PNG and
-  registers it; see <../../util/testing/frontend_visual/README.md>.
+  `VisualPage.capture()` from `testing.frontend_visual.capture` writes a PNG and
+  registers it; see <../../testing/frontend_visual/README.md>.
 - Other Python image producers (e.g. GNOME shell captures):
   the `test_outputs` pytest fixture binds each output to its full pytest node ID.
 - Other frameworks and languages can write the same versioned records and payloads
-  directly; Python callers can use `devinfra.testing.output_writer.publish_output`
-  with UTF-8 text or bytes, or `open_output` for file-style writes.
+  directly. Python callers can construct `BoundTestOutputs(output_dir, case_id)`
+  and call `publish` with UTF-8 text or bytes or `publish_file` with an existing file.
 
 ## Determinism checks
 

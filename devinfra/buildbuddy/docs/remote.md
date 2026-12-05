@@ -4,8 +4,10 @@ How `bb remote` works end-to-end, from CLI invocation to Bazel execution on the
 runner. Bare source paths refer to the
 [BuildBuddy source](https://github.com/buildbuddy-io/buildbuddy).
 
-Configuration behavior checked on 2026-10-30 against the repo-pinned CLI
-**5.0.466** (`nix/packages/bb.nix`) and upstream commit
+Configuration behavior was checked on 2026-10-30 against CLI **5.0.466**, the
+repo pin at the time. The repo now pins **5.0.500** (`nix/packages/bb.nix`).
+The remote-specific parser checks below still refer to 5.0.466. The
+upstream source was checked at commit
 [`d84e5dfd`](https://github.com/buildbuddy-io/buildbuddy/tree/d84e5dfd97439eeefbbf247681de47f3960adc11).
 CLI behavior and hosted-service behavior have separate versions; upstream server
 source does not establish which revision the hosted service runs.
@@ -26,9 +28,11 @@ Bazel on the hosted runner. A config present only in the caller's home rc
 therefore has no effect there.
 
 Direct local `bb build` / `bb test` instead expand both `.bbrc` and Bazel rc
-files locally. The current parser forwards startup directives and adds
-`--ignore_all_rc_files` to prevent Bazel loading those files a second time.
-The older startup-option loss is historical; see <bazelrc_startup.md>.
+files locally. In the 5.0.466 parser checked below, startup directives were
+forwarded and `--ignore_all_rc_files` was added to prevent Bazel loading those
+files a second time.
+See [the local startup probe](bazelrc_startup.md) for the check on 5.0.500
+and the historical startup-option loss.
 
 **bb remote flags**: `bb help remote` lists the current set. Two matter for
 git-state sync: `--skip_auto_checkout` skips the runner's automatic GitHub
@@ -42,7 +46,7 @@ If observing the run fails, treat its outcome as unknown and inspect the outer
 runner and child Bazel invocation IDs before manually resubmitting. This option
 does not change Bazel's RBE action retries or remote cache. See the
 [observed replay](../debug/ci_remote_cancellation/vm_shutdown_retry.md).
-The explicit `=true` is required by the pinned CLI: its remote-flag removal
+The explicit `=true` was required by CLI 5.0.466: its remote-flag removal
 does not strip a bare boolean `--disable_retry` before forwarding Bazel startup
 options.
 
@@ -126,37 +130,16 @@ that nested Bazel actions execute remotely.
 
 ## Credential and locality boundary
 
-`bb remote` has two BuildBuddy hops, and they do not share the caller's
-Agentplane identity:
+`bb remote` makes two BuildBuddy hops that do not share the caller's Agentplane identity. The
+local `bb` CLI sends the outer `BuildBuddyService.Run` request, which a local egress proxy can
+authenticate by substituting a placeholder in a whole header or metadata value. BuildBuddy then
+starts Bazel on the hosted runner. That process reads `RunRequest.steps[].run` outside the local
+Sandbox and makes its own nested BES, cache and Remote Execution requests, without the caller
+Pod's workload token or egress path, so a placeholder copied into `steps[].run` stays inert.
 
-1. The local `bb` CLI makes the outer `BuildBuddyService.Run` request. A local
-   egress proxy can authenticate that request by substituting a configured
-   placeholder in its whole metadata value.
-2. BuildBuddy later starts a Bazel process on the hosted runner. That process
-   reads `RunRequest.steps[].run` and makes its own nested BES, cache, and
-   Remote Execution requests. The hosted process is outside the local Sandbox
-   and does not inherit the caller Pod's workload token or egress path.
-
-The current proxy contract substitutes whole HTTP headers and gRPC metadata;
-it intentionally does not rewrite arbitrary request bodies. Consequently, a
-placeholder copied into `steps[].run` remains a placeholder on the hosted
-runner. The outer request can authenticate successfully while the nested Bazel
-process fails authentication.
-
-This is especially important for live tests that need the staging Kubernetes
-API. A direct `bb run` keeps the completed binary on the caller, where the
-caller can hold the intended Kubernetes access. `bbr`/`bb remote` runs that
-binary on BuildBuddy infrastructure, where the current Sandbox-bound
-credential-substitution design cannot authenticate it to the staging cluster.
-
-Do not use hosted `bb remote` as a credentialless route to caller-local
-services, and do not put a real staging credential into the hosted command as a
-workaround. Hosted-runner authentication requires a separately designed
-boundary, such as a runner-side credential reference or a run-scoped gateway.
-A narrow BuildBuddy-specific `RunRequest` body rewrite is a possible weaker
-boundary, but it gives the real BuildBuddy credential to hosted agent-controlled
-code and is not equivalent to Sandbox workload authentication. The design
-tradeoff and required evidence are tracked in
+The execution policy that follows (when to use direct `bb run` instead of `bbr`) is in
+[`bazel_configuration.md`](../../docs/bazel_configuration.md#credential-boundary-for-hosted-bb-remote).
+The design tradeoffs of the hosted-runner alternatives are in
 [`agentplane/docs/buildbuddy_remote_auth.md`](../../../agentplane/docs/buildbuddy_remote_auth.md).
 
 ## Git state synchronization
@@ -221,8 +204,8 @@ working tree.
 - **Fallback base is `origin/devel` via `@{upstream}`**: needs a **local**
   `devel` branch with tracking config. A CI checkout (`actions/checkout`)
   creates only `origin/devel`, so both `@{upstream}` and the
-  `git rev-parse devel` fallback fail — `bazel-ci.yml` creates a local `devel`
-  ref for PR builds. A stale `origin/devel` puts the diff base hundreds of
+  `git rev-parse devel` fallback fail — `bench-remote-bazel.yml` creates a local
+  `devel` ref, and `bazel-ci.yml` avoids the fallback with `run_from_commit`. A stale `origin/devel` puts the diff base hundreds of
   commits behind HEAD: a huge patchset — on `bb` < 5.0.445, possibly an
   unappliable one (next bullet) — instead of the small diff you expect.
   `devinfra/buildbuddy/bbr.py`'s `check_base_branch_freshness()` **refuses to run** when
@@ -308,58 +291,60 @@ extracts and follows them, failing on sandbox-internal targets. Fix:
 
 ## Firecracker VM boot sequence
 
-Source:
-`enterprise/server/remote_execution/containers/firecracker/firecracker.go`,
-`enterprise/server/cmd/goinit/main.go`, `enterprise/server/vmexec/vmexec.go`
+BuildBuddy Cloud selects action isolation with `workload-isolation-type`; its
+current [RBE platform documentation](https://www.buildbuddy.io/docs/rbe-platforms/)
+lists `oci` as the default and `firecracker` as an option.
 
-BuildBuddy isolates workloads in Firecracker microVMs. The container image is
-NOT run as a Docker container — it's converted to an ext4 filesystem and
-mounted as a block device. Both `bb remote` and `bb execute` boot this way
-when `workload-isolation-type=firecracker` is set; without that exec property,
-`bb execute` uses OCI containers instead (no VM, direct `runc`-style exec into
-the container rootfs).
+Two hosted actions on 2026-11-11 ([first](https://app.buildbuddy.io/invocation/98e6f327-4c37-43e4-9de0-ef2d953656ab),
+[second](https://app.buildbuddy.io/invocation/8d31c267-07dc-49cd-a960-47e95f89ba94))
+reported `/dev/vda` mounted at `/` and `/dev/vdb` mounted at `/workspace`, both
+`ext4`, in `peakFileSystemUsage`. Their boot logs show writable `rootfs` and
+`workspacefs` drives, with the workspace hot-swapped per action and no `/dev/vdc`
+or overlay setup. This is evidence for these hosted actions only; the service's
+BuildBuddy revision and overrides are not exposed. `peakFileSystemUsage` itself
+reports only `/` and `/workspace`, so it is not a complete guest mount table.
 
-**Host side (executor)**: converts the Docker/OCI image to an ext4 image
-(cached by content hash at
-`/tmp/${USER}_remote_build/executor/<sha>/containerfs.ext4`), then launches
-Firecracker with `goinit` as init and three block devices:
+### BuildBuddy v2.321.0 source behavior
 
-- `/dev/vda` — container rootfs ext4 (read-only)
-- `/dev/vdb` — scratch disk ext4 (read-write, overlay upper layer)
-- `/dev/vdc` — workspace ext4 (hot-swapped per action)
+The checked-in source reference is BuildBuddy v2.321.0, commit
+[`1d2cfd8`](https://github.com/buildbuddy-io/buildbuddy/commit/1d2cfd8b2b8e3c37342c68b972f1218247ff00d4).
+The hosted revision is unknown, so this version is a comparison, not a claim
+about the hosted service. Its [Firecracker configuration](https://github.com/buildbuddy-io/buildbuddy/blob/v2.321.0/enterprise/server/remote_execution/containers/firecracker/firecracker.go#L1841-L1884)
+supports two layouts:
 
-**Inside the VM**: `goinit` (PID 1, a custom init — it does NOT run the
-container's `/init`) mounts `/dev` and `/sys`, assembles an overlayfs
-(`lowerdir=/container` from vda, `upperdir=/scratch/bbvmroot` on vdb), pivots
-root into it, mounts pseudo-filesystems (`/proc`, `/dev/pts`, `/dev/shm`,
-cgroup2, …), creates `/etc/hostname`, `/etc/hosts`, `/etc/resolv.conf`, sets
-the hardcoded PATH
-`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`, then spawns
-`vmexec` (gRPC server on vsock port 11), `dockerd` (if `--init_dockerd`), and
-optionally a DNS server and VFS server.
+- With chunked snapshot sharing enabled, the host supplies a writable merged
+  `rootfs` on `/dev/vda` and the writable `workspacefs` on `/dev/vdb`.
+- Otherwise, it supplies read-only `containerfs` on `/dev/vda`, writable
+  `scratchfs` on `/dev/vdb`, and the writable `workspacefs` on `/dev/vdc`;
+  `goinit` overlays `scratchfs` over `containerfs` for the root filesystem.
 
-**Command execution (vmexec)**: the host talks to the VM over vsock (virtio
-socket, no TCP). An `Exec` gRPC makes vmexec run `os/exec.Command` with the
-requested args, env vars, working dir, and optional UID/GID switch. The
-workspace is hot-mounted per action: `MountWorkspace` RPC mounts `/dev/vdc` →
-`/workspace`; between actions: unmount, swap disk, remount.
+In a boot without `-defer_rootfs_mount`, the [v2.321.0 `goinit`](https://github.com/buildbuddy-io/buildbuddy/blob/v2.321.0/enterprise/server/cmd/goinit/main.go#L240-L282)
+is the VM's init process, not the image's `/init`. It mounts the selected root
+filesystem, sets `PATH` to
+`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`, and mounts the
+guest pseudo-filesystems. The [v2.321.0 `vmexec`](https://github.com/buildbuddy-io/buildbuddy/blob/v2.321.0/enterprise/server/vmexec/vmexec.go#L420-L450)
+service mounts and unmounts the workspace at `/workspace` for each action; the
+host communicates with it over vsock.
 
 ### Implications for container images
 
-- **goinit does NOT run the container's `/init` or systemd.** NixOS activation
-  scripts, envfs, and the `programs.nix-ld.enable` systemd unit never run.
-- **PATH is hardcoded** to FHS paths. NixOS tools at
-  `/run/current-system/sw/bin/` are not on PATH.
-- **envfs never starts** — `/bin/bash` must be a real file/symlink, not a FUSE
+These details follow from the v2.321.0 init path; the hosted service may use a
+different revision or configuration.
+
+- **`goinit` does NOT run the container's `/init` or `systemd`.** NixOS activation
+  scripts, `envfs`, and the `programs.nix-ld.enable` `systemd` unit never run.
+- **`PATH` is hardcoded** to FHS paths. NixOS tools at
+  `/run/current-system/sw/bin/` are not on `PATH`.
+- **`envfs` never starts** — `/bin/bash` must be a real file/symlink, not a FUSE
   resolution.
-- **`/etc/passwd` may be overwritten** — goinit creates its own
-  `/etc/hostname`, `/etc/hosts`, `/etc/resolv.conf` during boot.
-- **Container rootfs is ext4** — all symlinks into `/nix/store/` resolve
-  correctly (the whole store is in the ext4 image).
-- **NixOS glibc searches nix-store paths only** — not
+- `goinit` writes `/etc/hostname`, `/etc/hosts`, and `/etc/resolv.conf` during
+  boot.
+- **Container rootfs is `ext4`** — all symlinks into `/nix/store/` resolve
+  correctly (the whole store is in the `ext4` image).
+- **NixOS glibc searches `nix-store` paths only** — not
   `/lib/x86_64-linux-gnu/`, `/usr/lib/`, or `/etc/ld.so.cache`. A
-  dynamically-linked binary downloaded at runtime (like Bazel from bazelisk)
-  fails to find `libstdc++.so.6` unless `LD_LIBRARY_PATH` is set or nix-ld is
+  dynamically-linked binary downloaded at runtime (like Bazel from `bazelisk`)
+  fails to find `libstdc++.so.6` unless `LD_LIBRARY_PATH` is set or `nix-ld` is
   active.
 
 ## Limitations
@@ -427,15 +412,17 @@ A remote run produces two invocations:
 before the run and in the post-run summary. For scripting, either pass your
 own `--invocation_id=<uuid>` after the verb (adopted, not overridden) or use
 bbr's own `--invocation-id-file=PATH` flag, which writes the ID to that path
-before the run:
+before the run. If the task already has a scratch directory, set `scratch` to it.
 
 ```bash
-bbr --invocation-id-file=/tmp/bbr-inv test //foo:bar
-bbapi invocation "$(cat /tmp/bbr-inv)"
+scratch="${scratch:-${TMPDIR:-/tmp}/agents/$(date +%Y_%m_%d)/build-diagnosis}"
+bbr --invocation-id-file="$scratch/invocation-id" test //devinfra/buildbuddy/ci:test_live_test_status
+bbapi invocation "$(cat "$scratch/invocation-id")"
 ```
 
-`bbapi` commands take either ID (outer auto-resolves to children), but the
-inner one names the targets/logs/artifacts directly.
+Use the inner ID for a single Bazel invocation. With the outer ID,
+`bbapi artifact list` includes both the child Bazel outputs and any files
+the runner uploaded from its steps.
 
 **Rejected: reading the ID back from `--invocation_id_file`.** bb writes that
 file once, at the end of a successfully tracked run, and bbr pointed every run
@@ -457,12 +444,50 @@ Outputs fetched back by `--remote_download_outputs=toplevel` or
 our standard Linux x86_64 RBE builds. **There is NO
 `bb-out/bazel-bin/<pkg>/<name>` convenience symlink** — it exists only in
 local Bazel workspaces. Consumers of bb-remote-built artifacts (e.g.
-`push-images.yml`) must use the full path:
+`publish-oci-image.yml`) must use the full path. For a worked example, see the [Python lockfile workflow](../../docs/lockfiles.md#python-requirements).
+
+### Run repository writers remotely and retrieve a patch
+
+For generators that modify tracked workspace files, run them through `bbr --script`
+and upload a patch from `$BUILDBUDDY_ARTIFACTS_DIRECTORY`. This avoids downloading
+an entire executable runfiles tree. On 2026-11-21, `--run_remotely=false` built
+`//model_catalog:generate_nix` successfully but its downloaded Python runtime failed
+with `ModuleNotFoundError: No module named 'encodings'`; the remote script below
+completed both generators and returned a patch that applied locally.
+
+From the checkout, with the generator edits already present and generated files clean:
 
 ```bash
-bbr build //:requirements --remote_download_regex='.*requirements\.out'
-cp bb-out/bazel-out/k8-fastbuild/bin/requirements.out requirements_bazel.txt
+scratch="${TMPDIR:-/tmp}/agents/2026_11_21/model-rosters"
+mkdir -p "$scratch"
+bbr --script='set -eu
+bazelisk run //cluster/cdk8s:generate_manifests
+bazelisk run //model_catalog:generate_nix
+mkdir -p "$BUILDBUDDY_ARTIFACTS_DIRECTORY"
+git diff --binary -- cluster/generated cluster/k8s cluster/parked model_catalog/claude-wrappers.json > "$BUILDBUDDY_ARTIFACTS_DIRECTORY/model-manifests.patch"'
 ```
+
+Use the task's start date and scratch name. Set `invocation_id` to the **outer** invocation ID from
+`Streaming remote runner logs to:`. The script's Bazel invocations have separate IDs.
+Keep these generated files unchanged locally until applying the patch. The diff above
+captures tracked files only; a generator adding files also needs `git add -N` for those
+output paths on the remote runner before exporting the diff.
+
+After the script exits successfully, download the patch by its step label and filename.
+In Agentplane, check `agentplane egress rules` and set `BUILDBUDDY_API_KEY` to the
+reviewed `agentplane-credential-buildbuddy` placeholder for the local `bbapi` command.
+
+```bash
+bbapi artifact download "$invocation_id" 'steps[0]/model-manifests.patch' -o "$scratch/model-manifests.patch"
+git apply --check "$scratch/model-manifests.patch"
+git apply "$scratch/model-manifests.patch"
+bbr test //cluster/cdk8s:test_generate_manifests //model_catalog:test_nix
+```
+
+The script runs on BuildBuddy, where the runner supplies its own Bazel credentials.
+Do not pass Agentplane's literal credential placeholder as a Bazel `--remote_header`
+to that remote process: substitution happens at the Sandbox egress proxy, not on the
+remote runner.
 
 ### Checking a generated tree after download
 
@@ -561,7 +586,7 @@ options go before the Bazel verb, e.g. `bbr --timeout=10m test //target`.
 Its dry-run prints the forwarded command; native `.bbrc` expansion happens
 only when `bb` executes.
 
-Validation with pinned 5.0.466: an explicit `.bbrc` containing
+Validation on 5.0.466 (the 2026-10-30 pin): an explicit `.bbrc` containing
 `remote --timeout=cli-doc-audit-invalid-duration` caused the remote parser to
 reject that exact duration before submitting a remote run.
 
@@ -579,7 +604,9 @@ Source: `cli/config/config.go`, `cli/storage/storage.go`, `cli/login/login.go`,
   schema includes per-action `platform_properties`, `container_image`, and
   `resource_requests`; it is a separate consumer from `bb remote`.
 - `.git/config [buildbuddy]` stores API key (`api-key`), selected remote name,
-  and default branch.
+  and default branch. `Warning: Failed to cache default branch … in .git/config`
+  (seen when `bbr` ran from a Claude Code session; cause not traced) is cosmetic:
+  `bb remote` re-detects the default branch on every run.
 
 For `bb remote`, an API key supplied in the command's
 `--remote_header=x-buildbuddy-api-key=…` takes precedence over

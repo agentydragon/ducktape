@@ -2,7 +2,6 @@
 #
 # Manual setup steps:
 # - SSH keygen and copy to GitHub
-# - Transfer over Ansible Vault password into libwallet
 #
 # TODO: Consider moving some packages from home-manager to system level (zsh, compilers like rustc/go/gcc)
 # TODO: Improved OSK extension - waiting for GNOME 49 support (currently only 43-44)
@@ -54,9 +53,6 @@ in
     nodeLabels = {
       "topology.kubernetes.io/region" = "roaming";
       "node.kubernetes.io/role" = "roaming";
-      # Scopes the journal-only promtail DaemonSet to systemd/journald nodes
-      # (the promtail-journal HelmRelease in cluster/cdk8s/monitoring/loki.py).
-      "node-vendor" = "nixos";
       # Kubelet applies this only at registration; the live node was labelled by hand.
       "storage.allegedly.works/piraeus-ready" = "true";
     };
@@ -140,7 +136,7 @@ in
 
   # High-volume IIO debugging is useful only during an active auto-rotate
   # investigation. Leaving it enabled during normal use flooded journald and
-  # caused periodic desktop stalls. See nix/debug/rugged/stalls/report.md.
+  # caused periodic desktop stalls. See nix/debug/rugged/stalls/README.md.
   ducktape.iioDebug.enable = false;
 
   # The Intel RAPL counters exist but are root-only on this Lunar Lake host.
@@ -207,13 +203,6 @@ in
         # disable-quic: Google Fi carrier blocks UDP, causing QUIC handshake timeouts before TCP fallback
         commandLineArgs = "--enable-features=WebRtcPipeWireCamera --disable-quic";
       };
-
-      # Host-local Mutter patch for the auto-rotate startup race on this tablet.
-      mutter = prev.mutter.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [
-          ./mutter-auto-rotate-startup-race.patch
-        ];
-      });
     })
   ];
 

@@ -1,0 +1,187 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/management"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+)
+
+// manager requires an explicitly configured direct service role. Delegation and read access do not confer write authority.
+func (s *Service) manager(ctx context.Context) (*management.Access, error) {
+	return s.managementAccess(ctx, nil)
+}
+
+func (s *Service) managementAccess(ctx context.Context, origin *environmentpb.EnvironmentLaunchOrigin) (*management.Access, error) {
+	admission, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	switch admitted := admission.(type) {
+	case auth.ServiceAdmission:
+		if origin == nil {
+			if !s.serviceManagers.Has(admitted.Caller.SPIFFEID) {
+				return nil, status.Error(codes.PermissionDenied, "service caller cannot manage environments")
+			}
+		} else {
+			if !s.serviceLaunchers.Has(admitted.Caller.SPIFFEID) {
+				return nil, status.Error(codes.PermissionDenied, "service caller cannot launch environments")
+			}
+			if err := validateLaunchOrigin(origin); err != nil {
+				return nil, err
+			}
+		}
+		return management.New(s.namespace, s.objects, s.identities, s.claims, s.records, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
+	default:
+		return nil, status.Error(codes.PermissionDenied, "environment management requires a direct caller")
+	}
+}
+
+func validateLaunchOrigin(origin *environmentpb.EnvironmentLaunchOrigin) error {
+	account, identity := origin.GetCaller(), origin.GetCallerIdentity()
+	validAccount := account != nil && account.GetNamespace() != "" && account.GetName() != ""
+	validIdentity := identity != nil && identity.GetName() != "" && identity.GetUid() != ""
+	if origin.GetActionGroup() == "" || !(validAccount && identity == nil || validIdentity && account == nil) {
+		return status.Error(codes.InvalidArgument, "launch origin requires exactly one complete caller and Action group")
+	}
+	return nil
+}
+
+func (s *Service) templateAccess(ctx context.Context) (*management.Access, error) {
+	admission, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	switch admitted := admission.(type) {
+	case auth.ServiceAdmission:
+		if !s.serviceLaunchers.Has(admitted.Caller.SPIFFEID) && !s.serviceManagers.Has(admitted.Caller.SPIFFEID) {
+			return nil, status.Error(codes.PermissionDenied, "service caller cannot list environment templates")
+		}
+		return management.New(s.namespace, s.objects, s.identities, s.claims, s.records, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
+	default:
+		return nil, status.Error(codes.PermissionDenied, "caller cannot list environment templates")
+	}
+}
+
+func (s *Service) mutationTarget(target *identitypb.EnvironmentTarget) (string, string, error) {
+	if target == nil || target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" {
+		return "", "", status.Error(codes.InvalidArgument, "complete target handle is required")
+	}
+	if target.GetNamespace() != s.namespace {
+		return "", "", status.Error(codes.NotFound, "environment not found")
+	}
+	return target.GetName(), target.GetUid(), nil
+}
+
+func (s *Service) ListEnvironmentTemplates(ctx context.Context, _ *emptypb.Empty) (*environmentpb.ListEnvironmentTemplatesResponse, error) {
+	access, err := s.templateAccess(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names, err := access.ListTemplates(ctx)
+	if err != nil {
+		return nil, managementError(ctx, err)
+	}
+	return &environmentpb.ListEnvironmentTemplatesResponse{Names: names}, nil
+}
+
+func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
+	access, err := s.managementAccess(ctx, request.GetLaunchOrigin())
+	if err != nil {
+		return nil, err
+	}
+	created, err := access.Create(ctx, request)
+	if err != nil {
+		return nil, managementError(ctx, err)
+	}
+	if created.GetNamespace() != s.namespace || created.GetName() != request.GetName() || created.GetUid() == "" {
+		return nil, status.Error(codes.Unavailable, "created environment identity is incomplete")
+	}
+	return created, nil
+}
+
+func (s *Service) mutateEnvironment(
+	ctx context.Context, target *identitypb.EnvironmentTarget, apply func(*management.Access, string, string) error,
+) (*emptypb.Empty, error) {
+	access, err := s.manager(ctx)
+	if err != nil {
+		return nil, err
+	}
+	name, uid, err := s.mutationTarget(target)
+	if err != nil {
+		return nil, err
+	}
+	if err := apply(access, name, uid); err != nil {
+		return nil, managementError(ctx, err)
+	}
+	return &emptypb.Empty{}, nil
+}
+
+func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
+	return s.mutateEnvironment(ctx, request.GetTarget(), func(access *management.Access, name, uid string) error {
+		return access.Suspend(ctx, name, uid)
+	})
+}
+
+func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
+	return s.mutateEnvironment(ctx, request.GetTarget(), func(access *management.Access, name, uid string) error {
+		return access.Delete(ctx, name, uid)
+	})
+}
+
+func (s *Service) SetEnvironmentWakeOnSend(ctx context.Context, request *environmentpb.SetEnvironmentWakeOnSendRequest) (*emptypb.Empty, error) {
+	return s.mutateEnvironment(ctx, request.GetTarget(), func(access *management.Access, name, uid string) error {
+		return access.SetWakeOnSend(ctx, name, uid, request.GetWakeOnSend())
+	})
+}
+
+func (s *Service) SetEnvironmentIdleSuspend(ctx context.Context, request *environmentpb.SetEnvironmentIdleSuspendRequest) (*emptypb.Empty, error) {
+	return s.mutateEnvironment(ctx, request.GetTarget(), func(access *management.Access, name, uid string) error {
+		return access.SetIdleSuspendAfter(ctx, name, uid, request.GetIdleSuspendAfter())
+	})
+}
+
+func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*emptypb.Empty, error) {
+	return s.mutateEnvironment(ctx, request.GetTarget(), func(access *management.Access, name, uid string) error {
+		identity, err := access.ResolveIdentity(ctx, request.GetIdentityName())
+		if err != nil {
+			return err
+		}
+		return access.SetIdentity(ctx, name, uid, identity)
+	})
+}
+
+func managementError(ctx context.Context, err error) error {
+	var missing *management.SandboxNotFoundError
+	var invalid *management.InvalidSandboxError
+	var conflict *management.SandboxConflictError
+	var running *management.SandboxRunningError
+	var unknown *management.SandboxModeUnknownError
+	var teardown *management.SandboxTearingDownError
+	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return status.FromContextError(err).Err()
+	case errors.As(err, &missing), apierrors.IsNotFound(err):
+		return status.Error(codes.NotFound, err.Error())
+	case errors.As(err, &invalid):
+		return status.Error(codes.InvalidArgument, err.Error())
+	case apierrors.IsInvalid(err):
+		return status.Error(codes.FailedPrecondition, err.Error())
+	case errors.As(err, &conflict), apierrors.IsAlreadyExists(err):
+		return status.Error(codes.AlreadyExists, err.Error())
+	case errors.As(err, &running), errors.As(err, &unknown), errors.As(err, &teardown), apierrors.IsConflict(err):
+		return status.Error(codes.FailedPrecondition, err.Error())
+	default:
+		slog.ErrorContext(ctx, "environment management failed", "error", err)
+		return status.Error(codes.Unavailable, "environment management is unavailable")
+	}
+}

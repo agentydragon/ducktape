@@ -21,7 +21,7 @@ fn input(source: &str, declaration: &str) -> ArgumentInputContract {
 }
 
 fn opts(source: &str, input: Option<ArgumentInputContract>) -> FixtureOpts<'_> {
-    let opts = FixtureOpts::new(source, vec![]);
+    let opts = FixtureOpts::new(source, vec![]).with_import_order(&["residual"]);
     match input {
         Some(input) => opts.with_argument_inputs("static/app", vec![input]),
         None => opts,
@@ -43,11 +43,11 @@ fn purity(fixture: &Fixture, binding: &str) -> String {
 
 #[test]
 fn selected_helper_borrow_preserves_enum_plain_data() {
-    let baseline = run_fixture(opts(SOURCE, None));
+    let baseline = run_fixture_with_graphs(opts(SOURCE, None));
     assert_preserved_entry_output(&baseline, "READY true\n");
     assert_ne!(purity(&baseline, "preferences"), "pure");
 
-    let fixture = run_fixture(opts(SOURCE, Some(input(SOURCE, DECLARATION))));
+    let fixture = run_fixture_with_graphs(opts(SOURCE, Some(input(SOURCE, DECLARATION))));
     assert_preserved_entry_output(&fixture, "READY true\n");
     assert_eq!(purity(&fixture, "preferences"), "pure");
     let graph = fixture.dependency_graph();
@@ -80,7 +80,7 @@ fn unrelated_argument_contract_does_not_admit_enum_plain_data() {
     let source = SOURCE.replace(DECLARATION, &format!("{DECLARATION}\n{declaration}"));
     let mut unrelated = input(&source, declaration);
     unrelated.source_match = source_match_selector(declaration, &["unrelated"]);
-    let fixture = run_fixture(opts(&source, Some(unrelated)));
+    let fixture = run_fixture_with_graphs(opts(&source, Some(unrelated)));
     assert_ne!(purity(&fixture, "preferences"), "pure");
 }
 
@@ -94,8 +94,10 @@ fn two_annotated_parameters_of_one_helper_are_both_protected() {
     first.exact_arity = 2;
     let mut second = first.clone();
     second.parameter_index = 1;
-    let fixture = run_fixture(
-        FixtureOpts::new(&source, vec![]).with_argument_inputs("static/app", vec![first, second]),
+    let fixture = run_fixture_with_graphs(
+        FixtureOpts::new(&source, vec![])
+            .with_import_order(&["residual"])
+            .with_argument_inputs("static/app", vec![first, second]),
     );
     assert_eq!(purity(&fixture, "preferences"), "pure");
 }
@@ -125,14 +127,14 @@ fn visible_mutation_return_and_capture_contradict_the_contract() {
 fn rebind_spread_and_extra_call_argument_do_not_use_the_contract() {
     for call in ["keys(...[Status])", "keys(Status, 2)"] {
         let source = SOURCE.replace("keys(Status)", call);
-        let fixture = run_fixture(opts(&source, Some(input(&source, DECLARATION))));
+        let fixture = run_fixture_with_graphs(opts(&source, Some(input(&source, DECLARATION))));
         assert_ne!(purity(&fixture, "preferences"), "pure", "{call}");
     }
     let source = SOURCE.replace(
         "const names = keys(Status);",
         "keys = (input) => Object.keys(input);\nconst names = keys(Status);",
     );
-    let fixture = run_fixture(opts(&source, Some(input(&source, DECLARATION))));
+    let fixture = run_fixture_with_graphs(opts(&source, Some(input(&source, DECLARATION))));
     assert_ne!(purity(&fixture, "preferences"), "pure");
 }
 
@@ -154,5 +156,13 @@ fn stale_hash_wrong_arity_and_ambiguous_selector_are_rejected() {
     expect_rejection_containing_all(
         opts(SOURCE, Some(ambiguous)),
         &["argument_inputs[0]", "exactly one declared binding"],
+    );
+}
+
+#[test]
+fn borrowed_source_argument_evidence_preserves_fresh_and_saved_execution() {
+    saved_analysis::assert_staged_entry_output(
+        opts(SOURCE, Some(input(SOURCE, DECLARATION))),
+        "READY true\n",
     );
 }

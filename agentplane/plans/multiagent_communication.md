@@ -1,8 +1,8 @@
 # Cross-agent communication and authorization: design space
 
-Status: **messaging and same-principal delegation implemented; broader cross-SA reads, archive
-policy and Sandbox launch open.** The send rule (`session_inbox_access`), inbox tags, peer messages,
-receipts and notices are the Notification Service's contract
+Status: **messaging and [same-principal delegation](session_delegation_workflows.md) implemented;
+broader cross-SA reads, archive policy and Sandbox launch open.** The send rule
+(`session_inbox_access`), inbox tags, peer messages, receipts and notices are the Notification Service's contract
 ([API](../notification_service/docs/api.md#messages)). This plan keeps the agreed requirements and
 the open design: the read rule and the
 [archive split](#option-authorize-the-archive-apart-from-live-objects), broader delegation
@@ -17,20 +17,6 @@ The later Session–Environment separation discussion also reopens the Sandbox a
 of inbox and proposed history grouping; see
 [`SESSION_ACCESS_GROUPING_DESIGN`](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
 The historical Sandbox-scoped examples below do not decide the independent-Session contract.
-
-## Selected first workflow, 2026-10-30 PDT
-
-The [stakeholder priority order](task_dag.md#stakeholder-priorities-2026-10-30-pdt) selects
-Agentplane-level Session spawning at the caller's privilege level, including reuse of its
-environment with separate directories. Starting less-privileged agents can wait. The first
-concrete standing-agent example is daily CI-latency maintenance and fix PRs, with child Sessions
-for delegated work; persistent reactive roles and agents pursuing ongoing goals are both desired.
-
-Same-privilege spawning shipped as the [caller-privilege delegation](session_delegation_workflows.md)
-workflow without settling the complete management/delegation vocabulary or native-child Session
-projection; its natural-agent usability and fresh provisioning remain there. Cross-access
-cooperation remains a product goal; the broader requirements below were not prerequisites for
-same-privilege spawning.
 
 ## Requirements and preferences
 
@@ -81,8 +67,9 @@ them must be explicit policy.
 
 Evaluate each proposed abstraction by asking what useful configurations it makes impossible and
 what exact operations it permits or denies. Impose structural constraints only where an actual
-security or execution requirement needs them. The existing Sandbox isolation and persistence
-boundaries below are such constraints.
+security or execution requirement needs them. The existing Sandbox
+[isolation](../docs/thread_layering.md#sandbox-isolation-boundary) and [persistence](../docs/sandbox_storage.md)
+boundaries are such constraints.
 
 **Caller attribution agreed with the operator, 2026-10-16:** Sandbox/ServiceAccount-level caller
 attribution is sufficient for v1, as for existing Kubernetes and Action permissions. Authenticated
@@ -92,7 +79,7 @@ scopes remain open; replacing the broader authorization machinery is a separate 
 
 **App auth scope agreed:** the app's existing auth path may remain a special case for v1.
 Reducing that special handling is an optional follow-up within the
-[broader auth review](external_access.md#compatibility-evaluation-github-kubernetes-http), rather
+[broader auth review](task_freezer.md#access--delegated-versus-brokered-external-access), rather
 than a multiagent prerequisite; no replacement app-auth path is selected.
 
 ### Target collections and launch enrollment
@@ -132,36 +119,11 @@ rule direction below builds on this storage preference.
 
 ## Live permission bundles
 
-**Agreed with the operator, 2026-10-16.** Assignment to a named permission bundle and the bundle's
-definition are separate. Existing `PolicyBinding`s enroll SAs into shared, mutable `PolicySet`s;
-editing a set changes the grants for every currently bound SA as the readers reconcile. This live
-indirection is a requirement for any replacement authorization model. Expanding a bundle once at
-launch or assignment into a fixed snapshot loses that capability.
-
-For example, ten SAs can each receive thirty RoleBindings/ClusterRoleBindings from one set. Editing
-the set to require twenty-five per SA causes the Policy Controller to remove the five obsolete
-bindings for each SA. The same shared definition can also carry egress and Action rules. An
-authorized runtime or GitOps edit adding an egress rule to `github` applies to every current
-recipient of that bundle without editing their assignments. Removing the rule removes its grant
-from all of them; independent overlapping grants still apply. The name `github` has only the
-meaning its configured rules give it.
-
-“Give every current recipient of `github` this extra egress rule for the next hour” is a temporary
-change to the shared definition, followed by centrally removing that addition. This is distinct
-from expiring an SA's whole binding. Automatic scheduling or rule-level expiry is not selected or
-claimed to exist by this requirement; the chosen design must explain how the temporary change ends.
-
-## Current identity and policy wiring
-
-Implemented wiring: [policy sets and bindings](../docs/adr_policy_sets.md) (live edits, readers,
-write authority), the Sandbox Controller's [identity](../sandbox_controller/SPEC.md#identity), and
-MCP Connections acting as an operator-selected labeled SA ([MCP edge](../mcp_edge/README.md)), an
-explicit Connection-to-SA mapping rather than one SA per OAuth client. Human/operator
-authentication stays separate from the caller SA. Presets are defaults, not identities or
-authority; changing a preset's selections does not rewrite existing Sandboxes' bindings. The
-[scoped-read plan](scoped_session_reads.md) applies the agreed Sandbox minimum and tags to retained
-history. The [external-access evaluation](external_access.md#compatibility-evaluation-github-kubernetes-http)
-calls for comparing reusable authorization systems rather than inventing a universal broker.
+The live indirection between a bundle's assignment and its definition is an agreed requirement for
+any replacement model, recorded with the implemented [policy sets](../docs/adr_policy_sets.md#decisions).
+Still open: “give every current recipient of `github` this extra egress rule for the next hour” is a
+temporary change to the shared definition, distinct from expiring a whole binding. Rule-level expiry
+is not selected or implemented; the chosen design must explain how such a temporary change ends.
 
 ## Identity, role, address and isolation
 
@@ -180,34 +142,8 @@ They may be configured together without becoming one opaque object. Editing inst
 a model should not silently change grants. Creator, manager and parent/provenance are separate
 relationships; none needs to imply authority automatically.
 
-V1 reuses authenticated SA identities; it requires no additional persistent logical-agent identity.
-An optional future logical-agent object would need authenticated workload bindings, replacement and
-revocation rules, and would not preserve a deleted Sandbox's Sessions. Standing roles do not
-themselves require such an object. Human and agent subjects could share an authorization vocabulary
-while retaining different authentication and explicit delegation.
-
-The current [Sandbox boundary](../docs/thread_layering.md#sandbox-isolation-boundary) is a constraint:
-co-resident Sessions share filesystem, credentials and SA authority. Session ACLs can restrict outside
-callers but cannot establish confidentiality between co-resident agents. Incompatible trust or
-credentials need separate Sandboxes under the current architecture. A caller-supplied `from_session`
-is not verified authorship merely because its workload token is valid. V1 requires only
-Sandbox/SA-level caller attribution. Any supplied originating-Session identifier is attribution
-metadata, not a separately authenticated principal or a basis for stronger intra-Sandbox isolation.
-
-### Sandbox and Session persistence
-
-The existing [storage contract](../docs/sandbox_storage.md) distinguishes workload replacement from
-Sandbox deletion. Suspension or Pod/VM replacement retains the Sandbox's owned PVCs and permits
-Session continuation on retained state. Deleting the Sandbox deletes its owned PVCs and ends the
-ability to deliver into or continue its Sessions. A newly created Sandbox, including one with the
-same name, cannot continue those Sessions. The History Service retains their history for separately
-authorized reads; retained history is not executable native Session state.
-
-The [Dispatcher deletion contract](../docs/adr_sandbox_session_control.md)
-already ends the deleted Sandbox's outstanding commands; retries must not retarget a new Sandbox.
-Optional standing addresses or independently retained mailboxes would need an explicit contract for
-addressing a different Session. They cannot make a deleted Session deliverable or resumable, and
-continuation after Sandbox deletion is not an open multiagent requirement.
+Human and agent subjects could share an authorization vocabulary while retaining different
+authentication and explicit delegation.
 
 ## Independent permissions and static rules
 
@@ -346,7 +282,7 @@ Preserve the current native-binding ownership, pruning and constrained `bind` au
 projection is used. A common evaluator does not eliminate enforcement in each resource-owning
 backend. Action request authorization, operator approval and execution evidence remain distinct.
 
-The [broader authorization-system evaluation](external_access.md#compatibility-evaluation-github-kubernetes-http)
+The [broader authorization-system evaluation](task_freezer.md#access--delegated-versus-brokered-external-access)
 is separate, deferred work. A concrete multiagent limitation can motivate a bounded extension or a
 separately reviewed auth proposal; it does not automatically make an engine migration a multiagent
 prerequisite. Compare the incremental option first, and identify the benefit and migration cost of
@@ -373,12 +309,13 @@ already divide by the service that enforces them:
 | Targets are named as | live Sandboxes: direct, inbox tags, `allSandboxes`  | the Sandbox as History recorded it: namespace, name, UID once kept, history tags |
 | Lasts as long as     | the Sandbox                                         | the history                                                                      |
 
-History admits reviewed ServiceAccounts and scopes ordinary direct and delegated reads to the
-Session's retained execution principal (namespace, name and UID). Configured, Pod-bound backend
-readers can read all Sessions. Broader cross-principal archive grants remain a separate decision.
-Writes are fenced independently: ingress retains and checks the writer and execution principal
-(`api/service.go`, `ingress/ingress.go`). The archive therefore already holds identities of its own
-which a broader archive policy could use.
+History scopes an Identity's reads to the Sessions retained under that exact Identity name and UID;
+configured service SVIDs (`reader_service_callers`) read all Sessions, and `service_delegation` actors
+read as a live effective Identity ([History README](../history_service/README.md)). Broader
+cross-principal archive grants remain a separate decision. Writes are fenced independently: ingress
+binds each Session to its first writer and execution Identity (`internal/ingress/ingress.go`,
+`internal/storage/store.go`). The archive therefore already holds identities of its own which a
+broader archive policy could use.
 
 **What it would mean.**
 
@@ -420,8 +357,9 @@ which a broader archive policy could use.
 **Interaction with the History key decisions.**
 
 - History records and checks the Sandbox UID (#11835). The UID is the archive's own owner
-  identity, the value UID-pinned archive grants match, copied from the writer ServiceAccount's
-  ownerReference at bind; afterwards the archive never reads the live object. A name-based archive
+  identity, the value UID-pinned archive grants match, copied at bind from the controller owner of
+  the writer's `WorkloadCredential` (for a central Session, from the sampler's announcement);
+  afterwards the archive never reads the live object. A name-based archive
   grant covers a deleted Sandbox and its same-name replacement alike; a UID-pinned one covers one
   incarnation.
 - The global Session ID stays the key (operator, 2026-10-24): a grant matches the recorded UID
@@ -433,23 +371,22 @@ which a broader archive policy could use.
 
 ## Message storage, delivery and agent tools
 
-**Shipped (2026-10-21).** Agent correspondence uses the Notification Service's durable Session
-inboxes; its [API](../notification_service/docs/api.md) is the contract for sends, authorization,
-sender attribution, receipts, notices, wake-on-send, revocation, retention, quotas and size bounds.
-Renaming and splitting the service is
+Agent correspondence uses Dispatcher-owned [Session mailboxes](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
+Notification Service owns [provider subscriptions](../notification_service/docs/api.md). The open
+service split and naming decision is
 [`NOTIFICATION_SERVICE_SPLIT`](task_dag.md#notification_service_split--split-move-or-rename-the-notification-services-responsibilities).
 Still open:
 
 - Validate actual agent receive, read and acknowledge behavior before calling the workflow effective.
-- Inbox authority is the owning Sandbox's ServiceAccount, which no send or read grant confers.
+- Inbox authority is the Session's recorded Identity, which no send or read grant confers.
   Delegated inbox reading and acknowledgement are
   [deferred](task_freezer.md#delegated_inbox_access--delegated-inbox-reading-and-acknowledgement).
 - The longer-term intent is wake-on-message by default, with suspension and resume transparent to
   users and agents. V1 keeps per-Sandbox `spec.wakeOnSend`, Dispatcher's wake allowlist and operator
   lifecycle controls; messaging and history grants imply no lifecycle edits
-  ([lifecycle authorization](../runner_gateway/environments/lifecycle/SPEC.md#authority)).
-  Per-source wake switches and moving notice timing into Dispatcher are
-  [deferred](task_freezer.md#notification_dispatcher_ownership--review-notification-and-dispatcher-ownership).
+  ([lifecycle authorization](../environments/lifecycle/SPEC.md#authority)).
+  [Per-source wake switches](task_freezer.md#sandbox_event_wake_policy--event-specific-automatic-wake)
+  and [changes to source ownership](task_freezer.md#notification_dispatcher_ownership--review-notification-and-dispatcher-ownership) are deferred.
 - A2A, MCP and other facades can expose the same contract later without changing the SA and
   operation/target policy. Protocol roles or room membership never grant history reads, controls or
   reverse sends, and no facade adds a command queue beside Dispatcher's.
@@ -522,7 +459,7 @@ Define that grant authority, further delegation, expiry and parent-termination b
   prior art for correspondence versus controls and receipts, without selecting a workflow platform.
 - **Native harness delegation** can remain useful inside a Sandbox. It does not by itself supply
   Agentplane's cross-Sandbox identity and authority; exposing native children as independent
-  Agentplane Sessions remains a separate [discovery design](native_session_discovery.md). V1
+  Agentplane Sessions remains a separate [discovery design](task_freezer.md#native_subagent_threads--as-linked-agentplane-threads). V1
   excludes native children from the messaging and access model.
 
 ## Information transfer and v1 scope

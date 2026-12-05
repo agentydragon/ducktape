@@ -3,10 +3,9 @@
 //! The dependency-graph report interns module identity: a reference is a
 //! [`ModuleKey`] (`"logical:N"`) and each module's canonical
 //! [`spec::ModulePath`] + destination kind live once in the module table
-//! (`ModuleQuotientReport::nodes`, a list of [`ModuleEntry`]). Tests
-//! across several crates build that table — and the source-unit/edge/atomic-group
-//! report nodes around it — the same way, so the builders live here
-//! instead of being copy-pasted per test module.
+//! (`ModuleQuotientReport::nodes`, a list of [`ModuleEntry`]). These builders
+//! create that table and the source-unit, edge and atomic-group report nodes
+//! around it.
 //!
 //! Convention: a test destination key's string **is** the module's
 //! canonical path (e.g. `"residual"`, `"ui/plugins"`), so [`module_table`]
@@ -18,12 +17,14 @@ use analysis_model::DepKind;
 use source_identity::SourceUnitOrdinal;
 use std::collections::{BTreeMap, BTreeSet};
 
-use analysis::{
+use analysis_vocabulary::execution_evidence::SourceLocation;
+use analysis_vocabulary::purity::Purity;
+use graph::report::{
     AtomicGraphReport, AtomicGroupEdgeReport, AtomicGroupReport, BindingReport,
-    DependencyEdgeReport, DependencyGraphReport, EdgeRoleReport, LineRange, ModuleDestinationKind,
-    ModuleEntry, ModuleKey, ModuleQuotientReport, Purity, SourceLocation, SourceUnitReport,
-    StatementKind,
+    DependencyEdgeReport, DependencyGraphReport, LineRange, ModuleDestinationKind, ModuleEntry,
+    ModuleKey, ModuleQuotientReport, SourceUnitReport,
 };
+use js_ast::StatementKind;
 use spec::ModulePath;
 
 /// A destination key whose string is the module's canonical path.
@@ -70,15 +71,6 @@ pub fn member(binding: &str, export_name: &str) -> BindingReport {
 /// A declared binding whose export name equals the binding id.
 pub fn binding(name: &str) -> BindingReport {
     member(name, name)
-}
-
-/// Active-claims map (binding name → canonical module path) from clean
-/// spec paths.
-pub fn claims(pairs: &[(&str, &str)]) -> BTreeMap<String, ModulePath> {
-    pairs
-        .iter()
-        .map(|(binding, path)| (binding.to_string(), ModulePath::parse(path, "").unwrap()))
-        .collect()
 }
 
 /// SourceUnit node with an explicit destination. The source location is
@@ -176,25 +168,6 @@ pub fn dependency_edge(
     }
 }
 
-/// [`dependency_edge`] promoted at init from an at-init call into
-/// `callee`'s body; `callee == source` is the conservative fallback
-/// for a call the analysis cannot resolve.
-pub fn promoted_dependency_edge(
-    id: &str,
-    source: &str,
-    target: &str,
-    kind: DepKind,
-    constrains: bool,
-    callee: &str,
-) -> DependencyEdgeReport {
-    DependencyEdgeReport {
-        role: Some(EdgeRoleReport::PromotedAtInit {
-            callee_source_unit: callee.to_string(),
-        }),
-        ..dependency_edge(id, source, target, kind, constrains)
-    }
-}
-
 /// Atomic group aggregating the given owners (ids, members,
 /// destinations, line range, ordinal span).
 pub fn atomic_group_for(id: &str, source_units: &[&SourceUnitReport]) -> AtomicGroupReport {
@@ -230,31 +203,6 @@ pub fn atomic_group_for(id: &str, source_units: &[&SourceUnitReport]) -> AtomicG
     }
 }
 
-/// Constraining eager atomic-group edge. The underlying dependency-edge id
-/// is derived from `id` by substituting `atomic` → `edge`; use
-/// [`atomic_edge_for_dependency_edge`] to spell it explicitly.
-pub fn atomic_edge(id: &str, source: &str, target: &str) -> AtomicGroupEdgeReport {
-    atomic_edge_for_dependency_edge(id, source, target, &id.replace("atomic", "edge"))
-}
-
-/// [`atomic_edge`] with the underlying dependency-edge id spelled
-/// explicitly.
-pub fn atomic_edge_for_dependency_edge(
-    id: &str,
-    source: &str,
-    target: &str,
-    dependency_edge_id: &str,
-) -> AtomicGroupEdgeReport {
-    AtomicGroupEdgeReport {
-        id: id.to_string(),
-        source: source.to_string(),
-        target: target.to_string(),
-        edge_kinds: vec![DepKind::EagerUse],
-        dependency_edge_ids: vec![dependency_edge_id.to_string()],
-        constrains_init_order: true,
-    }
-}
-
 /// Assemble a full `DependencyGraphReport` wire fixture. The module table
 /// is derived from the distinct source-unit destinations.
 pub fn graph_of(
@@ -266,6 +214,12 @@ pub fn graph_of(
     let module_nodes = module_table(nodes.iter().map(|n| &n.destination));
     DependencyGraphReport {
         chunk_id: "x".to_string(),
+        import_order: module_nodes
+            .iter()
+            .filter(|module| module.kind != ModuleDestinationKind::Entry)
+            .map(|module| module.path.clone())
+            .collect(),
+        ownership_subset: None,
         program_graph: "../program_graph.json.gz".into(),
         nodes,
         purity_causes: Vec::new(),

@@ -10,14 +10,14 @@
 //!
 //! - the rescued pair (`mod_ok_dep` / `mod_ok_dependent`): eager
 //!   forward edge, lazy back-edge, both targets non-residual — the
-//!   shape `lemma_two_rescued_asymmetric_cycle_test` pins as
+//!   shape `cases/initialization/dependent_first_cycle` pins as
 //!   accepted, and
 //! - the broken pair (`mod_bad_dependent` + residual): `bad_cross`
 //!   eager-reads `bad_seed`, which stays in the entry file (inline
 //!   mode) — the ESM DFS root, whose body always evaluates last —
 //!   while residual's `bad_lazy_back` closes the I-cycle with a lazy
-//!   read. The shape `runtime_tdz_on_imported_class_test` and
-//!   `pass_two_tdz_cut_diagnosis_test` pin as a Pass-2
+//!   read. The shape `cases/initialization/imported_class_tdz` and
+//!   `realizability::tdz_cut_diagnosis` pin as a Pass-2
 //!   (ESM-evaluation-simulator) rejection.
 //!
 //! Both real blockers must stay Pass-2 (no mutual constraining
@@ -53,10 +53,7 @@ function bad_lazy_back() { return bad_cross; }
 export { ok_dep, ok_cross, ok_lazy_reader, bad_seed, bad_lazy_back };
 "#,
         vec![
-            logical_module(
-                "mod_ok_dep",
-                &[Member::new("ok_dep"), Member::new("ok_lazy_reader")],
-            ),
+            logical_module("mod_ok_dep", &binding_members(["ok_dep", "ok_lazy_reader"])),
             logical_module("mod_ok_dependent", &[Member::new("ok_cross")]),
             logical_module("mod_bad_dependent", &[Member::new("bad_cross")]),
         ],
@@ -65,11 +62,12 @@ export { ok_dep, ok_cross, ok_lazy_reader, bad_seed, bad_lazy_back };
     // file (the assignment's residual) so the broken pair's eager
     // read targets the DFS root.
     .with_unassigned_mode(unassigned_mode_inline())
+    .with_import_order(&["mod_ok_dependent", "mod_ok_dep", "mod_bad_dependent"])
 }
 
 #[test]
 fn rescued_asymmetric_scc_is_not_reported_alongside_real_blocker() {
-    let rejected = run_rejection_fixture(combined_fixture());
+    let rejected = run_rejection_fixture_with_graphs(combined_fixture());
     let stderr_lower = rejected.stderr.to_lowercase();
     for required in ["unrealizable", "mod_bad_dependent", "bad_seed"] {
         assert!(
