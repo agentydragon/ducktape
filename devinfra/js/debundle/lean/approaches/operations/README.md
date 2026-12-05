@@ -1040,13 +1040,14 @@ module, the unit's ordinal, its `position` in the linked schedule, and a typed
 - `fuel`: the unit ran out of the evaluation bound (100000).
 
 The reference world ([`Reference.lean`](../../EsmSplit/Approaches/Operations/Reference.lean))
-answers each host binding with an opaque identity named after it
-(`intrinsic.Symbol`, `intrinsic.Array`, `intrinsic.Object` for those intrinsics)
-and each host property read with `receiver.key`. It declines host function calls,
-`typeof` of host names and all opaque code. Opaque code includes every
-[stand-in](#untouched-modules-as-opaque-stand-ins), so a graph with stand-ins
-stops at its first stand-in that evaluates. It is the cheapest honest world: it
-never invents a result, so a later stop is not an artifact of a made-up answer.
+gives only answers that a browser with unreplaced intrinsics gives too: the
+global bindings `Symbol`, `Array`, `Object`, `Math`, `Number` and `String` as
+CoreJS's identities for those intrinsics, and members of an intrinsic as
+`receiver.key`. It declines every other host binding or property read, host
+function calls, `typeof` of host names and all opaque code. Opaque code includes
+every [stand-in](#untouched-modules-as-opaque-stand-ins), so a graph with
+stand-ins stops at its first stand-in that evaluates. It is the cheapest honest
+world: it never invents a result, so its run is a prefix of such a browser's run.
 Running stand-ins as JavaScript would need a world that executes their source.
 
 Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../../SPEC.md#acceptance)):

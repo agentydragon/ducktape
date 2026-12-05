@@ -48,6 +48,21 @@ test("a model stop: a move before it is covered", () => {
   assert.equal(verdict.guarantees[0].coverage, "before-stop");
 });
 
+test("a host binding other than an intrinsic is declined", () => {
+  const verdict = split(
+    {
+      "entry.mjs":
+        'const early = { k: 1 }; console.log("x"); const late = { k: 2 }; export const result = [early, late];',
+    },
+    [2]
+  );
+  assert.deepEqual(
+    { end: verdict.reference.end, cause: verdict.reference.cause, ordinal: verdict.reference.ordinal },
+    { end: "stopped", cause: "reference-world", ordinal: 1 }
+  );
+  assert.equal(verdict.guarantees[0].coverage, "after-stop");
+});
+
 test("an untouched dependency is a stand-in the reference world does not run", () => {
   const verdict = split(
     {
