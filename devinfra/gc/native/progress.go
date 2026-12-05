@@ -171,6 +171,9 @@ func (r *baseReport) liveFrame(stopping bool) progressFrame {
 		return r.progressFrame("Stopping workspace cleanup")
 	}
 	frame := r.progressFrame("Workspace cleanup")
+	if r.cacheLockSkips > 0 {
+		frame.activities = append(frame.activities, "Cache skipped (lock busy)")
+	}
 	if r.checkingPRs > 0 {
 		frame.activities = append(frame.activities, "Checking GitHub PRs")
 	}
