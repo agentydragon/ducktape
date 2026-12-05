@@ -346,6 +346,35 @@ code.
   [disagree with the server](identity_ownership.md#three-delete-checks-that-disagree). Why: the
   record's owner is the only one that sees every link.
 
+### Should a deleted Identity stay readable as a deactivated record?
+
+The operator, December 5: "one thing i wonder: should we maybe keep around deactivated identity
+records, for things like "yes this identity used to exist like 2 months ago for a one-off sandbox
+but it's been deactivated"?"
+
+PolicyService already keeps the row. `DeleteIdentity` sets `deleted_at` and keeps the UID, name,
+description and creation time, and nothing prunes it. The unique name index covers live rows only,
+so a new Identity can take the name while each earlier incarnation keeps its own row. Only
+Identities deleted since PolicyService's database became the store have one. Nothing reads these
+rows back: `GetIdentity` looks up live names, `WatchIdentities` lists live records and reports a
+deletion only for UIDs the reader holds, and the web UI lists live Identities.
+
+[Identity table](../policy_controller/internal/identitystore/migrations/00001_identity_store.sql) · [Store](../policy_controller/internal/identitystore/identities.go)
+
+Showing deactivated Identities would take:
+
+- A read by UID that also returns deactivated records with their `deleted_at`, for the web UI and
+  History. Deactivated incarnations can share a name, so a read by name lists them by UID.
+- No change to `identitycache` or any authorization path: a deactivated UID still counts as absent,
+  so the record serves attribution only.
+- A decision on reactivation. Recreating the name gives a new UID today. Bringing back the same UID
+  would restore authority to every Connection and Session still pinned to it.
+- A retention rule only if the table grows; the rows are small.
+
+Either live-use rule fits. Under refuse, the Identity is deactivated once its users let go; under
+revoke, at once. Attribution links then resolve to the deactivated record instead of to nothing.
+Environments could keep deactivated records the same way once theirs move to the database.
+
 ### Still open
 
 - Refuse or revoke for live use, for Identities and Environments alike.
@@ -354,6 +383,8 @@ code.
   [Policy records](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does)
 - What deleting a Session removes, and whether its History is owned or attribution.
   [Delete one Session by ID](#delete-one-session-by-id)
+- Whether deactivated Identities become readable, and to whom.
+  [Deactivated records](#should-a-deleted-identity-stay-readable-as-a-deactivated-record)
 - Where a check that spans services runs: claims, a finalizer marker, or a foreign key in a shared
   database. [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
 
