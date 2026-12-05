@@ -117,7 +117,9 @@ The result holds in every world that satisfies `premises`
 their stable intrinsics, to show that an initializer reading one completes
 normally wherever it runs. -/
 def checkLinkedMoveNaming (premises : List HostPremise) {source candidate : Program}
-    (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
+    (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
+    (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
+      Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
     Except ExactProjectedSwap.ExchangeRefusal (PLift (SameExports source candidate ∧
       Preserves (HostPremise.Worlds premises) source candidate)) :=
   let intrinsics := HostPremise.intrinsics premises
@@ -135,7 +137,7 @@ def checkLinkedMoveNaming (premises : List HostPremise) {source candidate : Prog
     unless allowInitializerSwap do throw (located refusal.units exact)
     if let some id := throwingAdvance? intrinsics before after then
       throw (located (refusal.units ++ [id]) s!"{exact}; unit {id} may throw ahead of units it follows in the source")
-    match checkLinkedSchedules intrinsics pair.before pair.after {} with
+    match checkLinkedSchedules intrinsics pair.before pair.after {} (incoming := incoming) with
     | .ok ⟨level, _, ⟨equivalent, exports, throws⟩⟩ =>
       match level, equivalent with
       | .allOutcomes, runs =>

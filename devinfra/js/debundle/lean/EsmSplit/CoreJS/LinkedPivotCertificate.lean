@@ -482,20 +482,19 @@ inductive StructuralProof where
 /-- The schedule checker also serves proof-local sequences whose executions
 have already been related to the original unit lists. -/
 private def checkRuns (intrinsics : List StableIntrinsic) (ready : State World.probe)
-    (source candidate : List LinkedUnit) :
+    (incoming : Thunk (Option (IncomingRegions ready))) (source candidate : List LinkedUnit) :
     Except StructuralRefusal (Nat × PLift (RunsAgree intrinsics ready source candidate)) :=
   do
-  let incoming := Thunk.mk fun _ => IncomingRegions.prepare? ready
   let schedule ←
-    checkSchedule intrinsics ready incoming [] (source.map PreparedUnit.ofUnit) (candidate.map LinkedUnit.id)
+    checkSchedule intrinsics ready incoming [] (PreparedUnit.ofUnits source)
+      (candidate.map LinkedUnit.id)
   let some ⟨same⟩ :=
     sameUnits? schedule.units
       candidate | throw (.unclassified "the linked schedules differ in unit order, syntax, or scope")
   return (schedule.moves,
       ⟨by
         have scheduled := schedule.equivalent
-        simp only [List.reverse_nil, List.nil_append, List.map_map, Function.comp_def,
-          PreparedUnit.ofUnit, List.map_id'] at scheduled
+        simp only [List.reverse_nil, List.nil_append, PreparedUnit.ofUnits_units] at scheduled
         exact scheduled.trans (RunsAgree.of_runs fun w _ _ n => by rw [runUnits_same n same])⟩)
 
 abbrev ScheduleResult (intrinsics : List StableIntrinsic) (source candidate : Program) :=
@@ -546,7 +545,9 @@ private theorem throwEquivalent_of_agree {intrinsics : List StableIntrinsic}
 interfaces can use the same linker witnesses. -/
 def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :
+    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
+    (incoming : Thunk (Option (IncomingRegions before.ready)) :=
+      Thunk.mk fun _ => IncomingRegions.prepare? before.ready) :
     Except StructuralRefusal (ScheduleResult intrinsics source candidate) := do
   let some ⟨initial⟩ :=
     StateMatch.probe before.ready
@@ -593,7 +594,7 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
       return ⟨.allOutcomes, .singlePivot,
         ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent⟩⟩
   let runs ←
-    match checkRuns intrinsics before.ready sourceUnits candidateUnits with
+    match checkRuns intrinsics before.ready incoming sourceUnits candidateUnits with
     | .ok ok =>
       pure ok
     | .error why =>
@@ -616,7 +617,7 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
           PrefixProjection.prepareExact recordPivots before.ready sourceUnits
         let ⟨afterUnits, ⟨right⟩⟩ :=
           PrefixProjection.prepareExact recordPivots before.ready candidateUnits
-        let (count, ⟨middle⟩) ← checkRuns intrinsics before.ready beforeUnits afterUnits
+        let (count, ⟨middle⟩) ← checkRuns intrinsics before.ready incoming beforeUnits afterUnits
         pure
             (count,
               PLift.up
