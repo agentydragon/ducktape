@@ -1339,6 +1339,7 @@ py_test(
         "//agentplane/environments:settings",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s:crossplane_provider_agentplane",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//more_itertools",
         "@pypi//pytest",
