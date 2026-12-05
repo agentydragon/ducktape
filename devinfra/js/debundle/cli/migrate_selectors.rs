@@ -151,11 +151,12 @@ fn migrate_text(text: &str) -> Result<Option<String>> {
 /// `claim_statement` entries for the legacy list in `block` (its key line
 /// first), indented as list items of a key at `indent`.
 fn statement_entries(block: &[String], indent: usize) -> Result<Vec<String>> {
+    // Each line keeps its newline: a block scalar ending the list keeps its
+    // final line break.
     let text = block
         .iter()
-        .map(|line| line.get(indent..).unwrap_or("").to_owned())
-        .collect::<Vec<_>>()
-        .join("\n");
+        .map(|line| format!("{}\n", line.get(indent..).unwrap_or("")))
+        .collect::<String>();
     let document: Mapping = serde_yaml::from_str(&text)?;
     let Some(Value::Sequence(statements)) = document.get("anonymous_statements") else {
         bail!("`anonymous_statements:` is not a list");
