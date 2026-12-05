@@ -1,14 +1,15 @@
 ---
-name: codex_workers
+name: claude_codex_workers
 description: >
-  Delegate a task from a Claude Code session to a local Codex CLI worker (`codex exec`) on the
+  For a Claude Code orchestrator: delegate a task to a local Codex CLI worker (`codex exec`) on the
   owner's own Codex login, then learn of its result, resume it, and debrief it. Use when the user
   asks to run work on Codex instead of a Claude subagent, e.g. to save Claude quota.
 ---
 
-# Codex workers from Claude Code
+# Codex workers for a Claude Code orchestrator
 
-The worker is a subprocess: it cannot message you. You regain control when its background
+Everything here assumes Claude Code as the orchestrator: its background-job notifications,
+`Monitor`, sandbox and permission classifier. The worker is a subprocess: it cannot message you. You regain control when its background
 Bash job exits. Deeper reference (app-server steering, cluster workers):
 [runbook](../../devinfra/debug/agent_fleet/codex_orchestration_runbook.md).
 

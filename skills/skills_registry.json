@@ -146,10 +146,10 @@
       "filename": "backtrace.skill"
     },
     {
-      "name": "codex_workers",
-      "pkg": "skill-codex_workers",
-      "target": "//skills/codex_workers:codex_workers_skill",
-      "filename": "codex_workers.skill"
+      "name": "claude_codex_workers",
+      "pkg": "skill-claude_codex_workers",
+      "target": "//skills/claude_codex_workers:claude_codex_workers_skill",
+      "filename": "claude_codex_workers.skill"
     },
     {
       "name": "followups",
