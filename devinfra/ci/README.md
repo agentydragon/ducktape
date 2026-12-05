@@ -115,6 +115,12 @@ extension zip come out of one `bazel build //aiquota:aiquota_wheel
 consumes both via `artifacts.aiquota` and `artifacts.aiquota-extension`.
 Changing either asset changes the release identity and publishes both assets.
 
+## Release refs
+
+Release tags use `release/<component>/sha256-<hash>`. If a component needs a
+maintenance branch, name it `release/<component>/<release-line>`, for example
+`release/agentplane/1.4`. A tag and a branch are separate Git refs.
+
 ## Release retention
 
 [Pruning](../../.github/workflows/prune-releases.yml) runs daily. It deletes
