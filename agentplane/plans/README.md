@@ -8,8 +8,7 @@ the [task DAG](task_dag.md) is authoritative for status and dependencies.
 operator decisions and proportional acceptance from the [low-priority freezer](task_freezer.md).
 
 Start with the [operator’s current interests and release decisions](task_dag.md#operator-interests-2026-11-22).
-The operator listed the directions without ranking them. The DAG also tracks the current
-[staging archive and deletion failure](task_dag.md#wedged_session_and_sandbox_recovery--archive-a-session-and-delete-a-sandbox-when-the-runtime-cannot-recover).
+The operator listed the directions without ranking them.
 
 ## Open plans and gates
 
