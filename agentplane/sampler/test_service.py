@@ -494,7 +494,7 @@ async def test_reasoning_summaries_are_requested_and_reach_history(
 async def test_restart_abandons_cut_provider_request_and_resamples(
     endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
 ) -> None:
-    # Exercise the forced drain deadline within this fixture's 10-second process grace.
+    # Exercise the forced drain deadline; 16 seconds is the smallest budget a 1-second drain allows.
     config.shutdown_drain_seconds = 1
     config.shutdown_budget_seconds = 16
     async with AsyncExitStack() as active:

@@ -208,7 +208,9 @@ async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[Sampler
             env={"AGENTPLANE_CENTRAL_SAMPLER_CONFIG": str(config_path)},
             stderr=directory / "sampler.log",
             readiness=GrpcHealth(port=health_port),
-            grace_s=10,
+            # After TERM the sampler lets a turn still waiting on its provider drain, then cleans up,
+            # within shutdown_budget_seconds; a shorter grace reports that drain as a hang.
+            grace_s=config.shutdown_budget_seconds,
             pass_fds=(fd, health_fd),
         ):
             target = f"localhost:{bound.port}"
