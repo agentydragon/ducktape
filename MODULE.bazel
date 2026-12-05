@@ -101,17 +101,9 @@ single_version_override(
     version = "0.0.0-20261103-57aa4dbc",
 )
 
-# googleapis' `switched_rules` no longer generates `com_google_googleapis_imports`,
-# but envoy_api (via grpc) still imports it, so `bazel mod` fails. Nothing can
-# load the missing repository; drop the import. Same reason as the protobuf
-# override above. Retire when envoy_api stops importing it.
-single_version_override(
-    module_name = "envoy_api",
-    patch_strip = 1,
-    patches = ["//third_party/patches:envoy_api_no_googleapis_imports.patch"],
-    version = "0.0.0-20251216-6ef568c",
-)
-
+# gRPC still selects an envoy_api release that imports the removed
+# com_google_googleapis_imports repo. Drop this pin once gRPC selects a fixed release.
+bazel_dep(name = "envoy_api", version = "0.0.0-20260130-84e8436")
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "aspect_rules_lint", version = "2.9.1")
 bazel_dep(name = "rules_multirun", version = "0.14.0")  # Required by format_multirun
