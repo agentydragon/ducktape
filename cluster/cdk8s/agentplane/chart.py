@@ -225,6 +225,7 @@ def environment_chart(
             delegate_to_actions=delegation_actor is not None,
         ),
         runtime_proxy_readers=(),
+        database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     ).add_platform_resources()
