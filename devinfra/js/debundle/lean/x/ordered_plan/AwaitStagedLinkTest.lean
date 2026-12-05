@@ -9,7 +9,7 @@ import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
 import OrderedPlan.Input
 import EsmSplit.Plan
-import EsmSplit.SplitFiles
+import EsmSplit.ModuleFiles
 
 /-! Replay a real staged graph in the explicit await model. The test callback
 always refuses publication after checking the stages. -/
@@ -139,17 +139,17 @@ def main (args : List String) : IO Unit := do
   let importedCapture := mode == "imported-capture"
   let plan := if importedCapture then importedCapturePlacement else placement swap abrupt
   IO.FS.withTempDir fun work => do
-      let ast ← EsmSplit.SplitFiles.loadProgram input work true
+      let ast ← EsmSplit.ModuleFiles.loadProgram input work true
       let source ← IO.FS.readFile input
       let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
       let programs ←
         IO.ofExcept
             (EsmSplit.ESTreeEmit.programs nodes (EsmSplit.Approaches.OrderedPlan.sourceBundle nodes) plan
               source)
-      let part : EsmSplit.SplitFiles.OutputPart := { programs, source, input, work }
+      let part : EsmSplit.ModuleFiles.OutputPart := { programs, source, input, work }
       let observed ← IO.mkRef (none : Option Json)
       let result ←
-        EsmSplit.SplitFiles.certifyOutput (α := Unit) [part] out work false false
+        EsmSplit.ModuleFiles.certifyOutput (α := Unit) [part] out work false false
             fun readback => do
             let files := readback.files
             if importedCapture then

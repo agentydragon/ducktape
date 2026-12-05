@@ -32,7 +32,7 @@ in those expressions participate in comparison.
 `operations` and `lowersplit` load JavaScript source directly into the checker's
 typed syntax by default. This covers entry modules and full dependency reads.
 Resolved placements check the SHA-256 of the bytes being parsed. Set
-`SPLIT_PROOF_JS_FRONTEND=acorn` to use Acorn for source loading.
+`DEBUNDLE_LEAN_JS_FRONTEND=acorn` to use Acorn for source loading.
 
 Both modes accept annotated ESTree JSON snapshots where the splitter accepts
 them today. The Node frontend also handles printing, output checks, and

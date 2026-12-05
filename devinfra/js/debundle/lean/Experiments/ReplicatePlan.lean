@@ -21,7 +21,7 @@ def main (args : List String) : IO UInt32 := do
   if copies == 0 then
     throw (IO.userError "expected a positive copy count")
   let start ← IO.monoMsNow
-  let program ← SplitFiles.readProgram dump
+  let program ← ModuleFiles.readProgram dump
   let some source := program.sourceText | throw (IO.userError "missing source text")
   let asts ← IO.ofExcept (ESTreeUnits.checkedNodes program source)
   let read ← reportElapsed "read + parse JSON" start

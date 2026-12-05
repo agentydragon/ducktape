@@ -2,7 +2,7 @@
 
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
-def _splitter_launcher_impl(ctx):
+def _lean_cli_launcher_impl(ctx):
     def runfile(executable):
         path = executable.short_path
         if path.startswith("../"):
@@ -19,8 +19,8 @@ def _splitter_launcher_impl(ctx):
         is_executable = True,
     )
 
-_splitter_launcher = rule(
-    implementation = _splitter_launcher_impl,
+_lean_cli_launcher = rule(
+    implementation = _lean_cli_launcher_impl,
     attrs = {
         "core": attr.label(cfg = "target", executable = True, mandatory = True),
         "module_io": attr.label(cfg = "target", executable = True),
@@ -29,15 +29,15 @@ _splitter_launcher = rule(
     },
 )
 
-def splitter_binary(name, core, with_node = True):
+def lean_cli_binary(name, core, with_node = True):
     """Run a Lean entry point with optional Node helper runfiles."""
     module_io = "//devinfra/js/debundle/lean/translation:module_io" if with_node else None
-    _splitter_launcher(
+    _lean_cli_launcher(
         name = name + "_launcher",
         out = name + "_launcher.sh",
         core = core,
         module_io = module_io,
-        template = Label("//devinfra/js/debundle/lean:lowersplit.sh"),
+        template = Label("//devinfra/js/debundle/lean:launcher.sh"),
     )
     sh_binary(
         name = name,

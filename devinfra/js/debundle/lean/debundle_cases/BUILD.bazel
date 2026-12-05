@@ -60,8 +60,8 @@ js_test(
     env = dict(
         _RUNNER_ENV,
         AUTHORED_PLACEMENT_CENSUS = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:authored_placement_census_runner)",
+        DEBUNDLE_LEAN_MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
         DEBUNDLE_RUN = "$(rootpath //devinfra/js/debundle/rust_pipeline:debundle-run)",
-        SPLIT_PROOF_MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
     ),
     shard_count = 6,
 )
@@ -125,9 +125,9 @@ js_test(
     entry_point = "prefix_readback_test.mjs",
     env = dict(
         _RUNNER_ENV,
+        DEBUNDLE_LEAN_MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
         DEBUNDLE_RUN = "$(rootpath //devinfra/js/debundle/rust_pipeline:debundle-run)",
         PREFIX_READBACK = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:prefix_readback_test_runner)",
-        SPLIT_PROOF_MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
     ),
 )
 

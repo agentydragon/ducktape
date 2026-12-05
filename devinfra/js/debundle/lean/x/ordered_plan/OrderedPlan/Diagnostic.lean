@@ -6,7 +6,7 @@ import OrderedPlan.Input
 
 namespace EsmSplit.Approaches.OrderedPlan
 
-open Lean EsmSplit.SplitFiles
+open Lean EsmSplit.ModuleFiles
 
 /-- The footprints `lower` printed for this bundle (one JSON object per statement). The analysis takes minutes on a
 large bundle and does not depend on the split, so a run of many splits computes it once. The scan of the statements is

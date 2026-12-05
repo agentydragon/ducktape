@@ -144,7 +144,7 @@ export function load() {
     const out = path.join(tmp, `import-options-${frontend}`);
     const result = spawnSync(process.env.OPERATIONS, [entry, operations, out], {
       encoding: "utf8",
-      env: { ...process.env, SPLIT_PROOF_JS_FRONTEND: frontend },
+      env: { ...process.env, DEBUNDLE_LEAN_JS_FRONTEND: frontend },
     });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "options.mjs"]);

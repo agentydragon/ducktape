@@ -12,11 +12,11 @@ test("Operations emits a working split from the default launcher without the Nod
 
   // This fixture has a BigInt provider that the checker can only handle as an opaque stand-in.
   const env = { ...process.env };
-  delete env.SPLIT_PROOF_JS_FRONTEND;
-  delete env.SPLIT_PROOF_STAND_IN_FRONTEND;
-  delete env.SPLIT_PROOF_OUTPUT_FRONTEND;
-  delete env.SPLIT_PROOF_OUTPUT_PRINTER;
-  delete env.SPLIT_PROOF_OUTPUT_AUDIT;
+  delete env.DEBUNDLE_LEAN_JS_FRONTEND;
+  delete env.DEBUNDLE_LEAN_STAND_IN_FRONTEND;
+  delete env.DEBUNDLE_LEAN_OUTPUT_FRONTEND;
+  delete env.DEBUNDLE_LEAN_OUTPUT_PRINTER;
+  delete env.DEBUNDLE_LEAN_OUTPUT_AUDIT;
   const args = [path.join(input, "entry.mjs"), path.join(input, "operations.json")];
   const stdout = execFileSync(process.env.OPERATIONS, [...args, output], { encoding: "utf8", env });
   const verdict = JSON.parse(stdout);
@@ -31,7 +31,7 @@ test("Operations emits a working split from the default launcher without the Nod
   const rollback = path.join(tmp, "rollback");
   const refused = spawnSync(process.env.OPERATIONS, [...args, rollback], {
     encoding: "utf8",
-    env: { ...env, SPLIT_PROOF_OUTPUT_PRINTER: "node" },
+    env: { ...env, DEBUNDLE_LEAN_OUTPUT_PRINTER: "node" },
   });
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   assert.match(JSON.parse(refused.stdout).reason, /Node helper unavailable.*:operations_with_node/);
