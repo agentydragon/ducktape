@@ -270,8 +270,8 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
     # Base/head queries share warm Bazel state: time the whole driver, not just base.
     # Query flattens scalar select() values; fingerprint the raw attributes too.
     # Remaining omissions are documented in debug/bazel_diff_starlark.md.
-    # Each generate-hashes also runs an uninstrumented `bazel mod graph` (fails with exit 2; 2-16 s on warm CI runners,
-    # most of a no-op selection); see debug/bazel_diff_selection_latency.md.
+    # Each generate-hashes also fingerprints module repositories through `bazel mod`. A failing module extension makes
+    # bazel-diff bisect those calls (37 Bazel commands per pass instead of 6); see debug/bazel_diff_selection_latency.md.
     hash_command = [
         "bazel-diff",
         "generate-hashes",
