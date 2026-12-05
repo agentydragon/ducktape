@@ -755,7 +755,10 @@ that reads a top-level binding declared by an unclaimed unit (`unclaimed`, a
 spec gap) or by an owner later in `import_order` (`later`, an order problem),
 and each run of unclaimed units between two units of one owner
 (`sandwiched`). It lists reads through names the chunk already exports too,
-which the check admits.
+which the check admits. Proposal-fragment owners are placed before the owners
+that read them ([cli.md](../../../docs/cli.md#assemble-selector-proposals-for-an-independent-checker)),
+so their `later` rows only remain inside an owner cycle, listed under
+`order_cycles`.
 `sandwiched` rows are hints, not errors: an owner need not be contiguous
 ([non-contiguous modules stay supported](../../PLAN.md#contiguous-modules-are-not-a-requirement)).
 

@@ -782,6 +782,7 @@ rust_library(
 rust_library(
     name = "resolved_placement",
     srcs = [
+        "import_priority.rs",
         "resolved_placement.rs",
         "spec_gaps.rs",
     ],
