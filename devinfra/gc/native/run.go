@@ -10,6 +10,22 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+// cleanupPhase sets the live activity for a kind. Empty activity clears it.
+type cleanupPhase struct {
+	kind     itemKind
+	activity string
+}
+
+type cleanupRemoval struct{ started bool }
+
+func (r *baseReport) removalActivity(event cleanupRemoval) {
+	if event.started {
+		r.activeRemovals++
+	} else {
+		r.activeRemovals--
+	}
+}
+
 type baseOperations struct {
 	inspect func(baseLocation) baseFinding
 	remove  func(context.Context, baseFinding) removalResult
@@ -49,7 +65,8 @@ func removeBases(ctx context.Context, jobs <-chan baseFinding, workers int, remo
 	for range workers {
 		removals.Go(func() error {
 			for job := range jobs {
-				if ctx.Err() != nil {
+				if err := ctx.Err(); err != nil {
+					results <- removalResult{path: job.location.path, status: skipped, reason: err.Error()}
 					break
 				}
 				results <- remove(ctx, job)
@@ -160,6 +177,10 @@ func runCleanup(
 				continue
 			}
 			switch item := event.(type) {
+			case cleanupPhase:
+				report.activities[item.kind] = item.activity
+			case cleanupRemoval:
+				report.removalActivity(item)
 			case gitInventory:
 				report.addGitInventory(item)
 			case gitCheckingPRs:
@@ -194,6 +215,10 @@ func runCleanup(
 				continue
 			}
 			switch item := event.(type) {
+			case cleanupPhase:
+				report.activities[item.kind] = item.activity
+			case cleanupRemoval:
+				report.removalActivity(item)
 			case repoCacheInventory:
 				report.addInventory(repoCacheEntries, item.total, item.filesystems)
 			case repoCacheFinding:
@@ -207,11 +232,13 @@ func runCleanup(
 			}
 		case ready <- next:
 			waiting = waiting[1:]
+			report.activeRemovals++
 		case result, ok := <-results:
 			if !ok {
 				results = nil
 				continue
 			}
+			report.activeRemovals--
 			report.finished(result)
 			if removedBases != nil && result.status == removed {
 				removedBases <- result.path
