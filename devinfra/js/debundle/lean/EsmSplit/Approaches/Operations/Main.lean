@@ -119,13 +119,35 @@ private def checked (premises : List CoreJS.HostPremise)
     (← IO.ofExcept (initialDecoded premises source), []) requests
   return ((state.program, renames), refused)
 
+/-- The modules on the ES module linker's depth-first stack at its deepest, entry first
+(the walk of `Program.evalOrder`). Linking and evaluating need host stack for this many
+nested modules; the model has no stack limit. -/
+private partial def deepestImportChain (program : CoreJS.Program) : List String :=
+  let rec visit (m : String) (stack : List String) : StateM (Std.HashSet String × List String) Unit := do
+    if (← get).1.contains m then return
+    let stack := m :: stack
+    modify fun (entered, best) => (entered.insert m, if stack.length > best.length then stack else best)
+    for dep in ((program.find m).map (·.imports.map (·.source))).getD [] do
+      visit dep stack
+  ((visit program.entry []).run ({}, [])).2.2.reverse
+
+/-- Refuse an output whose import depth exceeds `limit` (`--max-import-depth`). An emit-time
+check outside the proof: it states a host requirement, not a modeled behavior. -/
+private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except String Unit
+  | none => pure ()
+  | some limit =>
+    let chain := deepestImportChain program
+    if chain.length ≤ limit then pure ()
+    else throw s!"output import depth {chain.length} exceeds --max-import-depth {limit}: {" → ".intercalate chain}"
+
 /-- `pinned` names the original modules, which keep their paths and may hold
 units that use `import()` or `import.meta`. `restore` maps the spellings of a reread module back to binding identities
 (`restoreProgram`) before its CoreJS is compared with `program`. -/
 private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.OriginalUnits) (out work : System.FilePath)
     (program : CoreJS.Program) (restore : String → ESTree.Program → ESTree.Program)
-    (pinned : List String := []) (standIns : List CoreJS.Module := []) :
+    (maxImportDepth : Option Nat) (pinned : List String := []) (standIns : List CoreJS.Module := []) :
     IO Unit := do
+  IO.ofExcept (checkImportDepth program maxImportDepth)
   let nativePrinter ← match ← IO.getEnv "SPLIT_PROOF_OUTPUT_PRINTER" with
     | none => useNativeFrontend
     | some "node" => pure false
@@ -203,7 +225,8 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
   return result
 
 /-- Publish a checked graph to `out`. -/
-private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) : IO CoreJS.Program := do
+private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (maxImportDepth : Option Nat) :
+    IO CoreJS.Program := do
   let mut parts := #[]
   for (part, i) in graph.parts.zipIdx do
     let file := part.file
@@ -225,15 +248,16 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) : I
       restoreProgram part.renames.restore
         (fun name => name != part.file.name && part.modules.any (·.name == name)) module p
     | none => p
-  publish parts.toList { nodes := graph.nodes, paths } out work graph.program restore (graph.parts.map (·.file.name))
+  publish parts.toList { nodes := graph.nodes, paths } out work graph.program restore maxImportDepth
+    (graph.parts.map (·.file.name))
     (graph.parts.filterMap fun part => if part.standIn then some part.original else none)
   return graph.program
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
 private def runSource (premises : List CoreJS.HostPremise) (path out work : System.FilePath)
-    (requests : List Operation) (standIns keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (record : List LogRefusal → IO Unit) : IO CoreJS.Program := do
+    (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
+    (refusal : IO.Ref (Option LogRefusal)) (record : List LogRefusal → IO Unit) : IO CoreJS.Program := do
   let source ← IO.FS.readFile path
   let input := work / "input.mjs"
   IO.FS.writeFile input source
@@ -250,14 +274,14 @@ private def runSource (premises : List CoreJS.HostPremise) (path out work : Syst
       let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name) renames.display)
       let worker (module : String) := module != name && (program.find module).isSome
       publish [{ programs, source, input, work, renames }] (.single name entry.nodes) out work program
-        (restoreProgram renames.restore worker) [name]
+        (restoreProgram renames.restore worker) maxImportDepth [name]
       return program
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root work standIns (requests.flatMap (·.modules)) []
   let (state, refused) ← applyOperations keepGoing refusal (·.apply · existing)
     (← IO.ofExcept (GraphState.init premises name files)) requests
   record refused
-  publishGraph state.checked out work
+  publishGraph state.checked out work maxImportDepth
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
@@ -298,7 +322,7 @@ operations and `report` the operation numbers and refusals. With
 move (`Resolved.renames`), batch or not. -/
 private def runResolved (premises : List CoreJS.HostPremise) (path out work : System.FilePath)
     (chunks : List (String × Json)) (chunkModules : List (String × String)) (options : ResolvedArgs)
-    (standIns keepGoing renameMembers : Bool)
+    (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal)) :
     IO CoreJS.Program := do
@@ -356,7 +380,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
     let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
       (rename renames state next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
-    return ← publishGraph state.checked out work
+    return ← publishGraph state.checked out work maxImportDepth
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) :
       StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array ((String × String) × String))
@@ -401,7 +425,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
   moves.set accepted.toList
   renamed.set kept.toList
   report.set checked
-  publishGraph state.checked out work
+  publishGraph state.checked out work maxImportDepth
 
 private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except String (ResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
@@ -417,7 +441,7 @@ private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
     "operations [--host-profile NAME] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "(--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
-    "FLAGS are --lower-all, --keep-going, --host-profile NAME and --host-premise ID"
+    "FLAGS are --lower-all, --keep-going, --host-profile NAME, --host-premise ID and --max-import-depth N"
 
 /-- The verdict field listing every host premise in force and where it came from. -/
 private def hostAssumptionsJson (a : CoreJS.HostAssumptions) : Json :=
@@ -433,9 +457,11 @@ private structure Flags where
   /-- `--renames=on|off`, for `--placements` only. -/
   renames : Option Bool := none
   host : CoreJS.HostAssumptions := {}
+  /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
+  maxImportDepth : Option Nat := none
 
-/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`,
-`--host-profile NAME` and `--host-premise ID`, in any order. -/
+/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-profile NAME`,
+`--host-premise ID` and `--max-import-depth N`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
   | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
@@ -443,6 +469,9 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
   | "--host-profile" :: name :: rest => do
     flags { acc with host := ← acc.host.withProfile (← CoreJS.HostPremiseProfile.ofName name) } rest
+  | "--max-import-depth" :: n :: rest => do
+    let some limit := n.toNat? | throw s!"expected --max-import-depth N, got {n}"
+    flags { acc with maxImportDepth := some limit } rest
   | "--host-premise" :: id :: rest => do
     flags { acc with host := ← acc.host.add (← CoreJS.HostPremise.ofId id) "flag" } rest
   | arg :: rest =>
@@ -508,7 +537,8 @@ def main (args : List String) : IO UInt32 := do
       -- function and class names, which resolver members routinely include.
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work =>
-        runResolved premises entry outDir work chunks.toList bound.toList options standIns keepGoing renameMembers
+        runResolved premises entry outDir work chunks.toList bound.toList options standIns keepGoing
+          flagged.maxImportDepth renameMembers
           moves renamed kept refusal batchRefusal
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
     if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
@@ -547,7 +577,7 @@ def main (args : List String) : IO UInt32 := do
           return (← ofLog refusal (applyAll (·.apply · []) init requests)).checked.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
-        runSource premises sourcePath out work requests standIns keepGoing refusal record
+        runSource premises sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []

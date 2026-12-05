@@ -277,14 +277,11 @@ Owner decision (2026-12-05): hybrid.
 
 ## Open
 
-- Owner:
-  - approve PR 1;
-  - the explicit host-depth premise and the `--max-import-depth` gate (§ Theorem).
 - Visibility of derived lists. Only the operations verdict shows them, as each converted move's `importOrder` and the batch `imports`. If review needs them, options:
   - a verdict field `derivedImports`;
   - a tool that writes them into YAML, which the owner has deferred.
 - Chunk residual override (tree-config `chunk_imports`): not planned; revisit if a derived chunk list must be hand-fixed.
 - Lazy and eager `later` rows in the resolver's `--spec-gaps-out`: this would add analysis to the resolver. Today the Lean refusal explanation covers it.
 - Which `π` for Tana: source order (depth about 1,745, fewer crossings) or condensation-topological (depth about 734, more crossings). PR 6 decides by measurement. Authored `imports:` lists can fix individual modules without changing `π`.
-- Browser depth limit: Chromium 159 holds 2,500 and not 3,000 (Finding 4), above the ~1,745 a source-order `π` needs for Tana; Node needs `--stack-size` above ~735. Firefox and Safari are unmeasured. The depth gate is undecided.
+- Browser depth limit: Chromium 159 holds 2,500 and not 3,000 (Finding 4), above the ~1,745 a source-order `π` needs for Tana; Node needs `--stack-size` above ~735. Firefox and Safari are unmeasured. The premise and `--max-import-depth` are in README § Import depth (owner-approved 2026-12-05).
 - `generationcommands` ↔ `runrewrite`: the eager cycle is spec work (merge the two owners or move the init-time read), not a checker change.
