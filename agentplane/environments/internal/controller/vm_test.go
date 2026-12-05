@@ -192,7 +192,7 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	if vm == nil {
 		t.Fatal("no VM")
 	}
-	if !metav1.IsControlledBy(vm, getSandbox(t, c)) {
+	if !ownedBy(vm, getSandbox(t, c)) {
 		t.Errorf("VM owner references = %v", vm.OwnerReferences)
 	}
 	if !runtimecredentials.VMRunning(vm) {
@@ -534,11 +534,8 @@ func TestWorkspaceVolumeIsAPVCOfTheSandboxAttachedToTheVM(t *testing.T) {
 	if pvc == nil {
 		t.Fatal("no workspace PVC")
 	}
-	if !metav1.IsControlledBy(pvc, getSandbox(t, c)) || pvc.Labels[sandboxapi.SandboxLabel] != sandboxName {
-		t.Errorf("workspace PVC owners %v, labels %v; the Sandbox must own it and the cache select it by label", pvc.OwnerReferences, pvc.Labels)
-	}
-	if pvc.OwnerReferences[0].BlockOwnerDeletion == nil || *pvc.OwnerReferences[0].BlockOwnerDeletion {
-		t.Error("the workspace PVC's owner reference blocks the Sandbox's deletion")
+	if !ownedBy(pvc, getSandbox(t, c)) || pvc.Labels[sandboxapi.SandboxLabel] != sandboxName || len(pvc.OwnerReferences) != 0 {
+		t.Errorf("workspace PVC owners %v, labels %v; the Sandbox's labels alone must make it the Sandbox's and the cache select it", pvc.OwnerReferences, pvc.Labels)
 	}
 	if !apiequality.Semantic.DeepEqual(pvc.Spec, template.Spec.WorkspaceVolume.Claim) {
 		t.Errorf("workspace PVC spec = %v, want the template's claim", pvc.Spec)

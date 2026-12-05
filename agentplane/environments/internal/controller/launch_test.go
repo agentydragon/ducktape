@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -38,7 +37,7 @@ func TestRuntimeContainerMountsTheSandboxsLaunchFile(t *testing.T) {
 	reconcileOnce(t, r)
 
 	configMap, parsed := getLaunch(t, c)
-	if configMap == nil || !metav1.IsControlledBy(configMap, getSandbox(t, c)) {
+	if configMap == nil || !ownedBy(configMap, getSandbox(t, c)) {
 		t.Fatalf("launch ConfigMap = %v, want one the Sandbox controls", configMap)
 	}
 	want := launch{Sandbox: launchSandbox{Namespace: namespace, Name: sandboxName, UID: "uid-sandbox"}, Bootstrap: "echo test-bootstrap"}

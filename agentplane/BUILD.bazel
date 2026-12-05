@@ -63,6 +63,11 @@ py_library(
 py_library(
     name = "sandbox_resource",
     srcs = ["sandbox_resource.py"],
+    # Also the launcher admission, which reads the Sandbox labels.
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
     deps = [
         ":crd_group",
     ],

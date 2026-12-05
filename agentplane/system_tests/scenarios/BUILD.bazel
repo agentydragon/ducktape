@@ -282,6 +282,7 @@ py_library(
     name = "suspend_resume",
     srcs = ["suspend_resume.py"],
     deps = [
+        "//agentplane:sandbox_resource",
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:history_reads",
         "//agentplane/environments/v1:environment_service_pb2",
@@ -358,6 +359,7 @@ py_library(
     srcs = ["vm_sandbox.py"],
     deps = [
         ":runner_credentials",
+        "//agentplane:sandbox_resource",
         "//agentplane/app/testing:client",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/harness_host:harness_host_pb2",

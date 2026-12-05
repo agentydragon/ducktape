@@ -17,8 +17,9 @@ import yaml
 from cdk8s import App, Chart
 from more_itertools import one
 
-from agentplane.crd_group import GROUP, VERSION
+from agentplane.crd_group import GROUP
 from agentplane.egress import sidecar_config
+from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane.launcher_relay import (
     CONTROLLER_USERNAME,
@@ -108,7 +109,7 @@ def test_tls_injection_grants_only_the_admission_controller_its_required_reads(
 def reads(
     *,
     vm_uid: str = "vm-uid",
-    vm_owner_kind: str = "Sandbox",
+    vm_labelled: bool = True,
     vmi_volumes: Sequence[dict] | None = (),
     vmi_filesystems: Sequence[dict] | None = (),
     vm_credential_id: str = RUNNER_CREDENTIAL_ID,
@@ -117,7 +118,7 @@ def reads(
     sandbox_uid: str = "sb-uid",
 ) -> dict[str, dict]:
     """`vmi_volumes` follow the credential Secret volume every VMI of ours has; None omits the field.
-    `sandbox_uid` is the live Sandbox's; the VirtualMachine's controller reference names `sb-uid`."""
+    `sandbox_uid` is the live Sandbox's; the VirtualMachine's Sandbox UID label names `sb-uid`."""
     vmi_spec: dict = {"domain": {"devices": {}}}
     if vmi_volumes is not None:
         vmi_spec["volumes"] = [RUNNER_SECRET_VOLUME, *vmi_volumes]
@@ -139,7 +140,7 @@ def reads(
                     RUNNER_CREDENTIAL_ID_ANNOTATION: vm_credential_id,
                     RUNNER_CREDENTIAL_VMI_UID_ANNOTATION: vm_vmi_uid,
                 },
-                "ownerReferences": [owner(f"{GROUP}/{VERSION}", vm_owner_kind, "sb-uid")],
+                "labels": {SANDBOX_LABEL: "sandbox-a", SANDBOX_UID_LABEL: "sb-uid"} if vm_labelled else {},
             }
         },
         "sandbox": {"metadata": {"uid": sandbox_uid, "name": "sandbox-a"}},
@@ -524,7 +525,7 @@ def test_omitted_vmi_arrays_have_no_eligible_daemon(
     [
         pytest.param({"username": "system:serviceaccount:attacker:creator"}, id="not-kubevirt"),
         pytest.param({"vm_uid": "replaced-vm"}, id="stale-vm"),
-        pytest.param({"vm_owner_kind": "NotASandbox"}, id="vm-not-a-sandbox"),
+        pytest.param({"vm_labelled": False}, id="vm-not-a-sandbox"),
         pytest.param(
             {"vmi_volumes": ({"name": "sa", "serviceAccount": {"serviceAccountName": "x"}},)}, id="guest-token"
         ),

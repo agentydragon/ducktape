@@ -198,7 +198,7 @@ func TestWorkspaceClaimCollisionsFailClosed(t *testing.T) {
 			case "unrecorded":
 				delete(pvc.Annotations, WorkspaceRecordAnnotation)
 			case "foreign":
-				pvc.OwnerReferences[0].UID = "another-sandbox"
+				pvc.Labels[sandboxapi.SandboxUIDLabel] = "another-sandbox"
 			case "deleting":
 				pvc.Finalizers = []string{"test.example/hold"}
 			case "replaced-uid":
@@ -287,10 +287,9 @@ func TestCustomVMDataVolumeWorkspaceResumesWithoutManagedDeclaration(t *testing.
 }
 
 func TestOwnedUnrecordedWorkspaceIsNeverAdoptedOnFirstStart(t *testing.T) {
-	controller := true
 	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: WorkspaceVolumeName(sandboxName), UID: "unrecorded-claim",
-		OwnerReferences: []metav1.OwnerReference{{APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: sandboxName, UID: "uid-sandbox", Controller: &controller}},
+		Labels: map[string]string{sandboxapi.SandboxUIDLabel: "uid-sandbox"},
 	}}
 	r, c := newReconciler(t, true, workspaceTemplate("vm", sandboxapi.RawDiskImage), claim)
 	reconcileOnce(t, r)

@@ -89,17 +89,15 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 	if err := f.objects.Create(ctx, f.sandbox); err != nil {
 		t.Fatal(err)
 	}
-	controller := true
 	automount := false
 	pods := api.Clientset.CoreV1().Pods(f.namespace)
 	f.pod, err = pods.Create(ctx, &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: testPod, Namespace: f.namespace,
-			Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential"},
-			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: testSandbox,
-				UID: f.sandbox.UID, Controller: &controller,
-			}},
+			Labels: map[string]string{
+				sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential",
+				sandboxapi.SandboxLabel:                            testSandbox, sandboxapi.SandboxUIDLabel: string(f.sandbox.UID),
+			},
 		},
 		Spec: corev1.PodSpec{
 			ServiceAccountName:           "default",

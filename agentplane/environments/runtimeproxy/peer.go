@@ -50,8 +50,7 @@ func (g *Server) runtimeDestination(ctx context.Context, sandbox *sandboxapi.San
 		return runtimeDestination{}, status.Error(codes.Unavailable, "Environment Runtime Pod is unavailable")
 	}
 	credentialID := pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
-	owner := metav1.GetControllerOf(&pod)
-	if owner.APIVersion == sandboxVMIAPIVer && owner.Kind == sandboxVMIKind {
+	if owner := metav1.GetControllerOf(&pod); owner != nil && owner.APIVersion == sandboxVMIAPIVer && owner.Kind == sandboxVMIKind {
 		var vmi kubevirtv1.VirtualMachineInstance
 		if err := g.readWorkload(ctx, pod.Namespace, owner.Name, &vmi); err != nil {
 			return runtimeDestination{}, err
@@ -67,7 +66,7 @@ func (g *Server) runtimeDestination(ctx context.Context, sandbox *sandboxapi.San
 		if err := g.readWorkload(ctx, pod.Namespace, vmOwner.Name, &vm); err != nil {
 			return runtimeDestination{}, err
 		}
-		if vm.UID != vmOwner.UID || !metav1.IsControlledBy(&vm, sandbox) {
+		if vm.UID != vmOwner.UID || vm.Labels[sandboxapi.SandboxUIDLabel] != string(sandbox.UID) {
 			return runtimeDestination{}, status.Error(codes.PermissionDenied, "workload VM is not owned by its Sandbox")
 		}
 		credentialID = vmi.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]

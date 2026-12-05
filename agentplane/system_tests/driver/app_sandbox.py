@@ -20,6 +20,7 @@ from agentplane.app.testing.client import Client
 from agentplane.crd_group import GROUP
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
+from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import (
@@ -411,10 +412,7 @@ async def _write_sandbox_diagnostics(
         owned = [
             pod
             for pod in json.loads(pods["stdout"])["items"]
-            if any(
-                owner.get("kind") == "Sandbox" and owner.get("uid") == uid
-                for owner in pod["metadata"].get("ownerReferences", [])
-            )
+            if pod["metadata"].get("labels", {}).get(SANDBOX_UID_LABEL) == uid
             and any(container["name"] == ENVIRONMENT_RUNTIME_CONTAINER for container in pod["spec"]["containers"])
         ]
 

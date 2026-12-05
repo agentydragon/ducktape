@@ -12,10 +12,10 @@ the runner fence and the platform-route rules apply to it unchanged.
 The launcher runs as the namespace's default account with no token: the relay authenticates with the
 Sandbox's workload credential, as the Identity the Sandbox acts as, and the egress proxy grants it what that
 Identity's bindings grant. The policy admits a launcher only when KubeVirt's controller creates it for a
-live VMI of a live VirtualMachine controlled by one of our Sandboxes, whose controller has recorded that
-VMI and its credential as accepted on the VirtualMachine; that check is a CEL `ValidatingPolicy` reading
-those objects with `resource.Get`. The relay mounts the credential Secret the VMI already mounts for its
-guest.
+live VMI of a live VirtualMachine labelled as one of our live Sandboxes', whose controller has recorded
+that VMI and its credential as accepted on the VirtualMachine; that check is a CEL `ValidatingPolicy`
+reading those objects with `resource.Get`. The relay mounts the credential Secret the VMI already mounts
+for its guest.
 
 The relay is a native sidecar so the guest can flush telemetry until compute exits. It starts
 after KubeVirt's existing initializers, alongside the filesystem daemons below.
@@ -71,6 +71,7 @@ from kyverno_validatingpolicy_crds.io.kyverno.policies import (
 
 from agentplane.crd_group import GROUP, VERSION
 from agentplane.egress import sidecar_config
+from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from cluster.cdk8s.agentplane import sandbox_pod
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.cert_manager import cluster_ca
@@ -103,8 +104,9 @@ def _get(api_version: str, resource: str, name: str) -> str:
 
 def _launcher_variables(*, relay_name: str) -> dict[str, str]:
     """What the launcher's policies read: the live chain Launcher Pod -> VMI -> VirtualMachine -> Sandbox, and
-    the VMI's credential Secret. A missing owner, object or volume is a CEL error, which the policy's failure
-    policy turns into a denial."""
+    the VMI's credential Secret. The VirtualMachine names its Sandbox by labels, not an owner reference. A
+    missing owner, label, object or volume is a CEL error, which the policy's failure policy turns into a
+    denial."""
     in_pod = "object.spec"
     devices = "variables.vmi.spec.domain.devices"
     return {
@@ -112,8 +114,9 @@ def _launcher_variables(*, relay_name: str) -> dict[str, str]:
         "vmi": _get(_KUBEVIRT_API_VERSION, "virtualmachineinstances", "variables.vmiOwner.name"),
         "vmOwner": _owner("VirtualMachine", _KUBEVIRT_API_VERSION, "variables.vmi"),
         "vm": _get(_KUBEVIRT_API_VERSION, "virtualmachines", "variables.vmOwner.name"),
-        "sandboxOwner": _owner("Sandbox", _SANDBOX_API_VERSION, "variables.vm"),
-        "sandbox": _get(_SANDBOX_API_VERSION, "sandboxes", "variables.sandboxOwner.name"),
+        "sandboxName": f"variables.vm.metadata.labels['{SANDBOX_LABEL}']",
+        "sandboxUID": f"variables.vm.metadata.labels['{SANDBOX_UID_LABEL}']",
+        "sandbox": _get(_SANDBOX_API_VERSION, "sandboxes", "variables.sandboxName"),
         "vmiVolumes": "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])",
         "runnerSecret": (
             f"variables.vmiVolumes.filter(v, v.name == '{RUNNER_TLS_SECRET_VOLUME_NAME}' && has(v.secret))"
@@ -163,9 +166,8 @@ def _launcher_validations(*, relay_name: str) -> list[ValidatingPolicySpecValida
         (
             # The Sandbox's controller writes the VMI UID annotation only after PolicyService accepted that VMI's
             # binding to the annotated credential (agentplane/environments/internal/controller/vm.go).
-            "The launcher's VirtualMachine must be controlled by a live Sandbox that accepted its VMI's credential.",
-            f"{on_create}(variables.sandbox.metadata.uid == variables.sandboxOwner.uid "
-            "&& variables.sandbox.metadata.name == variables.sandboxOwner.name "
+            "The launcher's VirtualMachine must be labelled as a live Sandbox's that accepted its VMI's credential.",
+            f"{on_create}(variables.sandbox.metadata.uid == variables.sandboxUID "
             f"&& {annotations}['{RUNNER_CREDENTIAL_VMI_UID_ANNOTATION}'] == {uid} "
             f"&& {annotations}['{RUNNER_CREDENTIAL_ID_ANNOTATION}'] != '' "
             f"&& variables.vmi.metadata.labels['{RUNNER_CREDENTIAL_LABEL}'] == "

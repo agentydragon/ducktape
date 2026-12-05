@@ -6,11 +6,9 @@ import (
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 const fieldManager = "agentplane-sandbox-controller"
@@ -24,9 +22,6 @@ func (r *Reconciler) applyOwned(ctx context.Context, sandbox *sandboxapi.Sandbox
 		return nil, err
 	}
 	desired := &unstructured.Unstructured{Object: fields}
-	if err := controllerutil.SetControllerReference(sandbox, desired, r.Scheme()); err != nil {
-		return nil, err
-	}
 	current := &unstructured.Unstructured{}
 	current.SetGroupVersionKind(desired.GroupVersionKind())
 	err = r.Objects.Get(ctx, client.ObjectKeyFromObject(desired), current)
@@ -37,8 +32,7 @@ func (r *Reconciler) applyOwned(ctx context.Context, sandbox *sandboxapi.Sandbox
 	if err != nil {
 		return nil, err
 	}
-	owned := metav1.IsControlledBy(current, sandbox)
-	if !owned || !current.GetDeletionTimestamp().IsZero() {
+	if !ownedBy(current, sandbox) || !current.GetDeletionTimestamp().IsZero() {
 		return &unready{reason: conflictReason, message: fmt.Sprintf("%s %s is foreign or being deleted", current.GetKind(), current.GetName())}, nil
 	}
 	// Both guards bind the ownership decision to the exact observed object version.
