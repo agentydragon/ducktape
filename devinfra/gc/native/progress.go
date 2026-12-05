@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image/color"
 	"os"
 	"strings"
 
@@ -17,6 +18,44 @@ type progressRow struct {
 
 func (r progressRow) scanned() int {
 	return r.eligible + r.kept + r.needsReview
+}
+
+func (r progressRow) renderBar(width int, colors bool) string {
+	style := lipgloss.NewStyle()
+	track := style
+	if colors {
+		track = track.Faint(true)
+	}
+	removedCount := min(r.removed, r.eligible)
+	segments := [...]struct {
+		count      int
+		foreground color.Color
+	}{
+		{r.kept, lipgloss.BrightBlack},
+		{removedCount, lipgloss.Green},
+		{r.eligible - removedCount, lipgloss.Cyan},
+		{r.needsReview, lipgloss.Yellow},
+	}
+	var bar strings.Builder
+	count, filled := 0, 0
+	for _, segment := range segments {
+		// Round cumulative boundaries so the fill still measures inspection
+		// progress, even when a category falls below one cell at this width.
+		count += segment.count
+		end := min(width, count*width/r.total)
+		if end > filled {
+			fill := strings.Repeat("━", end-filled)
+			if colors {
+				fill = style.Foreground(segment.foreground).Render(fill)
+			}
+			bar.WriteString(fill)
+		}
+		filled = end
+	}
+	if filled < width {
+		bar.WriteString(track.Render(strings.Repeat("─", width-filled)))
+	}
+	return bar.String()
 }
 
 type progressFrame struct {
@@ -54,10 +93,10 @@ func (r *baseReport) progressFrame(title string) progressFrame {
 func (f progressFrame) render(width int) string {
 	var lines []string
 	style := lipgloss.NewStyle()
-	heading, subtle, filledBar := style, style, style
-	if os.Getenv("NO_COLOR") == "" {
+	heading, subtle := style, style
+	colors := os.Getenv("NO_COLOR") == ""
+	if colors {
 		heading, subtle = style.Bold(true), style.Faint(true)
-		filledBar = style.Foreground(lipgloss.Color("6"))
 	}
 	title := f.title
 	for _, activity := range f.activities {
@@ -95,8 +134,7 @@ func (f progressFrame) render(width int) string {
 		}
 		barWidth := min(12, width-lipgloss.Width(line)-2)
 		if barWidth >= 4 && row.total > 0 {
-			done := min(barWidth, row.scanned()*barWidth/row.total)
-			line += "  " + filledBar.Render(strings.Repeat("━", done)) + strings.Repeat("─", barWidth-done)
+			line += "  " + row.renderBar(barWidth, colors)
 		}
 		lines = append(lines, style.MaxWidth(width).Render(line))
 	}

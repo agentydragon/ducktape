@@ -606,6 +606,40 @@ func TestTerminalProgressFitsAndAligns(t *testing.T) {
 	}
 }
 
+func TestProgressBarColorsMatchCleanupFates(t *testing.T) {
+	row := progressRow{total: 12, kept: 4, eligible: 4, needsReview: 2, removed: 2}
+	style := lipgloss.NewStyle()
+	want := style.Foreground(lipgloss.BrightBlack).Render("━━━━") +
+		style.Foreground(lipgloss.Green).Render("━━") +
+		style.Foreground(lipgloss.Cyan).Render("━━") +
+		style.Foreground(lipgloss.Yellow).Render("━━") +
+		style.Faint(true).Render("──")
+	if got := row.renderBar(12, true); got != want || lipgloss.Width(got) != 12 {
+		t.Fatalf("bar = %q, want %q", got, want)
+	}
+
+	row.removed = 0
+	want = style.Foreground(lipgloss.BrightBlack).Render("━━━━") +
+		style.Foreground(lipgloss.Cyan).Render("━━━━") +
+		style.Foreground(lipgloss.Yellow).Render("━━") +
+		style.Faint(true).Render("──")
+	if got := row.renderBar(12, true); got != want {
+		t.Fatalf("preview bar = %q, want %q", got, want)
+	}
+}
+
+func TestProgressBarFitsWhenFatesRoundToFractionalCells(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	row := progressRow{kind: gitWorktrees, total: 12, kept: 2, eligible: 5, needsReview: 2, removed: 1}
+	frame := progressFrame{title: "Workspace cleanup", prune: true, rows: []progressRow{row}}
+	// The row has space for a seven-cell bar. Individual fate counts don't
+	// divide evenly, but 9/12 inspected still fills five cells.
+	view := frame.render(48)
+	if !strings.HasSuffix(view, "  ━━━━━──") || strings.ContainsRune(view, '\x1b') {
+		t.Fatalf("unexpected monochrome bar: %q", view)
+	}
+}
+
 func TestInlineProgressViewResizesAndClearsWithBubbleTea(t *testing.T) {
 	report := newReport(io.Discard, io.Discard, false, false, false, nil)
 	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
