@@ -3,11 +3,11 @@ package sandboxcontroller
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
@@ -18,8 +18,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	kubevirtv1 "kubevirt.io/api/core/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 func workspaceBinding(sandbox *sandboxapi.Sandbox) *sandboxapi.WorkspaceBinding {
@@ -76,7 +74,7 @@ func TestWorkspaceCreationRecordsLayoutAndRendersSupportedAttachments(t *testing
 			if record.Layout != template.Spec.WorkspaceVolume.Layout {
 				t.Fatalf("layout = %v", record.Layout)
 			}
-			binding := getSandbox(t, c).Status.Volumes.Workspace
+			binding := getSandbox(t, r).Status.Volumes.Workspace
 			if binding.Name != pvc.Name || binding.UID != string(pvc.UID) || binding.Layout != record.Layout {
 				t.Fatalf("binding = %v", binding)
 			}
@@ -129,12 +127,12 @@ func TestWorkspaceChangeRefusesResumeAndRetainsClaimAndHaltedVM(t *testing.T) {
 			if err := c.Update(context.Background(), pvc); err != nil {
 				t.Fatal(err)
 			}
-			setRunning(t, c, false)
+			setRunning(t, r, false)
 			reconcileOnce(t, r)
 			before := getVM(t, c)
 			change(template)
 			replaceTemplate(t, r, template)
-			setRunning(t, c, true)
+			setRunning(t, r, true)
 			reconcileOnce(t, r)
 			after := getWorkspacePVC(t, c)
 			if after.UID != pvc.UID || after.Annotations["test.example/data-marker"] != "retain" {
@@ -143,8 +141,8 @@ func TestWorkspaceChangeRefusesResumeAndRetainsClaimAndHaltedVM(t *testing.T) {
 			if !equality.Semantic.DeepEqual(getVM(t, c).Spec, before.Spec) || getPod(t, c) != nil {
 				t.Fatal("mismatch changed workload before refusing")
 			}
-			if runningReason(t, c) != "VolumeLayoutMismatch" {
-				t.Fatalf("reason = %s", runningReason(t, c))
+			if runningReason(t, r) != "VolumeLayoutMismatch" {
+				t.Fatalf("reason = %s", runningReason(t, r))
 			}
 		})
 	}
@@ -161,7 +159,7 @@ func TestPodWorkspaceClaimChangeRefusesResumeAndRetainsClaim(t *testing.T) {
 	if err := c.Update(context.Background(), pvc); err != nil {
 		t.Fatal(err)
 	}
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil {
@@ -169,7 +167,7 @@ func TestPodWorkspaceClaimChangeRefusesResumeAndRetainsClaim(t *testing.T) {
 	}
 	template.Spec.WorkspaceVolume.Claim.Resources.Requests[corev1.ResourceStorage] = resource.MustParse("3Gi")
 	replaceTemplate(t, r, template)
-	setRunning(t, c, true)
+	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	after := getWorkspacePVC(t, c)
 	if after.UID != pvc.UID || after.Annotations["test.example/data-marker"] != "retain" {
@@ -178,8 +176,8 @@ func TestPodWorkspaceClaimChangeRefusesResumeAndRetainsClaim(t *testing.T) {
 	if getPod(t, c) != nil {
 		t.Fatal("a Pod started despite the changed claim")
 	}
-	if runningReason(t, c) != "VolumeLayoutMismatch" {
-		t.Fatalf("reason = %s", runningReason(t, c))
+	if runningReason(t, r) != "VolumeLayoutMismatch" {
+		t.Fatalf("reason = %s", runningReason(t, r))
 	}
 }
 
@@ -192,26 +190,17 @@ func TestWorkspaceRestartRecoversCreationRecordAfterFailedStatusWrite(t *testing
 		t.Fatal(err)
 	}
 	issueCredential(t, c, sandboxKey)
-	failure := errors.New("controller interrupted before binding persistence")
-	r.Client = interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
-		SubResourceUpdate: func(ctx context.Context, c client.Client, name string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
-			if sandbox, ok := obj.(*sandboxapi.Sandbox); ok && workspaceBinding(sandbox) != nil {
-				return failure
-			}
-			return c.SubResource(name).Update(ctx, obj, opts...)
-		},
-	})
-	if _, err := r.Reconcile(context.Background(), request); !errors.Is(err, failure) {
-		t.Fatalf("error = %v", err)
+	allow := refuseRecordWrites(t, r, `NEW.object->'status'->'volumes' ? 'workspace'`) // The controller stops before the binding persists.
+	if _, err := r.Reconcile(context.Background(), request); !recordstoretesting.Refused(err) {
+		t.Fatalf("error = %v, want the refused binding write", err)
 	}
 	pvc := getWorkspacePVC(t, c)
-	if pvc == nil || getVM(t, c) != nil || workspaceBinding(getSandbox(t, c)) != nil {
+	if pvc == nil || getVM(t, c) != nil || workspaceBinding(getSandbox(t, r)) != nil {
 		t.Fatal("claim creation and binding/start ordering was not preserved")
 	}
-	restarted := *r
-	restarted.Client = c
-	reconcileOnce(t, &restarted)
-	if got := getSandbox(t, c).Status.Volumes.Workspace; got.UID != string(pvc.UID) || got.Layout != template.Spec.WorkspaceVolume.Layout {
+	allow()
+	reconcileOnce(t, r)
+	if got := getSandbox(t, r).Status.Volumes.Workspace; got.UID != string(pvc.UID) || got.Layout != template.Spec.WorkspaceVolume.Layout {
 		t.Fatalf("recovered binding = %v", got)
 	}
 	if getVM(t, c) == nil {
@@ -224,7 +213,7 @@ func TestWorkspaceClaimCollisionsFailClosed(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			r, c := newReconciler(t, true, workspaceTemplate("vm", sandboxapi.RawDiskImage))
 			reconcileOnce(t, r)
-			setRunning(t, c, false)
+			setRunning(t, r, false)
 			reconcileOnce(t, r)
 			before := getVM(t, c)
 			pvc := getWorkspacePVC(t, c)
@@ -260,10 +249,10 @@ func TestWorkspaceClaimCollisionsFailClosed(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			setRunning(t, c, true)
+			setRunning(t, r, true)
 			reconcileOnce(t, r)
-			if runningReason(t, c) != "VolumeLayoutMismatch" {
-				t.Fatalf("reason = %s", runningReason(t, c))
+			if runningReason(t, r) != "VolumeLayoutMismatch" {
+				t.Fatalf("reason = %s", runningReason(t, r))
 			}
 			if !equality.Semantic.DeepEqual(getVM(t, c).Spec, before.Spec) {
 				t.Fatal("collision changed halted VM")
@@ -300,8 +289,8 @@ func TestInvalidWorkspaceDeclarationStartsNothing(t *testing.T) {
 			if getWorkspacePVC(t, c) != nil || getVM(t, c) != nil || getPod(t, c) != nil {
 				t.Fatal("invalid declaration created workspace/workload")
 			}
-			if runningReason(t, c) != "VolumeLayoutMismatch" {
-				t.Fatalf("reason = %s", runningReason(t, c))
+			if runningReason(t, r) != "VolumeLayoutMismatch" {
+				t.Fatalf("reason = %s", runningReason(t, r))
 			}
 		})
 	}
@@ -311,11 +300,11 @@ func TestCustomVMDataVolumeWorkspaceResumesWithoutManagedDeclaration(t *testing.
 	legacy := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: WorkspaceVolumeName(sandboxName), UID: "legacy-dv-pvc"}}
 	r, c := newReconciler(t, true, testVMTemplate("guest:v1"), legacy)
 	reconcileOnce(t, r)
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	reconcileOnce(t, r)
-	setRunning(t, c, true)
+	setRunning(t, r, true)
 	reconcileOnce(t, r)
-	if !runtimecredentials.VMRunning(getVM(t, c)) || getWorkspacePVC(t, c).UID != legacy.UID || workspaceBinding(getSandbox(t, c)) != nil {
+	if !runtimecredentials.VMRunning(getVM(t, c)) || getWorkspacePVC(t, c).UID != legacy.UID || workspaceBinding(getSandbox(t, r)) != nil {
 		t.Fatal("custom VM DataVolume workspace was adopted or blocked")
 	}
 }
@@ -323,15 +312,15 @@ func TestCustomVMDataVolumeWorkspaceResumesWithoutManagedDeclaration(t *testing.
 func TestOwnedUnrecordedWorkspaceIsNeverAdoptedOnFirstStart(t *testing.T) {
 	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: WorkspaceVolumeName(sandboxName), UID: "unrecorded-claim",
-		Labels: map[string]string{sandboxapi.SandboxUIDLabel: "uid-sandbox"},
+		Labels: map[string]string{sandboxapi.SandboxUIDLabel: sandboxUID},
 	}}
 	r, c := newReconciler(t, true, workspaceTemplate("vm", sandboxapi.RawDiskImage), claim)
 	reconcileOnce(t, r)
-	if getVM(t, c) != nil || workspaceBinding(getSandbox(t, c)) != nil || getWorkspacePVC(t, c).UID != claim.UID {
+	if getVM(t, c) != nil || workspaceBinding(getSandbox(t, r)) != nil || getWorkspacePVC(t, c).UID != claim.UID {
 		t.Fatal("unrecorded owned claim was adopted or replaced")
 	}
-	if runningReason(t, c) != "VolumeLayoutMismatch" {
-		t.Fatalf("reason = %s", runningReason(t, c))
+	if runningReason(t, r) != "VolumeLayoutMismatch" {
+		t.Fatalf("reason = %s", runningReason(t, r))
 	}
 }
 
@@ -358,10 +347,10 @@ func TestDirectoryWorkspaceSurvivesCompatibleVMToPodTransition(t *testing.T) {
 	r, c := newReconciler(t, true, workspaceTemplate("vm", sandboxapi.DirectoryTree))
 	reconcileOnce(t, r)
 	claim := getWorkspacePVC(t, c)
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	reconcileOnce(t, r)
 	replaceTemplate(t, r, workspaceTemplate("pod", sandboxapi.DirectoryTree))
-	setRunning(t, c, true)
+	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil || getVM(t, c) != nil || getWorkspacePVC(t, c).UID != claim.UID {
@@ -372,63 +361,55 @@ func TestDirectoryWorkspaceSurvivesCompatibleVMToPodTransition(t *testing.T) {
 func TestKindChangeCannotDiscardCustomVMDataVolumeDisks(t *testing.T) {
 	r, c := newReconciler(t, true, testVMTemplate("guest:v1"))
 	reconcileOnce(t, r)
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	reconcileOnce(t, r)
 	before := getVM(t, c)
 	replaceTemplate(t, r, testTemplate("runner:v1"))
-	setRunning(t, c, true)
+	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil || !equality.Semantic.DeepEqual(before.Spec, getVM(t, c).Spec) {
 		t.Fatal("kind change discarded a VM's retained disks")
 	}
-	if runningReason(t, c) != "VolumeLayoutMismatch" {
-		t.Fatalf("reason = %s", runningReason(t, c))
+	if runningReason(t, r) != "VolumeLayoutMismatch" {
+		t.Fatalf("reason = %s", runningReason(t, r))
 	}
 }
 
 func TestSealedSuspendedSandboxCanDeleteDespiteChangedWorkspaceLayout(t *testing.T) {
 	template := workspaceTemplate("vm", sandboxapi.RawDiskImage)
-	r, c := newReconciler(t, true, template)
+	r, _ := newReconciler(t, true, template)
 	reconcileOnce(t, r)
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	reconcileOnce(t, r)
-	sandbox := getSandbox(t, c)
+	sandbox := getSandbox(t, r)
 	meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{Type: sandboxapi.ConditionQuiesced, Status: metav1.ConditionTrue, Reason: "Quiesced", Message: "sealed before suspend", LastTransitionTime: metav1.NewTime(testNow)})
-	if err := c.Status().Update(context.Background(), sandbox); err != nil {
+	if err := r.Rows.WriteStatus(context.Background(), sandbox); err != nil {
 		t.Fatal(err)
 	}
 	template.Spec.WorkspaceVolume.Layout.Filesystem = "xfs"
 	replaceTemplate(t, r, template)
-	deleteSandbox(t, c)
+	deleteSandbox(t, r)
 	// One pass deletes the VM, the next its volumes, the last lets the Sandbox go.
 	for range 3 {
 		reconcileOnce(t, r)
 	}
-	var remaining sandboxapi.Sandbox
-	if err := c.Get(context.Background(), sandboxKey, &remaining); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
 		t.Fatalf("sealed Sandbox deletion blocked: %v", err)
 	}
 }
 
 func TestTemplateEditAfterBindingPersistenceCannotChangeValidatedAttachment(t *testing.T) {
 	r, c := newReconciler(t, true, workspaceTemplate("vm", sandboxapi.RawDiskImage))
-	changed := false
-	r.Client = interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
-		SubResourceUpdate: func(ctx context.Context, c client.Client, name string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
-			if err := c.SubResource(name).Update(ctx, obj, opts...); err != nil {
-				return err
-			}
-			if sandbox, ok := obj.(*sandboxapi.Sandbox); ok && workspaceBinding(sandbox) != nil && !changed {
-				changed = true
-				replaceTemplate(t, r, workspaceTemplate("vm", sandboxapi.DirectoryTree))
-			}
-			return nil
-		},
-	})
+	templates := r.Templates.(testTemplates)
+	r.Templates = hookedTemplates{testTemplates: templates, beforeRead: func() {
+		// Every template read after the workspace binding is persisted sees a changed layout.
+		if workspaceBinding(getSandbox(t, r)) != nil {
+			edited := templates[templateName]
+			edited.Spec = workspaceTemplate("vm", sandboxapi.DirectoryTree).Spec
+			templates[templateName] = edited
+		}
+	}}
 	reconcileOnce(t, r)
-	if !changed {
-		t.Fatal("template did not change at the persistence boundary")
-	}
 	vm := getVM(t, c)
 	if vm == nil {
 		t.Fatal("validated workload did not start")
@@ -439,7 +420,7 @@ func TestTemplateEditAfterBindingPersistenceCannotChangeValidatedAttachment(t *t
 	if !slices.ContainsFunc(vm.Spec.Template.Spec.Domain.Devices.Disks, func(d kubevirtv1.Disk) bool { return d.Name == workspaceVolume && d.Disk != nil }) {
 		t.Fatal("validated disk attachment was lost")
 	}
-	if got := getSandbox(t, c).Status.Volumes.Workspace.Layout.Type; got != sandboxapi.RawDiskImage {
+	if got := getSandbox(t, r).Status.Volumes.Workspace.Layout.Type; got != sandboxapi.RawDiskImage {
 		t.Fatalf("recorded layout = %s", got)
 	}
 }

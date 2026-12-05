@@ -60,24 +60,18 @@ func defaultIdentityOf(t *testing.T, r *Reconciler) auth.Identity {
 func newIdentityReconciler(t *testing.T, identity string, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"), objects...)
-	sandbox := getSandbox(t, c)
-	sandbox.Spec.Identity = nil
-	if identity != "" {
-		sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity}
-	}
-	if err := c.Update(context.Background(), sandbox); err != nil {
-		t.Fatal(err)
-	}
+	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) {
+		spec.Identity = nil
+		if identity != "" {
+			spec.Identity = &sandboxapi.IdentityRef{Name: identity}
+		}
+	})
 	return r, c
 }
 
-func setIdentity(t *testing.T, c client.Client, name string) {
+func setIdentity(t *testing.T, r *Reconciler, name string) {
 	t.Helper()
-	sandbox := getSandbox(t, c)
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: name}
-	if err := c.Update(context.Background(), sandbox); err != nil {
-		t.Fatal(err)
-	}
+	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Identity = &sandboxapi.IdentityRef{Name: name} })
 }
 
 // assertNoAccountOrBinding checks the Sandbox made no ServiceAccount in any namespace, the accounts
@@ -96,9 +90,9 @@ func assertNoAccountOrBinding(t *testing.T, c client.Client) {
 	}
 }
 
-func recordSubject(t *testing.T, c client.Client) workloadapi.Subject {
+func recordSubject(t *testing.T, r *Reconciler) workloadapi.Subject {
 	t.Helper()
-	return readRecord(t, c, getSandbox(t, c)).Spec.Subject
+	return readRecord(t, r.Client, getSandbox(t, r)).Spec.Subject
 }
 
 func TestASandboxActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing.T) {
@@ -113,8 +107,8 @@ func TestASandboxActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing
 			if err := c.Get(context.Background(), sandboxKey, &workloadapi.WorkloadCredential{}); !apierrors.IsNotFound(err) {
 				t.Errorf("WorkloadCredential: %v, want none while nothing may start", err)
 			}
-			sandbox := getSandbox(t, c)
-			if reason := runningReason(t, c); reason != "IdentityMissing" {
+			sandbox := getSandbox(t, r)
+			if reason := runningReason(t, r); reason != "IdentityMissing" {
 				t.Errorf("Running reason = %s, want IdentityMissing", reason)
 			}
 			// Nothing runs, which is what admission reads to let the Sandbox be bound.
@@ -133,11 +127,11 @@ func TestASandboxActingAsALiveIdentityRunsOnTheDefaultAccountWithItsCredential(t
 	}
 
 	// Binding an unbound environment starts it; the Identity watch is what wakes it in a manager.
-	setIdentity(t, c, "test-agent")
+	setIdentity(t, r, "test-agent")
 	reconcileOnce(t, r)
 	pod := getPod(t, c)
 	if pod == nil {
-		t.Fatalf("no Pod: %s", runningReason(t, c))
+		t.Fatalf("no Pod: %s", runningReason(t, r))
 	}
 	if pod.Spec.ServiceAccountName != "default" || pod.Spec.AutomountServiceAccountToken == nil || *pod.Spec.AutomountServiceAccountToken {
 		t.Errorf("Pod runs as %q with automount %v, want the default account with no token mounted",
@@ -145,7 +139,7 @@ func TestASandboxActingAsALiveIdentityRunsOnTheDefaultAccountWithItsCredential(t
 	}
 	assertNoAccountOrBinding(t, c)
 	want := workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "test-agent", UID: types.UID(defaultIdentityOf(t, r).UID)}}
-	if subject := recordSubject(t, c); !equality.Semantic.DeepEqual(subject, want) {
+	if subject := recordSubject(t, r); !equality.Semantic.DeepEqual(subject, want) {
 		t.Errorf("WorkloadCredential subject = %+v, want %+v", subject, want)
 	}
 }
@@ -154,7 +148,7 @@ func TestSandboxRevokesALegacyCredentialWithoutIdentityBeforeStart(t *testing.T)
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace,
 		Name:      sandboxName,
-		UID:       "uid-sandbox",
+		UID:       sandboxUID,
 	}}
 	legacy := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{
@@ -168,11 +162,11 @@ func TestSandboxRevokesALegacyCredentialWithoutIdentityBeforeStart(t *testing.T)
 	}
 	r, c := newIdentityReconciler(t, "test-agent", legacy)
 
-	requests, err := r.runtimeCredentialRequests(context.Background(), getSandbox(t, c))
+	requests, err := r.runtimeCredentialRequests(context.Background(), getSandbox(t, r))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, blocked, err := requests.RequestStart(context.Background(), getSandbox(t, c))
+	_, blocked, err := requests.RequestStart(context.Background(), getSandbox(t, r))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +182,7 @@ func TestRunningSandboxReplacesLegacyCredentialWithoutIdentityWithoutRetargeting
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace,
 		Name:      sandboxName,
-		UID:       "uid-sandbox",
+		UID:       sandboxUID,
 	}}
 	legacy := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{
@@ -205,7 +199,7 @@ func TestRunningSandboxReplacesLegacyCredentialWithoutIdentityWithoutRetargeting
 		},
 	}
 	r, c := newIdentityReconciler(t, "test-agent", legacy)
-	sandbox = getSandbox(t, c)
+	sandbox = getSandbox(t, r)
 	before := readRecord(t, c, sandbox).Spec
 
 	requests, err := r.runtimeCredentialRequests(context.Background(), sandbox)
@@ -229,7 +223,7 @@ func TestARunningPodOutlivesItsDeletedIdentityButNoNextStartDoes(t *testing.T) {
 	reconcileOnce(t, r)
 	pod := getPod(t, c)
 	if pod == nil {
-		t.Fatalf("no Pod: %s", runningReason(t, c))
+		t.Fatalf("no Pod: %s", runningReason(t, r))
 	}
 
 	deleteIdentity(t, r, identity)
@@ -237,7 +231,7 @@ func TestARunningPodOutlivesItsDeletedIdentityButNoNextStartDoes(t *testing.T) {
 	if current := getPod(t, c); current == nil || current.UID != pod.UID {
 		t.Fatalf("Pod = %v, want the running incarnation kept", current)
 	}
-	if subject := recordSubject(t, c); subject.Identity == nil || subject.Identity.UID != types.UID(identity.UID) {
+	if subject := recordSubject(t, r); subject.Identity == nil || subject.Identity.UID != types.UID(identity.UID) {
 		t.Errorf("WorkloadCredential subject = %+v, want the incarnation's own", subject)
 	}
 
@@ -248,7 +242,7 @@ func TestARunningPodOutlivesItsDeletedIdentityButNoNextStartDoes(t *testing.T) {
 	if replacement := getPod(t, c); replacement != nil {
 		t.Errorf("Pod %s replaced the ended one with no live identity", replacement.Name)
 	}
-	if reason := runningReason(t, c); reason != "IdentityMissing" {
+	if reason := runningReason(t, r); reason != "IdentityMissing" {
 		t.Errorf("Running reason = %s, want IdentityMissing", reason)
 	}
 }
@@ -259,11 +253,11 @@ func TestAPodActingAsAnIdentityItsSandboxNoLongerNamesIsReplaced(t *testing.T) {
 	reconcileOnce(t, r)
 	pod := getPod(t, c)
 	if pod == nil {
-		t.Fatalf("no Pod: %s", runningReason(t, c))
+		t.Fatalf("no Pod: %s", runningReason(t, r))
 	}
 
 	// Admission refuses this while the Pod runs; a status report lagging a start can still let it in.
-	setIdentity(t, c, "other-agent")
+	setIdentity(t, r, "other-agent")
 	reconcileOnce(t, r)
 	if current := getPod(t, c); current != nil && current.UID == pod.UID && current.DeletionTimestamp.IsZero() {
 		t.Fatal("the Pod acting as the earlier identity was kept")
@@ -271,9 +265,9 @@ func TestAPodActingAsAnIdentityItsSandboxNoLongerNamesIsReplaced(t *testing.T) {
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
 	if replacement := getPod(t, c); replacement == nil {
-		t.Fatalf("no replacement Pod: %s", runningReason(t, c))
+		t.Fatalf("no replacement Pod: %s", runningReason(t, r))
 	}
-	if subject := recordSubject(t, c); subject.Identity == nil || subject.Identity.UID != types.UID(other.UID) {
+	if subject := recordSubject(t, r); subject.Identity == nil || subject.Identity.UID != types.UID(other.UID) {
 		t.Errorf("WorkloadCredential subject = %+v, want the newly named identity", subject)
 	}
 }

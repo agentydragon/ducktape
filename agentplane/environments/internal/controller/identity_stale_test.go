@@ -52,7 +52,7 @@ func recordExists(t *testing.T, c client.Client) bool {
 // suspend takes a running Sandbox with a Pod to Stopped with no Pod.
 func suspend(t *testing.T, r *Reconciler, c client.Client) {
 	t.Helper()
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil {
@@ -72,9 +72,9 @@ func TestARunningWorkloadUnderEachChangeOfItsIdentityView(t *testing.T) {
 			reconcileOnce(t, r)
 			pod := getPod(t, c)
 			if pod == nil {
-				t.Fatalf("no Pod: %s", runningReason(t, c))
+				t.Fatalf("no Pod: %s", runningReason(t, r))
 			}
-			reasonBefore := runningReason(t, c)
+			reasonBefore := runningReason(t, r)
 
 			change.apply(view)
 			for range 6 {
@@ -86,7 +86,7 @@ func TestARunningWorkloadUnderEachChangeOfItsIdentityView(t *testing.T) {
 				if current == nil || current.UID == pod.UID {
 					t.Fatalf("Pod = %v, want the incarnation acting as the earlier Identity replaced", current)
 				}
-				if subject := recordSubject(t, c); subject.Identity == nil || subject.Identity.UID != successorIdentityUID {
+				if subject := recordSubject(t, r); subject.Identity == nil || subject.Identity.UID != successorIdentityUID {
 					t.Errorf("WorkloadCredential subject = %+v, want the successor", subject)
 				}
 				return
@@ -97,10 +97,10 @@ func TestARunningWorkloadUnderEachChangeOfItsIdentityView(t *testing.T) {
 			if !recordExists(t, c) {
 				t.Fatal("the running incarnation's WorkloadCredential was revoked")
 			}
-			if subject := recordSubject(t, c); subject.Identity == nil || subject.Identity.UID != viewIdentityUID {
+			if subject := recordSubject(t, r); subject.Identity == nil || subject.Identity.UID != viewIdentityUID {
 				t.Errorf("WorkloadCredential subject = %+v, want the incarnation's own", subject)
 			}
-			if reason := runningReason(t, c); reason != reasonBefore {
+			if reason := runningReason(t, r); reason != reasonBefore {
 				t.Errorf("Running reason = %s, want %s unchanged: an Identity the running workload no longer needs gates no lifecycle", reason, reasonBefore)
 			}
 		})
@@ -119,7 +119,7 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 					suspend(t, r, c)
 				}
 				change.apply(view)
-				setRunning(t, c, true)
+				setRunning(t, r, true)
 				// A successor takes a further pass: the old subject's unbound record is revoked first.
 				for range 3 {
 					reconcileOnce(t, r)
@@ -133,9 +133,9 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 						want = successorIdentityUID
 					}
 					if pod == nil {
-						t.Fatalf("no Pod: %s", runningReason(t, c))
+						t.Fatalf("no Pod: %s", runningReason(t, r))
 					}
-					if subject := recordSubject(t, c); subject.Identity == nil || string(subject.Identity.UID) != want {
+					if subject := recordSubject(t, r); subject.Identity == nil || string(subject.Identity.UID) != want {
 						t.Errorf("WorkloadCredential subject = %+v, want UID %s", subject, want)
 					}
 				case "Identity deleted", "view stale":
@@ -146,20 +146,20 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 					if pod != nil {
 						t.Fatalf("Pod %s started without a live Identity", pod.Name)
 					}
-					if reason := runningReason(t, c); reason != want {
+					if reason := runningReason(t, r); reason != want {
 						t.Errorf("Running reason = %s, want %s", reason, want)
 					}
 					if recordExists(t, c) {
 						t.Error("a WorkloadCredential was requested for a start that is refused")
 					}
-					if stage := getSandbox(t, c).Status.StopStage; stage != sandboxapi.StopStageStopped {
+					if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageStopped {
 						t.Errorf("stopStage = %q, want Stopped: nothing runs", stage)
 					}
 					view.setStale(false)
 					view.setIdentity(defaultTestIdentity, viewIdentityUID)
 					reconcileOnce(t, r)
 					if getPod(t, c) == nil {
-						t.Fatalf("no Pod once the Identity is live: %s", runningReason(t, c))
+						t.Fatalf("no Pod once the Identity is live: %s", runningReason(t, r))
 					}
 				}
 			})
@@ -176,14 +176,14 @@ func TestAStaleViewStillSuspendsARunningSandboxAndOnlyRefusesTheNextStart(t *tes
 
 	suspend(t, r, c)
 	reconcileOnce(t, r)
-	if reason := runningReason(t, c); reason != "Stopped" {
+	if reason := runningReason(t, r); reason != "Stopped" {
 		t.Errorf("Running reason = %s after suspending under a stale view, want Stopped", reason)
 	}
 
-	setRunning(t, c, true)
+	setRunning(t, r, true)
 	reconcileOnce(t, r)
-	if getPod(t, c) != nil || runningReason(t, c) != "IdentityUnknown" {
-		t.Fatalf("Pod = %v, reason %s; want the start refused as IdentityUnknown", getPod(t, c), runningReason(t, c))
+	if getPod(t, c) != nil || runningReason(t, r) != "IdentityUnknown" {
+		t.Fatalf("Pod = %v, reason %s; want the start refused as IdentityUnknown", getPod(t, c), runningReason(t, r))
 	}
 
 	before := view.Snapshot().Version
@@ -193,7 +193,7 @@ func TestAStaleViewStillSuspendsARunningSandboxAndOnlyRefusesTheNextStart(t *tes
 	}
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
-		t.Fatalf("no Pod after the view recovered: %s", runningReason(t, c))
+		t.Fatalf("no Pod after the view recovered: %s", runningReason(t, r))
 	}
 }
 
@@ -213,7 +213,7 @@ func TestAStaleViewStillSuspendsAnIdleSandbox(t *testing.T) {
 	if quiescer.calls != 1 {
 		t.Fatalf("quiesce calls = %d, want the idle Sandbox suspended through a stale view", quiescer.calls)
 	}
-	if suspended := getSandbox(t, c); suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != sandboxapi.SuspendedByIdle {
+	if suspended := getSandbox(t, r); suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != sandboxapi.SuspendedByIdle {
 		t.Fatalf("suspendedBy = %v, want Idle", suspended.Status.SuspendedBy)
 	}
 	if getPod(t, c) == nil {
@@ -227,7 +227,7 @@ func TestAStaleViewStillDeletesARunningSandbox(t *testing.T) {
 	connect(t, r, string(getPod(t, c).UID))
 	view.setStale(true)
 
-	deleteSandbox(t, c)
+	deleteSandbox(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
 		t.Fatal("deletion removed the Pod before the Sessions were sealed")
@@ -235,8 +235,7 @@ func TestAStaleViewStillDeletesARunningSandbox(t *testing.T) {
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
-	var sandbox sandboxapi.Sandbox
-	if err := c.Get(context.Background(), sandboxKey, &sandbox); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
 		t.Fatalf("Sandbox still present after its finalizer's work under a stale view: %v", err)
 	}
 }

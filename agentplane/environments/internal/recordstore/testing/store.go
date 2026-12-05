@@ -5,30 +5,38 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/lib/pq"
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// Listening is a listening record store on a PostgreSQL of the test's own, and that database.
+// refusal is the SQLSTATE of a write RefuseWrites refuses.
+const refusal = "ZR001"
+
+var database *postgres.Database
+
+// RunTests runs a test binary's tests with the PostgreSQL that Listening clones databases from; call it from TestMain.
+func RunTests(run func() int) int {
+	return postgres.RunIntegrationTests(run, postgres.NoMigrations, &database)
+}
+
+// Listening is a listening record store on a database of the test's own, migrated as the service migrates it, and
+// that database.
 func Listening(t *testing.T) (*recordstore.Store, *sql.DB) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-	defer cancel()
-	database, err := postgres.Start(ctx, postgres.NoMigrations)
-	if err != nil {
-		t.Fatal(err)
+	if database == nil {
+		t.Fatal("the record store requires PostgreSQL: call recordstoretesting.RunTests from TestMain")
 	}
-	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	records, err := recordstore.Open(ctx, database.URL, 4)
+	url := database.Clone(t)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	records, err := recordstore.Open(ctx, url, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +48,7 @@ func Listening(t *testing.T) (*recordstore.Store, *sql.DB) {
 	if err := records.Listen(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return records, postgres.Open(t, database.URL)
+	return records, postgres.Open(t, url)
 }
 
 // Record writes sandbox as its row, with the Sandbox's own UID and resource version, and notifies its change as a
@@ -62,6 +70,37 @@ func Forget(t *testing.T, db *sql.DB, name types.NamespacedName) {
 	t.Helper()
 	notified(t, db, name.Namespace+"/"+name.Name, `DELETE FROM sandbox_record WHERE namespace = $1 AND name = $2`,
 		name.Namespace, name.Name)
+}
+
+// RefuseWrites makes db refuse each change of a Sandbox's row to an object satisfying condition, an SQL boolean
+// expression over NEW.object (jsonb), until allow is called. The writer gets an error Refused recognizes.
+func RefuseWrites(t *testing.T, db *sql.DB, condition string) (allow func()) {
+	t.Helper()
+	if _, err := db.ExecContext(t.Context(), `CREATE FUNCTION refuse_sandbox_record_write() RETURNS trigger
+		LANGUAGE plpgsql AS $$
+		BEGIN
+			IF `+condition+` THEN
+				RAISE EXCEPTION 'the test refuses this Sandbox record write' USING ERRCODE = '`+refusal+`';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER refuse_sandbox_record_write BEFORE UPDATE ON sandbox_record
+			FOR EACH ROW EXECUTE FUNCTION refuse_sandbox_record_write()`); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if _, err := db.ExecContext(t.Context(), `DROP TRIGGER refuse_sandbox_record_write ON sandbox_record;
+			DROP FUNCTION refuse_sandbox_record_write()`); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Refused reports whether err is, or wraps, a write RefuseWrites refused.
+func Refused(err error) bool {
+	var failed *pq.Error
+	return errors.As(err, &failed) && failed.Code == refusal
 }
 
 // notified runs one statement that must change one row, and notifies key on recordstore.Channel in its transaction.

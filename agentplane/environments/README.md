@@ -70,8 +70,8 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   Sandbox without an owner reference or the name.
 - [`teardown.go`](internal/controller/teardown.go): a deleted Sandbox's Pod and VM, then its PVCs and launch
   ConfigMap, found by the UID label, deleted before the Sandbox's record goes.
-- [`records.go`](internal/controller/records.go): where the controller reads, writes and releases Sandbox records:
-  the rows, or the custom resources in tests that leave `Rows` unset.
+- [`records.go`](internal/controller/records.go): the controller reads Sandboxes from their rows and every other kind
+  from the API server, and requeues each Sandbox whose row changes.
 - [`vm.go`](internal/controller/vm.go): a VM Sandbox's VirtualMachine (types from `kubevirt.io/api`), its run strategy,
   and the VMI and virt-launcher Pod its status comes from.
 - [`internal/runtimecredentials`](internal/runtimecredentials): credential decisions, Identity subject fences
@@ -146,8 +146,7 @@ lists the rows.
 ## Design notes
 
 - **A deleted Sandbox's record stays until its teardown ends**, unlike the Policy Controller's: the
-  seal, the Pod or VM and the PVCs must be gone first. A custom resource is held by a finalizer; a
-  deleted row stays until the controller removes it.
+  seal, the Pod or VM and the PVCs must be gone first. A deleted row stays until the controller removes it.
 - **The controller deletes the PVCs, not garbage collection**, and only once no Pod, VM or VMI of
   the Sandbox is left, so a PVC never goes while a container can still write to it. It finds them
   by the UID label; no child has an owner reference, so teardown needs no Sandbox custom resource.
@@ -188,7 +187,8 @@ lists the rows.
   Controller-bound Runtime UID and may call using the current Sandbox UID,
   workload UID and Runtime boot ID.
 - **Gotcha:** a deleted Sandbox whose runner cannot seal stays in `Quiescing`. To give up on the seal,
-  remove the finalizer by hand: the PVCs and the Pod or VM are owned, so they go with the Sandbox.
+  delete its row by hand, then its Pod or VM, PVCs and launch ConfigMap by the UID label: no child has
+  an owner, so nothing else deletes them.
 - **No Pod waits on its Identity's bindings' readers.** Every reader fails closed, so a grant applied
   after the Pod starts only refuses its first requests, as for a running Pod whose
   Identity's grants change; a gate would make every Sandbox depend on every reader, optional ones included.
