@@ -47,7 +47,8 @@ test("a batch accepts moves whose intermediate layout is refused", () => {
   const sequential = split("reversed-sequential", reversed);
   assert.equal(sequential.status, 1);
   assert.equal(sequential.verdict.refusal.operation, 1);
-  const batch = split("reversed-batch", [{ op: "batch", moves: reversed }]);
+  // In a batch, `b` declares its imports in the final layout: `a.mjs`, which the next move creates.
+  const batch = split("reversed-batch", [{ op: "batch", moves: [moves[1], moves[0]] }]);
   assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
   assert.equal(observe(path.join(batch.out, "entry.mjs")), observe(entry));
 });

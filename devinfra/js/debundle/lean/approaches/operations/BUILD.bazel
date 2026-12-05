@@ -121,6 +121,20 @@ js_test(
 )
 
 js_test(
+    name = "lazy_cycles_test",
+    data = [
+        "fixtures/lazy_cycles/eager/entry.mjs",
+        "fixtures/lazy_cycles/init_call/entry.mjs",
+        "fixtures/lazy_cycles/init_call/operations.json",
+        "fixtures/lazy_cycles/two_module/entry.mjs",
+        "fixtures/lazy_cycles/two_module/operations.json",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "lazy_cycles_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "static_graph_test",
     data = [
         "fixtures/js_graph/entry.js",

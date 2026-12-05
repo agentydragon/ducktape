@@ -1028,11 +1028,37 @@ which premises the property value as a host observation of `window.Math`.
 
 ## Import order
 
-`importOrder` lists the target's direct dependencies, once each, in static
-import order. An omitted list defaults to empty. The checker derives the
-binding names, checks the list against the constructed imports, and checks
-that the resulting execution schedule preserves normal completion and
-uncaught exceptions.
+A module's static imports, in order, are part of the layout. A move's
+`importOrder` declares its target's list; a request's `imports` object
+(`{"<module>": [...]}`, on a batch or a move) declares the lists of modules
+that exist before it, replacing earlier declarations. A declared list:
+
+- orders the module's imports; an entry the module reads no binding from is a
+  bare `import "./x.mjs"`, so a list can choose the module evaluation order;
+- may name a module that a later move of the same batch creates;
+- stays with the module. Every later operation keeps it, and refuses a layout in
+  which the module needs a dependency its list omits
+  (`<module>: imports: missing <dependency> (read by units […])`), lists an
+  entry twice, lists itself, or names no current module
+  (`<module>: imports: <entry> is not moved`). A list is never extended or
+  reordered: redeclare it with `imports`.
+
+The checker derives the binding names and checks that the resulting
+execution schedule preserves normal completion and uncaught exceptions, so a
+list can only choose among checked layouts.
+
+An omitted `importOrder` declares nothing: the target must have no
+dependencies when it is created, and later operations order its imports
+as before. On an import-free input, a log of single moves takes the
+standalone route, where `importOrder` must list exactly the target's
+dependencies, without bare entries.
+
+The [lazy cycle fixtures](fixtures/lazy_cycles/) use lists to order an
+import cycle between moved modules. In `two_module`, `a.mjs` and `b.mjs`
+read each other only inside arrows. The entry declares
+`["b.mjs", "a.mjs"]`, so it enters the cycle at `b.mjs`, whose first
+import is `a.mjs`, and `a.mjs` runs first as in the source. Declaring
+`["a.mjs"]` instead runs `b.mjs` first, which the schedule check refuses.
 
 ## Output printer
 

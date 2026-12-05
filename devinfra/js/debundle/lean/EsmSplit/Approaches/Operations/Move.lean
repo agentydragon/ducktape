@@ -23,11 +23,23 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior
 
+/-- How a move's target orders its static imports (README § Import order). -/
+inductive ImportOrder where
+  /-- Checked once, when the target is created: exactly its dependencies, in order. -/
+  | exact (order : List String)
+  /-- The target's declared import list, part of the layout: kept with the module and checked
+  after every graph operation (`GraphPart.declared`). Entries it does not read are bare imports. -/
+  | declared (order : List String)
+  deriving Repr, DecidableEq
+
+def ImportOrder.order : ImportOrder → List String
+  | .exact order | .declared order => order
+
 structure MoveOperation where
   source : String
   target : String
   units : List Nat
-  importOrder : List String := []
+  importOrder : ImportOrder := .exact []
   deriving Repr, DecidableEq
 
 /-- `premises` are the host premises in force (`HostPremise.Worlds`); without
@@ -146,7 +158,7 @@ def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
       (m.name, remaining)) ++ [(operation.target, operation.units.map .stmt)] }
 
 def MoveOperation.importPriority (operation : MoveOperation) (program : Program) (name : String) : List String :=
-  if name == operation.target then operation.importOrder
+  if name == operation.target then operation.importOrder.order
   else ((program.find name).map fun prior => prior.imports.map (·.source)).getD []
 
 private def planMove (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec)
@@ -270,7 +282,7 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
 def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :
     Except String Unit := do
   let dependencies := target.imports.map (·.source)
-  unless dependencies == operation.importOrder do
+  unless dependencies == operation.importOrder.order do
     throw s!"dependency import order for `{target.name}` must list exactly {dependencies}"
 
 private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :

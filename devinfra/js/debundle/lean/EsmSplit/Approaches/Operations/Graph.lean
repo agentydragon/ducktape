@@ -16,23 +16,25 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS CoreJS.LinkedBehavior
 
 /-- One entry of an operation log. A batch applies its moves, in order, as one
-checked transition: only the layout after its last move is checked. -/
+checked transition: only the layout after its last move is checked. Its
+`imports` declare the import lists of modules that exist before it
+(`GraphPart.declared`); a move declares its new target's list (`ImportOrder.declared`). -/
 inductive Operation where
   | move (m : MoveOperation)
   | rename (r : RenameOperation)
-  | batch (moves : List MoveOperation)
+  | batch (moves : List MoveOperation) (imports : List (String × List String))
 
 /-- The current modules an operation names, in order. -/
 def Operation.modules : Operation → List String
   | .move m => [m.source]
   | .rename r => [r.module]
-  | .batch moves => moves.map (·.source)
+  | .batch moves _ => moves.map (·.source)
 
 /-- The modules an operation creates. -/
 def Operation.targets : Operation → List String
   | .move m => [m.target]
   | .rename _ => []
-  | .batch moves => moves.map (·.target)
+  | .batch moves _ => moves.map (·.target)
 
 /-- A binding that stays in original module `module` while modules split from
 the graph read it, so `module` would have to export it to them: a back edge
@@ -178,6 +180,10 @@ structure GraphPart where
   standIn : Bool := false
   /-- Display names of the original module's bindings, shared by every module split from it. -/
   renames : Renames := []
+  /-- Declared import lists of this part's modules: each module's static imports, in order.
+  An entry the module does not read is a bare import. Planning keeps them, and
+  `GraphState.settle` refuses a layout whose dependencies a list does not cover. -/
+  declared : Std.HashMap String (List String) := {}
 
 /-- With `retainRequests`, a module keeps every module it requested before the
 move, as a side-effect import where it no longer uses a binding. Its last named
@@ -225,16 +231,17 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainR
         let selected := names.filter fun (_, loc) => used.contains loc
         unless selected.isEmpty do
           external := external ++ [⟨provider, selected⟩]
-    let priority := request.importPriority current m.name
+    let priority := (part.declared[m.name]?).getD (request.importPriority current m.name)
     let named := external ++ m.imports
     let retained : List CoreJS.Import :=
-      if retainRequests && m.name != request.target then
+      if retainRequests && m.name != request.target && !part.declared.contains m.name then
         priority.eraseDups.filterMap fun source =>
           if named.any (·.source == source) then none else some ⟨source, []⟩
       else []
     let imports := EsmSplit.sortBy (fun (req : CoreJS.Import) => priority.idxOf req.source)
       (named ++ retained)
-    if m.name == request.target then request.checkImportOrder { m with imports }
+    if m.name == request.target && request.importOrder matches .exact _ then
+      request.checkImportOrder { m with imports }
     let imported := imports.flatMap fun req => req.names.map Prod.snd
     for (id, _) in m.body do
       if let some name := (bundle.stmt id).assigns.find? imported.contains then
@@ -249,7 +256,10 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainR
             ModuleLocation.dependent n &&
               !(ModuleLocation.relocatable part.file.name n && !stmt matches .opaque ..) then
           throw s!"unit {id - part.base} uses import() or import.meta and must stay in {part.file.name}"
-  return { part with modules }
+  let declared := match request.importOrder with
+    | .declared order => part.declared.insert request.target order
+    | .exact _ => part.declared
+  return { part with modules, declared }
 
 /-- Graph modules in reading order, each decoded at its offset in the
 graph-wide identity space. Decoding a module as soon as it is read lets an
@@ -470,11 +480,55 @@ private def GraphState.plan (state : GraphState) (parts : Array GraphPart) (exis
   let moved ← (part.move request retainRequests).mapError fun why => s!"{part.file.name}: {why}"
   return (parts.set! index moved, request.units.map (part.base + ·))
 
-/-- Apply `moves` in order without checking any layout. A planning refusal
-names the position (from 1) of its move. -/
-private def GraphState.planAll (state : GraphState) (existing : List String) (moves : List MoveOperation)
-    (retainRequests : Bool) : Except (Nat × String) (Array GraphPart × List (List Nat)) := do
-  let mut parts := state.parts
+/-- Declare the import lists of modules that exist before a batch, replacing earlier declarations. -/
+private def declare (parts : Array GraphPart) (imports : List (String × List String)) :
+    Except String (Array GraphPart) :=
+  imports.foldlM (init := parts) fun parts (module, order) => do
+    let some index := parts.findIdx? (·.modules.any (·.name == module))
+      | throw s!"imports: `{module}` does not name a module that exists before the batch"
+    return parts.modify index fun part => { part with declared := part.declared.insert module order }
+
+/-- Build each declared module's imports from its list, in order, a bare import for each entry
+it does not read. Refuse, never repair, a list that does not fit the layout: one that omits a
+dependency, repeats an entry, lists the module itself, or names no current module. Runs on
+the planned layout before `GraphState.check`; inside a batch, a list may name a later target. -/
+private def GraphState.settle (state : GraphState) (parts : Array GraphPart) :
+    Except Refused (Array GraphPart) := do
+  let names := (state.together parts).modules.map (·.name)
+  parts.mapM fun part => do
+    if part.declared.isEmpty then return part
+    let modules ← part.modules.mapM fun m => do
+      let some order := part.declared[m.name]? | return m
+      if let some entry := order.find? fun source => order.count source > 1 then
+        throw { reason := s!"{m.name}: imports: {entry} is listed more than once" }
+      if order.contains m.name then
+        throw { reason := s!"{m.name}: imports: lists the module itself" }
+      -- Named imports, and an original module's own side-effect imports, are dependencies.
+      -- Other bare imports only order the module, so a list may drop them.
+      let required := m.imports.filter fun req =>
+        !req.names.isEmpty || (m.name == part.file.name && part.original.imports.any (·.source == req.source))
+      for source in (required.map (·.source)).eraseDups do
+        unless order.contains source do
+          let locals := (required.filter (·.source == source)).flatMap fun req => req.names.map (·.2)
+          let readers := m.body.filterMap fun (id, stmt) => if stmt.free.any locals.contains then some id else none
+          let why := if locals.isEmpty then "a side-effect import of the original module"
+            else s!"read by units {readers.map (· - part.base)}"
+          throw { reason := s!"{m.name}: imports: missing {source} ({why})", units := readers }
+      for entry in order do
+        unless names.contains entry do
+          throw { reason := s!"{m.name}: imports: {entry} is not moved" }
+      return { m with imports := order.flatMap fun source =>
+        match m.imports.filter fun req => req.source == source && !req.names.isEmpty with
+        | [] => [⟨source, []⟩]
+        | named => named }
+    return { part with modules }
+
+/-- Apply `moves` to `parts` in order without checking any layout. A planning
+refusal names the position (from 1) of its move. -/
+private def GraphState.planAll (state : GraphState) (parts : Array GraphPart) (existing : List String)
+    (moves : List MoveOperation) (retainRequests : Bool) :
+    Except (Nat × String) (Array GraphPart × List (List Nat)) := do
+  let mut parts := parts
   let mut selected := #[]
   for (request, k) in moves.zipIdx do
     let (next, units) ← (state.plan parts existing request retainRequests).mapError fun why => (k + 1, why)
@@ -486,17 +540,21 @@ private def GraphState.planAll (state : GraphState) (existing : List String) (mo
 layout once. A plain layout is tried first; the layout in which every move
 keeps its modules' earlier requests (`GraphPart.move`) is tried only when the
 plain one is refused and evaluates modules in another order. -/
-private def GraphState.batch (state : GraphState) (existing : List String) (moves : List MoveOperation) :
-    Except Refusal GraphState := do
-  let attempt (retainRequests : Bool) := (state.planAll existing moves retainRequests).mapError
-    fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k] } : Refusal)
+private def GraphState.batch (state : GraphState) (existing : List String) (moves : List MoveOperation)
+    (imports : List (String × List String)) : Except Refusal GraphState := do
+  let declared ← (declare state.parts imports).mapError Refusal.ofReason
+  let implicate (selected : List (List Nat)) (refused : Refused) : Refusal :=
+    let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
+    { reason := refused.reason, implicated := if implicated.isEmpty then none else some implicated
+      backEdges := refused.backEdges }
+  let attempt (retainRequests : Bool) : Except Refusal (Array GraphPart × List (List Nat)) := do
+    let (parts, selected) ← (state.planAll declared existing moves retainRequests).mapError
+      fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k] } : Refusal)
+    return (← (state.settle parts).mapError (implicate selected), selected)
   let (plain, selected) ← attempt false
   let refusal ← match state.check plain with
     | .ok layout => return { state with parts := plain, layout }
-    | .error refused =>
-      let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
-      pure ({ reason := refused.reason, implicated := if implicated.isEmpty then none else some implicated
-              backEdges := refused.backEdges } : Refusal)
+    | .error refused => pure (implicate selected refused)
   let some (kept, _) := (attempt true).toOption | throw refusal
   if (state.together kept).evalOrder == (state.together plain).evalOrder then throw refusal
   match state.check kept with
@@ -511,10 +569,11 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     Except Refusal GraphState := do
   match operation with
   | .rename op => (state.rename (RenameFacts.ofNodes ·.nodes) op).mapError (Refusal.ofReason ·.reason)
-  | .batch moves => state.batch existing moves
+  | .batch moves imports => state.batch existing moves imports
   | .move request =>
     let attempt (retainRequests : Bool) : Except Refusal GraphState := do
       let (next, _) ← (state.plan state.parts existing request retainRequests).mapError Refusal.ofReason
+      let next ← (state.settle next).mapError fun refused => Refusal.ofReason refused.reason
       let layout ← (state.check next).mapError fun refused =>
         ({ reason := refused.reason, backEdges := refused.backEdges } : Refusal)
       return { state with parts := next, layout }
