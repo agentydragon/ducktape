@@ -208,7 +208,7 @@ def format_pace_forecast(pace: PaceResult | None) -> str | None:
     if projected > 100.5 and pace.seconds_to_exhaust is not None:
         return f"0% in ~{format_duration(pace.seconds_to_exhaust)}"
     if projected < 95:
-        return f"leaves ~{round(100 - projected)}% unused at reset"
+        return f"with ~{round(100 - projected)}% unused"
     return "on pace"
 
 

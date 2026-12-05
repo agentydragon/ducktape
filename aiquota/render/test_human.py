@@ -61,8 +61,10 @@ def test_default_rows_keep_balances_grants_groups_and_subscription_windows_separ
     window_rows = [line for line in rendered.splitlines() if "% used" in line]
     assert len({line.index("% used") for line in window_rows}) == 1
     assert len({line.index("↻") for line in window_rows}) == 1
-    forecast_rows = [line for line in window_rows if "leaves" in line]
-    assert len({line.index("leaves") for line in forecast_rows}) == 1
+    forecast_rows = [line for line in window_rows if "with ~" in line]
+    assert forecast_rows
+    assert len({line.index("with ~") for line in forecast_rows}) == 1
+    assert "↻ 2h  with ~25% unused" in rendered
 
 
 def test_details_show_grant_originals_full_deadlines_pace_and_peak_schedule(
