@@ -35,7 +35,7 @@ from agentplane.net.peertls.config import (
     ServiceSPIFFEID,
 )
 from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.settings import Settings
+from agentplane.policy_controller.settings import ClaimOwnerKind, Settings
 from agentplane.policy_controller.testing.policy_client import PolicyClient
 from agentplane.testing.go_process import HttpReadiness, go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
@@ -189,6 +189,7 @@ async def policy_controller(
     client_uris: Set[ServiceSPIFFEID],
     database_url: str,
     writer_uris: frozenset[ServiceSPIFFEID] = frozenset({WRITER_URI}),
+    claim_owners: Mapping[ServiceSPIFFEID, ClaimOwnerKind] | None = None,
     workload_issuer: str | None = None,
     workload_namespaces: Set[str] = frozenset(),
     workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
@@ -206,10 +207,11 @@ async def policy_controller(
     await asyncio.to_thread(directory.mkdir, parents=True)
     server_cert, server_key = issue_workload_leaf(ca, POLICY_CONTROLLER_URI, directory, dns_name="localhost")
     scoped_readers = workload_reader_namespaces or {}
+    claims = claim_owners or {}
     client_files = await asyncio.to_thread(
         _issue_clients,
         ca,
-        client_uris | writer_uris | frozenset(scoped_readers) | {POLICY_MANAGER_URI},
+        client_uris | writer_uris | claims.keys() | scoped_readers.keys() | {POLICY_MANAGER_URI},
         directory / "client",
     )
     ca_file, _ = write_ca(ca, directory, "ca")
@@ -230,6 +232,7 @@ async def policy_controller(
             ),
             reader_services=frozenset(client_uris | {POLICY_MANAGER_URI}),
             writer_services=writer_uris,
+            claim_owners=claims,
             workload_issuer=workload_issuer,
             workload_namespaces=workload_namespaces,
             workload_reader_namespaces=scoped_readers,
