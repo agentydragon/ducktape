@@ -145,7 +145,7 @@ async def test_external_connection_cannot_control_an_identity_sandbox(
             authorize_upstream=partial(
                 follow_dex_authorization,
                 credentials=operator_credentials,
-                callback_origin=httpx.URL(deployment.mcp_fixtures.mcp_edge_url),
+                callback_origin=httpx.URL(deployment.mcp_fixtures.mcp_edge_url).copy_with(path="/"),
                 callback_path="/auth/callback",
             ),
             identity=caller,
