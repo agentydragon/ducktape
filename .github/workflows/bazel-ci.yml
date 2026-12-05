@@ -185,7 +185,7 @@ jobs:
           compute_units: 8
           # Start a fresh recyclable runner/snapshot namespace after Bazel's
           # profiler crashed while reporting regressed elapsed time.
-          runner_recycling_key: ducktape-bazel-ci-v4
+          runner_recycling_key: ci-lockfile-v81-20261205-${{ github.base_ref }}
           run_from_commit: ${{ steps.source.outputs.sha }}
           linkage_roles: ${{ steps.invocation-ids.outputs.linkage_roles }}
           bazel_invocation_ids: ${{ steps.invocation-ids.outputs.all_invocation_ids }}
@@ -199,7 +199,7 @@ jobs:
             PR_HEAD_SHA=${{ inputs.pr_head_sha || github.event.pull_request.head.sha }}
             PR_BASE_SHA=${{ inputs.pr_base_sha || github.event.pull_request.base.sha }}
             ${{ steps.invocation-ids.outputs.env_overrides }}
-          script: python3 devinfra/ci/bazel_ci.py
+          script: python3 -m devinfra.ci.commit_lockfile_probe
 
       - name: Finish live BuildBuddy test status
         if: always() && steps.live-test-status.outcome != 'skipped'
