@@ -197,5 +197,54 @@ def test_shadow_target(runfiles: Runfiles, promtool: PromtoolRules) -> None:
     )
 
 
+def test_worker_work_disk_alert(runfiles: Runfiles, promtool: PromtoolRules) -> None:
+    gib = 1024**3
+    series = [
+        *_worker(0, work_disk=13 * gib, assigned_cpu=0),
+        *_worker(1, work_disk=30 * gib, root_disk=1 * gib),
+        *_worker(2, work_disk=7 * gib, deleting=1),
+        *_worker(3, work_disk=str(7 * gib)),
+        *_worker(4, work_disk=f"{7 * gib} {7 * gib} {40 * gib}+0x2"),
+        *_worker(5, work_disk=17 * gib, assigned_cpu=4000),
+        *_worker(6, work_disk=6 * gib, assigned_cpu=4000, executor_disk_usage=0),
+        *_worker(7, work_disk=6 * gib, assigned_cpu=4000, registered_to_scheduler=0, executor_up=0),
+        *_worker(8, work_disk=7 * gib, assigned_cpu=None),
+    ]
+    alerts = [
+        {
+            "exp_labels": {
+                "namespace": "buildbuddy-executor",
+                "pod": f"virt-launcher-{_POOL}-{ordinal}-test",
+                "severity": "warning",
+            },
+            "exp_annotations": {
+                "summary": f"KVM worker virt-launcher-{_POOL}-{ordinal}-test is low on work disk space",
+                "description": (
+                    f"{available}GiB available on /buildbuddy. The VM suite needs a 30 GiB start budget. "
+                    "Check the executor file cache and Docker storage on this worker."
+                ),
+            },
+        }
+        for ordinal, available in ((0, 13), (6, 6), (7, 6), (8, 7))
+    ]
+    promtool(
+        {
+            "rule_files": ["worker.yaml"],
+            "evaluation_interval": "1m",
+            "tests": [
+                {
+                    "interval": "1m",
+                    "input_series": series,
+                    "alert_rule_test": [
+                        {"eval_time": "2m", "alertname": "BuildBuddyKvmWorkerWorkDiskLow", "exp_alerts": []},
+                        {"eval_time": "3m", "alertname": "BuildBuddyKvmWorkerWorkDiskLow", "exp_alerts": alerts},
+                    ],
+                }
+            ],
+        },
+        {"worker.yaml": _worker_rules(runfiles)},
+    )
+
+
 if __name__ == "__main__":
     pytest_bazel.main()
