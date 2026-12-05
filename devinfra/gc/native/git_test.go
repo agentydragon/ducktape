@@ -493,3 +493,49 @@ func TestInlineProgressViewResizesAndClearsWithBubbleTea(t *testing.T) {
 		t.Fatal("expected the renderer to quit")
 	}
 }
+
+func TestProgressReportsActivePhaseBeforeInventory(t *testing.T) {
+	report := newReport(io.Discard, io.Discard, true, false, false, nil)
+	report.showBases = false
+	report.activities[repoCacheEntries] = "Checking Bazel references"
+	report.activities[gitBranches] = "Comparing Git patches"
+	frame := report.liveFrame(false).render(60)
+	for _, text := range []string{"Comparing Git patches", "Checking Bazel references"} {
+		if !strings.Contains(frame, text) {
+			t.Fatalf("progress missing %q:\n%s", text, frame)
+		}
+	}
+	report.removalActivity(cleanupRemoval{started: true})
+	stopping := report.liveFrame(true).render(60)
+	if !strings.Contains(stopping, "Finishing current removal") || strings.Contains(stopping, "Checking Bazel references") {
+		t.Fatalf("wrong stopping state:\n%s", stopping)
+	}
+	report.removalActivity(cleanupRemoval{})
+	if current := report.liveFrame(true); len(current.activities) != 0 {
+		t.Fatalf("completed removal still shown: %+v", current)
+	}
+	if summary := report.progressFrame("Workspace cleanup interrupted"); len(summary.activities) != 0 {
+		t.Fatalf("activities in final summary: %+v", summary)
+	}
+}
+
+func TestProgressCoalescesPendingSnapshots(t *testing.T) {
+	frames := make(chan progressFrame, 1)
+	progress := terminalProgress{frames: frames}
+	model := progressModel{frames: frames, width: 80}
+	progress.publish(progressFrame{title: "Older snapshot"})
+	progress.publish(progressFrame{title: "Latest snapshot"})
+	next, cmd := model.Update(model.Init()())
+	if !strings.Contains(next.View().Content, "Latest snapshot") {
+		t.Fatalf("unexpected progress view: %q", next.View().Content)
+	}
+
+	close(frames)
+	finished, quit := next.Update(cmd())
+	if finished.View().Content != "" {
+		t.Fatalf("live view persisted after shutdown: %q", finished.View().Content)
+	}
+	if _, ok := quit().(tea.QuitMsg); !ok {
+		t.Fatal("expected quitting when cleanup closes the frame channel")
+	}
+}

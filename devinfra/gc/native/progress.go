@@ -20,20 +20,20 @@ func (r progressRow) scanned() int {
 }
 
 type progressFrame struct {
-	title string
-	prune bool
-	rows  []progressRow
-	space string
+	title      string
+	prune      bool
+	rows       []progressRow
+	space      string
+	activities []string
 }
+
+var progressKinds = [...]itemKind{bazelBases, gitWorktrees, gitBranches, gitForeignClones, repoCacheEntries}
 
 // Copy the counts so the renderer can redraw on resize independently of the
 // cleanup coordinator updating its report.
 func (r *baseReport) progressFrame(title string) progressFrame {
-	if r.checkingPRs > 0 {
-		title += " · checking GitHub PRs"
-	}
 	frame := progressFrame{title: title, prune: r.prune}
-	for _, kind := range []itemKind{bazelBases, gitWorktrees, gitBranches, gitForeignClones, repoCacheEntries} {
+	for _, kind := range progressKinds {
 		row, ok := r.rows[kind]
 		if kind == bazelBases && r.showBases {
 			row, ok = reportRow{total: r.total, verdicts: r.verdicts, removals: r.removals}, true
@@ -60,6 +60,9 @@ func (f progressFrame) render(width int) string {
 		filledBar = style.Foreground(lipgloss.Color("6"))
 	}
 	lines = append(lines, heading.MaxWidth(width).Render(f.title))
+	for _, activity := range f.activities {
+		lines = append(lines, subtle.MaxWidth(width).Render(activity))
+	}
 	nameWidth := 12
 	for _, row := range f.rows {
 		nameWidth = max(nameWidth, len(row.kind))
@@ -103,11 +106,19 @@ type stopProgressMsg struct{}
 
 type progressModel struct {
 	frame   progressFrame
+	frames  <-chan progressFrame
 	width   int
 	stopped bool
 }
 
-func (m progressModel) Init() tea.Cmd { return nil }
+func (m progressModel) nextFrame() tea.Msg {
+	if frame, ok := <-m.frames; ok {
+		return frame
+	}
+	return stopProgressMsg{}
+}
+
+func (m progressModel) Init() tea.Cmd { return m.nextFrame }
 
 func (m progressModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch update := message.(type) {
@@ -115,6 +126,7 @@ func (m progressModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = update.Width
 	case progressFrame:
 		m.frame = update
+		return m, m.nextFrame
 	case stopProgressMsg:
 		m.stopped = true
 		return m, tea.Quit
@@ -133,17 +145,43 @@ func (m progressModel) View() tea.View {
 }
 
 type terminalProgress struct {
-	program *tea.Program
-	done    <-chan error
+	frames chan progressFrame
+	done   <-chan error
+}
+
+// Only the reporting loop publishes. Bubble Tea reads the latest snapshot
+// through a command, so rendering cannot hold up the cleanup loop.
+func (p *terminalProgress) publish(frame progressFrame) {
+	select {
+	case <-p.frames:
+	default:
+	}
+	p.frames <- frame
+}
+
+func (r *baseReport) liveFrame(stopping bool) progressFrame {
+	if stopping {
+		frame := r.progressFrame("Stopping workspace cleanup")
+		if r.activeRemovals > 0 {
+			frame.activities = []string{"Finishing current removal"}
+		}
+		return frame
+	}
+	frame := r.progressFrame("Workspace cleanup")
+	if r.checkingPRs > 0 {
+		frame.activities = append(frame.activities, "Checking GitHub PRs")
+	}
+	for _, kind := range progressKinds {
+		if activity := r.activities[kind]; activity != "" {
+			frame.activities = append(frame.activities, activity)
+		}
+	}
+	return frame
 }
 
 func (r *baseReport) progress(stopping bool) {
-	title := "Workspace cleanup"
-	if stopping {
-		title = "Stopping workspace cleanup"
-	}
 	if r.live != nil {
-		r.live.program.Send(r.progressFrame(title))
+		r.live.publish(r.liveFrame(stopping))
 		return
 	}
 
@@ -154,10 +192,11 @@ func (r *baseReport) progress(stopping bool) {
 		return
 	}
 	width, _, _ := term.GetSize(int(output.Fd()))
-	model := progressModel{frame: r.progressFrame(title), width: width}
+	frames := make(chan progressFrame, 1)
+	model := progressModel{frame: r.liveFrame(stopping), frames: frames, width: width}
 	program := tea.NewProgram(model, tea.WithOutput(output), tea.WithInput(nil), tea.WithoutSignalHandler())
 	done := make(chan error, 1)
-	r.live = &terminalProgress{program: program, done: done}
+	r.live = &terminalProgress{frames: frames, done: done}
 	go func() {
 		_, err := program.Run()
 		done <- err
@@ -169,7 +208,7 @@ func (r *baseReport) stopProgress() {
 		return
 	}
 	// Let Bubble Tea erase its live view before finish prints the summary.
-	r.live.program.Send(stopProgressMsg{})
+	close(r.live.frames)
 	if err := <-r.live.done; err != nil {
 		r.log.Warn("terminal progress", "error", err)
 	}
