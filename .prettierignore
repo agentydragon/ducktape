@@ -51,7 +51,6 @@ agentplane/action_service/sandbox/golden.json
 
 # controller-gen owns these Agentplane CRD snapshots; test_generate checks exact output.
 agentplane/crds/manifests/crd-sandboxes.yaml
-agentplane/crds/manifests/crd-sandboxtemplates.yaml
 agentplane/crds/manifests/crd-egresscredentials.yaml
 agentplane/crds/manifests/crd-identities.yaml
 agentplane/crds/manifests/crd-kubernetesrolesets.yaml

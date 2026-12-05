@@ -104,12 +104,8 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "VolumeSnapshotSource",
         "VolumeUploadSource",
     },
-    "agentplane-crds": {
-        "WorkloadCredential",
-        "Sandbox.agentplane.allegedly.works",
-        "SandboxTemplate.agentplane.allegedly.works",
-    },
-    "agent-sandbox-controller": {"SandboxTemplate.extensions.agents.x-k8s.io", "SandboxWarmPool"},
+    "agentplane-crds": {"WorkloadCredential", "Sandbox.agentplane.allegedly.works"},
+    "agent-sandbox-controller": {"SandboxTemplate", "SandboxWarmPool"},
     "sshpiper-crds": {"Pipe"},
     "seaweedfs-operator": {
         "AdminScript",

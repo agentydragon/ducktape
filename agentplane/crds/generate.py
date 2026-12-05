@@ -21,7 +21,6 @@ SANDBOX_GENERATED_CRDS = "ducktape/agentplane/sandboxes/api/generated_crds"
 WORKLOAD_IDENTITY_GENERATED_CRDS = "ducktape/agentplane/identity/credentials/api/v1alpha1/generated_crds"
 # Each CRD file in `CRDS_DIR` -> runfiles directory holding the controller-gen output it is rendered from.
 GENERATED_CRDS = {
-    "crd-sandboxtemplates.yaml": SANDBOX_GENERATED_CRDS,
     "crd-sandboxes.yaml": SANDBOX_GENERATED_CRDS,
     "crd-workloadcredentials.yaml": WORKLOAD_IDENTITY_GENERATED_CRDS,
 }
@@ -37,18 +36,6 @@ def _render_crd(generated: str) -> str:
     for version in crd["spec"]["versions"]:
         if version.get("subresources") == {}:
             del version["subresources"]
-    if crd["spec"]["names"]["kind"] == "SandboxTemplate":
-        claim = crd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"][
-            "workspaceVolume"
-        ]["properties"]["claim"]
-        # controller-gen expands the upstream PVC spec, whose Go type is needed by API consumers.
-        # Keep only the one nested field our CEL rule reads. The API server preserves the rest of
-        # the claim as opaque data, as it did in the authored CRD.
-        volume_mode = claim["properties"]["volumeMode"]
-        claim.clear()
-        claim.update(
-            type="object", **{"x-kubernetes-preserve-unknown-fields": True}, properties={"volumeMode": volume_mode}
-        )
     return yaml.safe_dump(crd, sort_keys=False)
 
 

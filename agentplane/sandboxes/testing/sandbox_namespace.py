@@ -47,26 +47,16 @@ class SandboxNamespace:
 
     @classmethod
     async def new(cls, server: KubernetesApiServer) -> SandboxNamespace:
-        """A namespace of the test's own, holding the SandboxTemplate `TEMPLATE`."""
+        """A namespace of the test's own."""
         core_v1 = k8s_client.CoreV1Api(server.api)
         name = f"test-{uuid4().hex[:12]}"
         await core_v1.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=name)))
-        namespace = cls(
+        return cls(
             name=name,
             custom_objects=cast(CustomObjectsClient, k8s_client.CustomObjectsApi(server.api)),
             core_v1=core_v1,
             kubeconfig=server.kubeconfig,
         )
-        await namespace._create(
-            sandbox_resource.TEMPLATES_PLURAL,
-            "SandboxTemplate",
-            TEMPLATE,
-            {
-                "pod": {"spec": {"containers": [{"name": "environment-runtime", "image": RUNNER_IMAGE}]}},
-                "stateVolume": {"name": "state", "claim": {}, "layout": {"type": "DirectoryTree"}},
-            },
-        )
-        return namespace
 
     def account(self, name: str) -> ServiceAccountRef:
         """The ServiceAccount of this name here, which a Sandbox of the name runs as."""

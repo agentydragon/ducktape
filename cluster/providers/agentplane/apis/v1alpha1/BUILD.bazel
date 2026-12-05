@@ -155,7 +155,10 @@ genrule(
     srcs = [":crds"],
     outs = ["environmenttemplates.agentplane.m.allegedly.works.yaml"],
     cmd = "cp $(location :crds)/agentplane.m.allegedly.works_environmenttemplates.yaml $@",
-    visibility = ["//cluster:__subpackages__"],
+    visibility = [
+        "//agentplane/crds:__pkg__",
+        "//cluster:__subpackages__",
+    ],
 )
 
 genrule(

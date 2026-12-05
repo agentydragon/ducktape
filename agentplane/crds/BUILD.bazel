@@ -70,10 +70,13 @@ py_test(
 py_test(
     name = "test_sandbox_admission",
     srcs = ["test_sandbox_admission.py"],
+    data = ["//cluster/providers/agentplane/apis/v1alpha1:environment_template_crd"],
     deps = [
         "//:conftest",
         "//agentplane/testing:crd_admission",
         "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
     ],
 )
 

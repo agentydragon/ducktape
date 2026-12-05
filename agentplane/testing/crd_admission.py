@@ -12,7 +12,7 @@ import pytest
 from kubernetes_asyncio import client as k8s_client
 
 from agentplane.crd_group import GROUP, VERSION
-from agentplane.testing.kubernetes_apiserver import kubernetes_apiserver
+from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
 
 
 @dataclass(frozen=True)
@@ -21,26 +21,33 @@ class CrdAdmission:
 
     api: k8s_client.CustomObjectsApi
     namespace: str
+    group: str
+    version: str
     plural: str
     kind: str
 
     async def create(self, name: str, spec: dict[str, Any], **metadata: Any) -> dict[str, Any]:
         body = {
-            "apiVersion": f"{GROUP}/{VERSION}",
+            "apiVersion": f"{self.group}/{self.version}",
             "kind": self.kind,
             "metadata": {"name": name, **metadata},
             "spec": spec,
         }
         return cast(
             dict[str, Any],
-            await self.api.create_namespaced_custom_object(GROUP, VERSION, self.namespace, self.plural, body),
+            await self.api.create_namespaced_custom_object(self.group, self.version, self.namespace, self.plural, body),
         )
 
     async def replace_spec(self, resource: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
         return cast(
             dict[str, Any],
             await self.api.replace_namespaced_custom_object(
-                GROUP, VERSION, self.namespace, self.plural, resource["metadata"]["name"], {**resource, "spec": spec}
+                self.group,
+                self.version,
+                self.namespace,
+                self.plural,
+                resource["metadata"]["name"],
+                {**resource, "spec": spec},
             ),
         )
 
@@ -48,8 +55,8 @@ class CrdAdmission:
         return cast(
             dict[str, Any],
             await self.api.replace_namespaced_custom_object_status(
-                GROUP,
-                VERSION,
+                self.group,
+                self.version,
                 self.namespace,
                 self.plural,
                 resource["metadata"]["name"],
@@ -69,11 +76,16 @@ class CrdAdmission:
 
 @dataclass(frozen=True)
 class CrdNamespace:
+    server: KubernetesApiServer
     api: k8s_client.CustomObjectsApi
     namespace: str
 
-    def kind(self, plural: str, kind: str) -> CrdAdmission:
-        return CrdAdmission(self.api, self.namespace, plural, kind)
+    def kind(self, plural: str, kind: str, *, group: str = GROUP, version: str = VERSION) -> CrdAdmission:
+        return CrdAdmission(self.api, self.namespace, group, version, plural, kind)
+
+    async def install(self, *definitions: dict[str, Any]) -> None:
+        """Serve CRDs beyond the Agentplane ones."""
+        await self.server.install_crds(*definitions)
 
 
 @asynccontextmanager
@@ -83,7 +95,7 @@ async def crd_namespace(namespace: str) -> AsyncIterator[CrdNamespace]:
         await k8s_client.CoreV1Api(server.api).create_namespace(
             k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace))
         )
-        yield CrdNamespace(k8s_client.CustomObjectsApi(server.api), namespace)
+        yield CrdNamespace(server, k8s_client.CustomObjectsApi(server.api), namespace)
 
 
 async def _rejected(write: Awaitable[object], what: object) -> None:

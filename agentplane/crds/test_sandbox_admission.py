@@ -1,12 +1,24 @@
-"""Exercise the generated Sandbox schemas through Kubernetes admission, including CEL."""
+"""Exercise the generated Sandbox and template schemas through Kubernetes admission, including CEL.
 
+The template rules sit on `SandboxTemplateSpec`, which the Crossplane provider's `EnvironmentTemplate` CRD
+embeds as `spec.forProvider`.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+import pytest
 import pytest_bazel
+import yaml
+from python.runfiles import Runfiles
 
 from agentplane.testing.crd_admission import CrdAdmission, crd_namespace
 
 NAMESPACE = "sandbox-admission"
+_ENVIRONMENT_TEMPLATE_CRD = (
+    "ducktape/cluster/providers/agentplane/apis/v1alpha1/environmenttemplates.agentplane.m.allegedly.works.yaml"
+)
 
 
 def _template_spec(*, pod: bool = False, vm: bool = True, firecracker: bool = False) -> dict[str, Any]:
@@ -39,11 +51,36 @@ async def _create(kind: CrdAdmission, name: str, spec: dict[str, Any], valid: bo
     return await kind.create(name, spec)
 
 
-async def test_sandbox_cel_relationships_and_opaque_fields() -> None:
-    async with crd_namespace(NAMESPACE) as namespace:
-        templates = namespace.kind("sandboxtemplates", "SandboxTemplate")
-        sandboxes = namespace.kind("sandboxes", "Sandbox")
+@dataclass(frozen=True)
+class _Templates:
+    """`EnvironmentTemplate` declarations, written with a template spec as `spec.forProvider`."""
 
+    kind: CrdAdmission
+
+    async def create(self, name: str, spec: dict[str, Any]) -> dict[str, Any]:
+        return (await self.kind.create(name, {"forProvider": spec}))["spec"]["forProvider"]
+
+    async def check(self, name: str, spec: dict[str, Any], valid: bool) -> dict[str, Any] | None:
+        created = await _create(self.kind, name, {"forProvider": spec}, valid)
+        return None if created is None else created["spec"]["forProvider"]
+
+
+@pytest.fixture
+def environment_template_crd() -> dict[str, Any]:
+    crd: dict[str, Any] = yaml.safe_load(
+        Path(Runfiles.CreateOrRaise().Rlocation(_ENVIRONMENT_TEMPLATE_CRD)).read_text()
+    )
+    return crd
+
+
+async def test_template_cel_relationships_and_opaque_fields(environment_template_crd: dict[str, Any]) -> None:
+    async with crd_namespace(NAMESPACE) as namespace:
+        await namespace.install(environment_template_crd)
+        templates = _Templates(
+            namespace.kind(
+                "environmenttemplates", "EnvironmentTemplate", group=environment_template_crd["spec"]["group"]
+            )
+        )
         for index, (pod, vm, firecracker) in enumerate(
             [
                 (False, False, False),
@@ -57,9 +94,9 @@ async def test_sandbox_cel_relationships_and_opaque_fields() -> None:
             ]
         ):
             spec = _template_spec(pod=pod, vm=vm, firecracker=firecracker)
-            created = await _create(templates, f"kind-{index}", spec, sum((pod, vm, firecracker)) == 1)
+            created = await templates.check(f"kind-{index}", spec, sum((pod, vm, firecracker)) == 1)
             if firecracker and created is not None:
-                assert created["spec"]["firecracker"]["pod"] == spec["firecracker"]["pod"]
+                assert created["firecracker"]["pod"] == spec["firecracker"]["pod"]
 
         for index, (state, fc_workspace_layout, valid) in enumerate(
             [
@@ -82,11 +119,11 @@ async def test_sandbox_cel_relationships_and_opaque_fields() -> None:
                     "claim": {"volumeMode": fc_mode},
                     "layout": fc_workspace_layout,
                 }
-            await _create(templates, f"firecracker-layout-{index}", spec, valid)
+            await templates.check(f"firecracker-layout-{index}", spec, valid)
 
         no_workspace = _template_spec(vm=False, firecracker=True)
         del no_workspace["workspaceVolume"]
-        await _create(templates, "firecracker-no-workspace", no_workspace, False)
+        await templates.check("firecracker-no-workspace", no_workspace, False)
 
         workspace_cases: list[tuple[dict[str, str], str | None, bool]] = [
             ({"type": "DirectoryTree"}, None, True),
@@ -106,7 +143,7 @@ async def test_sandbox_cel_relationships_and_opaque_fields() -> None:
             workspace: dict[str, Any] = {"name": "workspace", "claim": {} if mode is None else {"volumeMode": mode}}
             workspace["layout"] = layout
             spec["workspaceVolume"] = workspace
-            await _create(templates, f"workspace-{index}", spec, valid)
+            await templates.check(f"workspace-{index}", spec, valid)
 
         for index, (layout, valid) in enumerate(
             [
@@ -117,7 +154,7 @@ async def test_sandbox_cel_relationships_and_opaque_fields() -> None:
         ):
             spec = _template_spec()
             spec["stateVolume"]["layout"] = layout
-            await _create(templates, f"state-{index}", spec, valid)
+            await templates.check(f"state-{index}", spec, valid)
 
         pod_workspace = _template_spec(pod=True, vm=False)
         pod_workspace["workspaceVolume"] = {
@@ -125,14 +162,14 @@ async def test_sandbox_cel_relationships_and_opaque_fields() -> None:
             "claim": {},
             "layout": {"type": "RawDiskImage", "filesystem": "ext4"},
         }
-        await _create(templates, "pod-disk-workspace", pod_workspace, False)
+        await templates.check("pod-disk-workspace", pod_workspace, False)
 
         opaque_spec = _template_spec(pod=True, vm=False)
         opaque_spec["pod"] = {"metadata": {"labels": {"retained": "yes"}}}
         opaque_spec["stateVolume"]["claim"] = {"resources": {"requests": {"storage": "1Gi"}}}
         opaque = await templates.create("opaque", opaque_spec)
-        assert opaque["spec"]["pod"] == opaque_spec["pod"]
-        assert opaque["spec"]["stateVolume"]["claim"] == opaque_spec["stateVolume"]["claim"]
+        assert opaque["pod"] == opaque_spec["pod"]
+        assert opaque["stateVolume"]["claim"] == opaque_spec["stateVolume"]["claim"]
 
         opaque_spec["workspaceVolume"] = {
             "name": "workspace",
@@ -140,7 +177,12 @@ async def test_sandbox_cel_relationships_and_opaque_fields() -> None:
             "layout": {"type": "DirectoryTree"},
         }
         opaque_workspace = await templates.create("opaque-workspace", opaque_spec)
-        assert opaque_workspace["spec"]["workspaceVolume"]["claim"] == opaque_spec["workspaceVolume"]["claim"]
+        assert opaque_workspace["workspaceVolume"]["claim"] == opaque_spec["workspaceVolume"]["claim"]
+
+
+async def test_sandbox_cel_rules() -> None:
+    async with crd_namespace(NAMESPACE) as namespace:
+        sandboxes = namespace.kind("sandboxes", "Sandbox")
 
         # The controller records Firecracker's raw state layout through the status subresource.
         for index, (layout, valid) in enumerate(
@@ -153,7 +195,7 @@ async def test_sandbox_cel_relationships_and_opaque_fields() -> None:
                 ({"type": "BlockFilesystem", "filesystem": "ext4"}, False),
             ]
         ):
-            bound = await sandboxes.create(f"state-binding-{index}", {"template": "firecracker-layout-2"})
+            bound = await sandboxes.create(f"state-binding-{index}", {"template": "test-template"})
             state_status = {"volumes": {"state": {"name": "state", "uid": "state-uid", "layout": layout}}}
             if valid:
                 accepted = await sandboxes.replace_status(bound, state_status)
@@ -161,7 +203,7 @@ async def test_sandbox_cel_relationships_and_opaque_fields() -> None:
             else:
                 await sandboxes.rejects_status(bound, state_status)
 
-        sandbox = await sandboxes.create("suspension", {"template": "opaque"})
+        sandbox = await sandboxes.create("suspension", {"template": "test-template"})
         await sandboxes.rejects_status(sandbox, {"suspendedBy": "Idle"})
         current = await sandboxes.replace_status(sandbox, {"suspendedBy": "Idle", "suspendedAtWakeGeneration": 0})
 
@@ -182,15 +224,13 @@ async def test_sandbox_cel_relationships_and_opaque_fields() -> None:
             [("30m", True), ("1h30m0s", True), ("1m", True), ("59s", False), ("0s", False), ("soon", False)]
         ):
             await _create(
-                sandboxes, f"idle-{index}", {"template": "opaque", "idleSuspendAfter": idle_suspend_after}, valid
+                sandboxes, f"idle-{index}", {"template": "test-template", "idleSuspendAfter": idle_suspend_after}, valid
             )
 
 
 async def test_identity_changes_only_while_nothing_runs() -> None:
     async with crd_namespace(NAMESPACE) as namespace:
-        templates = namespace.kind("sandboxtemplates", "SandboxTemplate")
         sandboxes = namespace.kind("sandboxes", "Sandbox")
-        await templates.create("template", _template_spec(pod=True, vm=False))
         sandbox = await sandboxes.create("bound", {"template": "template"})
 
         first: dict[str, Any] = {"template": "template", "identity": {"name": "first"}}
