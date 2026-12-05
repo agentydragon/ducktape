@@ -12,7 +12,10 @@ gateway on 0.150.1. Gaps to close:
   - launch
     `codex exec --json -s workspace-write -c approval_policy=never -c sandbox_workspace_write.network_access=true`
     as a background Bash job, so that the exit notification wakes the orchestrator;
-  - run a `Monitor` that tails the event log for milestones, dropping `Reconnecting... [1-4]/5`;
+  - add a `Monitor` only for events the orchestrator must act on before the worker exits, such as
+    a failed turn or a fatal error. Never alert on routine progress like commands, messages or
+    pushes. The exit notification already reports completion, and the orchestrator reads the
+    result then;
   - resume with `codex exec <opts> resume <thread> "<prompt>"`, ending with a "don't run commands;
     list problems and fixes" debrief.
 - [ ] Provision the worker's repository so Git works inside Codex's sandbox. Two failures to avoid:
