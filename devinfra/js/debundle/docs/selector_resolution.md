@@ -35,7 +35,7 @@ an ambiguous run.
 Use `debundle spec resolve-placement --chunk CHUNK --out resolved.json` with the
 ordinary `--spec` or tree inputs to feed an independent split checker. The
 Bazel rule `debundle_resolve_placement` invokes the standalone
-`//devinfra/js/debundle:debundle_resolve_placement` binary with the same flags.
+`//devinfra/js/debundle/resolver:debundle_resolve_placement` binary with the same flags.
 Both entry points solve the canonical selectors jointly across all configured chunks.
 An optional `--ownership-subset FILE` retains named modules, readable members,
 and authored anonymous statement indices **after** resolution. Unknown,
@@ -155,7 +155,7 @@ lists its alternatives (`MAX_ALTERNATIVES_PER_VARIABLE`).
 
 CP-SAT built without `NDEBUG` is about an order of magnitude slower and logs
 `CP-SAT is running in debug mode` to stderr. The library is linked only through
-`//devinfra/js/debundle:ortools_cp_solver`, which builds OR-Tools, protobuf and
+`//devinfra/js/debundle/selectors/resolution:ortools_cp_solver`, which builds OR-Tools, protobuf and
 Abseil with `--compilation_mode=opt` whatever the consumer's mode is
 (<bazel_integration.md> § Solver build). That warning means a target links
 `@or-tools//ortools/sat/c_api:cp_solver_c` around it.

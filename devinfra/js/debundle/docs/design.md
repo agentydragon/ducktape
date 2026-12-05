@@ -4013,7 +4013,7 @@ contract is in <../SPEC.md>
   [`prepare_chunks.rs`](../prepare_chunks.rs) parses and indexes a
   [`SourceProgram`](../artifacts/source_program.rs).
 - [`spec/spec_tree.rs`](../spec/spec_tree.rs) compiles the authoring tree.
-  [`spec_resolution.rs`](../spec_resolution.rs) projects claims into the shared
+  [`spec_resolution.rs`](../resolver/spec_resolution.rs) projects claims into the shared
   [selector resolver](../selectors/resolution/).
 - [`facts/analyze.rs`](../facts/analyze.rs) analyzes `StatementFacts`.
   [`facts/sync_effects/execution_index/`](../facts/sync_effects/execution_index/)

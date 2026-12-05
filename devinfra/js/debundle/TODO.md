@@ -118,7 +118,7 @@ The sections below hold details, not competing priority queues.
 
 **Give the Rust gate a separate binary.** Both workflows consume Rust's
 selector resolver, which already stands on its own: `debundle spec
-resolve-placement` and `//devinfra/js/debundle:debundle_resolve_placement`
+resolve-placement` and `//devinfra/js/debundle/resolver:debundle_resolve_placement`
 produce the requested plan (source digest, resolved unit identities,
 destination modules and authored import priority) and report missing or
 ambiguous selectors without a gate run

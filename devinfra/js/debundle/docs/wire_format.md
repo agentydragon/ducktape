@@ -88,7 +88,7 @@ shell inspection, use `gzip -dc dependency_graph.json.gz | jq ...`.
 The dependency-graph loader and provenance-header reader accept plain `.json`
 and gzip `.gz` files by extension. The discovery step of `modules propose
 --graphs` looks for `dependency_graph.json` and `dependency_graph.json.gz`.
-[Graph loader](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/graph/input.rs) · [Header reader](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/graph_provenance.rs) ·
+[Graph loader](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/graph/input.rs) · [Header reader](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/source/graph_provenance.rs) ·
 [Graph discovery](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/cli/module_proposals.rs)
 
 Residual placement loads the full program graph as gzip. `explain-integrity`
