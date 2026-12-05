@@ -17,10 +17,7 @@ import (
 
 func TestModelConfigServicePeerOverMTLS(t *testing.T) {
 	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-service-model-reader")
-	svid, err := auth.NewSVIDResolver(workload.Objects, []string{testNamespace}, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	svid := workload.SVIDResolver(t, []string{testNamespace}, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
 	rule, err := auth.AnySubject(svid).AllowServiceCallers([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
