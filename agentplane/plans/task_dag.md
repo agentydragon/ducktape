@@ -3669,6 +3669,9 @@ flowchart LR
     UID_CANONICAL_REFERENCES[Unscheduled: UIDs as canonical references, names for lookup]
     SANDBOX_RECORD_DB -. Environment references after the move .-> UID_CANONICAL_REFERENCES
     SANDBOX_TEMPLATE_RECORD_DB -. template reference after the move .-> UID_CANONICAL_REFERENCES
+    POLICY_DELETE_REFERENCED[Unscheduled: deleting a policy record that others name]
+    RECORD_COLOCATION_DESIGN -. same block or cascade question .-> POLICY_DELETE_REFERENCED
+    POLICY_DELETE_REFERENCED -. before catalog references switch .-> UID_CANONICAL_REFERENCES
     SESSION_SUBAGENT_DELEGATION[Design: a Session creates and messages a sub-Session]
     SESSION_ACCESS_GROUPING_DESIGN --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox target, grant and migration]
     SESSION_IDENTITY_AUTHZ --> SESSION_CROSS_IDENTITY_AUTHORITY[Deferred: acting on another Identity's Sessions]
@@ -3754,11 +3757,38 @@ the name references to switch, one PR each:
   the CLI accepts names and shows the UIDs it resolved.
 
 **Open:** whether each Git declaration resolves its name once or on every reconcile (Crossplane's
-`IfNotPresent` or `Always`). Following a name decides whether a grant reaches a recreated Identity,
-so settle it with the deletion rule in `RECORD_COLOCATION_DESIGN`.
+`IfNotPresent` or `Always`). The operator, 2026-12-05: "i think Always sounds _tentatively_ good but
+i'm not 100% sure about that". Following a name decides whether a grant reaches a recreated record,
+so settle it with the deletion rules in `RECORD_COLOCATION_DESIGN` and `POLICY_DELETE_REFERENCED`.
 
 **Exit:** no stored reference or request between services identifies an Agentplane record by name;
 names remain in lookups, display copies and Git declarations.
+
+### `POLICY_DELETE_REFERENCED` — what deleting a policy record that others name does
+
+**Wanted by the operator (2026-12-05), not decided:** "leave a todo to consider if we should
+likewise refuse or cascade or something on the deletion you quoted". Today PolicyService deletes a
+PolicySet, EgressCredential or KubernetesRoleSet without checking who names it; it refuses only an
+owned EgressCredential. Referrers keep the name. A binding grants nothing for a missing set, which
+binding diagnostics report, and grants again with no write to the binding once a set of that name
+exists. **Open decision**, no recommendation yet:
+
+- **Refuse:** the delete fails with `FAILED_PRECONDITION` naming the referrers. They live in the
+  same PolicyService database, so one transaction checks them, with no claims. A Git commit removing
+  a set and its binding together would converge as Crossplane retries the set's delete.
+- **Cascade:** the delete removes the record from its referrers, or deletes them. Crossplane would
+  restore a Git-declared referrer on its next reconcile.
+- **Allow, as today:** the reference dangles. Once references hold UIDs
+  (`UID_CANONICAL_REFERENCES`), recreating the record no longer grants again; each referrer must be
+  rewritten.
+
+This is the Identity question in `RECORD_COLOCATION_DESIGN` applied to policy records; decide it
+alongside that and `SANDBOX_DELETE_OPEN_SESSIONS`. A refused delete also makes the Git resolve
+policy moot for these kinds, since a referenced name cannot be reused.
+[Policy deletion](../policy_controller/internal/rpc/policy_crud.go) · [Review item](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference)
+
+**Exit:** an operator decision, then PolicyService delete behavior and tests for deleting a
+referenced record.
 
 ### `ENVIRONMENT_SERVICE_SOLE_OWNER` — EnvironmentService is the only reader and writer of Sandbox records
 

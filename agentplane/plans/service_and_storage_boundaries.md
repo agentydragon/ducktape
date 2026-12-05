@@ -42,7 +42,8 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
 - Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
 - For the registration handoff, is a pinned rollback image sufficient or should Pod admission enforce compatible issuer images? [Issuer rollback](#where-does-workload-registration-end-and-provisioning-begin)
-- Should a Git declaration resolve a name to a UID once, or on every reconcile so that it follows a reused name? [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)
+- Should a Git declaration resolve a name to a UID once, or on every reconcile so that it follows a reused name? The operator tentatively prefers every reconcile. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)
+- Should deleting a PolicySet, EgressCredential or KubernetesRoleSet that others name be refused, cascade, or stay allowed? [Catalog references](#where-a-name-is-the-durable-reference) · [Task](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does)
 
 ## What Agentplane must support
 
@@ -575,7 +576,8 @@ Most of these come from Kubernetes, where namespace and name are an object's key
    and [binding diagnostics](#what-does-binding-readiness-tell-an-operator) report it missing.
    Recreating it under the same name grants again with no write to the binding. That includes
    Identity-owned bindings, which pin their Identity's UID but name their PolicySets. Kubernetes
-   RBAC works the same way: a RoleBinding names its Role.
+   RBAC works the same way: a RoleBinding names its Role. Whether such a delete should be refused
+   or cascade is [open](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does).
    [Policy deletion](../policy_controller/internal/rpc/policy_crud.go)
 4. **Declarative subjects.** An unowned PolicyBinding names its Identity, and policy readers
    follow the name. PolicyService also stores the UID it resolved on write and refuses
@@ -626,13 +628,14 @@ has at most one answer.
 - **Kubernetes namespaces leave the Agentplane API.** A UID is unique without one. Objects the
   provisioner creates can keep Kubernetes names; renaming existing PVCs would need the
   [staging data preservation](../docs/staging_data_preservation.md) procedure.
-- **Git declarations still use names.** _Open:_ resolve once or on every reconcile. The planned
-  Crossplane kinds can resolve a name before calling the API. Crossplane's standard cross-resource
-  references make this an explicit choice per reference: resolve once (`IfNotPresent`, the default)
-  or on every reconcile (`Always`). Following a reused name becomes a visible property of the
-  declaration, not of the stored record. A successor is adopted on the provider's next reconcile,
-  not at once. Those references resolve against other managed resources, so a declaration naming an
-  API-created record needs a lookup through the Agentplane API instead.
+- **Git declarations still use names.** _Open:_ resolve once or on every reconcile. The operator,
+  December 5: "i think Always sounds _tentatively_ good but i'm not 100% sure about that". The
+  planned Crossplane kinds can resolve a name before calling the API. Crossplane's standard
+  cross-resource references make this an explicit choice per reference: resolve once
+  (`IfNotPresent`, the default) or on every reconcile (`Always`). Following a reused name becomes a
+  visible property of the declaration, not of the stored record. A successor is adopted on the
+  provider's next reconcile, not at once. Those references resolve against other managed resources,
+  so a declaration naming an API-created record needs a lookup through the Agentplane API instead.
   [Reference policy](https://github.com/crossplane/crossplane-runtime/blob/v1.20.0/apis/common/v1/resource.go)
 
 Already consistent with the direction: Session IDs, Connections, Action requests, subscriptions,
