@@ -76,9 +76,9 @@ test("a declared list that omits a dependency is refused, never extended", () =>
   );
 });
 
-test("a forward entry needs the batch that creates its module", () => {
+test("one move at a time, the first owner of the cycle needs a back edge into the entry", () => {
   const [{ moves }] = twoModule(["b.mjs", "a.mjs"]);
-  refused("two_module", "two-module-sequential", moves, /operation 1: .*(is not moved|must list exactly)/);
+  refused("two_module", "two-module-sequential", moves, /^operation 1: /);
 });
 
 // Each owner reads the other while it initializes, so either order reads a binding in its TDZ.

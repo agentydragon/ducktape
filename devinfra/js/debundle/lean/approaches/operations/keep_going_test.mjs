@@ -48,7 +48,7 @@ test("refused operations are listed and skipped; the accepted ones are published
   assert.match(stale, /source unit 0 belongs to `a.mjs`/);
   // Operations that depend on the refused move of `count` are refused, not reinterpreted.
   assert.match(rename, /rename module `count.mjs` does not name a current module/);
-  assert.match(importOrder, /counter\.mjs: imports: count\.mjs is not moved/);
+  assert.match(importOrder, /dependency import order for `counter.mjs` must list exactly \[\]/);
   assert.deepEqual(verdict.modules.toSorted(), ["a.mjs", "b.mjs", "counter.mjs", "entry.mjs"]);
 
   const original = observeModule(path.join(fixture, "consumer.mjs"));

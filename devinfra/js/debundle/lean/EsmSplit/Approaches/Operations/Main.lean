@@ -23,6 +23,14 @@ private def moveOperation (json : Json) : Except String MoveOperation := do
     | .error _ => pure (.exact [])
   return { source, target, units, importOrder }
 
+/-- A request's `imports`: declared import lists of modules that exist before it. -/
+private def declaredImports (json : Json) : Except String (List (String × List String)) :=
+  match json.getObjVal? "imports" with
+  | .error _ => pure []
+  | .ok declared => do
+    (← declared.getObj?).toList.mapM fun (module, order) => do
+      return (module, ← (← order.getArr?).toList.mapM (·.getStr?))
+
 private def operation (json : Json) : Except String Operation := do
   match json.getObjValAs? String "op" with
   | .ok "rename" =>
@@ -33,16 +41,17 @@ private def operation (json : Json) : Except String Operation := do
   | .ok "batch" =>
     let moves ← json.getObjValAs? (Array Json) "moves"
     if moves.isEmpty then throw "a batch needs at least one move"
-    let imports ← match json.getObjVal? "imports" with
-      | .error _ => pure []
-      | .ok declared => (← declared.getObj?).toList.mapM fun (module, order) => do
-        return (module, ← (← order.getArr?).toList.mapM (·.getStr?))
+    let imports ← declaredImports json
     let moves ← moves.toList.zipIdx.mapM fun (move, k) => do
       if let .ok op := move.getObjVal? "op" then
         unless op == .str "move" do throw s!"move {k + 1}: a batch holds only moves"
       (moveOperation move).mapError fun why => s!"move {k + 1}: {why}"
     return .batch moves imports
-  | .ok "move" | .error _ => return .move (← moveOperation json)
+  | .ok "move" | .error _ =>
+    -- A move that redeclares existing modules' imports is a batch of one, on the graph route.
+    match ← declaredImports json with
+    | [] => return .move (← moveOperation json)
+    | imports => return .batch [← moveOperation json] imports
   | .ok other => throw s!"unknown operation `{other}`"
 
 private def verdict (status : String) (fields : List (String × Json)) : Json :=
