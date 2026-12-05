@@ -585,6 +585,13 @@ rec {
     ];
   };
 }
+// lib.optionalAttrs (artifacts ? workspace-gc-native) {
+  workspace-gc-native = mkBinaryArtifact {
+    pname = "workspace-gc-native";
+    src = artifacts.workspace-gc-native;
+    description = "Go workspace scanner and cleanup tool";
+  };
+}
 // lib.optionalAttrs (artifacts ? difftree) {
   difftree = mkWheel {
     pname = "difftree";
