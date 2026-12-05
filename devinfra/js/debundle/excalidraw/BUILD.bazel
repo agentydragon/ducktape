@@ -156,8 +156,6 @@ debundle_resolve_placements(
 )
 
 # One solve of the complete authored context, then two views of its claims.
-_PROPOSALS = "//devinfra/js/debundle/lean/integration/excalidraw/proposals/scroll:"
-
 debundle_resolve_placements(
     name = "selected_deployment_placements",
     canonical_out = "canonical_deployment_placements.json",
@@ -171,20 +169,10 @@ debundle_resolve_placements(
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/size_resize:size_helpers.yaml": "editor::packages/excalidraw/element/sizehelpers",
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/size_resize:resize_test.yaml": "editor::packages/excalidraw/element/resizetest",
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/heading:packages/excalidraw/element/heading.yaml": "editor::packages/excalidraw/element/heading",
-        "//devinfra/js/debundle/lean/integration/excalidraw/proposals/library_helpers:average.yaml": "editor::packages/math/utils",
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/library_helpers:rtl_strings.yaml": "editor::packages/excalidraw/utils",
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/library_helpers:utils_prefix.yaml": "editor::packages/excalidraw/utils",
-        "//devinfra/js/debundle/lean/integration/excalidraw/proposals/library_helpers:default_font_family.yaml": "editor::packages/excalidraw/constants",
-        "//devinfra/js/debundle/lean/integration/excalidraw/proposals/library_helpers:style_records.yaml": "editor::packages/excalidraw/constants",
-        "//devinfra/js/debundle/lean/integration/excalidraw/proposals/library_helpers:numeric_thresholds.yaml": "editor::packages/excalidraw/constants",
-        "//devinfra/js/debundle/lean/integration/excalidraw/proposals/library_helpers:shift_locking_angle.yaml": "editor::packages/excalidraw/constants",
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/new_element:packages/excalidraw/colors.yaml": "editor::packages/excalidraw/colors",
-        "//devinfra/js/debundle/lean/integration/excalidraw/proposals/new_element:packages/excalidraw/constants.yaml": "editor::packages/excalidraw/constants",
-        "//devinfra/js/debundle/lean/integration/excalidraw/proposals/new_element:packages/excalidraw/groups.yaml": "editor::packages/excalidraw/groups",
         "//devinfra/js/debundle/lean/integration/excalidraw/proposals/new_element:packages/excalidraw/random.yaml": "editor::packages/excalidraw/random",
-        _PROPOSALS + "packages/excalidraw/element/bounds.yaml": "editor::packages/excalidraw/element/bounds",
-        _PROPOSALS + "packages/excalidraw/scene/Shape.yaml": "editor::packages/excalidraw/scene/shape",
-        _PROPOSALS + "packages/utils/geometry/shape.yaml": "editor::packages/utils/geometry/shape",
     },
     spec_gaps_out = "selected_deployment_placements.spec_gaps.json",
     spec_tree_inputs = [":spec"],

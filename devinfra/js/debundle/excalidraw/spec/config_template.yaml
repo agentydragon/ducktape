@@ -34,6 +34,8 @@ import_order:
     - packages/excalidraw/clipboard
     - packages/excalidraw/data/json
     - packages/excalidraw/data/blob
+    - packages/excalidraw/scene/shape
+    - packages/utils/geometry/shape
     - packages/excalidraw/scene/scroll
     - packages/excalidraw/data/restore
     - packages/excalidraw/scene/normalize
