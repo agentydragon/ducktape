@@ -18,6 +18,7 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
+    POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
@@ -30,6 +31,7 @@ from cluster.cdk8s.agentplane import (
     environment_sandbox,
     environment_service,
     notifications,
+    policy_controller,
     runner_gateway,
     sandbox_controller,
     staging,
@@ -172,7 +174,7 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
 ) -> None:
     receiver = controller_settings.environment_service
     assert receiver is not None
-    assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI}
+    assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert set(receiver.service_launchers) == {ACTIONS_URI}
     assert set(receiver.service_operators) == {APP_URI}
@@ -341,6 +343,7 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         egress.proxy(staging.ENV.namespace).pods,
         runner_gateway.sessions_service(staging.ENV.namespace).pods,
         notifications.service(staging.ENV.namespace).pods,
+        policy_controller.tls_service(staging.ENV.namespace).pods,
         receiver.pods,
         environment_sandbox.pods(staging.ENV.namespace),
     ]

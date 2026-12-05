@@ -155,7 +155,11 @@ func serveConfigured(
 	lookup workloadResolution,
 ) map[string]identitycache.Peer {
 	t.Helper()
-	service, err := policyrpc.New(namespace, lookup.namespaces, objects, readers, writers, managers, claimOwners, records)
+	var environments policyrpc.EnvironmentReader
+	if objects != nil {
+		environments = policyrpc.KubernetesEnvironments(objects)
+	}
+	service, err := policyrpc.New(namespace, lookup.namespaces, objects, environments, readers, writers, managers, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
 	}

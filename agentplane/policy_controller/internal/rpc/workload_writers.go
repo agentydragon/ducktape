@@ -162,17 +162,12 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 		return nil, status.Error(codes.InvalidArgument, "exact Identity name and UID are required")
 	}
 	if caller == peertls.SandboxControllerURI {
-		var sandbox sandboxapi.Sandbox
-		err := s.objects.Get(ctx, types.NamespacedName{Namespace: resolved.Namespace, Name: resolved.Name}, &sandbox)
-		if apierrors.IsNotFound(err) {
-			return nil, status.Error(codes.NotFound, "Sandbox does not exist")
-		}
+		sandbox, err := s.sandbox(ctx, resolved.Namespace, resolved.Name, owner.GetSandboxUid())
 		if err != nil {
-			return nil, unavailable(ctx, err)
+			return nil, err
 		}
-		if sandbox.UID != types.UID(owner.GetSandboxUid()) || !sandbox.DeletionTimestamp.IsZero() ||
-			sandbox.Spec.Identity == nil || sandbox.Spec.Identity.Name != subject.GetName() {
-			return nil, status.Error(codes.FailedPrecondition, "Sandbox changed or does not name that Identity")
+		if sandbox.deleting || sandbox.identity != subject.GetName() {
+			return nil, status.Error(codes.FailedPrecondition, "Sandbox is being deleted or does not name that Identity")
 		}
 	}
 	live, found, err := s.identities.GetIdentityUID(ctx, subject.GetName())

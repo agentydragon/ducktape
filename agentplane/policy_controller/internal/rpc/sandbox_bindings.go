@@ -245,24 +245,17 @@ func validSandboxName(name string) error {
 // sandboxIdentity is the live Identity the exact Sandbox incarnation acts as: the one its
 // spec.identity names. An operator grant on a Sandbox binds that Identity.
 func (s *Service) sandboxIdentity(ctx context.Context, target *identitypb.EnvironmentTarget) (identityRecord, error) {
-	if s.sandboxes == nil {
-		return identityRecord{}, errSandboxEvidenceUnavailable
-	}
-	view, err := s.sandboxes.Get(ctx, target.GetName())
+	sandbox, err := s.sandbox(ctx, target.GetNamespace(), target.GetName(), target.GetUid())
 	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return identityRecord{}, status.Error(codes.NotFound, "Sandbox not found")
-		}
-		slog.ErrorContext(ctx, "PolicyService Sandbox read failed", "error", err)
-		return identityRecord{}, status.Error(codes.Unavailable, "Sandbox is unavailable")
+		return identityRecord{}, err
 	}
-	if view.Identity.GetUid() != target.GetUid() || view.Resource.DeletionTimestamp != nil {
-		return identityRecord{}, status.Error(codes.NotFound, "Sandbox not found")
+	if sandbox.deleting {
+		return identityRecord{}, errSandboxNotFound
 	}
-	if view.Resource.Spec.Identity == nil {
+	if sandbox.identity == "" {
 		return identityRecord{}, status.Error(codes.FailedPrecondition, "Sandbox acts as no Identity")
 	}
-	identity, err := s.getIdentity(ctx, view.Resource.Spec.Identity.Name, status.Error(codes.FailedPrecondition, "the Sandbox's Identity does not exist"))
+	identity, err := s.getIdentity(ctx, sandbox.identity, status.Error(codes.FailedPrecondition, "the Sandbox's Identity does not exist"))
 	if err != nil {
 		return identityRecord{}, err
 	}
