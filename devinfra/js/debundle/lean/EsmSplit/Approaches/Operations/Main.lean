@@ -153,10 +153,19 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String �
   (state.parts.toList.find? fun p => p.base ≤ id && id < p.base + p.file.nodes.size).map
     fun p => (p.file.name, id - p.base)
 
-/-- The guarantee report for `levels` checked against `state`'s original graph. -/
-private def GraphState.report (state : GraphState) (levels : List (Nat × Level)) : Option Report :=
-  state.originalLink.toOption.map fun link =>
-    guaranteeReport (ReferenceRun.of link) state.locate state.unitIds levels
+/-- Where the guarantee report goes, and the reference run's wall-clock budget. -/
+private structure ReportSink where
+  budgetMs : Nat
+  report : IO.Ref (Option Report)
+
+/-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
+private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
+    IO Unit := do
+  match state.originalLink with
+  | .ok link =>
+    sink.report.set (some (guaranteeReport (← ReferenceRun.bounded link sink.budgetMs) state.locate
+      state.unitIds levels))
+  | .error _ => sink.report.set none
 
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
 Renames change only the display table of the input's bindings, which is kept
@@ -179,16 +188,19 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
 private def checked (premises : List CoreJS.HostPremise)
     (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : IO.Ref (Option Report)) :
+    (guarantees : ReportSink) :
     IO ((CoreJS.Program × Renames) × List LogRefusal) := do
   let (source, uses) := source
   let (((state, renames), found), refused) ← applyOperations keepGoing refusal
     (leveled (·.1.strength) (checkedStep uses (RenameFacts.ofNodes source.nodes) existing))
     ((← IO.ofExcept (initialDecoded premises source), []), #[]) requests
   -- One module: a move's units are the linked unit ids.
-  guarantees.set ((CoreJS.LinkedBehavior.checkLink state.baseline).toOption.map fun link =>
-    guaranteeReport (ReferenceRun.of link) (fun id => some (state.baseline.entry, id)) (·.units)
-      (numberLevels (acceptedNumbers requests.length refused) found))
+  match CoreJS.LinkedBehavior.checkLink state.baseline with
+  | .ok link =>
+    guarantees.report.set (some (guaranteeReport (← ReferenceRun.bounded link guarantees.budgetMs)
+      (fun id => some (state.baseline.entry, id)) (·.units)
+      (numberLevels (acceptedNumbers requests.length refused) found)))
+  | .error _ => guarantees.report.set none
   return ((state.program, renames), refused)
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
@@ -331,7 +343,7 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (ma
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
 private def runSource (premises : List CoreJS.HostPremise) (path out work : System.FilePath)
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
-    (refusal : IO.Ref (Option LogRefusal)) (guarantees : IO.Ref (Option Report))
+    (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
     (record : List LogRefusal → IO Unit) : IO CoreJS.Program := do
   let source ← IO.FS.readFile path
   let input := work / "input.mjs"
@@ -357,7 +369,7 @@ private def runSource (premises : List CoreJS.HostPremise) (path out work : Syst
   let ((state, found), refused) ← applyOperations keepGoing refusal
     (leveled (·.layout.strength) (·.apply · existing))
     (← IO.ofExcept (GraphState.init premises name files), #[]) requests
-  guarantees.set (state.report (numberLevels (acceptedNumbers requests.length refused) found))
+  state.report guarantees (numberLevels (acceptedNumbers requests.length refused) found)
   record refused
   publishGraph state.checked out work maxImportDepth
     (CoreJS.HostPremise.importMetaAbsentKeys premises)
@@ -410,7 +422,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
-    (guarantees : IO.Ref (Option Report)) :
+    (guarantees : ReportSink) :
     IO CoreJS.Program := do
   let excluded := options.excluded.toList
   let chunks ← IO.ofExcept (chunks.mapM fun (file, placement) => do
@@ -464,7 +476,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
     renamed.set renames
     let (state, found) ← ofLog refusal
       (← IO.ofExcept (explainLog (applyAll (leveled (·.layout.strength) (·.apply · existing)) (init, #[]) operations)))
-    guarantees.set (state.report (numberLevels (acceptedNumbers operations.length []) found))
+    state.report guarantees (numberLevels (acceptedNumbers operations.length []) found)
     -- Renames are numbered after the moves, one per move even in a batch.
     let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
       (rename renames state next).mapError fun (why : RenameRefusal) =>
@@ -531,7 +543,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
   moves.set accepted.toList
   renamed.set kept.toList
   report.set checked
-  guarantees.set (state.report checked.levels)
+  state.report guarantees checked.levels
   publishGraph state.checked out work maxImportDepth
     (CoreJS.HostPremise.importMetaAbsentKeys premises)
 
@@ -549,7 +561,8 @@ private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
     "operations [--host-profile NAME] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "(--placements RESOLVED.json)+ (--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
-    "FLAGS are --lower-all, --keep-going, --host-profile NAME, --host-premise ID and --max-import-depth N"
+    "FLAGS are --lower-all, --keep-going, --host-profile NAME, --host-premise ID, --max-import-depth N " ++
+      "and --reference-budget-ms N"
 
 /-- The verdict field listing every host premise in force and where it came from. -/
 private def hostAssumptionsJson (a : CoreJS.HostAssumptions) : Json :=
@@ -567,6 +580,8 @@ private structure Flags where
   host : CoreJS.HostAssumptions := {}
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
   maxImportDepth : Option Nat := none
+  /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
+  referenceBudgetMs : Nat := 20000
 
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-profile NAME`,
 `--host-premise ID` and `--max-import-depth N`, in any order. -/
@@ -580,6 +595,9 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
   | "--max-import-depth" :: n :: rest => do
     let some limit := n.toNat? | throw s!"expected --max-import-depth N, got {n}"
     flags { acc with maxImportDepth := some limit } rest
+  | "--reference-budget-ms" :: n :: rest => do
+    let some ms := n.toNat? | throw s!"expected --reference-budget-ms N, got {n}"
+    flags { acc with referenceBudgetMs := ms } rest
   | "--host-premise" :: id :: rest => do
     flags { acc with host := ← acc.host.add (← CoreJS.HostPremise.ofId id) "flag" } rest
   | arg :: rest =>
@@ -596,7 +614,7 @@ def main (args : List String) : IO UInt32 := do
   let kept ← IO.mkRef ({} : KeepGoingReport)
   let refusal ← IO.mkRef (none : Option LogRefusal)
   let batchRefusal ← IO.mkRef (none : Option LogRefusal)
-  let guarantees ← IO.mkRef (none : Option Report)
+  let reported ← IO.mkRef (none : Option Report)
   -- Graph dependencies that no operation names as a source are read as
   -- opaque stand-ins (`CoreJS.StandIn`); `--lower-all` lowers them instead.
   let (flagged, args) ← match flags {} args with
@@ -605,6 +623,7 @@ def main (args : List String) : IO UInt32 := do
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
   let { standIns, keepGoing, host, .. } := flagged
+  let guarantees : ReportSink := { budgetMs := flagged.referenceBudgetMs, report := reported }
   let premises := host.list
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := if host.premises.isEmpty && host.profile.isNone then fields
@@ -621,7 +640,7 @@ def main (args : List String) : IO UInt32 := do
       ("owners", .arr (members.map fun (chunk, owner) => Json.str s!"{chunk}::{owner}").toArray),
       ("reason", .str reason)]
     -- Each check relates its layout to the original, so the published output has the last one's strength.
-    let fields := match ← guarantees.get with
+    let fields := match ← reported.get with
       | none => fields
       | some { proved, reference } =>
         let final := match proved.getLast? with
@@ -696,7 +715,7 @@ def main (args : List String) : IO UInt32 := do
           let init ← IO.ofExcept (GraphState.init premises module input)
           let (state, found) ← ofLog refusal
             (applyAll (leveled (·.layout.strength) (·.apply · [])) (init, #[]) requests)
-          guarantees.set (state.report (numberLevels (acceptedNumbers requests.length []) found))
+          state.report guarantees (numberLevels (acceptedNumbers requests.length []) found)
           return state.checked.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
@@ -712,5 +731,8 @@ def main (args : List String) : IO UInt32 := do
 
 end EsmSplit.Approaches.Operations
 
-def main (args : List String) : IO UInt32 :=
-  EsmSplit.Approaches.Operations.main args
+/-- Exit explicitly: a reference run given up after its budget may still be running. -/
+def main (args : List String) : IO UInt32 := do
+  let code ← EsmSplit.Approaches.Operations.main args
+  (← IO.getStdout).flush
+  IO.Process.exit code.toUInt8

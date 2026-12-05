@@ -1037,7 +1037,15 @@ module, the unit's ordinal, its `position` in the linked schedule, and a typed
   among them.
 - `reference-world`: the reference world declined a request. Another world may
   continue.
-- `fuel`: the unit ran out of the evaluation bound (100000).
+- `fuel`: the unit ran out of the evaluation bound (100000). Fuel bounds each
+  loop's turns and the call depth, so an endless loop or recursion stops here in
+  about 0.1 s.
+
+Fuel does not bound the total work of nested finite loops (a 1000 × 1000 nest
+takes about 10 s), so the run also has a wall-clock budget,
+`--reference-budget-ms N` (default 20000). A run that exceeds it reports
+`end: budget`, and every move's coverage is `unknown`. Near the budget the
+verdict depends on timing; below it, it does not.
 
 The reference world ([`Reference.lean`](../../EsmSplit/Approaches/Operations/Reference.lean))
 gives only answers that a browser with unreplaced intrinsics gives too: the
@@ -1060,7 +1068,7 @@ world, while `after-stop` may be covered in one that runs further.
 
 Each `guarantees` entry gets a `coverage`: `covered` when the run does not stop,
 `before-stop` when every moved unit completes before it, `after-stop` when none
-does, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
+does, `unknown` when the run exceeded its budget, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
 world after the stop, whatever its level. The run is a report: no proof depends
 on it. The [reference stop test](reference_stop_test.mjs) shows each cause.
 

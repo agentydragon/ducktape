@@ -59,6 +59,8 @@ inductive Ending where
   | threw
   /-- `unit` stopped at schedule `position`. -/
   | stopped (stop : Stop) (unit position : Nat)
+  /-- The run did not finish within the wall-clock budget. -/
+  | budget
 
 structure ReferenceRun where
   ending : Ending
@@ -88,6 +90,24 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) : Refere
       | .fuel => .stopped .fuel id i
   { ending := go (linkState referenceWorld [] link.ready) units.zipIdx, positions, units := units.length }
 
+/-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`
+milliseconds. Fuel bounds each loop's turns and the call depth, but not the
+total work of nested finite loops (a 1000 × 1000 nest takes about 10 s), so
+the wall-clock budget keeps an initialization-time loop from hanging the CLI.
+A run given up keeps computing until the process exits (`main` exits
+explicitly). The verdict then depends on timing only for runs near the budget. -/
+def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : Nat) :
+    IO ReferenceRun := do
+  let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link)
+  let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs.toUInt32)
+  match ← IO.waitAny [run, timer.map fun _ => none] with
+  | some finished => return finished
+  | none =>
+    let units := unitsOf link.linked
+    return { ending := .budget
+             positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
+             units := units.length }
+
 /-- How much of a move the reference run covers. -/
 inductive Coverage where
   /-- The run did not stop. -/
@@ -97,12 +117,15 @@ inductive Coverage where
   /-- No moved unit completes before the stop. -/
   | after
   | straddles
+  /-- The run exceeded its budget: where it stops is not known. -/
+  | unknown
 
 def Coverage.label : Coverage → String
   | .covered => "covered"
   | .before => "before-stop"
   | .after => "after-stop"
   | .straddles => "straddles-stop"
+  | .unknown => "unknown"
 
 /-- Classify the moved linked units `ids`. -/
 def ReferenceRun.coverage (run : ReferenceRun) (ids : List Nat) : Coverage :=
@@ -112,6 +135,7 @@ def ReferenceRun.coverage (run : ReferenceRun) (ids : List Nat) : Coverage :=
     if positions.all (· < stop) then .before
     else if positions.all (· ≥ stop) then .after
     else .straddles
+  | .budget => .unknown
   | _ => .covered
 
 /-- The verdict's `reference` field. `locate` names a linked unit's module and ordinal. -/
@@ -121,6 +145,7 @@ def ReferenceRun.toJson (run : ReferenceRun) (locate : Nat → Option (String ×
   let fields : List (String × Lean.Json) := match run.ending with
     | .normal => [("end", .str "normal")]
     | .threw => [("end", .str "threw")]
+    | .budget => [("end", .str "budget")]
     | .stopped stop unit position =>
       let (cause, reason) : String × String := match stop with
         | .model why => ("model", why)
