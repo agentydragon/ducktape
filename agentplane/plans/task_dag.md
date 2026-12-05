@@ -3812,12 +3812,18 @@ candidate rules:
 - **Attribution:** never block, never cascade; keep the UID.
 - **Preview:** every delete offers `validate_only`, which the web UI shows instead of its own
   checks.
+- **Retention (operator, 2026-12-05):** "well, for identities, deactivation is fine, they are small.
+  but for things like session logs in central sampler or history, they would not be. so it's a whole
+  thing - part of the thing how deletions should work". Candidate: small records (Identity,
+  Environment, Session) stay as deactivated stubs that attribution resolves to; bulky per-Session
+  data (History, sampler journals, mailbox contents) gets a delete path and a retention rule,
+  coordinated with `SESSION_AND_INBOX_LIFETIME`.
 
 `SANDBOX_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` and the Identity rule in
 `RECORD_COLOCATION_DESIGN` each apply the chosen rule to one target.
 
-**Exit:** the operator's rule for each kind of link, recorded as an ADR that the per-target nodes
-cite.
+**Exit:** the operator's rule for each kind of link and for retaining bulky data, recorded as an ADR
+that the per-target nodes cite.
 
 ### `ENVIRONMENT_SERVICE_SOLE_OWNER` — EnvironmentService is the only reader and writer of Sandbox records
 

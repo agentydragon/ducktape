@@ -375,6 +375,42 @@ Either live-use rule fits. Under refuse, the Identity is deactivated once its us
 revoke, at once. Attribution links then resolve to the deactivated record instead of to nothing.
 Environments could keep deactivated records the same way once theirs move to the database.
 
+### Which records can stay as stubs, and which data needs a real delete?
+
+The operator, December 5: "well, for identities, deactivation is fine, they are small. but for
+things like session logs in central sampler or history, they would not be. so it's a whole
+thing - part of the thing how deletions should work".
+
+Today on `devel` nothing deletes a Session's bulky data:
+
+- History deletes rows only to repack raw events into blocks, drop streamed deltas once their
+  completion settles, and replace projection rows. No path removes a Session's history.
+  [History compaction](../history_service/internal/storage/compact_history.go)
+- The central sampler deletes rows to repack journal blocks and to clear working state such as
+  drained notifications. None removes a Session. Its one Session delete was a migration that dropped
+  Sessions from before Identities.
+  [Sampler repack](../sampler/internal/sessionstore/compact_journal.go) ·
+  [Migration 17](../sampler/migrations/schema/0017_delete_pre_identity_sessions.sql)
+- The Dispatcher has no Session delete, so commands, receipts and mailbox entries stay.
+  [`SESSION_AND_INBOX_LIFETIME`](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
+  owns explicit deletion and says to preserve unread entries and History until then.
+- A native harness keeps its own session files in the Sandbox's state volume, which goes with the
+  Sandbox. History keeps the journal it received.
+
+A candidate split, for review:
+
+- **Small records stay deactivated.** Identity, Environment and Session rows remain as the stubs
+  that attribution links resolve to: UID, name, owner, and creation and deactivation times.
+- **Bulky per-Session data gets a delete path and a retention rule.** That covers History journals
+  and projections, sampler journals and conversations, and mailbox contents. Options: removed by an
+  explicit Session delete, expired a set time after the Session stops, or kept until the operator
+  deletes it. The Session stub stays, so a link still shows the Session existed and can say its
+  content was removed.
+- **Retention is separate from the link rules.** Deleting an Identity still never removes History,
+  but History's own retention rule can.
+- **One owner finishes a delete** that spans services when another is down.
+  [Delete one Session by ID](#delete-one-session-by-id)
+
 ### Still open
 
 - Refuse or revoke for live use, for Identities and Environments alike.
@@ -385,6 +421,8 @@ Environments could keep deactivated records the same way once theirs move to the
   [Delete one Session by ID](#delete-one-session-by-id)
 - Whether deactivated Identities become readable, and to whom.
   [Deactivated records](#should-a-deleted-identity-stay-readable-as-a-deactivated-record)
+- How long bulky per-Session data is kept, what deletes it, and what its stub shows afterwards.
+  [Stubs and bulky data](#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
 - Where a check that spans services runs: claims, a finalizer marker, or a foreign key in a shared
   database. [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
 
