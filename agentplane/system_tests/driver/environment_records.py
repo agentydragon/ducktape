@@ -1,7 +1,7 @@
 """Sandbox records, read from the fixture's Environments database.
 
-The fixture runs `record_store.authoritative`: the rows are the Sandbox records, and no Sandbox custom resource
-exists. EnvironmentService's descriptor omits most of the record, so diagnostics and cleanup checks read the row.
+The rows are the Sandbox records: no Sandbox custom resource exists. EnvironmentService's descriptor omits most of
+the record, so diagnostics and cleanup checks read the row.
 """
 
 import json

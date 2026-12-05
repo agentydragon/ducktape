@@ -408,11 +408,6 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	if want := (recordStoreConfig{DatabaseMaxConnections: 4}); c.RecordStore == nil || *c.RecordStore != want || c.DatabaseURL != url {
 		t.Fatalf("record store = %+v with URL %q, want %+v", c.RecordStore, c.DatabaseURL, want)
 	}
-	deployed := block + "  serve_reads: true\n  authoritative: true\n"
-	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+deployed))
-	if _, err := loadConfig(); err != nil {
-		t.Fatalf("the record_store staging renders: %v", err)
-	}
 	writers := environmentServiceSettings + "  template_writers: [spiffe://agentplane/app]\n"
 	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+writers+block))
 	if c, err := loadConfig(); err != nil || len(c.EnvironmentService.TemplateWriters) != 1 {
@@ -422,13 +417,11 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	for name, settings := range map[string]struct {
 		content, url string
 	}{
-		"no block":                    {settingsWithoutRecordStore, url},
-		"block without the URL":       {settingsWithoutRecordStore + block, ""},
-		"no connections":              {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
-		"too many connections":        {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
-		"unknown record_store key":    {settingsWithoutRecordStore + block + "  unknown_setting: 1\n", url},
-		"reads from the API server":   {settingsWithoutRecordStore + block + "  serve_reads: false\n", url},
-		"custom resources as records": {settingsWithoutRecordStore + block + "  authoritative: false\n", url},
+		"no block":                 {settingsWithoutRecordStore, url},
+		"block without the URL":    {settingsWithoutRecordStore + block, ""},
+		"no connections":           {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
+		"too many connections":     {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
+		"unknown record_store key": {settingsWithoutRecordStore + block + "  unknown_setting: 1\n", url},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, settings.content))

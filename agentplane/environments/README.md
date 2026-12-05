@@ -117,17 +117,16 @@ VirtualMachines and VMIs. Without that API, VM Sandboxes report `Running=False` 
 in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/readyz`
 on `:8081`, and replicas elect a leader by a Lease in the namespace.
 
-With the required `record_store` block, every replica migrates the Environments PostgreSQL database
-(URL in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. Its `sandbox_record` rows are
-the Sandbox records, one row per name holding the whole object and, in its own column, its resource
-version; no Sandbox custom resource is read or written. `serve_reads` and `authoritative` are accepted
-only as `true`. EnvironmentService and resume create, change and request deletion of rows, each write
-refused, as the API server would, when the row changed since it was read or the name is taken. Every
-row change NOTIFYs `sandbox_record_changes` with the row's `namespace/name` in its transaction. The
-controller reads its Sandboxes from the rows, writes their status there and removes a deleted Sandbox's
-row once its teardown ends; it is woken by row notices and relists every row when the LISTEN connection
-returns. Rows have no admission, so EnvironmentService checks what the CRD did: an Identity changes only
-while nothing runs.
+With the required `record_store` block, every replica migrates the Environments PostgreSQL database (URL
+in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. Its `sandbox_record` rows are the
+Sandbox records, one row per name holding the whole object and, in its own column, its resource version;
+no Sandbox custom resource is read or written. EnvironmentService and resume create, change and request
+deletion of rows, each write refused, as the API server would, when the row changed since it was read or
+the name is taken. Every row change NOTIFYs `sandbox_record_changes` with the row's `namespace/name` in
+its transaction. The controller reads its Sandboxes from the rows, writes their status there and removes
+a deleted Sandbox's row once its teardown ends; it is woken by row notices and relists every row when
+the LISTEN connection returns. Rows have no admission, so EnvironmentService checks what the CRD did: an
+Identity changes only while nothing runs.
 
 EnvironmentService answers Get, List and Watch from the rows: a watch re-reads a Sandbox when its row's notice arrives, and every row it shows or
 the table holds when the LISTEN connection drops or returns. The Runtime proxy reads Sandboxes from
