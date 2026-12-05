@@ -278,7 +278,7 @@ when that proof is lost; otherwise keep the weak update.
 
 ### Next bounded callback slice
 
-The [November 16 checkpoint](../debug/excalidraw_pipeline_performance/README.md#november-16-consolidation-checkpoint)
+The [November 16 checkpoint](../rust_pipeline/debug/excalidraw_pipeline_performance/README.md#november-16-consolidation-checkpoint)
 finds substantial remaining callback/getter cost, but does not establish a
 speedup or attribute all of that cost to one source shape. Start with
 `e2e/callbacks/iteration_receiver.rs`: preserve a confined dense receiver's
@@ -287,7 +287,7 @@ code. Change its safe refusal to an accepted extraction with the same Node
 output. Keep the escaping-receiver refusal. This is one capability migration,
 not a prerequisite to finish the entire callback engine.
 
-The [receiver-confinement prerequisite investigation](../debug/2026_11_17_receiver_confinement.md)
+The [receiver-confinement prerequisite investigation](../rust_pipeline/debug/2026_11_17_receiver_confinement.md)
 identifies the missing shared complete-remainder effect/reach relation and its
 consumers. The selected native row, local fallback, top-level settlement and
 graph fallback must consume the same capability; preserving a slot in only
@@ -620,9 +620,9 @@ flags, thread count and machine. Verify the executable digest; a remote test doe
 not necessarily refresh the local CLI artifact. Record completed artifacts, CPU,
 wall time, peak RSS and source-analysis versus scheduling costs. A capped profile
 without an analysis artifact is diagnostic only. Existing prototype measurements and their limitations are in the
-[prototype report](../debug/summary_effects/README.md); existing
+[prototype report](../rust_pipeline/debug/summary_effects/README.md); existing
 production measurements are in
-[the Excalidraw report](../debug/excalidraw_pipeline_performance/README.md).
+[the Excalidraw report](../rust_pipeline/debug/excalidraw_pipeline_performance/README.md).
 Neither supplies a fresh devel-versus-candidate completion measurement.
 
 ## Avoid and close out

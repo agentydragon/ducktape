@@ -381,7 +381,7 @@ Run the public Excalidraw workload directly with Bazel:
 ```sh
 bbr test -c opt --nocache_test_results --remote_build_event_upload=all \
   --runs_per_test=3 \
-  //devinfra/js/debundle/perf:excalidraw_pipeline_bench
+  //devinfra/js/debundle/rust_pipeline/perf:excalidraw_pipeline_bench
 ```
 
 Bazel sends the Excalidraw test action to the self-hosted `kvm-vm` pool. Its

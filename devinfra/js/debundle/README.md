@@ -51,7 +51,7 @@ covers validation and report output.
 - [Spec contract](SPEC.md) and `docs/selector_resolution.md`.
 - `docs/design.md`: the design and correctness proof, § File references for implementation entry points,
   and § Conditionally-correct optimizations.
-- `TODO.md` work queue, `plans/` active plans, [performance measurements](perf/),
+- `TODO.md` work queue, `plans/` active plans, [performance measurements](rust_pipeline/perf),
   and `docs/lessons_learned/`.
 
 ## Bazel integration and profiling

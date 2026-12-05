@@ -98,7 +98,7 @@ baseline graphs.
   dependency payloads only when nonempty, preserving proof-growth propagation.
   The CLI/Node resource regression is `e2e/bench/source_fact_memory_bench_test.rs`.
   After changes to source-value facts, run it explicitly with
-  `bbr test //devinfra/js/debundle/e2e/bench:source_fact_memory_bench_test`;
+  `bbr test //devinfra/js/debundle/rust_pipeline/e2e/bench:source_fact_memory_bench_test`;
   its `manual` tag excludes it from ordinary CI. The small file-backed case in
   `e2e/cases/emission/source_fact_matrix` keeps an emitted-output witness in CI
   but does not enforce the large-input memory bound.

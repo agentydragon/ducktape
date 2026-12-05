@@ -1,4 +1,4 @@
-// Run debundle's file-backed e2e cases (devinfra/js/debundle/e2e/cases) against the Lean checker.
+// Run debundle's file-backed e2e cases (devinfra/js/debundle/rust_pipeline/e2e/cases) against the Lean checker.
 //
 //   node run_cases.mjs [--cases <dir>] [--filter <substring>] [--out results/cases.jsonl] [--keep <dir>]
 //
@@ -51,7 +51,7 @@ const option = (name, fallback) => {
   const at = args.indexOf(`--${name}`);
   return at < 0 ? fallback : args[at + 1];
 };
-const casesRoot = path.resolve(here, option("cases", "../../e2e/cases"));
+const casesRoot = path.resolve(here, option("cases", "../../rust_pipeline/e2e/cases"));
 const filter = option("filter", "");
 if (args.includes("--check-certificates")) throw new Error("--check-certificates has been retired; use --certify");
 if (args.includes("--strategy-census")) throw new Error("--strategy-census has been retired");

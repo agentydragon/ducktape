@@ -1,7 +1,7 @@
 # Purity classification — soundness notes
 
 Admission rules and long-form rationales for the builtin summary rows purity
-reads and `ChunkBinding::PlainData` in `devinfra/js/debundle/purity/`. The code holds
+reads and `ChunkBinding::PlainData` in `devinfra/js/debundle/rust_pipeline/purity/`. The code holds
 3–5 line summaries; the exhaustive prose lives here so future audits don't
 have to scroll past 80 lines of `///` to read the next function. Read
 <design.md> § "Soundness over completeness" first — it is the contract
@@ -26,9 +26,9 @@ inherit the global `Array.isArray` rule.
 ## Admission rule: builtin summary rows
 
 Purity classifies an intrinsic call or read through the builtin summary table,
-<../analysis_domain/builtins.rs> (`ROWS` for calls, constructions and
+<../rust_pipeline/analysis_domain/builtins.rs> (`ROWS` for calls, constructions and
 tags; `DATA_PROPERTIES` for static reads), projected by
-<../purity/native_rows.rs>. A row that admits more than the operation does —
+<../rust_pipeline/purity/native_rows.rs>. A row that admits more than the operation does —
 a missed coercion, iteration, trap, accessor read, mutation or throw — drops S
 edges the realizability theorem needs, and can let a cyclic spec slip past the
 validator and emit a bundle whose runtime ordering breaks.
@@ -1316,7 +1316,7 @@ summary. Neither annotation asserts call purity.
 ## `ChunkBinding::PlainData`
 
 `PlainData` is a projection of the heap state in
-<../purity/heap.rs>: a chunk-top binding whose every
+<../rust_pipeline/purity/heap.rs>: a chunk-top binding whose every
 initializer is a plain-data shape, which is never rebound to anything else,
 and whose every denoted allocation is `escape = Private` and `taint = Clean`.
 The state is solved once per chunk, before purity, from value flow and one
@@ -1460,7 +1460,7 @@ in `analyze/classifier_tests.rs`: a positive
 Pure) and a negative `object_<prop>_on_<non-plain>_stays_unknown`
 (`Object.<prop>(somefn())` and the opaque-binding form are Unknown).
 Cycle-breaking behaviour is pinned in
-<../e2e/native_integrity/object_plain_data_calls.rs>.
+<../rust_pipeline/e2e/native_integrity/object_plain_data_calls.rs>.
 
 Soundness per entry:
 

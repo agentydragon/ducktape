@@ -341,7 +341,7 @@ slice may recover more or fewer cases than its row says.
 |     8 | Downstream naming, CLI and audit fixtures that fail at the gate before their feature runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |    26 |                   8 / 8 | re-measure after 1–5; not a slice       |
 
 Rows 9–12 have no red target at the reference head. They come from the L4c
-audit's missing-coverage classes (<../debug/2026_11_09_l4c_discrepancy_audit.md>
+audit's missing-coverage classes (<../rust_pipeline/debug/2026_11_09_l4c_discrepancy_audit.md>
 § Uncovered havoc, by missing rule) and from slice 2's finding, and they block
 the flip as much as rows 2–7 do. "Evaluations" is the audit's e2e count
 touching the rule.
@@ -380,7 +380,7 @@ parity tests green.
   needs L1f.
 - L4c. Discrepancy audit (<translation_validation_gate.md> § Migration
   step 1). First pass on `fa49ae5ed1`:
-  <../debug/2026_11_09_l4c_discrepancy_audit.md>. It found no unsafe legacy
+  <../rust_pipeline/debug/2026_11_09_l4c_discrepancy_audit.md>. It found no unsafe legacy
   acceptance and no gate defect. Every legacy-accepted / effect-refused case
   is uncovered havoc. Rerun with `--test_env=DEBUNDLE_TV_AUDIT=1` after
   each Wave 3 slice. Left: the canonical conflict export, aggregated by

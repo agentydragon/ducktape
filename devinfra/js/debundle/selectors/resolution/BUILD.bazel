@@ -13,8 +13,8 @@ rust_library(
     deps = [
         ":selector_outcome",
         "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle/graph",
         "//devinfra/js/debundle/resolver:spec_resolution",
+        "//devinfra/js/debundle/rust_pipeline/graph",
         "//devinfra/js/debundle/selectors/matching/source_match",
         "//devinfra/js/debundle/selectors/resolution/selector_resolve",
         "//devinfra/js/debundle/source:graph_provenance",
