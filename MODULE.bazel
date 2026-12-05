@@ -63,6 +63,19 @@ single_version_override(
 )
 
 bazel_dep(name = "protobuf", version = "36.2")
+
+# protobuf's non-root `crate.from_specs()` has no lockfile, which crate_universe
+# rejects, so `@crate_index` never exists. Dropping the call lets `bazel mod`
+# evaluate every extension; bazel-diff otherwise bisects its repository queries
+# (devinfra/ci/debug/bazel_diff_selection_latency.md). Retire when protobuf ships
+# that call with a lockfile or as a dev dependency.
+single_version_override(
+    module_name = "protobuf",
+    patch_strip = 1,
+    patches = ["//third_party/patches:protobuf_no_crate_universe.patch"],
+    version = "36.2",
+)
+
 bazel_dep(name = "rules_proto", version = "7.1.0")
 
 # Only for `//bazel:python_rules.bzl`'s py_grpc_library (//devinfra/python:grpc.bzl); the
@@ -86,6 +99,17 @@ single_version_override(
     patch_strip = 1,
     patches = ["//third_party/patches:googleapis_bazel9_py_test.patch"],
     version = "0.0.0-20261103-57aa4dbc",
+)
+
+# googleapis' `switched_rules` no longer generates `com_google_googleapis_imports`,
+# but envoy_api (via grpc) still imports it, so `bazel mod` fails. Nothing can
+# load the missing repository; drop the import. Same reason as the protobuf
+# override above. Retire when envoy_api stops importing it.
+single_version_override(
+    module_name = "envoy_api",
+    patch_strip = 1,
+    patches = ["//third_party/patches:envoy_api_no_googleapis_imports.patch"],
+    version = "0.0.0-20251216-6ef568c",
 )
 
 bazel_dep(name = "rules_shell", version = "0.10.0")
