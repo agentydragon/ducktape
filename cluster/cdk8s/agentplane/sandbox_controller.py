@@ -383,7 +383,6 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
         "role",
         metadata=ApiObjectMetadata(name=role_name, namespace=namespace),
         rules=[
-            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxtemplates")], verbs=["get", "list", "watch"]),
             RolePolicyRule(
                 resources=[custom_resource("", "pods")], verbs=["get", "list", "watch", "create", "update", "delete"]
             ),

@@ -33,24 +33,26 @@ class TestValidateDependencies:
     @pytest.mark.parametrize(
         ("api_version", "provider"),
         [
-            ("agentplane.allegedly.works/v1alpha1", "agentplane-crds"),
-            ("extensions.agents.x-k8s.io/v1beta1", "agent-sandbox-controller"),
+            ("buildbuddy.m.allegedly.works/v1alpha1", "crossplane-provider-buildbuddy"),
+            ("opentofu.upbound.io/v1beta1", "crossplane-provider-opentofu"),
         ],
     )
     def test_a_shared_kind_requires_its_groups_provider(self, api_version: str, provider: str) -> None:
         cluster = ParsedCluster(
             flux_kustomizations={
-                "test-app": FluxKustomizationSpec(depends_on=[DependsOn(name="agentplane-crds")]),
-                "agentplane-crds": FluxKustomizationSpec(),
-                "agent-sandbox-controller": FluxKustomizationSpec(),
+                "test-app": FluxKustomizationSpec(depends_on=[DependsOn(name="crossplane-provider-buildbuddy")]),
+                "crossplane-provider-buildbuddy": FluxKustomizationSpec(),
+                "crossplane-provider-opentofu": FluxKustomizationSpec(),
             },
-            rendered_resources={"test-app": [K8sResource(kind="SandboxTemplate", apiVersion=api_version)]},
+            rendered_resources={"test-app": [K8sResource(kind="ProviderConfig", apiVersion=api_version)]},
         )
         errors = validate_dependencies(cluster)
         assert errors == (
             []
-            if provider == "agentplane-crds"
-            else ["test-app uses SandboxTemplate resources but doesn't transitively depend on agent-sandbox-controller"]
+            if provider == "crossplane-provider-buildbuddy"
+            else [
+                "test-app uses ProviderConfig resources but doesn't transitively depend on crossplane-provider-opentofu"
+            ]
         )
 
 

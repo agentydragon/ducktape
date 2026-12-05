@@ -6927,14 +6927,6 @@ metadata:
   namespace: agentplane-staging
 rules:
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxtemplates
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
       - ""
     resources:
       - pods
@@ -14303,13 +14295,6 @@ metadata:
   name: claude-ai-sandbox-reader
   namespace: agentplane-staging
 rules:
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxtemplates
-    verbs:
-      - get
-      - list
   - apiGroups:
       - agentplane.m.allegedly.works
     resources:

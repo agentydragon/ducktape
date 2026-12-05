@@ -1,4 +1,4 @@
-// Package api defines Agentplane's shared Sandbox and SandboxTemplate Kubernetes API.
+// Package api defines Agentplane's shared Sandbox Kubernetes API and the template spec Sandboxes start from.
 package api
 
 import (
@@ -88,24 +88,8 @@ type SandboxTemplateSpec struct {
 	WorkspaceVolume *WorkspaceVolume               `json:"workspaceVolume,omitempty"`
 }
 
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Namespaced,path=sandboxtemplates,singular=sandboxtemplate
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
-type SandboxTemplate struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              SandboxTemplateSpec `json:"spec"`
-}
-
-// +kubebuilder:object:root=true
-type SandboxTemplateList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []SandboxTemplate `json:"items"`
-}
-
 type SandboxSpec struct {
-	// Template names a SandboxTemplate in the Sandbox's namespace, read again at every start.
+	// Template names an Environments template, read again at every start.
 	// +kubebuilder:validation:MinLength=1
 	Template string `json:"template"`
 	// +kubebuilder:default=false
