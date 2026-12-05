@@ -1,6 +1,6 @@
 # Extending certificate coverage
 
-The [current certificate](README.md#request-a-corejs-guarantee) extracts declarations from one source chunk and checks the remaining statements in the entry against their original execution order and bindings. Extending it requires a sound way to discharge each additional obligation imposed by a requested placement.
+The [current certificate](approaches/ordered_plan/README.md#request-a-corejs-guarantee) extracts declarations from one source chunk and checks the remaining statements in the entry against their original execution order and bindings. Extending it requires a sound way to discharge each additional obligation imposed by a requested placement.
 
 ## Next milestone — one extraction across a static import
 

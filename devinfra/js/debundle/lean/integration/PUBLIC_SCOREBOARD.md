@@ -1,6 +1,6 @@
 # Historical public split-proof results
 
-These measurements predate the requirement for an authored certificate. Each snapshot describes its recorded revision. See the [current checker and fixture certificates](../README.md#request-a-corejs-guarantee) for the supported contract.
+These measurements predate the requirement for an authored certificate. Each snapshot describes its recorded revision. See the [current checker and fixture certificates](../approaches/ordered_plan/README.md#request-a-corejs-guarantee) for the supported contract.
 
 ## Snapshot 2026-11-28 — devel `d6ad79790ebcf75be9deea8574c0d1be95a42f37`
 
