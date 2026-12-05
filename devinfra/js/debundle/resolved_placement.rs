@@ -1,13 +1,17 @@
 //! Export authored source-unit claims for consumers that provide their own checker.
 use anyhow::{Context, Result, ensure};
-use artifact::load_js_chunks;
+use artifact::paths::normalize_module_path;
+use artifact::{JsChunk, load_js_chunks};
 use clap::Args as ClapArgs;
 use ownership_subset::OwnershipSubset;
-use prepare_chunks::prepare_js_chunks;
+use parse_chunks::{ParsedChunks, parse_js_chunks};
 use selector_outcome::SelectorOutcome;
-use selector_ownership::{CanonicalOwnership, ClaimSelector, resolve_ownership};
+use selector_ownership::{
+    CanonicalOwnership, ClaimSelector, FrontendChunkInput, resolve_ownership,
+};
 use selector_resolve::Elimination;
 use serde::{Deserialize, Serialize};
+use source_identity::ChunkId;
 use spec::annotations::SourceMatchClaim;
 use spec::{ModulePath, PlacementSpec};
 use std::collections::{BTreeMap, BTreeSet};
@@ -260,6 +264,33 @@ fn fresh_output(canonical_out: Option<&Path>, fragments: &[(&str, &ProposalFragm
     canonical_out.is_some() || !fragments.is_empty()
 }
 
+/// The canonical entry of a parsed chunk; `file` overrides the entry.
+fn frontend_input<'a>(
+    js_chunks: &'a BTreeMap<String, (ChunkId, JsChunk)>,
+    chunk_id: &'a str,
+    file: Option<&str>,
+) -> Result<FrontendChunkInput<'a>> {
+    let (chunk_id_interned, js) = js_chunks
+        .get(chunk_id)
+        .with_context(|| format!("missing input chunk {chunk_id}"))?;
+    let path = match file {
+        Some(file) => normalize_module_path(file)?,
+        None => js.entry_file.clone(),
+    };
+    let runtime_file = js
+        .get_file(&path)
+        .with_context(|| format!("missing entry file {path} for chunk {chunk_id}"))?;
+    let runtime_ast = runtime_file
+        .ast()
+        .with_context(|| format!("missing entry AST for chunk {chunk_id}"))?;
+    Ok(FrontendChunkInput {
+        chunk_id,
+        chunk_id_interned: *chunk_id_interned,
+        runtime_file,
+        runtime_ast,
+    })
+}
+
 struct Resolution {
     selected: Vec<ResolvedPlacement>,
     canonical: Option<Vec<ResolvedPlacement>>,
@@ -332,9 +363,25 @@ fn resolve_placements_inner(
         );
         source_hashes.insert(chunk.clone(), hash);
     }
-    let source = prepare_js_chunks(&chunk_ids, &BTreeSet::new(), &BTreeMap::new(), loaded)?;
+    let ParsedChunks {
+        chunks: parsed,
+        chunk_table,
+    } = parse_js_chunks(loaded)?;
+    let js_chunks = parsed
+        .into_iter()
+        .filter_map(|chunk| {
+            let name = chunk_table.name(chunk.chunk_id);
+            chunk_ids
+                .contains(name)
+                .then(|| (name.to_owned(), (chunk.chunk_id, chunk.into_js_chunk(name))))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let inputs = chunk_ids
+        .iter()
+        .map(|chunk_id| frontend_input(&js_chunks, chunk_id, spec.file.as_deref()))
+        .collect::<Result<Vec<_>>>()?;
     let mut resolved = resolve_ownership(
-        source.artifact(),
+        inputs,
         &spec,
         elimination,
         reports.warnings,

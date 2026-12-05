@@ -143,12 +143,14 @@ pub fn project_analysis(
     }
     let inputs = chunk_ids
         .iter()
-        .map(|chunk_id| FrontendChunkInput {
-            artifact: &artifact,
-            chunk_id,
-            file: spec.materialize_logical_modules.file.as_deref(),
+        .map(|chunk_id| {
+            FrontendChunkInput::from_bundle(
+                &artifact,
+                chunk_id,
+                spec.materialize_logical_modules.file.as_deref(),
+            )
         })
-        .collect();
+        .collect::<Result<Vec<_>>>()?;
     let frontend = elaborate(
         inputs,
         FrontendSpecInputs {

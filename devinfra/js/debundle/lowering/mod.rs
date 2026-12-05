@@ -545,12 +545,14 @@ pub fn with_selected_ownership_preflight<R>(
     let frontend = frontend_elaboration::elaborate(
         selected_chunk_ids
             .iter()
-            .map(|selected_chunk_id| selector_ownership::FrontendChunkInput {
-                artifact,
-                chunk_id: selected_chunk_id,
-                file: materialize_config.file.as_deref(),
+            .map(|selected_chunk_id| {
+                selector_ownership::FrontendChunkInput::from_bundle(
+                    artifact,
+                    selected_chunk_id,
+                    materialize_config.file.as_deref(),
+                )
             })
-            .collect(),
+            .collect::<Result<Vec<_>>>()?,
         frontend_elaboration::FrontendSpecInputs {
             logical_modules,
             placement_chunks: placement_chunks.clone(),
@@ -720,12 +722,14 @@ pub fn materialize_logical_modules(
     let frontend = frontend_elaboration::elaborate(
         selected_chunk_ids
             .iter()
-            .map(|chunk_id| selector_ownership::FrontendChunkInput {
-                artifact: artifact_ref,
-                chunk_id,
-                file: options.config.file.as_deref(),
+            .map(|chunk_id| {
+                selector_ownership::FrontendChunkInput::from_bundle(
+                    artifact_ref,
+                    chunk_id,
+                    options.config.file.as_deref(),
+                )
             })
-            .collect(),
+            .collect::<Result<Vec<_>>>()?,
         frontend_elaboration::FrontendSpecInputs {
             logical_modules,
             placement_chunks: options
