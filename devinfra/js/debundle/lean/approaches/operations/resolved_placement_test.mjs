@@ -238,21 +238,22 @@ test("a back edge to a unit no owner claims is a spec gap", () => {
   assert.match(verdict.refusal.reason, /`area`, unit 2, unclaimed/);
 });
 
-test("owners that read later owners move as one run, evaluated in import order", async () => {
-  // `describe` reads the later `area` inside a function: a run of all three owners.
+test("an owner that reads a later owner moves in one step with it, evaluated in import order", async () => {
+  // `describe` reads the later `area` inside a function; `area` reads `size`, which moves first.
   const run = split("run", reorder(["text/describe", "geometry/size", "geometry/area"]), ["--sequential"]);
   assert.equal(run.status, 0, JSON.stringify(run.verdict));
-  // Each owner after the first imports its predecessor first.
+  // Two steps: `size`, then `describe` and `area`, where `area` imports its predecessor first.
   assert.deepEqual(
     run.verdict.moves.map(({ owner, importOrder }) => [owner, importOrder]),
     [
+      ["geometry/size", []],
       ["text/describe", ["main/geometry/area.mjs"]],
-      ["geometry/size", ["main/text/describe.mjs"]],
-      ["geometry/area", ["main/geometry/size.mjs"]],
+      ["geometry/area", ["main/text/describe.mjs", "main/geometry/size.mjs"]],
     ]
   );
-  // The chunk enters the run at its last owner.
-  assert.match(tree(run.out)["main.js"], /^import "\.\/main\/geometry\/area\.mjs";/m);
+  // The chunk enters the step at its last owner.
+  const main = tree(run.out)["main.js"];
+  assert.ok(main.indexOf("./main/geometry/area.mjs") < main.indexOf("./main/text/describe.mjs"), main);
   const original = path.join(tmp, "run-original");
   mkdirSync(original);
   copyFileSync(source, path.join(original, "main.js"));
