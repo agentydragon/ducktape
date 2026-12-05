@@ -211,6 +211,11 @@ py_library(
 )
 
 py_library(
+    name = "debundle_starlark_shadow",
+    srcs = ["debundle_starlark_shadow.py"],
+)
+
+py_library(
     name = "precommit_file_selection",
     srcs = ["precommit_file_selection.py"],
     visibility = ["//:__subpackages__"],
