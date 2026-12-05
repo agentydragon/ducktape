@@ -23,15 +23,6 @@ class ClaimOwnerKind(StrEnum):
     CONNECTION = "connection"
 
 
-class WorkloadRegistrationStore(StrEnum):
-    """Where workload registrations live. CLEANUP(added 2026-12-05): remove with the native WorkloadCredential path
-    once staging runs DATABASE."""
-
-    KUBERNETES = "kubernetes"
-    # The first start abandons the native records: their workloads request new registrations.
-    DATABASE = "database"
-
-
 class WorkloadWriterNamespaces(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -138,16 +129,11 @@ class Settings(BaseModel):
     workload_issuer: str | None = Field(
         default=None,
         min_length=1,
-        description="cert-manager ClusterIssuer that signs WorkloadCredentials' certificates; set with workload_namespaces.",
+        description="cert-manager ClusterIssuer that signs workload registrations' certificates; set with workload_namespaces.",
     )
     workload_namespaces: Set[str] = Field(
         default_factory=frozenset,
-        description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
-    )
-    workload_registrations: WorkloadRegistrationStore = Field(
-        default=WorkloadRegistrationStore.KUBERNETES,
-        exclude_if=lambda value: value is WorkloadRegistrationStore.KUBERNETES,
-        description="Where workload registrations live; DATABASE requires workload_issuer.",
+        description="Namespaces whose workload registrations this controller issues; empty issues none.",
     )
 
     environment_service: EnvironmentServicePeer | None = Field(
@@ -200,8 +186,6 @@ class Settings(BaseModel):
             raise ValueError("Kubernetes settings require kubernetes_enabled")
         if (self.workload_issuer is None) != (not self.workload_namespaces):
             raise ValueError("workload_issuer and workload_namespaces are set together")
-        if self.workload_registrations is WorkloadRegistrationStore.DATABASE and self.workload_issuer is None:
-            raise ValueError("database workload_registrations requires workload_issuer")
         for namespaces in self.workload_reader_namespaces.values():
             if not namespaces or not namespaces <= self.workload_namespaces:
                 raise ValueError("each workload reader scope requires at least one issuer namespace")
