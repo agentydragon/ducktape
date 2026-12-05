@@ -226,6 +226,7 @@ mcp_recovery_test(
     fixture_manifest = "//agentplane/system_tests/suites:inference_endpoint_manifests.json",
     image_manifest = ":central_image_manifest",
 )
+
 # External delegation acceptance scales App to zero after OAuth consent, independently from the other suites.
 py_test(
     name = "test_delegation",
