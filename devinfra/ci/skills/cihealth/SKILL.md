@@ -82,10 +82,12 @@ gh run view <run-id> --repo "$REPO" --log-failed 2>&1 | tail -150
 
 ### 2b. Release artifact staleness
 
-For each entry in nix/artifact-pins.json, inspect its URL and hash. Repo-built
-artifacts commonly encode a source commit in the release tag; compare that
-commit with origin/devel and report the distance and age. Third-party pins may
-use semantic versions instead.
+For each entry in `nix/artifact-pins.json`, inspect its URL and hash. Ducktape
+release tags use `release/<component>/sha256-<hash>`: the suffix identifies the
+unstamped release asset set, not a source commit. Resolve the Git tag to find
+the release commit, and compare it with `origin/devel` and relevant publication
+runs. An old release commit alone does not imply a stale pin: unchanged content
+is not republished. Third-party pins can use other version schemes.
 
 For image pins, read devinfra/image_pins.json and each publishing workflow's
 path filters. Image digests should move when their owned source paths change.
@@ -119,13 +121,15 @@ period for that workflow's purpose. Read failure logs for unsuccessful runs.
 Read the workflow YAML to find which jobs build and publish each artifact. Query
 the latest relevant runs and compare the resulting GitHub releases with
 devinfra/ci/artifacts.py. Flag a missing or old release only when its publish
-step should have completed successfully.
+step should have completed successfully. Scan the full paginated release list;
+rarely changed components can fall outside a newest-50 window.
 
 ```bash
 REPO=agentydragon/ducktape
 gh run list --repo "$REPO" --branch devel --limit 50 \
   --json workflowName,status,conclusion,createdAt,displayTitle,databaseId
-gh release list --repo "$REPO" --limit 50
+gh api --paginate "repos/$REPO/releases?per_page=100" \
+  --jq '.[] | select(.draft == false and .prerelease == false) | [.tag_name, .created_at] | @tsv'
 ```
 
 ### 2e. Container image currency
