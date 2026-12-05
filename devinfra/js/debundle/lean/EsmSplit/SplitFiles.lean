@@ -73,7 +73,8 @@ def readJson (path : System.FilePath) : IO Json := do
 def readProgram (path : System.FilePath) : IO ESTree.Program := do
   IO.ofExcept ((ESTree.Decode.program (← readJson path)).mapError fun why => s!"{path}: {why}")
 
-private def useNativeFrontend : IO Bool := do
+/-- Whether the selected frontend parses raw JavaScript in Lean. -/
+def useNativeFrontend : IO Bool := do
   match ← IO.getEnv "SPLIT_PROOF_JS_FRONTEND" with
   | none | some "native" => return true
   | some "acorn" => return false

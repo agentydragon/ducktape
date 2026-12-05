@@ -1015,10 +1015,13 @@ uncaught exceptions.
 
 ## Output printer
 
-Set `SPLIT_PROOF_OUTPUT_PRINTER=native` to write Operations output in Lean. It emits generated imports
-and export lists and uses source ranges to retain the original spelling of executable statements and
-declarators. Binding renames and rebased dynamic import requests apply to those ranges. The staged-output
-checker still verifies the generated JavaScript before publication. The default printer is `node`.
+Operations uses the Lean printer by default when it parses JavaScript in Lean. The printer emits
+generated imports and export lists and uses source ranges to retain the original spelling of
+executable statements and declarators. Binding renames and rebased dynamic import requests apply to
+those ranges. The staged-output checker verifies the generated JavaScript before publication.
+
+With `SPLIT_PROOF_JS_FRONTEND=acorn`, the default printer is `node`. Set
+`SPLIT_PROOF_OUTPUT_PRINTER=node` or `SPLIT_PROOF_OUTPUT_PRINTER=native` to select a printer explicitly.
 
 ## Renaming bindings
 
