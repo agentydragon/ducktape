@@ -31,6 +31,7 @@ The move and `visibility` landed in #22118 and #22190. Open:
 3. **Lean consumers.** Lean targets that still depend on `rust_pipeline/`, each with a `CLEANUP` tombstone at the edge:
    - `lean/integration/excalidraw:excalidraw_lean_specs` reads `rust_pipeline/excalidraw:spec_graphs`, the Rust pipeline's dependency-graph export, and feeds the scroll certificates, `operations_resolved{,_selected}` and `excalidraw_authored_placements`. Generate the Lean specs from the resolver's placement JSON or a Lean-native graph instead, then drop the `spec_graphs` visibility exception.
    - `lean/debundle_cases:{authored_placement_census_test,prefix_readback_test}` and `lean/integration/library_splits:{source_ownership_test,acorn_locutil_test}` compare against `rust_pipeline:debundle-run`. Deleted together with `rust_pipeline/`.
+   - `skills/shared/examples:{contract_examples_test,isolated_edit_test,peel_more_test}` run the skill recipes against `rust_pipeline:{debundle,debundle-run}`. Port them to the Lean operations CLI, or delete them together with `rust_pipeline/`.
    - The debundle skill archives ship `rust_pipeline/perf_wrapper.sh` and `rust_pipeline/perf/contract_audit.md` (`skills/shared/defs.bzl`). Deleted together with `rust_pipeline/`.
 
 Check: `bbr query 'rdeps(//... - //devinfra/js/debundle/rust_pipeline/..., //devinfra/js/debundle/rust_pipeline/..., 1) - //devinfra/js/debundle/rust_pipeline/...'` lists only the consumers above.
