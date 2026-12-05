@@ -5,6 +5,7 @@ load("//devinfra/python:defs.bzl", "py_library")
 py_library(
     name = "image_automation",
     srcs = ["image_automation.py"],
+    data = ["//devinfra/ci:image_targets.json"],
     visibility = [
         "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/platform_sessions:__pkg__",
@@ -15,7 +16,9 @@ py_library(
         "//cluster/cdk8s:image_automation",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s/providers/flux:imagerepository",
+        "//devinfra/ci:image_registry",
         "@pypi//cdk8s",
+        "@rules_python//python/runfiles",
     ],
 )
 

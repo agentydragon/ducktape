@@ -28,9 +28,9 @@ distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/
 
 **Track the pinned tag in Flux** when the cluster deploys the image.
 
-1. For a `ducktape-ci` Forgejo image, add its policy name to `IMAGES`. The roster generates its
-   `ImageRepository`, newest-tag `ImagePolicy`, and package webhook Receiver entry. Use the existing
-   package-name override when the policy and registry names differ. For GHCR, define the repository and policy
+1. A `registry: forgejo` entry in the image roster generates its `ImageRepository`, newest-tag `ImagePolicy`,
+   and package webhook Receiver entry. For a `ducktape-ci` image published another way, add its policy name to
+   `_UNLISTED_IMAGES`. Use the existing package-name override when the policy and registry names differ. For GHCR, define the repository and policy
    in the owning chart and add the repository to the GitHub Receiver. The `tf-runner` chart shows that path.
    [Forgejo roster](../cdk8s/forgejo_registry/image_automation.py) ·
    [GHCR chart example](../cdk8s/tofu_controller_release.py) · [GitHub Receiver](../cdk8s/flux_webhook.py)

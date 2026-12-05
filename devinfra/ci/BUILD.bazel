@@ -1,5 +1,10 @@
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
+exports_files(
+    ["image_targets.json"],
+    visibility = ["//:__subpackages__"],
+)
+
 # === Libraries ===
 
 py_library(
