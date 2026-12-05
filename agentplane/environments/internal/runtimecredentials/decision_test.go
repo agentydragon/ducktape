@@ -10,16 +10,21 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	kubevirtv1 "kubevirt.io/api/core/v1"
 )
 
 type recordingRequester struct {
 	requests []requester.Request
 	revoked  []requester.Owner
 	issued   requester.Issued
+	err      error
 }
 
 func (r *recordingRequester) Ensure(_ context.Context, request requester.Request) (requester.Credential, error) {
 	r.requests = append(r.requests, request)
+	if r.err != nil {
+		return nil, r.err
+	}
 	return r.issued, nil
 }
 
@@ -162,6 +167,39 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 			_, gate, err := Requests{Requester: credentials, Identity: UnknownIdentity{}, Record: requester.InspectRecord(record, Owner(sandbox))}.RequestStart(context.Background(), sandbox)
 			if err != nil || gate == nil || gate.Reason != ReasonIdentityUnknown || len(credentials.requests) != 0 || len(credentials.revoked) != 0 {
 				t.Fatalf("gate=%v err=%v requester=%+v", gate, err, credentials)
+			}
+		})
+	}
+}
+
+// An incarnation started before its registration was lost, as every running Sandbox was when
+// registrations moved stores, is replaced: PolicyService will not bind a registration it lacks, so
+// asking again would fail forever.
+func TestIncarnationWithoutItsRegistrationIsReplaced(t *testing.T) {
+	sandbox := &sandboxapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid"},
+		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent"}},
+	}
+	labels := map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef"}
+	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, Annotations: labels}}
+	for name, workload := range map[string]Workload{
+		"Pod": {Pod: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, UID: "pod-uid", Labels: labels}}},
+		"VMI": {VM: vm, VMI: &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, UID: "vmi-uid", Labels: labels}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			credentials := &recordingRequester{err: requester.ErrRecordChanged}
+			requests := Requests{Requester: credentials, Identity: LiveIdentity{Identity: requester.Identity{Name: "agent", UID: "identity-uid"}}}
+			outcome, err := requests.Decide(context.Background(), sandbox, workload, true, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch outcome.(type) {
+			case ReplacePod, HaltMismatch:
+			default:
+				t.Fatalf("outcome = %#v, want the incarnation replaced", outcome)
+			}
+			if len(credentials.requests) != 1 || len(credentials.revoked) != 0 {
+				t.Fatalf("credential requests = %+v, revocations = %+v", credentials.requests, credentials.revoked)
 			}
 		})
 	}

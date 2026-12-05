@@ -113,7 +113,7 @@ func (r Requests) ensurePod(ctx context.Context, sandbox *sandboxapi.Sandbox, w 
 		return nil, err
 	}
 	if changed {
-		return ReplacePod{Message: fmt.Sprintf("Pod %s has a credential subject its Sandbox no longer accepts", pod.Name)}, nil
+		return ReplacePod{Message: fmt.Sprintf("Pod %s has a credential its Sandbox no longer accepts", pod.Name)}, nil
 	}
 	if pending != nil {
 		return KeepPublished{Gate: pending}, nil
@@ -167,7 +167,7 @@ func (r Requests) ensureVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w W
 		return nil, err
 	}
 	if changed {
-		return HaltMismatch{Message: fmt.Sprintf("VMI %s has a credential subject its Sandbox no longer accepts", vmi.Name)}, nil
+		return HaltMismatch{Message: fmt.Sprintf("VMI %s has a credential its Sandbox no longer accepts", vmi.Name)}, nil
 	}
 	if pending != nil {
 		if acceptedVMI == string(vmi.UID) {
