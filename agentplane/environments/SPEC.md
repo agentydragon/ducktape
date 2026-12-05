@@ -73,7 +73,9 @@ diagnostics. Session activity and archival safety come from the Dispatcher.
 `environment_service.runtime_proxy` enables [Runtime forwarding](runtimeproxy/SPEC.md) on the
 same every-replica listener. It is omitted in deployment configuration until
 its accepting image is pinned. Each replica owns an independent Sandbox/Pod inventory and Runtime
-watch, including standbys; it never consumes the leader's lifecycle facts. Readiness additionally
+watch, including standbys; it never consumes the leader's lifecycle facts. With
+`record_store.serve_reads`, the inventory's Sandboxes are their rows, followed through change notices
+and re-read on every LISTEN connection change. Readiness additionally
 requires a synchronized, healthy routing inventory, but no connected Runtime. Inventory or observer
 supervisor failure stops the process. Losing a Runtime watch removes only that replica's callable
 connection; calls retain Sandbox UID, Pod UID and boot-ID fencing and no automatic mutation replay.

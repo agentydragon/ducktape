@@ -40,8 +40,9 @@ type sandboxView struct {
 }
 
 // sandboxResolver names the Sandbox and Environment Runtime Pod a request is for, and admits it only while the Pod serves it.
-// It reads objects, the informer cache in production, and admits nothing while health says the cache may
-// not be acted on. identities resolves the live incarnation of each Sandbox's execution Identity.
+// It reads objects, in production the informer cache, with Sandboxes from their rows when those serve reads, and
+// admits nothing while health says the cache may not be acted on. identities resolves the live incarnation of each
+// Sandbox's execution Identity.
 type sandboxResolver struct {
 	namespace string
 	sandboxes *sandboxreader.Reader
@@ -138,7 +139,7 @@ func sandboxPhase(resource *sandboxapi.Sandbox) string {
 }
 
 // allowSuspending admits the controller's Quiesce through a held suspend: the controller calls it
-// right after publishing `Quiescing`, while this informer can still serve the prior `Suspending`
+// right after publishing `Quiescing`, while this replica can still read the prior `Suspending`
 // snapshot, which otherwise returned UNAVAILABLE until the controller's one-minute retry.
 func (r *sandboxResolver) destination(ctx context.Context, destination *identitypb.SandboxDestination, writes, allowSuspending bool) (sandboxView, error) {
 	if !r.health.Available() {

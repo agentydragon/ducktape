@@ -122,9 +122,11 @@ custom resources stay the authority.
 
 With `serve_reads` (it needs `environment_service`), EnvironmentService answers Get, List and Watch
 from the rows: a watch re-reads a Sandbox when its row's notice arrives, and every row it shows or
-the table holds when the LISTEN connection drops or returns. A replica is not ready while that
-connection is down. Mutations still read the API server, whose `resourceVersion` their optimistic
-writes need, and so does the Runtime proxy.
+the table holds when the LISTEN connection drops or returns. The Runtime proxy reads Sandboxes from
+the rows too, with no Sandbox informer: it reconciles a Sandbox's Runtime observer when its row's
+notice arrives, and every recorded Sandbox when the LISTEN connection drops or returns. Its Pods and
+KubeVirt objects stay informer reads. A replica is not ready while that connection is down. Mutations
+still read the API server, whose `resourceVersion` their optimistic writes need.
 
 ## Design notes
 
