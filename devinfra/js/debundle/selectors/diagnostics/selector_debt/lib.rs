@@ -418,29 +418,19 @@ impl<'a> DebtTally<'a> {
         )
     }
 
-    /// Tally name-only member selectors; relational selectors are not debt.
+    /// Tally name-only member selectors.
     fn record_members(&mut self, module_path: &str, module: &ModuleFile) -> Result<()> {
         for member in &module.members {
-            match member
+            let MemberSelectorSpec::Binding(binding) = member
                 .selector
                 .validate()
-                .with_context(|| format!("module {module_path}: member selector"))?
-            {
-                MemberSelectorSpec::Binding(binding) => {
-                    self.name_only.push(NameOnlySelector {
-                        module: module_path.to_owned(),
-                        minified_score: minified_score(&binding.name),
-                        binding_name: binding.name,
-                        export_name: member.name.clone(),
-                    });
-                }
-                MemberSelectorSpec::ReadsMember(_) => {
-                    // A relational selector rides an invariant identity (anchor
-                    // member, property name) rather than the minified binding. It
-                    // is the debt solution, not name-pin debt, so it contributes
-                    // nothing to the tallies.
-                }
-            }
+                .with_context(|| format!("module {module_path}: member selector"))?;
+            self.name_only.push(NameOnlySelector {
+                module: module_path.to_owned(),
+                minified_score: minified_score(&binding.name),
+                binding_name: binding.name,
+                export_name: member.name.clone(),
+            });
         }
         Ok(())
     }

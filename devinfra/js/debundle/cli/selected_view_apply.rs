@@ -297,19 +297,6 @@ fn realize_change(
                         );
                         module.source_matches.push(claim);
                     }
-                    Some(SelectorOverride::Relational(selector)) => {
-                        ensure!(
-                            !matches!(
-                                selector.validate()?,
-                                spec::member_selectors::MemberSelectorSpec::Binding(_)
-                            ),
-                            "relational override cannot use a binding name pin"
-                        );
-                        module.members.push(spec::member_selectors::Member {
-                            name: Some(readable),
-                            selector: *selector,
-                        });
-                    }
                     None => {
                         let SourceUnitSelectorSynthesis::Synthesized(mut selector) = synthesizer
                             .synthesize(&SourceUnitSelectorRequest::DeclaredBinding {

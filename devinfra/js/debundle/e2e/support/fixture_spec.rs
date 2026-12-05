@@ -8,9 +8,7 @@ use spec::InitializerPurity;
 use spec::annotations::{
     AnonymousStatement, BindingAnnotation, SourceMatch, SourceMatchBinding, SourceMatchClaim,
 };
-use spec::member_selectors::{
-    BindingSelector, Member as SpecMember, RawMemberSelector, ReadsMemberSelector,
-};
+use spec::member_selectors::{BindingSelector, Member as SpecMember, RawMemberSelector};
 use spec::{
     BindingSourceKind, ChunkRenameMember, ChunkRenameSelector, ChunkRenames,
     DependencyGraphOptions, EmitBrowserHarnessConfig, LoadJsChunksArgs, LogicalModule,
@@ -232,7 +230,6 @@ impl Member {
                     name: binding.to_string(),
                     kind: parse_kind(kind),
                 }),
-                ..Default::default()
             },
         )
     }
@@ -267,31 +264,6 @@ impl Member {
             }),
             ..Default::default()
         }
-    }
-
-    /// Pin a member as the entity that **reads member `.member`** off an object,
-    /// re-exported under `name`. `object` optionally constrains the object the
-    /// member is read off (the readable `name:` of another member, the codegen
-    /// context being the canonical object); `kind` optionally narrows to one
-    /// source-declaration kind (`function_declaration`, …) when several source_units
-    /// read the member.
-    pub fn reads_member(
-        name: &'static str,
-        member: &'static str,
-        object: Option<&'static str>,
-        kind: Option<&'static str>,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                reads_member: Some(ReadsMemberSelector {
-                    member: member.to_string(),
-                    object: object.map(str::to_string),
-                    kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
     }
 
     /// Attach an author comment to be emitted above the binding's source_unit

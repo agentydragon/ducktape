@@ -1,6 +1,6 @@
 //! Lowering of each selector atom to cached domain restrictions and allowed-tuple rows.
 
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::collections::{BTreeMap, btree_map::Entry};
 
 use selector_constraint_backend::{
     AllowedTupleRowsId, BackendValueId, CompiledSelectorProblemBuilder,
@@ -55,34 +55,6 @@ pub(super) fn lower_atom_constraint(
             source_unit,
             excluded,
         } => lower_source_unit_not_in(source_unit, excluded, variables, model),
-        SelectorAtom::ReadsMember {
-            source_unit,
-            member,
-        } => add_cached_source_unit_string_allowed_tuples(
-            model,
-            variables,
-            source_unit,
-            member,
-            &domains.member_reads,
-            "member_reads".to_string(),
-            support_cache,
-        ),
-        SelectorAtom::ReadsMemberOfSourceUnit {
-            source_unit,
-            object,
-            member,
-        } => {
-            let (facts, relation_key) = reads_member_of_source_unit_support(domains, member)?;
-            add_cached_source_unit_pair_allowed_tuples(
-                model,
-                variables,
-                source_unit,
-                object,
-                facts,
-                relation_key,
-                support_cache,
-            )
-        }
     }
 }
 
@@ -116,27 +88,8 @@ fn lower_source_unit_not_in(
     }
 }
 
-/// A relation atom's fact support and the cache key its lowered constraint is shared under.
-/// Each `*_support` function resolves an atom's constant arguments to one.
-type RelationSupport<'a, T> = (&'a BTreeSet<T>, String);
-
-fn reads_member_of_source_unit_support<'a>(
-    domains: &'a FactDomains,
-    member: &StringTerm,
-) -> Result<RelationSupport<'a, (SourceUnitId, SourceUnitId)>, CompiledSelectorProblemBuildError> {
-    let member = required_string_term_const(member, "reads_member_of_source_unit.member")?;
-    let facts = domains
-        .relation_supports
-        .reads_member_of_source_unit(&member);
-    Ok((facts, format!("reads_member_of_unit:{member}")))
-}
-
 #[derive(Debug, Default)]
 pub(super) struct EncodedSupportCache {
-    source_unit_unary: BTreeMap<String, SharedVariableDomainId>,
-    string_unary: BTreeMap<String, SharedVariableDomainId>,
-    source_unit_string_binary_by_key: BTreeMap<String, AllowedTupleRowsId>,
-    source_unit_pair_binary: BTreeMap<String, AllowedTupleRowsId>,
     source_unit_string_unary: BTreeMap<(&'static str, String), SharedVariableDomainId>,
     source_unit_string_binary: BTreeMap<&'static str, AllowedTupleRowsId>,
 }
@@ -165,43 +118,6 @@ fn restrict_variable_to_domain(
     model
         .restrict_variable_to_shared_sparse_domain(variable, domain_id)
         .map_err(Into::into)
-}
-
-fn cached_source_unit_domain(
-    model: &mut CompiledSelectorProblemBuilder,
-    support_cache: &mut EncodedSupportCache,
-    key: String,
-    source_units: impl IntoIterator<Item = SourceUnitId>,
-) -> Result<SharedVariableDomainId, CompiledSelectorProblemBuildError> {
-    if let Some(domain_id) = support_cache.source_unit_unary.get(&key) {
-        return Ok(*domain_id);
-    }
-    let values = source_units
-        .into_iter()
-        .map(|source_unit| model.intern_source_unit(source_unit))
-        .collect::<Result<Vec<_>, _>>()?;
-    let domain_id =
-        model.intern_shared_sparse_variable_domain(VariableDomain::SourceUnit, values)?;
-    support_cache.source_unit_unary.insert(key, domain_id);
-    Ok(domain_id)
-}
-
-fn cached_string_domain<'a>(
-    model: &mut CompiledSelectorProblemBuilder,
-    support_cache: &mut EncodedSupportCache,
-    key: String,
-    strings: impl IntoIterator<Item = &'a str>,
-) -> Result<SharedVariableDomainId, CompiledSelectorProblemBuildError> {
-    if let Some(domain_id) = support_cache.string_unary.get(&key) {
-        return Ok(*domain_id);
-    }
-    let values = strings
-        .into_iter()
-        .map(|value| model.intern_string(value))
-        .collect::<Result<Vec<_>, _>>()?;
-    let domain_id = model.intern_shared_sparse_variable_domain(VariableDomain::String, values)?;
-    support_cache.string_unary.insert(key, domain_id);
-    Ok(domain_id)
 }
 
 fn add_cached_source_unit_string_indexed_allowed_tuples(
@@ -274,67 +190,6 @@ fn add_cached_source_unit_string_indexed_allowed_tuples(
     }
 }
 
-fn add_cached_source_unit_string_allowed_tuples(
-    model: &mut CompiledSelectorProblemBuilder,
-    variables: &[ConstraintVariableId],
-    source_unit: &SourceUnitTerm,
-    string: &StringTerm,
-    facts: &BTreeSet<(SourceUnitId, String)>,
-    relation_key: String,
-    support_cache: &mut EncodedSupportCache,
-) -> Result<(), CompiledSelectorProblemBuildError> {
-    match (source_unit, string) {
-        (SourceUnitTerm::Const { source_unit }, StringTerm::Const { value }) => facts
-            .iter()
-            .any(|(fact_source_unit, fact_value)| {
-                fact_source_unit == source_unit && fact_value == value
-            })
-            .then_some(())
-            .ok_or_else(
-                || CompiledSelectorProblemBuildError::ConstantOnlyAtomUnsatisfied {
-                    atom: format!("source_unit/string fact {source_unit:?} {value:?}"),
-                },
-            ),
-        (SourceUnitTerm::Var { id }, StringTerm::Const { value }) => {
-            let variable = model_variable(variables, *id)?;
-            let domain_id = cached_source_unit_domain(
-                model,
-                support_cache,
-                format!("{relation_key}:source_unit-by-string:{value}"),
-                facts.iter().filter_map(|(fact_source_unit, fact_value)| {
-                    (fact_value == value).then_some(*fact_source_unit)
-                }),
-            )?;
-            restrict_variable_to_domain(model, variable, domain_id)
-        }
-        (SourceUnitTerm::Const { source_unit }, StringTerm::Var { id }) => {
-            let variable = model_variable(variables, *id)?;
-            let domain_id = cached_string_domain(
-                model,
-                support_cache,
-                format!("{relation_key}:string-by-source-unit:{}", source_unit.0),
-                facts.iter().filter_map(|(fact_source_unit, fact_value)| {
-                    (fact_source_unit == source_unit).then_some(fact_value.as_str())
-                }),
-            )?;
-            restrict_variable_to_domain(model, variable, domain_id)
-        }
-        (SourceUnitTerm::Var { id: source_unit_id }, StringTerm::Var { id: string_id }) => {
-            add_source_unit_string_rows(
-                model,
-                [
-                    model_variable(variables, *source_unit_id)?,
-                    model_variable(variables, *string_id)?,
-                ],
-                support_cache
-                    .source_unit_string_binary_by_key
-                    .entry(relation_key),
-                facts.iter().map(|(unit, value)| (*unit, value.as_str())),
-            )
-        }
-    }
-}
-
 fn add_source_unit_string_rows<'a, K: Ord>(
     model: &mut CompiledSelectorProblemBuilder,
     variables: [ConstraintVariableId; 2],
@@ -359,100 +214,6 @@ fn add_source_unit_string_rows<'a, K: Ord>(
     };
     model.add_encoded_allowed_row_set(variables.to_vec(), row_set)?;
     Ok(())
-}
-
-fn add_cached_source_unit_pair_allowed_tuples(
-    model: &mut CompiledSelectorProblemBuilder,
-    variables: &[ConstraintVariableId],
-    left: &SourceUnitTerm,
-    right: &SourceUnitTerm,
-    facts: &BTreeSet<(SourceUnitId, SourceUnitId)>,
-    relation_key: String,
-    support_cache: &mut EncodedSupportCache,
-) -> Result<(), CompiledSelectorProblemBuildError> {
-    match (left, right) {
-        (
-            SourceUnitTerm::Const { source_unit: left },
-            SourceUnitTerm::Const { source_unit: right },
-        ) => facts
-            .contains(&(*left, *right))
-            .then_some(())
-            .ok_or_else(
-                || CompiledSelectorProblemBuildError::ConstantOnlyAtomUnsatisfied {
-                    atom: format!("source unit pair fact {left:?} {right:?}"),
-                },
-            ),
-        (SourceUnitTerm::Var { id }, SourceUnitTerm::Const { source_unit: right }) => {
-            let variable = model_variable(variables, *id)?;
-            let domain_id = cached_source_unit_domain(
-                model,
-                support_cache,
-                format!("{relation_key}:left-by-right:{}", right.0),
-                facts.iter().filter_map(|(fact_left, fact_right)| {
-                    (fact_right == right).then_some(*fact_left)
-                }),
-            )?;
-            restrict_variable_to_domain(model, variable, domain_id)
-        }
-        (SourceUnitTerm::Const { source_unit: left }, SourceUnitTerm::Var { id }) => {
-            let variable = model_variable(variables, *id)?;
-            let domain_id = cached_source_unit_domain(
-                model,
-                support_cache,
-                format!("{relation_key}:right-by-left:{}", left.0),
-                facts.iter().filter_map(|(fact_left, fact_right)| {
-                    (fact_left == left).then_some(*fact_right)
-                }),
-            )?;
-            restrict_variable_to_domain(model, variable, domain_id)
-        }
-        (SourceUnitTerm::Var { id: left_id }, SourceUnitTerm::Var { id: right_id }) => {
-            let constraint_variables = [
-                model_variable(variables, *left_id)?,
-                model_variable(variables, *right_id)?,
-            ];
-            if constraint_variables[0] == constraint_variables[1] {
-                let domain_id = cached_source_unit_domain(
-                    model,
-                    support_cache,
-                    format!("{relation_key}:same-variable"),
-                    facts
-                        .iter()
-                        .filter_map(|(left, right)| (left == right).then_some(*left)),
-                )?;
-                return model
-                    .restrict_variable_to_shared_sparse_domain(constraint_variables[0], domain_id)
-                    .map_err(Into::into);
-            }
-            let row_set =
-                if let Some(row_set) = support_cache.source_unit_pair_binary.get(&relation_key) {
-                    *row_set
-                } else {
-                    let tuples = facts
-                        .iter()
-                        .map(|(fact_left, fact_right)| {
-                            Ok((
-                                model.intern_source_unit(*fact_left)?,
-                                model.intern_source_unit(*fact_right)?,
-                            ))
-                        })
-                        .collect::<Result<Vec<_>, CompiledSelectorProblemError>>()?;
-                    let row_set = model.intern_encoded_allowed_binary_row_set(
-                        constraint_variables,
-                        [VariableDomain::SourceUnit, VariableDomain::SourceUnit],
-                        tuples,
-                    )?;
-                    support_cache
-                        .source_unit_pair_binary
-                        .insert(relation_key, row_set);
-                    row_set
-                };
-            model
-                .add_encoded_allowed_row_set(constraint_variables.to_vec(), row_set)
-                .map(|_| ())
-                .map_err(Into::into)
-        }
-    }
 }
 
 fn add_projected_allowed_tuples(
@@ -495,17 +256,5 @@ fn intern_constraint_value(
     match value {
         SelectorProjectedValue::SourceUnit(value) => model.intern_source_unit(value),
         SelectorProjectedValue::String(value) => model.intern_string(&value),
-    }
-}
-
-fn required_string_term_const(
-    term: &StringTerm,
-    context: &'static str,
-) -> Result<String, CompiledSelectorProblemBuildError> {
-    match term {
-        StringTerm::Const { value } => Ok(value.clone()),
-        StringTerm::Var { .. } => Err(CompiledSelectorProblemBuildError::UnsupportedAtom {
-            atom: format!("{context} currently requires a constant string"),
-        }),
     }
 }

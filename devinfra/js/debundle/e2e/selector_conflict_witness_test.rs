@@ -257,11 +257,9 @@ console.log(a(), b());
         vec![
             logical_module(
                 "narrowed/anchor",
-                &[Member::reads_member(
+                &[Member::source_alpha(
                     "generateId",
-                    "nextUniqueId",
-                    None,
-                    Some("function_declaration"),
+                    "function generateId() { return state.nextUniqueId++; }",
                 )],
             ),
             logical_module(
@@ -289,7 +287,7 @@ console.log(a(), b());
         rejected
             .stderr
             .contains("no smaller ownership witness found"),
-        "relational contradiction should use the no-witness explanation:\n{}",
+        "reference contradiction should use the no-witness explanation:\n{}",
         rejected.stderr
     );
 }

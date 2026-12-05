@@ -17,7 +17,7 @@ per entity. Every command that resolves selectors calls it, directly or as
 | `spec validate --source-file` (`cli/validate.rs`)                              | one chunk file, with every module file                                                                                                                                 | reports every non-`ok` outcome and lists each matched template's free identifiers                       |
 | `spec match-selector` (`selectors/authoring/match_selector.rs`)                | the probe alone                                                                                                                                                        | reports its outcome                                                                                     |
 | `synthesize-selectors` proof (`selectors/authoring/selector_codemod.rs`)       | the candidate selector alone                                                                                                                                           | proven only when `resolved_by: own_selector` at the intended declaration                                |
-| edit gate, `describe`, `peel` (`selectors/resolution/anonymous_resolution.rs`) | every chunk source the dependency graph names, with module members as relational anchors, `source_matches[]`, and anonymous statements                                 | a claimed entity must resolve in one source and match in no other; name pins contribute static claims   |
+| edit gate, `describe`, `peel` (`selectors/resolution/anonymous_resolution.rs`) | every chunk source the dependency graph names, with module members as reference anchors, `source_matches[]`, and anonymous statements                                  | a claimed entity must resolve in one source and match in no other; name pins contribute static claims   |
 
 A command that needs a selector unique on its own resolves it as a spec of one
 entity: its outcome is then its own candidates' verdict.
@@ -68,11 +68,9 @@ source units already occupied after applying the caller's whole-unit closure.
 The ordinary base solve and its `all_different` constraints are unchanged.
 
 Frozen base exports are read-only anchors, not overlay targets: their binding
-identities constrain `source_match` references, and their canonical source
-units can anchor relational selectors. Named-import anchors are added
-explicitly after the complete import requests have passed ordinary validation.
-They retain the imported binding identity for `source_match` references but
-have no local source unit, so a relational selector cannot anchor to them.
+identities constrain `source_match` references. Named-import anchors are added
+explicitly after the complete import requests have passed ordinary validation
+and retain the imported binding identity for `source_match` references.
 Unresolved base outcomes cannot be frozen. Duplicate `(module, export)`
 identities and overlay paths that reuse a frozen module path are rejected.
 Global export-name collisions remain ambiguous even when entries happen to
@@ -101,8 +99,8 @@ and cannot certify a unique or globally valid assignment. See
 The resolve is two halves, so `run` can do the first per chunk in parallel:
 `Chunk::project` (steps 1–3, one chunk) and `solve` (step 4, every chunk).
 
-1. **Entities.** A member carries a name pin, a `source_match` template or a
-   relational selector. `source_matches[].bindings[]` entries sharing one
+1. **Entities.** A member carries a name pin or a `source_match` template.
+   `source_matches[].bindings[]` entries sharing one
    template form one group entity even when only one binding remains; an
    anonymous statement is an entity of its own. Each entity is scoped to its
    chunk, and a module is scoped to the chunk its tree names; several trees
@@ -122,18 +120,15 @@ The resolve is two halves, so `run` can do the first per chunk in parallel:
    window. Its row projects only the final statement's source unit; context source units
    add no claims or `all_different` targets. Free-identifier bindings are
    threaded through the whole window.
-3. **Program.** Name pins and relational selectors lower to relation atoms over
-   chunk facts (`selector_ir_lowering`); candidates enter as one table of rows
-   per entity. `all_different` spans every non-pin target of the chunk, with
-   one representative per group, whichever module or tree it comes from.
-   Anchors of relational selectors resolve by export name within the chunk.
-   `FactDomains` (`selector_constraint_model_builder`) derives exactly the
-   relation tables the program's atoms read.
+3. **Program.** Name pins lower to atoms over chunk facts
+   (`selector_ir_lowering`); candidates enter as one table of rows per entity.
+   `all_different` spans every non-pin target of the chunk, with one
+   representative per group, whichever module or tree it comes from.
+   `FactDomains` (`selector_constraint_model_builder`) indexes the facts the
+   program's atoms read.
 4. **Decision.** The program splits into groups of targets that interact: an
    atom relates their variables, or `all_different` keeps them distinct and
-   they share a candidate source unit or binding. A relational selector's places
-   are unknown before the solve, so it interacts with every target
-   `all_different` keeps it distinct from. A group that is exactly one
+   they share a candidate source unit or binding. A group that is exactly one
    `source_match` or anonymous-statement entity is decided from its own
    candidates, and a lone name pin with one place is a constant. Every other
    group is one CP-SAT problem over the program sliced to the group, solved
@@ -189,7 +184,7 @@ narrowed their places (§ Template references: `no_match`, `too_broad`,
 groups (including one-binding groups), then standalone `source_match` members,
 in module order; then name pins with no place, then the other anonymous
 statements, then the other members
-(name pins and relational selectors, then `source_matches[]` groups, then
+(name pins, then `source_matches[]` groups, then
 standalone `source_match` members, each in module order).
 
 `run` records outcomes in two passes over the chunks, each in chunk-id order:
@@ -226,7 +221,7 @@ chunk identifier each free template name bound throughout that match (a name
 that bound two identifiers is absent). Before the solve, the resolve classifies each free name
 (<../SPEC.md> § Matching) and narrows the entity's rows: a global must have
 bound itself, a name-pin reference the pinned name, and a reference to a
-projected `source_match` or relational entity must be present at all.
+projected `source_match` entity must be present at all.
 
 `settle_references` then repeats to a fixpoint: a referenced entity whose rows
 all bind one name for that export filters its referencers' rows to that name
@@ -283,22 +278,18 @@ fails loudly when a later bundle moves code. Default off.
 
 - **Solve.** The program is solved without `all_different`, so no claim narrows
   another entity's candidates and groups only form through atoms and reference
-  columns. A relational selector that only `all_different` made unique is
-  therefore `ambiguous`; the default mode reports it as `own_selector`, since
-  § Resolved by elimination only classifies template rows.
+  columns.
 - **Demote.** A resolved `source_match` or anonymous-statement target is
   `ambiguous`, listing its places, unless its rows that agree with the resolved
   bindings of the entities its own template names hold one place for it. This
-  rejects `resolved_by: elimination`, `referenced_by`, and an anchor that only a
-  relational selector's constraint placed. It repeats to a fixpoint, so a
+  rejects `resolved_by: elimination` and `referenced_by`. It repeats to a fixpoint, so a
   reference to a demoted entity no longer narrows its referrer.
 - **Collide.** Targets that `all_different` would keep apart but that resolve
   to one source unit are `unsatisfiable`, the witness naming them and the unit.
 
 Still allowed: the entity's own template, its use-site pins (<selectors.md>
 § Pinning by use site), the entities its template names
-(`resolved_by: own_references`, § Naming other entities), and a relational
-selector's own atoms over its named anchors. `nearest_unclaimed` and
+(`resolved_by: own_references`, § Naming other entities). `nearest_unclaimed` and
 differentiators annotate failures and never resolve an entity, so they are
 unchanged. Placement-only resolution (§ Placement-only resolution) excludes
 occupied units by design and does not take the flag.
@@ -327,8 +318,7 @@ canonical first entity in `group`, rather than a syntactic `no_match`.
 The shared resolver explains already-proven failures from the original matcher
 candidate domains, retained **before template references narrow them**. For
 each IR `all_different` constraint, use its actual representative targets
-(one per ownership class); omit relational targets whose original domains are
-unknown. A known subset can prove a contradiction without guessing the rest.
+(one per ownership class). A known subset can prove a contradiction without guessing the rest.
 These domains over-approximate the full constraints: a failed matching proves
 infeasibility, but a successful matching says nothing about the full CSP.
 
@@ -341,9 +331,8 @@ The witness is sufficient, deterministic, and not necessarily minimal. No extra
 CSP solve is performed and diagnostic results never alter solver acceptance.
 
 The diagnostic graph is capped at 256 claims, 25,600 edges, and 1,000,000 edge
-visits. Hitting a bound discards the tentative explanation. Relational
-contradictions and contradictions requiring reference-driven narrowing may also
-have no ownership witness; they retain a group-level explanation. In particular,
+visits. Hitting a bound discards the tentative explanation. Contradictions
+requiring reference-driven narrowing may also have no ownership witness; they retain a group-level explanation. In particular,
 using a propagated singleton without its premises could falsely implicate a
 smaller subset, so narrowed candidate domains are never used here.
 
@@ -370,27 +359,6 @@ expansion and loading (`ExpandCpModel`, `FullyCompressTuples`, `LoadBaseModel`,
 probing), not in search, and the `DUCKTAPE_DEBUNDLE_ORTOOLS_CPSAT_MAX_TIME_SECONDS`
 limit does not interrupt a presolve step (§ The solver). Duplicate claims are not a rare path:
 authoring specs in parallel produces several at once.
-
-## Landing a new relation
-
-1. Add the fact to `chunk_facts` if it is not derivable from what is there.
-   Extraction stays fail-closed.
-2. Lower it through the selector program. `selector_ir`: a `SelectorAtom`
-   variant with arms in `operands` (which `variable_ids`, `validate_atom` and
-   the builder's `add_program_constants` read) and `remap_variables`, and a
-   `SelectorFact` variant for a new kind of fact. `selector_ir_lowering`: an arm
-   of `lower_selector_atoms`. `selector_resolve`: a `selector_fact_store` branch
-   that extracts its facts only when the program holds the atom.
-   `selector_constraint_model_builder`: an arm of `lower_atom_constraint` and of
-   `DerivedFactRequirements::from_program`, and its tables in `FactDomains` and
-   `RelationSupportCache`.
-3. Prove it through `debundle-run` on a fixture whose chunk also exports and
-   uses the anchor, as the cases in <../e2e/cases/emission/reads_member> do: real
-   graphs model `export { … }` and side-effect statements as source units that
-   reference every binding they touch, which is the discriminating case bare
-   fixtures miss.
-4. Document it in <selectors.md>: a selector kind that is not documented there
-   does not exist for authors.
 
 ## The shape matcher
 
@@ -425,7 +393,7 @@ the solver. A finite-domain solver has no index over AST shape, so the encoding
 rebuilds what `selector_match::Index` already provides. Template references do
 not need it either: they share the referenced entity's binding variable
 (§ Template references), and negation and counting (not expressible yet,
-<selectors.md> § Relational selectors) would be relation atoms over chunk facts. Measured `-c opt` on a 4-core host, 2026-09-17; the
+<selectors.md> § Pinning by relation) would be relation atoms over chunk facts. Measured `-c opt` on a 4-core host, 2026-09-17; the
 ratio is the result.
 
 ### Rejected: binding free template names in the root frame

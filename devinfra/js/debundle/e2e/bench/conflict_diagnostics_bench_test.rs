@@ -21,7 +21,6 @@ fn many_independent_conflicts_keep_their_diagnostics() {
                 name: Some(name.clone()),
                 selector: RawMemberSelector {
                     binding: Some(BindingSelector { name, kind: None }),
-                    ..Default::default()
                 },
             });
         }

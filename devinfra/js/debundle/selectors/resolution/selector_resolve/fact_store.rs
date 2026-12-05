@@ -1,22 +1,16 @@
 //! The chunk fact store the selector program's tables are built from.
 
-use chunk_facts::{RelationalFactNeeds, extract_relational_facts};
-use selector_ir::{SelectorAtom, SelectorFact, SelectorFactStore, SelectorProgram};
+use selector_ir::{SelectorFact, SelectorFactStore};
 use source_identity::SourceUnitId;
 use source_unit_census::SourceUnit;
 
 use crate::Chunk;
 
-/// The chunk facts `program`'s tables are built from: every statement's source unit,
-/// kind and declared bindings, and the relation facts only the relational
-/// selectors in `program` read.
-pub(crate) fn selector_fact_store(
-    program: &SelectorProgram,
-    chunk: &Chunk<'_>,
-) -> SelectorFactStore {
+/// The chunk facts a selector program's tables are built from: every statement's
+/// source unit, kind and declared bindings.
+pub(crate) fn selector_fact_store(chunk: &Chunk<'_>) -> SelectorFactStore {
     let mut store = SelectorFactStore::default();
     push_statement_facts(&mut store, &chunk.census);
-    push_relational_facts(&mut store, program, chunk);
     store
 }
 
@@ -35,30 +29,5 @@ fn push_statement_facts(store: &mut SelectorFactStore, census: &[SourceUnit]) {
                 binding: binding.0.as_str().to_string(),
             });
         }
-    }
-}
-
-/// The relation facts the relational selectors in `program` read, and only those.
-fn push_relational_facts(
-    store: &mut SelectorFactStore,
-    program: &SelectorProgram,
-    chunk: &Chunk<'_>,
-) {
-    let mut needs = RelationalFactNeeds::default();
-    for atom in &program.atoms {
-        match atom {
-            SelectorAtom::ReadsMember { .. } | SelectorAtom::ReadsMemberOfSourceUnit { .. } => {
-                needs.member_reads = true;
-            }
-            _ => {}
-        }
-    }
-    let facts = extract_relational_facts(chunk.module, needs);
-    for (statement_ordinal, read) in facts.member_reads {
-        store.push(SelectorFact::MemberRead {
-            statement_ordinal,
-            object: read.object,
-            member: read.member,
-        });
     }
 }

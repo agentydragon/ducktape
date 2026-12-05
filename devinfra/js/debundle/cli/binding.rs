@@ -39,7 +39,8 @@ use outcome::{GateOutcome, MutationAction, MutationOutcome, MutationVerb};
 ///
 /// A direct selector identifier and a source-match capture are both names used
 /// by the spec; neither spelling by itself says whether the name is volatile.
-/// Structural members have no direct binding identifier.
+/// A structural member's selector has no `binding`, so it has no direct
+/// binding identifier.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum BindingIdentity {
@@ -175,15 +176,6 @@ pub fn binding_matches_in_doc(
         let identity = match member.selector.validate() {
             Ok(MemberSelectorSpec::Binding(binding)) => {
                 BindingIdentity::DirectBindingIdentifier { name: binding.name }
-            }
-            Ok(structural) => BindingIdentity::StructuralMember {
-                selector: SelectorKind::from(&structural),
-            },
-            // An invalid selector with a `binding.name` still resolves by that name.
-            Err(_) if let Some(binding) = &member.selector.binding => {
-                BindingIdentity::DirectBindingIdentifier {
-                    name: binding.name.clone(),
-                }
             }
             Err(_) => BindingIdentity::StructuralMember {
                 selector: SelectorKind::UnparsedMember,

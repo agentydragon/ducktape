@@ -174,8 +174,8 @@ throw and purity checks are unchanged. Neither input promotes a family-wide
 native-integrity fact.
 The `native_operation_inputs` selector may be a direct `source_match` or a
 reference to one already resolved logical member in the same provider chunk.
-The latter reuses the member's canonical selector result, including relational
-member selectors, and evidence records which selector form was used.
+The latter reuses the member's canonical selector result, and evidence records
+which selector form was used.
 The selector and parser-input digest identify the selected native initializer
 sites, while `AnalysisAssumptions` retains their validated
 evidence separately from inferred native identity. Operations include direct

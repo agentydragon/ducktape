@@ -18,12 +18,6 @@ pub(crate) enum Referent {
         member_index: usize,
         name: String,
     },
-    /// A member pinned by a relational selector: its binding is known only
-    /// in the solve.
-    Relational {
-        module_index: usize,
-        member_index: usize,
-    },
     /// A fixed member from the base assignment. It may constrain a free
     /// identifier by binding name, but is never a placement target.
     Frozen { binding: String },
@@ -193,9 +187,7 @@ pub(crate) fn narrow_by_references(
                 Referent::Unprojected => true,
                 Referent::Pin { name: pinned, .. } => row.free_bindings.get(name) == Some(pinned),
                 Referent::Frozen { binding } => row.free_bindings.get(name) == Some(binding),
-                Referent::Projected(_) | Referent::Relational { .. } => {
-                    row.free_bindings.contains_key(name)
-                }
+                Referent::Projected(_) => row.free_bindings.contains_key(name),
             })
         })
         .cloned()

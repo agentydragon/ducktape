@@ -7,7 +7,7 @@ plans and evidence live here:
 
 - <docs/selector_resolution.md> — how selectors resolve, and the measured reason
   the architecture is shaped that way.
-- <plans/relational_selectors.md> — the remaining selector-language work.
+- <plans/selector_language.md> — the remaining selector-language work.
 - <plans/automated_spec_workflows.md> — single-input selector authoring and
   diagnostic workflows.
 - <plans/explicit_import_order.md> — explicit-order delivery contract, residual
@@ -338,9 +338,9 @@ to one exact source/spec pair and held to the interactive budget in
    that selector. Declarations present only in its `match:` context are not part
    of that ownership. Design a form for listed captures from one matched context
    to land in different modules, without repeating the selector body.
-4. **Explain remaining relational contradictions.** Infeasible groups now
+4. **Explain remaining reference contradictions.** Infeasible groups now
    report ownership witnesses from original candidate domains when available.
-   For groups that need relational propagation to explain the failure, retain
+   For groups that need reference propagation to explain the failure, retain
    premises with domain reductions before attributing a smaller conflict.
    Assumption-core localization remains rejected for its measured cost
    (<docs/selector_resolution.md> § Unsatisfiable programs).

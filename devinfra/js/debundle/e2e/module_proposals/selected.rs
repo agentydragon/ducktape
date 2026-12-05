@@ -30,7 +30,7 @@ const MODULES: &[(&str, &str)] = &[
     ),
     (
         "main/fixed.yaml",
-        "members: [{name: FixedA, selector: {reads_member: {member: length, object: Anchor}}}]\n",
+        "source_matches: [{match: 'const fixedA = Anchor.length;', bindings: [{local: fixedA, name: FixedA}]}]\n",
     ),
     (
         "main/kept.yaml",
@@ -91,8 +91,8 @@ fn selected_fixture_with_view(view: Value, import_order: &[&str]) -> SelectedFix
 }
 
 fn selected_fixture() -> SelectedFixture {
-    // The full base resolves Kept to `b`: FixedA's reads_member claim anchors
-    // `a`, and the source_match claim is all_different from it. The selected
+    // The full base resolves Kept to `b`: FixedA's template claims `a`, and
+    // Kept's claim is all_different from it. The selected
     // view omits the base owners while retaining Kept and an overlay placement
     // that deliberately reuses the omitted `a` claim.
     let fixture = selected_fixture_with_view(
@@ -330,7 +330,7 @@ fn omitted_all_different_anchor_changes_retained_identity_in_control() {
         ),
         (
             "main/fixed.yaml",
-            "members: [{name: FixedB, selector: {reads_member: {member: length, object: Other}}}]\n",
+            "source_matches: [{match: 'const fixedB = Other.length;', bindings: [{local: fixedB, name: FixedB}]}]\n",
         ),
         (
             "main/kept.yaml",

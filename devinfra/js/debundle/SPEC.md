@@ -216,7 +216,7 @@ ownership selection, not an initializer-expression or source-unit selector.
 Indivisible declarations and rebind units remain subject to the normal
 placement and realizability checks.
 
-Full selector outcomes, relational anchors, duplicate/unmatched claims and
+Full selector outcomes, duplicate/unmatched claims and
 annotations are checked before ownership is reduced. The selection does not
 change the analysis projection or source graph. Retained bindings, imported
 re-exports, destructuring companions and anonymous statements use the same
@@ -1353,10 +1353,7 @@ sites inside top-level control flow. A structural selector may identify it from
 any of those sites. Its declarations must share one output module; initializers,
 reads, and mutations retain their observable order. A bare redeclaration does
 not reset the binding. Other duplicate declaration combinations remain unsupported.
-SourceUnit-based relational selectors inspect facts on each statement site; they do
-not union those facts across all redeclarations. Binding selectors canonicalize
-to the first declaration site, so relations composed with them cannot inspect
-later sites' facts. A `source_match` used as a source-unit endpoint
+Binding selectors canonicalize to the first declaration site. A `source_match` used as a source-unit endpoint
 (§ Native integrity inputs, § Commuting statements) selects the declaration
 site its template matched, so every site is addressable there; a template
 matching several sites of one binding is an ambiguity error. Control-flow
@@ -1400,8 +1397,7 @@ not claim the matched statement.
 An anonymous statement written with a bare `match:` rather than `source_match:`
 skips alpha-renaming: its identifiers must equal the chunk's. Literals,
 operators, member property names, object keys and tree structure are
-significant. Relational selectors (`reads_member`, …) match through facts
-derived from the chunk, not through templates.
+significant.
 
 An `anonymous_statements[].source_match.match` may contain a contiguous run of
 top-level statements. The final statement is the only claimed place; preceding
@@ -1441,7 +1437,6 @@ matched places, jointly with every other entity:
 
 - no two entities claim the same place, whichever modules or trees they come
   from;
-- a relational selector holds between the places its entities take;
 - a template's references agree with the places their entities take.
 
 The answer is the **unique** assignment satisfying these. An assignment that
@@ -1509,8 +1504,8 @@ Independent groups resolve normally.
 `run` and `spec validate` in both modes give each entity the same outcome. The
 edit gate and `describe` resolve only `source_matches[]` entries and anonymous
 statements, without the spec's other members, and give those entities the same
-outcome except that one unique only because a relational member claimed its
-other places is `ambiguous` to them, and a template reference to any other
+outcome except that one unique only because a member claimed its other places
+is `ambiguous` to them, and a template reference to any other
 member alpha-renames there. Only the pipeline
 (`run`, `spec validate --spec`) reports `duplicate_claim`. `spec match-selector`
 resolves its selector as a spec of one entity, so a selector resolved by
