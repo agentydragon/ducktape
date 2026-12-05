@@ -130,14 +130,6 @@ class EnvironmentServiceClient:
         request.spec.update(spec)
         return (await self.unary(self.stub.CreateEnvironmentTemplate, request)).template
 
-    async def update_template(
-        self, template: environment_service_pb2.EnvironmentTemplate, spec: dict[str, Any]
-    ) -> environment_service_pb2.EnvironmentTemplate:
-        """Replace the spec of `template`, while its name still holds that template."""
-        request = environment_service_pb2.UpdateEnvironmentTemplateRequest(name=template.name, uid=template.uid)
-        request.spec.update(spec)
-        return (await self.unary(self.stub.UpdateEnvironmentTemplate, request)).template
-
     async def delete_template(self, template: environment_service_pb2.EnvironmentTemplate) -> None:
         request = environment_service_pb2.DeleteEnvironmentTemplateRequest(name=template.name, uid=template.uid)
         await self.unary(self.stub.DeleteEnvironmentTemplate, request)

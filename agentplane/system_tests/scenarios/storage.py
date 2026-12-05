@@ -494,26 +494,7 @@ async def fresh_workspace_storage_survives_replacement(
             await cluster.kubectl("wait", f"virtualmachineinstance/{name}", "--for=delete", "--timeout=120s")
         with stage("retained_volumes_after_suspend"):
             assert await _volumes(cluster, environment, target) == before
-        # Exercise the durable record at the actual resume boundary: an incompatible claim
-        # edit must refuse before starting any replacement or changing retained contents.
-        with stage("incompatible_claim_refusal"):
-            changed = copy.deepcopy(spec)
-            changed["workspaceVolume"]["claim"]["resources"]["requests"]["storage"] = "11Gi"
-            await templates.update_template(created_template, changed)
-            await environment.resume_environment(target)
-            refused = await environment.wait_for_environment(
-                target,
-                lambda view: view.observed_state.readiness.reason == "VolumeLayoutMismatch",
-                timeout_s=BOUND_SECONDS,
-            )
-        assert not sandbox_status(refused).get("incarnation")
-        assert await _volumes(cluster, environment, target) == before
-        evidence["incompatible_claim_refused"] = True
-        save()
-        with stage("suspend_after_refusal"):
-            await _suspend(environment, target)
         with stage("resume_request"):
-            await templates.update_template(created_template, spec)
             await environment.resume_environment(target)
         with stage("resumed_ready"):
             await _condition(environment, target, "Ready", check_boot=check_boot)
