@@ -26,11 +26,11 @@ type gitBranch struct {
 }
 
 type gitRepository struct {
-	path, defaultRef, mainTip string
+	path, remote, defaultRef, mainTip string
 }
 
 func (r gitRepository) name() string {
-	return strings.TrimPrefix(r.defaultRef, "refs/remotes/origin/")
+	return strings.TrimPrefix(r.defaultRef, "refs/remotes/"+r.remote+"/")
 }
 
 func gitCommand(ctx context.Context, path string, args ...string) *exec.Cmd {
@@ -78,10 +78,15 @@ func (r gitRepository) change(ctx context.Context, args ...string) error {
 }
 
 func openGitRepository(ctx context.Context, path string) (gitRepository, error) {
-	repo := gitRepository{path: path}
-	ref, err := repo.read(ctx, "symbolic-ref", "refs/remotes/origin/HEAD")
-	if err != nil || !strings.HasPrefix(ref, "refs/remotes/origin/") {
-		return repo, errors.New("cannot determine the default branch from origin/HEAD")
+	return openGitRepositoryWithRemote(ctx, path, "origin")
+}
+
+func openGitRepositoryWithRemote(ctx context.Context, path, remote string) (gitRepository, error) {
+	repo := gitRepository{path: path, remote: remote}
+	prefix := "refs/remotes/" + remote + "/"
+	ref, err := repo.read(ctx, "symbolic-ref", prefix+"HEAD")
+	if err != nil || !strings.HasPrefix(ref, prefix) {
+		return repo, fmt.Errorf("cannot determine the default branch from %s/HEAD", remote)
 	}
 	repo.defaultRef = strings.TrimSpace(ref)
 	tip, err := repo.read(ctx, "rev-parse", "--verify", repo.defaultRef+"^{commit}")
@@ -126,7 +131,11 @@ func (r gitRepository) worktrees(ctx context.Context) ([]gitWorktree, error) {
 }
 
 func (r gitRepository) branches(ctx context.Context) ([]gitBranch, error) {
-	raw, err := r.read(ctx, "for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads/")
+	return r.refs(ctx, "refs/heads/")
+}
+
+func (r gitRepository) refs(ctx context.Context, prefix ...string) ([]gitBranch, error) {
+	raw, err := r.read(ctx, append([]string{"for-each-ref", "--sort=refname", "--format=%(refname)%00%(objectname)"}, prefix...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +351,7 @@ func (u worktreeUse) blocks(tree gitWorktree) string {
 }
 
 func (r gitRepository) defaultUnchanged(ctx context.Context) bool {
-	fresh, err := openGitRepository(ctx, r.path)
+	fresh, err := openGitRepositoryWithRemote(ctx, r.path, r.remote)
 	return err == nil && fresh.defaultRef == r.defaultRef && fresh.mainTip == r.mainTip
 }
 

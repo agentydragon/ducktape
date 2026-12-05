@@ -178,7 +178,7 @@ func TestRepoCachePrunesBeforeAndAfterOutputBaseCleanup(t *testing.T) {
 			return removeBase(ctx, finding, absentHost)
 		},
 	}
-	err := runCleanup(ctx, locations, 1, true, operations, report, nil, &plan)
+	err := runCleanup(ctx, locations, 1, true, operations, report, nil, &plan, nil)
 	if err != nil || ctx.Err() != nil {
 		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
 	}

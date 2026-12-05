@@ -34,22 +34,23 @@ func (r reportRow) scanned() int {
 }
 
 type baseReport struct {
-	out         io.Writer
-	progressOut io.Writer
-	log         *slog.Logger
-	logPath     string
-	total       int
-	verdicts    map[verdict]int
-	removals    map[removalStatus]int
-	filesystems []filesystemUsage
-	showAll     bool
-	sizes       bool
-	prune       bool
-	live        *terminalProgress
-	showBases   bool
-	rows        map[itemKind]reportRow
-	checkingPRs bool
-	warnings    []string
+	out                 io.Writer
+	progressOut         io.Writer
+	log                 *slog.Logger
+	logPath             string
+	total               int
+	verdicts            map[verdict]int
+	removals            map[removalStatus]int
+	filesystems         []filesystemUsage
+	showAll             bool
+	sizes               bool
+	prune               bool
+	live                *terminalProgress
+	showBases           bool
+	rows                map[itemKind]reportRow
+	checkingPRs         int
+	deleteForeignClones bool
+	warnings            []string
 }
 
 func newReport(out, progress io.Writer, prune, showAll, sizes bool, locations []baseLocation) *baseReport {
@@ -284,7 +285,8 @@ func (r *baseReport) failures() int {
 func (r *baseReport) tracksSpace() bool {
 	_, worktrees := r.rows[gitWorktrees]
 	_, cache := r.rows[repoCacheEntries]
-	return r.showBases || worktrees || cache
+	_, clones := r.rows[gitForeignClones]
+	return r.showBases || worktrees || cache || clones
 }
 
 func (r *baseReport) finish(interrupted bool) {
@@ -318,7 +320,7 @@ func (r *baseReport) finish(interrupted bool) {
 			fmt.Fprintln(r.out, r.cleanupSummary())
 		}
 	}
-	for _, kind := range []itemKind{gitWorktrees, gitBranches, repoCacheEntries} {
+	for _, kind := range []itemKind{gitWorktrees, gitBranches, gitForeignClones, repoCacheEntries} {
 		if row, ok := r.rows[kind]; ok {
 			fmt.Fprintf(r.out, "%s %d/%d inspected · %d eligible · %d kept · %d review",
 				kind, row.scanned(), row.total, row.verdicts[candidate], row.verdicts[keep], row.verdicts[review])
@@ -339,6 +341,9 @@ func (r *baseReport) finish(interrupted bool) {
 }
 
 func (r *baseReport) printDetails() {
+	if r.rows[gitForeignClones].verdicts[candidate] > 0 && !r.deleteForeignClones {
+		fmt.Fprintln(r.out, "Use --prune --delete-foreign-clones to remove eligible independent clones.")
+	}
 	for _, warning := range r.warnings {
 		fmt.Fprintln(r.out, warning)
 	}

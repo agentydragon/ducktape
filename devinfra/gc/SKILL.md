@@ -158,6 +158,17 @@ Branch deletion requires an explicit `--prune` and is never implied by the dry s
 cross-check uses `GITHUB_TOKEN` or `gh auth token`; `--no-prs` classifies on git signals
 alone (so squash-merges the API would have confirmed fall to REVIEW).
 
+## Independent clones
+
+The default scan reports other clones of the same project discovered through Bazel workspace
+metadata. Run `workspace-gc all --prune --delete-foreign-clones` to remove eligible clones.
+Both flags are required.
+
+The Go CLI checks the primary checkout, linked worktrees, and local refs before removing a
+clone. It keeps clones with unlanded work on unchecked-out branches, stashes, or other
+unshared local refs. Removing an eligible clone can make its output bases and their cache
+entries eligible in the same run.
+
 ## Bazel Output Bases
 
 `workspace-gc bazel-bases` classifies each base; interpret it literally:

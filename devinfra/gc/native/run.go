@@ -66,7 +66,7 @@ func removeBases(ctx context.Context, jobs <-chan baseFinding, workers int, remo
 
 func runCleanup(
 	ctx context.Context, locations []baseLocation, workers int, prune bool, operations baseOperations,
-	report *baseReport, gitEvents <-chan any, cache *repoCachePlan,
+	report *baseReport, gitEvents <-chan any, cache *repoCachePlan, cloneBases chan baseFinding,
 ) error {
 	findings := scanBases(ctx, locations, workers, operations.inspect)
 	var jobs chan baseFinding
@@ -93,25 +93,29 @@ func runCleanup(
 	}
 	done := ctx.Done()
 	var waiting []baseFinding
-	waitingForWorktree := map[string][]baseFinding{}
-	freedWorktrees := map[string]bool{}
+	waitingForWorkspace := map[string][]baseFinding{}
+	removedWorkspaces := map[string]string{}
 	var cleanupErr error
-	releaseBases := func(path string) {
-		freedWorktrees[path] = true
-		for _, base := range waitingForWorktree[path] {
-			base.verdict, base.reason = candidate, "eligible after worktree cleanup"
+	releaseBases := func(path, reason string) {
+		removedWorkspaces[path] = reason
+		for _, base := range waitingForWorkspace[path] {
+			base.verdict, base.reason = candidate, reason
 			report.verdicts[keep]--
 			report.inspected(ctx, base)
 			if prune && ctx.Err() == nil {
 				waiting = append(waiting, base)
 			}
 		}
-		delete(waitingForWorktree, path)
+		delete(waitingForWorkspace, path)
 	}
 	update := time.NewTicker(250 * time.Millisecond)
 	defer update.Stop()
 
 	for findings != nil || results != nil || gitEvents != nil || cacheEvents != nil {
+		if findings == nil && cloneBases != nil {
+			close(cloneBases)
+			cloneBases = nil
+		}
 		if findings == nil && gitEvents == nil && len(waiting) == 0 && jobs != nil {
 			close(jobs)
 			jobs = nil
@@ -136,11 +140,14 @@ func runCleanup(
 				findings = nil
 				continue
 			}
+			if cloneBases != nil && finding.workspace != "" {
+				cloneBases <- finding
+			}
 			if finding.waitsForWorkspace {
-				if freedWorktrees[finding.workspace] {
-					finding.verdict, finding.reason = candidate, "eligible after worktree cleanup"
+				if reason := removedWorkspaces[finding.workspace]; reason != "" {
+					finding.verdict, finding.reason = candidate, reason
 				} else if gitEvents != nil {
-					waitingForWorktree[finding.workspace] = append(waitingForWorktree[finding.workspace], finding)
+					waitingForWorkspace[finding.workspace] = append(waitingForWorkspace[finding.workspace], finding)
 				}
 			}
 			report.inspected(ctx, finding)
@@ -156,17 +163,23 @@ func runCleanup(
 			case gitInventory:
 				report.addGitInventory(item)
 			case gitCheckingPRs:
-				report.checkingPRs = item.active
+				if item.active {
+					report.checkingPRs++
+				} else {
+					report.checkingPRs--
+				}
 			case gitFinding:
 				report.gitInspected(item)
 				if !prune && item.kind == gitWorktrees && item.verdict == candidate {
-					releaseBases(item.item)
+					releaseBases(item.item, "eligible after worktree cleanup")
 				}
 			case gitOutcome:
 				report.gitFinished(item)
 				if item.kind == gitWorktrees && item.status == removed {
-					releaseBases(item.item)
+					releaseBases(item.item, "eligible after worktree cleanup")
 				}
+			case gitRemovedCloneWorkspace:
+				releaseBases(string(item), "eligible after independent clone cleanup")
 			case gitProblem:
 				report.log.Warn("Git cleanup", "error", item.err)
 				if item.fatal {

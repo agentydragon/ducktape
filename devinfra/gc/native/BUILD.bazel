@@ -5,6 +5,7 @@ go_library(
     name = "native_lib",
     srcs = [
         "bazel_bases.go",
+        "foreign_clones.go",
         "git.go",
         "git_run.go",
         "github.go",
@@ -49,6 +50,7 @@ go_test(
     name = "native_test",
     srcs = [
         "bazel_bases_test.go",
+        "foreign_clones_test.go",
         "git_test.go",
         "repo_cache_test.go",
     ],
