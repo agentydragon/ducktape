@@ -58,7 +58,8 @@ class _Templates:
     kind: CrdAdmission
 
     async def create(self, name: str, spec: dict[str, Any]) -> dict[str, Any]:
-        return (await self.kind.create(name, {"forProvider": spec}))["spec"]["forProvider"]
+        created: dict[str, Any] = (await self.kind.create(name, {"forProvider": spec}))["spec"]["forProvider"]
+        return created
 
     async def check(self, name: str, spec: dict[str, Any], valid: bool) -> dict[str, Any] | None:
         created = await _create(self.kind, name, {"forProvider": spec}, valid)
@@ -66,10 +67,10 @@ class _Templates:
 
 
 @pytest.fixture
-def environment_template_crd() -> dict[str, Any]:
-    crd: dict[str, Any] = yaml.safe_load(
-        Path(Runfiles.CreateOrRaise().Rlocation(_ENVIRONMENT_TEMPLATE_CRD)).read_text()
-    )
+def environment_template_crd(runfiles: Runfiles) -> dict[str, Any]:
+    path = runfiles.Rlocation(_ENVIRONMENT_TEMPLATE_CRD)
+    assert path is not None
+    crd: dict[str, Any] = yaml.safe_load(Path(path).read_text())
     return crd
 
 
