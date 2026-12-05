@@ -8,7 +8,7 @@ use analysis::facts::statement_facts::StructuralChunkSourceFacts;
 use analysis_projection::{self, AnalysisProjection, AnalysisSpec, ChunkGraphInputs};
 use analysis_vocabulary::execution_evidence::SourceLocator;
 use analysis_vocabulary::inputs::{AnalysisAssumptions, SourceDeclaration};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use artifact::{
     ChunkBundle, JsFile, ensure_commuting_statements_materialize, export_policies,
     normalized_chunk_ids, prune_artifact_to_chunk_ids,
@@ -141,18 +141,10 @@ pub fn project_analysis(
     if spec.materialize_logical_modules.prune_other_chunks {
         prune_artifact_to_chunk_ids(&mut artifact, &chunk_ids);
     }
-    let inputs = chunk_ids
-        .iter()
-        .map(|chunk_id| {
-            FrontendChunkInput::from_bundle(
-                &artifact,
-                chunk_id,
-                spec.materialize_logical_modules.file.as_deref(),
-            )
-        })
-        .collect::<Result<Vec<_>>>()?;
     let frontend = elaborate(
-        inputs,
+        &artifact,
+        &chunk_ids,
+        spec.materialize_logical_modules.file.as_deref(),
         FrontendSpecInputs {
             logical_modules: &spec.logical_modules,
             placement_chunks: BTreeSet::new(),
@@ -171,20 +163,21 @@ pub fn project_analysis(
     complete_analysis_spec(base, &frontend.projection)
 }
 
+/// `file` overrides each chunk's runtime entry in `prepared_artifact`.
 pub fn elaborate<'a>(
-    inputs: Vec<FrontendChunkInput<'a>>,
+    prepared_artifact: &'a ChunkBundle,
+    chunk_ids: &'a [String],
+    file: Option<&str>,
     spec: FrontendSpecInputs<'a>,
 ) -> Result<FrontendElaboration<'a>> {
-    let prepared_artifact = inputs
-        .first()
-        .map(|input| input.artifact)
-        .context("frontend elaboration requires at least one chunk")?;
     ensure!(
-        inputs
-            .iter()
-            .all(|input| std::ptr::eq(input.artifact, prepared_artifact)),
-        "frontend elaboration inputs must share one prepared artifact"
+        !chunk_ids.is_empty(),
+        "frontend elaboration requires at least one chunk"
     );
+    let inputs = chunk_ids
+        .iter()
+        .map(|chunk_id| FrontendChunkInput::from_bundle(prepared_artifact, chunk_id, file))
+        .collect::<Result<Vec<_>>>()?;
     let solved = solve_selectors(
         inputs,
         spec.logical_modules,
