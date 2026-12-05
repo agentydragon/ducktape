@@ -120,16 +120,11 @@ class SandboxCluster:
             k8s_client.V1Pod(
                 metadata=k8s_client.V1ObjectMeta(
                     name=self.name,
-                    labels={_RUNNER_CREDENTIAL_LABEL: credential_id},
-                    owner_references=[
-                        k8s_client.V1OwnerReference(
-                            api_version=sandbox_resource.SANDBOX_API_VERSION,
-                            kind=sandbox_resource.SANDBOX_KIND,
-                            name=self.name,
-                            uid=self.uid,
-                            controller=True,
-                        )
-                    ],
+                    labels={
+                        _RUNNER_CREDENTIAL_LABEL: credential_id,
+                        sandbox_resource.SANDBOX_LABEL: self.name,
+                        sandbox_resource.SANDBOX_UID_LABEL: self.uid,
+                    },
                 ),
                 spec=k8s_client.V1PodSpec(
                     service_account_name=self.name,
@@ -206,16 +201,11 @@ async def sandbox_cluster(
         k8s_client.V1Pod(
             metadata=k8s_client.V1ObjectMeta(
                 name=name,
-                labels={_RUNNER_CREDENTIAL_LABEL: _RUNNER_CREDENTIAL_ID},
-                owner_references=[
-                    k8s_client.V1OwnerReference(
-                        api_version=sandbox_resource.SANDBOX_API_VERSION,
-                        kind=sandbox_resource.SANDBOX_KIND,
-                        name=name,
-                        uid=uid,
-                        controller=True,
-                    )
-                ],
+                labels={
+                    _RUNNER_CREDENTIAL_LABEL: _RUNNER_CREDENTIAL_ID,
+                    sandbox_resource.SANDBOX_LABEL: name,
+                    sandbox_resource.SANDBOX_UID_LABEL: uid,
+                },
             ),
             spec=k8s_client.V1PodSpec(
                 service_account_name=name,

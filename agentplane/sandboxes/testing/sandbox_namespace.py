@@ -130,8 +130,8 @@ class SandboxNamespace:
         return str(pod.metadata.uid)
 
     async def runner(self, name: str) -> tuple[dict[str, Any], k8s_client.V1Pod]:
-        """A Ready Sandbox and the running, ready Pod it controls, as its controller leaves them. The Pod runs as
-        the Sandbox's ServiceAccount."""
+        """A Ready Sandbox and the running, ready Pod labelled as its, as its controller leaves them. The Pod runs
+        as the Sandbox's ServiceAccount."""
         owner = await self._create(
             sandbox_resource.SANDBOXES_PLURAL,
             sandbox_resource.SANDBOX_KIND,
@@ -143,15 +143,10 @@ class SandboxNamespace:
             k8s_client.V1Pod(
                 metadata=k8s_client.V1ObjectMeta(
                     name=name,
-                    owner_references=[
-                        k8s_client.V1OwnerReference(
-                            api_version=sandbox_resource.SANDBOX_API_VERSION,
-                            kind=sandbox_resource.SANDBOX_KIND,
-                            name=name,
-                            uid=owner["metadata"]["uid"],
-                            controller=True,
-                        )
-                    ],
+                    labels={
+                        sandbox_resource.SANDBOX_LABEL: name,
+                        sandbox_resource.SANDBOX_UID_LABEL: owner["metadata"]["uid"],
+                    },
                 ),
                 spec=k8s_client.V1PodSpec(
                     containers=[k8s_client.V1Container(name="environment-runtime", image=RUNNER_IMAGE)],
