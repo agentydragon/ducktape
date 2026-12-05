@@ -510,6 +510,25 @@ theorem throwsAt_quiet_segment {n : Nat} {pre a b suffix : List LinkedUnit} (s :
   simp only [dropA, dropB, false_or]
   exact exists_congr fun u => and_congr_left fun _ => ok t u
 
+/-- Two segments with the same normal completions, both of which complete
+after `pre`, stop with the same effects in any suffix. -/
+theorem stopsAt_complete_segment {n : Nat} {pre a b suffix : List LinkedUnit} (s : State W)
+    (doneA : ∀ t, runUnits n pre s = .ok () t → ∃ u, runUnits n a t = .ok () u)
+    (doneB : ∀ t, runUnits n pre s = .ok () t → ∃ u, runUnits n b t = .ok () u)
+    (ok : ∀ (t u : State W), runUnits n a t = .ok () u ↔ runUnits n b t = .ok () u)
+    (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
+    StopsAt n (pre ++ a ++ suffix) s out world view ↔
+      StopsAt n (pre ++ b ++ suffix) s out world view := by
+  rw [List.append_assoc, List.append_assoc, stopsAt_append, stopsAt_append]
+  refine or_congr Iff.rfl (exists_congr fun t => and_congr_right fun ht => ?_)
+  have dropA : ¬ StopsAt n a t out world view := fun ⟨_, u, run, _⟩ => by
+    obtain ⟨u', h⟩ := doneA t ht; rw [h] at run; cases run
+  have dropB : ¬ StopsAt n b t out world view := fun ⟨_, u, run, _⟩ => by
+    obtain ⟨u', h⟩ := doneB t ht; rw [h] at run; cases run
+  rw [stopsAt_append, stopsAt_append]
+  simp only [dropA, dropB, false_or]
+  exact exists_congr fun u => and_congr_left fun _ => ok t u
+
 theorem region_reset {s : State W} (h : s.region = 0) (r : Nat) :
     ({ ({ s with region := r } : State W) with region := 0 } : State W) = s := by
   cases s

@@ -58,9 +58,8 @@ for (const [label, input, units] of [
   test(`move ${label}`, () => {
     const { entry, out, verdict } = split(input, units, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
-    // Rotating the group relates normal endings and throws only: a rotated unit's
-    // local frame says nothing about a run that stops.
-    assert.equal(verdict.guarantee, "endings");
+    // Every rotated unit completes, so the rotation also relates runs that stop.
+    assert.equal(verdict.guarantee, "up-to-stop");
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
   });
 }
