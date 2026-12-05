@@ -59,6 +59,14 @@ class RetiredSnapshot extends FetchError {
   }
 }
 
+// Electric's snapshot retry wrapper does not receive the shape signal. A typed 4xx ends its retry
+// loop when our fetch is aborted; the subset caller receives the original abort reason instead.
+class ClosedSnapshot extends FetchError {
+  constructor(url: string) {
+    super(412, undefined, undefined, {}, url, "Snapshot was closed");
+  }
+}
+
 /**
  * One Electric shape, from now or from a `ShapePosition`: its rows arrive as subsets of it, and as
  * its live changes, followed over SSE. Electric's client long-polls a shape instead once three SSE
@@ -75,7 +83,15 @@ export class Shape {
   #opened: Promise<unknown> | null;
   #retrying = false;
   #position: ShapePosition | null;
-  #retirement: { promise: Promise<void>; resolve: () => void; reject: (error: unknown) => void } | null = null;
+  #retirement: {
+    promise: Promise<void>;
+    resolve: () => void;
+    reject: (error: unknown) => void;
+    refreshing: boolean;
+    visibilityInterrupted: boolean;
+    interruptions: number;
+  } | null = null;
+  #snapshots = 0;
 
   constructor(
     url: string,
@@ -123,6 +139,7 @@ export class Shape {
         }
       }
     });
+    document.addEventListener("visibilitychange", this.#resumeRetirement);
   }
 
   /**
@@ -152,17 +169,19 @@ export class Shape {
    */
   async #attempt(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     // Electric's subset requests omit the shape signal, including retries after close.
+    const url = input instanceof Request ? input.url : String(input);
+    if (this.closed && init?.method === "POST") throw new ClosedSnapshot(url);
     const signal = init?.signal ? AbortSignal.any([this.#abort.signal, init.signal]) : this.#abort.signal;
     signal.throwIfAborted();
     let response: Response;
     try {
       response = await keepingOffset(input, { ...init, signal });
     } catch (error) {
+      if (this.closed && init?.method === "POST") throw new ClosedSnapshot(url);
       if (!signal.aborted) this.#attempted(displayableError(error));
       throw error;
     }
     if (init?.method === "POST" && response.status === 409) {
-      const url = input instanceof Request ? input.url : String(input);
       throw new RetiredSnapshot(new URL(url).searchParams.get("handle"), url);
     }
     this.#attempted(response.status >= 500 || response.status === 429 ? `HTTP ${response.status}` : null);
@@ -185,19 +204,27 @@ export class Shape {
     // TRACKED in #8544: Electric 1.5.28 can count a same-offset fetch before requestSnapshot's
     // pause aborts it, so valid subset reads may trip the fast-loop guard. Recheck after an
     // upstream client fix is released.
+    if (this.#retirement) await this.#retirement.promise;
+    this.#abort.signal.throwIfAborted();
     const opened = this.#opened;
+    this.#snapshots++;
     const request =
       opened === null ? this.#stream.requestSnapshot(params) : opened.then(() => this.#stream.requestSnapshot(params));
     // A failed first subset reaches its own caller; the ones after it still go.
     this.#opened ??= request.catch(() => undefined);
-    let data: Awaited<typeof request>["data"];
+    let data: Awaited<typeof request>["data"] = [];
+    let retirement: Promise<void> | null = null;
+    let retry = false;
     try {
       ({ data } = await request);
     } catch (error) {
+      if (error instanceof ClosedSnapshot) throw this.#abort.signal.reason;
       if (!(error instanceof RetiredSnapshot)) throw error;
+      this.#abort.signal.throwIfAborted();
       if (error.handle === null || attempts >= 5) {
         throw new FetchError(409, undefined, undefined, {}, error.url, "Snapshot shape could not be resumed");
       }
+      retry = true;
       if (error.handle === this.#stream.shapeHandle) {
         if (!this.#retirement) {
           let resolve!: () => void;
@@ -206,31 +233,58 @@ export class Shape {
             resolve = yes;
             reject = no;
           });
-          this.#retirement = { promise, resolve, reject };
+          this.#retirement = {
+            promise,
+            resolve,
+            reject,
+            refreshing: false,
+            visibilityInterrupted: false,
+            interruptions: 0,
+          };
         }
-        const retirement = this.#retirement;
-        void this.#stream.forceDisconnectAndRefresh().then(
-          () => {
-            // The stream may have accepted this handle, for example if a 409 was transient.
-            if (this.#retirement === retirement) {
-              this.#retirement = null;
-              retirement.resolve();
-            }
-          },
-          (error: unknown) => {
-            if (this.#retirement === retirement) {
-              this.#retirement = null;
-              retirement.reject(error);
-            }
-          }
-        );
-        await retirement.promise;
+        retirement = this.#retirement.promise;
       }
+    } finally {
+      this.#snapshots--;
+      this.#resumeRetirement();
+    }
+    if (retry) {
+      if (retirement) await retirement;
       return this.#subset(params, attempts + 1);
     }
     this.#position = this.#reached() ?? this.#position;
     return data.map((message) => message.value);
   }
+
+  // A snapshot or a hidden tab may still hold Electric's pause lock. Let all in-flight subsets
+  // finish before refreshing, and wait until a hidden tab becomes visible again.
+  #resumeRetirement = (): void => {
+    const retirement = this.#retirement;
+    if (retirement?.refreshing && this.#stream.isPaused()) retirement.visibilityInterrupted = true;
+    if (!retirement || retirement.refreshing || this.#snapshots !== 0 || this.#stream.isPaused() || this.closed) return;
+    retirement.refreshing = true;
+    void this.#stream.forceDisconnectAndRefresh().then(
+      () => {
+        // The stream may have accepted this handle, for example if a 409 was transient.
+        if (this.#retirement === retirement) {
+          this.#retirement = null;
+          retirement.resolve();
+        }
+      },
+      (error: unknown) => {
+        if (this.#retirement === retirement) {
+          if (retirement.visibilityInterrupted || (error === undefined && retirement.interruptions++ < 5)) {
+            retirement.visibilityInterrupted = false;
+            retirement.refreshing = false;
+            this.#resumeRetirement();
+            return;
+          }
+          this.#retirement = null;
+          retirement.reject(error ?? new Error("Electric stream repeatedly interrupted recovery"));
+        }
+      }
+    );
+  };
 
   get closed(): boolean {
     return this.#abort.signal.aborted;
@@ -238,6 +292,7 @@ export class Shape {
 
   close(): void {
     this.#attempted(null);
+    document.removeEventListener("visibilitychange", this.#resumeRetirement);
     this.#retirement?.reject(new DOMException("Shape closed", "AbortError"));
     this.#retirement = null;
     this.#abort.abort();
