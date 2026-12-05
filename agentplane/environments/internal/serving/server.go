@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
@@ -52,7 +53,11 @@ type Server struct {
 // New validates local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's leader-scoped caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
-func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *sandboxclaims.Owner, inspector requester.Inspector) (*Server, error) {
+// records receives each Sandbox the service writes; nil while the record store is off.
+func New(
+	c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient,
+	identities *identitycache.Cache, claims *sandboxclaims.Owner, inspector requester.Inspector, records *recordstore.Store,
+) (*Server, error) {
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
 	}
@@ -89,6 +94,7 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 		},
 		WakeServiceCallers:     c.WakeServiceCallers,
 		OperatorServiceCallers: c.ServiceOperators,
+		Records:                records,
 	})
 	if err != nil {
 		return nil, err
@@ -101,7 +107,7 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 		}
 	}
 	serviceOptions := environmentservice.Options{
-		Claims: claims, WorkloadInspector: inspector,
+		Claims: claims, Records: records, WorkloadInspector: inspector,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
 		ServiceLaunchers: sets.New(c.ServiceLaunchers...), WakeExecutors: sets.New(c.WakeExecutors...),
 	}

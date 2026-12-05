@@ -111,10 +111,13 @@ on `:8081`, and replicas elect a leader by a Lease in the namespace.
 
 With the optional `record_store` block, every replica migrates the Environments PostgreSQL database
 (URL in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. The leader then copies each
-Sandbox in the namespace into `sandbox_record`, one row per UID holding the whole object without its
-resource version, and removes the row when the Sandbox is gone. A sweep at startup and every
-`sweep_interval_s` drops rows of Sandboxes deleted while no replica led. The custom resources stay
-the authority, and nothing reads the rows yet.
+Sandbox in the namespace into `sandbox_record`, one row per name holding the whole object and, in its
+own column, its resource version; it removes the row once the API server no longer has the name. A
+row takes only a newer resource version (they compare as integers, KEP-5504), so a late copy never
+replaces a newer one. EnvironmentService and resume also write each Sandbox they create or change
+through to its row before answering; a failed write-through is logged and left to the leader. A sweep
+at startup and every `sweep_interval_s` drops rows of Sandboxes deleted while no replica led. The
+custom resources stay the authority, and nothing reads the rows yet.
 
 ## Design notes
 

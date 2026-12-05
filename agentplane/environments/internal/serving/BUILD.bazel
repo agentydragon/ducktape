@@ -13,6 +13,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/serving",
     deps = [
         "//agentplane/environments/access",
+        "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/resume",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service",

@@ -17,7 +17,8 @@ import (
 type Mirror struct {
 	// Client reads the manager's cache, which drives reconciles.
 	Client client.Reader
-	// Objects reads the API server: the sweep's listing must not lag a Sandbox the cache has not seen yet.
+	// Objects reads the API server: neither the sweep's listing nor a removal may lag a Sandbox the cache has not
+	// seen yet.
 	Objects   client.Reader
 	Store     *Store
 	Namespace string
@@ -29,7 +30,8 @@ func (m *Mirror) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.Resu
 	var sandbox sandboxapi.Sandbox
 	err := m.Client.Get(ctx, request.NamespacedName, &sandbox)
 	if apierrors.IsNotFound(err) {
-		return ctrl.Result{}, m.Store.Remove(ctx, request.NamespacedName)
+		// The cache can lag a Sandbox created again under this name, whose create wrote its row through.
+		return ctrl.Result{}, m.Store.current(ctx, m.Objects, request.NamespacedName, m.Store.Put)
 	}
 	if err != nil {
 		return ctrl.Result{}, err
