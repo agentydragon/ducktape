@@ -77,10 +77,8 @@ js_test(
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean/approaches/operations:native_js_fixtures",
         "//devinfra/js/debundle/lean/integration/library_splits:native_js_fixtures",
-        "//devinfra/js/debundle/lean/translation:annotated_estree",
         "//devinfra/js/debundle/lean/translation:native_js_fixtures",
         "//devinfra/js/debundle/lean/translation:parser",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
     ] + glob(["testdata/*.mjs.txt"]),
     entry_point = "differential_test.mjs",
     env = {

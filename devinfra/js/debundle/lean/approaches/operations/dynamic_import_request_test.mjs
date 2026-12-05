@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -112,3 +112,46 @@ for (const [name, entry, move, refusal] of [
     assert.equal(existsSync(out), false);
   });
 }
+
+test("move and rename a binding captured only by dynamic import options", async () => {
+  const input = path.join(tmp, "import-options-input");
+  mkdirSync(input);
+  const entry = path.join(input, "entry.mjs");
+  const operations = path.join(input, "operations.json");
+  const payload = path.join(input, "payload.json");
+  writeFileSync(
+    entry,
+    `const format = "json";
+export function load() {
+  return import("./payload.json", { with: { type: format } });
+}
+`
+  );
+  writeFileSync(payload, '{"marker":"json payload"}');
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      { source: "entry.mjs", target: "options.mjs", units: [0] },
+      { op: "rename", module: "options.mjs", binding: "format", to: "jsonType" },
+    ])
+  );
+
+  const { load } = await import(pathToFileURL(entry));
+  const expected = (await load()).default;
+  assert.deepEqual(expected, { marker: "json payload" });
+
+  for (const frontend of ["acorn", "native"]) {
+    const out = path.join(tmp, `import-options-${frontend}`);
+    const result = spawnSync(process.env.OPERATIONS, [entry, operations, out], {
+      encoding: "utf8",
+      env: { ...process.env, SPLIT_PROOF_JS_FRONTEND: frontend },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "options.mjs"]);
+    copyFileSync(payload, path.join(out, "payload.json"));
+    const emitted = path.join(out, "entry.mjs");
+    assert.match(readFileSync(emitted, "utf8"), /type: jsonType/);
+    const { load: loadEmitted } = await import(pathToFileURL(emitted));
+    assert.deepEqual((await loadEmitted()).default, expected);
+  }
+});

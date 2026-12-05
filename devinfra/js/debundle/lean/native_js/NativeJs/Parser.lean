@@ -358,7 +358,7 @@ private partial def prefixExpr : P (Expr × Bool) := do
   return (left, false)
 
 private partial def leftHand (calls : Bool) : P Expr := do
-  let base ← primary
+  let base ← primary calls
   let result ← suffixes base calls
   return closeChain result
 
@@ -408,7 +408,7 @@ private partial def arguments : P (Array Element) :=
         if ← eat ")" then break
     return args
 
-private partial def primary : P Expr := do
+private partial def primary (calls : Bool) : P Expr := do
   let t ← look true
   match t.kind with
   | .literal l =>
@@ -426,7 +426,7 @@ private partial def primary : P Expr := do
       discard take
       let next ← look
       let goal := (← get).goal
-      if !(if atToken next "(" then goal.superCall
+      if !(if atToken next "(" then calls && goal.superCall
            else (atToken next "." || atToken next "[") && goal.superProperty) then
         failAt t "super outside an allowed member access or constructor call"
       return .super
@@ -440,6 +440,7 @@ private partial def primary : P Expr := do
       if ← eat "." then
         need "meta"
         return .metaProperty { name := "import" } { name := "meta" }
+      unless calls do failAt t "dynamic import in a new-expression callee"
       need "("
       let argumentStart ← look
       let arg ← withGoal (fun g => { g with inOperator := true }) (expr 2)

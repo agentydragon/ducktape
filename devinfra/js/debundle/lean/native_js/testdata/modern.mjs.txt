@@ -24,3 +24,6 @@ export { object as example, object as "second name" };
 export async function* values(iterable) {
   for await (const value of iterable) yield value;
 }
+export const build = () => new import.meta.factory();
+export const construct = () => new (import("./loader.js"))();
+export class Factory extends Base { make() { return new super.factory(); } }

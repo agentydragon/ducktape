@@ -5,20 +5,13 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import { dumpParsed } from "../translation/annotated_estree.mjs";
-import { acorn, eslintScope } from "../translation/parser.mjs";
-import { parseModule } from "../translation/scope_metadata.mjs";
+import { dump } from "../translation/parser.mjs";
 
 const native = process.env.NATIVE_JS;
 assert.ok(native, "NATIVE_JS must point to the native parser executable");
 
 function referenceProgram(source) {
-  // eslint-scope's default traversal visits only the source of dynamic import(). Its option
-  // expression also evaluates in the surrounding scope and can read or write bindings.
-  const parsed = parseModule(source, acorn.parse, eslintScope, {
-    childVisitorKeys: { ImportExpression: ["source", "options"] },
-  });
-  const program = dumpParsed(parsed, { includeOpaqueCaptures: true });
+  const program = dump(source, { includeOpaqueCaptures: true });
   // module_io also retains the interpreter line in the typed Program.
   if (source.startsWith("#!")) program.hashbang = source.split(/[\r\n\u2028\u2029]/, 1)[0];
   return program;
@@ -163,6 +156,9 @@ const invalid = new Map([
   ["duplicate-private-name", "class C { #slot; #slot; }"],
   ["class-field-arguments", "class C { value = arguments; }"],
   ["top-level-new-target", "const target = new.target;"],
+  ["new-import-call", 'new import("./loader.js");'],
+  ["new-import-member", 'new import("./loader.js").factory();'],
+  ["new-super-call", "class Derived extends Base { constructor() { new super(); } }"],
   ["top-level-super", "super.property;"],
   ["super-call-in-base-constructor", "class C { constructor() { super(); } }"],
 ]);
