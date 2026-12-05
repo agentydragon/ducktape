@@ -132,6 +132,10 @@ notice arrives, and every recorded Sandbox when the LISTEN connection drops or r
 KubeVirt objects stay informer reads. A replica is not ready while that connection is down. Mutations
 still read the API server, whose `resourceVersion` their optimistic writes need.
 
+The record store also holds `environment_template` rows, written through EnvironmentService's
+template RPCs by the services in `environment_service.template_writers`
+([service README](internal/service/README.md)). Nothing reads them yet.
+
 ## Design notes
 
 - **A finalizer on every Sandbox**, unlike the Policy Controller: the seal, the Pod or VM and the

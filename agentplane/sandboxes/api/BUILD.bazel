@@ -8,6 +8,7 @@ go_library(
         "doc.go",
         "sandbox_name.go",
         "scheme.go",
+        "template_validation.go",
         "types.go",
         ":deepcopy",
     ],

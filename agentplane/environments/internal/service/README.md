@@ -70,6 +70,16 @@ the requester whose delivery waits (a live Identity or a service SPIFFE ID) and 
 the executor reserved budget to advance. The requester's automatic-wake policy applies, never the
 executor's own grants, and the write happens only at that generation. It has no HTTP facade.
 
+`GetEnvironmentTemplate`, `CreateEnvironmentTemplate`, `UpdateEnvironmentTemplate` and
+`DeleteEnvironmentTemplate` admit only exact service SVIDs in `template_writers`, such as the
+Crossplane provider applying template declarations. They keep templates in the record store under
+unique names; the store assigns each template a UID. A create may carry an idempotency key: a retry
+with the same spec returns the template it made, and a key whose template is gone stays spent.
+Update and delete name the UID and fail `FAILED_PRECONDITION` once the name holds another template.
+Specs decode strictly into `SandboxTemplateSpec` and must pass the controller's own template checks.
+No reader uses these rows yet: Sandboxes still start from the `SandboxTemplate` custom resources.
+They have no HTTP facade.
+
 Call `EnvironmentService.ResumeEnvironment` explicitly, then observe the same target again.
 `REQUESTED` confirms acceptance of desired running state, not readiness; no Session or input is
 opened or replayed. Reconcile an uncertain reply before taking another action. The

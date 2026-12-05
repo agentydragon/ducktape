@@ -500,22 +500,24 @@ func (r *Reconciler) template(ctx context.Context, sandbox *sandboxapi.Sandbox) 
 		}
 		return nil, nil, err
 	}
-	count := 0
-	for _, set := range []bool{template.Spec.Pod != nil, template.Spec.VM != nil, template.Spec.Firecracker != nil} {
-		if set {
-			count++
-		}
-	}
-	if count != 1 {
-		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s must set exactly one of pod, vm and firecracker", template.Name)}, nil
-	}
-	if blocked := validateStateVolume(&template); blocked != nil {
-		return nil, blocked, nil
-	}
-	if blocked := validateWorkspace(&template); blocked != nil {
+	if blocked := validTemplate(&template); blocked != nil {
 		return nil, blocked, nil
 	}
 	return &template, nil, nil
+}
+
+// validTemplate is the condition a template that cannot start a Sandbox holds it in, or nil.
+func validTemplate(template *sandboxapi.SandboxTemplate) *unready {
+	err := sandboxapi.ValidateTemplateSpec(&template.Spec)
+	var layout *sandboxapi.VolumeLayoutError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &layout):
+		return layoutMismatch(layout.Message)
+	default:
+		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s: %s", template.Name, err)}
+	}
 }
 
 // converge starts a Pod or VM for a Sandbox that is to run and has none, unless gate says why not
@@ -652,10 +654,7 @@ func renderedSpec(spec any) string {
 // namespace's default account with no ServiceAccount token mounted: the template's own projections,
 // such as its egress sidecar's, are all it gets.
 func render(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, credential requester.Issued) (*corev1.Pod, *unready) {
-	if blocked := validateStateVolume(template); blocked != nil {
-		return nil, blocked
-	}
-	if blocked := validateWorkspace(template); blocked != nil {
+	if blocked := validTemplate(template); blocked != nil {
 		return nil, blocked
 	}
 	var podTemplate *corev1.PodTemplateSpec

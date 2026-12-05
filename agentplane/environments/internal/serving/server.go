@@ -118,6 +118,7 @@ func New(
 		Claims: claims, Records: records, ServeRecords: serveRecords, WorkloadInspector: inspector,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
 		ServiceLaunchers: sets.New(c.ServiceLaunchers...), WakeExecutors: sets.New(c.WakeExecutors...),
+		TemplateWriters: sets.New(c.TemplateWriters...),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server
@@ -127,6 +128,10 @@ func New(
 		return nil, err
 	}
 	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(svids), c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators, c.WakeExecutors)
+	if err != nil {
+		return nil, err
+	}
+	methods, err = environmentservice.WithTemplateWriters(methods, c.TemplateWriters)
 	if err != nil {
 		return nil, err
 	}

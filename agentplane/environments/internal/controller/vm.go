@@ -163,7 +163,7 @@ func (r *Reconciler) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w
 // sets it only from a serviceAccount volume, which would hand the guest the token, so the
 // namespace's launcher admission sets the Sandbox's.
 func renderVM(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, credential requester.Issued) (*kubevirtv1.VirtualMachine, *unready) {
-	if blocked := validateWorkspace(template); blocked != nil {
+	if blocked := validTemplate(template); blocked != nil {
 		return nil, blocked
 	}
 	spec := template.Spec.VM.DeepCopy()

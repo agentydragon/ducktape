@@ -55,11 +55,15 @@ type recordStoreConfig struct {
 	ServeReads bool `mapstructure:"serve_reads"`
 }
 
-// validateRecordStore requires the database URL exactly when the block is present, and a service to serve reads.
+// validateRecordStore requires the database URL exactly when the block is present, a service to serve reads, and the
+// block for template writers.
 func (c config) validateRecordStore() error {
 	if c.RecordStore == nil {
 		if c.DatabaseURL != "" {
 			return fmt.Errorf("%s is set without record_store", databaseURLEnv)
+		}
+		if c.EnvironmentService != nil && len(c.EnvironmentService.TemplateWriters) != 0 {
+			return errors.New("environment_service.template_writers needs record_store")
 		}
 		return nil
 	}

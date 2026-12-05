@@ -397,6 +397,11 @@ func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
 	if c, err := loadConfig(); err != nil || !c.RecordStore.ServeReads {
 		t.Fatalf("serving reads: %+v, %v", c.RecordStore, err)
 	}
+	writers := environmentServiceSettings + "  template_writers: [spiffe://agentplane/app]\n"
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+writers+block))
+	if c, err := loadConfig(); err != nil || len(c.EnvironmentService.TemplateWriters) != 1 {
+		t.Fatalf("template writers: %+v, %v", c.EnvironmentService, err)
+	}
 
 	for name, settings := range map[string]struct {
 		content, url string
@@ -408,6 +413,7 @@ func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
 		"missing sweep interval":   {validSettings + strings.Replace(block, "  sweep_interval_s: 300\n", "", 1), url},
 		"unknown record_store key": {validSettings + block + "  unknown_setting: 1\n", url},
 		"reads without a service":  {validSettings + serving, url},
+		"writers without a store":  {validSettings + writers, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, configtest.WriteSettings(t, settings.content))

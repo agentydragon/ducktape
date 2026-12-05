@@ -34,7 +34,7 @@ RPCs for up to five seconds before force-closing them. Leadership loss shuts dow
 its RPC listener; clients reconnect and reconcile uncertain mutation outcomes without automatic replay.
 
 EnvironmentService admits workload and exact-role service SVIDs only, without TokenReview. Configure
-service SVID allowlists and typed service delegation. The staging render grants no TokenReview
+service SVID allowlists and typed service delegation. `template_writers` lists the service SVIDs that may read and write templates, and needs `record_store`. The staging render grants no TokenReview
 (`test_workload_trust.py`) and Sandbox Pods project no Dispatcher or History audience token
 (`test_egress.py`), so no projected-token cleanup remains here.
 
