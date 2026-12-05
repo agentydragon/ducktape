@@ -4,13 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use js_ast::statement_for_source_unit_ordinal;
-use selector_ir::SelectorTargetId;
 use selector_outcome::{Candidate, Entity, EntityRef, Outcome, ResolvedBy};
 use source_identity::SourceUnitOrdinal;
 use swc_ecma_ast::Module;
 
 use crate::decide::Decision;
 use crate::projection::{Place, Projection, anonymous_entity_outcome, member_entity_outcome};
+use crate::targets::{ClaimKind, Target, TargetId};
 use crate::{Chunk, Resolution, SpecModule};
 
 impl Projection {
@@ -21,7 +21,7 @@ impl Projection {
         let decisions = self.decide();
         let mut collisions = self.collisions(module, &decisions)?;
         let resolved_by = self.resolved_by(&decisions);
-        let mut outcome = |target: SelectorTargetId, anonymous: bool| -> Result<Outcome> {
+        let mut outcome = |target: TargetId, anonymous: bool| -> Result<Outcome> {
             if let Some(collision) = collisions.remove(&target) {
                 return Ok(collision);
             }
@@ -91,8 +91,8 @@ impl Projection {
     /// several places, and the entities their template names left one.
     fn resolved_by(
         &self,
-        decisions: &BTreeMap<SelectorTargetId, Decision>,
-    ) -> BTreeMap<SelectorTargetId, ResolvedBy> {
+        decisions: &BTreeMap<TargetId, Decision>,
+    ) -> BTreeMap<TargetId, ResolvedBy> {
         let mut resolved = BTreeMap::new();
         for entity in &self.projected {
             if entity.unreferenced_rows < 2
@@ -134,20 +134,14 @@ fn candidate(module: &Module, place: &Place) -> Result<Candidate> {
 }
 
 /// Names a target the way its own outcome names it.
-pub(crate) fn target_entity_ref(target: &selector_ir::SelectorTarget) -> EntityRef {
+pub(crate) fn target_entity_ref(target: &Target) -> EntityRef {
     EntityRef {
         logical_module: target.logical_module.clone(),
-        entity: match &target.claim {
-            selector_ir::ClaimKind::Binding {
-                export_name: Some(export_name),
+        entity: Some(match &target.claim {
+            ClaimKind::Member { export_name } | ClaimKind::BindingGroupMember { export_name } => {
+                Entity::Export(export_name.clone())
             }
-            | selector_ir::ClaimKind::BindingGroupMember { export_name } => {
-                Some(Entity::Export(export_name.clone()))
-            }
-            selector_ir::ClaimKind::AnonymousStatement { index } => {
-                Some(Entity::AnonymousStatement(*index))
-            }
-            selector_ir::ClaimKind::Binding { export_name: None } => None,
-        },
+            ClaimKind::AnonymousStatement { index } => Entity::AnonymousStatement(*index),
+        }),
     }
 }

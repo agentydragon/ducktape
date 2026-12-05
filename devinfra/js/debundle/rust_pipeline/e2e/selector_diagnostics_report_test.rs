@@ -137,8 +137,8 @@ export { keepMe };
     assert_eq!(outcomes.len(), 1, "{outcomes:#?}");
 }
 
-/// Two pairs of selectors each compete for the one declaration both members
-/// of the pair match, under the injectivity `all_different`, beside an
+/// Two pairs of selectors each collide on the one declaration both members
+/// of the pair match, beside an
 /// independent selector whose binding a name pin also claims.
 fn infeasible_pairs_fixture() -> FixtureOpts<'static> {
     FixtureOpts::new(

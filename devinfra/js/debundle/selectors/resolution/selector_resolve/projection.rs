@@ -3,8 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
-use selector_ir::{SelectorProgram, SelectorTargetId, SelectorVariableId};
-use selector_ir_lowering::MemberSelectorProgramBuilder;
 use selector_outcome::{
     Entity, EntityRef, FreeIdentifier, IdentifierMeaning, Outcome, Placement, ProjectionError,
     SelectorKind, SelectorOutcome, TemplateIdentifiers,
@@ -18,6 +16,7 @@ use crate::references::{
     Meaning, Narrowed, Referent, classify, classify_without_local_preference, module_paths,
     narrow_by_references, reference_entity, settle_references,
 };
+use crate::targets::{TargetId, Targets, TargetsBuilder};
 use crate::{
     Chunk, EntityIndex, EntityOutcome, MemberSelector, ModuleNeutralReferenceMeaning,
     ResolvedMemberReference, SourceMatchReferenceOrigin, SpecModule, member_outcome,
@@ -28,7 +27,7 @@ use crate::{
 /// binding of a `source_matches[]` group) and its candidate rows, each row the
 /// places it would claim, one per target.
 pub(crate) struct Projected {
-    pub(crate) targets: Vec<SelectorTargetId>,
+    pub(crate) targets: Vec<TargetId>,
     pub(crate) rows: Vec<Vec<Place>>,
     /// The entities its template names.
     pub(crate) references: Vec<EntityRef>,
@@ -44,19 +43,19 @@ pub(crate) struct Place {
 
 /// One chunk's entities projected onto its places by [`Chunk::project`].
 pub struct Projection {
-    pub(crate) program: SelectorProgram,
+    pub(crate) targets: Targets,
     /// Entities decided before the solve.
     pub(crate) outcomes: Vec<EntityOutcome>,
     /// Member targets, in declaration order.
-    pub(crate) members: BTreeMap<SelectorTargetId, (usize, usize)>,
+    pub(crate) members: BTreeMap<TargetId, (usize, usize)>,
     /// Anonymous statement targets, by module and position in it.
-    pub(crate) anonymous: Vec<(SelectorTargetId, usize, usize)>,
+    pub(crate) anonymous: Vec<(TargetId, usize, usize)>,
     pub(crate) projected: Vec<Projected>,
     /// SourceMatch member references that resolved to another member in the
     /// same original module, after canonical identifier classification.
     pub(crate) member_references: Vec<ResolvedMemberReference>,
     /// Each name pin's places: the declarations of its name, of its kind.
-    pub(crate) pin_places: BTreeMap<SelectorTargetId, BTreeSet<Place>>,
+    pub(crate) pin_places: BTreeMap<TargetId, BTreeSet<Place>>,
     pub(crate) templates: Vec<TemplateIdentifiers>,
 }
 
@@ -67,10 +66,10 @@ pub(crate) struct Resolve<'c, 'm> {
     frozen_module_count: usize,
     frozen_anchor_members: BTreeMap<(usize, usize), FrozenPlacementAnchor>,
     pub(crate) occupied_source_units: BTreeSet<SourceUnitId>,
-    builder: MemberSelectorProgramBuilder,
+    builder: TargetsBuilder,
     outcomes: Vec<EntityOutcome>,
-    members: BTreeMap<SelectorTargetId, (usize, usize)>,
-    anonymous: Vec<(SelectorTargetId, usize, usize)>,
+    members: BTreeMap<TargetId, (usize, usize)>,
+    anonymous: Vec<(TargetId, usize, usize)>,
     projected: Vec<Projected>,
     member_references: Vec<ResolvedMemberReference>,
     templates: Vec<TemplateIdentifiers>,
@@ -88,7 +87,7 @@ impl<'c, 'm> Resolve<'c, 'm> {
         frozen_anchor_members: BTreeMap<(usize, usize), FrozenPlacementAnchor>,
         occupied_source_units: BTreeSet<SourceUnitId>,
     ) -> Self {
-        let builder = MemberSelectorProgramBuilder::default();
+        let builder = TargetsBuilder::default();
         Self {
             chunk,
             modules,
@@ -109,8 +108,6 @@ impl<'c, 'm> Resolve<'c, 'm> {
         let modules = self.modules;
         let mut groups = Vec::new();
         let mut source_matches = Vec::new();
-        // Members with a name pin.
-        let mut constrained = Vec::new();
         for (module_index, module) in modules.iter().enumerate().skip(self.frozen_module_count) {
             let module_groups = source_match_groups(module);
             let grouped = module_groups
@@ -126,11 +123,8 @@ impl<'c, 'm> Resolve<'c, 'm> {
                     }
                     selector if selector.is_import_specifier() => {}
                     MemberSelector::Authored(_) => {
-                        let target = self
-                            .builder
-                            .declare_member_target(&module.path, &member.export_name)?;
+                        let target = self.builder.declare_pin(&module.path, &member.export_name);
                         self.members.insert(target, (module_index, member_index));
-                        constrained.push((module_index, member_index));
                     }
                 }
             }
@@ -169,21 +163,7 @@ impl<'c, 'm> Resolve<'c, 'm> {
             }
         }
         self.project_collected(collected)?;
-        for (module_index, member_index) in constrained {
-            let member = &modules[module_index].members[member_index];
-            let MemberSelector::Authored(selector) = &member.selector else {
-                unreachable!("constrained members are authored selectors");
-            };
-            self.builder.lower_member_constraints(
-                &self.modules[module_index].path,
-                &member.export_name,
-                selector,
-            )?;
-        }
-        self.builder
-            .exclude_occupied_source_units(&self.occupied_source_units);
-        let builder = std::mem::take(&mut self.builder);
-        let program = builder.into_program()?;
+        let targets = std::mem::take(&mut self.builder).finish();
         let pin_places = self.pin_places();
         for (target, places) in &pin_places {
             if places.is_empty() {
@@ -192,7 +172,7 @@ impl<'c, 'm> Resolve<'c, 'm> {
             }
         }
         Ok(Projection {
-            program,
+            targets,
             outcomes: self.outcomes,
             members: self.members,
             anonymous: self.anonymous,
@@ -335,20 +315,19 @@ impl<'c, 'm> Resolve<'c, 'm> {
                 continue;
             };
             let targets = targets_by_collected[&index].clone();
-            let columns = self.reference_columns(
-                &references,
-                &targets_by_collected,
-                &settled,
-                &target_by_member,
-            );
-            self.record_member_references(
-                &entity,
-                &targets,
-                &columns.referenced,
-                &exports,
-                shadowing,
-            );
-            self.lower_rows(&entity, targets, &rows, unreferenced_rows, columns);
+            let referenced =
+                self.referenced_targets(&references, &targets_by_collected, &target_by_member);
+            self.record_member_references(&entity, &targets, &referenced, &exports, shadowing);
+            let references = referenced
+                .into_iter()
+                .map(|(name, module_index, _)| reference_entity(self.modules, &name, module_index))
+                .collect();
+            self.projected.push(Projected {
+                targets,
+                rows: distinct_places(&rows),
+                references,
+                unreferenced_rows,
+            });
         }
         Ok(())
     }
@@ -451,12 +430,12 @@ impl<'c, 'm> Resolve<'c, 'm> {
         &mut self,
         collected: &[Collected],
         narrowed: &[Result<Narrowed, Rejection>],
-    ) -> Result<BTreeMap<usize, Vec<SelectorTargetId>>> {
+    ) -> Result<BTreeMap<usize, Vec<TargetId>>> {
         let mut targets_by_collected = BTreeMap::new();
         for (index, (entity, narrowed)) in collected.iter().zip(narrowed).enumerate() {
             match narrowed {
                 Ok(_) => {
-                    targets_by_collected.insert(index, self.declare_collected(entity)?);
+                    targets_by_collected.insert(index, self.declare_collected(entity));
                 }
                 Err(rejection) => {
                     if let CollectedShape::Anonymous(position) = entity.shape {
@@ -479,19 +458,16 @@ impl<'c, 'm> Resolve<'c, 'm> {
         Ok(targets_by_collected)
     }
 
-    /// The solver columns of one entity's references, and the target each
-    /// reference names. A reference to a projected entity that survived is a
-    /// column on that entity's binding; one to a pin only narrowed the rows.
-    fn reference_columns(
-        &mut self,
+    /// Each of one entity's references with the target it names: `None` for
+    /// a frozen member, which is not a target. A reference to an entity
+    /// rejected before its targets were declared is dropped.
+    fn referenced_targets(
+        &self,
         references: &[(String, usize, Referent)],
-        targets_by_collected: &BTreeMap<usize, Vec<SelectorTargetId>>,
-        settled: &BTreeMap<(usize, String), String>,
-        target_by_member: &BTreeMap<(usize, usize), SelectorTargetId>,
-    ) -> ReferenceColumns {
+        targets_by_collected: &BTreeMap<usize, Vec<TargetId>>,
+        target_by_member: &BTreeMap<(usize, usize), TargetId>,
+    ) -> Vec<(String, usize, Option<TargetId>)> {
         let modules = self.modules;
-        let mut columns = Vec::new();
-        let mut column_names = Vec::new();
         let mut referenced = Vec::new();
         for (name, module_index, referent) in references {
             let target = match referent {
@@ -499,16 +475,6 @@ impl<'c, 'm> Resolve<'c, 'm> {
                     let Some(candidates) = targets_by_collected.get(collected_index) else {
                         continue;
                     };
-                    // A referent every row of which binds the same name
-                    // already narrowed these rows; only an open one
-                    // needs the solver.
-                    if !settled.contains_key(&(*collected_index, name.clone())) {
-                        columns.push(
-                            self.builder
-                                .projected_binding_variable(&modules[*module_index].path, name),
-                        );
-                        column_names.push(name.clone());
-                    }
                     candidates.iter().copied().find(|target| {
                         let (_, member_index) = self.members[target];
                         modules[*module_index].members[member_index].export_name == *name
@@ -526,11 +492,7 @@ impl<'c, 'm> Resolve<'c, 'm> {
             };
             referenced.push((name.clone(), *module_index, target));
         }
-        ReferenceColumns {
-            columns,
-            column_names,
-            referenced,
-        }
+        referenced
     }
 
     /// Records the same-module member references `entity`'s template makes,
@@ -538,8 +500,8 @@ impl<'c, 'm> Resolve<'c, 'm> {
     fn record_member_references(
         &mut self,
         entity: &Collected,
-        targets: &[SelectorTargetId],
-        referenced: &[(String, usize, Option<SelectorTargetId>)],
+        targets: &[TargetId],
+        referenced: &[(String, usize, Option<TargetId>)],
         exports: &BTreeMap<&str, Vec<(usize, Referent)>>,
         shadowing: &BTreeSet<String>,
     ) {
@@ -602,129 +564,47 @@ impl<'c, 'm> Resolve<'c, 'm> {
         }
     }
 
-    /// Records `entity` as projected onto its distinct `rows` and lowers
-    /// them as its candidate table, with one column per open reference.
-    fn lower_rows(
-        &mut self,
-        entity: &Collected,
-        targets: Vec<SelectorTargetId>,
-        rows: &[CollectedRow],
-        unreferenced_rows: usize,
-        columns: ReferenceColumns,
-    ) {
-        let modules = self.modules;
-        let logical_module = &modules[entity.module_index].path;
-        let ReferenceColumns {
-            columns,
-            column_names,
-            referenced,
-        } = columns;
-        let distinct = distinct_rows(rows, &column_names);
-        self.projected.push(Projected {
-            targets,
-            rows: distinct.iter().map(|at| rows[*at].places.clone()).collect(),
-            references: referenced
-                .into_iter()
-                .map(|(name, module_index, _)| reference_entity(modules, &name, module_index))
-                .collect(),
-            unreferenced_rows,
-        });
-        let table = distinct
-            .iter()
-            .map(|at| {
-                (
-                    rows[*at].places.clone(),
-                    column_names
-                        .iter()
-                        .map(|name| rows[*at].free_bindings[name].clone())
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .collect::<Vec<_>>();
-        match &entity.shape {
-            CollectedShape::Member(member_index) => {
-                let export_name = &modules[entity.module_index].members[*member_index].export_name;
-                self.builder.lower_projected_source_match_candidates(
-                    logical_module,
-                    export_name,
-                    &columns,
-                    table
-                        .into_iter()
-                        .map(|(places, referenced)| (bound(&places[0]), referenced))
-                        .collect(),
-                );
-            }
-            CollectedShape::Group(group) => {
-                self.builder.lower_projected_source_match_group_candidates(
-                    logical_module,
-                    &group.exports_by_target,
-                    &columns,
-                    table
-                        .into_iter()
-                        .map(|(places, referenced)| {
-                            (places.iter().map(bound).collect(), referenced)
-                        })
-                        .collect(),
-                );
-            }
-            CollectedShape::Anonymous(position) => {
-                self.builder.lower_projected_anonymous_statement_candidates(
-                    logical_module,
-                    modules[entity.module_index].anonymous_statements[*position].index,
-                    &columns,
-                    table
-                        .into_iter()
-                        .map(|(places, referenced)| (places[0].source_unit, referenced))
-                        .collect(),
-                );
-            }
-        }
-    }
-
     /// Declares `entity`'s targets, in row-place order.
-    fn declare_collected(&mut self, entity: &Collected) -> Result<Vec<SelectorTargetId>> {
-        let logical_module = &self.modules[entity.module_index].path;
+    fn declare_collected(&mut self, entity: &Collected) -> Vec<TargetId> {
         let module = &self.modules[entity.module_index];
-        let mut targets = Vec::new();
         match &entity.shape {
             CollectedShape::Member(member_index) => {
-                let member = &module.members[*member_index];
-                let target = self
-                    .builder
-                    .declare_source_match_member_target(logical_module, &member.export_name)?;
+                let target = self.builder.declare_source_match_member(
+                    &module.path,
+                    &module.members[*member_index].export_name,
+                );
                 self.members
                     .insert(target, (entity.module_index, *member_index));
-                targets.push(target);
+                vec![target]
             }
             CollectedShape::Group(group) => {
-                for member_index in group.members_by_target.values() {
-                    let member = &module.members[*member_index];
-                    let target = self
-                        .builder
-                        .declare_binding_group_member_target(logical_module, &member.export_name)?;
+                let export_names = group
+                    .members_by_target
+                    .values()
+                    .map(|member_index| module.members[*member_index].export_name.as_str())
+                    .collect::<Vec<_>>();
+                let targets = self.builder.declare_group(&module.path, &export_names);
+                for (target, member_index) in targets.iter().zip(group.members_by_target.values()) {
                     self.members
-                        .insert(target, (entity.module_index, *member_index));
-                    targets.push(target);
+                        .insert(*target, (entity.module_index, *member_index));
                 }
+                targets
             }
             CollectedShape::Anonymous(position) => {
-                let target = self
-                    .builder
-                    .declare_projected_anonymous_statement_target_in_module(
-                        logical_module,
-                        module.anonymous_statements[*position].index,
-                    );
+                let target = self.builder.declare_anonymous_statement(
+                    &module.path,
+                    module.anonymous_statements[*position].index,
+                );
                 self.anonymous
                     .push((target, entity.module_index, *position));
-                targets.push(target);
+                vec![target]
             }
         }
-        Ok(targets)
     }
 
     /// Each name pin's places: the top-level statements declaring its name,
     /// of its kind when it names one.
-    fn pin_places(&self) -> BTreeMap<SelectorTargetId, BTreeSet<Place>> {
+    fn pin_places(&self) -> BTreeMap<TargetId, BTreeSet<Place>> {
         let declarations = &self.chunk.places().declarations;
         self.members
             .iter()
@@ -830,41 +710,12 @@ pub(crate) fn anonymous_entity_outcome(
     }
 }
 
-/// A member place as the lowering takes it: its source unit and binding.
-pub(crate) fn bound(place: &Place) -> (SourceUnitId, String) {
-    (
-        place.source_unit,
-        place
-            .binding
-            .clone()
-            .expect("a member's place names the binding it claims"),
-    )
-}
-
-/// One entity's open references as solver columns, and the target each of
-/// its references names.
-struct ReferenceColumns {
-    columns: Vec<SelectorVariableId>,
-    column_names: Vec<String>,
-    referenced: Vec<(String, usize, Option<SelectorTargetId>)>,
-}
-
-/// Rows without repeats, telling rows apart by their places and their column
-/// values: the position of the first row of each.
-fn distinct_rows(rows: &[CollectedRow], column_names: &[String]) -> Vec<usize> {
-    let key = |at: usize| {
-        (
-            &rows[at].places,
-            column_names
-                .iter()
-                .map(|name| &rows[at].free_bindings[name])
-                .collect::<Vec<_>>(),
-        )
-    };
-    let mut distinct = Vec::<usize>::new();
-    for at in 0..rows.len() {
-        if !distinct.iter().any(|seen| key(*seen) == key(at)) {
-            distinct.push(at);
+/// Each row's places, without repeats, in first-seen order.
+fn distinct_places(rows: &[CollectedRow]) -> Vec<Vec<Place>> {
+    let mut distinct = Vec::<Vec<Place>>::new();
+    for row in rows {
+        if !distinct.contains(&row.places) {
+            distinct.push(row.places.clone());
         }
     }
     distinct

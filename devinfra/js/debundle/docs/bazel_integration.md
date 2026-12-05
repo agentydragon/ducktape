@@ -331,20 +331,6 @@ Bazel server from inheriting the lock descriptor. A lock wait shows contention,
 not that the Analyze action is active; inspect the invocation's action progress
 before treating it as ongoing analysis.
 
-## Solver build
-
-The debundler links OR-Tools' CP-SAT for selector assignment, so its binary is
-the action's only tool. The solver library, `//devinfra/js/debundle/selectors/resolution:ortools_cp_solver`,
-is always built with `--compilation_mode=opt`: `optimized_cc_library.bzl` applies
-a configuration transition to it and its whole dependency subtree (OR-Tools,
-protobuf, Abseil), because `NDEBUG`-dependent inline code must not mix across the
-libraries of one binary. Every consumer links it through that target, in
-whatever mode it builds; linking `@or-tools//ortools/sat/c_api:cp_solver_c`
-directly gives a debug-mode solver, which logs `CP-SAT is running in debug mode`.
-<selector_resolution.md> § The solver has the rest.
-
-Deviation: a consumer that replaces `runner` runs that binary's own solver.
-
 ## Profiling
 
 `debundle_apply` has no profiling targets: `perf` needs the host kernel and
