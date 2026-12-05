@@ -17,7 +17,7 @@ from cdk8s_plus_34 import ConfigMap
 from constructs import Construct
 
 from agentplane.subjects import ServiceAccountRef
-from cluster.cdk8s import namespaces, node_scheduling
+from cluster.cdk8s import crossplane_provider_agentplane, namespaces, node_scheduling
 from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
@@ -226,6 +226,7 @@ def environment_chart(
         ),
         runtime_proxy_readers=(),
         database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
+        crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     ).add_platform_resources()

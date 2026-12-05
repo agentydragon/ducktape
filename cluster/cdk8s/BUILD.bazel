@@ -84,6 +84,7 @@ py_library(
         ":service_ref",
         ":settings_file",
         "//agentplane/net/peertls:config",
+        "//cluster/cdk8s/agentplane:environment_service",
         "//cluster/cdk8s/agentplane:namespaces",
         "//cluster/cdk8s/agentplane:policy_controller",
         "//cluster/cdk8s/agentplane:workload_tls",
