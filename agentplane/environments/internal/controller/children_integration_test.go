@@ -280,6 +280,8 @@ func startController(t *testing.T, ns string) controllerFixture {
 	r := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: false,
+		// No Environment Runtime runs here, so none has Sessions to seal.
+		Quiescer:   &fakeQuiescer{},
 		Identities: policy.View(),
 		States:     NewRuntimeStates(nil, time.Now), Now: time.Now,
 		Rows: rows, Namespace: ns, Templates: rows,
