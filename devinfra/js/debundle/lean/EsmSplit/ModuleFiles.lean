@@ -314,10 +314,12 @@ private partial def modulePaths (dir : System.FilePath) (parentPath : String) : 
     | _ => throw (IO.userError s!"expected a regular module file at {entry.path}")
   return names
 
-private def compareNativeDirectory (parts : List OutputPart) (dir : System.FilePath) : IO Readback := do
+private def compareNativeDirectory
+    (parts : List (OutputPart × Thunk (Except String ESTree.OutputCheck.Original)))
+    (dir : System.FilePath) : IO Readback := do
   unless (← dir.symlinkMetadata).type == .dir do
     throw (IO.userError s!"expected a module directory at {dir}")
-  let wanted := (parts.flatMap (·.programs.keys)).mergeSort (· ≤ ·)
+  let wanted := (parts.flatMap (·.1.programs.keys)).mergeSort (· ≤ ·)
   let actual := (← modulePaths dir "").mergeSort (· ≤ ·)
   unless wanted == actual do
     let missing := wanted.filter fun name => !actual.contains name
@@ -326,9 +328,8 @@ private def compareNativeDirectory (parts : List OutputPart) (dir : System.FileP
       (if unexpected.isEmpty then [] else ["unexpected: " ++ ", ".intercalate unexpected])
     throw (IO.userError ("output module set differs; " ++ "; ".intercalate details))
   let mut readback : Readback := { files := {}, writtenImports := {} }
-  for part in parts do
-    let original ← if part.verbatim then pure none
-      else some <$> IO.ofExcept (ESTree.OutputCheck.original part.source part.renames)
+  for (part, original) in parts do
+    let original ← if part.verbatim then pure none else some <$> IO.ofExcept original.get
     for (name, planned) in part.programs.toList do
       let path := dir / name
       if part.verbatim then
@@ -377,6 +378,9 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   IO.ofExcept (EsmSplit.validateModulePaths names)
   unless names.Nodup do
     throw (IO.userError "output module path collision")
+  -- The printer and the output comparison share each part's parsed source.
+  let originals := parts.map fun part => (part, Thunk.mk fun _ =>
+    ESTree.OutputCheck.original part.source part.renames)
   let routes := Std.HashSet.ofList names
   for name in names do
     let mut ancestor := ""
@@ -394,11 +398,11 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
       throw (IO.userError s!"unknown DEBUNDLE_LEAN_OUTPUT_FRONTEND '{value}' (expected acorn or native)")
   -- Only the Node printer or the Acorn verifier needs serialized programs.
   let needsManifests := !native || (!checkOnly && !nativePrinter)
-  let manifests ← parts.zipIdx.mapM fun (part, i) => do
-    if part.verbatim || !needsManifests then return (part, none)
+  let manifests ← originals.zipIdx.mapM fun ((part, original), i) => do
+    if part.verbatim || !needsManifests then return (part, original, none)
     let file := part.work / s!"output-programs-{i}.json"
     IO.FS.writeFile file (ESTree.Encode.files part.programs).compress
-    return (part, some file)
+    return (part, original, some file)
   let checkWithTimings observed :=
     match checkPhase with
     | some phase => timePhase timings phase fun _ => check observed
@@ -407,8 +411,9 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
     let observed ← timePhase timings "output_comparison" fun _ => read
     checkWithTimings observed
   let verify dir := do
-    let leanRead := compareNativeDirectory parts dir
+    let leanRead := compareNativeDirectory originals dir
     if native then return ← verifyWith leanRead
+    let manifests := manifests.map fun (part, _, file) => (part, file)
     let reference := verifyWith (compareDirectory manifests dir work)
     if audit then auditOutput reference (leanRead >>= check)
     else reference
@@ -427,13 +432,13 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   let promoted ← IO.mkRef false
   try
     timePhase timings "output_staging" fun _ => do
-        for (part, manifest) in manifests do
+        for (part, original, manifest) in manifests do
           if part.verbatim then
             let [name] := part.programs.keys |
               throw (IO.userError "expected one module for a verbatim source")
             stageModule stage name part.source
           else if nativePrinter then
-            let original ← IO.ofExcept (ESTree.OutputCheck.original part.source part.renames)
+            let original ← IO.ofExcept original.get
             for (name, program) in part.programs.toList do
               let text ← IO.ofExcept ((ESTree.Print.program original program).mapError fun why =>
                 s!"printing {name}: {why}")
