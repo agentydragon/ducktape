@@ -3,10 +3,10 @@ use paths::is_path_specifier;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
-use analysis_domain::lazy_boundary::module_has_top_level_await;
 use analysis_domain::primitive::{NoBindings, evaluate};
 use analysis_model::PrimKinds;
 use analysis_model::StableExportValue;
+use lazy_boundary::module_has_top_level_await;
 use swc_common::{Span, Spanned, SyntaxContext};
 use swc_ecma_ast::*;
 use swc_ecma_visit::{Visit, VisitWith};

@@ -71,3 +71,17 @@ rust_test(
     edition = "2024",
     deps = ["@crates//:tempfile"],
 )
+
+# Lazy versus eager syntactic positions; shared by the analysis collectors and
+# the selector resolver's source-unit census.
+rust_library(
+    name = "lazy_boundary",
+    srcs = ["lazy_boundary.rs"],
+    crate_root = "lazy_boundary.rs",
+    edition = "2024",
+    deps = [
+        "@crates//:serde",
+        "@crates//:swc_ecma_ast",
+        "@crates//:swc_ecma_visit",
+    ],
+)

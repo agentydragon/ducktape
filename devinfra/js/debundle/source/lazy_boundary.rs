@@ -1,22 +1,29 @@
-use super::*;
+//! Lazy versus eager syntactic positions: visitor hooks that descend into
+//! function, accessor and class bodies one lazy level deeper, and
+//! top-level-await detection.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use swc_ecma_ast::*;
+use swc_ecma_visit::{Visit, VisitWith};
 
 #[macro_export]
 macro_rules! impl_lazy_callable_visits {
     () => {
         fn visit_function(&mut self, node: &Function) {
-            $crate::lazy_boundary::lazy_visit_function(self, node);
+            $crate::lazy_visit_function(self, node);
         }
         fn visit_arrow_expr(&mut self, node: &ArrowExpr) {
-            $crate::lazy_boundary::lazy_visit_arrow_expr(self, node);
+            $crate::lazy_visit_arrow_expr(self, node);
         }
         fn visit_method_prop(&mut self, node: &MethodProp) {
-            $crate::lazy_boundary::lazy_visit_method_prop(self, node);
+            $crate::lazy_visit_method_prop(self, node);
         }
         fn visit_getter_prop(&mut self, node: &GetterProp) {
-            $crate::lazy_boundary::lazy_visit_getter_prop(self, node);
+            $crate::lazy_visit_getter_prop(self, node);
         }
         fn visit_setter_prop(&mut self, node: &SetterProp) {
-            $crate::lazy_boundary::lazy_visit_setter_prop(self, node);
+            $crate::lazy_visit_setter_prop(self, node);
         }
     };
 }
@@ -25,10 +32,10 @@ macro_rules! impl_lazy_callable_visits {
 macro_rules! impl_lazy_class_visits {
     () => {
         fn visit_class(&mut self, node: &Class) {
-            $crate::lazy_boundary::lazy_visit_class(self, node);
+            $crate::lazy_visit_class(self, node);
         }
         fn visit_class_member(&mut self, member: &ClassMember) {
-            $crate::lazy_boundary::lazy_visit_class_member(self, member);
+            $crate::lazy_visit_class_member(self, member);
         }
     };
 }
@@ -37,31 +44,31 @@ macro_rules! impl_lazy_class_visits {
 macro_rules! impl_lazy_optional_path_visits {
     () => {
         fn visit_if_stmt(&mut self, node: &IfStmt) {
-            $crate::lazy_boundary::lazy_visit_if_stmt(self, node);
+            $crate::lazy_visit_if_stmt(self, node);
         }
         fn visit_cond_expr(&mut self, node: &CondExpr) {
-            $crate::lazy_boundary::lazy_visit_cond_expr(self, node);
+            $crate::lazy_visit_cond_expr(self, node);
         }
         fn visit_bin_expr(&mut self, node: &BinExpr) {
-            $crate::lazy_boundary::lazy_visit_bin_expr(self, node);
+            $crate::lazy_visit_bin_expr(self, node);
         }
         fn visit_opt_chain_expr(&mut self, node: &OptChainExpr) {
-            $crate::lazy_boundary::lazy_visit_may_skip(self, node);
+            $crate::lazy_visit_may_skip(self, node);
         }
         fn visit_while_stmt(&mut self, node: &WhileStmt) {
-            $crate::lazy_boundary::lazy_visit_may_skip(self, node);
+            $crate::lazy_visit_may_skip(self, node);
         }
         fn visit_do_while_stmt(&mut self, node: &DoWhileStmt) {
-            $crate::lazy_boundary::lazy_visit_may_skip(self, node);
+            $crate::lazy_visit_may_skip(self, node);
         }
         fn visit_for_stmt(&mut self, node: &ForStmt) {
-            $crate::lazy_boundary::lazy_visit_may_skip(self, node);
+            $crate::lazy_visit_may_skip(self, node);
         }
         fn visit_try_stmt(&mut self, node: &TryStmt) {
-            $crate::lazy_boundary::lazy_visit_may_skip(self, node);
+            $crate::lazy_visit_may_skip(self, node);
         }
         fn visit_switch_stmt(&mut self, node: &SwitchStmt) {
-            $crate::lazy_boundary::lazy_visit_may_skip(self, node);
+            $crate::lazy_visit_may_skip(self, node);
         }
     };
 }
