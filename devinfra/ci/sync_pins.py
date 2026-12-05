@@ -77,15 +77,30 @@ def main(argv: list[str] | None = None) -> None:
     try:
         selected = publication_source(repo, devel_sha)
         config = source_configuration(repo, selected[0]) if selected else None
+        checkout_config = source_configuration(repo, devel_sha) if selected and selected[0] != devel_sha else config
     except _SOURCE_ERRORS:
         print("CI source or configuration unavailable; retaining pins")
         return
-    if selected is None or config is None or config.rbe_image is None:
+    if selected is None or config is None or config.rbe_image is None or checkout_config is None:
         print("CI-eligible devel source is pending, unavailable or outside the scan limit; retaining pins")
         return
     source_commit, run = selected
     print(f"Selecting published content from CI-eligible devel source {source_commit}")
-    releases = config.releases
+    artifacts_by_release: dict[str, dict[str, Artifact]] = defaultdict(dict)
+    checkout_artifacts: dict[str, dict[str, Artifact]] = defaultdict(dict)
+    for artifact in config.artifacts:
+        artifacts_by_release[artifact.release_tag_prefix][artifact.pkg] = artifact
+    for artifact in checkout_config.artifacts:
+        checkout_artifacts[artifact.release_tag_prefix][artifact.pkg] = artifact
+    checkout_releases = set(checkout_config.releases)
+    releases = [
+        release
+        for release in config.releases
+        if release in checkout_releases and artifacts_by_release[release.pkg] == checkout_artifacts[release.pkg]
+    ]
+    incompatible = sorted(release.pkg for release in set(config.releases).difference(releases))
+    if incompatible:
+        print(f"Release definitions changed since {source_commit}; retaining pins for {', '.join(incompatible)}")
     normal_attempt, successful_jobs = job_attempts(run.jobs(_filter="latest"), run_attempt=run.run_attempt)
     tags = desired_tags(
         releases,
@@ -97,9 +112,6 @@ def main(argv: list[str] | None = None) -> None:
         read=read_build,
     )
     sources = Sources.model_validate_json(sources_path().read_text())
-    artifacts_by_release: dict[str, list[Artifact]] = defaultdict(list)
-    for artifact in config.artifacts:
-        artifacts_by_release[artifact.release_tag_prefix].append(artifact)
     candidates: dict[str, Pin] = {}
     for release in releases:
         if not (tag := tags.get(release.pkg)):
@@ -114,7 +126,7 @@ def main(argv: list[str] | None = None) -> None:
                 raise ValueError("release is not the selected published content")
             assets = {asset["name"]: asset for asset in published.raw_data["assets"]}
             group: dict[str, Pin] = {}
-            for artifact in owned:
+            for artifact in owned.values():
                 asset = assets.get(artifact.filename)
                 stored_digest = asset.get("digest") if asset else None
                 if not isinstance(stored_digest, str) or not stored_digest.startswith("sha256:"):
@@ -153,8 +165,8 @@ def main(argv: list[str] | None = None) -> None:
         except (httpx.HTTPError, ValueError, zipfile.BadZipFile) as error:
             print(f"ducktape-util/ducktape-git-hooks: keeping existing pins; {error}")
             for owned in artifacts_by_release.values():
-                if any(artifact.pkg in paired_packages for artifact in owned):
-                    for artifact in owned:
+                if any(name in paired_packages for name in owned):
+                    for artifact in owned.values():
                         candidates.pop(artifact.pkg, None)
 
     updated = [pkg for pkg, pin in candidates.items() if pin != sources.pins.get(pkg)]

@@ -214,6 +214,65 @@ def test_rollback_selects_existing_a_instead_of_newer_b_without_release_job(
     assert source.stat().st_mtime_ns == before
 
 
+@pytest.mark.parametrize("change", ["removed", "renamed", "build-config"])
+def test_pending_head_repins_compatible_release_from_completed_ancestor(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, change: str
+) -> None:
+    names = {"bbr": "bbr.whl", "other": "other.whl"}
+    published = {
+        name: SimpleNamespace(tag_name=content_tag(name, "a" * 64), draft=False, prerelease=False) for name in names
+    }
+    repo, eligible = _configure(monkeypatch, tmp_path, names, published)
+    tip = "3" * 40
+    pending = run(tip, 201, status="queued")
+    repo.get_branch = lambda _: SimpleNamespace(commit=SimpleNamespace(sha=tip))
+    repo.get_workflow = lambda _: SimpleNamespace(
+        get_runs=lambda **kwargs: [pending] if kwargs["head_sha"] == tip else [eligible]
+    )
+    repo.get_commit = lambda _: SimpleNamespace(
+        commit=SimpleNamespace(message="ordinary source"), parents=[SimpleNamespace(sha=SOURCE)]
+    )
+    ancestor_config = dataclasses.replace(
+        repo.configuration,
+        releases=[release_row(name, targets=f"//pkg:{name}", filenames=filename) for name, filename in names.items()],
+    )
+    checkout_config = dataclasses.replace(
+        ancestor_config,
+        releases=[
+            dataclasses.replace(row, bazel_flags="-c opt") if row.pkg == "other" and change == "build-config" else row
+            for row in ancestor_config.releases
+            if row.pkg != "other" or change != "removed"
+        ],
+        artifacts=[
+            Artifact(pkg="renamed", filename=artifact.filename, tag_pkg="other")
+            if artifact.pkg == "other" and change == "renamed"
+            else artifact
+            for artifact in ancestor_config.artifacts
+        ],
+    )
+    monkeypatch.setattr(
+        sync_pins,
+        "source_configuration",
+        lambda _repo, source: ancestor_config if source == SOURCE else checkout_config,
+    )
+    monkeypatch.setattr(
+        sync_pins,
+        "read_build",
+        {BUILD: normal([output(f"//pkg:{name}", filename) for name, filename in names.items()])}.get,
+    )
+    bbr_pin = Pin(url="old-bbr", sha256=HASH)
+    other_pin = Pin(url="old-other", sha256=HASH)
+    path = tmp_path / "pins.json"
+    path.write_text(Sources(pins={"bbr": bbr_pin, "other": other_pin}).model_dump_json())
+
+    sync_pins.main(["--source-commit", tip])
+
+    assert Sources.model_validate_json(path.read_text()).pins == {
+        "bbr": Pin(url=release_asset_url(published["bbr"].tag_name, names["bbr"]), sha256=HASH),
+        "other": other_pin,
+    }
+
+
 @pytest.mark.parametrize(
     "failure", ["missing", "draft", "digest", "missing-digest", "unavailable", "pending", "source", "stale"]
 )

@@ -100,21 +100,20 @@ bazel-ci already rebuilds them from source so the gate would be redundant.
 
 ### Automatic pin selection
 
-`sync-pins.yml` runs every 30 minutes. It promotes the latest CI-eligible
-first-parent source on current `devel`, using that source's newest push CI run
-and attempt. It walks past a missing or skipped run only when the commit
-explicitly carries `[skip ci]`, as Flux deployment pins and runner/freecad
-image pins do. Those commits remain **unbuilt**, even if they change code; this
-does not prove an ancestor's artifacts match arbitrary later skipped changes.
-A missing ordinary run (including delayed GitHub event creation), pending run,
-or 32-commit traversal limit retains pins instead of selecting older evidence.
-Failed or cancelled newer runs also never fall through to an older source.
-Cancelled workflow runs and cancelled Bazel jobs cannot promote normal-build
-evidence, matching the existing publication cancellation policy.
-The RBE image pin continues to require its normal CI sweep.
+`sync-pins.yml` runs every 30 minutes. It selects the newest completed push CI
+source on `devel`'s first-parent history. A commit whose only run is an initial
+pending or cancelled attempt has never been eligible, so sync can use its
+ancestor's evidence. Explicit `[skip ci]` commits likewise remain unbuilt.
+A missing ordinary run, a pending or cancelled replacement run, or the
+32-commit scan limit retains the pins. A replacement run may supersede CI
+that already selected the pins, including a source that produced a no-op.
+A completed failure is still the authority for its source, and cancelled Bazel
+jobs supply no normal-build evidence.
 
 The selected immutable SHA supplies the artifact registry, skills registry and
-RBE image pin through GitHub's read API; discovery does not change the checkout.
+RBE image pin through GitHub's read API. When it precedes the checkout, only
+release groups with identical build definitions and pin ownership at both
+revisions can update. The checkout supplies the current pins.
 Partial reruns use each record in GitHub's latest-job view and that job's own
 attempt. A newer release matrix invalidates an older package job it omitted;
 historical job lists are never stitched together to recover omitted rows.
@@ -142,14 +141,12 @@ stamped bytes and the unstamped tag hash. A matching complete release originally
 created on a feature branch is reusable when exact devel evidence independently
 selects its content; unrelated feature releases cannot enter the selection.
 
-Pending CI, missing/expired BuildBuddy evidence, missing assets or asset digests,
-and failed verification retain the affected pins. An unrelated CI failure does
-not block successful package jobs. API failures before the final write leave the
-pin file untouched. Once devel is stable, CI completes, and its releases and
-evidence are available, a later scheduled sync converges automatically. A
-continuously moving devel can postpone convergence; expired evidence requires a
-rerun of the selected CI source. A concurrent devel advance rejects the push;
-sync never rebases an old decision and recomputes next cycle.
+Missing/expired BuildBuddy evidence, missing assets or asset digests, and failed
+verification retain the affected pins. An unrelated CI failure does not block
+successful package jobs. Pending first attempts can remain in flight as pins
+advance to the last eligible source. API failures before the final write leave
+the pin file untouched. A concurrent devel advance rejects the push, and sync
+recomputes on a fresh checkout.
 
 Automatic convergence is conditional on retained, readable CI evidence; no
 hosted BuildBuddy retention duration is assumed. A service outage retries on

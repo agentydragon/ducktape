@@ -8,7 +8,6 @@ import pytest_bazel
 from devinfra.buildbuddy.ci.bes import Invocation, Output
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
 from devinfra.ci.pin_publication import (
-    current_run,
     desired_tags,
     job_attempts,
     publication_source,
@@ -20,19 +19,39 @@ from devinfra.ci.release_assets import Release
 from devinfra.ci.release_content_hash import content_tag
 
 
-def test_noop_new_source_cannot_be_overtaken_by_late_older_source_or_feature_run() -> None:
-    # 100 promotes A, 200 still wants A and writes no pin commit, then 150's B
-    # finishes later. Completion/creation order must not substitute for source.
-    latest = run()
-    assert current_run([run("1" * 40, 300), latest, run(identity=400, head_branch="feature")], SOURCE) is latest
-    assert current_run([run("1" * 40, 300)], SOURCE) is None
+@pytest.mark.parametrize("older_finishes", [False, True])
+def test_pending_tip_uses_latest_completed_source_in_first_parent_order(older_finishes: bool) -> None:
+    # The newest completed source is authoritative, including its no-op
+    # decisions. An older run completing later does not take its place.
+    tip = run("tip", 301, status="in_progress")
+    cancelled = run("cancelled", 300, conclusion="cancelled")
+    eligible = run()
+    older = run("older", 302, status="completed" if older_finishes else "in_progress")
+    wrong_branch = run("tip", 400, head_branch="feature")
+    repo = SourceRepo(
+        {"tip": [tip, wrong_branch], "cancelled": [cancelled], SOURCE: [eligible], "older": [older]},
+        {"tip": ("ordinary source", "cancelled"), "cancelled": ("ordinary source", SOURCE)},
+    )
+    assert publication_source(repo, "tip") == (SOURCE, eligible)
+    assert repo.queried == ["tip", "cancelled", SOURCE]
 
 
-@pytest.mark.parametrize("status", ["queued", "in_progress"])
-def test_pending_new_attempt_does_not_reuse_old_attempt(status: str) -> None:
-    newer = run(attempt=2, status=status)
-    repo = SourceRepo({SOURCE: [run(), newer]}, {SOURCE: ("ordinary source", "older")})
-    assert current_run([run(), newer], SOURCE) is newer
+@pytest.mark.parametrize(
+    ("status", "conclusion"), [("queued", None), ("in_progress", None), ("completed", "cancelled")]
+)
+@pytest.mark.parametrize("same_run_id", [False, True])
+def test_replacement_attempt_cannot_fall_back_past_previously_completed_source(
+    status: str, conclusion: str | None, same_run_id: bool
+) -> None:
+    # GitHub can expose just a rerun's latest attempt, or multiple run IDs
+    # for one source. A known previous run is a barrier in both cases.
+    newer = run(
+        identity=200 if same_run_id else 201, attempt=2 if same_run_id else 1, status=status, conclusion=conclusion
+    )
+    repo = SourceRepo(
+        {SOURCE: [newer] if same_run_id else [run(), newer], "older": [run("older")]},
+        {SOURCE: ("ordinary source", "older")},
+    )
     assert publication_source(repo, SOURCE) is None
     assert repo.queried == [SOURCE]
 
@@ -85,11 +104,11 @@ def test_unknown_no_run_transition_retains_pins_instead_of_using_older_ci(messag
     assert repo.queried == ["unbuilt"]
 
 
-@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "skipped"])
-def test_newer_failed_cancelled_or_unmarked_skipped_run_never_falls_back(conclusion: str) -> None:
+@pytest.mark.parametrize("conclusion", ["failure", "skipped"])
+def test_failed_or_unmarked_skipped_run_never_falls_back(conclusion: str) -> None:
     newer = run(conclusion=conclusion)
     repo = SourceRepo({SOURCE: [newer], "older": [run("older")]}, {SOURCE: ("ordinary source", "older")})
-    expected = None if conclusion in {"skipped", "cancelled"} else (SOURCE, newer)
+    expected = None if conclusion == "skipped" else (SOURCE, newer)
     assert publication_source(repo, SOURCE) == expected
     assert repo.queried == [SOURCE]
 
