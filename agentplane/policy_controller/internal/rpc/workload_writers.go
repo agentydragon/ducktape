@@ -48,6 +48,15 @@ func (s *Service) workloadWriterRule() (auth.Rule, error) {
 	return auth.Services(serviceIDs)
 }
 
+// New Action clients use bound revocation. Keep UID-only revocation available to existing Action
+// replicas until they have all rolled; the follow-up cutover narrows this method to Sandboxes.
+func (s *Service) actionWorkloadWriterRule() (auth.Rule, error) {
+	if len(s.workloadWriters.Actions) == 0 {
+		return auth.Services(nil)
+	}
+	return auth.Services([]string{peertls.ActionsURI})
+}
+
 func validRegistrationUID(value string) bool {
 	parsed, err := uuid.Parse(value)
 	return err == nil && parsed != uuid.Nil && parsed.String() == value
@@ -252,9 +261,6 @@ func (s *Service) RevokeWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	if caller == peertls.ActionsURI && request.GetRecordUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "exact registration UID is required for box revocation")
-	}
 	resolved, err := workloadOwner(caller, owner, request.GetRecordUid())
 	if err != nil {
 		return nil, err
@@ -264,6 +270,39 @@ func (s *Service) RevokeWorkloadRegistration(ctx context.Context, request *polic
 		return nil, unavailable(ctx, err)
 	}
 	if err := requester.ForRecords(records).Revoke(ctx, resolved); err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	return &policypb.RevokeWorkloadRegistrationResponse{}, nil
+}
+
+func (s *Service) RevokeActionBoxWorkloadRegistration(
+	ctx context.Context, request *policypb.RevokeActionBoxWorkloadRegistrationRequest,
+) (*policypb.RevokeWorkloadRegistrationResponse, error) {
+	owner := request.GetOwner()
+	caller, err := s.workloadWriter(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if caller != peertls.ActionsURI {
+		return nil, status.Error(codes.PermissionDenied, "Action Service required for box revocation")
+	}
+	if request.GetRecordUid() == "" || request.GetPodUid() == "" || request.GetCredentialId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "exact registration, Pod and credential IDs are required")
+	}
+	resolved, err := workloadOwner(caller, owner, request.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	resolved.ExpectedPodUID = types.UID(request.GetPodUid())
+	resolved.ExpectedCredentialID = request.GetCredentialId()
+	records, err := s.workloadRecords(ctx)
+	if err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	if err := requester.ForRecords(records).Revoke(ctx, resolved); err != nil {
+		if errors.Is(err, requester.ErrRecordChanged) || apierrors.IsConflict(err) {
+			return nil, status.Error(codes.Aborted, "workload registration changed before box revocation")
+		}
 		return nil, unavailable(ctx, err)
 	}
 	return &policypb.RevokeWorkloadRegistrationResponse{}, nil

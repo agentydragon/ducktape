@@ -243,6 +243,10 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
+	actionWorkloadWriter, err := s.actionWorkloadWriterRule()
+	if err != nil {
+		return nil, err
+	}
 	var standingWriterIDs []string
 	if len(s.workloadWriters.Standing) != 0 {
 		standingWriterIDs = []string{peertls.CrossplaneProviderAgentplaneURI}
@@ -252,13 +256,14 @@ func (s *Service) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	methods := auth.Methods{
-		policypb.PolicyService_ResolveWorkloadCredential_FullMethodName:          workloadReader,
-		policypb.PolicyService_GetStandingWorkloadRegistration_FullMethodName:    standingWriter,
-		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName: standingWriter,
-		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName: standingWriter,
-		policypb.PolicyService_InspectWorkloadRegistration_FullMethodName:        workloadWriter,
-		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName:         workloadWriter,
-		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:         workloadWriter,
+		policypb.PolicyService_ResolveWorkloadCredential_FullMethodName:           workloadReader,
+		policypb.PolicyService_GetStandingWorkloadRegistration_FullMethodName:     standingWriter,
+		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName:  standingWriter,
+		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName:  standingWriter,
+		policypb.PolicyService_InspectWorkloadRegistration_FullMethodName:         workloadWriter,
+		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName:          workloadWriter,
+		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:          workloadWriter,
+		policypb.PolicyService_RevokeActionBoxWorkloadRegistration_FullMethodName: actionWorkloadWriter,
 	}
 	for _, method := range readerServiceMethods {
 		methods[method] = reader

@@ -149,7 +149,12 @@ service PolicyService {
   // Reads only an exact owner's record. An absent, replaced or foreign record returns NOT_FOUND.
   rpc InspectWorkloadRegistration(InspectWorkloadRegistrationRequest) returns (InspectWorkloadRegistrationResponse);
   rpc EnsureWorkloadRegistration(EnsureWorkloadRegistrationRequest) returns (EnsureWorkloadRegistrationResponse);
+  // UID-only revocation for the Sandbox Controller and already-deployed Action clients during
+  // the bound-revocation rollout. The Action permission is removed after all clients are upgraded.
   rpc RevokeWorkloadRegistration(RevokeWorkloadRegistrationRequest) returns (RevokeWorkloadRegistrationResponse);
+  // Action box revocation by exact registration, Pod and start credential. There is deliberately no
+  // fallback to the UID-only method when this RPC is unavailable.
+  rpc RevokeActionBoxWorkloadRegistration(RevokeActionBoxWorkloadRegistrationRequest) returns (RevokeWorkloadRegistrationResponse);
 
   // The declarative provider owns name-following, unbound registrations in its own namespaces.
   rpc GetStandingWorkloadRegistration(StandingWorkloadRegistration) returns (StandingWorkloadRegistrationView);
@@ -657,8 +662,15 @@ message EnsureWorkloadRegistrationResponse {
 }
 message RevokeWorkloadRegistrationRequest {
   WorkloadRegistrationOwner owner = 1;
-  // Required for Actions. If the box was replaced, the old request has no effect.
+  // Required for the Sandbox Controller and legacy Action clients. A replaced record's request has no effect.
   string record_uid = 2;
+}
+message RevokeActionBoxWorkloadRegistrationRequest {
+  WorkloadRegistrationOwner owner = 1;
+  // All three fields are required. A replaced box's request has no effect.
+  string record_uid = 2;
+  string pod_uid = 3;
+  string credential_id = 4;
 }
 message RevokeWorkloadRegistrationResponse {}
 

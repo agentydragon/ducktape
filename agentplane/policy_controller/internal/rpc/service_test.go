@@ -278,10 +278,22 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 		ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{
 			State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}},
 		}})
-		for _, name := range []string{policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName, policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName} {
+		for _, name := range []string{policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName} {
 			_, err := methods.AdmitContext(ctx, name, time.Second)
 			if (err == nil) != (id == peertls.SandboxControllerURI || id == peertls.ActionsURI) {
 				t.Errorf("%s admission of %s: %v", name, id, err)
+			}
+		}
+		for _, method := range []struct {
+			name    string
+			allowed []string
+		}{
+			{policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName, []string{peertls.SandboxControllerURI, peertls.ActionsURI}},
+			{policypb.PolicyService_RevokeActionBoxWorkloadRegistration_FullMethodName, []string{peertls.ActionsURI}},
+		} {
+			_, err := methods.AdmitContext(ctx, method.name, time.Second)
+			if (err == nil) != slices.Contains(method.allowed, id) {
+				t.Errorf("%s admission of %s: %v", method.name, id, err)
 			}
 		}
 		for _, method := range policyMutationMethods {
@@ -966,6 +978,12 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 				"agentplane.allegedly.works/unowned-workload-credential":     "true",
 			},
 		},
+		Spec: workloadapi.WorkloadCredentialSpec{
+			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "agent", UID: "uid-agent"}},
+			Binding: &workloadapi.Binding{PodUID: "box-pod"},
+			Pod:     &workloadapi.PodRef{Name: "agent-box", UID: "box-pod"},
+		},
+		Status: workloadapi.WorkloadCredentialStatus{CredentialID: "box-credential"},
 	}
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: "agent", UID: sandboxUID},
@@ -1016,18 +1034,38 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		t.Fatalf("register existing Sandbox = %v, %v", response, err)
 	}
 
-	revoke := &policypb.RevokeWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{
+	legacyRevoke := &policypb.RevokeWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{
 		Namespace: box.Namespace, Name: box.Name, Subject: identity,
 	}, RecordUid: oldUID}
-	if _, err := boxes.RevokeWorkloadRegistration(ctx, revoke); err != nil {
-		t.Fatal(err)
+	if _, err := boxes.RevokeWorkloadRegistration(ctx, legacyRevoke); err != nil {
+		t.Fatalf("legacy Action client revoke of a replaced registration = %v, want an idempotent no-op", err)
 	}
 	key := client.ObjectKeyFromObject(box)
+	if err := kube.Get(ctx, key, &workloadapi.WorkloadCredential{}); err != nil {
+		t.Fatalf("legacy revoke deleted successor: %v", err)
+	}
+	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{Owner: legacyRevoke.Owner, RecordUid: oldUID, PodUid: "box-pod", CredentialId: "box-credential"}
+	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, revoke); status.Code(err) != codes.Aborted {
+		t.Fatalf("stale registration revoke = %v, want Aborted", err)
+	}
 	if err := kube.Get(ctx, key, &workloadapi.WorkloadCredential{}); err != nil {
 		t.Fatalf("old revoke deleted successor: %v", err)
 	}
 	revoke.RecordUid = newUID
-	if _, err := boxes.RevokeWorkloadRegistration(ctx, revoke); err != nil {
+	wrongPod := proto.CloneOf(revoke)
+	wrongPod.PodUid = "different-pod"
+	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, wrongPod); status.Code(err) != codes.Aborted {
+		t.Fatalf("wrong Pod revoke = %v, want Aborted", err)
+	}
+	wrongCredential := proto.CloneOf(revoke)
+	wrongCredential.CredentialId = "different-credential"
+	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, wrongCredential); status.Code(err) != codes.Aborted {
+		t.Fatalf("wrong credential revoke = %v, want Aborted", err)
+	}
+	if err := kube.Get(ctx, key, &workloadapi.WorkloadCredential{}); err != nil {
+		t.Fatalf("mismatched revoke deleted the box: %v", err)
+	}
+	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, revoke); err != nil {
 		t.Fatal(err)
 	}
 	if err := kube.Get(ctx, key, &workloadapi.WorkloadCredential{}); !apierrors.IsNotFound(err) {
@@ -1332,7 +1370,21 @@ func TestPostgresIssuerMintsAndCollectsWithoutNativeRegistration(t *testing.T) {
 	if len(certificate.GetOwnerReferences()) != 0 || certificate.GetAnnotations()[issuer.RegistrationOwnerAnnotation] != string(issued.UID) {
 		t.Fatal("Certificate depends on a native owner or lost registration provenance")
 	}
-	if err := records.Delete(ctx, issued); err != nil {
+	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{
+		Owner: inspect.Owner, RecordUid: string(issued.UID), PodUid: "box-pod",
+		CredentialId: issued.Status.CredentialID,
+	}
+	wrongCredential := proto.CloneOf(revoke)
+	wrongCredential.CredentialId = "stale-box-credential"
+	_, err = actions.RevokeActionBoxWorkloadRegistration(ctx, wrongCredential)
+	wantCode(t, "stale database box credential is fenced", err, codes.Aborted)
+	if kept, err := records.Get(ctx, key); err != nil || kept.UID != issued.UID {
+		t.Fatalf("mismatched database revoke changed the registration: %v, %v", kept, err)
+	}
+	if _, err := proxy.RevokeActionBoxWorkloadRegistration(ctx, revoke); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("non-writer revoked an Action box: %v", err)
+	}
+	if _, err := actions.RevokeActionBoxWorkloadRegistration(ctx, revoke); err != nil {
 		t.Fatal(err)
 	}
 	_, err = actions.InspectWorkloadRegistration(ctx, inspect)
