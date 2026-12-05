@@ -102,14 +102,6 @@ cdk8s_import(
     visibility = ["//cluster/cdk8s/agentplane:__pkg__"],
 )
 
-cdk8s_import(
-    name = "workloadcredential",
-    crd = "manifests/crd-workloadcredentials.yaml",
-    module_name = "agentplane_workloadcredential_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
 py_test(
     name = "test_workloadcredential_admission",
     srcs = ["test_workloadcredential_admission.py"],

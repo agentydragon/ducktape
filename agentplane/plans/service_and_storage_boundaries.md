@@ -1249,12 +1249,6 @@ moves behind the PolicyService API.
   UID-only RPC while preserving Sandbox Controller access. Actions still manages the box Pods.
   [Disposal and rollout order](https://github.com/agentydragon/ducktape/pull/21917)
 
-- **Standing workloads.** The Crossplane `StandingWorkloadRegistration` adapter and scoped API
-  writer exist. Staging still renders four native registrations. Grant the adapter its scope and
-  transfer those registrations with their current IDs and name-following Identity semantics.
-  Verify that stale Flux reconciliation cannot prune a live registration or its Certificate.
-  [Crossplane adapter](https://github.com/agentydragon/ducktape/pull/21815) · [Writer inventory](../docs/workload_registration_cutover.md#writer-inventory)
-
 ### PostgreSQL handoff and retirement
 
 Disposable k3s has exercised import with an existing

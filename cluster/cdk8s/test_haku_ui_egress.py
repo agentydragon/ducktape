@@ -9,7 +9,6 @@ import pytest
 import pytest_bazel
 from cdk8s import App
 
-from agentplane.crd_group import GROUP
 from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
 from cluster.cdk8s.agentplane import staging
@@ -98,13 +97,15 @@ def test_haku_sandbox_reaches_the_tls_proxy_and_actions(resources: list[dict[str
 
 
 def _standing_records(resources: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [d for d in resources if d["kind"] == "WorkloadCredential" and d["metadata"]["namespace"] == NAMESPACE]
+    return [
+        d for d in resources if d["kind"] == "StandingWorkloadRegistration" and d["metadata"]["namespace"] == NAMESPACE
+    ]
 
 
 def test_each_haku_workload_has_a_standing_record_as_the_haku_ui_identity(resources: list[dict[str, Any]]) -> None:
-    """No owner and no binding make a record standing: its ID never rotates and its Secret is `svid-<name>`.
-    Its subject names the Identity by name alone, since git cannot know the UID; a changed subject
-    replaces the record, which the Flux annotation lets kustomize-controller do."""
+    """A standing registration's ID never rotates and its Secret is `svid-<name>`. Its subject names the
+    Identity by name alone, since git cannot know the UID; a changed subject replaces the declaration,
+    which the Flux annotation lets kustomize-controller do."""
     records = _standing_records(resources)
 
     record_names = {record["metadata"]["name"] for record in records}
@@ -113,7 +114,7 @@ def test_each_haku_workload_has_a_standing_record_as_the_haku_ui_identity(resour
     assert record_names == set(ui_egress.STANDING_WORKLOADS)
     for record in records:
         assert "ownerReferences" not in record["metadata"]
-        assert record["spec"] == {"subject": {"identity": {"name": ui_egress.IDENTITY}}}
+        assert record["spec"] == {"forProvider": {"identityName": ui_egress.IDENTITY}}
         assert record["metadata"]["annotations"]["kustomize.toolkit.fluxcd.io/force"] == "enabled"
 
 
@@ -121,14 +122,7 @@ def test_the_issuer_serves_every_standing_records_namespace(resources: list[dict
     served = set(config_map_yaml(resources, "policy-controller-settings", "config.yaml")["workload_namespaces"])
     assert NAMESPACE in served
     permissions = Rbac(resources).identity("ServiceAccount", "policy-controller", staging.ENV.namespace)
-    required = {
-        Permission(NAMESPACE, GROUP, "workloadcredentials", "watch"),
-        Permission(NAMESPACE, "cert-manager.io", "certificates", "create"),
-        *(
-            Permission(NAMESPACE, GROUP, "workloadcredentials/status", "update", record["metadata"]["name"])
-            for record in _standing_records(resources)
-        ),
-    }
+    required = {Permission(NAMESPACE, "cert-manager.io", "certificates", verb) for verb in ("create", "delete")}
     assert not uncovered(required, permissions)
 
 
@@ -150,12 +144,8 @@ def test_the_proxy_resolves_every_standing_records_svid(resources: list[dict[str
     assert {Permission(credentials_namespace, "", "secrets", verb) for verb in ("get", "list", "watch")} <= permissions
     records = _standing_records(resources)
     assert records
-    direct_reads = {
-        Permission(NAMESPACE, GROUP, "workloadcredentials", "get", record["metadata"]["name"]) for record in records
-    }
-    assert uncovered(direct_reads, permissions) == direct_reads
     for record in records:
-        identity = record["spec"]["subject"]["identity"]["name"]
+        identity = record["spec"]["forProvider"]["identityName"]
         assert (policy_namespace, identity) in identities
 
 

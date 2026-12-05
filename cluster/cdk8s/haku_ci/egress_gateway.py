@@ -5,7 +5,7 @@ policy namespace.
 A relay rather than a per-Pod sidecar because the build steps run inside rootless dind, whose
 slirp4netns network cannot reach the runner Pod's loopback; job containers reach a cluster
 Service. It also keeps the SVID's key out of the privileged
-runner Pod: the Secret is mounted here alone. A standing record proves no Pod, so every replica is
+runner Pod: the Secret is mounted here alone. A standing registration proves no Pod, so every replica is
 the same caller (agentplane/docs/workload_authentication.md § Standing workloads), and whatever
 reaches this Service acts as that caller: its ingress admits only the runner Pods.
 
@@ -29,7 +29,7 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
 from cluster.cdk8s.providers.agentplane.identity import Identity
-from cluster.cdk8s.providers.agentplane.workload_credential import WorkloadCredential
+from cluster.cdk8s.providers.agentplane.standing_workload_registration import StandingWorkloadRegistration
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.providers.vpa.policy import requests_only_vpa
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -85,9 +85,9 @@ def add_gateway(scope: Construct, env: Environment, *, clients: Pods) -> Identit
         metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
         description="haku-ci's builds, through its egress relay.",
     )
-    WorkloadCredential(
+    StandingWorkloadRegistration(
         scope,
-        "haku-ci-egress-workload-credential",
+        "haku-ci-egress-standing-registration",
         metadata=ApiObjectMetadata(
             name=NAME,
             namespace=namespace,

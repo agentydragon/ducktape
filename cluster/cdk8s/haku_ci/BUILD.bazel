@@ -17,7 +17,7 @@ py_library(
         "//cluster/cdk8s/agentplane:environment",
         "//cluster/cdk8s/cert_manager:cluster_ca",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
-        "//cluster/cdk8s/providers/agentplane:workload_credential",
+        "//cluster/cdk8s/providers/agentplane:standing_workload_registration",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "//cluster/cdk8s/providers/vpa:policy",
         "//cluster/cdk8s/providers/vpa:verticalpodautoscaler",

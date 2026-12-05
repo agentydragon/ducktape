@@ -171,3 +171,11 @@ go_library(
         "@agentplane_provider_kubevirt_api//core/v1:core",
     ],
 )
+
+genrule(
+    name = "standing_workload_registration_crd",
+    srcs = [":crds"],
+    outs = ["standingworkloadregistrations.agentplane.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_standingworkloadregistrations.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)

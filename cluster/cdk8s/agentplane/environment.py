@@ -88,7 +88,7 @@ class EgressProps:
     zones: tuple[str, ...] | None = None
     # Static relay clients outside the runner namespace; admission is not an egress grant.
     external_workload_namespaces: tuple[str, ...] = ()
-    # Those of them holding standing WorkloadCredentials, which the proxy reads to resolve their SVIDs.
+    # Those of them holding standing workload registrations, whose SVIDs the proxy resolves.
     standing_workload_namespaces: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
