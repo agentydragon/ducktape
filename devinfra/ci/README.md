@@ -76,8 +76,8 @@ the registered release group and filename in the `release/<group>/sha256-<hash>`
 releases:
   <release_name>:
     tests:             (optional) Bazel test targets to run before publishing
-    nixPackage:        (optional, default false) has a `.#packages.x86_64-linux.<release_name>`
-                       flake output the PR gate builds + imports-checks
+    nixPackage:        (optional, default false) enables the PR gate's Nix build check
+                       for the release's package (see nix/flake/artifact-checks.nix)
     bazelFlags:        (optional) extra flags passed to bazel build
     releaseMetadata:   (optional, default false) upload a <binary>.release.json per release binary
     metadataPlatform:  (optional) `platforms` string in that release.json
