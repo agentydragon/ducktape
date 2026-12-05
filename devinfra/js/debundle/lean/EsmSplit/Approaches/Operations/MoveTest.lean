@@ -15,7 +15,7 @@ private def source (body : List CoreJS.Stmt) : Program :=
 
 private def extract (target : String) (units : List Nat) (importOrder : List String := []) :
     MoveOperation :=
-  { source := "entry.mjs", target, units, importOrder }
+  { source := "entry.mjs", target, units, importOrder := .exact importOrder }
 
 private def checkModule (program : Program) (name : String) (units : List Nat)
     (imports : List Import) : IO Unit := do
@@ -69,7 +69,7 @@ private def testChain : IO Unit := do
   reject movedA { second with units := [7] } "unknown source unit 7"
   reject movedA { second with target := "a.mjs" } "the operation target `a.mjs`"
   for order in [[], ["entry.mjs"], ["a.mjs", "a.mjs"], ["a.mjs", "unused.mjs"]] do
-    reject movedA { second with importOrder := order } "dependency import order"
+    reject movedA { second with importOrder := .exact order } "dependency import order"
 
 private def testRequestedOrder : IO Unit := do
   let baseline := source [.decl .const "a" (.num 7), .decl .const "x" (.num 8),

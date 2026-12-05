@@ -16,10 +16,11 @@ private def moveOperation (json : Json) : Except String MoveOperation := do
   let source ← json.getObjValAs? String "source"
   let target ← json.getObjValAs? String "target"
   let units ← json.getObjValAs? (List Nat) "units"
+  -- A listed order is the target's declared import list; an omitted one is checked as empty.
   let importOrder ←
     match json.getObjVal? "importOrder" with
-    | .ok value => value.getArr? >>= (·.toList.mapM (·.getStr?))
-    | .error _ => pure []
+    | .ok value => .declared <$> (value.getArr? >>= (·.toList.mapM (·.getStr?)))
+    | .error _ => pure (.exact [])
   return { source, target, units, importOrder }
 
 private def operation (json : Json) : Except String Operation := do
@@ -32,10 +33,15 @@ private def operation (json : Json) : Except String Operation := do
   | .ok "batch" =>
     let moves ← json.getObjValAs? (Array Json) "moves"
     if moves.isEmpty then throw "a batch needs at least one move"
-    return .batch (← moves.toList.zipIdx.mapM fun (move, k) => do
+    let imports ← match json.getObjVal? "imports" with
+      | .error _ => pure []
+      | .ok declared => (← declared.getObj?).toList.mapM fun (module, order) => do
+        return (module, ← (← order.getArr?).toList.mapM (·.getStr?))
+    let moves ← moves.toList.zipIdx.mapM fun (move, k) => do
       if let .ok op := move.getObjVal? "op" then
         unless op == .str "move" do throw s!"move {k + 1}: a batch holds only moves"
-      (moveOperation move).mapError fun why => s!"move {k + 1}: {why}")
+      (moveOperation move).mapError fun why => s!"move {k + 1}: {why}"
+    return .batch moves imports
   | .ok "move" | .error _ => return .move (← moveOperation json)
   | .ok other => throw s!"unknown operation `{other}`"
 
@@ -59,7 +65,7 @@ private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (request
   if uses.dependent && module != name then
     throw s!"the operation module `{module}` must name the input `{name}`, which uses import() or import.meta"
   let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes module
-  return if source.hasTemplates || requests.any (· matches .batch _) then none else some (source, uses)
+  return if source.hasTemplates || requests.any (· matches .batch ..) then none else some (source, uses)
 
 /-- Record a refused operation in `refusal` before failing. -/
 private def ofLog (refusal : IO.Ref (Option LogRefusal)) : Except LogRefusal α → IO α
@@ -92,7 +98,7 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
         (op.check facts state.2 (fun unit => current.body.any (·.1 == unit))
           (opaqueMeans state.1.program.modules)).mapError RenameRefusal.reason
       return (state.1, state.2.set identity op.to)
-    | .batch _ => throw "a batch takes the graph route").mapError Refusal.ofReason
+    | .batch .. => throw "a batch takes the graph route").mapError Refusal.ofReason
 
 private def checked (premises : List CoreJS.HostPremise)
     (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
@@ -319,7 +325,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
     state.rename facts rename.operation
   let requests := resolved.map (·.operation)
   let operations := if options.sequential then requests.map .move
-    else if requests.isEmpty then [] else [.batch requests]
+    else if requests.isEmpty then [] else [.batch requests []]
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (applied : List Resolved.Move) (refused : List ((String × String) × String)) (why : Refusal) :=
     ({ excluded, applied := applied.map fun m => (m.chunk, m.owner), refused } : Resolved.Progress).explainRefusal

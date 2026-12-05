@@ -27,7 +27,7 @@ def Move.toJson (move : Move) : Json :=
   let op := move.operation
   Json.mkObj [
     ("chunk", .str move.chunk), ("owner", .str move.owner), ("source", .str op.source),
-    ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder),
+    ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder.order),
     ("members", Json.mkObj (move.members.map fun (unit, names) =>
       (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))]
 
@@ -133,7 +133,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
       let importOrder := providers ++ targets.toList.filter homes.contains ++ (if homes.contains file then [file] else [])
       let applied ← accept {
         chunk, owner
-        operation := { source := file, target, units := selected, importOrder }
+        operation := { source := file, target, units := selected, importOrder := .exact importOrder }
         members := selected.filterMap fun i => let names := members[i]!; if names.isEmpty then none else some (i, names) }
       if applied then
         for i in selected do placed := placed.insert i target
