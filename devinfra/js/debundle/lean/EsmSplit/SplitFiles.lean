@@ -72,8 +72,8 @@ def readProgram (path : System.FilePath) : IO ESTree.Program := do
 
 private def useNativeFrontend : IO Bool := do
   match ← IO.getEnv "SPLIT_PROOF_JS_FRONTEND" with
-  | none | some "acorn" => return false
-  | some "native" => return true
+  | none | some "native" => return true
+  | some "acorn" => return false
   | some value => throw (IO.userError s!"unknown SPLIT_PROOF_JS_FRONTEND '{value}' (expected acorn or native)")
 
 def loadProgram (path work : System.FilePath) (validateSnapshot : Bool)

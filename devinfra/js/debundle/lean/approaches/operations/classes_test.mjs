@@ -76,6 +76,6 @@ test("refuse a class with a static member named prototype", () => {
   rejectMove(
     "class Box { static prototype() { return 1; } } export { Box };",
     [0],
-    /Classes may not have a static property named prototype/
+    /static (?:property named|class method called) prototype/
   );
 });
