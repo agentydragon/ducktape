@@ -10,10 +10,12 @@ VirtualMachine's template carries the runner Pods' labels, which KubeVirt copies
 the runner fence and the platform-route rules apply to it unchanged.
 
 The launcher runs as the namespace's default account with no token: the relay authenticates with the
-Sandbox's WorkloadCredential, as the Identity the Sandbox acts as, and the egress proxy grants it what that
+Sandbox's workload credential, as the Identity the Sandbox acts as, and the egress proxy grants it what that
 Identity's bindings grant. The policy admits a launcher only when KubeVirt's controller creates it for a
-live VMI of a live VirtualMachine controlled by one of our Sandboxes, whose WorkloadCredential has
-accepted that VMI; that check is a CEL `ValidatingPolicy` reading those objects with `resource.Get`.
+live VMI of a live VirtualMachine controlled by one of our Sandboxes, whose controller has recorded that
+VMI and its credential as accepted on the VirtualMachine; that check is a CEL `ValidatingPolicy` reading
+those objects with `resource.Get`. The relay mounts the credential Secret the VMI already mounts for its
+guest.
 
 The relay is a native sidecar so the guest can flush telemetry until compute exits. It starts
 after KubeVirt's existing initializers, alongside the filesystem daemons below.
@@ -83,6 +85,9 @@ RUNNER_TLS_VOLUME_NAME = "agentplane-runner-relay-tls"
 RUNNER_CREDENTIAL_ID_ANNOTATION = "agentplane.allegedly.works/environment-runtime-credential"
 RUNNER_CREDENTIAL_VMI_UID_ANNOTATION = "agentplane.allegedly.works/environment-runtime-credential-vmi-uid"
 RUNNER_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-credential"
+# The VMI volume holding the credential Secret. Keep in sync with `EnvironmentRuntimeTLSVolumeName` in
+# agentplane/environments/internal/controller/environment_runtime_credential.go.
+RUNNER_TLS_SECRET_VOLUME_NAME = "agentplane-environment-runtime-tls"
 
 
 def _owner(kind: str, api_version: str, of: str) -> str:
@@ -97,8 +102,8 @@ def _get(api_version: str, resource: str, name: str) -> str:
 
 
 def _launcher_variables(*, relay_name: str) -> dict[str, str]:
-    """What the launcher's validation reads: the live chain Launcher Pod -> VMI -> VirtualMachine -> Sandbox, and
-    the Sandbox's WorkloadCredential. A missing owner or object is a CEL error, which the policy's failure
+    """What the launcher's policies read: the live chain Launcher Pod -> VMI -> VirtualMachine -> Sandbox, and
+    the VMI's credential Secret. A missing owner, object or volume is a CEL error, which the policy's failure
     policy turns into a denial."""
     in_pod = "object.spec"
     devices = "variables.vmi.spec.domain.devices"
@@ -109,9 +114,11 @@ def _launcher_variables(*, relay_name: str) -> dict[str, str]:
         "vm": _get(_KUBEVIRT_API_VERSION, "virtualmachines", "variables.vmOwner.name"),
         "sandboxOwner": _owner("Sandbox", _SANDBOX_API_VERSION, "variables.vm"),
         "sandbox": _get(_SANDBOX_API_VERSION, "sandboxes", "variables.sandboxOwner.name"),
-        "credential": _get(_SANDBOX_API_VERSION, "workloadcredentials", "variables.sandboxOwner.name"),
-        "credentialOwner": _owner("Sandbox", _SANDBOX_API_VERSION, "variables.credential"),
         "vmiVolumes": "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])",
+        "runnerSecret": (
+            f"variables.vmiVolumes.filter(v, v.name == '{RUNNER_TLS_SECRET_VOLUME_NAME}' && has(v.secret))"
+            "[0].secret.secretName"
+        ),
         "initContainers": f"(has({in_pod}.initContainers) ? {in_pod}.initContainers : [])",
         # Ephemeral containers count whole: the relay is never one.
         "containersOutsideRelay": (
@@ -154,15 +161,15 @@ def _launcher_validations(*, relay_name: str) -> list[ValidatingPolicySpecValida
             "&& !variables.vmiVolumes.exists(v, has(v.serviceAccount)))",
         ),
         (
-            "The launcher's VirtualMachine must be controlled by a live Sandbox whose WorkloadCredential accepted its VMI.",
+            # The Sandbox's controller writes the VMI UID annotation only after PolicyService accepted that VMI's
+            # binding to the annotated credential (agentplane/environments/internal/controller/vm.go).
+            "The launcher's VirtualMachine must be controlled by a live Sandbox that accepted its VMI's credential.",
             f"{on_create}(variables.sandbox.metadata.uid == variables.sandboxOwner.uid "
             "&& variables.sandbox.metadata.name == variables.sandboxOwner.name "
-            "&& variables.credentialOwner.uid == variables.sandboxOwner.uid "
-            f"&& variables.credential.spec.binding.vmiUID == {uid} "
-            f"&& variables.credential.status.acceptedBinding.vmiUID == {uid} "
-            f"&& variables.credential.status.credentialID == {annotations}['{RUNNER_CREDENTIAL_ID_ANNOTATION}'] "
             f"&& {annotations}['{RUNNER_CREDENTIAL_VMI_UID_ANNOTATION}'] == {uid} "
-            f"&& variables.vmi.metadata.labels['{RUNNER_CREDENTIAL_LABEL}'] == variables.credential.status.credentialID)",
+            f"&& {annotations}['{RUNNER_CREDENTIAL_ID_ANNOTATION}'] != '' "
+            f"&& variables.vmi.metadata.labels['{RUNNER_CREDENTIAL_LABEL}'] == "
+            f"{annotations}['{RUNNER_CREDENTIAL_ID_ANNOTATION}'])",
         ),
         (
             "Every PVC-, Secret-, or ConfigMap-backed VMI virtiofs daemon must be one native sidecar.",
@@ -403,25 +410,19 @@ class LauncherRelayPolicy(Construct):
                     for variable, expression in {**variables, **template_variables}.items()
                 ],
                 mutations=_mutations(
-                    relay_name=relay_name,
-                    settings_config_map=settings_config_map,
-                    tls_secret="variables.credential.status.secretName",
+                    relay_name=relay_name, settings_config_map=settings_config_map, tls_secret="variables.runnerSecret"
                 ),
             ),
         )
-        # The built-in view role does not cover Agentplane's CRDs. The policies read the Sandbox, its
-        # runner SandboxTemplate and its WorkloadCredential; the injection names the accepted Secret but never reads Secrets.
+        # The built-in view role does not cover Agentplane's CRDs. The policies read the Sandbox and its
+        # runner SandboxTemplate; the injection names the VMI's credential Secret but never reads Secrets.
         reader = Role(
             self,
             "sandbox-reader",
             metadata=ApiObjectMetadata(name="launcher-relay-sandbox-reader", namespace=namespace),
             rules=[
                 RolePolicyRule(
-                    resources=[
-                        custom_resource(GROUP, "sandboxes"),
-                        custom_resource(GROUP, "sandboxtemplates"),
-                        custom_resource(GROUP, "workloadcredentials"),
-                    ],
+                    resources=[custom_resource(GROUP, "sandboxes"), custom_resource(GROUP, "sandboxtemplates")],
                     verbs=["get"],
                 )
             ],

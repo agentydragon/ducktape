@@ -1,6 +1,6 @@
 """The launcher relay policies in the real Kyverno CLI: the mutation, then the validation of the mutated Pod.
 The CLI loads no API reads and cannot map Agentplane's or KubeVirt's kinds for `resource.Get`, so the test
-supplies the VMI, VirtualMachine, Sandbox and WorkloadCredential the policies would read; the ownership
+supplies the VMI, VirtualMachine and Sandbox the policies would read; the ownership
 checks still run. `kyverno apply` has no operation flag, so an UPDATE is validated as the CREATE
 `request.operation` check read with the operation replaced."""
 
@@ -26,6 +26,7 @@ from cluster.cdk8s.agentplane.launcher_relay import (
     RUNNER_CREDENTIAL_ID_ANNOTATION,
     RUNNER_CREDENTIAL_LABEL,
     RUNNER_CREDENTIAL_VMI_UID_ANNOTATION,
+    RUNNER_TLS_SECRET_VOLUME_NAME,
     RUNNER_TLS_VOLUME_NAME,
     LauncherRelayPolicy,
 )
@@ -36,6 +37,7 @@ NAMESPACE = "launcher-relay-test"
 RELAY_SETTINGS = "relay-test-relay-settings"
 RUNNER_CREDENTIAL_ID = "0123456789abcdef0123456789abcdef"
 RUNNER_SECRET = f"svid-sandbox-a-{RUNNER_CREDENTIAL_ID}"
+RUNNER_SECRET_VOLUME = {"name": RUNNER_TLS_SECRET_VOLUME_NAME, "secret": {"secretName": RUNNER_SECRET}}
 RUNNER_POD: dict[str, dict] = {
     "metadata": {"labels": {"app": "relay-test-runner"}},
     "spec": {
@@ -99,8 +101,7 @@ def test_tls_injection_grants_only_the_admission_controller_its_required_reads(
         {"apiGroup": "", "kind": "ServiceAccount", "name": "kyverno-admission-controller", "namespace": "kyverno"}
     ]
     assert rbac.binding_rules(binding) == {
-        Permission(NAMESPACE, GROUP, resource, "get")
-        for resource in ("sandboxes", "sandboxtemplates", "workloadcredentials")
+        Permission(NAMESPACE, GROUP, resource, "get") for resource in ("sandboxes", "sandboxtemplates")
     }
 
 
@@ -110,18 +111,15 @@ def reads(
     vm_owner_kind: str = "Sandbox",
     vmi_volumes: Sequence[dict] | None = (),
     vmi_filesystems: Sequence[dict] | None = (),
-    record_credential_id: str = RUNNER_CREDENTIAL_ID,
-    record_owner_uid: str = "sb-uid",
-    binding_vmi_uid: str = "vmi-uid",
-    accepted_vmi_uid: str = "vmi-uid",
     vm_credential_id: str = RUNNER_CREDENTIAL_ID,
     vm_vmi_uid: str = "vmi-uid",
     vmi_credential_id: str = RUNNER_CREDENTIAL_ID,
     sandbox_uid: str = "sb-uid",
 ) -> dict[str, dict]:
+    """`vmi_volumes` follow the credential Secret volume every VMI of ours has; None omits the field."""
     vmi_spec: dict = {"domain": {"devices": {}}}
     if vmi_volumes is not None:
-        vmi_spec["volumes"] = list(vmi_volumes)
+        vmi_spec["volumes"] = [RUNNER_SECRET_VOLUME, *vmi_volumes]
     if vmi_filesystems is not None:
         vmi_spec["domain"]["devices"]["filesystems"] = list(vmi_filesystems)
     return {
@@ -144,21 +142,6 @@ def reads(
             }
         },
         "sandbox": {"metadata": {"uid": sandbox_uid, "name": "sandbox-a"}},
-        "credential": {
-            "metadata": {
-                "name": "sandbox-a",
-                "ownerReferences": [owner(f"{GROUP}/{VERSION}", "Sandbox", record_owner_uid)],
-            },
-            "spec": {
-                "subject": {"identity": {"name": "agent-a", "uid": "agent-uid"}},
-                "binding": {"vmiUID": binding_vmi_uid},
-            },
-            "status": {
-                "credentialID": record_credential_id,
-                "secretName": f"svid-sandbox-a-{record_credential_id}",
-                "acceptedBinding": {"vmiUID": accepted_vmi_uid},
-            },
-        },
     }
 
 
@@ -296,18 +279,28 @@ def test_injects_relay_idempotently(tmp_path: Path, policy: Policies) -> None:
     assert legacy_update.ok, legacy_update.stdout
 
 
-def test_rejects_a_missing_credential_during_mutation_even_if_validation_reads_it_later(
-    tmp_path: Path, policy: Policies
+@pytest.mark.parametrize(
+    "volumes",
+    [
+        pytest.param(None, id="no-volumes"),
+        pytest.param(
+            [{"name": RUNNER_TLS_SECRET_VOLUME_NAME, "configMap": {"name": "not-a-secret"}}], id="not-a-secret"
+        ),
+    ],
+)
+def test_rejects_a_vmi_without_its_credential_secret_during_mutation(
+    tmp_path: Path, policy: Policies, volumes: list[dict] | None
 ) -> None:
     supplied = reads()
-    supplied["credential"] = {"metadata": {"name": "sandbox-a"}, "spec": {}, "status": {}}
-    # The mutation and validation webhooks read independently. A later issued
-    # record must not admit a Pod mutated with a nonexistent Secret name.
+    if volumes is None:
+        del supplied["vmi"]["spec"]["volumes"]
+    else:
+        supplied["vmi"]["spec"]["volumes"] = volumes
     result = apply(tmp_path, policy, launcher(), mutation=mutation_policy(policy, **supplied))
     assert not result.ok, result.stdout
 
 
-def test_mtls_relay_gets_status_bound_secret_and_workload_does_not(tmp_path: Path, policy: Policies) -> None:
+def test_mtls_relay_gets_the_vmi_credential_secret_and_workload_does_not(tmp_path: Path, policy: Policies) -> None:
     first = apply(tmp_path, policy, launcher())
     assert first.ok, first.stdout
     mutated = one(r for r in first.mutated_resources if r["kind"] == "Pod")
@@ -507,9 +500,7 @@ def test_leaves_noneligible_daemon_ordinary(
     [
         pytest.param((_STATE_VOLUME,), None, id="backed-volume-absent-filesystems"),
         pytest.param((_STATE_VOLUME,), (), id="backed-volume-empty-filesystems"),
-        pytest.param(None, (_STATE_FILESYSTEM,), id="absent-volumes-filesystem"),
-        pytest.param((), (_STATE_FILESYSTEM,), id="empty-volumes-filesystem"),
-        pytest.param(None, None, id="both-fields-absent"),
+        pytest.param((), (_STATE_FILESYSTEM,), id="unbacked-filesystem"),
         pytest.param(
             ({"name": "state", "containerPath": {"path": "/state"}},), (_STATE_FILESYSTEM,), id="container-path-only"
         ),
@@ -545,11 +536,9 @@ def test_rejects_unproven_launcher(tmp_path: Path, policy: Policies, forgery: di
 @pytest.mark.parametrize(
     "binding",
     [
-        pytest.param({"record_credential_id": "fedcba9876543210fedcba9876543210"}, id="record-id-mismatch"),
-        pytest.param({"record_owner_uid": "replacement-sandbox"}, id="record-of-another-sandbox"),
-        pytest.param({"binding_vmi_uid": "stale-vmi"}, id="record-bound-to-another-vmi"),
-        pytest.param({"accepted_vmi_uid": "stale-vmi"}, id="record-accepted-another-vmi"),
         pytest.param({"vm_vmi_uid": "stale-vmi"}, id="vm-annotation-vmi-mismatch"),
+        pytest.param({"vm_vmi_uid": ""}, id="vmi-not-yet-accepted"),
+        pytest.param({"vm_credential_id": "", "vmi_credential_id": ""}, id="no-credential"),
         pytest.param({"vmi_credential_id": "fedcba9876543210fedcba9876543210"}, id="vmi-label-mismatch"),
         pytest.param({"sandbox_uid": "replacement-sandbox"}, id="sandbox-owner-mismatch"),
     ],
