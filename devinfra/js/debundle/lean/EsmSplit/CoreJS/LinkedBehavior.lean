@@ -17,21 +17,6 @@ end CoreJS
 
 namespace CoreJS.LinkedBehavior
 
-/-- Both module graphs finish normally with the same entire state in each world, under each presentation. -/
-def Equivalent (source candidate : Program) : Prop :=
-  ∀ W display, ∃ t : State W, Ends W display source (.ok () t) ∧ Ends W display candidate (.ok () t)
-
-/-- Convert a pair of bounded runs into a fuel-independent result. -/
-theorem of_runs {source candidate : Program} (fuel : Nat)
-    (runs :
-      ∀ W display,
-        ∃ t : State W,
-          runProgram W display fuel source = .ok () t ∧ runProgram W display fuel candidate = .ok () t) :
-    Equivalent source candidate := by
-  intro W display
-  obtain ⟨t, hs, hc⟩ := runs W display
-  exact ⟨t, ⟨fuel, hs, by simp⟩, ⟨fuel, hc, by simp⟩⟩
-
 /-- The same normal outcomes at any evaluator bound, including the full final
 binding, heap, output and world state, under every presentation. A source that
 throws before the pivot does not promise the candidate throws with an identical
@@ -81,46 +66,6 @@ theorem normalEquivalent_of_shared {worlds : World → Prop} {source candidate :
     cases Ends.unique h hc
     exact hs
 
-def normal {W : World} : Res W Unit → Bool
-  | .ok .. => true
-  | _ => false
-
-/-- Normal completion and execution equality share the source result during
-kernel reduction in a symbolic world. -/
-theorem of_evaluation {source candidate : Program} (fuel : Nat)
-    (checks :
-      ∀ W display,
-        normal (runProgram W display fuel source) = true ∧
-          runProgram W display fuel source = runProgram W display fuel candidate) :
-    Equivalent source candidate := by
-  apply of_runs fuel
-  intro W display
-  obtain ⟨h, eq⟩ := checks W display
-  cases hs : runProgram W display fuel source with
-  | ok _ t => exact ⟨t, rfl, eq.symm.trans hs⟩
-  | _ => simp [hs, normal] at h
-
-/-- Two normal probe executions with different final states cannot satisfy the
-all-world linked behavior claim. `Ends.unique` transports each concrete result
-to the shared state required by `Equivalent`. -/
-theorem different_probe_states_refute_equivalence {w : World} {source candidate : Program}
-    {fuel : Nat} {sourceState candidateState : State w}
-    (sourceRun : runProgram w display fuel source = .ok () sourceState)
-    (candidateRun : runProgram w display fuel candidate = .ok () candidateState)
-    (different : sourceState ≠ candidateState) : ¬Equivalent source candidate := by
-  intro equivalent
-  obtain ⟨shared, sourceEnds, candidateEnds⟩ := equivalent w display
-  have sourceProbeEnds : Ends w display source (.ok () sourceState) := ⟨fuel, sourceRun, by simp⟩
-  have candidateProbeEnds : Ends w display candidate (.ok () candidateState) :=
-    ⟨fuel, candidateRun, by simp⟩
-  have sourceStateEq : sourceState = shared := by
-    have sameResult := Ends.unique sourceProbeEnds sourceEnds
-    injection sameResult with _ stateEq
-  have candidateStateEq : candidateState = shared := by
-    have sameResult := Ends.unique candidateProbeEnds candidateEnds
-    injection sameResult with _ stateEq
-  exact different (sourceStateEq.trans candidateStateEq.symm)
-
 private def readExports (p : Program) (r : Res W (List (Module × Env))) :
     Option (List (Name × Addr)) :=
   match r with
@@ -150,15 +95,6 @@ theorem sameExports_of_match {source candidate : Program}
   cases a : exports W source <;> cases b : exports W candidate <;>
     simp [a, b, compareExports] at yes
   exact ⟨_, _, rfl, rfl, yes⟩
-
-theorem ends_iff {source candidate : Program} (h : Equivalent source candidate) (W : World)
-    (display : Display) (r : Res W Unit) : Ends W display source r ↔ Ends W display candidate r := by
-  obtain ⟨_, hs, hc⟩ := h W display
-  constructor
-  · intro hr
-    exact hr.unique hs ▸ hc
-  · intro hr
-    exact hr.unique hc ▸ hs
 
 /-- A successful link under presentation `display`, together with the resulting scopes and initial execution
 state. -/
