@@ -43,6 +43,11 @@ js_test(
 js_test(
     name = "operations_resolved",
     size = "large",
+    # The esbuild bundle keeps jotai's and zustand's `import.meta.env` reads; a page sees `undefined`.
+    args = [
+        "--host-premise",
+        "import-meta-absent-env",
+    ],
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
@@ -64,6 +69,11 @@ js_test(
 js_test(
     name = "operations_resolved_selected",
     size = "large",
+    # The esbuild bundle keeps jotai's and zustand's `import.meta.env` reads; a page sees `undefined`.
+    args = [
+        "--host-premise",
+        "import-meta-absent-env",
+    ],
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
