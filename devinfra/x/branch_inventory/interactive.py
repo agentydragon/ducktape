@@ -18,10 +18,20 @@ def edit_selection(candidates: list[dict], editor: str, scratch: Path) -> list[d
         "# Closed PR branches can contain unique work.",
         "",
     ]
-    for candidate in candidates:
-        reasons = ",".join(candidate["reasons"])
-        urls = ",".join(pr["url"] for pr in candidate["closed_prs"]) or "-"
-        lines.append(f"delete\t{candidate['branch']}\t{candidate['sha']}\t{reasons}\t{urls}")
+    groups = (
+        ("ancestor_of_default", "Already in the default branch's history"),
+        ("closed_pr_exact_tip", "Exact tip of a closed, unmerged PR"),
+    )
+    for reason, label in groups:
+        lines.append(f"# {label}")
+        for candidate in candidates:
+            primary = "ancestor_of_default" if "ancestor_of_default" in candidate["reasons"] else "closed_pr_exact_tip"
+            if primary != reason:
+                continue
+            reasons = ",".join(candidate["reasons"])
+            urls = ",".join(pr["url"] for pr in candidate["closed_prs"]) or "-"
+            lines.append(f"delete\t{candidate['branch']}\t{candidate['sha']}\t{reasons}\t{urls}")
+        lines.append("")
     with tempfile.TemporaryDirectory(dir=scratch, prefix="review-") as directory:
         path = Path(directory) / "branches.txt"
         path.write_text("\n".join(lines) + "\n")
