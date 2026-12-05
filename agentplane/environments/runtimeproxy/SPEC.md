@@ -82,7 +82,7 @@ quiescence: every Session has closed final admission, sealed its journal and rec
 acknowledgement before the controller removes the workload. A request already past proxy routing
 must still pass Runtime's admission gate. Runtime's initial lameduck permits exact-turn interrupts;
 its final Session cutoff refuses new command IDs, including interrupts. Existing command IDs retain
-journal reconciliation. Removing finalizers or using foreground deletion bypasses this managed
+journal reconciliation. Deleting a Sandbox's record or children by hand bypasses this managed
 protocol and supplies no such proof. The
 [deletion system test](../../system_tests/suites/test_session_deletion.py) holds an interrupt after
 routing, completes the seal, and verifies the receiver rejects it while preserving sealed History

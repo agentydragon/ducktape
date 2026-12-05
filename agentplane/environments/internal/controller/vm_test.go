@@ -181,7 +181,7 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	if vm == nil {
 		t.Fatal("no VM")
 	}
-	if !ownedBy(vm, getSandbox(t, c)) {
+	if !ownedBy(vm, getSandbox(t, r)) {
 		t.Errorf("VM owner references = %v", vm.OwnerReferences)
 	}
 	if !runtimecredentials.VMRunning(vm) {
@@ -247,7 +247,7 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	if v := volume(vm, workspaceVolume); v == nil || v.DataVolume == nil || v.DataVolume.Name != workspace {
 		t.Errorf("VM workspace volume = %v, want DataVolume %s", v, workspace)
 	}
-	if reason := runningReason(t, c); reason != "Starting" {
+	if reason := runningReason(t, r); reason != "Starting" {
 		t.Errorf("Running reason = %s, want Starting", reason)
 	}
 }
@@ -271,10 +271,10 @@ func TestRunningVMReportsItsLauncherPodAsTheIncarnation(t *testing.T) {
 	reconcileOnce(t, r)
 	_, launcher := startVMI(t, c, kubevirtv1.Running)
 	reconcileOnce(t, r)
-	if reason := runningReason(t, c); reason != "VMRunning" {
+	if reason := runningReason(t, r); reason != "VMRunning" {
 		t.Errorf("Running reason = %s, want VMRunning", reason)
 	}
-	if incarnation := getSandbox(t, c).Status.Incarnation; incarnation == nil || incarnation.Name != launcher.Name || incarnation.UID != string(launcher.UID) {
+	if incarnation := getSandbox(t, r).Status.Incarnation; incarnation == nil || incarnation.Name != launcher.Name || incarnation.UID != string(launcher.UID) {
 		t.Errorf("status incarnation = %v, want the virt-launcher Pod", incarnation)
 	}
 }
@@ -284,20 +284,20 @@ func TestVMSandboxIsReadyWhenItsLauncherPodIsReady(t *testing.T) {
 	reconcileOnce(t, r)
 	_, launcher := startVMI(t, c, kubevirtv1.Running)
 	reconcileOnce(t, r)
-	if got := getReadyCondition(t, c); got.Status != metav1.ConditionFalse || got.Reason != "PodNotReady" {
+	if got := getReadyCondition(t, r); got.Status != metav1.ConditionFalse || got.Reason != "PodNotReady" {
 		t.Errorf("Ready = %s/%s with a launcher that is not Ready, want False/PodNotReady", got.Status, got.Reason)
 	}
 	setPodReady(t, c, launcher, corev1.ConditionTrue)
 	reconcileOnce(t, r)
-	if got := getCondition(t, c, sandboxapi.ConditionWorkloadReady); got.Status != metav1.ConditionTrue {
+	if got := getCondition(t, r, sandboxapi.ConditionWorkloadReady); got.Status != metav1.ConditionTrue {
 		t.Errorf("WorkloadReady = %s/%s with a Ready launcher, want True", got.Status, got.Reason)
 	}
-	if got := getReadyCondition(t, c); got.Status != metav1.ConditionFalse || got.Reason != "NeverConnected" {
+	if got := getReadyCondition(t, r); got.Status != metav1.ConditionFalse || got.Reason != "NeverConnected" {
 		t.Errorf("Ready = %s/%s with a guest Environment Runtime that never reached the Gateway, want False/NeverConnected", got.Status, got.Reason)
 	}
 	connect(t, r, string(launcher.UID))
 	reconcileOnce(t, r)
-	if got := getReadyCondition(t, c); got.Status != metav1.ConditionTrue {
+	if got := getReadyCondition(t, r); got.Status != metav1.ConditionTrue {
 		t.Errorf("Ready = %s/%s with a connected guest Environment Runtime, want True", got.Status, got.Reason)
 	}
 }
@@ -306,20 +306,20 @@ func TestStopHaltsTheVMAndKeepsIt(t *testing.T) {
 	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
 	reconcileOnce(t, r)
 	vmi, _ := startVMI(t, c, kubevirtv1.Running)
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	reconcileOnce(t, r)
 	vm := getVM(t, c)
 	if vm == nil || runtimecredentials.VMRunning(vm) {
 		t.Fatalf("stopped VM = %v, want it kept and Halted", vm)
 	}
-	if reason := runningReason(t, c); reason != "Stopping" {
+	if reason := runningReason(t, r); reason != "Stopping" {
 		t.Errorf("Running reason = %s, want Stopping while the VMI is there", reason)
 	}
 	if err := c.Delete(context.Background(), vmi); err != nil {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r)
-	if stage := getSandbox(t, c).Status.StopStage; stage != sandboxapi.StopStageStopped {
+	if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageStopped {
 		t.Errorf("stopStage = %q, want Stopped", stage)
 	}
 	if getPVC(t, c) == nil {
@@ -345,7 +345,7 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 			reconcileOnce(t, r)
 			vmi, launcher := startVMI(t, c, kubevirtv1.Scheduling)
 			reconcileOnce(t, r)
-			sandbox := getSandbox(t, c)
+			sandbox := getSandbox(t, r)
 			if sandbox.Status.Incarnation != nil {
 				t.Errorf("published the unscheduled launcher: %+v", sandbox.Status.Incarnation)
 			}
@@ -357,11 +357,11 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 						RunnerPodUID: string(launcher.UID), AttemptedAt: metav1.NewTime(testNow),
 					}
 				}
-				if err := c.Status().Update(ctx, sandbox); err != nil {
+				if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
 					t.Fatal(err)
 				}
 			}
-			setRunning(t, c, false)
+			setRunning(t, r, false)
 			if tc.scheduleBeforeStop {
 				launcher.Spec.NodeName = "test-node"
 				if err := c.Update(ctx, launcher); err != nil {
@@ -409,7 +409,7 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 				t.Fatal(err)
 			}
 			reconcileOnce(t, r)
-			status := getSandbox(t, c).Status
+			status := getSandbox(t, r).Status
 			if status.StopStage != sandboxapi.StopStageStopped || status.QuiesceAttempt != nil || status.QuiescedIncarnation != nil {
 				t.Fatalf("stage=%q, attempt=%v, sealed=%v, want Stopped without a seal", status.StopStage, status.QuiesceAttempt, status.QuiescedIncarnation)
 			}
@@ -429,14 +429,14 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 func TestStartRendersAHaltedVMFromTheTemplateAsItIsThen(t *testing.T) {
 	r, c := newReconciler(t, false, testVMTemplate("test-guest:v1"))
 	reconcileOnce(t, r)
-	setRunning(t, c, true)
+	setRunning(t, r, true)
 	reconcileOnce(t, r)
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	reconcileOnce(t, r)
 	before := getVM(t, c)
 
 	replaceTemplate(t, r, testVMTemplate("test-guest:v2"))
-	setRunning(t, c, true)
+	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	vm := getVM(t, c)
 	if vm.UID != before.UID {
@@ -455,11 +455,11 @@ func TestSwitchToAPodTemplateDeletesTheVMBeforeThePodStarts(t *testing.T) {
 	template.Spec.VM.Template.Spec.Domain.Devices.Disks = slices.DeleteFunc(template.Spec.VM.Template.Spec.Domain.Devices.Disks, func(d kubevirtv1.Disk) bool { return d.Name == workspaceVolume })
 	r, c := newReconciler(t, true, template)
 	reconcileOnce(t, r)
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	reconcileOnce(t, r)
 
 	replaceTemplate(t, r, testTemplate("test-image:v1"))
-	setRunning(t, c, true)
+	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	if getVM(t, c) != nil || getPod(t, c) != nil {
 		t.Fatal("the Pod was started before the VM went")
@@ -480,7 +480,7 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 	reconcileOnce(t, r) // Accept the VMI and publish its launcher as the Environment Runtime incarnation.
 	connect(t, r, string(launcher.UID))
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
-	deleteSandbox(t, c)
+	deleteSandbox(t, r)
 	reconcileOnce(t, r)
 	if getVM(t, c) == nil {
 		t.Fatal("deletion removed the VM before the Sessions were sealed")
@@ -508,8 +508,7 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 		t.Fatal("the state PVC outlived the VMI")
 	}
 	reconcileOnce(t, r)
-	var sandbox sandboxapi.Sandbox
-	if err := c.Get(context.Background(), sandboxKey, &sandbox); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
 		t.Fatalf("Sandbox still present once the VMI was gone: %v", err)
 	}
 }
@@ -523,7 +522,7 @@ func TestWorkspaceVolumeIsAPVCOfTheSandboxAttachedToTheVM(t *testing.T) {
 	if pvc == nil {
 		t.Fatal("no workspace PVC")
 	}
-	if !ownedBy(pvc, getSandbox(t, c)) || pvc.Labels[sandboxapi.SandboxLabel] != sandboxName || len(pvc.OwnerReferences) != 0 {
+	if !ownedBy(pvc, getSandbox(t, r)) || pvc.Labels[sandboxapi.SandboxLabel] != sandboxName || len(pvc.OwnerReferences) != 0 {
 		t.Errorf("workspace PVC owners %v, labels %v; the Sandbox's labels alone must make it the Sandbox's and the cache select it", pvc.OwnerReferences, pvc.Labels)
 	}
 	if !apiequality.Semantic.DeepEqual(pvc.Spec, template.Spec.WorkspaceVolume.Claim) {
@@ -547,9 +546,9 @@ func TestHaltedVMKeepsItsWorkspaceVolume(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	setRunning(t, c, false)
+	setRunning(t, r, false)
 	reconcileOnce(t, r)
-	setRunning(t, c, true)
+	setRunning(t, r, true)
 	reconcileOnce(t, r)
 
 	if pvc := getWorkspacePVC(t, c); pvc == nil || pvc.Annotations["test.example/marker"] != "kept" {

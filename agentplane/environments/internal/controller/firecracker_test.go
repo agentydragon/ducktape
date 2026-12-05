@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -46,7 +45,7 @@ func firecrackerTemplate() *recordstore.Template {
 
 func TestFirecrackerRenderAndLayout(t *testing.T) {
 	template := firecrackerTemplate()
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: sandboxName, Namespace: namespace, UID: "uid-sandbox"}}
+	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: sandboxName, Namespace: namespace, UID: sandboxUID}}
 	pod, blocked := render(sandbox, template, requester.Issued{ID: "0123456789abcdef0123456789abcdef", SecretName: runtimeCredentialTestSecret})
 	if blocked != nil {
 		t.Fatalf("render blocked: %v", blocked)
@@ -78,7 +77,7 @@ func TestFirecrackerSuspendResumeKeepsPodAndChecksSupervisorUID(t *testing.T) {
 	r, c := newReconciler(t, true, nil, pod)
 	status := &testFirecrackerStatus{state: FirecrackerState{PodUID: "wrong", Phase: "suspended"}}
 	r.FirecrackerStatus = status
-	sandbox := getSandbox(t, c)
+	sandbox := getSandbox(t, r)
 	blocked, err := r.convergeFirecracker(context.Background(), sandbox, pod, false)
 	if err != nil || blocked == nil || blocked.reason != "FirecrackerPending" {
 		t.Fatalf("stop intent = %v, %v", blocked, err)
@@ -158,11 +157,7 @@ func TestFirecrackerReconcileSuspendsWithoutQuiescingOrDeletingPod(t *testing.T)
 		t.Fatal("Firecracker launcher was not created")
 	}
 	uid := pod.UID
-	sandbox := getSandbox(t, c)
-	sandbox.Spec.Running = false
-	if err := c.Update(context.Background(), sandbox); err != nil {
-		t.Fatal(err)
-	}
+	setRunning(t, r, false)
 	if _, err := r.Reconcile(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}
@@ -176,14 +171,10 @@ func TestFirecrackerReconcileSuspendsWithoutQuiescingOrDeletingPod(t *testing.T)
 	if _, err := r.Reconcile(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}
-	if stage := getSandbox(t, c).Status.StopStage; stage != sandboxapi.StopStageStopped {
+	if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageStopped {
 		t.Fatalf("stop stage = %s, want Stopped after checkpoint", stage)
 	}
-	sandbox = getSandbox(t, c)
-	sandbox.Spec.Running = true
-	if err := c.Update(context.Background(), sandbox); err != nil {
-		t.Fatal(err)
-	}
+	setRunning(t, r, true)
 	if _, err := r.Reconcile(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +188,7 @@ func TestFirecrackerReconcileSuspendsWithoutQuiescingOrDeletingPod(t *testing.T)
 	if calls := r.Quiescer.(*fakeQuiescer).calls; calls != 0 {
 		t.Fatalf("suspend/resume quiesced Environment Runtime %d times", calls)
 	}
-	credential := *getSandbox(t, c).Status.RunnerCredential
+	credential := *getSandbox(t, r).Status.RunnerCredential
 	current := getPod(t, c)
 	if err := c.Delete(context.Background(), current); err != nil {
 		t.Fatal(err)
@@ -208,23 +199,23 @@ func TestFirecrackerReconcileSuspendsWithoutQuiescingOrDeletingPod(t *testing.T)
 	if getPod(t, c) != nil {
 		t.Fatal("lost launcher was cold booted on retained state")
 	}
-	stopped := getSandbox(t, c)
-	if *stopped.Status.RunnerCredential != credential || runningReason(t, c) != "FirecrackerLauncherLost" {
-		t.Fatalf("lost launcher changed credential or escaped recovery hold: %s", runningReason(t, c))
+	stopped := getSandbox(t, r)
+	if *stopped.Status.RunnerCredential != credential || runningReason(t, r) != "FirecrackerLauncherLost" {
+		t.Fatalf("lost launcher changed credential or escaped recovery hold: %s", runningReason(t, r))
 	}
 }
 
 func TestFirecrackerDeletionWaitsForFreshRuntimeStateAfterResume(t *testing.T) {
 	r, c, now, status, _ := firecrackerIdleController(t)
 	pod := getPod(t, c)
-	firecrackerToResumingAfterWake(t, r, c, now, status)
+	firecrackerToResumingAfterWake(t, r, now, status)
 	reconcileResult(t, r)
 	status.state.Phase = "running"
 	reconcileResult(t, r)
-	if snapshot := r.States.Snapshot(getSandbox(t, c), string(pod.UID)); snapshot.BootID != "" {
+	if snapshot := r.States.Snapshot(getSandbox(t, r), string(pod.UID)); snapshot.BootID != "" {
 		t.Fatalf("Runtime snapshot survived Firecracker checkpoint/resume: %+v", snapshot)
 	}
-	deleteSandbox(t, c)
+	deleteSandbox(t, r)
 	reconcileOnce(t, r)
 	if calls := r.Quiescer.(*fakeQuiescer).calls; calls != 0 {
 		t.Fatalf("quiesced before a post-resume Runtime snapshot: %d calls", calls)
@@ -244,17 +235,17 @@ func TestFirecrackerDeletionWaitsForFreshRuntimeStateAfterResume(t *testing.T) {
 
 func TestFirecrackerDeletionRetainsUnsealedStateWhenLauncherIsLost(t *testing.T) {
 	r, c := runningWithRuntime(t)
-	sandbox := getSandbox(t, c)
+	sandbox := getSandbox(t, r)
 	sandbox.Status.Volumes.State.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.RawDiskImage, Filesystem: "ext4"}
-	if err := c.Status().Update(context.Background(), sandbox); err != nil {
+	if err := r.Rows.WriteStatus(context.Background(), sandbox); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Delete(context.Background(), getPod(t, c)); err != nil {
 		t.Fatal(err)
 	}
-	deleteSandbox(t, c)
+	deleteSandbox(t, r)
 	reconcileOnce(t, r)
-	if runningReason(t, c) != "FirecrackerLauncherLost" || getPVC(t, c) == nil {
+	if runningReason(t, r) != "FirecrackerLauncherLost" || getPVC(t, c) == nil {
 		t.Fatal("unsealed launcher loss discarded its retained state")
 	}
 }
@@ -262,15 +253,15 @@ func TestFirecrackerDeletionRetainsUnsealedStateWhenLauncherIsLost(t *testing.T)
 func TestFirecrackerIdleRequiresFreshRuntimeSnapshotAfterResume(t *testing.T) {
 	r, c, now, status, _ := firecrackerIdleController(t)
 	pod := getPod(t, c)
-	firecrackerToResumingAfterWake(t, r, c, now, status)
+	firecrackerToResumingAfterWake(t, r, now, status)
 	reconcileResult(t, r)
 	status.state.Phase = "running"
 	reconcileResult(t, r)
-	if snapshot := r.States.Snapshot(getSandbox(t, c), string(pod.UID)); snapshot.BootID != "" {
+	if snapshot := r.States.Snapshot(getSandbox(t, r), string(pod.UID)); snapshot.BootID != "" {
 		t.Fatalf("Runtime snapshot survived Firecracker checkpoint/resume: %+v", snapshot)
 	}
 	publishIdleSince(t, r, &runtimeIdleSince)
-	check, err := r.suspendIfIdle(context.Background(), getSandbox(t, c), workload{pod: getPod(t, c)})
+	check, err := r.suspendIfIdle(context.Background(), getSandbox(t, r), workload{pod: getPod(t, c)})
 	if err != nil || check.recheck != idleSuspendAfter {
 		t.Fatalf("a resumed guest's first fresh state did not restart the idle timer: %+v, %v", check, err)
 	}
@@ -297,14 +288,8 @@ func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
 					if record, ok := obj.(*workloadapi.WorkloadCredential); ok && record.Spec.Pod != nil {
 						// A concurrent Sandbox writer races the final status update after the
 						// launcher is created and its credential is bound, before publication.
-						sandbox := &sandboxapi.Sandbox{}
-						if err := c.Get(ctx, sandboxKey, sandbox); err != nil {
-							return err
-						}
-						ensureAnnotations(sandbox)
-						sandbox.Annotations["test.example/concurrent-writer"] = "changed"
 						concurrentWrites++
-						return c.Update(ctx, sandbox)
+						changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.WakeGeneration++ })
 					}
 					return nil
 				},
@@ -313,7 +298,7 @@ func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
 			for range 5 {
 				issueCredential(t, c, sandboxKey)
 				_, err := r.Reconcile(ctx, request)
-				if apierrors.IsConflict(err) {
+				if errors.Is(err, recordstore.ErrChanged) {
 					conflicted = true
 					break
 				}
@@ -328,7 +313,7 @@ func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
 			if pod == nil || !isFirecrackerPod(pod) {
 				t.Fatal("no Firecracker launcher was created")
 			}
-			if getSandbox(t, c).Status.Incarnation != nil {
+			if getSandbox(t, r).Status.Incarnation != nil {
 				t.Fatal("launcher was published before the failed status update")
 			}
 			pvc := getPVC(t, c)
@@ -339,15 +324,13 @@ func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
 				t.Fatal(err)
 			}
 			if deleting {
-				if err := c.Delete(ctx, getSandbox(t, c)); err != nil {
-					t.Fatal(err)
-				}
+				deleteSandbox(t, r)
 			}
-			restarted := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, r.Now), Now: r.Now, Quiescer: &fakeQuiescer{}, Templates: r.Templates}
+			restarted := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, r.Now), Now: r.Now, Quiescer: &fakeQuiescer{}, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
 			if _, err := restarted.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}
-			if reason := runningReason(t, c); reason != "FirecrackerLauncherLost" {
+			if reason := runningReason(t, r); reason != "FirecrackerLauncherLost" {
 				t.Fatalf("missing launcher reason = %s", reason)
 			}
 			if getPod(t, c) != nil {
@@ -356,9 +339,6 @@ func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
 			retained := getPVC(t, c)
 			if retained == nil || retained.UID != pvc.UID || !retained.DeletionTimestamp.IsZero() {
 				t.Fatal("lost launcher released its retained state PVC")
-			}
-			if !slices.Contains(getSandbox(t, c).Finalizers, StateVolumeFinalizer) {
-				t.Fatal("lost launcher released the state volume finalizer")
 			}
 		})
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -46,10 +47,12 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(policyservicetesting.RunTests(func() int {
-		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
-			watchAPI = server
-			return nil
+	os.Exit(recordstoretesting.RunTests(func() int {
+		return policyservicetesting.RunTests(func() int {
+			return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
+				watchAPI = server
+				return nil
+			})
 		})
 	}))
 }
