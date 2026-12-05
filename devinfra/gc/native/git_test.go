@@ -185,6 +185,29 @@ func TestGitLandedPatchesCompareBinaryPaths(t *testing.T) {
 	}
 }
 
+func TestBatchedGitPatchPathsPreserveOpaquePathnames(t *testing.T) {
+	path := createGitRepository(t)
+	rootCommit := fixtureGit(t, path, "rev-parse", "HEAD")
+	for _, name := range []string{"\nleading line break", rootCommit} {
+		writeFixture(t, filepath.Join(path, name), []byte(name))
+		fixtureGit(t, path, "add", "--", name)
+		fixtureGit(t, path, "commit", "-m", "first file")
+	}
+	first := fixtureGit(t, path, "rev-parse", "HEAD^")
+	second := fixtureGit(t, path, "rev-parse", "HEAD")
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := repo.patchPaths(t.Context(), []string{first, second, first})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if paths[first] != "\nleading line break" || paths[second] != rootCommit {
+		t.Fatalf("unexpected changed paths: %q", paths)
+	}
+}
+
 func TestGitLandedPatchesExcludeSharedHistoryEvenWhenCached(t *testing.T) {
 	path := createGitRepository(t)
 	writeFixture(t, filepath.Join(path, "feature"), []byte("feature\n"))

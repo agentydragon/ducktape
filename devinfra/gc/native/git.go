@@ -224,18 +224,21 @@ func (r gitRepository) patchesLanded(ctx context.Context, tip string) bool {
 			upstream[id] = append(upstream[id], commit)
 		}
 	}
-	for _, commit := range commits {
-		matches := upstream[branchIDs[commit]]
+	pathCommits := append([]string(nil), commits...)
+	for _, matches := range upstream {
 		if len(matches) == 0 {
 			return false
 		}
-		want, err := r.patchPaths(ctx, commit)
-		if err != nil {
-			return false
-		}
+		pathCommits = append(pathCommits, matches...)
+	}
+	paths, err := r.patchPaths(ctx, pathCommits)
+	if err != nil {
+		return false
+	}
+	for _, commit := range commits {
 		matched := false
-		for _, upstreamCommit := range matches {
-			if got, err := r.patchPaths(ctx, upstreamCommit); err == nil && got == want {
+		for _, upstreamCommit := range upstream[branchIDs[commit]] {
+			if paths[upstreamCommit] == paths[commit] {
 				matched = true
 				break
 			}
