@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import quote
 
-from devinfra.x.branch_inventory.cleanup import GitHubRemote, apply_candidates, preview, validate_plan
+from devinfra.x.branch_inventory.cleanup import GitHubRemote, LocalBranches, apply_candidates, preview, validate_plan
 from devinfra.x.branch_inventory.github import fetched_refs, pages, pr_history, run
 from devinfra.x.branch_inventory.interactive import confirm_selection, edit_selection
 
@@ -162,6 +162,7 @@ def main() -> None:
     if args.repo and args.repo.casefold() != slug.casefold():
         raise SystemExit(f"--repo {args.repo!r} does not match remote repository {slug!r}")
     metadata = json.loads(run("gh", "api", f"repos/{slug}"))
+    local = LocalBranches(Path.cwd(), metadata["default_branch"])
     plan = json.loads(args.apply.read_text()) if args.apply else None
     candidates = validate_plan(plan, slug, metadata["default_branch"]) if plan is not None else []
     common = Path(run("git", "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
@@ -174,11 +175,15 @@ def main() -> None:
     with fetched_refs(repo, remote_url) as namespace:
         if plan is not None:
             ledger = apply_candidates(
-                GitHubRemote(slug, remote_url, repo, namespace), metadata["default_branch"], candidates, args.output
+                GitHubRemote(slug, remote_url, repo, namespace),
+                metadata["default_branch"],
+                candidates,
+                args.output,
+                local,
             )
             counts = Counter(result["status"] for result in ledger["results"])
             print(f"Cleanup results: {dict(counts)}; ledger: {args.output}", file=sys.stderr)
-            if counts.get("error"):
+            if counts.get("error") or any(r.get("local_status") == "error" for r in ledger["results"]):
                 raise SystemExit(1)
             return
         print("Fetching protected branches and open pull requests...", file=sys.stderr)
@@ -197,6 +202,10 @@ def main() -> None:
             heads_ref=f"{namespace}/heads",
         )
         report["cleanup_candidates"] = preview(report)
+        report["local_cleanup"] = "same_name_same_sha"
+        local_refs = local.snapshot()
+        for candidate in report["cleanup_candidates"]:
+            candidate["local_status"] = local.status(candidate["branch"], candidate["sha"], local_refs)
         if args.interactive:
             selected = edit_selection(report["cleanup_candidates"], run("git", "var", "GIT_EDITOR").strip(), scratch)
             if selected is None or not confirm_selection(selected):
@@ -207,11 +216,15 @@ def main() -> None:
                 result_path = Path(f.name)
             print(f"Cleanup results ledger: {result_path}", file=sys.stderr)
             ledger = apply_candidates(
-                GitHubRemote(slug, remote_url, repo, namespace), metadata["default_branch"], candidates, result_path
+                GitHubRemote(slug, remote_url, repo, namespace),
+                metadata["default_branch"],
+                candidates,
+                result_path,
+                local,
             )
             counts = Counter(result["status"] for result in ledger["results"])
             print(f"Cleanup results: {dict(counts)}; ledger: {result_path}", file=sys.stderr)
-            if counts.get("error"):
+            if counts.get("error") or any(r.get("local_status") == "error" for r in ledger["results"]):
                 raise SystemExit(1)
             return
     rendered = json.dumps(report, indent=2) + "\n"
