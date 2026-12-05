@@ -146,6 +146,12 @@
       "filename": "backtrace.skill"
     },
     {
+      "name": "codex_workers",
+      "pkg": "skill-codex_workers",
+      "target": "//skills/codex_workers:codex_workers_skill",
+      "filename": "codex_workers.skill"
+    },
+    {
       "name": "followups",
       "pkg": "skill-followups",
       "target": "//skills/followups:followups_skill",
