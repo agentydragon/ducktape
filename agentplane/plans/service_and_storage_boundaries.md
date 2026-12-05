@@ -13,6 +13,7 @@ in this document. The following parts still need a data or process decision.
 - **Notifications, History and the central sampler.** The Dispatcher owns Session mailboxes, notices and acknowledgements. Notifications owns provider subscriptions and checkpoints. The retention and transaction boundaries for subscriptions, mailboxes, raw History, projections and sampler continuation still need a review together. [Delete one Session by ID](#delete-one-session-by-id)
 - **Runtime, executors and relays.** Review which workspace and harness state survives losing its Environment, where Pod and VM process isolation belongs, and which relay duties must stay beside a workload. [Environment execution, networking and provisioning](#environment-execution-networking-and-provisioning)
 - **Integration app, frontend, CLI and Electric.** Review ownership of app-only records, frontend hosting, CLI operation with the app absent and the lifetime of Electric's shape cache. The launch form already has a narrower [Identity grant UI question](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
+- **Deletion of linked records.** Each delete chose its own rule. Choose one rule per kind of link: ownership, live use, configuration reference and attribution. [Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it)
 - **Deferred topics.** The Git index is parked. Authored conversations are a proposal. Revisit their ownership if either becomes an active feature. [UI, replication and optional components](#ui-replication-and-optional-components)
 
 ### Agreed work still pending
@@ -43,6 +44,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
 - For the registration handoff, is a pinned rollback image sufficient or should Pod admission enforce compatible issuer images? [Issuer rollback](#where-does-workload-registration-end-and-provisioning-begin)
 - Should a Git declaration resolve a name to a UID once, or on every reconcile so that it follows a reused name? The operator tentatively prefers every reconcile. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)
+- Should every delete follow one rule per kind of link: cascade what it owns, refuse or revoke what uses it, refuse while configuration names it, and keep attribution? [Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it)
 - Should deleting a PolicySet, EgressCredential or KubernetesRoleSet that others name be refused, cascade, or stay allowed? [Catalog references](#where-a-name-is-the-durable-reference) · [Task](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does)
 
 ## What Agentplane must support
@@ -268,6 +270,94 @@ For each entry, also account for external systems it needs. Git and Flux supply 
 configuration, cert-manager and trust-manager supply certificates and trust bundles, and LiteLLM
 or model providers serve inference. Database backups, volumes and telemetry have their own
 retention and operating costs. Record which deployments need each dependency when deciding placement.
+
+## How should deleting a record treat the records linked to it?
+
+The operator, December 5: "i think we should maybe add a whole facet of the architecture review
+doc - deciding consistent policy / policies on how deletions should work with linked objects and
+why". Each delete path chose its own rule when it was built. This section sorts the links into four
+kinds and proposes one rule per kind. None of it is decided. Traced on `devel` at ba306a4d from
+code.
+
+### What each delete does today
+
+| Deleting                                       | Linked record                                                                 | Today                                                                                                                                                                                                                                                   |
+| ---------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity                                       | PolicyBindings it owns                                                        | Removed in the delete transaction.                                                                                                                                                                                                                      |
+| Identity                                       | An unowned PolicyBinding naming it, a live WorkloadCredential                 | Delete refused.                                                                                                                                                                                                                                         |
+| Identity                                       | A Sandbox, an open Session or a bound Connection                              | Delete refused through [claims](#when-is-a-distributed-identity-claim-worth-keeping). A closed Session still holds its claim.                                                                                                                           |
+| Identity                                       | History, Action requests, mailbox senders, Sessions whose Sandbox was deleted | Keep the UID; reads still work.                                                                                                                                                                                                                         |
+| Identity                                       | Its Crossplane declaration                                                    | The declaration's finalizer waits while the delete is refused.                                                                                                                                                                                          |
+| Sandbox                                        | Pod or VM, state PVC, WorkloadCredential and certificates                     | Removed before its finalizer clears, or by Kubernetes owner references.                                                                                                                                                                                 |
+| Sandbox                                        | PolicySets and PolicyBindings it owns (launcher grants)                       | Removed by the Policy Controller's next owner sweep, after the Sandbox is gone.                                                                                                                                                                         |
+| Sandbox                                        | Its running workload                                                          | Delete refused until the Sandbox is suspended.                                                                                                                                                                                                          |
+| Sandbox                                        | Sessions hosted on it                                                         | Allowed. Queued commands fail and claims are released, but admission stays open and mailbox notices retry ([`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--inbox-notices-retry-forever-after-sandbox-deletion)). |
+| Sandbox                                        | Its Identity                                                                  | Kept. Settled: deleting an environment never deletes its Identity.                                                                                                                                                                                      |
+| SandboxTemplate                                | Sandboxes naming it                                                           | Allowed. A stopped Sandbox fails its next start with `TemplateNotFound` until a template of that name exists.                                                                                                                                           |
+| PolicySet, EgressCredential, KubernetesRoleSet | Bindings, rules and grants naming it                                          | Allowed. The reference dangles, and recreating the name grants again.                                                                                                                                                                                   |
+| ManagedServiceAccount                          | Policy records it owns                                                        | Removed by the owner sweep.                                                                                                                                                                                                                             |
+| Connection                                     |                                                                               | No delete. Unbind revokes its grants; Action requests it already made are still decided and dispatched.                                                                                                                                                 |
+| Session                                        |                                                                               | No delete. Close holds the queue and keeps the claim, mailbox and subscriptions.                                                                                                                                                                        |
+
+[`DeleteIdentity`](../policy_controller/internal/rpc/identities.go) · [Owner sweep](../policy_controller/internal/controller/database.go) · [Sandbox finalizer](../environments/internal/controller/controller.go) · [`EndSandbox`](../session_dispatcher/internal/store/terminal.go) · [`UnbindConnection`](../mcp_edge/api/connection/connection_service.proto)
+
+### Four kinds of link
+
+1. **Ownership.** The linked record exists only for the deleted one: a Sandbox's Pod and PVC, a
+   launcher grant, an Identity's own bindings. Every delete already cascades these. They differ only
+   in timing: one transaction where both share a database, a finalizer or a later sweep otherwise.
+2. **Live use.** Something running or open acts as the deleted record or through it: a running
+   workload, an open Session, a bound Connection, a live registration. Identity deletion refuses all
+   of them. Sandbox deletion refuses its own running workload but leaves its open Sessions
+   half-ended.
+3. **Configuration reference.** A record's spec names the target and reads it each time it acts: a
+   binding's PolicySets, a rule's EgressCredential, a grant's KubernetesRoleSets, a Sandbox's
+   template, an unowned binding's Identity. An unowned binding blocks deleting its Identity. The
+   others dangle and adopt a same-name successor.
+4. **Attribution.** History, Action requests, egress decisions and mailbox senders record who did
+   something. Nothing blocks on them and nothing deletes them. They keep the UID, or the name where
+   [no UID is stored](#where-a-name-is-the-durable-reference).
+
+### Candidate rules
+
+- **Ownership: cascade, finished before the owner's delete completes.** Inside the delete
+  transaction where both share a database, otherwise in the owner's finalizer, which would take over
+  the launcher-grant sweep. Why: an owned record means nothing alone, refusing would make operators
+  delete records they never created, and a completed delete should leave nothing behind.
+- **Live use: one rule for every target, refuse or revoke.** Refuse names the users until they stop,
+  as Identity claims do today. Revoke lets the delete proceed and holders fail closed on the dead
+  UID. A confirmed delete that stops its users first is refuse with an explicit cascade. Identity
+  deletion's choice is "Decide later"
+  ([`RECORD_COLOCATION_DESIGN`](task_dag.md#record_colocation_design--which-records-share-a-database-or-service)).
+  Why one rule: today a Sandbox delete leaves its Sessions open with nowhere to run, which neither
+  rule allows. Refuse keeps the Sandbox; revoke stops the Sessions.
+- **Configuration reference: refuse while referenced.** Why: once references hold
+  [UIDs](#what-the-direction-changes), a dangling reference never recovers, so allowing the delete
+  only moves the failure to the referrer. Policy referrers and targets share PolicyService's
+  database, so one transaction checks them. Costs: Kubernetes RBAC lets a RoleBinding name a missing
+  Role, so this differs from it. A Git commit that removes a record and its referrer converges only
+  as Crossplane retries the refused delete. Templates need the same check in EnvironmentService once
+  both records live there.
+- **Attribution: never block, never cascade.** Keep the UID and show the record as deleted. Why:
+  history must outlive what it describes, and a block from history would make deletion impossible.
+- **Every delete can preview its effect.** A `validate_only` delete, as `DeleteIdentity` already
+  offers, names what refuses it and what it would remove. The web UI shows that answer instead of
+  its own checks, which
+  [disagree with the server](identity_ownership.md#three-delete-checks-that-disagree). Why: the
+  record's owner is the only one that sees every link.
+
+### Still open
+
+- Refuse or revoke for live use, for Identities and Environments alike.
+  [Sandbox with open Sessions](task_dag.md#sandbox_delete_open_sessions--what-deleting-a-sandbox-does-to-its-open-sessions)
+- Whether configuration references refuse.
+  [Policy records](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does)
+- What deleting a Session removes, and whether its History is owned or attribution.
+  [Delete one Session by ID](#delete-one-session-by-id)
+- Where a check that spans services runs: claims, a finalizer marker, or a foreign key in a shared
+  database. [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
+
+[Task](task_dag.md#linked_delete_rules--one-deletion-rule-per-kind-of-link)
 
 ## Boundaries discussed so far
 
@@ -520,6 +610,8 @@ historical attribution. Compare two consistent rules for live authority: refuse 
 until references are released, or allow deletion and refuse further use of the deleted UID.
 Owned grants can be removed with their owner; history can retain the old UID under either
 rule. Settle this contract across components before deciding which need shared storage.
+[Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it) extend this to every
+record.
 
 ### Where does Agentplane use names, and where UIDs?
 

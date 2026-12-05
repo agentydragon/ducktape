@@ -2711,6 +2711,7 @@ flowchart LR
     SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> MAILBOX_NOTICE_DELETED_ENVIRONMENT
     SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> SANDBOX_DELETE_OPEN_SESSIONS
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service] -. same block or cascade question .-> SANDBOX_DELETE_OPEN_SESSIONS
+    LINKED_DELETE_RULES[Decision: one deletion rule per kind of link] -. rule for live use .-> SANDBOX_DELETE_OPEN_SESSIONS
     SESSION_IDENTITY_CONTRACT -. identity review .-> SESSION_ACCESS_GROUPING_DESIGN
     SESSION_ATTACHMENT_CONTRACT -. attachment review .-> SESSION_ACCESS_GROUPING_DESIGN
     SESSION_AND_INBOX_LIFETIME -. lifetime review .-> SESSION_ACCESS_GROUPING_DESIGN
@@ -3471,7 +3472,8 @@ Open Session means admission open. **Open decision**, not to be asked yet:
 - **Cascade:** deleting the Sandbox stops its Sessions as part of the delete.
 
 This is the Identity question in `RECORD_COLOCATION_DESIGN` (blocking claims, revoke-style delete
-with an advisory impact preview, or foreign keys) applied to Sandboxes; decide them together. A
+with an advisory impact preview, or foreign keys) applied to Sandboxes; decide them together, under
+the live-use rule of `LINKED_DELETE_RULES`. A
 confirmed or cascading delete leaves its Sessions in the stopped state of `SESSION_AND_INBOX_LIFETIME`.
 Facts bearing on it and the `EndSandbox` backstop: [question 5](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions).
 
@@ -3671,6 +3673,9 @@ flowchart LR
     SANDBOX_TEMPLATE_RECORD_DB -. template reference after the move .-> UID_CANONICAL_REFERENCES
     POLICY_DELETE_REFERENCED[Unscheduled: deleting a policy record that others name]
     RECORD_COLOCATION_DESIGN -. same block or cascade question .-> POLICY_DELETE_REFERENCED
+    LINKED_DELETE_RULES[Decision: one deletion rule per kind of link]
+    LINKED_DELETE_RULES -. rule for configuration references .-> POLICY_DELETE_REFERENCED
+    LINKED_DELETE_RULES -. rule for live use, Identity included .-> RECORD_COLOCATION_DESIGN
     POLICY_DELETE_REFERENCED -. before catalog references switch .-> UID_CANONICAL_REFERENCES
     SESSION_SUBAGENT_DELEGATION[Design: a Session creates and messages a sub-Session]
     SESSION_ACCESS_GROUPING_DESIGN --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox target, grant and migration]
@@ -3783,12 +3788,36 @@ exists. **Open decision**, no recommendation yet:
   rewritten.
 
 This is the Identity question in `RECORD_COLOCATION_DESIGN` applied to policy records; decide it
-alongside that and `SANDBOX_DELETE_OPEN_SESSIONS`. A refused delete also makes the Git resolve
+alongside that and `SANDBOX_DELETE_OPEN_SESSIONS`, under the configuration-reference rule of
+`LINKED_DELETE_RULES`. A refused delete also makes the Git resolve
 policy moot for these kinds, since a referenced name cannot be reused.
 [Policy deletion](../policy_controller/internal/rpc/policy_crud.go) · [Review item](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference)
 
 **Exit:** an operator decision, then PolicyService delete behavior and tests for deleting a
 referenced record.
+
+### `LINKED_DELETE_RULES` — one deletion rule per kind of link
+
+**Raised by the operator (2026-12-05), not decided:** "i think we should maybe add a whole facet of
+the architecture review doc - deciding consistent policy / policies on how deletions should work
+with linked objects and why". The
+[review section](service_and_storage_boundaries.md#how-should-deleting-a-record-treat-the-records-linked-to-it)
+lists what each delete does today and sorts links into four kinds. **Open decision**; the review's
+candidate rules:
+
+- **Ownership:** cascade, finished before the owner's delete completes.
+- **Live use:** one rule for every target, refuse or revoke. A confirmed delete that stops its users
+  first is refuse with an explicit cascade.
+- **Configuration reference:** refuse while referenced.
+- **Attribution:** never block, never cascade; keep the UID.
+- **Preview:** every delete offers `validate_only`, which the web UI shows instead of its own
+  checks.
+
+`SANDBOX_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` and the Identity rule in
+`RECORD_COLOCATION_DESIGN` each apply the chosen rule to one target.
+
+**Exit:** the operator's rule for each kind of link, recorded as an ADR that the per-target nodes
+cite.
 
 ### `ENVIRONMENT_SERVICE_SOLE_OWNER` — EnvironmentService is the only reader and writer of Sandbox records
 
