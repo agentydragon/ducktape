@@ -484,6 +484,7 @@ def test_panel_pace_unit_setting(session: GnomeSession, capture_menu: GnomeMenuC
 def test_binding_summary(session: GnomeSession) -> None:
     _reload_fixture(session, "binding_summary")
     assert "+10 pp" in _ProviderPopup(session, "claude").panel
+    assert any(re.search(r"↻ in .* with ~50% unused", row) for row in _ProviderPopup(session, "claude").windows)
     assert "+18 pp" in _ProviderPopup(session, "codex").panel
     assert "-15 pp" in _ProviderPopup(session, "zai").panel
     assert "Forecasts use average usage since the window started." in _ProviderPopup(session, "claude").details

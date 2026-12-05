@@ -1189,8 +1189,8 @@ const QuotaIndicator = GObject.registerClass(
         `${liveState.used}%`,
         liveState.reset === "awaiting update" ? liveState.reset : `↻ in ${liveState.reset}`,
       ];
-      if (staleAgeSeconds == null && liveState.forecast) parts.push(liveState.forecast);
-      item._summaryLabel.set_text(`${state.label}: ${parts.join("  ")}`);
+      const forecast = staleAgeSeconds == null && liveState.forecast ? ` ${liveState.forecast}` : "";
+      item._summaryLabel.set_text(`${state.label}: ${parts.join("  ")}${forecast}`);
       const bar = item._quotaBar;
       bar.track.accessible_name = `${state.label} quota usage`;
       const accessible = bar.track.get_accessible();

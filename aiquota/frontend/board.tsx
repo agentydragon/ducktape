@@ -385,9 +385,16 @@ function WindowRow({
         label={`${window.label} quota usage`}
       />
       <div className="aiquota-window-meta">
-        <span>{resetPending ? "Awaiting updated usage" : `↻ in ${window.reset}`}</span>
+        <span>
+          {resetPending ? "Awaiting updated usage" : `↻ in ${window.reset}`}
+          {window.forecast && !window.exhausted && (
+            <>
+              {" "}
+              <span className="aiquota-forecast">{window.forecast}</span>
+            </>
+          )}
+        </span>
         {window.exhausted && !resetPending && <span className="aiquota-exhausted">exhausted</span>}
-        {window.forecast && !window.exhausted && <span className="aiquota-forecast">{window.forecast}</span>}
       </div>
       {window.pace && (
         <details className="aiquota-details">
