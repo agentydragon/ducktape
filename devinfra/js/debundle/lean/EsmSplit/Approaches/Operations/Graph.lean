@@ -86,10 +86,12 @@ structure GraphModule where
   ast : ESTree.Program
   source : String
   nodes : Array ESTree.TopLevel
+  writtenImports : Option (List String) := none
 
-def GraphModule.fromAST (name : String) (ast : ESTree.Program) : Except String GraphModule := do
+def GraphModule.fromAST (name : String) (ast : ESTree.Program)
+    (writtenImports : Option (List String) := none) : Except String GraphModule := do
   let some source := ast.sourceText | throw "missing source text"
-  return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source }
+  return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source, writtenImports }
 
 /-- Resolve only ordinary static requests from the parsed source, with the same
 URL rules the linker will use. The host must load the source and emitted files
@@ -321,7 +323,7 @@ structure GraphState where
   before : Program
   installed : Program
   /-- The link of `installed`, shared by every check: each links the same program. -/
-  originalLink : Except String (CheckedLink installed World.probe)
+  originalLink : Except String (CheckedLink installed World.probe [])
   layout : CheckedLayout intrinsics installed
 
 /-- Every accepted operation, a batch included, preserves the original graph. -/
@@ -373,7 +375,7 @@ def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts)
   let some current := part.modules.find? (·.name == op.module) |
     refuse s!"the rename module `{op.module}` does not name a current module"
   let identity ← op.check (facts part.file) part.renames
-    fun unit => current.body.any (·.1 == part.base + unit)
+    (fun unit => current.body.any (·.1 == part.base + unit)) (opaqueMeans part.modules)
   return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
 
 /-- A layout refusal. `units` are graph-wide (`exportUnits`). -/

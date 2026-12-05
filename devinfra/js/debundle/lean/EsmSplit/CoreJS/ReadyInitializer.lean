@@ -137,13 +137,14 @@ private theorem localUnary_noError {op : UnOp} {operand : Expr} (h : localUnaryO
 
 mutual
 /-- The initializer fragment: primitives, binding reads, functions, regular
-expressions, literal arithmetic, local unary operators, classes with literal
+expressions, literal arithmetic, padded literals, local unary operators, classes with literal
 members and no static field or static `prototype`, arrays and object literals
 whose data property keys are `propertyKey`s. -/
 def Expr.ready : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ | .var _ | .host _ | .this | .func _
   | .regexp _ => true
   | e@(.binary ..) => e.literalArithmetic
+  | e@(.seq ..) => e.padded
   | .unary op operand => localUnaryOperand op operand && operand.ready
   | .cls _ _ _ members => classMembersReady members
   | .arr elems => readyAll elems
@@ -703,6 +704,11 @@ theorem ready_noThrow (n : Nat) :
         rcases evalExpr_literalArithmetic (W := W) (n + 1) env _ hr with hf | ⟨x, hx⟩
         · rw [hf]; trivial
         · rw [hx]; trivial
+      case seq a b =>
+        change (evalExpr (n + 1) env (.seq a b) s).NoThrow
+        rcases evalExpr_padded (W := W) (n + 1) env _ hr with ⟨_, hf⟩ | ⟨_, hv⟩
+        · rw [hf]; trivial
+        · rw [hv]; trivial
       case unary op operand =>
         simp only [Bool.and_eq_true] at hr
         simp only [Expr.allocOnly, Bool.and_eq_true] at he

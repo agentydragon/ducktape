@@ -583,8 +583,7 @@ impl FlowProgram {
         let mut imports = Vec::new();
         let mut initialization = InitializationCensus::default();
         for (ordinal, item) in body.iter().enumerate() {
-            let declared =
-                analysis_domain::item_views::collect_declared_names(item.as_module_item());
+            let declared = js_ast::collect_declared_names(item.as_module_item());
             initialization.record(
                 item.as_module_item(),
                 &declared,

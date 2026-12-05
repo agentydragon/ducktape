@@ -426,7 +426,7 @@ _PLACEMENT_ATTRS = dict(_SPEC_ATTRS, **{
     "resolver": attr.label(
         executable = True,
         cfg = "exec",
-        default = Label("//devinfra/js/debundle:debundle_resolve_placement"),
+        default = Label("//devinfra/js/debundle/resolver:debundle_resolve_placement"),
     ),
     "no_elimination": attr.bool(doc = "Refuse a selector that is unique only because other selectors took its other candidates (`--no-elimination`; docs/selector_resolution.md § Strict resolution)."),
     "ownership_subset": attr.label(allow_single_file = [".json"]),

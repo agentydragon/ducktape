@@ -16,27 +16,27 @@ private def inputCells (inputs : List Module) (linked : List (Module × Env)) :
 
 structure RootBehavior (before program : Program) : Prop where
   sameInputCells :
-    ∀ w,
-      ∃ a : CheckedLink before w,
-        ∃ b : CheckedLink program w,
+    ∀ w display,
+      ∃ a : CheckedLink before w display,
+        ∃ b : CheckedLink program w display,
           ∃ cells,
             inputCells before.modules a.linked = some cells ∧
               inputCells before.modules b.linked = some cells
   sameExports : SameExports before program
-  allOutcomes : ∀ w fuel, runProgram w fuel before = runProgram w fuel program
+  allOutcomes : ∀ w display fuel, runProgram w display fuel before = runProgram w display fuel program
   linked :
-    ∀ w, ∃ a : CheckedLink before w, ∃ b : CheckedLink program w,
+    ∀ w display, ∃ a : CheckedLink before w display, ∃ b : CheckedLink program w display,
       a.ready = b.ready ∧ SameUnits (unitsOf a.linked) (unitsOf b.linked)
 
 /-- Calls through an original public cell start with the same value and
 complete state. The observer may construct arbitrary modeled arguments,
 methods or receivers, and may make further calls after the first one. -/
 theorem RootBehavior.observeExport_eq {before program : Program}
-    (proof : RootBehavior before program) (w : World) (fuel : Nat) (name : Name) (cell : Addr)
-    (observe : Val → M w α) :
-    OrderedArrowInit.observeExport before fuel name cell observe =
-      OrderedArrowInit.observeExport program fuel name cell observe :=
+    (proof : RootBehavior before program) (w : World) (display : Display) (fuel : Nat) (name : Name)
+    (cell : Addr) (observe : Val → M w α) :
+    OrderedArrowInit.observeExport before display fuel name cell observe =
+      OrderedArrowInit.observeExport program display fuel name cell observe :=
   OrderedArrowInit.Behavior.observeExport_eq
-    ⟨proof.linked, proof.sameExports, proof.allOutcomes⟩ w fuel name cell observe
+    ⟨proof.linked, proof.sameExports, proof.allOutcomes⟩ w display fuel name cell observe
 
 end CoreJS.FiniteStaticGraph

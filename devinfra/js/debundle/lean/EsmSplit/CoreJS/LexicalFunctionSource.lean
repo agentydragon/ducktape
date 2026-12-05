@@ -27,11 +27,11 @@ def source (cell writeName readName initial param : Name) (writeBody readBody : 
     [sourceModule cell writeName readName initial param writeBody readBody init exports]⟩
 
 /-- Link the original source before running any statement, for every host world. -/
-def sourceLink (w : World) (cell writeName readName initial param : Name)
+def sourceLink (w : World) (display : Display) (cell writeName readName initial param : Name)
     (writeBody readBody : List Stmt) (init : Expr) (exports : List (Name × Name))
     (cw : cell ≠ writeName) (cr : cell ≠ readName) (wr : writeName ≠ readName) :
     LinkedBehavior.CheckedLink
-      (source cell writeName readName initial param writeBody readBody init exports) w := by
+      (source cell writeName readName initial param writeBody readBody init exports) w display := by
   have wc : writeName ≠ cell := Ne.symm cw
   have rc : readName ≠ cell := Ne.symm cr
   have rw : readName ≠ writeName := Ne.symm wr
@@ -47,10 +47,10 @@ def sourceLink (w : World) (cell writeName readName initial param : Name)
     rfl
 
 /-- At link time the mutable lexical cell is still in the temporal dead zone. -/
-theorem lexical_uninitialized (w : World) (cell writeName readName initial param : Name)
+theorem lexical_uninitialized (w : World) (display : Display) (cell writeName readName initial param : Name)
     (writeBody readBody : List Stmt) (init : Expr) (exports : List (Name × Name))
     (cw : cell ≠ writeName) (cr : cell ≠ readName) (wr : writeName ≠ readName) :
-    (sourceLink w cell writeName readName initial param writeBody readBody init exports cw cr
+    (sourceLink w display cell writeName readName initial param writeBody readBody init exports cw cr
             wr).ready.cellAt
         ⟨1, 0⟩ =
       some ⟨none, true⟩ := by
@@ -120,22 +120,22 @@ def check (original : Program) : Except String (Checked original) := do
     throw "expected a lexical declaration and two ordinary function declarations"
 
 /-- The link is derived from the checked source, rather than supplied by a caller. -/
-def Checked.link {original : Program} (c : Checked original) (w : World) :
-    LinkedBehavior.CheckedLink original w := by
+def Checked.link {original : Program} (c : Checked original) (w : World) (display : Display) :
+    LinkedBehavior.CheckedLink original w display := by
   rw [c.sourceEq]
   exact
-    sourceLink w c.cell c.writeName c.readName c.initial c.param c.writeBody c.readBody c.init
+    sourceLink w display c.cell c.writeName c.readName c.initial c.param c.writeBody c.readBody c.init
       c.exports c.cellWrite c.cellRead c.writeRead
 
 /-- The checked original's lexical cell is uninitialized after its real link. -/
-theorem Checked.lexical_uninitialized {original : Program} (c : Checked original) (w : World) :
-    (c.link w).ready.cellAt ⟨1, 0⟩ = some ⟨none, true⟩ := by
+theorem Checked.lexical_uninitialized {original : Program} (c : Checked original) (w : World)
+    (display : Display) : (c.link w display).ready.cellAt ⟨1, 0⟩ = some ⟨none, true⟩ := by
   cases c with
   | mk cell writeName readName initial param writeBody readBody init exports sourceEq cw cr
     wr =>
     cases sourceEq
     exact
-      CoreJS.LexicalFunctionSource.lexical_uninitialized w cell writeName readName initial param
+      CoreJS.LexicalFunctionSource.lexical_uninitialized w display cell writeName readName initial param
         writeBody readBody init exports cw cr wr
 
 end CoreJS.LexicalFunctionSource

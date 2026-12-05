@@ -69,10 +69,10 @@ theorem source_shape {input : Program × List EsmSplit.LocalExportUnit} (checked
 /-- The source-link theorem applies to the unchanged checked program in
 every modeled world. The candidate link and export obligations remain open. -/
 theorem source_links {input : Program × List EsmSplit.LocalExportUnit} (checked : Checked input)
-    (w : World) : Nonempty (LinkedBehavior.CheckedLink input.1 w) := by
+    (w : World) (display : Display) : Nonempty (LinkedBehavior.CheckedLink input.1 w display) := by
   obtain ⟨_, before, _, _, _⟩ :=
     link_singleModuleConst checked.terminal.source.name checked.terminal.source.exports
-      (checked.terminal.source.body.map Prod.snd) (all_const checked) w
+      (checked.terminal.source.body.map Prod.snd) (all_const checked) w display
   exact ⟨(source_shape checked).symm ▸ before⟩
 
 /-- Connect the checked original program to the existing family theorem on the
@@ -93,9 +93,9 @@ theorem planned_family {input : Program × List EsmSplit.LocalExportUnit} (check
         checked.terminal.row) :
     LinkedBehavior.SameExports input.1
         (splitProgram (checked.terminal.source.body.map Prod.snd) B (EsmSplit.mkPlan B S)) ∧
-      ∀ w fuel,
-        runProgram w fuel input.1 =
-          runProgram w fuel
+      ∀ w display fuel,
+        runProgram w display fuel input.1 =
+          runProgram w display fuel
             (splitProgram (checked.terminal.source.body.map Prod.snd) B (EsmSplit.mkPlan B S)) := by
   have result :=
     TerminalPlanFamily.family (all_const checked) valid footprints ordered

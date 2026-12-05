@@ -668,7 +668,8 @@ impl Visit for ArrayUseScanner<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use analysis_domain::item_views::{compute_shadowed_globals, top_level_item_views};
+    use analysis_domain::item_views::compute_shadowed_globals;
+    use js_ast::top_level_item_views;
     use raw_js_test_support::parse;
 
     fn proves_only_new(src: &str) -> bool {

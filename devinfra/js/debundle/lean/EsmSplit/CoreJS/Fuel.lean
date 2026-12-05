@@ -681,21 +681,21 @@ theorem runUnits_le {n m : Nat} (h : n ≤ m) (units : List LinkedUnit) :
       | mono_step
 
 /-- **More fuel never changes a run that finished.** -/
-theorem fuel_mono {n m : Nat} {P : Program} {r : Res W Unit} (h : runProgram W n P = r)
-    (hr : r ≠ .fuel) (hnm : n ≤ m) : runProgram W m P = r := by
-  have hle : (runProgram W n P).le (runProgram W m P) :=
+theorem fuel_mono {n m : Nat} {P : Program} {r : Res W Unit} (h : runProgram W display n P = r)
+    (hr : r ≠ .fuel) (hnm : n ≤ m) : runProgram W display m P = r := by
+  have hle : (runProgram W display n P).le (runProgram W display m P) :=
     M.le_bind (M.le_refl _) (fun linked => runUnits_le hnm (unitsOf linked))
-      (initialState W P.regions)
+      (initialState W P.regions display)
   rcases hle with hf | he
   · exact absurd (h ▸ hf) hr
   · exact he ▸ h
 
 /-- The program ends with `r`: some bound on the depth is enough. -/
-def Ends (W : World) (P : Program) (r : Res W Unit) : Prop :=
-  ∃ n, runProgram W n P = r ∧ r ≠ .fuel
+def Ends (W : World) (display : Display) (P : Program) (r : Res W Unit) : Prop :=
+  ∃ n, runProgram W display n P = r ∧ r ≠ .fuel
 
 /-- A program ends in at most one way. -/
-theorem Ends.unique {P : Program} {r r' : Res W Unit} (h : Ends W P r) (h' : Ends W P r') :
+theorem Ends.unique {P : Program} {r r' : Res W Unit} (h : Ends W display P r) (h' : Ends W display P r') :
     r = r' := by
   obtain ⟨n, hn, hr⟩ := h
   obtain ⟨n', hn', hr'⟩ := h'

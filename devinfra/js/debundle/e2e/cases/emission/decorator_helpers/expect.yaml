@@ -1,15 +1,3 @@
-makes_decorate.yaml:
-  accept:
-    entry: static/app
-    source:
-      static/app/modules/alpha.js:
-        contains: ["var alphaDecorator = ", "export { Alpha, alphaDecorator }"]
-        excludes: [betaDecorator, "class Beta"]
-      static/app/modules/beta.js:
-        contains: ["var betaDecorator = ", "export { Beta, betaDecorator }"]
-        excludes: [alphaDecorator, "class Alpha"]
-    stdout: "aA bB\n"
-    check_all_js: true
 use_site.yaml:
   accept:
     entry: static/app

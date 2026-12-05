@@ -1,7 +1,6 @@
 use super::module_facts::ModulePurityFacts;
 use super::stable_imports::resolve_stable_imports;
 use analysis::diagnostics::{ChunkDiagnostic, Diagnostics, ExportContract};
-use analysis_domain::item_views::{TopLevelItemView, top_level_item_views};
 use analysis_vocabulary::inputs::{
     BundleGlobalNames, CallableSummary, CallbackFactoryEvidence, CallbackObjectArguments,
     DeferredRecordMember, DescriptorCopyFactorySummary, ForeignCallSummary,
@@ -15,6 +14,7 @@ use execution_index::callable_capabilities::{
 };
 use execution_index::positively_identified_contradiction;
 use inference::{FactContext, IterativeInference, IterativeRules};
+use js_ast::{TopLevelItemView, top_level_item_views};
 use std::collections::{BTreeMap, BTreeSet};
 use swc_common::BytePos;
 use value_flow::program_bindings::{BindingId, ExportId, ProgramBindings, SourceModuleKey};
@@ -599,12 +599,7 @@ fn collect_flow_views<'a>(
             if diagnostics.metrics().enabled() {
                 let owned = views
                     .iter()
-                    .filter(|view| {
-                        matches!(
-                            view,
-                            analysis_domain::item_views::TopLevelItemView::Owned { .. }
-                        )
-                    })
+                    .filter(|view| matches!(view, js_ast::TopLevelItemView::Owned { .. }))
                     .count();
                 diagnostics.metrics().statement_views(views.len(), owned);
             }

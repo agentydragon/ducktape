@@ -19,7 +19,7 @@ fn options() -> FixtureOpts<'static> {
         ),
         (
             "fixed",
-            "members: [{name: FixedA, selector: {reads_member: {member: length, object: Anchor}}}]",
+            "source_matches: [{match: 'const fixedA = Anchor.length;', bindings: [{local: fixedA, name: FixedA}]}]",
         ),
         (
             "kept",

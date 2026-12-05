@@ -43,7 +43,7 @@ private def checkCase (second : Nat) (value : Float) (spec : EsmSplit.Spec) : IO
   unless exports World.probe built.val == some [("seed", ⟨1, 0⟩)] do
     throw (IO.userError "the public live cell changed")
   let .ok () state :=
-    runProgram World.probe 16 built.val | throw (IO.userError "expected normal completion")
+    runProgram World.probe [] 16 built.val | throw (IO.userError "expected normal completion")
   let .ok (.num actual) _ :=
     readCell ⟨1, 0⟩ state | throw (IO.userError "expected the numeric seed")
   unless actual == value do
@@ -132,16 +132,16 @@ def test : IO Unit := do
   let originalPlacement ← IO.ofExcept (resolved original names)
   let originalBuilt ← IO.ofExcept (construct originalPlacement .allOutcomes)
   let .throw (.error .reference message) before :=
-    runProgram World.probe 16
+    runProgram World.probe [] 16
       throwing | throw (IO.userError "expected source temporal dead zone throw")
   let .throw (.error .reference message') after :=
-    runProgram World.probe 16
+    runProgram World.probe [] 16
       throwingBuilt.val | throw (IO.userError "expected output temporal dead zone throw")
   letI : DecidableEq World.probe.σ := by
       change DecidableEq Unit; infer_instance
     unless message == message' && (StateMatch.state before after).isSome do
       throw (IO.userError "abrupt result or state changed")
-  match runProgram World.probe 0 original, runProgram World.probe 0 originalBuilt.val with
+  match runProgram World.probe [] 0 original, runProgram World.probe [] 0 originalBuilt.val with
   | .fuel, .fuel =>
     pure ()
   | _, _ =>

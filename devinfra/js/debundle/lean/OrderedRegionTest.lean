@@ -54,9 +54,9 @@ private def test : IO Unit := do
       entry.body.map Prod.fst == [3, 4] do
     throw (IO.userError "unit IDs or owners changed")
   let .throw error originalState :=
-    runProgram World.probe 64 original | throw (IO.userError "original did not throw")
+    runProgram World.probe [] 64 original | throw (IO.userError "original did not throw")
   let .throw error' outputState :=
-    runProgram World.probe 64 output | throw (IO.userError "split did not throw")
+    runProgram World.probe [] 64 output | throw (IO.userError "split did not throw")
   letI : DecidableEq World.probe.σ := by
       change DecidableEq Unit; infer_instance
     unless decide (error = error') && (StateMatch.state originalState outputState).isSome do

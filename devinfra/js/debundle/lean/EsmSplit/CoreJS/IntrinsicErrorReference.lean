@@ -112,7 +112,7 @@ theorem unsupportedHasNoOrigin (call : Call W) (finish : Addr → M W Unit) (cal
 that a Node Error has no own stack property or that any real host satisfies this continuation. -/
 
 def start (w : World) : State w :=
-  { initialState w 1 with region := 1 }
+  { initialState w 1 [] with region := 1 }
 
 def finishEmpty (_ : Addr) : M W Unit :=
   pure ()

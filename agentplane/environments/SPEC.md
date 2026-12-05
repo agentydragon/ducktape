@@ -73,7 +73,9 @@ diagnostics. Session activity and archival safety come from the Dispatcher.
 `environment_service.runtime_proxy` enables [Runtime forwarding](runtimeproxy/SPEC.md) on the
 same every-replica listener. It is omitted in deployment configuration until
 its accepting image is pinned. Each replica owns an independent Sandbox/Pod inventory and Runtime
-watch, including standbys; it never consumes the leader's lifecycle facts. Readiness additionally
+watch, including standbys; it never consumes the leader's lifecycle facts. With
+`record_store.serve_reads`, the inventory's Sandboxes are their rows, followed through change notices
+and re-read on every LISTEN connection change. Readiness additionally
 requires a synchronized, healthy routing inventory, but no connected Runtime. Inventory or observer
 supervisor failure stops the process. Losing a Runtime watch removes only that replica's callable
 connection; calls retain Sandbox UID, Pod UID and boot-ID fencing and no automatic mutation replay.
@@ -96,8 +98,8 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   stopping never removes it, and foreground propagation or namespace deletion cannot remove it
   before the seal completes. A Sandbox never uses a PVC another Sandbox controls, and reports
   `StateVolumeConflict` instead.
-- Deleting the Sandbox removes its PVC by garbage collection once its Sessions are sealed, its Pod or
-  VM is gone and the finalizer clears (below). Stopping never does.
+- Deleting the Sandbox deletes its PVCs once its Sessions are sealed and its Pod or VM is gone, and
+  the finalizer clears only once they are gone (below). Stopping never does.
 
 ## Incarnations
 
@@ -259,7 +261,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   reformatting occurs. [Storage contract](../docs/sandbox_storage.md).
 - A kind change cannot discard a retained VM's DataVolume disks. Custom VM templates without a
   managed workspace declaration continue to use their own DataVolumes across stop/start.
-- The VM, its VMI and its virt-launcher Pod carry the Sandbox label. The controller does not set
+- The VM, its VMI and its virt-launcher Pod carry the Sandbox name and UID labels. The controller does not set
   the launcher's ServiceAccount: KubeVirt sets one only from a volume the guest could read, so the
   namespace's launcher admission sets the default account with token automount disabled.
 
@@ -360,9 +362,11 @@ proxy's per-replica Runtime observation and callable connection.
   is reissued, so the Runtime proxy can continue reporting quiesce progress. A replacement must have its
   own binding accepted before publication. A restart needed for sealing waits for issuance and
   rotates the credential as an ordinary start does; deletion never reuses the previous workload's key.
-- Then the Pod or VM is deleted, and once it and any VMI are gone the finalizer clears and the PVC
-  goes with the Sandbox. The WorkloadCredential, its Certificates and their Secrets go with the
-  Sandbox too.
+- Then the Pod or VM is deleted. Once it, any VMI and every Pod or VM carrying the Sandbox's UID label
+  are gone, the PVCs and the launch ConfigMap carrying that label are deleted, and once they are gone
+  the finalizer clears. An object another controller owns, such as a virt-launcher Pod, is waited for,
+  not deleted. The WorkloadCredential, its Certificates and their Secrets go with the Sandbox by
+  garbage collection.
 - A Sandbox without a state PVC of its own never had a runner, so nothing is sealed.
 - Nothing forces a seal: a Sandbox whose seal cannot complete is cleared by removing its finalizer by hand.
 - The Pod or VM is owned by the Sandbox with `blockOwnerDeletion`, so foreground propagation and

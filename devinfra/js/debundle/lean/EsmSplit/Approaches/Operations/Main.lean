@@ -88,8 +88,9 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
     | .rename op => do
       let some current := state.1.program.find op.module |
         throw s!"the rename module `{op.module}` does not name a current module"
-      let identity ← (op.check facts state.2 fun unit => current.body.any (·.1 == unit)).mapError
-        RenameRefusal.reason
+      let identity ←
+        (op.check facts state.2 (fun unit => current.body.any (·.1 == unit))
+          (opaqueMeans state.1.program.modules)).mapError RenameRefusal.reason
       return (state.1, state.2.set identity op.to)
     | .batch _ => throw "a batch takes the graph route").mapError Refusal.ofReason
 
@@ -172,8 +173,8 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
     if let some read := reading then
       let files ← read.finish
       for name in names do
-        let some ast := files.get? name | throw (IO.userError s!"missing parsed module {name}")
-        let file ← IO.ofExcept (GraphModule.fromAST name ast)
+        let some parsed := files.get? name | throw (IO.userError s!"missing parsed module {name}")
+        let file ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
         let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
         pending := dependencies ++ pending
         layer := layer.push file
@@ -191,9 +192,10 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) : I
         IO.FS.writeFile input file.source
         IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source (some file.name)
           part.renames.display)
-    parts := parts.push
-      ({ programs, source := file.source, input, work, verbatim, standIn := part.standIn, renames := part.renames } :
-        OutputPart)
+    let output : OutputPart :=
+      { programs, source := file.source, input, work, verbatim
+        writtenImports := file.writtenImports, standIn := part.standIn, renames := part.renames }
+    parts := parts.push output
   let paths := graph.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
   let restore (module : String) (p : ESTree.Program) : ESTree.Program :=
     match graph.parts.find? (·.modules.any (·.name == module)) with
@@ -213,9 +215,9 @@ private def runSource (intrinsics : List CoreJS.StableIntrinsic) (path out work 
   let source ← IO.FS.readFile path
   let input := work / "input.mjs"
   IO.FS.writeFile input source
-  let ast ← loadProgram input work true
+  let parsed ← loadModule input work true
   let some name := path.fileName | throw (IO.userError "expected an input filename")
-  let entry ← IO.ofExcept (GraphModule.fromAST name ast)
+  let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   let root := path.parent.getD "."
   let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
@@ -285,7 +287,8 @@ private def runResolved (intrinsics : List CoreJS.StableIntrinsic) (path out wor
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let input := work / "input.mjs"
   IO.FS.writeFile input (← IO.FS.readFile path)
-  let entry ← IO.ofExcept (GraphModule.fromAST name (← loadProgram input work true (digests.lookup name)))
+  let parsed ← loadModule input work true (digests.lookup name)
+  let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."

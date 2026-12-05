@@ -34,8 +34,9 @@
 use binding_targets::{imported_export_name, module_export_name, public_export_name};
 use std::collections::BTreeSet;
 
-use artifact::paths::{emitted_file_abs_path, resolve_specifier};
-use artifact::{ChunkBundle, FileRole};
+use artifact::ChunkBundle;
+use js_chunk::FileRole;
+use paths::{emitted_file_abs_path, resolve_specifier};
 use swc_ecma_ast::*;
 
 pub fn prune_unimported_module_exports(bundle: &mut ChunkBundle) {

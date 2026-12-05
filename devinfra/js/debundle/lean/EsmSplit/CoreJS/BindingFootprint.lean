@@ -129,7 +129,7 @@ private theorem cellFootprint_unop {W : World} (op : UnOp) (v : Val) (h : op ≠
     CellFootprint (fun _ => False) (fun _ => False)
       (getState >>= fun s => lift (unop s op v) : M W Val) := by
   have he :
-    (getState >>= fun s => lift (unop s op v) : M W Val) = lift (unop (initialState W 0) op v) := by
+    (getState >>= fun s => lift (unop s op v) : M W Val) = lift (unop (initialState W 0 []) op v) := by
     funext s
     cases op <;>
       first

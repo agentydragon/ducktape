@@ -23,9 +23,7 @@ use analysis_domain::allocation_roots::{
     init_groups, is_plain_data_init, literal_roots, site, tracked_bindings,
 };
 use analysis_domain::builtins::{self, Invocation};
-use analysis_domain::item_views::{
-    TopLevelItemView, close_const_aliases, collect_declared_names, top_level_initializers,
-};
+use analysis_domain::item_views::{close_const_aliases, top_level_initializers};
 use analysis_domain::primitive::{BindingPrims, evaluate};
 use analysis_domain::ts_enum_iife::{
     is_ts_enum_iife_call_for_binding, ts_enum_iife_argument_binding,
@@ -33,6 +31,7 @@ use analysis_domain::ts_enum_iife::{
 use analysis_vocabulary::inputs::ProofDependencies;
 use analysis_vocabulary::provenance::InferenceUse;
 use analysis_vocabulary::value::{Kind, Value};
+use js_ast::{TopLevelItemView, collect_declared_names};
 use value_flow::{CandidateObjectIndex, ChunkValueFlow};
 
 /// Whether code the scan does not follow can hold a reference.
@@ -1525,7 +1524,8 @@ impl Visit for ArrayMethodScan<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use analysis_domain::item_views::{compute_shadowed_globals, top_level_item_views};
+    use analysis_domain::item_views::compute_shadowed_globals;
+    use js_ast::top_level_item_views;
 
     fn plain_data(source: &str) -> Vec<String> {
         let module = raw_js_test_support::parse(source);

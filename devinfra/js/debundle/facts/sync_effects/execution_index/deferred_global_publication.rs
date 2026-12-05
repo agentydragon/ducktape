@@ -5,9 +5,9 @@ use super::global_receiver::{
     global_receiver_path, stored_global_alias,
 };
 use super::{CallKind, ExecutionIndex};
-use analysis_domain::item_views::TopLevelItemView;
 use analysis_vocabulary::inputs::{AnalysisInputs, NativeIntrinsic};
 use inference::{FactContext, IterativeInference, IterativeRules};
+use js_ast::TopLevelItemView;
 use source_identity::SourceUnitOrdinal;
 use spec::BuiltinGlobalRoot;
 use std::collections::BTreeSet;

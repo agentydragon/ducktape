@@ -19,8 +19,11 @@ name to the binding the constructed program means.
 
 JavaScript exposes a spelling only through `Function.prototype.name` (of a
 function or class named by its binding), `Function.prototype.toString` and
-error message text. The checked program does not consult the table yet, so
-`check` refuses a binding that names a function or class; see
+error message text. CoreJS reads the `name` of a function or class named by a
+module-scope binding from the state's display table (`State.display`), and
+every certificate holds under every table, so a rename changes no proof. The
+names that opaque code gives keep their spelling (`.fixed`), so `check`
+refuses a binding that opaque code may name; see
 `approaches/operations/plans/binding_identities.md`.
 -/
 
@@ -64,8 +67,12 @@ structure RenameFacts where
   resolved : Std.HashSet String := {}
   /-- The units that declare each module-scope binding (not an import). -/
   declaring : Std.HashMap String (List Nat) := {}
-  /-- Bindings whose spelling becomes a function's or class's `name`. -/
+  /-- Bindings whose spelling becomes a function's or class's `name` at module level, outside any function or
+  class body. -/
   named : Std.HashSet String := {}
+  /-- Module-scope bindings that code inside a function or class body assigns an anonymous function or class to.
+  That body may be opaque, and opaque code names the function itself. -/
+  namedInBody : Std.HashSet String := {}
   /-- Spellings that are also a property key in a shorthand property or pattern. -/
   shorthand : Std.HashSet String := {}
   /-- Spellings under syntax the model and printer do not represent. -/
@@ -83,7 +90,22 @@ private def patternName : Pattern → Option String
   | .identifier id => some id.name
   | _ => none
 
-private partial def scan (unit : Nat) (exported : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
+/-- A function or class: its children are inside its body. -/
+private def opensBody : Node → Bool
+  | .expr (.function_ _) | .expr (.arrow _) | .expr (.class_ _)
+  | .stmt (.declaration (.function_ _)) | .stmt (.declaration (.class_ _)) => true
+  | _ => false
+
+private partial def scan (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
+  let name (facts : RenameFacts) (x : String) : RenameFacts :=
+    if inBody then facts else { facts with named := facts.named.insert x }
+  let assigned (facts : RenameFacts) (left : Pattern) : RenameFacts :=
+    match left with
+    | .identifier id =>
+      if !inBody then { facts with named := facts.named.insert id.name }
+      else if id.binding == some .module then { facts with namedInBody := facts.namedInBody.insert id.name }
+      else facts
+    | _ => facts
   let facts :=
     match node with
     | .identifier id =>
@@ -95,19 +117,17 @@ private partial def scan (unit : Nat) (exported : Bool) (facts : RenameFacts) (n
       else facts
     | .declarator d =>
       match patternName d.id, d.init with
-      | some x, some init => if anonymousDefinition init then { facts with named := facts.named.insert x } else facts
+      | some x, some init => if anonymousDefinition init then name facts x else facts
       | _, _ => facts
     | .expr (.assign _ left right) | .pattern (.assign left right) =>
-      match patternName left with
-      | some x => if anonymousDefinition right then { facts with named := facts.named.insert x } else facts
-      | none => facts
+      if anonymousDefinition right then assigned facts left else facts
     | .stmt (.declaration (.function_ f)) =>
       match f.id with
-      | some id => { facts with named := facts.named.insert id.name }
+      | some id => name facts id.name
       | none => facts
     | .stmt (.declaration (.class_ c)) =>
       match c.id with
-      | some id => { facts with named := facts.named.insert id.name }
+      | some id => name facts id.name
       | none => facts
     | .property p =>
       match p.shorthand, p.value with
@@ -119,12 +139,12 @@ private partial def scan (unit : Nat) (exported : Bool) (facts : RenameFacts) (n
     | .expr (.unknown _ _ ids) | .stmt (.unknown _ _ ids) =>
       { facts with unknown := ids.foldl (fun s id => s.insert id.name) facts.unknown }
     | _ => facts
-  node.children.foldl (scan unit exported) facts
+  node.children.foldl (scan unit exported (inBody || opensBody node)) facts
 
 def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
   nodes.zipIdx.foldl (init := {}) fun facts (node, i) =>
     let exported := node.item matches .exportNamed { declaration := some _, .. }
-    scan i exported facts (Node.ofModuleItem node.item)
+    scan i exported false facts (Node.ofModuleItem node.item)
 
 /-- Why a rename was refused, for reports that count refusals by kind. -/
 inductive RenameRefusal.Category where
@@ -134,8 +154,8 @@ inductive RenameRefusal.Category where
   | notDeclared
   | invalidName
   | unchanged
-  /-- The spelling is a function's or class's `name`. -/
-  | functionOrClassName
+  /-- Opaque code may give a function or class the binding's spelling as its `name`. -/
+  | opaqueName
   | inlineExport
   | shorthandProperty
   | unknownSyntax
@@ -150,7 +170,7 @@ def RenameRefusal.Category.toString : RenameRefusal.Category → String
   | .notDeclared => "not-declared"
   | .invalidName => "invalid-name"
   | .unchanged => "unchanged"
-  | .functionOrClassName => "function-or-class-name"
+  | .opaqueName => "opaque-name"
   | .inlineExport => "inline-export"
   | .shorthandProperty => "shorthand-property"
   | .unknownSyntax => "unknown-syntax"
@@ -161,10 +181,18 @@ structure RenameRefusal where
   category : RenameRefusal.Category
   reason : String
 
+/-- Whether an opaque statement of `modules` can mean the binding spelled `x`. Such a statement names the
+functions it declares by their spelling (`initOpaque`), and its world request may define one named after `x`. -/
+def opaqueMeans (modules : List CoreJS.Module) (x : String) : Bool :=
+  modules.any fun m => m.body.any fun
+    | (_, .opaque _ decls funs free _) => (CoreJS.opaqueNames decls funs free).contains x
+    | _ => false
+
 /-- The identity a rename gives the new spelling `to`, after the checks.
-`holds unit` says whether the named module currently holds the source unit. -/
+`holds unit` says whether the named module currently holds the source unit.
+`opaqueCode x` says whether opaque code of the original module can mean `x` (`opaqueMeans`). -/
 def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames : Renames)
-    (holds : Nat → Bool) : Except RenameRefusal String := do
+    (holds : Nat → Bool) (opaqueCode : String → Bool) : Except RenameRefusal String := do
   let refuse {α : Type} (category : RenameRefusal.Category) (reason : String) : Except RenameRefusal α :=
     throw { category, reason }
   let some x := renames.identity? op.binding
@@ -178,8 +206,12 @@ def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames 
     refuse .invalidName s!"`{op.to}` is not a valid binding name"
   if op.to == op.binding then
     refuse .unchanged s!"`{op.binding}` already has that name"
-  if facts.named.contains x then
-    refuse .functionOrClassName s!"`{op.binding}` names a function or class, whose `name` property would change"
+  if facts.named.contains x && opaqueCode x then
+    refuse .opaqueName
+      s!"`{op.binding}` names a function or class that opaque code makes, whose `name` keeps the old spelling"
+  if facts.namedInBody.contains x then
+    refuse .opaqueName
+      s!"a function body assigns a function or class to `{op.binding}`; opaque code names it by the old spelling"
   if facts.inlineExported.contains x then
     refuse .inlineExport s!"`{op.binding}` is published by an inline export, whose public name would change"
   if facts.shorthand.contains x then

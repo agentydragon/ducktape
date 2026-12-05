@@ -3,9 +3,9 @@ use super::module_facts::{
     ModulePurityFacts, PreparationOptions, resolve_imported_primitive_array_spread_inputs,
 };
 use analysis::diagnostics::{ChunkDiagnostic, Diagnostics, ExportContract};
-use analysis_domain::item_views::top_level_item_views;
 use analysis_vocabulary::purity::Purity;
 use anyhow::Result;
+use js_ast::top_level_item_views;
 use purity::{ChunkCodeGraph, PurityEffectRules, PurityMode};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

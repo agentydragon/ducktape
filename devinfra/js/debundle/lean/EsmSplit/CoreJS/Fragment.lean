@@ -70,6 +70,24 @@ def Expr.propertyKey : Expr → Bool
   | e@(.binary ..) => e.literalArithmetic
   | _ => false
 
+def Expr.isLiteral : Expr → Bool
+  | .undef | .null | .bool _ | .num _ | .str _ => true
+  | _ => false
+
+/-- A primitive literal evaluated after `undefined`. It reads no state and
+costs the two evaluator steps of a member read `o.k`, which `PrefixProjection`
+replaces by it. -/
+def Expr.padded : Expr → Bool
+  | .seq .undef b => b.isLiteral
+  | _ => false
+
+theorem Expr.padded_iff {e : Expr} (h : e.padded = true) :
+    ∃ b, e = .seq .undef b ∧ b.isLiteral = true := by
+  unfold Expr.padded at h
+  split at h
+  · exact ⟨_, rfl, h⟩
+  · contradiction
+
 mutual
 /-- An expression that only allocates: literals, names, functions, object literals
 with `propertyKey` keys, arrays, fixed-key classes with allocation-only static
@@ -80,6 +98,7 @@ def Expr.allocOnly : Expr → Bool
   -- ambient constructor or prototype properties.
   | .regexp _ => true
   | e@(.binary ..) => e.literalArithmetic
+  | e@(.seq ..) => e.padded
   | .unary op operand => localUnaryOperand op operand && operand.allocOnly
   | .obj props => allocOnlyProps props
   | .arr elems => allocOnlyAll elems

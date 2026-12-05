@@ -25,6 +25,7 @@ type Settings struct {
 	ListenTLS                              *peertls.ServerTLSListener  `json:"listen_tls,omitempty"`
 	HealthListen                           *string                     `json:"health_listen,omitempty"`
 	Models                                 map[string]ModelConfig      `json:"models"`
+	ContextCompatibilityGroups             map[string][]string         `json:"context_compatibility_groups,omitempty"`
 	Connections                            map[string]ConnectionConfig `json:"connections"`
 	DatabaseURL                            string                      `json:"database_url"`
 	PlatformInstructions                   *string                     `json:"platform_instructions,omitempty"`
@@ -65,35 +66,31 @@ type Settings struct {
 // MaxJournalPageEntries is the store limit for a single Events call.
 const MaxJournalPageEntries = 4096
 
-func (s Settings) ExportPageEntries() int {
-	if s.HistoryExportPageEntries == nil {
-		return 16
+// valueOr returns a setting's configured value, falling back when the setting is absent.
+func valueOr[T any](value *T, fallback T) T {
+	if value == nil {
+		return fallback
 	}
-	return *s.HistoryExportPageEntries
+	return *value
+}
+
+func (s Settings) ExportPageEntries() int {
+	return valueOr(s.HistoryExportPageEntries, 16)
 }
 
 func (s Settings) ExportPagesPerTurn() int {
-	if s.HistoryExportPagesPerTurn == nil {
-		return 16
-	}
-	return *s.HistoryExportPagesPerTurn
+	return valueOr(s.HistoryExportPagesPerTurn, 16)
 }
 
 func (s Settings) FollowPageEntries() int {
-	if s.FollowEventsPageEntries == nil {
-		return 256
-	}
-	return *s.FollowEventsPageEntries
+	return valueOr(s.FollowEventsPageEntries, 256)
 }
 
 const defaultHealthListen = ":8081"
 
 // HealthListenAddress returns the gRPC health-only listener address.
 func (s Settings) HealthListenAddress() string {
-	if s.HealthListen == nil {
-		return defaultHealthListen
-	}
-	return *s.HealthListen
+	return valueOr(s.HealthListen, defaultHealthListen)
 }
 
 func LoadSettings(path string) (Settings, error) {

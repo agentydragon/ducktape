@@ -164,18 +164,18 @@ private def thrown {w : World} (result : Res w Unit) : Option Val :=
   | _ => none
 
 /-- Reversing two throws changes the first observed abrupt outcome. -/
-theorem throw_order (w : World) :
+theorem throw_order (w : World) (display : Display) :
     thrown
           (runUnits 16
             [(0, .throw (.str "first"), (⟨[], .undef, none⟩ : Env)),
               (1, .throw (.str "second"), (⟨[], .undef, none⟩ : Env))]
-            (initialState w 2)) =
+            (initialState w 2 display)) =
         some (.str "first") ∧
       thrown
           (runUnits 16
             [(1, .throw (.str "second"), (⟨[], .undef, none⟩ : Env)),
               (0, .throw (.str "first"), (⟨[], .undef, none⟩ : Env))]
-            (initialState w 2)) =
+            (initialState w 2 display)) =
         some (.str "second") := by
   constructor <;> cbv
 

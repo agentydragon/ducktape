@@ -598,10 +598,7 @@ fn binding_homes(modules_root: &Path, module_files: &[PathBuf]) -> Result<Vec<Bi
             let spec::member_selectors::MemberSelectorSpec::Binding(binding_selector) = member
                 .selector
                 .validate()
-                .with_context(|| format!("member selector in {}", path.display()))?
-            else {
-                continue;
-            };
+                .with_context(|| format!("member selector in {}", path.display()))?;
             let binding = binding_selector.name;
             homes.insert(BindingHomeReport {
                 binding,

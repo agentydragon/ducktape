@@ -3869,33 +3869,30 @@ Sandboxes in Git today.
 Identity deletion keeps its claims as built (operator chose to decide later, 2026-12-04).
 
 Preserve existing Environment UIDs: Dispatcher placement, queued work and History use them.
-Inventory controller owner references on Pods, VMs and PVCs before retiring the CR. On staging,
+The controller labels every child with the Environment UID and tears Pods, VMs, PVCs and the launch
+ConfigMap down by that label before its finalizer clears. On staging,
 the leader mirrors every Sandbox CR, existing ones included with their UIDs, into the `environments`
-database's `sandbox_record` table while the CR stays authoritative. Remaining: the authority switch
-steps below. If registration shares a database with Identity, a
+database's `sandbox_record` table while the CR stays authoritative. EnvironmentService and the
+lifecycle policy write each change through to its row before answering, and the rows answer
+EnvironmentService's Get, List and Watch and the Runtime proxy's routing. Remaining: the authority
+switch steps below. If registration shares a database with Identity, a
 reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
 `KUBERNETES_DECOUPLING_DESIGN`. SandboxTemplates follow (`SANDBOX_TEMPLATE_RECORD_DB`).
 [Architecture review and Environment sketch](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
 **Authority switch steps (proposed 2026-12-05).** Each runs on staging before the next.
 
-1. Ordered write-through: a row keeps its CR's `resourceVersion` and takes only newer ones
-   (comparable since Kubernetes 1.35, KEP-5504). EnvironmentService and the lifecycle policy write each
-   CR they create or change through to its row before returning; only a create inserts, so a late
-   write cannot bring back a removed row.
-2. Reads from the row: turn on `record_store.serve_reads` on staging once its image is pinned, then
-   move the Runtime proxy's Sandbox informer to the rows. Pods and VMs stay Kubernetes reads.
-   Management and lifecycle reads that feed optimistic patches stay API-server reads until step 4.
-3. Teardown without the CR: label Pods, VMs and PVCs with the Environment UID; the controller deletes
-   them by label, and the row carries the state-volume finalizer. Owner references stay while the CR
-   exists.
-4. Writes to the row: EnvironmentService, the lifecycle policy and the controller write it with
-   optimistic concurrency on a row version; the controller reconciles from the change feed. New
-   Environments keep the CR's API-assigned UID while the CR exists. Open, ask before this step: keep
-   the CR as a projection of the row during a soak, so rollback resumes from CRs, or cut over
-   without one.
-5. Retire the CR per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
-   the store assigns new UIDs, owner references go, then CR instances (own data PR), CRD and RBAC.
+1. Writes to the row: EnvironmentService, the lifecycle policy and the controller write it with
+   optimistic concurrency on a row version; the controller reconciles from the change feed, and a
+   deleted row stays until the controller's teardown finishes, as the CR's finalizer holds it now. The
+   management and lifecycle reads behind those writes, still API-server reads for the CR's
+   `resourceVersion`, move to the row with them. New Environments keep the CR's API-assigned UID
+   while the CR exists. Open, ask before this step: keep the CR as a projection of the row during a
+   soak, so rollback resumes from CRs, or cut over without one.
+2. Retire the CR per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
+   the store assigns new UIDs, owner references go (the controller's ownership checks, its `Owns`
+   watches and the WorkloadCredential's teardown move to the UID label), then CR instances (own data
+   PR), CRD and RBAC.
    Needs the Policy Controller off Sandbox CRs (`ENVIRONMENT_SERVICE_SOLE_OWNER`).
 
 ### `SANDBOX_TEMPLATE_RECORD_DB` — move SandboxTemplates into the Agentplane database

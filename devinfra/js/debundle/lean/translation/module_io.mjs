@@ -153,7 +153,7 @@ function checkOutput(manifestPath, dir, checkedPath) {
   }
 
   const files = Object.create(null);
-  for (const { programs, source, verbatim, standIn, renames = {} } of parts) {
+  for (const { programs, source, verbatim, reuseInputFacts, standIn, renames = {} } of parts) {
     const identifiers = verbatim ? [] : renamedIdentifiers(source, renames);
     for (const [name, ast] of Object.entries(programs)) {
       if (verbatim) {
@@ -161,6 +161,10 @@ function checkOutput(manifestPath, dir, checkedPath) {
         // the facts it lacks are returned.
         const text = readProgram(actual[name], (bytes) => bytes);
         if (text !== source) throw new Error(`unchanged module ${name} differs from its input`);
+        if (reuseInputFacts) {
+          files[name] = {};
+          continue;
+        }
         // A stand-in's interface, including its import writes, came from the
         // summary of these input bytes.
         const writtenImports = standIn ? [] : writtenImportNames(parseModule(text, acorn.parse, eslintScope));

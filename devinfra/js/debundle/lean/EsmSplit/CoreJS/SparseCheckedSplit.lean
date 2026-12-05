@@ -42,14 +42,14 @@ private def restoreProgram (original : Module) (program : Program) : Except Stri
   return { program with modules := modules }
 
 private theorem forRequest {source output : Program} (requested : Guarantee)
-    (runs : ∀ w n, runProgram w n source = runProgram w n output) :
+    (runs : ∀ w display n, runProgram w display n source = runProgram w display n output) :
     ScheduleEquivalent requested (fun _ => True) source output := by
   cases requested with
-  | allOutcomes => exact fun w _ n => runs w n
+  | allOutcomes => exact fun w _ display n => runs w display n
   | normalCompletion =>
     apply normalEquivalent_of_bounded
-    intro w _ n final
-    rw [runs w n]
+    intro w _ display n final
+    rw [runs w display n]
 
 /-- Construct using the existing splitter and accept only actual linked,
 order-preserved all-outcomes evidence. The source has two increasing unit IDs,
@@ -73,8 +73,9 @@ def construct {source request} (placement : Placement source request) (requested
     (checkLinkedSchedules [] links.before links.after {}).mapError StructuralRefusal.reason
   match checked with
   | ⟨.allOutcomes, .preservedOrder, ⟨equivalent, exports, _⟩⟩ =>
-    have runs (w : World) (fuel : Nat) : runProgram w fuel source = runProgram w fuel output :=
-      equivalent w (by simp [StableIntrinsic.Worlds]) fuel
+    have runs (w : World) (display : Display) (fuel : Nat) :
+        runProgram w display fuel source = runProgram w display fuel output :=
+      equivalent w (by simp [StableIntrinsic.Worlds]) display fuel
     return ⟨output, places, exports, forRequest requested runs⟩
   | _ =>
     throw "sparse construction requires an order-preserved all-outcomes schedule"

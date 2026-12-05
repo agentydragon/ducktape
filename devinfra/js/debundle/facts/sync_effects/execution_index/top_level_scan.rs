@@ -3,7 +3,7 @@
 use super::ExecutionIndex;
 use super::patterns::collect_pattern_assignments;
 use super::property_keys::PropertyKeyExpr;
-use analysis_domain::item_views::collect_declared_names;
+use js_ast::collect_declared_names;
 use js_ast::item_var_decl;
 use swc_ecma_ast::*;
 use swc_ecma_visit::VisitWith;

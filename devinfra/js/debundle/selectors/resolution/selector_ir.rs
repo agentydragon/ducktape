@@ -87,20 +87,6 @@ pub enum SelectorAtom {
         source_unit: SourceUnitTerm,
         excluded: Vec<SourceUnitId>,
     },
-    ReadsMember {
-        source_unit: SourceUnitTerm,
-        member: StringTerm,
-    },
-    ReadsMemberOfSourceUnit {
-        source_unit: SourceUnitTerm,
-        object: SourceUnitTerm,
-        member: StringTerm,
-    },
-    MakesDecorateCallForSourceUnit {
-        source_unit: SourceUnitTerm,
-        class_anchor: SourceUnitTerm,
-        member: Option<StringTerm>,
-    },
 }
 
 pub enum SelectorOperand<'a> {
@@ -171,40 +157,6 @@ impl SelectorAtom {
                 Some(SelectorOperand::ExcludedSourceUnits(excluded)),
                 None,
             ],
-            Self::ReadsMember {
-                source_unit,
-                member,
-            } => [
-                source(source_unit, "reads_member.source unit"),
-                Some(string(member, "reads_member.member")),
-                None,
-            ],
-            Self::ReadsMemberOfSourceUnit {
-                source_unit,
-                object,
-                member,
-            } => [
-                source(source_unit, "reads_member_of_source_unit.source unit"),
-                source(object, "reads_member_of_source_unit.object"),
-                Some(string(member, "reads_member_of_source_unit.member")),
-            ],
-            Self::MakesDecorateCallForSourceUnit {
-                source_unit,
-                class_anchor,
-                member,
-            } => [
-                source(
-                    source_unit,
-                    "makes_decorate_call_for_source_unit.source unit",
-                ),
-                source(
-                    class_anchor,
-                    "makes_decorate_call_for_source_unit.class_anchor",
-                ),
-                member
-                    .as_ref()
-                    .map(|member| string(member, "makes_decorate_call_for_source_unit.member")),
-            ],
         };
         operands.into_iter().flatten()
     }
@@ -259,33 +211,6 @@ impl SelectorAtom {
             } => Self::SourceUnitNotIn {
                 source_unit: remap_source_unit_term(source_unit, variable_map),
                 excluded: excluded.clone(),
-            },
-            Self::ReadsMember {
-                source_unit,
-                member,
-            } => Self::ReadsMember {
-                source_unit: remap_source_unit_term(source_unit, variable_map),
-                member: remap_string_term(member, variable_map),
-            },
-            Self::ReadsMemberOfSourceUnit {
-                source_unit,
-                object,
-                member,
-            } => Self::ReadsMemberOfSourceUnit {
-                source_unit: remap_source_unit_term(source_unit, variable_map),
-                object: remap_source_unit_term(object, variable_map),
-                member: remap_string_term(member, variable_map),
-            },
-            Self::MakesDecorateCallForSourceUnit {
-                source_unit,
-                class_anchor,
-                member,
-            } => Self::MakesDecorateCallForSourceUnit {
-                source_unit: remap_source_unit_term(source_unit, variable_map),
-                class_anchor: remap_source_unit_term(class_anchor, variable_map),
-                member: member
-                    .as_ref()
-                    .map(|member| remap_string_term(member, variable_map)),
             },
         }
     }
@@ -669,16 +594,6 @@ pub enum SelectorFact {
         source_unit: SourceUnitId,
         binding: String,
     },
-    MemberRead {
-        statement_ordinal: SourceUnitOrdinal,
-        object: Option<String>,
-        member: String,
-    },
-    DecorateCallUse {
-        callee: String,
-        class_anchor: String,
-        member: Option<String>,
-    },
 }
 
 /// Append-only fact store for one solver invocation.
@@ -847,14 +762,12 @@ mod tests {
             },
             binding: const_str("ignored"),
         });
-        program.add_atom(SelectorAtom::MakesDecorateCallForSourceUnit {
-            source_unit: SourceUnitTerm::Var {
-                id: kept_source_unit,
-            },
-            class_anchor: SourceUnitTerm::Var {
-                id: referenced_source_unit,
-            },
-            member: None,
+        program.add_atom(SelectorAtom::ProjectedAllowedTuples {
+            variables: vec![kept_source_unit, referenced_source_unit],
+            rows: vec![vec![
+                SelectorProjectedValue::SourceUnit(SourceUnitId(1)),
+                SelectorProjectedValue::SourceUnit(SourceUnitId(2)),
+            ]],
         });
         program.add_atom(SelectorAtom::SourceUnitKind {
             source_unit: SourceUnitTerm::Var {

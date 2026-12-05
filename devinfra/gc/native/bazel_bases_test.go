@@ -107,7 +107,7 @@ func TestRunPrunesWhileInspectionIsBlocked(t *testing.T) {
 			}
 			return result
 		},
-	}, report, nil, nil)
+	}, report, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

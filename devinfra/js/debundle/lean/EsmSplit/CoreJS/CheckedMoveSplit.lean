@@ -90,8 +90,8 @@ def checkPlannedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested :
     if exportsMatched : exportsMatchFrom links.before links.after = true then
       have normal : ScheduleEquivalent .normalCompletion (fun _ => True) source output := by
         apply normalEquivalent_of_bounded
-        intro w _ n final
-        have sourceRun : runProgram w n source = runProgram w n (Program.single stmts) := by
+        intro w _ display n final
+        have sourceRun : runProgram w display n source = runProgram w display n (Program.single stmts) := by
           rw [sourceShape]
           exact runProgram_singleModuleMetadata body (zip_range_sorted stmts) m.name m.exports w n
         rw [sourceRun]

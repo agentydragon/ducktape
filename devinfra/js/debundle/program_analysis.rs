@@ -1,17 +1,16 @@
-use artifact::paths::is_path_specifier;
 use artifact::runtime_resources::{RuntimeResourceKind, RuntimeResourceUse};
+use paths::is_path_specifier;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
-use analysis_domain::lazy_boundary::module_has_top_level_await;
 use analysis_domain::primitive::{NoBindings, evaluate};
 use analysis_model::PrimKinds;
 use analysis_model::StableExportValue;
+use lazy_boundary::module_has_top_level_await;
 use swc_common::{Span, Spanned, SyntaxContext};
 use swc_ecma_ast::*;
 use swc_ecma_visit::{Visit, VisitWith};
 
-use artifact::FileRole;
 use artifact::reports::{
     ChunkAnalysisReport, ChunkCounts, ChunkFileRecord, ChunkModuleKind, ChunkRuntimeFacts,
     ExportAliasRecord, ImportRecord, ImportSpecifierKind, ImportSpecifierRecord, InteropUse,
@@ -28,6 +27,7 @@ use js_ast::{
     ParsedGlobalUses, ParsedJsModule, SourceLineIndex, is_dotted_import_meta_property,
     is_worker_constructor, item_decl, str_value,
 };
+use js_chunk::FileRole;
 
 mod loader_phase;
 mod loader_reach;

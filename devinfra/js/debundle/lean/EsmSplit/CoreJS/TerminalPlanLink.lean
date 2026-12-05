@@ -106,14 +106,14 @@ explicit premise until the full metadata-aware graph proof provides it. -/
 theorem candidate_link (name : Name) (exports : List (Name × Name)) (ss : List Stmt)
     (B : EsmSplit.Bundle) (P : EsmSplit.Plan)
     (coverage : (ProjectedOrder.executable ss P).Perm (List.range ss.length))
-    (scopes : ScopesAgree (source name exports ss) (splitProgram ss B P)) (w : World)
-    (before : CheckedLink (source name exports ss) w) :
-    ∃ after : CheckedLink (splitProgram ss B P) w,
+    (scopes : ScopesAgree (source name exports ss) (splitProgram ss B P)) (w : World) (display : Display)
+    (before : CheckedLink (source name exports ss) w display) :
+    ∃ after : CheckedLink (splitProgram ss B P) w display,
       before.ready = after.ready ∧
         SameUnits (unitsOf before.linked) (unitsOf after.linked) ∧
         captureUnits (unitsOf before.linked) = captureUnits (unitsOf after.linked) ∧
         ∀ fuel,
-          runProgram w fuel (source name exports ss) = runProgram w fuel (splitProgram ss B P) := by
+          runProgram w display fuel (source name exports ss) = runProgram w display fuel (splitProgram ss B P) := by
   have facts := ProjectedOrder.holds_statements (B := B) coverage
   have original := source_statements name exports ss
   obtain ⟨after, ready, same, schedule⟩ :=
@@ -136,17 +136,17 @@ theorem candidate_link_of_modules (name : Name) (exports : List (Name × Name)) 
                 ∀ p ∈ m.body,
                   Agree p.2.free (bundleEnv ss frames)
                     { vars := m.scope frames ++ cells, this := .undef })
-    (w : World) (before : CheckedLink (source name exports ss) w) :
-    ∃ after : CheckedLink (splitProgram ss B P) w,
+    (w : World) (before : CheckedLink (source name exports ss) w display) :
+    ∃ after : CheckedLink (splitProgram ss B P) w display,
       before.ready = after.ready ∧
         SameUnits (unitsOf before.linked) (unitsOf after.linked) ∧
         captureUnits (unitsOf before.linked) = captureUnits (unitsOf after.linked) ∧
         ∀ fuel,
-          runProgram w fuel (source name exports ss) = runProgram w fuel (splitProgram ss B P) := by
+          runProgram w display fuel (source name exports ss) = runProgram w display fuel (splitProgram ss B P) := by
   have coverage : (ProjectedOrder.executable ss P).Perm (List.range ss.length) := by rw [ordered]
   have scopes :=
     scopes_of_units name exports ss B P ordered fun frames hframes =>
       units_of_modules ss B P frames (hmodules frames hframes)
-  exact candidate_link name exports ss B P coverage scopes w before
+  exact candidate_link name exports ss B P coverage scopes w display before
 
 end CoreJS.TerminalPlanLink

@@ -230,7 +230,7 @@ theorem rows_same_exports_from_source_link {body : List (Nat × Stmt)} {B : EsmS
     (targetTops : (splitProgramIndexed body B P).tops = body)
     (regions : sourceProgram.regions = (splitProgramIndexed body B P).regions)
     (scopesAgree : ScopesAgree sourceProgram (splitProgramIndexed body B P))
-    (sourceLinks : ∀ w, LinkedBehavior.CheckedLink sourceProgram w)
+    (sourceLinks : ∀ w display, LinkedBehavior.CheckedLink sourceProgram w display)
     {rows : List EsmSplit.LocalExportUnit} (sourceRows : SourceRows source rows)
     {owner : EsmSplit.Module} (planEntry : P.find P.entry = some owner)
     (unitMatches : ∀ id ∈ owner.stmts, UnitMatches B rows id)
@@ -239,7 +239,7 @@ theorem rows_same_exports_from_source_link {body : List (Nat × Stmt)} {B : EsmS
       ∀ pair ∈ rows.flatMap (·.names), ∃ id, id < B.length ∧ pair.2 ∈ (B.stmt id).defs) :
     LinkedBehavior.SameExports sourceProgram (splitProgramIndexed body B P) := by
   intro w
-  let before := sourceLinks w
+  let before := sourceLinks w []
   obtain ⟨_, frames, _, after, allocated, sourceScope, targetScope, _, _, _⟩ :=
     OrderedRegion.matching_link_with_frames regions (sourceTops.trans targetTops.symm) scopesAgree
       before

@@ -31,7 +31,7 @@ private def importedCapturePlacement : EsmSplit.Plan :=
       ⟨"worker.mjs", [0], [], [("trace", "trace")]⟩]⟩
 
 private def exports (p : Program) : Except String EntryExports.Bindings := do
-  let .ok linked _ := link p (initialState World.probe p.regions) | throw "link failed"
+  let .ok linked _ := link p (initialState World.probe p.regions []) | throw "link failed"
   EntryExports.resolve p.entry linked
 
 private def value (turn : Turn World.probe) (exported : EntryExports.Bindings) (name : String) :
@@ -49,7 +49,7 @@ private def settled (turn : Turn World.probe) (exported : EntryExports.Bindings)
 
 private def immediate (input : LinkedPrimitiveAwait.Input) (abrupt : Bool) :
     Except String (Turn World.probe) :=
-  match runProgramTurn World.probe 96 input with
+  match runProgramTurn World.probe [] 96 input with
   | .ok () turn => if abrupt then .error "expected a synchronous throw" else .ok turn
   | .throw (.str "stop") turn => if abrupt then .ok turn else .error "unexpected module throw"
   | .throw _ _ => .error "unexpected thrown value"
@@ -64,20 +64,20 @@ private def drainAll (turn : Turn World.probe) : Except String (Turn World.probe
 private def checkOldBoundary (input : LinkedPrimitiveAwait.Input) : Except String Unit := do
   for fuel in List.range 3 do
     let .fuel :=
-      runProgramTurn World.probe fuel
+      runProgramTurn World.probe [] fuel
         input.program | throw s!"unexpected ordinary outcome at {fuel}"
     let .fuel :=
-      LinkedPrimitiveAwait.runImmediate World.probe fuel
+      LinkedPrimitiveAwait.runImmediate World.probe [] fuel
         input | throw s!"unexpected staged outcome at {fuel}"
   let .unknown "deferred function left: async invocation requires Promise semantics" old :=
-    runProgramTurn World.probe 3
+    runProgramTurn World.probe [] 3
       input.program | throw "expected refusal at the first deferred closure"
   let .fuel :=
-    runProgramTurn World.probe 3 input | throw "the checked body must still reach the operand"
+    runProgramTurn World.probe [] 3 input | throw "the checked body must still reach the operand"
   unless old.jobs.isEmpty do
     throw "refusal unexpectedly queued a job"
   let .ok () staged :=
-    runProgramTurn World.probe 7 input | throw "the checked body did not reach enqueue"
+    runProgramTurn World.probe [] 7 input | throw "the checked body did not reach enqueue"
   unless staged.jobs.length == 2 do
     throw "the fixed evaluator did not keep both jobs"
 

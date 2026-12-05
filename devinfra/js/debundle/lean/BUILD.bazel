@@ -926,9 +926,18 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_literal_value",
+    srcs = ["EsmSplit/CoreJS/LiteralValue.lean"],
+    deps = [":corejs_eval"],
+)
+
+lean_library(
     name = "corejs_record_origin",
     srcs = ["EsmSplit/CoreJS/RecordOrigin.lean"],
-    deps = [":corejs_class_origin"],
+    deps = [
+        ":corejs_class_origin",
+        ":corejs_literal_value",
+    ],
 )
 
 lean_library(
@@ -993,6 +1002,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/LinkedPivotCheck.lean"],
     deps = [
         ":corejs_linked_pivot",
+        ":corejs_literal_value",
         ":corejs_request_allocation",
         ":corejs_stable_intrinsic",
         ":corejs_string_initializer",
@@ -2682,6 +2692,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.LinkedPivotInit",
         "EsmSplit.CoreJS.LinkedPivotReads",
         "EsmSplit.CoreJS.LiteralRecord",
+        "EsmSplit.CoreJS.LiteralValue",
         "EsmSplit.CoreJS.MetadataCell",
         "EsmSplit.CoreJS.MetadataLink",
         "EsmSplit.CoreJS.Move",
@@ -2714,6 +2725,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.evaluatorFrames",
+        "CoreJS.evaluatorFramesIn",
         "CoreJS.split_import_alias",
         "CoreJS.split_import_original_cell",
         "CoreJS.LinkedBehavior.checkedPivot_move",
@@ -2765,6 +2777,7 @@ lean_proof_test(
         "CoreJS.evalExpr_seq_batch",
         "CoreJS.setProp_many_fresh",
         "CoreJS.RecordOrigin.literalVar_origin",
+        "CoreJS.RecordOrigin.literalRecord_origin",
         "CoreJS.CellFootprint.preserves",
         "CoreJS.CellFootprintExamples.copy_footprint",
         "CoreJS.CellFootprintExamples.independent_writes",
@@ -2881,12 +2894,6 @@ lean_proof_test(
         "CoreJS.Access.assign",
         "CoreJS.reachFrame_alloc",
         "CoreJS.reachFrame_create",
-        "CoreJS.frames_newObject",
-        "CoreJS.access_newObject",
-        "CoreJS.frames_newCallback",
-        "CoreJS.access_newCallback",
-        "CoreJS.frames_newConstructor",
-        "CoreJS.access_newConstructor",
         "CoreJS.perform_newObject",
         "CoreJS.perform_newFunction",
         "CoreJS.perform_bindingOrKeys",
@@ -3008,6 +3015,7 @@ lean_proof_test(
         ":corejs_linked_pivot_certificate",
         ":corejs_linked_pivot_check",
         ":corejs_literal_record",
+        ":corejs_literal_value",
         ":corejs_metadata_cell",
         ":corejs_metadata_link",
         ":corejs_move",

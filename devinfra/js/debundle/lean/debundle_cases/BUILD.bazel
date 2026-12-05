@@ -7,7 +7,7 @@ _RUNNER_DATA = [
     "results/cases.jsonl",
     "verdict.mjs",
     "//:node_modules/yaml",
-    "//devinfra/js/debundle:debundle_resolve_placement",
+    "//devinfra/js/debundle/resolver:debundle_resolve_placement",
     "//devinfra/js/debundle/e2e:corpus_files",
     "//devinfra/js/debundle/lean:lowersplit",
     "//devinfra/js/debundle/lean:split_diagnostic",
@@ -17,7 +17,7 @@ _RUNNER_DATA = [
 ]
 
 _RUNNER_ENV = {
-    "DEBUNDLE_RESOLVER": "$(rootpath //devinfra/js/debundle:debundle_resolve_placement)",
+    "DEBUNDLE_RESOLVER": "$(rootpath //devinfra/js/debundle/resolver:debundle_resolve_placement)",
     "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/lean:lowersplit)",
     "SPLIT_DIAGNOSTIC": "$(rootpath //devinfra/js/debundle/lean:split_diagnostic)",
 }
@@ -104,9 +104,9 @@ js_test(
 
 js_test(
     name = "placement_routing_test",
-    data = ["//devinfra/js/debundle:debundle_resolve_placement"],
+    data = ["//devinfra/js/debundle/resolver:debundle_resolve_placement"],
     entry_point = "placement_routing_test.mjs",
-    env = {"DEBUNDLE_RESOLVER": "$(rootpath //devinfra/js/debundle:debundle_resolve_placement)"},
+    env = {"DEBUNDLE_RESOLVER": "$(rootpath //devinfra/js/debundle/resolver:debundle_resolve_placement)"},
 )
 
 js_test(

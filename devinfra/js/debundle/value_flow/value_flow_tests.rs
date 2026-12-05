@@ -1,7 +1,7 @@
 use super::*;
 use crate::values::Values;
-use analysis_domain::item_views::top_level_item_views;
 use analysis_vocabulary::value::{Kind, Value};
+use js_ast::top_level_item_views;
 use swc_common::SyntaxContext;
 
 fn id(name: &str) -> Id {

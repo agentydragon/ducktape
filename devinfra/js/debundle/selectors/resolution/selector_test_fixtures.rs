@@ -22,14 +22,6 @@ pub fn declared_binding(source_unit: usize, binding: &str) -> SelectorFact {
     }
 }
 
-pub fn member_read(ordinal: usize, object: Option<&str>, member: &str) -> SelectorFact {
-    SelectorFact::MemberRead {
-        statement_ordinal: SourceUnitOrdinal(ordinal),
-        object: object.map(str::to_string),
-        member: member.to_string(),
-    }
-}
-
 pub fn broad_specific_targets() -> (
     SelectorProgram,
     SelectorFactStore,

@@ -53,6 +53,34 @@ def settings_data() -> dict[str, Any]:
     }
 
 
+def test_context_compatibility_group_requires_one_api_shape() -> None:
+    data = settings_data()
+    source = data["models"]["fixture-model"]
+    data["context_compatibility_groups"] = {"fixture": ["fixture-model", "target"]}
+    target = data["models"]["target"] = {**source, "provider_model": "other"}
+    Settings.model_validate(data)
+    target["responses"] = {"dialect": "standard"}
+    with pytest.raises(ValidationError, match="mixes API shapes"):
+        Settings.model_validate(data)
+    del target["responses"]
+    target.update(api="chat_completions", exec_encoding="json")
+    with pytest.raises(ValidationError, match="mixes API shapes"):
+        Settings.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("groups", "error"),
+    [
+        ({"fixture": ["missing"]}, "unknown route"),
+        ({"fixture": ["fixture-model", "fixture-model"]}, "listed twice"),
+        ({"first": ["fixture-model"], "second": ["fixture-model"]}, "listed twice"),
+    ],
+)
+def test_invalid_context_group_membership(groups: dict[str, list[str]], error: str) -> None:
+    with pytest.raises(ValidationError, match=error):
+        Settings.model_validate({**settings_data(), "context_compatibility_groups": groups})
+
+
 def test_actions_are_optional_and_only_accept_service_mtls() -> None:
     assert Settings(**settings_data()).actions is None
     configured = Settings.model_validate(

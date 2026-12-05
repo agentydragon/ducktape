@@ -22,8 +22,8 @@ structure Hoisted (state : State World.probe) (env : Env) (name : Name) (publish
 
 /-- A caller can observe the published value inside the complete post-evaluation
 state, including making several calls and comparing returned object identities. -/
-def observeDefault (w : World) (fuel : Nat) (program : Program) (observe : Val → M w α) : Res w α :=
-  match runProgram w fuel program with
+def observeDefault (w : World) (display : Display) (fuel : Nat) (program : Program) (observe : Val → M w α) : Res w α :=
+  match runProgram w display fuel program with
   | .ok _ state =>
     (do
         let some cell :=
@@ -62,19 +62,19 @@ structure Certificate (source candidate : Program) where
       .ok [("default", link.providerAddress)]
   suffix : SameUnits link.beforeTail link.afterTail
 
-private def Certificate.boundary (built : Certificate source candidate) (w : World) :
-    SharedProvider source candidate w :=
+private def Certificate.boundary (built : Certificate source candidate) (w : World) (display : Display) :
+    SharedProvider source candidate w display :=
   let link := built.link
   let cells := [("default", link.providerAddress)]
-  { before := link.before.forWorld w
-    after := link.after.forWorld w
+  { before := link.before.forWorld w display
+    after := link.after.forWorld w display
     name := link.providerName
     cells := cells
     sourcePre := unitsOf [(link.provider, link.beforeProviderEnv)]
     candidatePre := unitsOf [(link.provider, link.afterProviderEnv)]
     sourceTail := link.beforeTail
     candidateTail := link.afterTail
-    ready := congrArg (linkState w) link.readyEqual
+    ready := congrArg (linkState w display) link.readyEqual
     providerPrefixSame := link.providerPrefixSame
     sourceSchedule := link.beforeSchedule
     candidateSchedule := link.afterSchedule
@@ -90,27 +90,27 @@ private def Certificate.boundary (built : Certificate source candidate) (w : Wor
 
 /-- Same full state and outcomes after provider initialization, declaration
 steps, and publication, including at zero fuel. -/
-theorem Certificate.allOutcomes (built : Certificate source candidate) (w : World) (fuel : Nat) :
-    runProgram w fuel source = runProgram w fuel candidate :=
-  (built.boundary w).run_eq fuel built.suffix
+theorem Certificate.allOutcomes (built : Certificate source candidate) (w : World) (display : Display) (fuel : Nat) :
+    runProgram w display fuel source = runProgram w display fuel candidate :=
+  (built.boundary w display).run_eq fuel built.suffix
 
 theorem Certificate.publicCells (built : Certificate source candidate) (w : World) :
     exports w source = some [("default", built.publicCell)] ∧
       exports w candidate = some [("default", built.publicCell)] := by
   constructor
-  · rw [exports, (built.link.before.forWorld w).equation]
+  · rw [exports, (built.link.before.forWorld w []).equation]
     change (EntryExports.resolve source.entry built.link.before.linked).toOption = _
     rw [built.exportsBefore]
     rfl
-  · rw [exports, (built.link.after.forWorld w).equation]
+  · rw [exports, (built.link.after.forWorld w []).equation]
     change (EntryExports.resolve candidate.entry built.link.after.linked).toOption = _
     rw [built.exportsAfter]
     rfl
 
 theorem Certificate.externalObservation (built : Certificate source candidate) (w : World)
-    (fuel : Nat) (observe : Val → M w α) :
-    observeDefault w fuel source observe = observeDefault w fuel candidate observe := by
+    (display : Display) (fuel : Nat) (observe : Val → M w α) :
+    observeDefault w display fuel source observe = observeDefault w display fuel candidate observe := by
   unfold observeDefault
-  rw [built.allOutcomes w fuel, (built.publicCells w).1, (built.publicCells w).2]
+  rw [built.allOutcomes w display fuel, (built.publicCells w).1, (built.publicCells w).2]
 
 end CoreJS.CallableDefaultProvider

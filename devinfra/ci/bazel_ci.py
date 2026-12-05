@@ -270,8 +270,8 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
     # Base/head queries share warm Bazel state: time the whole driver, not just base.
     # Query flattens scalar select() values; fingerprint the raw attributes too.
     # Remaining omissions are documented in debug/bazel_diff_starlark.md.
-    # Each generate-hashes also runs an uninstrumented `bazel mod graph` (fails with exit 2; 2-16 s on warm CI runners,
-    # most of a no-op selection); see debug/bazel_diff_selection_latency.md.
+    # Each generate-hashes also fingerprints module repositories through `bazel mod`. A failing module extension makes
+    # bazel-diff bisect those calls (37 Bazel commands per pass instead of 6); see debug/bazel_diff_selection_latency.md.
     hash_command = [
         "bazel-diff",
         "generate-hashes",
@@ -304,9 +304,13 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
         )
     )
     raw_labels = _quote_labels(affected_raw)
+    # bazel-diff also reports generated files. `tags` is a rule attribute, so drop each generated
+    # file whose generating rule is `manual`; other outputs stay, including non-default ones.
     affected_query.write_text(
-        f'set({raw_labels}) except kind("source file", set({raw_labels})) '
-        f'except attr("tags", "manual", set({raw_labels}))\n'
+        f"let raw = set({raw_labels}) in\n"
+        'let generated = kind("generated file", $raw) in\n'
+        '$raw except kind("source file", $raw) except attr("tags", "manual", $raw)\n'
+        'except rdeps($generated, attr("tags", "manual", deps($generated, 1)), 1)\n'
     )
     affected.write_text(_capture(["bazel", "query", f"--query_file={affected_query}"]))
 

@@ -3,11 +3,11 @@
 //! still resolve correctly after the body is moved from the source
 //! chunk to a per-module target file.
 
-use artifact::paths::join_module_path;
 use artifact::runtime_resources::{RuntimeResourceDestinations, RuntimeResourceKind};
 use js_ast::{
     is_dotted_import_meta_property, is_worker_constructor, new_url_expr, set_str_value, str_value,
 };
+use paths::join_module_path;
 use swc_ecma_ast::*;
 use swc_ecma_visit::{VisitMut, VisitMutWith};
 

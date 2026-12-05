@@ -31,7 +31,7 @@ private def addrJson (a : Addr) : Json :=
 
 /-- Audit the dependency edges in the actual scopes and in the initialized
 closures. The suffix statement installs the offset method during execution. -/
-private def audit {p : Program} (checked : CheckedLink p World.probe) (scanner : String) :
+private def audit {p : Program} (checked : CheckedLink p World.probe []) (scanner : String) :
     Except String Json := do
   let newline ← nameAt checked.linked "entry.mjs" "isNewLine"
   let scan ← nameAt checked.linked scanner "nextLineBreak"
@@ -88,7 +88,7 @@ private def checkEager (input : Json) (candidate : Program) : Except String Json
     | .ok _ =>
       throw "accepted an eager call across Position initialization"
   let fuel := 128
-  match runProgram World.probe fuel source.program, runProgram World.probe fuel eager with
+  match runProgram World.probe [] fuel source.program, runProgram World.probe [] fuel eager with
   | .ok () _, .throw (.error .type "not a constructor") _ =>
     return Json.mkObj
         [("fuel", toJson fuel), ("flat", toJson "ok"),

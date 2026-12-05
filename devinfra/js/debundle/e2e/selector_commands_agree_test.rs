@@ -5,8 +5,7 @@
 //! commands (`describe` and the edit gate). They emit equal outcome records
 //! for it — `no_match`, `ambiguous` with the same candidates, `too_broad`,
 //! resolved by elimination — or all resolve it. `match-selector` resolves its
-//! probe alone, so a selector unique only by elimination is ambiguous there;
-//! graph-backed commands resolve relational members jointly with source matches.
+//! probe alone, so a selector unique only by elimination is ambiguous there.
 //!
 //! Routing is checked once per outcome; other matching rules use a real
 //! pipeline run and Node output instead of repeating the command cross-product:
@@ -760,100 +759,6 @@ fn resolution_by_elimination_is_shared_by_every_spec_command() {
         "edit gate: {stderr}"
     );
     tree.assert_runs("shared other ok\n");
-}
-
-/// `Either` matches `first` and `second`; the relational `Other` pins
-/// `second` as the function reading `.other`, so `Either` is unique only
-/// because a relational claim took its alternative.
-const RELATIONAL_ELIMINATION_CHUNK: &str = r#"const marker = { other: "o" };
-function first() {
-  return "shared";
-}
-function second() {
-  return marker.other;
-}
-console.log(first(), second());
-"#;
-
-/// `run`, source-file validation, and the graph-backed commands resolve
-/// `Either` by elimination against the relational `Other`.
-#[test]
-fn relational_claims_eliminate_in_graph_backed_commands() {
-    let fixture = run_dry_run_fixture(FixtureOpts::new(
-        RELATIONAL_ELIMINATION_CHUNK,
-        vec![
-            logical_module(
-                "elimination/either",
-                &[Member::source_alpha_target("Either", "f", EITHER)],
-            ),
-            logical_module(
-                "elimination/other",
-                &[Member::reads_member(
-                    "Other",
-                    "other",
-                    None,
-                    Some("function_declaration"),
-                )],
-            ),
-            logical_module("elimination/marker", &[Member::renamed("Marker", "marker")]),
-        ],
-    ));
-    let run = export_record(&read_selector_outcomes(&fixture.report_root), "Either")
-        .unwrap_or_else(|| panic!("run lists no outcome for Either:\n{}", fixture.stderr));
-    assert_eq!(
-        run["outcome"],
-        json!({
-            "kind": "resolved",
-            "body_index": 1,
-            "binding": "first",
-            "resolved_by": {
-                "by": "elimination",
-                "claimers": [{"logical_module": "elimination/other", "entity": {"export": "Other"}}],
-            },
-        }),
-        "{run:#}"
-    );
-
-    let either = source_match_module_yaml(EITHER, "f", "Either");
-    let tree = GraphFixture::new(
-        RELATIONAL_ELIMINATION_CHUNK,
-        &[
-            ("elimination/either.yaml", &either),
-            (
-                "elimination/other.yaml",
-                "members: [{name: Other, selector: {reads_member: {member: other, kind: function_declaration}}}]",
-            ),
-            (
-                "elimination/marker.yaml",
-                "members: [{name: Marker, selector: {binding: {name: marker}}}]",
-            ),
-        ],
-    );
-    let source = tree.source_path();
-    let modules = &tree.modules;
-    let report = run_source_only_validate_json(modules, &source);
-    let [source_only] = outcomes(&report) else {
-        panic!("spec validate --source-file lists one outcome: {report:#}");
-    };
-    assert_eq!(
-        without(source_only, &["chunk"]),
-        without(&run, &["chunk"]),
-        "spec validate --source-file"
-    );
-
-    let describe = tree.command(&["describe", "elimination/either", "--format", "json"]);
-    assert!(describe.status.success(), "{describe:?}");
-    let describe: Value = serde_json::from_slice(&describe.stdout).unwrap();
-    assert_eq!(describe["source_unit_ids"], json!(["unit:1"]), "describe");
-
-    let unassign = tree.command(&["bindings", "unassign", "marker"]);
-    let stderr = String::from_utf8_lossy(&unassign.stderr);
-    assert!(unassign.status.success(), "edit gate: {stderr}");
-    assert!(
-        stderr.contains("resolved by elimination"),
-        "edit gate: {stderr}"
-    );
-    tree.assert_runs("shared o\n");
 }
 
 /// The record of the export `export_name` in `outcomes`, if one is listed.

@@ -207,7 +207,7 @@ pub fn module_path_child_of<'a>(directory: &str, path: &'a str) -> Option<(&'a s
     Some((child, rest.next().is_some()))
 }
 
-pub(super) fn resolve_chunk_source_path_reference(
+pub fn resolve_chunk_source_path_reference(
     source: &str,
     caller_source_path: &str,
 ) -> Option<String> {
@@ -270,5 +270,54 @@ mod tests {
     fn first_segment_is_chunk_id() {
         assert_eq!(module_path_first_segment("chunk/a/b.js"), Some("chunk"));
         assert_eq!(module_path_first_segment("b.js"), Some("b.js"));
+    }
+    #[test]
+    fn module_path_dirname_cases() {
+        for (path, expected) in [
+            ("static\\app\\entry.js", "static/app"),
+            ("static/./app/entry.js", "static/app"),
+            ("entry.js", ""),
+        ] {
+            assert_eq!(module_path_dirname(path), expected, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn parse_js_list_rejects_duplicates() {
+        let err = parse_js_list("a.js\na.js\n").expect_err("expected duplicate rejection");
+        assert!(err.to_string().contains("duplicate"));
+    }
+
+    #[test]
+    fn parse_js_list_ignores_comments_and_blank_lines() {
+        let parsed = parse_js_list("\n# comment\nfoo.js\nbar.js\n").expect("parse list");
+        assert_eq!(
+            parsed,
+            vec![
+                JsListEntry {
+                    path: "foo.js".into(),
+                    source_path: "foo.js".into(),
+                },
+                JsListEntry {
+                    path: "bar.js".into(),
+                    source_path: "bar.js".into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_js_list_preserves_aliased_source_path() {
+        let parsed = parse_js_list("provider.js\t$bunfs/root/chunk.js\n").expect("parse alias");
+        assert_eq!(
+            parsed,
+            vec![JsListEntry {
+                path: "provider.js".into(),
+                source_path: "$bunfs/root/chunk.js".into(),
+            }]
+        );
+        let err = parse_js_list("provider.js\toriginal.js\noriginal.js\n")
+            .expect_err("source path must have one canonical chunk");
+        assert!(err.to_string().contains("duplicate source paths"));
     }
 }

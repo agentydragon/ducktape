@@ -141,18 +141,18 @@ structure Construction (source : Program) (B : EsmSplit.Bundle) (S : EsmSplit.Sp
         plan.find plan.entry = some entry ∧
           row.ordinal ∈ entry.stmts ∧ ∀ stmt, (row.ordinal, stmt) ∉ body
   sameExports : SameExports source program
-  allOutcomes : ∀ w fuel, runProgram w fuel source = runProgram w fuel program
+  allOutcomes : ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel program
   behavior : ScheduleEquivalent requested (fun _ => True) source program
 
 private theorem forRequest {source output : Program} (requested : Guarantee)
-    (runs : ∀ w n, runProgram w n source = runProgram w n output) :
+    (runs : ∀ w display n, runProgram w display n source = runProgram w display n output) :
     ScheduleEquivalent requested (fun _ => True) source output := by
   cases requested with
-  | allOutcomes => exact fun w _ n => runs w n
+  | allOutcomes => exact fun w _ display n => runs w display n
   | normalCompletion =>
     apply normalEquivalent_of_bounded
-    intro w _ n final
-    rw [runs w n]
+    intro w _ display n final
+    rw [runs w display n]
 
 /-- Construct from source facts and the actual authored plan. -/
 def construct (original : Program) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)

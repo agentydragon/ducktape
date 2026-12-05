@@ -20,7 +20,7 @@ func (r *Reconciler) createClaim(ctx context.Context, sandbox *sandboxapi.Sandbo
 	pvc := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: name, Namespace: sandbox.Namespace,
-			Labels:      map[string]string{sandboxapi.SandboxLabel: sandbox.Name},
+			Labels:      sandboxLabels(sandbox),
 			Annotations: map[string]string{annotation: string(encoded)},
 		},
 		Spec: *spec.DeepCopy(),

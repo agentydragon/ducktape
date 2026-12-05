@@ -9,11 +9,11 @@ rust_library(
     edition = "2024",
     deps = [
         "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle:analysis_model",
-        "//devinfra/js/debundle:source_identity",
         "//devinfra/js/debundle/analysis_domain",
         "//devinfra/js/debundle/analysis_vocabulary",
+        "//devinfra/js/debundle/artifacts:analysis_model",
         "//devinfra/js/debundle/facts/sync_effects/value_model",
+        "//devinfra/js/debundle/source:source_identity",
         "@crates//:imbl",
         "@crates//:rustc-hash",
         "@crates//:swc_atoms",

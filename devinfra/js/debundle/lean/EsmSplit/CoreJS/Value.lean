@@ -296,7 +296,7 @@ structure State (W : World) where
   out : Array String
   /-- The state of the world. -/
   world : Host W
-  /-- How binding-derived names read. Nothing writes it. -/
+  /-- How binding-derived names read, fixed when the run starts (`initialState`). Nothing writes it. -/
   display : Display
 
 /-- How a computation ends. `unknown`: it reached code the model does not define. `fuel`: the bound ran out. -/

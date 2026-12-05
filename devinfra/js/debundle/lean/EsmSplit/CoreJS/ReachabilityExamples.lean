@@ -78,7 +78,7 @@ private def outsidePivot (node : HeapNode) : Bool :=
 private def linkedHoistCheck (W : World) (kind : OpaqueHoistKind) (free : List Name) :
     Option Bool :=
   let p := hoistedProgram kind free
-  match link p (initialState W p.regions) with
+  match link p (initialState W p.regions []) with
   | .ok _ s => some (accessOk s [] outsidePivot)
   | _ => none
 
@@ -154,8 +154,8 @@ theorem separated_request (req : Request) (hreq : req.bindingOrKeys = true) :
     (perform (callFn 0) (construct 0) 0 [some external] req
           (bindingState (some (.bool false)) true)).Accessible
       [some external] onlyBinding (fun _ => True) :=
-  (perform_bindingOrKeys bindingAway (callFn 0) (construct 0) 0 req hreq).accessible _ bindingAccess
-    (by decide)
+  (perform_bindingOrKeys (G := fun _ => True) bindingAway (callFn 0) (construct 0) 0 req
+    hreq).accessible _ bindingAccess ⟨by decide, trivial⟩
 
 theorem mutable_write :
     perform (callFn 0) (construct 0) 0 [some external] (.writeVar 0 (.prim (.bool true)))
@@ -296,8 +296,8 @@ theorem publish_alias_accessible :
             perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩] (.readVar 1))
           (aliasState false)).Accessible
       [some external, some ⟨0, 1⟩] outside (fun _ => True) :=
-  (publish_alias_frame outsideAway (callFn 0) (construct 0) 0 0 1 0).accessible _ aliasAccess
-    (by decide)
+  (publish_alias_frame (G := fun _ => True) outsideAway (callFn 0) (construct 0) 0 0 1 0).accessible
+    _ aliasAccess ⟨by decide, trivial⟩
 
 /-- The composed actual requests publish one handle, store its alias, and reuse that handle on the final read. -/
 theorem publish_alias :
@@ -336,7 +336,7 @@ theorem publish_alias :
 /-- The read-once world can receive an object handle or catch a TDZ error from the
 same request. Both outcomes retain the envelope for its final reply. -/
 theorem readOnce_conversation {r R cells A} (away : Away r R A) (n code : Nat) (told : Told) :
-    ReachFrame r R cells A (SafeVal A) (converse n code cells told : M readOnceWorld Val) := by
+    ReachFrame G r R cells A (SafeVal A) (converse n code cells told : M readOnceWorld Val) := by
   apply converse_reachFrame
   intro k _ req ⟨msg, seen, issued⟩
   cases seen

@@ -58,13 +58,6 @@ pub enum ProjectionError {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ClaimValidationError {
     #[error(
-        "logical_module {logical_module}: {selector_kind:?} requires `name:` because the public export name cannot default to a binding name until the selector is resolved"
-    )]
-    MissingExportName {
-        logical_module: String,
-        selector_kind: super::SelectorKind,
-    },
-    #[error(
         "logical_module {logical_module}: annotations key `{export_name}` does not match any member name or source_matches[].bindings name"
     )]
     UnknownAnnotation {

@@ -35,7 +35,7 @@ private def cell (env : Env) (name : CoreJS.Name) : Except String Addr := do
   let some a := env.vars.lookup name | throw ("missing cell for " ++ name)
   return a
 
-private def entryEnv {p : Program} (checked : CheckedLink p World.probe) : Except String Env := do
+private def entryEnv {p : Program} (checked : CheckedLink p World.probe []) : Except String Env := do
   let some (_, env) :=
     checked.linked.find? (fun m => m.1.name == p.entry) | throw "missing entry scope"
   return env
@@ -124,7 +124,7 @@ private def audit (p : Program) : Except String Json := do
   for binding in names do
     ensure (decide ((checked.ready.cellAt binding).bind (·.value) = some .undef))
         "var cell initialized too early"
-  let .ok () state := runProgram World.probe 128 p | throw "arrow initialization did not complete"
+  let .ok () state := runProgram World.probe [] 128 p | throw "arrow initialization did not complete"
   let closures ← names.mapM (closureAt state)
   let ids := closures.map Prod.fst
   ensure (decide ids.Nodup) "arrows did not allocate distinct closures"
@@ -140,7 +140,7 @@ private def audit (p : Program) : Except String Json := do
     callFn 128 (← readCell which) .undef args
   let predicate :=
     resultTag
-      (OrderedArrowInit.observeExport (w := World.probe) p 128 "zj" size fun fn => do
+      (OrderedArrowInit.observeExport (w := World.probe) p [] 128 "zj" size fun fn => do
         callFn 128 fn .undef [← elem "freedraw"])
   ensure (predicate == "true") "the original small free-draw branch did not run"
   let ordinaryArray : M World.probe Val := do

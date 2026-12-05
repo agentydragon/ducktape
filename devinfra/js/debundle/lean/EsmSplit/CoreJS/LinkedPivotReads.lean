@@ -12,7 +12,7 @@ TDZ is the caller's concern. -/
 namespace CoreJS.LinkedBehavior
 
 theorem Access.linkState {w cells A} {s : State World.probe} (access : Access cells A s) :
-    Access cells A (linkState w s) := by
+    Access cells A (linkState w display s) := by
   refine ⟨access.handed, access.supplied, ?_⟩
   intro src dst hsrc edge
   cases edge with
@@ -61,7 +61,7 @@ theorem OwnsRegion.access {w : World} {n : Nat} {u : LinkedUnit} (owns : OwnsReg
 theorem isolatedFrame {w : World} {q : Nat} (hq : q ≠ 0) (n : Nat) {u : LinkedUnit}
     (safe : IsolatedUnit q u) :
     ∃ P : Flow → Prop,
-      ReachFrame q (fun _ => False) [] (Outside q) P (execStmt n u.env u.stmt : M w Flow) := by
+      ReachFrame (fun _ => True) q (fun _ => False) [] (Outside q) P (execStmt n u.env u.stmt : M w Flow) := by
   have frame :=
     (evaluatorFrames w hq (R := fun _ => False) (fun _ _ h => h) n).stmt [] _ u.stmt safe.2
   rw [capture_faithful n u.env u.stmt u.stmt.free (fun _ h => h)] at frame
@@ -71,7 +71,7 @@ theorem isolated_access {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
     (safe : IsolatedUnit q u) {s t : State w} {f : Flow} (access : Access [] (Outside q) s)
     (run : runUnit n u.env u.id u.stmt s = .ok f t) : Access [] (Outside q) t := by
   obtain ⟨_, frame⟩ := isolatedFrame (w := w) hq n safe
-  exact frame.runUnit_access safe.1 access run
+  exact frame.runUnit_access ⟨safe.1, trivial⟩ access run
 
 /-- Bindings the initializer reads outside its own region. -/
 def foreignReads : LinkedUnit → List Addr
@@ -124,8 +124,8 @@ structure CheckedReads {w : World} (ready : State w) (pre crossed : List LinkedU
   regions : ∀ a ∈ reads, CheckedRegion ready pre crossed a.region
 
 theorem CheckedReads.forWorld {ready : State World.probe} {pre crossed pivot reads}
-    (checks : CheckedReads ready pre crossed pivot reads) (w : World) :
-    CheckedReads (linkState w ready) pre crossed pivot reads :=
+    (checks : CheckedReads ready pre crossed pivot reads) (w : World) (display : Display) :
+    CheckedReads (linkState w display ready) pre crossed pivot reads :=
   ⟨⟨Access.linkState checks.pivot.access, checks.pivot.scope⟩, fun a ha =>
     let region := checks.regions a ha
     ⟨region.nonzero, Access.linkState region.access, region.pre, region.crossed⟩⟩
@@ -205,12 +205,12 @@ theorem CheckedReads.frame {W : World} {ready : State W} {pre crossed : List Lin
   have own := checks.pivot.scope u (List.mem_append_right _ hu)
   obtain ⟨_, frameR⟩ := isolatedFrame (w := W) hr n own
   have accessR := Access.withRegion hs.1 (u.id + 1)
-  refine ⟨fun H C => frameR.replace _ H C accessR own.1, ?_⟩
-  apply Res.Preserves.withReads (frameR.preserves _ accessR own.1)
+  refine ⟨fun H C => frameR.replace _ H C accessR ⟨own.1, trivial⟩, ?_⟩
+  apply Res.Preserves.withReads (frameR.preserves _ accessR ⟨own.1, trivial⟩)
   intro a ha
   let region := checks.regions a ha
   obtain ⟨_, frameQ⟩ := isolatedFrame (w := W) region.nonzero n (region.crossed u hu)
-  exact frameQ.preserves _ (Access.withRegion (hs.2 a ha) _) (region.crossed u hu).1
+  exact frameQ.preserves _ (Access.withRegion (hs.2 a ha) _) ⟨(region.crossed u hu).1, trivial⟩
 
 theorem checkedReads_move {W : World} {ready : State W} {pre crossed suffix : List LinkedUnit}
     {pivot : LinkedUnit} {reads : List Addr} (n : Nat) (final : State W)

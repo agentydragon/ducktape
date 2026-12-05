@@ -101,13 +101,7 @@ impl<'c, 'm> Resolve<'c, 'm> {
         frozen_anchor_members: BTreeMap<(usize, usize), FrozenPlacementAnchor>,
         occupied_source_units: BTreeSet<SourceUnitId>,
     ) -> Self {
-        let mut builder = MemberSelectorProgramBuilder::default();
-        for ((module_index, member_index), anchor) in &frozen_anchor_members {
-            builder.declare_frozen_export_anchor(
-                &modules[*module_index].members[*member_index].export_name,
-                anchor.source_unit,
-            );
-        }
+        let builder = MemberSelectorProgramBuilder::default();
         Self {
             chunk,
             modules,
@@ -128,7 +122,7 @@ impl<'c, 'm> Resolve<'c, 'm> {
         let modules = self.modules;
         let mut groups = Vec::new();
         let mut source_matches = Vec::new();
-        // Members with a name pin or a relational selector.
+        // Members with a name pin.
         let mut constrained = Vec::new();
         for (module_index, module) in modules.iter().enumerate().skip(self.frozen_module_count) {
             let module_groups = source_match_groups(module);
@@ -144,12 +138,10 @@ impl<'c, 'm> Resolve<'c, 'm> {
                         source_matches.push((module_index, member_index));
                     }
                     selector if selector.is_import_specifier() => {}
-                    MemberSelector::Authored(selector) => {
-                        let target = self.builder.declare_member_target(
-                            &module.path,
-                            &member.export_name,
-                            selector,
-                        )?;
+                    MemberSelector::Authored(_) => {
+                        let target = self
+                            .builder
+                            .declare_member_target(&module.path, &member.export_name)?;
                         self.members.insert(target, (module_index, member_index));
                         constrained.push((module_index, member_index));
                     }
@@ -410,10 +402,6 @@ impl<'c, 'm> Resolve<'c, 'm> {
                             }
                         }
                         (MemberSelector::SourceMatch(_), None) => Referent::Unprojected,
-                        (_, None) => Referent::Relational {
-                            module_index,
-                            member_index,
-                        },
                     },
                 };
                 exports
@@ -546,19 +534,6 @@ impl<'c, 'm> Resolve<'c, 'm> {
                 } => target_by_member
                     .get(&(*module_index, *member_index))
                     .copied(),
-                Referent::Relational {
-                    module_index,
-                    member_index,
-                } => {
-                    columns.push(
-                        self.builder
-                            .relational_binding_variable(&modules[*module_index].path, name),
-                    );
-                    column_names.push(name.clone());
-                    target_by_member
-                        .get(&(*module_index, *member_index))
-                        .copied()
-                }
                 Referent::Frozen { .. } => None,
                 Referent::Unprojected => continue,
             };

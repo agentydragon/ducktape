@@ -22,7 +22,7 @@ use provenance::{canonical_generation_command, provenance_roots};
 pub use selected_ownership::{SelectedOwnershipProgram, SelectedOwnershipProgramKey};
 use transform_inputs::{TransformRequest, TransformSpecSource, load_transform_spec_with_roots};
 
-use artifact::load_js_chunks;
+use js_chunk::load_js_chunks;
 use source_identity::ChunkId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -489,7 +489,7 @@ fn validate_report_chunk_selection(
     }
     let materialized: BTreeSet<_> = materialized
         .iter()
-        .map(|chunk| artifact::paths::normalize_module_path(chunk))
+        .map(|chunk| paths::normalize_module_path(chunk))
         .collect::<Result<_>>()?;
     for chunk in selected {
         if !materialized.contains(chunk) {

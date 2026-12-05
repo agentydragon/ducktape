@@ -63,9 +63,9 @@ theorem probeObservationMismatchRefutesEquivalent (profile : HostPremises)
     {source candidate : Program} {fuel : Nat}
     {sourceState candidateState : CoreJS.State (profile.specialize CoreJS.World.probe)}
     (sourceRun :
-      CoreJS.runProgram (profile.specialize CoreJS.World.probe) fuel source = .ok () sourceState)
+      CoreJS.runProgram (profile.specialize CoreJS.World.probe) [] fuel source = .ok () sourceState)
     (candidateRun :
-      CoreJS.runProgram (profile.specialize CoreJS.World.probe) fuel candidate =
+      CoreJS.runProgram (profile.specialize CoreJS.World.probe) [] fuel candidate =
         .ok () candidateState)
     (different : probeStatesEqual profile sourceState candidateState = false) :
     ¬Equivalent source candidate := by
@@ -86,69 +86,69 @@ structure ProbeWitness (source candidate : Program) where
   fuel : Nat
   sourceState : State (premises.specialize World.probe)
   candidateState : State (premises.specialize World.probe)
-  sourceRun : runProgram (premises.specialize World.probe) fuel source = .ok () sourceState
-  candidateRun : runProgram (premises.specialize World.probe) fuel candidate = .ok () candidateState
+  sourceRun : runProgram (premises.specialize World.probe) [] fuel source = .ok () sourceState
+  candidateRun : runProgram (premises.specialize World.probe) [] fuel candidate = .ok () candidateState
   statesAgree : probeStatesEqual premises sourceState candidateState = true
 
 private theorem replayPremisedEquivalentFor {premises : HostPremises} {source candidate : Program}
     {fuel : Nat} {sourceState candidateState : State (premises.specialize World.probe)}
     (sourceReplay :
-      ∀ w,
-        runProgram (premises.specialize w) fuel source =
-          .ok () (replaceWorld (premises.specialize w) sourceState))
+      ∀ w display,
+        runProgram (premises.specialize w) display fuel source =
+          .ok () (replaceWorld (premises.specialize w) display sourceState))
     (candidateReplay :
-      ∀ w,
-        runProgram (premises.specialize w) fuel candidate =
-          .ok () (replaceWorld (premises.specialize w) candidateState))
+      ∀ w display,
+        runProgram (premises.specialize w) display fuel candidate =
+          .ok () (replaceWorld (premises.specialize w) display candidateState))
     (statesAgree : sourceState = candidateState) : EquivalentFor premises source candidate := by
   by_cases empty : premises = {}
   · subst premises
     apply of_runs fuel
-    intro w
+    intro w display
     have satisfied : ({} : HostPremises).Satisfied w := by simp [HostPremises.Satisfied]
-    have sourceRun := sourceReplay w
-    have candidateRun := candidateReplay w
+    have sourceRun := sourceReplay w display
+    have candidateRun := candidateReplay w display
     rw [← statesAgree] at candidateRun
     have specialized := HostPremises.specialize_eq ({} : HostPremises) w satisfied
-    have sourceRunAtWorld : runProgram w fuel source = .ok () (replaceWorld w sourceState) := by
+    have sourceRunAtWorld : runProgram w display fuel source = .ok () (replaceWorld w display sourceState) := by
       have transport :=
         congrArg
           (fun world : World =>
-            runProgram world fuel source = .ok () (replaceWorld world sourceState))
+            runProgram world display fuel source = .ok () (replaceWorld world display sourceState))
           specialized
       exact transport.mp sourceRun
     have candidateRunAtWorld :
-      runProgram w fuel candidate = .ok () (replaceWorld w sourceState) := by
+      runProgram w display fuel candidate = .ok () (replaceWorld w display sourceState) := by
       have transport :=
         congrArg
           (fun world : World =>
-            runProgram world fuel candidate = .ok () (replaceWorld world sourceState))
+            runProgram world display fuel candidate = .ok () (replaceWorld world display sourceState))
           specialized
       exact transport.mp candidateRun
     exact ⟨_, sourceRunAtWorld, candidateRunAtWorld⟩
   · simp [EquivalentFor, empty]
-    intro w satisfied
-    have sourceRun := sourceReplay w
-    have candidateRun := candidateReplay w
+    intro w satisfied display
+    have sourceRun := sourceReplay w display
+    have candidateRun := candidateReplay w display
     rw [← statesAgree] at candidateRun
     have specialized := premises.specialize_eq w satisfied
-    have sourceRunAtWorld : runProgram w fuel source = .ok () (replaceWorld w sourceState) := by
+    have sourceRunAtWorld : runProgram w display fuel source = .ok () (replaceWorld w display sourceState) := by
       have transport :=
         congrArg
           (fun world : World =>
-            runProgram world fuel source = .ok () (replaceWorld world sourceState))
+            runProgram world display fuel source = .ok () (replaceWorld world display sourceState))
           specialized
       exact transport.mp sourceRun
     have candidateRunAtWorld :
-      runProgram w fuel candidate = .ok () (replaceWorld w sourceState) := by
+      runProgram w display fuel candidate = .ok () (replaceWorld w display sourceState) := by
       have transport :=
         congrArg
           (fun world : World =>
-            runProgram world fuel candidate = .ok () (replaceWorld world sourceState))
+            runProgram world display fuel candidate = .ok () (replaceWorld world display sourceState))
           specialized
       exact transport.mp candidateRun
     exact
-      ⟨replaceWorld w sourceState, ⟨fuel, sourceRunAtWorld, by simp⟩,
+      ⟨replaceWorld w display sourceState, ⟨fuel, sourceRunAtWorld, by simp⟩,
         ⟨fuel, candidateRunAtWorld, by simp⟩⟩
 
 #audit_linked_programs probeObservationMismatchRefutesEquivalent
@@ -251,9 +251,9 @@ selects a witness for the kernel proof. If both runs finish but their complete
 states differ, the theorem above proves that no all-world certificate can hold. -/
 private def probeWitnessAt (profile : HostPremises) (source candidate : Program) (fuel : Nat) :
     Except Refusal (Option (ProbeWitness source candidate)) := do
-  match sourceRun : runProgram (profile.specialize World.probe) fuel source with
+  match sourceRun : runProgram (profile.specialize World.probe) [] fuel source with
   | .ok () sourceState =>
-    match candidateRun : runProgram (profile.specialize World.probe) fuel candidate with
+    match candidateRun : runProgram (profile.specialize World.probe) [] fuel candidate with
     | .ok () candidateState =>
       match statesAgree : probeStatesEqual profile sourceState candidateState with
       | true =>
@@ -314,7 +314,7 @@ private def observePremises (profile : HostProfile) (source candidate : Program)
     let world := HostPremises.observations profile
     let limit := max (recordFuelLimit source) (recordFuelLimit candidate)
     let observed := fun (program : Program) =>
-      match runProgram world limit program with
+      match runProgram world [] limit program with
       | .ok _ s | .throw _ s | .unknown _ s => s.world.state
       | .fuel => ({} : HostPremises)
     let left := observed source
