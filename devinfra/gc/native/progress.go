@@ -72,7 +72,7 @@ func (f progressFrame) render(width int) string {
 		nameWidth = max(nameWidth, len(row.kind))
 	}
 	wide := width >= nameWidth+46
-	if wide {
+	if wide && len(f.rows) > 0 {
 		header := fmt.Sprintf("%-*s %10s %8s %6s %8s", nameWidth, "", "Inspected", "Eligible", "Kept", "Review")
 		if f.prune {
 			header += "  Removed"
