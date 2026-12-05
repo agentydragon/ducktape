@@ -10,7 +10,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
 import { createThreadSync, threadSync } from "./sync";
-import { Shape } from "./shape";
+import { Shape, type ShapeFactory } from "./shape";
+import { EpochWindow } from "./window";
 import { VIEW_STATE } from "./subsets";
 import { ELECTRIC_SCHEMAS, electricEntityVariant } from "../testing/electric_entity";
 import { Operation } from "../../../../proto/command_pb";
@@ -186,6 +187,7 @@ class FakeSync {
   chunks: Json[] = [];
   /** Settles before a page before the tail answers: with a response to answer instead, or with none. */
   olderPage: (() => Promise<Response | undefined>) | null = null;
+  beforeTailPage: (() => Promise<void>) | null = null;
   /** Whether the shapes are out of reach, as over a dropped network: every read of one fails unanswered. */
   unreachable = false;
   /** Whether the reader's login has expired: every read of a shape is refused 401. */
@@ -254,6 +256,7 @@ class FakeSync {
     const handle = url.searchParams.get("handle") ?? `${syncPath}-1`;
     const successor = this.#rotated.get(handle);
     if (successor !== undefined) return Response.json([], { status: 409, headers: headers(relation, successor) });
+    if (subset !== null && relation === "thread_entity" && subset.where === undefined) await this.beforeTailPage?.();
     const instead = subset?.where === "entity_index < $1" ? await this.olderPage?.() : undefined;
     if (instead !== undefined) return instead;
     if (subset !== null) {
@@ -934,6 +937,45 @@ it("reloads as many rows as it held when Electric retires the shape's log, dropp
   await vi.waitFor(() => expect(itemsShown(container)).not.toContain("item-50@50"));
   expect(itemsShown(container)).toHaveLength(120);
   expect(itemsShown(container)).toContain("item-10@10");
+});
+
+it("keeps held rows when a second must-refetch arrives before the first reload finishes", async () => {
+  const sync = stubSync();
+  thread(sync, 130);
+  const messages: Array<Parameters<ShapeFactory>[1]> = [];
+  const makeShape: ShapeFactory = (url, onMessages, onError, onAttempt, from) => {
+    messages.push(onMessages);
+    return new Shape(url, onMessages, onError, onAttempt, from);
+  };
+  const scope = create(ReadThreadEntitiesResponseSchema, {
+    projectionEpoch: sync.epoch,
+    throughCursor: BigInt(sync.through),
+  });
+  const epoch = new EpochWindow("thread", scope, vi.fn(), null, null, null, makeShape);
+  try {
+    const items = () => epoch.getState().rows.filter((row) => row.entity.case === "item");
+    await vi.waitFor(() => expect(items()).toHaveLength(90));
+    epoch.loadOlder();
+    await vi.waitFor(() => expect(items()).toHaveLength(120));
+
+    const tails = () => sync.requests.filter((r) => r.path === "entities" && r.subset && r.subset.where === undefined);
+    const before = tails().length;
+    let release: () => void = () => undefined;
+    sync.beforeTailPage = () => {
+      sync.beforeTailPage = null;
+      return new Promise((resolve) => (release = resolve));
+    };
+    const retired = { headers: { control: "must-refetch" } } as Parameters<Parameters<ShapeFactory>[1]>[0][number];
+    await act(async () => messages[0]!([retired]));
+    await vi.waitFor(() => expect(tails()).toHaveLength(before + 1));
+    await act(async () => messages[0]!([retired]));
+    await act(async () => release());
+    await vi.waitFor(() => expect(tails()).toHaveLength(before + 2));
+    await vi.waitFor(() => expect(items()).toHaveLength(120));
+    expect(items().map((row) => row.entityId)).toContain("item-11");
+  } finally {
+    epoch.close();
+  }
 });
 
 it("invalidates a restored position when its first subset encounters a retired handle", async () => {
