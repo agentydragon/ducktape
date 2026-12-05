@@ -25,6 +25,20 @@ def test_editor_removes_or_comments_entries_and_preserves_original_evidence(tmp_
     assert edit_selection(candidates, command, tmp_path) == [candidates[0]]
 
 
+def test_editor_groups_each_branch_by_reason(tmp_path: Path) -> None:
+    ancestor = {**candidate("landed", "a" * 40), "reasons": ["ancestor_of_default", "closed_pr_exact_tip"]}
+    closed = candidate("closed", "b" * 40)
+    captured = tmp_path / "captured.txt"
+    command = editor(tmp_path, f'cp "$1" "{captured}"')
+    assert edit_selection([closed, ancestor], command, tmp_path) == [ancestor, closed]
+    text = captured.read_text()
+    assert text.index("# Already in the default branch's history") < text.index("delete\tlanded")
+    assert (
+        text.index("delete\tlanded") < text.index("# Exact tip of a closed, unmerged PR") < text.index("delete\tclosed")
+    )
+    assert text.count("delete\tlanded") == 1
+
+
 def test_editor_can_cancel_or_clear_selection(tmp_path: Path) -> None:
     candidates = [candidate("topic", "a" * 40)]
     assert edit_selection(candidates, "false", tmp_path) is None
