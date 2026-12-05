@@ -4,24 +4,21 @@ import { cpSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-test("Operations emits a working split with its defaults and the Node helper unavailable", () => {
+test("Operations emits a working split from the default launcher without the Node helper", () => {
   const tmp = process.env.TEST_TMPDIR;
   const input = path.join(tmp, "input");
   const output = path.join(tmp, "output");
   cpSync(path.join(import.meta.dirname, "fixtures/stand_in"), input, { recursive: true, dereference: true });
 
   // This fixture has a BigInt provider that the checker can only handle as an opaque stand-in.
-  const env = {
-    ...process.env,
-    SPLIT_PROOF_MODULE_IO: path.join(tmp, "unavailable-module-io"),
-  };
+  const env = { ...process.env };
   delete env.SPLIT_PROOF_JS_FRONTEND;
   delete env.SPLIT_PROOF_STAND_IN_FRONTEND;
   delete env.SPLIT_PROOF_OUTPUT_FRONTEND;
   delete env.SPLIT_PROOF_OUTPUT_PRINTER;
   delete env.SPLIT_PROOF_OUTPUT_AUDIT;
   const args = [path.join(input, "entry.mjs"), path.join(input, "operations.json")];
-  const stdout = execFileSync(process.env.OPERATIONS_CORE, [...args, output], { encoding: "utf8", env });
+  const stdout = execFileSync(process.env.OPERATIONS, [...args, output], { encoding: "utf8", env });
   const verdict = JSON.parse(stdout);
   assert.equal(verdict.status, "accepted");
   assert.deepEqual(verdict.modules.toSorted(), ["dependency.mjs", "entry.mjs", "scale.mjs"]);
@@ -32,11 +29,11 @@ test("Operations emits a working split with its defaults and the Node helper una
   assert.equal(execute(output), expected);
 
   const rollback = path.join(tmp, "rollback");
-  const refused = spawnSync(process.env.OPERATIONS_CORE, [...args, rollback], {
+  const refused = spawnSync(process.env.OPERATIONS, [...args, rollback], {
     encoding: "utf8",
     env: { ...env, SPLIT_PROOF_OUTPUT_PRINTER: "node" },
   });
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  assert.match(JSON.parse(refused.stdout).reason, /unavailable-module-io/);
+  assert.match(JSON.parse(refused.stdout).reason, /Node helper unavailable.*:operations_with_node/);
   assert.equal(existsSync(rollback), false);
 });

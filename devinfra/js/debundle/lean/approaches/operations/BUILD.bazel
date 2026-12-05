@@ -82,10 +82,10 @@ js_test(
         "fixtures/dynamic_import_request/sibling.mjs",
         "fixtures/dynamic_import_request/vendor.mjs",
         "fixtures/dynamic_import_request/vendor_operations.json",
-        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean:operations_with_node",
     ],
     entry_point = "dynamic_import_request_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)"},
 )
 
 js_test(
@@ -134,10 +134,10 @@ js_test(
         "fixtures/static_graph/lib/api.mjs",
         "fixtures/static_graph/lib/provider.mjs",
         "fixtures/static_graph/operations.json",
-        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean:operations_with_node",
     ],
     entry_point = "static_graph_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)"},
 )
 
 js_test(
@@ -146,10 +146,10 @@ js_test(
         "fixtures/stand_in/dependency.mjs",
         "fixtures/stand_in/entry.mjs",
         "fixtures/stand_in/operations.json",
-        "//devinfra/js/debundle/lean:operations_core",
+        "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "native_pipeline_test.mjs",
-    env = {"OPERATIONS_CORE": "$(rootpath //devinfra/js/debundle/lean:operations_core)"},
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
@@ -528,10 +528,10 @@ js_test(
         "fixtures/rename_named/entry.mjs",
         "fixtures/rename_named/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
-        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean:operations_with_node",
     ],
     entry_point = "rename_binding_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)"},
 )
 
 js_test(
@@ -693,11 +693,11 @@ js_test(
     data = [
         "fixtures/resolved/source/main.js",
         ":resolved_placement",
-        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean:operations_with_node",
     ],
     entry_point = "resolved_placement_test.mjs",
     env = {
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)",
         "PLACEMENT": "$(rootpath :resolved_placement)",
     },
 )

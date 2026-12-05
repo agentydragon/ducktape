@@ -1017,6 +1017,9 @@ uncaught exceptions.
 
 ## Output printer
 
+The Bazel `operations` launcher ships the Lean core. Use `//devinfra/js/debundle/lean:operations_with_node`
+when selecting the Node printer, Acorn frontend, or Acorn output audit.
+
 Operations uses the Lean printer by default when it parses JavaScript in Lean. The printer emits
 generated imports and export lists and uses source ranges to retain the original spelling of
 executable statements and declarators. Binding renames and rebased dynamic import requests apply to

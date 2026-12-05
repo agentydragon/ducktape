@@ -37,7 +37,10 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 | Lower public library bundles and check their splits | [Bundle commands](experiments/README.md#6-lower-the-ast-into-lean)                    |
 
 `operations` and `lowersplit` use the [native Lean parser](native_js/README.md) for
-JavaScript source. Set `SPLIT_PROOF_JS_FRONTEND=acorn` to select the Acorn parser.
+JavaScript source. Bazel's `operations` target ships the Lean launcher and core.
+Use `//devinfra/js/debundle/lean:operations_with_node` for Operations runs that
+explicitly select Acorn, Node printing, or the Acorn output audit. Set
+`SPLIT_PROOF_JS_FRONTEND=acorn` to select the Acorn parser.
 Both modes accept the existing ESTree JSON inputs.
 Native JavaScript source loading also selects Lean output verification by default.
 Acorn source loading and annotated ESTree inputs use Acorn output verification by default.
