@@ -222,28 +222,6 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
   per-move checks only: 9 accepted owners of the Excalidraw pilot check in
   17.6 s as a batch against 18.9 s one at a time.
 
-- [ ] **Smoke-subset parity with the ordered-plan route.** The 46-owner
-      Excalidraw smoke subset (`operations_resolved_selected`) was once
-      accepted whole by `lowersplit` ([deployment replay](../../integration/excalidraw/joint.md)).
-      Without a host profile, the operations route accepts 29 owners (120
-      units), as a batch or one at a time; the batch is refused at the same
-      roots, so the gap is not an artifact of sequential checking. These
-      counts predate `--host-profile` (#21986):
-  - `constants`: with `--host-profile standard-globals` and #22059, the linked
-    pivot check refuses it at a region exposure of unit 2097
-    ([stable member reads](plans/stable_member_reads.md)).
-  - `utils` and the math owners: unit 2211 has access to the moved region
-    of unit 2216. Recording pivots as `pivotHints` does for ordered plans
-    did not change it.
-  - The replay's guarantee was normal completion under the `browser-page`,
-    native metadata, `Math.PI@1` and empty import-map premises; this route
-    proves `Preserves` (normal completion and uncaught exceptions) under
-    `Math.PI@2` (only the global binding `Math`) alone with `--host-profile standard-globals`, otherwise with no
-    host premise.
-  - Next: rerun `operations_resolved_selected` with the host profile
-    (`--test_arg=--host-profile --test_arg=standard-globals`), then recheck what
-    remains of the moved-region refusals.
-
 - [ ] **Classic-script chunks.** Worker-style chunks are IIFE scripts (one
       unit, no exports); e.g. the PDF worker's URL is built with
       `new URL("/static/…", import.meta.url)`. Decide: out of scope, or a

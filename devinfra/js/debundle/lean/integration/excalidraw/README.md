@@ -26,6 +26,10 @@ why the selected view passes and the full view mostly fails. Both targets pass
 `--host-profile standard-globals`. All runs below use its predecessor,
 `--host-profile browser-page`, on devel `f160483`, except the combined run on
 `36b15cd`, where devel measured the same 12/158/49.
+With the profile the selected view accepts all 46 subset owners, as `lowersplit`
+once did ([deployment replay](joint.md)). That replay proved normal completion
+under `browser-page`, native metadata, `Math.PI@1` and an empty import map; this
+route proves normal completion and uncaught exceptions under `Math.PI@2` alone.
 
 | Spec                                                                                                                              | Owners accepted | Units | Refused |
 | --------------------------------------------------------------------------------------------------------------------------------- | --------------: | ----: | ------: |
