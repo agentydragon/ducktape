@@ -109,6 +109,7 @@ func openRecords(t *testing.T) *identitystore.Store {
 	if err := store.Listen(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	startRegistrations(t, store)
 	return store
 }
 
@@ -163,6 +164,7 @@ func serveConfigured(
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.EnableWorkloadAuthoritySelection()
 	if lookup.reader != "" {
 		if err := service.ConfigureWorkloadResolution(map[string][]string{lookup.reader: lookup.namespaces}); err != nil {
 			t.Fatal(err)

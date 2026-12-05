@@ -73,7 +73,7 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 		TLS:           &listener.TLS{CertFile: serverFiles.CertFile, KeyFile: serverFiles.KeyFile},
 		Auth:          []*listener.SPIFFEAuth{{CAFile: serverFiles.CAFile}},
 	}
-	reader := &rulesReader{Reader: workload.Objects}
+	reader := &rulesReader{Reader: workload.Policy.WorkloadRecords()}
 	records, err := resolver.New(reader, []string{workload.Record.Namespace}, workload.policy.View())
 	if err != nil {
 		t.Fatal(err)

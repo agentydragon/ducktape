@@ -36,7 +36,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const authoritySandboxUID = "00000000-0000-4000-8000-000000009013"
@@ -117,10 +116,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
 	sameNamed := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-stranger")
-	svids, err := auth.NewSVIDResolver(sameNamed.Objects, []string{caller.Namespace}, policy.View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := sameNamed.SVIDResolver(t, []string{caller.Namespace}, policy.View())
 	rule, err := auth.AnySubject(svids).AllowServiceCallers([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
@@ -207,13 +203,12 @@ type authoritySVIDServer struct {
 
 func serveAuthoritySVIDServer(
 	t *testing.T,
-	objects client.WithWatch,
 	policy *policyservice.Fixture,
 	inventory *authorityInventory,
 	environmentRules *reader.Index[access.Rule],
 ) authoritySVIDServer {
 	t.Helper()
-	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, policy.View())
+	svids, err := auth.NewSVIDResolverWithRecords(policy.WorkloadResolver(t, []string{caller.Namespace}, policy.View()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +275,7 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testin
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
 	environmentRules.PutIdentity(owner.Identity)
-	authority := serveAuthoritySVIDServer(t, owner.Objects, policy, inventory, environmentRules)
+	authority := serveAuthoritySVIDServer(t, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()
@@ -323,7 +318,7 @@ func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testin
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
 	environmentRules.PutIdentity(owner.Identity)
-	authority := serveAuthoritySVIDServer(t, owner.Objects, policy, inventory, environmentRules)
+	authority := serveAuthoritySVIDServer(t, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()

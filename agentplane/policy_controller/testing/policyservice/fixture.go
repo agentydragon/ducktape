@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -96,8 +95,7 @@ func NewAPIOnly(
 }
 
 // NewAPIOnlyWithWorkloadReader serves the production PolicyService without a Kubernetes API client and grants one
-// service caller a namespace-scoped workload lookup. ImportWorkloads switches the fixture's registration authority
-// to its PostgreSQL snapshot before a workload is resolved.
+// service caller a namespace-scoped workload lookup. RegisterWorkload stores the registrations it resolves.
 func NewAPIOnlyWithWorkloadReader(
 	t *testing.T, databaseURL, namespace string, serviceURIs []string,
 	claimOwners map[string]string, ca *peertesting.CA, workloadReaderURI string, workloadNamespaces []string,
@@ -132,17 +130,16 @@ func newAPIOnly(
 	if err := records.Listen(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	startRegistrations(t, records)
 	var objects client.WithWatch
 	if lookup.reader != "" {
+		// PolicyService still requires a Kubernetes client to serve workload namespaces; registrations are read from
+		// PostgreSQL.
 		scheme := runtime.NewScheme()
-		for _, add := range []func(*runtime.Scheme) error{policyapi.AddToScheme, workloadapi.AddToScheme} {
-			if err := add(scheme); err != nil {
-				t.Fatal(err)
-			}
+		if err := policyapi.AddToScheme(scheme); err != nil {
+			t.Fatal(err)
 		}
-		objects = migratingWorkloadClient{
-			WithWatch: clientfake.NewClientBuilder().WithScheme(scheme).Build(), store: records,
-		}
+		objects = clientfake.NewClientBuilder().WithScheme(scheme).Build()
 	}
 	readers := slices.Clone(serviceURIs)
 	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
@@ -296,7 +293,7 @@ func (f *Fixture) CreateIdentityAndWait(t *testing.T, name string) auth.Identity
 
 // DeleteIdentityAndWait deletes identity through PolicyService and returns once every view has dropped it. It fails
 // where PolicyService refuses: an Identity named by a PolicyBinding it does not own, or one a
-// WorkloadCredential acts as. DeleteOutOfBandAndWait deletes those.
+// workload registration acts as. DeleteOutOfBandAndWait deletes those.
 func (f *Fixture) DeleteIdentityAndWait(t *testing.T, identity auth.Identity) {
 	t.Helper()
 	if _, err := f.policy.DeleteIdentity(t.Context(), &policypb.DeleteIdentityRequest{Namespace: f.namespace, Name: identity.Name, Uid: identity.UID}); err != nil {

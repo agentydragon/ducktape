@@ -242,7 +242,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	sendRules := inboxaccess.NewRules()
 	sendRules.PutIdentity(sender.Identity)
 	var policyError error
-	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, policy, inventory, access.NewIndex(),
+	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, access.NewIndex(),
 		func() error { return policyError }, func(service *Service) {
 			service.SendRules = sendRules
 			service.MailboxLimits = store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}

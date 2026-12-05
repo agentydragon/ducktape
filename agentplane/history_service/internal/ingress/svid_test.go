@@ -30,10 +30,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "first-writer").Workload
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "other-writer").Workload
 	ca := transporttesting.NewCA(t)
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{namespace}, policy.View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := policy.SVIDResolver(t, []string{namespace}, policy.View())
 	service, _ := newService(t, time.Hour)
 	serverCredentials := ca.Issue(t, transport.HistoryIngressURI)
 	serverTLS, err := serverCredentials.WorkloadServerTLSConfig(transport.HistoryIngressURI)
@@ -125,9 +122,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 
 	// Clearing the binding revokes durable writes on an already-admitted stream.
 	first.Record.Spec.Binding, first.Record.Spec.Pod = nil, nil
-	if err := first.Objects.Update(t.Context(), first.Record); err != nil {
-		t.Fatal(err)
-	}
+	first.Update(t)
 	heartbeatRevocation.send(heartbeat())
 	if code := heartbeatRevocation.refused(); code != codes.Unauthenticated {
 		t.Fatalf("revoked heartbeat: %v", code)
@@ -170,10 +165,7 @@ const testPolicyNamespace = "test-history-policies"
 func serveSVIDIngress(t *testing.T, service *Service, namespace string, policy *policyservice.Fixture) func(uri string) testIngress {
 	t.Helper()
 	ca := transporttesting.NewCA(t)
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{namespace}, policy.View())
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := policy.SVIDResolver(t, []string{namespace}, policy.View())
 	serverCredentials := ca.Issue(t, transport.HistoryIngressURI)
 	serverTLS, err := serverCredentials.WorkloadServerTLSConfig(transport.HistoryIngressURI)
 	if err != nil {

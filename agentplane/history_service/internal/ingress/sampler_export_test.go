@@ -202,10 +202,7 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 	policy := policyservice.NewFromConfig(t, kube.Config, samplerExportPolicyNamespace, transport.SessionsURI)
 	named := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "test-export-identity-"+uuid.NewString()[:8])
 	identities := policy.View()
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, identities)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svids := policy.SVIDResolver(t, []string{testNamespace}, identities)
 	pushRule, err := auth.AnySubject(svids).AllowServiceCallers([]string{transport.CentralSamplerURI})
 	if err != nil {
 		t.Fatal(err)

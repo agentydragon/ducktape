@@ -1,4 +1,4 @@
-package workloadclient
+package policyservice
 
 import (
 	"context"
@@ -49,10 +49,10 @@ func TestReceiverChecksTheCertificateBeforeLookup(t *testing.T) {
 		"foreign domain": func(leaf *x509.Certificate) { leaf.URIs[0].Host = "another-domain" },
 	} {
 		t.Run(name, func(t *testing.T) {
-			selected, err := Records(true, lookupFunc(func(context.Context, *policypb.ResolveWorkloadCredentialRequest, ...grpc.CallOption) (*policypb.ResolveWorkloadCredentialResponse, error) {
+			selected, err := Records(lookupFunc(func(context.Context, *policypb.ResolveWorkloadCredentialRequest, ...grpc.CallOption) (*policypb.ResolveWorkloadCredentialResponse, error) {
 				t.Fatal("invalid certificate reached PolicyService")
 				return nil, nil
-			}), nil, []string{"test-sandboxes"}, nil)
+			}), []string{"test-sandboxes"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -77,13 +77,13 @@ func TestPolicyServiceLookupKeepsProofAndFailsClosed(t *testing.T) {
 	}
 	var lookupError error
 	var requests int
-	selected, err := Records(true, lookupFunc(func(_ context.Context, req *policypb.ResolveWorkloadCredentialRequest, _ ...grpc.CallOption) (*policypb.ResolveWorkloadCredentialResponse, error) {
+	selected, err := Records(lookupFunc(func(_ context.Context, req *policypb.ResolveWorkloadCredentialRequest, _ ...grpc.CallOption) (*policypb.ResolveWorkloadCredentialResponse, error) {
 		requests++
 		if req.GetUri() != testURI {
 			t.Errorf("lookup URI = %q, want %q", req.GetUri(), testURI)
 		}
 		return proof, lookupError
-	}), nil, []string{"test-sandboxes"}, nil)
+	}), []string{"test-sandboxes"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,9 +132,9 @@ func TestIncompletePositiveLookupCannotAuthorizeAWorkload(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			selected, err := Records(true, lookupFunc(func(context.Context, *policypb.ResolveWorkloadCredentialRequest, ...grpc.CallOption) (*policypb.ResolveWorkloadCredentialResponse, error) {
+			selected, err := Records(lookupFunc(func(context.Context, *policypb.ResolveWorkloadCredentialRequest, ...grpc.CallOption) (*policypb.ResolveWorkloadCredentialResponse, error) {
 				return proof, nil
-			}), nil, []string{"test-sandboxes"}, nil)
+			}), []string{"test-sandboxes"})
 			if err != nil {
 				t.Fatal(err)
 			}
