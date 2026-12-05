@@ -10,20 +10,20 @@ trap 'rm -rf -- "$work"' EXIT
 failed=0
 
 row() {
-  local label=$1 bundle=$2 blocks=$3 copies=${4:-1}
+  local label=$1 bundle=$2 blocks=$3
   local dir dimensions statements modules deployment status=0 verdict
   dir=$(mktemp -d "$work/row.XXXXXX")
   dimensions=$(
-    node --input-type=module - "$bundle" "$blocks" "$copies" "$dir/spec.json" <<'JS'
+    node --input-type=module - "$bundle" "$blocks" "$dir/spec.json" <<'JS'
 import { readFileSync, writeFileSync } from "node:fs";
 import { spec } from "../integration/library_splits/gen_spec.mjs";
 import { topLevelStatements } from "../translation/scope_metadata.mjs";
 import { writeDeployment } from "../x/ordered_plan/testing/deployment_manifest.mjs";
 import path from "node:path";
 
-const [bundle, blocks, copies, output] = process.argv.slice(2);
+const [bundle, blocks, output] = process.argv.slice(2);
 const program = JSON.parse(readFileSync(bundle, "utf8"));
-const statements = topLevelStatements(program).length * Number(copies);
+const statements = topLevelStatements(program).length;
 const placement = spec(statements, "blocks", [blocks]);
 writeFileSync(output, JSON.stringify(placement));
 console.log(statements, Object.keys(placement.modules).length, writeDeployment(bundle, output, path.join(path.dirname(output), "out")));
@@ -31,13 +31,8 @@ JS
   )
   read -r statements modules deployment <<<"$dimensions"
 
-  local -a command=("$diagnostic" "$deployment" "$dir/out")
   local rejection="rejected; nothing written"
-  if [[ $# -eq 4 ]]; then
-    command=("${REPLICATE_PLAN:-../.lake/build/bin/replicate_plan}" "$bundle" "$dir/spec.json" "$copies")
-    rejection="planner rejected"
-  fi
-  timeout 240 "${command[@]}" >"$dir/log" 2>&1 || status=$?
+  timeout 240 "$diagnostic" "$deployment" "$dir/out" >"$dir/log" 2>&1 || status=$?
   case "$status" in
     0) verdict=accepted ;;
     124) verdict="timed out" ;;
@@ -64,20 +59,14 @@ JS
 
 echo "| Input | Statements | Modules | JSON | Footprints | mkPlan | UniqueDefs | ReadsClosed | Faithful | Linkable | Hygienic | Permutes | OrderOk | All checks | Verdict |"
 echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
-if [[ ${1:-} == replicate ]]; then
-  for copies in 1 2 4 8 16 32 64; do
-    row "lodash x$copies" "$bundles/lodash.json" $((6 * copies)) "$copies"
-  done
-else
-  for n in 100 200 300; do
-    node prefix.mjs "$bundles/lodash.json" "$n" >"$work/lodash_prefix.json"
-    row "lodash, first $n" "$work/lodash_prefix.json" $((n / 25))
-  done
-  row "semver" "$bundles/semver.json" 4
-  row "lodash" "$bundles/lodash.json" 6
-  row "acorn" "$bundles/acorn.json" 5
-  row "acorn, minified" "$bundles/acorn.min.json" 5
-  row "zod, minified" "$bundles/zod.min.json" 8
-  row "zod" "$bundles/zod.json" 8
-fi
+for n in 100 200 300; do
+  node prefix.mjs "$bundles/lodash.json" "$n" >"$work/lodash_prefix.json"
+  row "lodash, first $n" "$work/lodash_prefix.json" $((n / 25))
+done
+row "semver" "$bundles/semver.json" 4
+row "lodash" "$bundles/lodash.json" 6
+row "acorn" "$bundles/acorn.json" 5
+row "acorn, minified" "$bundles/acorn.min.json" 5
+row "zod, minified" "$bundles/zod.min.json" 8
+row "zod" "$bundles/zod.json" 8
 exit "$failed"
