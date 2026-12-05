@@ -78,8 +78,7 @@ failure; machine-readable stdout and serialized facts retain their typed shapes.
 Parallel chunk work is reported in chunk order. `analyze` and the standalone
 analyzer emit the same hint and admission diagnostics as `run`, including
 `run --analysis`; each occurrence is rendered once per analysis operation.
-Project-analysis performs selector resolution and reports its selector warnings,
-but does not compute purity-hint facts. Synchronous purity-completion
+Project-analysis performs selector resolution but does not compute purity-hint facts. Synchronous purity-completion
 disagreements remain in facts and reports and are recorded as typed chunk
 diagnostics at the shared fresh/loaded fact check.
 

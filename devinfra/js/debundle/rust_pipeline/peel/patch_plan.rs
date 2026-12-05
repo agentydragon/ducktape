@@ -79,7 +79,6 @@ pub enum PatchPlanStatus {
 pub fn run_patch_plan_report(
     args: &PatchPlanArgs,
     source_context: Option<&VerifiedGraphSourceContext>,
-    diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<PatchPlanReport> {
     let input = DependencyGraphInput::read(&args.common.dependency_graph_path)?;
     let graph = input.report();
@@ -89,7 +88,6 @@ pub fn run_patch_plan_report(
         &args.common.modules_root,
         args.source_root.as_deref(),
         source_context,
-        diagnostics,
     )?;
     rows.sort_by_key(|row| (row.status, row.path.clone()));
     let summary = PatchPlanSummary {
@@ -119,7 +117,6 @@ fn patch_plan_rows(
     modules_root: &Path,
     source_root: Option<&Path>,
     source_context: Option<&VerifiedGraphSourceContext>,
-    diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<Vec<PatchPlanRow>> {
     let binding_to_source_units = binding_to_source_units(graph);
     let atomic_group_by_source_unit = atomic_group_by_source_unit(graph);
@@ -139,7 +136,6 @@ fn patch_plan_rows(
             modules_root,
             source_root,
             source_context,
-            diagnostics,
         },
         &patch_sets
             .iter()

@@ -304,8 +304,6 @@ pub enum OutcomeKind {
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     Ok,
-    /// Resolved, but fragile; the run continues.
-    Warning,
     /// Did not resolve; the run fails.
     Error,
 }
@@ -547,12 +545,8 @@ impl<E: std::fmt::Display> SelectorOutcome<E> {
 
     /// One line naming the entity, what happened to it and its selector.
     pub fn render_line(&self) -> String {
-        let label = match self.severity() {
-            Severity::Warning => "warning: ",
-            Severity::Ok | Severity::Error => "",
-        };
         let kind = self.outcome.kind();
-        let mut line = format!("[{label}{kind}] {}", self.chunk);
+        let mut line = format!("[{kind}] {}", self.chunk);
         let mut statements = false;
         match &self.placement {
             Some(placement) => {

@@ -180,26 +180,18 @@ impl ExplainSession {
             .collect()
     }
 
-    pub fn explain(
-        &mut self,
-        args: &ExplainArgs,
-        diagnostics: &analysis::diagnostics::Diagnostics,
-    ) -> Result<ExplainReport> {
+    pub fn explain(&mut self, args: &ExplainArgs) -> Result<ExplainReport> {
         if self.binding_homes.is_none() {
             self.binding_homes = Some(binding_homes(
                 &self.common.modules_root,
                 &self.module_files,
             )?);
         }
-        explain_from_graph(self, args, diagnostics)
+        explain_from_graph(self, args)
     }
 }
 
-fn explain_from_graph(
-    session: &ExplainSession,
-    args: &ExplainArgs,
-    diagnostics: &analysis::diagnostics::Diagnostics,
-) -> Result<ExplainReport> {
+fn explain_from_graph(session: &ExplainSession, args: &ExplainArgs) -> Result<ExplainReport> {
     let ExplainSession {
         graph,
         program_graph,
@@ -231,7 +223,6 @@ fn explain_from_graph(
             source_context: source_lookup.verified,
             module_files: &session.module_files,
         },
-        diagnostics,
     )?;
     let mut source_units = source_units_for_ids(report, &source_unit_ids);
 

@@ -19,9 +19,6 @@ pub struct MemberClaimInput<'a> {
     pub top_level_mark: swc_common::Mark,
     pub body: &'a [ModuleItem],
     pub fail_fast: bool,
-    /// Receives warning-severity outcomes as they are met, so the caller can
-    /// still report the ones preceding a failure.
-    pub warnings: &'a mut Vec<SelectorOutcome>,
 }
 
 pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimProjection> {
@@ -34,7 +31,6 @@ pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimP
         top_level_mark,
         body,
         fail_fast,
-        warnings,
     } = input;
     struct ExistingClaim {
         request_index: usize,
@@ -65,7 +61,7 @@ pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimP
         }
     }
     for outcome in &resolution.outcomes {
-        record_frontend_outcome(&outcome.outcome, fail_fast, warnings)?;
+        record_frontend_outcome(&outcome.outcome, fail_fast)?;
         let request = requests.get(outcome.module).with_context(|| {
             format!(
                 "selector outcome names missing logical module {}",
@@ -185,18 +181,11 @@ pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimP
     })
 }
 
-fn record_frontend_outcome(
-    outcome: &SelectorOutcome,
-    fail_fast: bool,
-    warnings: &mut Vec<SelectorOutcome>,
-) -> Result<()> {
-    match outcome.severity() {
-        Severity::Error if fail_fast => bail!(selector_outcome::SelectorFailure::Single(Box::new(
+fn record_frontend_outcome(outcome: &SelectorOutcome, fail_fast: bool) -> Result<()> {
+    if fail_fast && outcome.severity() == Severity::Error {
+        bail!(selector_outcome::SelectorFailure::Single(Box::new(
             outcome.clone()
-        ))),
-        Severity::Warning => warnings.push(outcome.clone()),
-        Severity::Error => {}
-        Severity::Ok => {}
+        )));
     }
     Ok(())
 }

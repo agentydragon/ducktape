@@ -292,18 +292,17 @@ fn run_debundle_cli(
         ),
         DebundleCommand::Atoms(args) => inspection_commands::run_atoms(args, output),
         DebundleCommand::Coverage(args) => {
-            inspection_commands::run_coverage(stderr, args, source_context, output)
+            inspection_commands::run_coverage(args, source_context, output)
         }
         DebundleCommand::GraphSummary(args) => inspection_commands::run_graph_summary(args, output),
         DebundleCommand::Describe(describe_args) => inspection_commands::run_describe(
-            stderr,
             describe_args,
             source_context.cloned(),
             describe_query.expect("Describe query was validated before graph preflight"),
             output,
         ),
         DebundleCommand::InspectSource(args) => {
-            inspection_commands::run_inspect_source(stderr, args, source_context, output)
+            inspection_commands::run_inspect_source(args, source_context, output)
         }
         DebundleCommand::StaticImports(args) => static_imports::run(args, output),
         DebundleCommand::ExplainIntegrity(explain_args) => {

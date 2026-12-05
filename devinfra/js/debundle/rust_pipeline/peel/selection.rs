@@ -99,7 +99,6 @@ pub struct SelectedSourceUnitSource {
 pub fn run_source_selection_report(
     args: &SourceSelectionArgs,
     source_context: Option<&VerifiedGraphSourceContext>,
-    diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<SourceSelectionReport> {
     let input = DependencyGraphInput::read(&args.common.dependency_graph_path)?;
     let graph = input.report();
@@ -122,7 +121,6 @@ pub fn run_source_selection_report(
             source_context,
             module_files: &module_files,
         },
-        diagnostics,
     )?;
     let source_units = source_units_for_ids(graph, &source_unit_ids);
     let mut selected = Vec::new();
@@ -281,7 +279,6 @@ pub(crate) fn resolve_source_unit_ids(
     selection: &SelectionKind,
     input: &DependencyGraphInput,
     context: &ResolveSourceUnitContext<'_>,
-    diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<ResolvedSelection> {
     let graph = input.report();
     let mut unknown_binding_ids: Vec<String> = Vec::new();
@@ -297,8 +294,7 @@ pub(crate) fn resolve_source_unit_ids(
             }
         }
         SelectionKind::ModulePath(module_path) => {
-            let resolved =
-                resolve_module_path_source_unit_ids(graph, context, module_path, diagnostics)?;
+            let resolved = resolve_module_path_source_unit_ids(graph, context, module_path)?;
             unknown_binding_ids = resolved.unknown_binding_ids;
             resolved.source_unit_ids
         }
@@ -348,7 +344,6 @@ fn resolve_module_path_source_unit_ids(
     graph: &DependencyGraphReport,
     context: &ResolveSourceUnitContext<'_>,
     module_path: &str,
-    diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<ResolvedSelection> {
     let common = context.common;
     let module_files = context.module_files;
@@ -374,7 +369,6 @@ fn resolve_module_path_source_unit_ids(
             modules_root: &common.modules_root,
             source_root: context.source_root,
             source_context: context.source_context,
-            diagnostics,
         },
         &module_files
             .iter()

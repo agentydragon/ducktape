@@ -55,7 +55,7 @@ impl OutcomeSink {
             Severity::Error if self.fail_fast => {
                 bail!(selector_outcome::SelectorFailure::Single(Box::new(outcome)))
             }
-            Severity::Ok | Severity::Warning | Severity::Error => {}
+            Severity::Ok | Severity::Error => {}
         }
         self.outcomes.push(outcome);
         Ok(())

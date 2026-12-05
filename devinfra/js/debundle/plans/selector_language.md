@@ -10,14 +10,6 @@ Constraints: skeletons, never unit ordinals; nothing bakes output-module
 contiguity in (<../lean/PLAN.md> § "Contiguous modules are not a requirement");
 readable for spec authors.
 
-## 1. Selector warnings
-
-Strict resolution is the only mode and the CP-SAT backend is gone
-(<../docs/selector_resolution.md> § Strict resolution). Left: delete the
-selector-warning plumbing, since `Severity::Warning` no longer occurs
-(`ChunkDiagnostic::Selector`, the `warnings` parameters of
-`selector_ownership` and `resolved_placement`, SPEC.md's "selector warnings").
-
 ## 2. One template language (for owner review)
 
 ### Census (Ducktape `38f7b60bed`, gaffer-private `338689828`, 2026-12-05)

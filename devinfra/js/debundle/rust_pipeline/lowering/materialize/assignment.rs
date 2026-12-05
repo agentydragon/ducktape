@@ -98,7 +98,6 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
         artifact,
         artifact_indexes,
         chunk_id,
-        diagnostics,
         target_dir,
         ownership_subset: ownership_subset_view,
         report_emission,
@@ -171,7 +170,6 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
         let modules =
             spec_resolution::selector_modules_for_requests(&placement_requests, &member_indices)?;
         let resolution = source.resolve_placement(&modules, anchors, &occupied)?;
-        let mut warnings = Vec::new();
         let claims =
             selector_ownership::project_member_claims(selector_ownership::MemberClaimInput {
                 chunk_id,
@@ -182,10 +180,7 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
                 top_level_mark: chunk_top_level_mark,
                 body: &runtime_ast.module.body,
                 fail_fast: !context.keep_going,
-                warnings: &mut warnings,
-            });
-        diagnostics.record_selector_warnings(warnings);
-        let claims = claims?;
+            })?;
         let explicit_context = ExplicitRequestContext {
             body: &runtime_ast.module.body,
             declaration_by_name,

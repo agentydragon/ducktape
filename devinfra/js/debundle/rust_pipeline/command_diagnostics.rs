@@ -31,9 +31,6 @@ pub fn report(
                         "cross_module_purity: dangling {contract} assertion {chunk}:{export} — no such analyzed module export; ignoring"
                     ),
                 )?,
-                ChunkDiagnostic::Selector(outcome) => {
-                    write_diagnostic(stderr, format_args!("{}", outcome.render_line()))?
-                }
                 ChunkDiagnostic::UnusedCommutingStatements(unused) => {
                     write_diagnostic(stderr, format_args!("warning: chunk {chunk}: {unused}"))?
                 }

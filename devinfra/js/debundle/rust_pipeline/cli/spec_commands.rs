@@ -540,8 +540,8 @@ pub(super) fn run(
         SpecNsCommand::AuditContracts(a) => run_audit_contracts(stderr, a, output),
         SpecNsCommand::Lint(args) => crate::spec_lint::run(stderr, args, output),
         SpecNsCommand::ProjectAnalysis(args) => args.run(stderr),
-        SpecNsCommand::ResolvePlacement(args) => args.run(stderr),
-        SpecNsCommand::ResolvePlacements(args) => args.run(stderr),
+        SpecNsCommand::ResolvePlacement(args) => args.run(),
+        SpecNsCommand::ResolvePlacements(args) => args.run(),
         SpecNsCommand::ProjectApply(args) => args.run(),
         SpecNsCommand::ProposeCommutations(p) => crate::propose_commutations::run(
             p,
