@@ -3864,8 +3864,7 @@ If registration shares a database with Identity, a reference could replace the S
 **Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
 
 Delete the Sandbox CRD from the cluster by hand: its Kustomization does not prune. Do it once the deployed
-Environments image has no Sandbox informer (#22363). The manual `x/vm_kvm` cleanup probe creates its Sandbox
-through EnvironmentService once #22365 lands; nothing else installs, reads or writes the CRD.
+Environments image has no Sandbox informer (#22363). Nothing in the repository installs, reads or writes the CRD.
 
 ### `ENVIRONMENT_RECORD_GRANULARITY` — reconsider the Environment record's granularity
 
