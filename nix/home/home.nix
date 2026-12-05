@@ -69,6 +69,7 @@ in
   _module.args.ducktapePackages = ducktapePackages;
 
   imports = [
+    ./modules/ducktape-clone.nix
     ./codex
     ./crush
     ./modules/neovim.nix

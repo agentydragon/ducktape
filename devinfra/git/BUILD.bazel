@@ -1,0 +1,9 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+sh_test(
+    name = "clone_config_test",
+    srcs = ["clone_config_test.sh"],
+    args = ["$(rlocationpath :clone_config.sh)"],
+    data = ["clone_config.sh"],
+    use_bash_launcher = True,
+)
