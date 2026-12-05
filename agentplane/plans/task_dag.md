@@ -3867,8 +3867,7 @@ If registration shares a database with Identity, a reference could replace the S
 
 **Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
 
-1. Drop `record_store.serve_reads` and `authoritative` from the settings once the staging image pin has the
-   binary that accepts their absence, and the unread `mirrored_at` column in a migration of its own.
+1. Drop the unread `mirrored_at` column in a migration of its own.
 2. Move the Environments tests and the EnvironmentService serving fixture, which the App, sampler, Dispatcher
    and Runtime e2e tests start, off Sandbox CRs. Then drop `recordstore.Records.Authoritative`, the
    controller's CR mode and the Policy Controller's `KubernetesEnvironments`.

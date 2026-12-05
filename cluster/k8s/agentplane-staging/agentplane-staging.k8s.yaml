@@ -7546,8 +7546,6 @@ data:
     runner_gateway_target: environments.agentplane-staging.svc.cluster.local:8082
     record_store:
       database_max_connections: 4
-      serve_reads: true
-      authoritative: true
 immutable: false
 ---
 apiVersion: cilium.io/v2

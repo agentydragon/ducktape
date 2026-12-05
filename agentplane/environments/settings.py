@@ -98,10 +98,6 @@ class RecordStore(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     database_max_connections: int = Field(ge=1, le=100, description="Bounds the database pool.")
-    # CLEANUP(added 2026-12-05): Drop serve_reads and authoritative once the staging image pin includes the
-    #   Environments binary that records Sandboxes only as rows; the binary before it needs both set.
-    serve_reads: Literal[True] = Field(default=True, description="EnvironmentService reads Sandboxes from the rows.")
-    authoritative: Literal[True] = Field(default=True, description="The rows are the Sandbox records.")
 
 
 class Settings(BaseModel):
