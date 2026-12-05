@@ -42,10 +42,11 @@ def rbac(staging_manifests: list[dict[str, Any]]) -> Rbac:
 @pytest.mark.parametrize(
     ("service", "group", "resource", "verbs", "exclusive"),
     [
-        (app.NAME, GROUP, "sandboxes", {"get", "list", "watch"}, True),
-        (app.NAME, GROUP, "sandboxtemplates", {"list"}, True),
+        (app.NAME, GROUP, "sandboxes", set(), True),
+        (app.NAME, GROUP, "sandboxtemplates", set(), True),
+        (app.NAME, "", "pods", set(), True),
         (app.NAME, "subresources.kubevirt.io", "virtualmachineinstances/console", {"get"}, False),
-        (runner_gateway.NAME, GROUP, "sandboxes", {"get", "list", "watch", "patch"}, True),
+        (runner_gateway.NAME, GROUP, "sandboxes", set(), True),
         (runner_gateway.NAME, GROUP, "sandboxtemplates", set(), True),
         (sandbox_controller.NAME, GROUP, "sandboxes", {"create", "patch", "delete"}, False),
         (sandbox_controller.NAME, GROUP, "sandboxtemplates", {"get", "list"}, False),

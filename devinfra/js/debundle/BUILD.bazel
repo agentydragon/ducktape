@@ -781,7 +781,10 @@ rust_library(
 
 rust_library(
     name = "resolved_placement",
-    srcs = ["resolved_placement.rs"],
+    srcs = [
+        "resolved_placement.rs",
+        "spec_gaps.rs",
+    ],
     edition = "2024",
     deps = [
         ":graph_provenance",
@@ -799,6 +802,12 @@ rust_library(
         "@crates//:serde_json",
         "@crates//:serde_yaml",
     ],
+)
+
+rust_test(
+    name = "resolved_placement_test",
+    crate = ":resolved_placement",
+    edition = "2024",
 )
 
 rust_test(

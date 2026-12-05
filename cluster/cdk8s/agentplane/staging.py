@@ -87,7 +87,6 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     policy_controller_rbac,
     runner_gateway_workload,
-    sandbox_controller,
     staging_config,
     workload_certificate_admission,
     workload_tls,
@@ -1125,11 +1124,7 @@ def _add_standing_identity_access(
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:
-    # CLEANUP(added 2026-12-04): Sessions images from #22029 on leave wake_service_callers unread; drop it once
-    #   such an image is pinned, with the Dispatcher setting itself.
-    return runner_gateway_workload.serving_chart(
-        app, env=env, wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS
-    )
+    return runner_gateway_workload.serving_chart(app, env=env)
 
 
 def _add_session_secret(scope: Chart) -> None:

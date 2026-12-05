@@ -39,12 +39,7 @@ type config struct {
 	// EnvironmentServiceTarget is the EnvironmentService target, or a template naming {namespace}, dialed with
 	// gateway_tls. It supplies the Sandbox inventory, the uncached reads behind authorization and cleanup, and
 	// automatic wake.
-	EnvironmentServiceTarget string `mapstructure:"environment_service_target"`
-	// CLEANUP(added 2026-12-04): Nothing reads these since automatic wake moved to WakeEnvironment; they stay
-	//   accepted while the Sessions manifests still set them for the previous image. Remove them here and from
-	//   session_dispatcher/settings.py once a Sessions image with this comment is pinned.
-	KubernetesClientQPS         float32                       `mapstructure:"kubernetes_client_qps"`
-	WakeServiceCallers          []string                      `mapstructure:"wake_service_callers"`
+	EnvironmentServiceTarget    string                        `mapstructure:"environment_service_target"`
 	DispatcherServiceCallers    []string                      `mapstructure:"dispatcher_service_callers"`
 	DispatcherServiceDelegation *auth.ServiceDelegationConfig `mapstructure:"dispatcher_service_delegation"`
 	QueueCap                    int                           `mapstructure:"max_queued_per_session"`

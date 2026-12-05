@@ -378,7 +378,6 @@ async def live_session_continues_after_the_reader_roll(
         original_credential_id = await credential_id()
         assert original_credential_id
         await _wait_for_service_account_get(cluster, "sessions", GROUP, "workloadcredentials", expected=False)
-        await _wait_for_service_account_get(cluster, "sessions", "", "serviceaccounts", expected=True)
         check_subscription = await _subscription_probe(cluster, running)
         await check_subscription()
         # Roll PolicyService with the Session already running. Keep the baseline grants for the
@@ -477,6 +476,7 @@ async def live_session_continues_after_the_reader_roll(
                 "after-egress-settings-restore", "Read the marker after restoring the Egress Pod template."
             )
             await _wait_for_service_account_get(cluster, "egress", GROUP, "workloadcredentials", expected=False)
+            await _wait_for_service_account_get(cluster, "llm-ingress", GROUP, "sandboxes", expected=False)
             # Replace and restore the standalone ingress Pod template with its PolicyService-only
             # settings. Check the effective reader permission so this works whether its legacy Role
             # has already been removed or not.

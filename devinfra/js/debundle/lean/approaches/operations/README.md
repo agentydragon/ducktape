@@ -746,6 +746,19 @@ message in parentheses. Rows without a resolved chunk (request files) carry
 only `module`, `publicName`, `binding`, `declaringUnits` and `readers`. All of
 this is diagnostics: it is computed after the refusal and never changes it.
 
+### Static spec-gap report
+
+A moved owner may not read a binding that stays in its chunk. The resolver's
+`--spec-gaps-out PATH` (Bazel: `spec_gaps_out`) finds such reads before any
+check runs, from its own reference census, for the selected view: every owner
+that reads a top-level binding declared by an unclaimed unit (`unclaimed`, a
+spec gap) or by an owner later in `import_order` (`later`, an order problem),
+and each run of unclaimed units between two units of one owner
+(`sandwiched`). It lists reads through names the chunk already exports too,
+which the check admits.
+`sandwiched` rows are hints, not errors: an owner need not be contiguous
+([non-contiguous modules stay supported](../../PLAN.md#contiguous-modules-are-not-a-requirement)).
+
 ### Renaming moved members
 
 With renames on, each accepted move's `members` entry becomes a
