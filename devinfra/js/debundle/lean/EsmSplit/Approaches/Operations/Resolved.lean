@@ -123,16 +123,13 @@ private partial def Tarjan.visit (succ : Nat → List Nat) (v : Nat) : StateM Ta
     set { t with stack := rest, onStack := scc.foldl (fun a w => a.set! w false) t.onStack,
                  out := t.out.push scc.mergeSort }
 
-/-- The steps of owners `[0, n)` in `import_order`, where owner `k` reads `reads k`.
-A step is a strongly connected component of the reads plus a reverse edge for each read
-of a later owner: that owner must exist when the reader moves, and must evaluate after it,
-so both move in one step. Each step follows the steps it reads; within one, owners keep
-`import_order`. -/
+/-- The steps of owners `[0, n)` in `import_order`, where owner `k` reads `reads k`: the
+strongly connected components of the reads, so only owners in an import cycle move together.
+Each step follows the steps it reads (an owner read from a later position moves first and
+DFS evaluates it first); within one, owners keep `import_order`. -/
 def stepOrder (n : Nat) (reads : Nat → List Nat) : List (List Nat) :=
   let reads := (Array.range n).map reads
-  let later := reads.zipIdx.foldl (init := Array.replicate n []) fun acc (js, k) =>
-    js.foldl (init := acc) fun acc j => if k < j then acc.modify j (k :: ·) else acc
-  let succ (k : Nat) := reads[k]! ++ later[k]!
+  let succ (k : Nat) := reads[k]!
   let init : Tarjan := { index := .replicate n none, low := .replicate n 0, onStack := .replicate n false }
   let visitAll : StateM Tarjan Unit := (List.range n).forM fun v => do
     let t ← get

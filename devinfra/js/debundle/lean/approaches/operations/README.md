@@ -728,11 +728,11 @@ reads the graph as usual, then converts each chunk before any move runs:
 - **Moves.** One move per owner, in `import_order`, from the chunk to
   `<chunk dir>/<chunk ID>/<owner>.mjs`. `--exclude CHUNK::OWNER` leaves an
   owner's units in the chunk.
-- **Steps.** An owner that reads a later owner moves in one step with it, and
-  so does every owner in an import cycle with them: a step is a strongly
-  connected component of the reads, with each read of a later owner also
-  linked back. Every other owner is a step of its own. Steps are ordered so
-  that each follows the steps it reads, earlier `import_order` first.
+- **Steps.** Owners in an import cycle (a strongly connected component of
+  the reads) move in one step; every other owner is a step of its own. Steps
+  are ordered so that each follows the steps it reads, earlier `import_order`
+  first: an owner read from an earlier position moves first, and DFS
+  evaluates it first, as without declared lists.
 - **Import lists.** Each move [declares](#import-order) its target's import
   list. The spec's `imports:` (the export's `module_imports`) is used as
   written: `module:` entries name targets of the same chunk, `chunk:` entries
@@ -742,10 +742,9 @@ reads the graph as usual, then converts each chunk before any move runs:
   that its units use, the other moved owners it reads (in `import_order`), and
   the chunk itself for a back edge. Each step also declares the chunk's list:
   its own imports, then the moved steps in order, each as its last owner
-  first. DFS then evaluates each step's owners in `import_order` and the steps
-  in step order ([plan](plans/lazy_cycles.md)); an owner between two owners of
-  a step in `import_order` may evaluate before or after the whole step. The
-  schedule check decides whether that order preserves the source's behavior.
+  first. DFS then evaluates the steps in step order and each step's owners in
+  `import_order` ([plan](plans/lazy_cycles.md)). The schedule check decides
+  whether that order preserves the source's behavior.
 
 The steps form one [batch](#batches); `--sequential` checks each step as its
 own operation instead. The verdict carries the converted `moves` (chunk,
