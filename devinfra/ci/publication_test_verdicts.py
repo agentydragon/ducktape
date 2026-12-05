@@ -220,14 +220,14 @@ def verify(
         return TestEvidence(problem=problem)
     if not invocation.finished:
         return TestEvidence(problem="test invocation has no terminal BuildFinished event")
-    failures = frozenset(
-        summary.label for summary in invocation.test_summaries if summary.status in _REPEATABLE_FAILURES
-    )
-    if not invocation.successful:
-        return TestEvidence(
-            problem="test invocation has no successful terminal BuildFinished event", failed_labels=failures
-        )
     summaries: dict[str, list[TestSummary]] = defaultdict(list)
     for summary in invocation.test_summaries:
         summaries[summary.label].append(summary)
-    return TestEvidence(problem=None, summaries=summaries, failed_labels=failures)
+    failures = frozenset(
+        summary.label for summary in invocation.test_summaries if summary.status in _REPEATABLE_FAILURES
+    )
+    return TestEvidence(
+        problem=None if invocation.successful else "test invocation has no successful terminal BuildFinished event",
+        summaries=summaries,
+        failed_labels=failures,
+    )

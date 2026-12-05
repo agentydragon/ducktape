@@ -29,7 +29,15 @@ from github.GithubException import GithubException, UnknownObjectException
 from github.Repository import Repository
 
 from devinfra.ci.artifacts import REPO, Artifact, Pin, Sources, release_asset_url, sources_path, url_sha256
-from devinfra.ci.pin_publication import desired_tags, job_attempts, publication_source, read_build, source_configuration
+from devinfra.ci.pin_publication import (
+    desired_tags,
+    failed_pin_tests,
+    job_attempts,
+    publication_source,
+    read_build,
+    read_pin_test_evidence,
+    source_configuration,
+)
 
 # gazelle:include_dep @pypi//httpx
 
@@ -105,6 +113,13 @@ def plan_sync(repo: Repository, devel_sha: str, sources: Sources) -> PinUpdate |
         successful_jobs=successful_jobs,
         read=read_build,
     )
+    tests = None
+    if normal_attempt and any(release.tests and release.pkg in tags for release in releases):
+        tests = read_pin_test_evidence(
+            source_commit=source_commit, run_id=str(run.id), attempt=normal_attempt, rbe_image=config.rbe_image
+        )
+        if tests.problem and not tests.summaries:
+            print(f"Using build-based pin selection for {source_commit} ({tests.problem})")
     candidates: dict[str, Pin] = {}
     for release in releases:
         if not (tag := tags.get(release.pkg)):
@@ -112,6 +127,9 @@ def plan_sync(repo: Repository, devel_sha: str, sources: Sources) -> PinUpdate |
             continue
         owned = artifacts_by_release.get(release.pkg)
         if not owned:
+            continue
+        if tests is not None and (failures := failed_pin_tests(tests, release.tests)):
+            print(f"{release.pkg}: retaining pins because {', '.join(failures)} failed in bazel-ci on {source_commit}")
             continue
         try:
             published = repo.get_release(tag)

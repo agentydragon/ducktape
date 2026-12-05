@@ -11,8 +11,9 @@ import pytest
 import pytest_bazel
 from github.GithubException import UnknownObjectException
 
+from devinfra.buildbuddy.ci.bes import Invocation, TestSummary
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
-from devinfra.ci import sync_pins
+from devinfra.ci import pin_publication, sync_pins
 from devinfra.ci.artifacts import Artifact, Pin, Sources, release_asset_url
 from devinfra.ci.pin_publication import Configuration
 from devinfra.ci.pin_publication_test_support import SOURCE, normal, output, release as release_row, run
@@ -21,6 +22,7 @@ from devinfra.ci.release_content_hash import content_tag
 from devinfra.ci.sync_pins import missing_wheel_imports
 
 BUILD = str(invocation_id(run_id="200", attempt="1", role="build"))
+TEST = str(invocation_id(run_id="200", attempt="1", role="test"))
 
 
 def _wheel(files: dict[str, str]) -> bytes:
@@ -139,12 +141,22 @@ HASH = base64.b64encode(hashlib.sha256(b"stamped asset").digest()).decode()
 def _configure(monkeypatch, tmp_path, filenames, selected):
     jobs = [SimpleNamespace(name="bazel-ci / Test & Build", status="completed", conclusion="success", run_attempt=1)]
     current = run(jobs=lambda **_: jobs)
+    test_invocations: dict[str, Invocation] = {}
+    test_reads: list[str] = []
     repo = SimpleNamespace(
         get_branch=lambda _: SimpleNamespace(commit=SimpleNamespace(sha=SOURCE)),
         get_workflow=lambda _: SimpleNamespace(get_runs=lambda **_: [current]),
         get_release=lambda tag: next(r for r in selected.values() if r.tag_name == tag),
         get_commit=lambda _: SimpleNamespace(commit=SimpleNamespace(message="ordinary commit"), parents=[]),
+        test_invocations=test_invocations,
+        test_reads=test_reads,
     )
+
+    def read_test(identifier: str, *, timeout: float) -> Invocation:
+        test_reads.append(identifier)
+        return test_invocations[identifier]
+
+    monkeypatch.setattr(pin_publication.bes, "read", read_test)
     for name, published in selected.items():
         published.raw_data = {
             "assets": [{"name": filenames[name], "digest": "sha256:" + hashlib.sha256(b"stamped asset").hexdigest()}]
@@ -162,6 +174,137 @@ def _configure(monkeypatch, tmp_path, filenames, selected):
     monkeypatch.setenv("GH_TOKEN", "test-token")
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "github-output"))
     return repo, current
+
+
+@pytest.mark.parametrize(
+    ("selector", "label", "test_state", "hold"),
+    [
+        ("//pkg:test", "//pkg:test", "FAILED", True),
+        ("//pkg/...", "//pkg:test", "TIMEOUT", True),
+        ("//other/... //pkg/...", "//pkg/sub:test", "FAILED_TO_BUILD", True),
+        ("//pkg/...", "//pkg_extra:test", "FAILED", False),
+        ("//pkg/...", "@@external//pkg:test", "FAILED", False),
+        ("@@//pkg/...", "@//pkg:test", "FAILED", True),
+        ("@external//pkg/...", "@external//pkg/sub:test", "FAILED", True),
+        ("@external//pkg/...", "@@external//pkg/sub:test", "FAILED", False),
+        ("//pkg/... //other:all", "//pkg:test", "FAILED", False),
+        ("//pkg/...", "//pkg:test", "REMOTE_FAILURE", False),
+        ("//pkg/...", "//pkg:test", "conflicting", False),
+        ("//pkg/...", "//pkg:test", "missing configuration", False),
+        ("//pkg/...", "//pkg:test", "missing", False),
+        ("//pkg/...", "//pkg:test", "wrong source", False),
+        ("//pkg/...", "//pkg:test", "wrong options", False),
+        ("//pkg/...", "//pkg:test", "unfinished", False),
+        ("//pkg/...", "//pkg:test", "inconsistent success", False),
+        ("//pkg/... -//pkg:test", "//pkg:test", "FAILED", False),
+        ("//pkg/...", "//pkg:test", "cache retry failed", True),
+        ("//pkg/...", "//pkg:test", "cache retry passed", False),
+        ("//pkg/...", "//pkg:test", "cache retry missing", False),
+    ],
+)
+def test_existing_release_promotion_uses_only_confirmed_test_failures_from_the_selected_job(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, selector: str, label: str, test_state: str, hold: bool
+) -> None:
+    names = {"bbr": "bbr.whl", "other": "other.whl"}
+    published = {
+        name: SimpleNamespace(
+            tag_name=content_tag(name, "a" * 64), target_commitish="feature-origin", draft=False, prerelease=False
+        )
+        for name in names
+    }
+    repo, selected = _configure(monkeypatch, tmp_path, names, published)
+    # The pending tip uses an ancestor's completed push. A partial rerun carries
+    # the ancestor's attempt-1 Bazel job while replacing other jobs in attempt 2.
+    tip = "3" * 40
+    pending = run(tip, 201, status="queued")
+    selected.run_attempt = 2
+    selected.conclusion = "failure"
+    selected.jobs()[0].conclusion = "failure"
+    repo.get_branch = lambda _: SimpleNamespace(commit=SimpleNamespace(sha=tip))
+    repo.get_workflow = lambda _: SimpleNamespace(
+        get_runs=lambda **kwargs: [pending] if kwargs["head_sha"] == tip else [selected]
+    )
+    repo.get_commit = lambda _: SimpleNamespace(
+        commit=SimpleNamespace(message="ordinary source"), parents=[SimpleNamespace(sha=SOURCE)]
+    )
+    monkeypatch.setenv("GITHUB_SHA", tip)
+    monkeypatch.setenv("GITHUB_RUN_ID", "300")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "4")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    lookups: list[str] = []
+
+    def lookup(tag: str) -> SimpleNamespace:
+        lookups.append(tag)
+        return next(r for r in published.values() if r.tag_name == tag)
+
+    repo.get_release = lookup
+    repo.configuration = dataclasses.replace(
+        repo.configuration,
+        releases=[
+            dataclasses.replace(
+                release_row(name, targets=f"//pkg:{name}", filenames=filename),
+                tests=selector if name == "bbr" else "//unrelated/...",
+            )
+            for name, filename in names.items()
+        ],
+    )
+    build = dataclasses.replace(
+        normal([output(f"//pkg:{name}", filename) for name, filename in names.items()]), successful=False
+    )
+    monkeypatch.setattr(sync_pins, "read_build", {BUILD: build}.get)
+    status = test_state if test_state in {"FAILED", "TIMEOUT", "FAILED_TO_BUILD", "REMOTE_FAILURE"} else "FAILED"
+    summary = TestSummary(label=label, configuration_id="cfg", status=status)
+    assert build.explicit_cmd_line is not None
+    test = dataclasses.replace(
+        build,
+        outputs=[],
+        invocation_id=TEST,
+        command="test",
+        explicit_cmd_line=(*build.explicit_cmd_line[:-1], f"--invocation_id={TEST}", "//..."),
+        exit_code_name="TESTS_FAILED",
+        test_summaries=[summary],
+    )
+    if test_state == "conflicting":
+        test = dataclasses.replace(test, test_summaries=[summary, dataclasses.replace(summary, status="PASSED")])
+    elif test_state == "missing configuration":
+        test = dataclasses.replace(test, test_summaries=[dataclasses.replace(summary, configuration_id="")])
+    elif test_state == "wrong source":
+        test = dataclasses.replace(test, commit_sha=tip)
+    elif test_state == "wrong options":
+        test = dataclasses.replace(test, explicit_cmd_line=("--config=local",))
+    elif test_state == "unfinished":
+        test = dataclasses.replace(test, finished=False)
+    elif test_state == "inconsistent success":
+        test = dataclasses.replace(test, successful=True, exit_code_name="SUCCESS")
+    elif test_state.startswith("cache retry"):
+        test = dataclasses.replace(test, parent_invocation_id="runner", exit_code_name="REMOTE_CACHE_EVICTED")
+        repo.test_invocations["runner"] = Invocation(
+            outputs=[], invocation_id="runner", finished=True, child_invocation_ids=(TEST, "retry")
+        )
+        if test_state != "cache retry missing":
+            passed = test_state == "cache retry passed"
+            repo.test_invocations["retry"] = dataclasses.replace(
+                test,
+                invocation_id="retry",
+                exit_code_name="SUCCESS" if passed else "TESTS_FAILED",
+                successful=passed,
+                test_summaries=[dataclasses.replace(summary, status="PASSED")] if passed else [summary],
+            )
+    if test_state != "missing":
+        repo.test_invocations[TEST] = test
+    source = tmp_path / "pins.json"
+    old = {
+        name: Pin(url=release_asset_url(content_tag(name, "b" * 64), file), sha256=HASH) for name, file in names.items()
+    }
+    source.write_text(Sources(pins=old).model_dump_json())
+
+    sync_pins.main(["--source-commit", tip])
+
+    pins = Sources.model_validate_json(source.read_text()).pins
+    assert pins["bbr"].url == (old["bbr"].url if hold else release_asset_url(published["bbr"].tag_name, names["bbr"]))
+    assert pins["other"].url == release_asset_url(published["other"].tag_name, names["other"])
+    assert lookups == ([published["other"].tag_name] if hold else [published[name].tag_name for name in names])
+    assert repo.test_reads == ([TEST, "runner", "retry"] if test_state.startswith("cache retry") else [TEST])
 
 
 @pytest.mark.parametrize("overall_success", [True, False])

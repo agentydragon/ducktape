@@ -21,12 +21,12 @@ class PublicationEvidence:
     tests: TestEvidence
 
 
-def _final_test_invocation(initial_id: str, read_invocation: Callable[[str], Invocation]) -> Invocation:
+def final_test_invocation(initial_id: str, read_invocation: Callable[[str], Invocation]) -> Invocation:
     """Follow cache retries within the original command's structured runner lineage.
 
     Bazel changes Started.uuid on a cache retry while retaining the original
     --invocation_id option. The runner records child configuration in start order.
-    Missing or contradictory lineage retains the publication job's test gate.
+    Missing or contradictory lineage cannot supply a test verdict.
     """
     initial = read_invocation(initial_id)
     if not initial.successful and initial.exit_code_name is None:
@@ -103,7 +103,7 @@ def load(
     tests = readable.get(test_invocation_id)
     if tests is not None:
         try:
-            tests = _final_test_invocation(test_invocation_id, read_invocation)
+            tests = final_test_invocation(test_invocation_id, read_invocation)
         except (BuildBuddyError, KeyError, TypeError, ValueError, IndexError) as error:
             print(
                 f"::warning::could not resolve final bazel-ci test attempt ({error}); retaining test gates",

@@ -14,10 +14,12 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
+from devinfra.bazel.workspace import BazelLabel, BazelTargetPattern, target_pattern_matches, try_parse_target_pattern
 from devinfra.buildbuddy.ci import bes
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
 from devinfra.ci.artifacts import Artifact, parse_artifacts
-from devinfra.ci.publication_test_verdicts import rbe_image_from_json
+from devinfra.ci.publication_evidence import final_test_invocation
+from devinfra.ci.publication_test_verdicts import TestEvidence, rbe_image_from_json, verify
 from devinfra.ci.release_assets import Release, parse_releases, resolve_asset_output
 from devinfra.ci.release_content_hash import content_tag, release_content_hash_from_digests
 
@@ -265,3 +267,46 @@ def read_build(identity: str) -> bes.Invocation | None:
         # Do not log the backend error: it can carry private invocation details.
         print("Build evidence unavailable; retaining affected pins")
         return None
+
+
+def read_pin_test_evidence(*, source_commit: str, run_id: str, attempt: str, rbe_image: str) -> TestEvidence:
+    """Read the Bazel job from the selected trusted push, including any cache retry."""
+    identity = str(invocation_id(run_id=run_id, attempt=attempt, role="test"))
+    try:
+        tests = final_test_invocation(identity, lambda identifier: bes.read(identifier, timeout=45))
+    except (bes.BuildBuddyError, KeyError, TypeError, ValueError, IndexError) as error:
+        # The backend error can carry private invocation details.
+        return TestEvidence(problem=f"BuildBuddy test evidence unavailable ({type(error).__name__})")
+    return verify(
+        tests if tests.invocation_id else None,
+        invocation_id_value=identity,
+        source_commit=source_commit,
+        current_commit=source_commit,
+        run_id=run_id,
+        run_attempt=attempt,
+        event_name="push",
+        rbe_image=rbe_image,
+    )
+
+
+def failed_pin_tests(tests: TestEvidence, selector: str) -> list[str]:
+    """Return confirmed failures selected by explicit labels or recursive package patterns."""
+    # A failed summary contradicts a successful full-workspace test command.
+    if tests.problem is None or not tests.failed_labels:
+        return []
+    patterns: list[BazelTargetPattern] = []
+    for value in selector.split():
+        pattern = try_parse_target_pattern(value)
+        if pattern is None:
+            # An unsupported selector, such as an exclusion, can change the selected tests.
+            return []
+        patterns.append(pattern)
+    failures = []
+    for label in sorted(tests.failed_labels):
+        summaries = tests.summaries[label]
+        if len(summaries) != 1 or not summaries[0].configuration_id:
+            continue
+        parsed = BazelLabel.try_parse(label)
+        if parsed is not None and any(target_pattern_matches(pattern, parsed) for pattern in patterns):
+            failures.append(label)
+    return failures
