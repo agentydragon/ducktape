@@ -5,6 +5,7 @@ go_library(
     name = "native_lib",
     srcs = [
         "bazel_bases.go",
+        "clone_recovery.go",
         "foreign_clones.go",
         "git.go",
         "git_patches.go",

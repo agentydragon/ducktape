@@ -73,12 +73,16 @@ func newReport(out, progress io.Writer, prune, showAll, sizes bool, locations []
 	return report
 }
 
-func (r *baseReport) openLog(home string) (*os.File, error) {
+func stateDirectory(home string) string {
 	state := os.Getenv("XDG_STATE_HOME")
 	if state == "" {
 		state = filepath.Join(home, ".local", "state")
 	}
-	dir := filepath.Join(state, "workspace-gc")
+	return filepath.Join(state, "workspace-gc")
+}
+
+func (r *baseReport) openLog(home string) (*os.File, error) {
+	dir := stateDirectory(home)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}

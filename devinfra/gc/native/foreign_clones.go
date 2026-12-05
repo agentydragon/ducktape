@@ -411,6 +411,11 @@ type cloneRemovalJob struct {
 }
 
 func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktree, plan gitPlan, events chan<- any) {
+	source := trees[0].path
+	detached, receiptErr := loadDetachedClones(plan.cloneRecoveryDir, source)
+	if receiptErr != nil {
+		events <- gitProblem{receiptErr, false}
+	}
 	clones, err := discoverForeignClones(ctx, repo, trees, plan.cloneBases)
 	if err != nil && ctx.Err() == nil {
 		events <- gitProblem{err, false}
@@ -418,15 +423,35 @@ func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktr
 	if ctx.Err() != nil {
 		return
 	}
-	inventory := gitInventory{kind: gitForeignClones, total: len(clones)}
+	inventory := gitInventory{kind: gitForeignClones, total: len(clones) + len(detached)}
 	if plan.deleteForeignClones {
-		paths := make([]string, 0, len(clones))
+		paths := make([]string, 0, inventory.total)
 		for _, clone := range clones {
 			paths = append(paths, clone.root)
+		}
+		for _, clone := range detached {
+			paths = append(paths, clone.Quarantine)
 		}
 		inventory.filesystems = measureFilesystems(paths)
 	}
 	events <- inventory
+	var recovery sync.WaitGroup
+	defer recovery.Wait()
+	recovery.Go(func() {
+		for _, clone := range detached {
+			if ctx.Err() != nil {
+				return
+			}
+			finding := gitFinding{gitForeignClones, clone.Quarantine, candidate, "detached by a previous workspace-gc run"}
+			events <- finding
+			if plan.deleteForeignClones {
+				finished := repo.startRemoval()
+				err := clone.recover(ctx)
+				finished()
+				events <- gitRemoval(finding, err)
+			}
+		}
+	})
 	var deletes chan cloneRemovalJob
 	if plan.deleteForeignClones {
 		deletes = make(chan cloneRemovalJob, len(clones))
@@ -435,7 +460,7 @@ func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktr
 			defer close(done)
 			for job := range deletes {
 				if ctx.Err() == nil {
-					removeForeignClone(ctx, repo, job, events)
+					removeForeignClone(ctx, repo, job, plan.cloneRecoveryDir, source, events)
 				}
 			}
 		}()
@@ -484,8 +509,8 @@ func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktr
 	_ = scans.Wait()
 }
 
-func removeForeignClone(ctx context.Context, repo gitRepository, job cloneRemovalJob, events chan<- any) {
-	outcome := gitRemoval(job.finding, job.clone.remove(ctx, repo, job.snapshot, job.prs))
+func removeForeignClone(ctx context.Context, repo gitRepository, job cloneRemovalJob, recoveryDir, source string, events chan<- any) {
+	outcome := gitRemoval(job.finding, job.clone.remove(ctx, repo, job.snapshot, job.prs, recoveryDir, source))
 	events <- outcome
 	if outcome.status == removed {
 		for _, base := range job.clone.bases {
@@ -541,7 +566,7 @@ func (c foreignClone) revalidate(ctx context.Context, source gitRepository, orig
 	return nil
 }
 
-func (c foreignClone) remove(ctx context.Context, source gitRepository, original cloneSnapshot, prs map[string][]pullRequest) error {
+func (c foreignClone) remove(ctx context.Context, source gitRepository, original cloneSnapshot, prs map[string][]pullRequest, recoveryDir, sourceRoot string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -582,9 +607,9 @@ func (c foreignClone) remove(ctx context.Context, source gitRepository, original
 		}
 	}
 
-	// Move the confirmed clone into a private sibling before any recursive
-	// deletion. A failed erase leaves its remaining contents there for review.
-	quarantine, err := os.MkdirTemp(parent.Name(), ".workspace-gc-clone-")
+	// Keep the recovery lock across the rename and erase. A second invocation
+	// can see the receipt as soon as it is published.
+	quarantine, err := os.MkdirTemp(parent.Name(), cloneTrashPrefix)
 	if err != nil {
 		return err
 	}
@@ -594,31 +619,55 @@ func (c foreignClone) remove(ctx context.Context, source gitRepository, original
 		return err
 	}
 	defer trash.Close()
+	retain := false
+	defer func() {
+		if !retain {
+			_ = os.Remove(quarantine)
+		}
+	}()
+	if err := unix.Flock(int(trash.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return err
+	}
+	var trashStat unix.Stat_t
+	if err := unix.Fstat(int(trash.Fd()), &trashStat); err != nil {
+		return err
+	}
 	name := filepath.Base(c.root)
 	current, err := statAt(parent, name)
 	if err != nil || fileIdentity(current) != original.members[0].id {
-		_ = os.Remove(quarantine)
 		return gitSkip("clone directory changed before removal")
 	}
+	record := cloneReceipt{
+		Source: sourceRoot, Original: c.root, Quarantine: quarantine,
+		Directory: fileIdentity(trashStat), Payload: original.members[0].id,
+	}
+	receiptPath, err := saveCloneReceipt(recoveryDir, record)
+	if err != nil {
+		return fmt.Errorf("record clone quarantine: %w", err)
+	}
+	defer func() {
+		if !retain {
+			_ = removeCloneReceipt(receiptPath)
+		}
+	}()
 	if err := ctx.Err(); err != nil {
-		_ = os.Remove(quarantine)
 		return err
 	}
 	if err := unix.Renameat2(int(parent.Fd()), name, int(trash.Fd()), trashPayload, unix.RENAME_NOREPLACE); err != nil {
-		_ = os.Remove(quarantine)
 		return err
 	}
+	retain = true
 	payload, err := statAt(trash, trashPayload)
 	if err != nil || fileIdentity(payload) != original.members[0].id {
 		if err := unix.Renameat2(int(trash.Fd()), trashPayload, int(parent.Fd()), name, unix.RENAME_NOREPLACE); err != nil {
 			return fmt.Errorf("clone changed during detach and could not be restored from %q: %w", quarantine, err)
 		}
-		_ = os.Remove(quarantine)
+		retain = false
 		return gitSkip("clone changed during detach")
 	}
-	// Like git worktree remove, finish the in-flight mutation on Ctrl-C.
-	if err := eraseEntry(context.WithoutCancel(ctx), trash, trashPayload); err != nil {
-		return fmt.Errorf("cannot finish deleting detached clone at %q: %w", quarantine, err)
+	detached := detachedClone{record, receiptPath}
+	if err := detached.erase(ctx, trash); err != nil {
+		return cloneErasePending{fmt.Errorf("detached clone at %q: %w", quarantine, err)}
 	}
-	return os.Remove(quarantine)
+	return nil
 }
