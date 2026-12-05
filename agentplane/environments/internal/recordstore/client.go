@@ -23,7 +23,8 @@ const patchConflictRetries = 5
 //
 // Each recorded Sandbox has an anchor: a Sandbox custom resource of the same name and UID, which Create makes first
 // so the API server assigns the UID, and which owns the Sandbox's Kubernetes objects. The anchor keeps the spec it
-// was created with; only the row changes after that. RemoveAnchor deletes it once no row has its name.
+// was created with; only the row changes after that. RemoveAnchor deletes it once no row has its name and nothing
+// holds it.
 //
 // Sandbox writes take merge patches only, and no write options.
 type Client struct {
@@ -109,8 +110,9 @@ func (c Client) Status() client.SubResourceWriter {
 	return statusWriter{SubResourceWriter: c.Client.Status(), client: c}
 }
 
-// RemoveAnchor deletes the named anchor, removing its finalizers first, unless a Sandbox of that name is recorded. A
-// create holds the name until its row commits, so the anchor of a create under way stays.
+// RemoveAnchor deletes the named anchor unless a Sandbox of that name is recorded. A create holds the name until its
+// row commits, so the anchor of a create under way stays. An anchor with finalizers is an error: whoever holds it has
+// not let go of the objects it owns, which go when it does.
 func (c Client) RemoveAnchor(ctx context.Context, name types.NamespacedName) error {
 	return c.Store.Unrecorded(ctx, name, func(ctx context.Context) error {
 		var anchor sandboxapi.Sandbox
@@ -118,10 +120,7 @@ func (c Client) RemoveAnchor(ctx context.Context, name types.NamespacedName) err
 			return client.IgnoreNotFound(err)
 		}
 		if len(anchor.Finalizers) > 0 {
-			anchor.Finalizers = nil
-			if err := c.Client.Update(ctx, &anchor); err != nil {
-				return client.IgnoreNotFound(err)
-			}
+			return fmt.Errorf("Sandbox %s has no record, but its anchor %s has finalizers %v", name, anchor.UID, anchor.Finalizers)
 		}
 		return client.IgnoreNotFound(c.Client.Delete(ctx, &anchor, client.Preconditions{UID: &anchor.UID}))
 	})

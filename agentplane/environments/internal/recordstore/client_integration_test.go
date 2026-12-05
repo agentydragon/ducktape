@@ -117,6 +117,14 @@ func TestClientKeepsSandboxesInRowsUnderTheirAnchors(t *testing.T) {
 	if err := records.Update(ctx, sandbox); err != nil {
 		t.Fatal(err)
 	}
+	if err := records.RemoveAnchor(ctx, client.ObjectKeyFromObject(sandbox)); err == nil {
+		t.Fatal("removed an anchor whose finalizer holds it")
+	}
+	held := anchorOf(sandbox)
+	held.Finalizers = nil
+	if err := objects.Update(ctx, held); err != nil {
+		t.Fatal(err)
+	}
 	if err := records.RemoveAnchor(ctx, client.ObjectKeyFromObject(sandbox)); err != nil {
 		t.Fatal(err)
 	}
