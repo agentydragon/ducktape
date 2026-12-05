@@ -334,7 +334,7 @@ before treating it as ongoing analysis.
 ## Solver build
 
 The debundler links OR-Tools' CP-SAT for selector assignment, so its binary is
-the action's only tool. The solver library, `//devinfra/js/debundle:ortools_cp_solver`,
+the action's only tool. The solver library, `//devinfra/js/debundle/selectors/resolution:ortools_cp_solver`,
 is always built with `--compilation_mode=opt`: `optimized_cc_library.bzl` applies
 a configuration transition to it and its whole dependency subtree (OR-Tools,
 protobuf, Abseil), because `NDEBUG`-dependent inline code must not mix across the

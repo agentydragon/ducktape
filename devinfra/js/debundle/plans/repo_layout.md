@@ -23,12 +23,12 @@ Nothing outside `rust_pipeline/` depends on it. Enforced by Bazel `visibility`: 
 
 ## Order
 
-1. **Dependency cuts.** `//devinfra/js/debundle:debundle_resolve_placement` stops reaching analysis code. Paths found via `bbr query 'somepath(...)'`:
+1. **Dependency cuts.** `//devinfra/js/debundle/resolver:debundle_resolve_placement` stops reaching analysis code. Paths found via `bbr query 'somepath(...)'`:
    - `selector_resolve → analysis_domain → inference` (`StatementKind`): #22068.
    - `:resolved_placement → :ownership_subset → :spec_resolution → analysis_vocabulary → {saved_purity,analysis_projection_wire}_proto` (`KnownEffect`): #22065.
    - `:resolved_placement → :prepare_chunks → :program_analysis → analysis_domain`: resolver needs only entry ASTs, not the `ChunkAnalysisReport` manifest; give it a manifest-free entry path.
 
-   Check: `bbr query 'deps(//devinfra/js/debundle:debundle_resolve_placement) intersect //devinfra/js/debundle/...'` lists no `rust_pipeline/` member.
+   Check: `bbr query 'deps(//devinfra/js/debundle/resolver:debundle_resolve_placement) intersect //devinfra/js/debundle/...'` lists no `rust_pipeline/` member.
 
 2. **Relational selectors + `selectors/resolution:source_unit_census` removed** (#22057 and follow-ups). Census is the last `selector_resolve → analysis_domain` edge.
 3. **The move.** After in-flight debundle PRs land. Membership derived, not hand-listed: `rust_pipeline/` = `//devinfra/js/debundle/...` minus `deps()` of the surviving roots (`debundle_resolve_placement`, `lean/...`, `selectors/...`, `excalidraw/...`, their tests) minus the top-level docs. Move + `visibility` in one PR; update docs, skills and `AGENTS.md` paths in the same PR.

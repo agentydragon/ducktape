@@ -88,7 +88,7 @@ deferral, already a loop) → per-entity unique place → post-hoc collision che
   (Ducktape rule attrs; gaffer passes none). Gaffer impact only if a spec
   regresses — rerun P1 on gaffer `main` first.
 - **P4** Delete the CP-SAT backend: `selector_ortools_cpsat_*`,
-  `ortools_cpsat_ffi.rs`, `//devinfra/js/debundle:ortools_cp_solver`,
+  `ortools_cpsat_ffi.rs`, `//devinfra/js/debundle/selectors/resolution:ortools_cp_solver`,
   `DUCKTAPE_DEBUNDLE_ORTOOLS_CPSAT_*`, `undecided`, the `@or-tools` module dep
   and its `pybind11_abseil` workaround in root `MODULE.bazel` (check other
   consumers first). Gate: P1 outcomes and canonical placements identical
