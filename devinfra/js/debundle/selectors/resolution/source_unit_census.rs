@@ -2,9 +2,9 @@
 //! what it declares and which of the chunk's top-level bindings it names.
 //!
 //! TODO(option C, <devinfra/js/debundle/TODO.md> § Selector reference census):
-//! retire the reference census once `cross_ref` and `intrinsic_alias` are gone.
+//! `referenced` now feeds only the static spec-gap report; retire it there.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use analysis_domain::item_views::{
     StatementKind, classify_item, collect_declared_names, top_level_item_views,
@@ -166,16 +166,4 @@ impl Visit for NamedBindings {
 
     impl_lazy_callable_visits!();
     impl_lazy_class_visits!();
-}
-
-/// The first unit, in source order, declaring each top-level binding. A
-/// repeated `var` is one binding with several declaration sites.
-pub fn first_declaring_units(census: &[SourceUnit]) -> BTreeMap<&Id, SourceUnitOrdinal> {
-    let mut first = BTreeMap::new();
-    for unit in census {
-        for binding in &unit.declared {
-            first.entry(binding).or_insert(unit.ordinal);
-        }
-    }
-    first
 }

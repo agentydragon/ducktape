@@ -8,7 +8,7 @@ use selector_resolve::{
 use source_identity::SourceUnitOrdinal;
 use source_match::{ParsedSourceMatchSelector, SelectorField};
 use spec::annotations::AnonymousStatementSelector;
-use spec::member_selectors::{BindingSelector, CrossRefSelector, MemberSelectorSpec};
+use spec::member_selectors::{BindingSelector, MemberSelectorSpec, ReadsMemberSelector};
 use spec::{BindingSourceKind, SourceMatchIdentifierMode};
 
 const SOURCE: &str = r#"const anchor = {x: 1};
@@ -46,6 +46,17 @@ fn source_match_member(export_name: &str, binding: &str, match_source: &str) -> 
             )
             .expect("test selector parses"),
         ),
+    }
+}
+
+fn reads_x_of_member(export_name: &str, object: &str) -> Member {
+    Member {
+        export_name: export_name.to_string(),
+        selector: MemberSelector::Authored(MemberSelectorSpec::ReadsMember(ReadsMemberSelector {
+            member: "x".to_string(),
+            object: Some(object.to_string()),
+            kind: Some(BindingSourceKind::VariableDeclarator),
+        })),
     }
 }
 
@@ -260,7 +271,7 @@ fn anonymous_source_match_obeys_occupied_units() {
 
 #[test]
 fn relational_overlay_uses_a_frozen_source_unit_anchor() {
-    let source = "const anchor = 1; const first = anchor + 1; const second = anchor + 2; console.log(first, second);";
+    let source = "const anchor = { x: 1 }; const first = anchor.x + 1; const second = anchor.x + 2; console.log(first, second);";
     with_source(source, |chunk| {
         let base = [module(
             "anchor-owner",
@@ -269,15 +280,7 @@ fn relational_overlay_uses_a_frozen_source_unit_anchor() {
         let anchors = frozen_anchors(chunk, &base);
         let overlay = [module(
             "new-owner",
-            vec![Member {
-                export_name: "Consumer".to_string(),
-                selector: MemberSelector::Authored(MemberSelectorSpec::CrossRef(
-                    CrossRefSelector {
-                        references: "anchor".to_string(),
-                        kind: Some(BindingSourceKind::VariableDeclarator),
-                    },
-                )),
-            }],
+            vec![reads_x_of_member("Consumer", "anchor")],
         )];
         let placement = chunk
             .resolve_placement(
@@ -339,15 +342,7 @@ fn import_anchor_rejects_relational_use_without_a_source_unit() {
             .unwrap();
         let overlay = [module(
             "new-owner",
-            vec![Member {
-                export_name: "Consumer".to_string(),
-                selector: MemberSelector::Authored(MemberSelectorSpec::CrossRef(
-                    CrossRefSelector {
-                        references: "Anchor".to_string(),
-                        kind: Some(BindingSourceKind::VariableDeclarator),
-                    },
-                )),
-            }],
+            vec![reads_x_of_member("Consumer", "Anchor")],
         )];
         assert!(
             chunk
@@ -359,13 +354,18 @@ fn import_anchor_rejects_relational_use_without_a_source_unit() {
 
 #[test]
 fn repeated_declaration_anchor_uses_the_resolvers_canonical_first_site() {
-    let source = "var anchor = 0; var value = 1; var value = 2; const consumer = value;";
+    let source =
+        "var anchor = 0; var value = { x: 1 }; var value = { x: 2 }; const consumer = value.x;";
     with_source(source, |chunk| {
         let base = [
             module("anchor-owner", vec![binding_member("anchor", "anchor")]),
             module(
                 "repeated-owner",
-                vec![source_match_member("Repeated", "target", "var target = 2;")],
+                vec![source_match_member(
+                    "Repeated",
+                    "target",
+                    "var target = { x: 2 };",
+                )],
             ),
         ];
         let base_resolution = chunk.resolve(&base).unwrap();
@@ -378,15 +378,7 @@ fn repeated_declaration_anchor_uses_the_resolvers_canonical_first_site() {
             .unwrap();
         let overlay = [module(
             "new-owner",
-            vec![Member {
-                export_name: "Consumer".to_string(),
-                selector: MemberSelector::Authored(MemberSelectorSpec::CrossRef(
-                    CrossRefSelector {
-                        references: "Repeated".to_string(),
-                        kind: Some(BindingSourceKind::VariableDeclarator),
-                    },
-                )),
-            }],
+            vec![reads_x_of_member("Consumer", "Repeated")],
         )];
         let placement = chunk
             .resolve_placement(&overlay, &anchors, &BTreeSet::from([SourceUnitOrdinal(0)]))

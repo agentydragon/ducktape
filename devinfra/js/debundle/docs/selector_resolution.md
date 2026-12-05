@@ -126,9 +126,7 @@ The resolve is two halves, so `run` can do the first per chunk in parallel:
    chunk facts (`selector_ir_lowering`); candidates enter as one table of rows
    per entity. `all_different` spans every non-pin target of the chunk, with
    one representative per group, whichever module or tree it comes from.
-   Anchors of relational selectors resolve by export name within the chunk,
-   except `intrinsic_alias`'s `referenced_by`, which resolves within the
-   member's own module.
+   Anchors of relational selectors resolve by export name within the chunk.
    `FactDomains` (`selector_constraint_model_builder`) derives exactly the
    relation tables the program's atoms read.
 4. **Decision.** The program splits into groups of targets that interact: an
@@ -387,7 +385,7 @@ authoring specs in parallel produces several at once.
    `DerivedFactRequirements::from_program`, and its tables in `FactDomains` and
    `RelationSupportCache`.
 3. Prove it through `debundle-run` on a fixture whose chunk also exports and
-   uses the anchor, as the cases in <../e2e/cases/emission/cross_ref> do: real
+   uses the anchor, as the cases in <../e2e/cases/emission/reads_member> do: real
    graphs model `export { … }` and side-effect statements as source units that
    reference every binding they touch, which is the discriminating case bare
    fixtures miss.

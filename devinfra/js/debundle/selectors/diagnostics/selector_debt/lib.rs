@@ -434,10 +434,7 @@ impl<'a> DebtTally<'a> {
                         export_name: member.name.clone(),
                     });
                 }
-                MemberSelectorSpec::CrossRef(_)
-                | MemberSelectorSpec::ReadsMember(_)
-                | MemberSelectorSpec::MakesDecorateCall(_)
-                | MemberSelectorSpec::IntrinsicAlias(_) => {
+                MemberSelectorSpec::ReadsMember(_) | MemberSelectorSpec::MakesDecorateCall(_) => {
                     // Relational selectors are re-minify-proof by construction —
                     // each rides an invariant identity (anchor member, property
                     // name, decorated class, intrinsic method)

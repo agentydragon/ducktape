@@ -38,25 +38,16 @@ a second priority queue.
 
 ### Selector reference census
 
-Owner-requested (option C). `selector_resolve` keeps its own narrow census
-(`selectors/resolution/source_unit_census.rs`) only to feed `cross_ref` and
-`intrinsic_alias` the `SourceUnitReferencesBinding` facts.
-`//devinfra/js/debundle:source_unit_census_equivalence_test` holds it equal to
-the analysis collector's buckets while both exist.
+Owner-requested (option C). No selector reads references any more.
+`selectors/resolution/source_unit_census.rs` still computes each unit's
+`referenced` top-level bindings, and only the static spec-gap report
+(`spec_gaps.rs`, through `selector_ownership::UnitReferences`) reads them.
+`//devinfra/js/debundle:source_unit_census_equivalence_test` holds them equal
+to the analysis collector's buckets while both exist.
 
-- **Goal:** no reference census at all.
-- **Step 1:** pilot replacing `intrinsic_alias` (113 uses, all Tana web). All 66
-  esbuild decorator-helper copies have the shape
-  `var A = Object.defineProperty, B = Object.getOwnPropertyDescriptor, D = (n,e,t,r) => {…}; class X {…}`.
-  Replace their 2 `intrinsic_alias` + 1 `makes_decorate_call` entries with one
-  template spanning the `var` statement plus the adjacent decorated class.
-  Measure unique resolution, and how often the class does not directly follow
-  the helper.
-- **Step 2:** add an `AST_CONTAINS_BINDING(@Anchor)` template hole, computed by
-  the matcher without the census. Migrate the 66 `cross_ref` uses (Claude web
-  52, Tana web 10, Claude CLI 4), then delete `cross_ref`, `intrinsic_alias`
-  and the census.
-- **Done when** `selector_resolve` has no census and the equivalence test is
+- **Next:** feed the spec-gap report from the analysis collector or the
+  dependency graph, then drop `referenced` and its visitor.
+- **Done when** the census has no reference walk and the equivalence test is
   gone.
 
 ### Remaining dispatch order
@@ -710,8 +701,8 @@ reuse before removing raw YAML from graph export inputs.
   a documented reason, makes strict the only mode. Baseline (2026-12-04, PR
   adding the flag): Excalidraw 2 of 474 (`isBindingElementType` by
   elimination, `vectorMagnitudeSq` by `referenced_by`); Tana web 78d928dca7
-  main chunk 1 of 9,701 (`isAudioCaptureErrorKind`, a `cross_ref` selector the
-  default mode reports as `own_selector`).
+  main chunk 1 of 9,701 (`isAudioCaptureErrorKind`, then a `cross_ref` selector
+  the default mode reported as `own_selector`).
 - **Serialization for generated spec types.** Check whether protobuf-aware
   serialization can replace `spec_wire_serde_enums` in `BUILD.bazel` while keeping
   authored YAML and JSON field presence, unknown-field rejection and snake_case

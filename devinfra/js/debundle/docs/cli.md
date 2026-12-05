@@ -344,7 +344,7 @@ rows label each identity kind; `unrenamed` means no explicit readable name:
 - `direct_binding_identifier` has `name` from `selector.binding.name`.
 - `source_match_capture` has `local` from `source_matches[].bindings[].local`.
 - `structural_member` has `selector` from the typed member selector, such as
-  `cross_ref`; it has no direct binding identifier. An invalid
+  `reads_member`; it has no direct binding identifier. An invalid
   selector is reported as `members.selector`.
 
 Neither a direct identifier's spelling nor a capture's local spelling alone

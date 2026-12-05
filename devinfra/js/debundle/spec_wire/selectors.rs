@@ -64,7 +64,6 @@ pub fn encode_raw_member_selector(
 ) -> pb::RawMemberSelector {
     pb::RawMemberSelector {
         binding: value.binding.as_ref().map(encode_binding_selector),
-        cross_ref: value.cross_ref.as_ref().map(encode_cross_ref_selector),
         reads_member: value
             .reads_member
             .as_ref()
@@ -73,10 +72,6 @@ pub fn encode_raw_member_selector(
             .makes_decorate_call
             .as_ref()
             .map(encode_makes_decorate_call_selector),
-        intrinsic_alias: value
-            .intrinsic_alias
-            .as_ref()
-            .map(encode_intrinsic_alias_selector),
     }
 }
 
@@ -85,7 +80,6 @@ pub fn decode_raw_member_selector(
 ) -> Result<spec::member_selectors::RawMemberSelector> {
     Ok(spec::member_selectors::RawMemberSelector {
         binding: v.binding.map(decode_binding_selector).transpose()?,
-        cross_ref: v.cross_ref.map(decode_cross_ref_selector).transpose()?,
         reads_member: v
             .reads_member
             .map(decode_reads_member_selector)
@@ -93,10 +87,6 @@ pub fn decode_raw_member_selector(
         makes_decorate_call: v
             .makes_decorate_call
             .map(decode_makes_decorate_call_selector)
-            .transpose()?,
-        intrinsic_alias: v
-            .intrinsic_alias
-            .map(decode_intrinsic_alias_selector)
             .transpose()?,
     })
 }
@@ -115,24 +105,6 @@ pub fn decode_binding_selector(
 ) -> Result<spec::member_selectors::BindingSelector> {
     Ok(spec::member_selectors::BindingSelector {
         name: required(v.name)?,
-        kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_cross_ref_selector(
-    value: &spec::member_selectors::CrossRefSelector,
-) -> pb::CrossRefSelector {
-    pb::CrossRefSelector {
-        references: Some(value.references.clone()),
-        kind: value.kind.map(|kind| kind as i32),
-    }
-}
-
-pub fn decode_cross_ref_selector(
-    v: pb::CrossRefSelector,
-) -> Result<spec::member_selectors::CrossRefSelector> {
-    Ok(spec::member_selectors::CrossRefSelector {
-        references: required(v.references)?,
         kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
     })
 }
@@ -174,24 +146,6 @@ pub fn decode_makes_decorate_call_selector(
         class: required(v.class)?,
         member: v.member,
         kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
-    })
-}
-
-pub fn encode_intrinsic_alias_selector(
-    value: &spec::member_selectors::IntrinsicAliasSelector,
-) -> pb::IntrinsicAliasSelector {
-    pb::IntrinsicAliasSelector {
-        property: Some(value.property.clone()),
-        referenced_by: Some(value.referenced_by.clone()),
-    }
-}
-
-pub fn decode_intrinsic_alias_selector(
-    v: pb::IntrinsicAliasSelector,
-) -> Result<spec::member_selectors::IntrinsicAliasSelector> {
-    Ok(spec::member_selectors::IntrinsicAliasSelector {
-        property: required(v.property)?,
-        referenced_by: required(v.referenced_by)?,
     })
 }
 

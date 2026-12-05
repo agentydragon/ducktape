@@ -48,10 +48,8 @@ logical_modules:
     values:
       members:
         - {name: '', selector: {binding: {name: value, kind: variable_declarator}}}
-        - {selector: {cross_ref: {references: value}}}
         - {selector: {reads_member: {member: field, object: value}}}
         - {selector: {makes_decorate_call: {class: Value, member: field}}}
-        - {selector: {intrinsic_alias: {property: defineProperty, referenced_by: decorate}}}
       source_matches:
         - match: const value = 1;
           bindings: [value, {local: value, name: ''}]

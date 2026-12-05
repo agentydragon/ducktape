@@ -87,10 +87,6 @@ pub enum SelectorAtom {
         source_unit: SourceUnitTerm,
         excluded: Vec<SourceUnitId>,
     },
-    SourceUnitReferencesSourceUnit {
-        source_unit: SourceUnitTerm,
-        referenced: SourceUnitTerm,
-    },
     ReadsMember {
         source_unit: SourceUnitTerm,
         member: StringTerm,
@@ -104,11 +100,6 @@ pub enum SelectorAtom {
         source_unit: SourceUnitTerm,
         class_anchor: SourceUnitTerm,
         member: Option<StringTerm>,
-    },
-    IntrinsicAlias {
-        source_unit: SourceUnitTerm,
-        property: StringTerm,
-        referenced_by: SourceUnitTerm,
     },
 }
 
@@ -180,17 +171,6 @@ impl SelectorAtom {
                 Some(SelectorOperand::ExcludedSourceUnits(excluded)),
                 None,
             ],
-            Self::SourceUnitReferencesSourceUnit {
-                source_unit,
-                referenced,
-            } => [
-                source(
-                    source_unit,
-                    "source_unit_references_source_unit.source unit",
-                ),
-                source(referenced, "source_unit_references_source_unit.referenced"),
-                None,
-            ],
             Self::ReadsMember {
                 source_unit,
                 member,
@@ -224,15 +204,6 @@ impl SelectorAtom {
                 member
                     .as_ref()
                     .map(|member| string(member, "makes_decorate_call_for_source_unit.member")),
-            ],
-            Self::IntrinsicAlias {
-                source_unit,
-                property,
-                referenced_by,
-            } => [
-                source(source_unit, "intrinsic_alias.source unit"),
-                Some(string(property, "intrinsic_alias.property")),
-                source(referenced_by, "intrinsic_alias.referenced_by"),
             ],
         };
         operands.into_iter().flatten()
@@ -289,13 +260,6 @@ impl SelectorAtom {
                 source_unit: remap_source_unit_term(source_unit, variable_map),
                 excluded: excluded.clone(),
             },
-            Self::SourceUnitReferencesSourceUnit {
-                source_unit,
-                referenced,
-            } => Self::SourceUnitReferencesSourceUnit {
-                source_unit: remap_source_unit_term(source_unit, variable_map),
-                referenced: remap_source_unit_term(referenced, variable_map),
-            },
             Self::ReadsMember {
                 source_unit,
                 member,
@@ -322,15 +286,6 @@ impl SelectorAtom {
                 member: member
                     .as_ref()
                     .map(|member| remap_string_term(member, variable_map)),
-            },
-            Self::IntrinsicAlias {
-                source_unit,
-                property,
-                referenced_by,
-            } => Self::IntrinsicAlias {
-                source_unit: remap_source_unit_term(source_unit, variable_map),
-                property: remap_string_term(property, variable_map),
-                referenced_by: remap_source_unit_term(referenced_by, variable_map),
             },
         }
     }
@@ -714,10 +669,6 @@ pub enum SelectorFact {
         source_unit: SourceUnitId,
         binding: String,
     },
-    SourceUnitReferencesBinding {
-        source_unit: SourceUnitId,
-        binding: String,
-    },
     MemberRead {
         statement_ordinal: SourceUnitOrdinal,
         object: Option<String>,
@@ -727,10 +678,6 @@ pub enum SelectorFact {
         callee: String,
         class_anchor: String,
         member: Option<String>,
-    },
-    IntrinsicAliasUse {
-        binding: String,
-        property: String,
     },
 }
 
@@ -900,13 +847,14 @@ mod tests {
             },
             binding: const_str("ignored"),
         });
-        program.add_atom(SelectorAtom::SourceUnitReferencesSourceUnit {
+        program.add_atom(SelectorAtom::MakesDecorateCallForSourceUnit {
             source_unit: SourceUnitTerm::Var {
                 id: kept_source_unit,
             },
-            referenced: SourceUnitTerm::Var {
+            class_anchor: SourceUnitTerm::Var {
                 id: referenced_source_unit,
             },
+            member: None,
         });
         program.add_atom(SelectorAtom::SourceUnitKind {
             source_unit: SourceUnitTerm::Var {

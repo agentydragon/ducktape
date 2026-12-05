@@ -54,7 +54,7 @@ fn malformed_member_selector_remains_listable_and_renamable() {
         "const value = 1; console.log(value);",
         &[(
             "value.yaml",
-            "members: [{name: OldName, selector: {binding: {name: value}, cross_ref: {references: Anchor}}}]",
+            "members: [{name: OldName, selector: {binding: {name: value}, reads_member: {member: anchor}}}]",
         )],
     );
 
@@ -72,8 +72,8 @@ fn malformed_member_selector_remains_listable_and_renamable() {
     assert_eq!(doc["members"][0]["name"], "NewName");
     assert_eq!(doc["members"][0]["selector"]["binding"]["name"], "value");
     assert_eq!(
-        doc["members"][0]["selector"]["cross_ref"]["references"],
-        "Anchor"
+        doc["members"][0]["selector"]["reads_member"]["member"],
+        "anchor"
     );
 
     let validation = fixture.command(&["spec", "selector-debt"]);
@@ -183,7 +183,7 @@ fn source_template_identifiers_have_a_spec_inventory_on_lookup_miss() {
 #[test]
 fn list_reports_source_capture_direct_and_structural_identities_separately() {
     let fixture = GraphFixture::new(
-        "const rawValue = 7; class Anchor { value() { return 8; } } const helper = Anchor; console.log(rawValue, new helper().value()); export { Anchor, helper };",
+        "const rawValue = 7; class Anchor { value() { return 8; } } const helper = Anchor.prototype; console.log(rawValue, helper.value()); export { Anchor, helper };",
         &[
             (
                 "values.yaml",
@@ -195,7 +195,7 @@ fn list_reports_source_capture_direct_and_structural_identities_separately() {
             ),
             (
                 "helper.yaml",
-                "members: [{name: Helper, selector: {cross_ref: {references: AnchorClass, kind: variable_declarator}}}]",
+                "members: [{name: Helper, selector: {reads_member: {member: prototype, object: AnchorClass, kind: variable_declarator}}}]",
             ),
         ],
     );
@@ -227,7 +227,7 @@ fn list_reports_source_capture_direct_and_structural_identities_separately() {
     assert_eq!(
         structural,
         &json!({
-            "identity": {"kind": "structural_member", "selector": "cross_ref"},
+            "identity": {"kind": "structural_member", "selector": "reads_member"},
             "readable_name": "Helper",
             "module": "helper",
             "orphan": true,
@@ -254,7 +254,7 @@ fn list_reports_source_capture_direct_and_structural_identities_separately() {
 
     let rename = fixture.json(&["bindings", "rename", "Helper", "RenamedHelper"]);
     assert_eq!(rename["identity"]["kind"], "structural_member");
-    assert_eq!(rename["identity"]["selector"], "cross_ref");
+    assert_eq!(rename["identity"]["selector"], "reads_member");
     assert!(rename.get("binding").is_none());
 }
 

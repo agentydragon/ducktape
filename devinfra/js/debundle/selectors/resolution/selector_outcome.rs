@@ -91,10 +91,8 @@ pub enum SelectorKind {
     SourceMatches,
     AnonymousStatement,
     Binding,
-    CrossRef,
     ReadsMember,
     MakesDecorateCall,
-    IntrinsicAlias,
     /// A member whose selector did not parse, so its kind is unknown.
     UnparsedMember,
     Annotations,
@@ -562,10 +560,8 @@ impl From<&MemberSelectorSpec> for SelectorKind {
     fn from(selector: &MemberSelectorSpec) -> Self {
         match selector {
             MemberSelectorSpec::Binding(_) => Self::Binding,
-            MemberSelectorSpec::CrossRef(_) => Self::CrossRef,
             MemberSelectorSpec::ReadsMember(_) => Self::ReadsMember,
             MemberSelectorSpec::MakesDecorateCall(_) => Self::MakesDecorateCall,
-            MemberSelectorSpec::IntrinsicAlias(_) => Self::IntrinsicAlias,
         }
     }
 }
@@ -578,10 +574,8 @@ impl SelectorKind {
             (Self::SourceMatches, None) => "source_matches[]".to_string(),
             (Self::AnonymousStatement, _) => "anonymous_statements[]".to_string(),
             (Self::Binding, _) => "members[].selector.binding".to_string(),
-            (Self::CrossRef, _) => "members[].selector.cross_ref".to_string(),
             (Self::ReadsMember, _) => "members[].selector.reads_member".to_string(),
             (Self::MakesDecorateCall, _) => "members[].selector.makes_decorate_call".to_string(),
-            (Self::IntrinsicAlias, _) => "members[].selector.intrinsic_alias".to_string(),
             (Self::UnparsedMember, _) => "members[].selector".to_string(),
             (Self::Annotations, _) => "annotations".to_string(),
         }
