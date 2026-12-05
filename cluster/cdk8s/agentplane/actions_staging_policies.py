@@ -665,10 +665,7 @@ def add_staging_action_policies(
         "role-claude-ai-sandbox-reader",
         metadata=ApiObjectMetadata(name="claude-ai-sandbox-reader", namespace=_NAMESPACE),
         rules=[
-            RolePolicyRule(
-                resources=[custom_resource(GROUP, "sandboxes"), custom_resource(GROUP, "sandboxtemplates")],
-                verbs=["get", "list"],
-            ),
+            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxtemplates")], verbs=["get", "list"]),
             # Whether the provider wrote each declared template record, and the record's UID.
             RolePolicyRule(
                 resources=[custom_resource("agentplane.m.allegedly.works", "environmenttemplates")],

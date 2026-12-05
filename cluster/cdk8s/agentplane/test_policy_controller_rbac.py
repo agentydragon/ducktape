@@ -157,9 +157,6 @@ def test_staging_switches_every_registration_writer(
     for verb in ("create", "update", "delete"):
         assert _allowed(controller_permissions, GROUP, "workloadcredentials", verb) == {STAGING_NAMESPACE}
     assert not _allowed(controller_permissions, GROUP, "workloadcredentials", "patch", "deletecollection")
-    assert _allowed(controller_permissions, GROUP, "sandboxes", "get") == {STAGING_NAMESPACE}
-    assert _allowed(controller_permissions, GROUP, "sandboxes/finalizers", "update") == {STAGING_NAMESPACE}
-    assert not _allowed(controller_permissions, GROUP, "sandboxes", "update", "patch", "delete")
     direct_permissions = Rbac(staging_manifests).identity("ServiceAccount", "environments", STAGING_NAMESPACE)
     for verb in ("create", "update", "delete"):
         assert _allowed(direct_permissions, GROUP, "workloadcredentials", verb) == {STAGING_NAMESPACE}

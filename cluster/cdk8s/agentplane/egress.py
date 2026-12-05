@@ -55,7 +55,6 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpecTargetNamespaceSelectorMatchExpressions,
 )
 
-from agentplane.crd_group import GROUP
 from agentplane.egress.settings import APIServer, Settings
 from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
@@ -657,11 +656,8 @@ class Egress(Construct):
         self._add_network_policy(self.runners)
 
     def _add_rbac(self, service_account: ServiceAccount) -> None:
-        # Credential declarations and the ServiceAccounts behind workload SVIDs are Kubernetes resources.
-        role_rules = [
-            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
-            RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-        ]
+        # The ServiceAccounts behind ServiceAccount-backed credentials are Kubernetes resources.
+        role_rules = [RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"])]
         role = Role(self, "role", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), rules=role_rules)
         RoleBinding(
             self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), role=role

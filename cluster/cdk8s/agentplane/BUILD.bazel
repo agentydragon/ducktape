@@ -158,7 +158,6 @@ py_library(
         ":runner_gateway",
         ":service_workload",
         ":workload_tls",
-        "//agentplane:crd_group",
         "//agentplane/egress:settings",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:api_resource",
@@ -1491,7 +1490,6 @@ py_library(
     ],
     deps = [
         ":sandbox_pod",
-        "//agentplane:crd_group",
         "//agentplane:sandbox_resource",
         "//agentplane/egress:sidecar_config",
         "//cluster/cdk8s:api_resource",
@@ -1518,7 +1516,6 @@ py_test(
         ":launcher_relay",
         ":sandbox_pod",
         "//:conftest",
-        "//agentplane:crd_group",
         "//agentplane:sandbox_resource",
         "//cluster/cdk8s:agent_rbac_test_support",
         "//cluster/cdk8s:conftest",

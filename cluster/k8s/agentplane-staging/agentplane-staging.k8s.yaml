@@ -2288,14 +2288,6 @@ metadata:
   namespace: agentplane-staging
 rules:
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
       - ""
     resources:
       - serviceaccounts
@@ -6273,12 +6265,6 @@ metadata:
   namespace: agentplane-staging
 rules:
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-  - apiGroups:
       - ""
     resources:
       - podtemplates
@@ -6940,30 +6926,6 @@ metadata:
   name: environments
   namespace: agentplane-staging
 rules:
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-      - list
-      - watch
-      - create
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes/status
-    verbs:
-      - update
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes/finalizers
-    verbs:
-      - update
   - apiGroups:
       - agentplane.allegedly.works
     resources:
@@ -13028,12 +12990,6 @@ metadata:
   namespace: agentplane-staging
 rules:
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-  - apiGroups:
       - ""
     resources:
       - serviceaccounts
@@ -13197,12 +13153,6 @@ rules:
       - create
       - update
       - delete
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes/finalizers
-    verbs:
-      - update
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -14353,13 +14303,6 @@ metadata:
   name: claude-ai-sandbox-reader
   namespace: agentplane-staging
 rules:
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-      - list
   - apiGroups:
       - agentplane.allegedly.works
     resources:
