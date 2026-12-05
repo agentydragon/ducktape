@@ -95,10 +95,13 @@ test("default source loading uses the native parser for full providers", async (
   delete env.SPLIT_PROOF_JS_FRONTEND;
   const input = copyInput("native-source", "js_graph");
   writeFileSync(path.join(input, "package.json"), '{"type":"module"}');
+  const entry = path.join(input, "entry.js");
+  writeFileSync(entry, `#!/usr/bin/env node\r\n${readFileSync(entry, "utf8")}`);
   const out = path.join(tmp, "native-out");
   const result = split(input, out, "entry.js", ["--lower-all"], env);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["entry.js", "provider.js", "seed.mjs"]);
+  assert.deepEqual(readFileSync(path.join(out, "entry.js")), readFileSync(entry));
   writeFileSync(path.join(out, "package.json"), '{"type":"module"}');
   assert.equal((await import(pathToFileURL(path.join(out, "entry.js")))).result, 42);
 
@@ -108,6 +111,20 @@ test("default source loading uses the native parser for full providers", async (
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   assert.match(JSON.parse(refused.stdout).reason, /provider\.js: scope resolution does not support direct `eval`/);
   assert.equal(existsSync(refusedOut), false);
+});
+
+test("reject an import write inside a retained opaque function before publication", () => {
+  const input = copyInput("verbatim-import-write", "js_graph");
+  const entry = path.join(input, "entry.js");
+  writeFileSync(entry, `${readFileSync(entry, "utf8")}\nfunction mutate() { while (true) { answer = 0; break; } }\n`);
+  for (const frontend of ["native", "acorn"]) {
+    const out = path.join(tmp, `verbatim-write-${frontend}`);
+    const env = { ...process.env, SPLIT_PROOF_JS_FRONTEND: frontend };
+    const result = split(input, out, "entry.js", ["--lower-all"], env);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.equal(JSON.parse(result.stdout).reason, "entry.js: assignment to imported binding answer");
+    assert.equal(existsSync(out), false);
+  }
 });
 
 for (const [name, change, refusal] of [
