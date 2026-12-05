@@ -69,7 +69,22 @@ def test_publish_tag_round_trips_through_pin_sync_and_retention(
     tag = capsys.readouterr().out.strip()
     assert tag == "skill-backtrace-8ed3f6ad685b"
     assert tag_package(tag) == "skill-backtrace"
-    assert tag_package("skill-backtrace-0123abc") == "skill-backtrace"
+
+
+@pytest.mark.parametrize(
+    ("tag", "component"),
+    [
+        ("skill-example-check-0123abc", "skill-example-check"),
+        ("release/skill-example-check/sha256-012345abcdef", "skill-example-check"),
+        ("release/skill-example-check/sha256-0123abc", None),
+        ("release/skill-example-check/sha256-012345abcdeg", None),
+        ("release/skill/example-check/sha256-012345abcdef", None),
+        ("release//sha256-012345abcdef", None),
+        ("branches/example-012345abcdef", None),
+    ],
+)
+def test_release_tag_package(tag: str, component: str | None) -> None:
+    assert tag_package(tag) == component
 
 
 if __name__ == "__main__":

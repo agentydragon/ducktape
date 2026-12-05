@@ -87,9 +87,11 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
     # Hooks precede util in the real artifact inventory.
     filenames = {name: f"{name}.whl" for name in ("ducktape-git-hooks", "ducktape-util", "unrelated")}
 
-    def release(name: str, revision: str) -> SimpleNamespace:
+    def release(name: str, revision: str, *, namespaced: bool = False) -> SimpleNamespace:
+        digest = revision * (12 if namespaced else 7)
         return SimpleNamespace(
-            tag_name=f"{name}-{revision * 7}",
+            tag_name=f"release/{name}/sha256-{digest}" if namespaced else f"{name}-{digest}",
+            url_tag=f"release%2F{name}%2Fsha256-{digest}" if namespaced else f"{name}-{digest}",
             created_at=int(revision),
             draft=False,
             prerelease=False,
@@ -98,9 +100,9 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
 
     old_util = release("ducktape-util", "1")
     old_hooks = release("ducktape-git-hooks", "1")
-    latest_util = release("ducktape-util", "2") if new_util else old_util
-    latest_hooks = release("ducktape-git-hooks", "2") if new_hooks else old_hooks
-    old_unrelated = release("unrelated", "1")
+    latest_util = release("ducktape-util", "2", namespaced=True) if new_util else old_util
+    latest_hooks = release("ducktape-git-hooks", "2", namespaced=True) if new_hooks else old_hooks
+    old_unrelated = release("unrelated", "1", namespaced=True)
     latest_unrelated = release("unrelated", "2")
     releases = [old_util, latest_util, old_unrelated, latest_unrelated]
     # A missing release listing must still check the currently pinned hooks wheel.
@@ -120,7 +122,7 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "github-output"))
 
     def url(release: SimpleNamespace, name: str) -> str:
-        return f"{sync_pins.BASE}/{release.tag_name}/{filenames[name]}"
+        return f"https://github.com/agentydragon/ducktape/releases/download/{release.url_tag}/{filenames[name]}"
 
     source = tmp_path / "pins.json"
     source.write_text(

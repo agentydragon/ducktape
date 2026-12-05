@@ -17,6 +17,7 @@ import sys
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 # Add repo root to path for devinfra.ci imports when running via uv
 _REPO_ROOT = Path(__file__).parent.parent.parent
@@ -26,10 +27,9 @@ if str(_REPO_ROOT) not in sys.path:
 from github import Auth, Github
 from pydantic import BaseModel, Field
 
-from devinfra.ci.artifacts import Sources, sources_path
+from devinfra.ci.artifacts import RELEASE_DOWNLOAD_BASE, REPO, Sources, sources_path
 from devinfra.ci.release_content_hash import tag_package
 
-REPO = "agentydragon/ducktape"
 RETENTION_DAYS = 30
 
 
@@ -45,8 +45,14 @@ def pinned_tags(sources: Sources) -> set[str]:
 
     Deleting one of these 404s the nix build, so they are protected regardless of age.
     """
-    prefix = f"https://github.com/{REPO}/releases/download/"
-    return {pin.url.removeprefix(prefix).split("/")[0] for pin in sources.pins.values() if pin.url.startswith(prefix)}
+    prefix = f"{RELEASE_DOWNLOAD_BASE}/"
+    tags = set()
+    for pin in sources.pins.values():
+        if pin.url.startswith(prefix):
+            tag_path, _, _ = urlsplit(pin.url.removeprefix(prefix)).path.rpartition("/")
+            if tag_path:
+                tags.add(unquote(tag_path))
+    return tags
 
 
 def releases_to_delete(releases: list[Release], *, pinned: set[str], cutoff: datetime) -> list[str]:

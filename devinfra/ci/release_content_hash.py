@@ -17,9 +17,13 @@ def content_tag(pkg: str, content_hash: str) -> str:
 
 
 def tag_package(tag: str) -> str | None:
-    """Read a current or historical release tag, including hyphenated package names."""
+    """Read the package from a namespaced or legacy release tag."""
+    namespaced = re.fullmatch(rf"release/([^/]+)/sha256-[0-9a-f]{{{TAG_HASH_LENGTH}}}", tag)
+    if namespaced:
+        return namespaced[1]
+
     pkg, _, suffix = tag.rpartition("-")
-    if pkg and len(suffix) in (7, TAG_HASH_LENGTH) and re.fullmatch("[0-9a-f]+", suffix):
+    if pkg and "/" not in pkg and len(suffix) in (7, TAG_HASH_LENGTH) and re.fullmatch("[0-9a-f]+", suffix):
         return pkg
     return None
 
