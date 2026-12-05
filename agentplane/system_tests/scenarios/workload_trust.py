@@ -34,6 +34,7 @@ from agentplane.system_tests.driver.native_platform import native_environment_cl
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE
 from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
 from agentplane.system_tests.driver.tls import service_root_certificates
+from agentplane.system_tests.driver.workload_registrations import live_registration
 
 # cluster/cdk8s/agentplane/egress.py: `proxy()` and its listener port.
 _PROXY_SERVICE = "service/egress"
@@ -130,8 +131,8 @@ async def _cluster_ca_leaf(
 async def a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(
     cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
 ) -> None:
-    # The Sandbox's WorkloadCredential names the Runtime's URI and the Secret holding its key pair.
-    record = json.loads(await cluster.kubectl("get", "workloadcredential", view.target.name, "-o", "json"))
+    # The Sandbox's registration names the Runtime's URI and the Secret holding its key pair.
+    record = await live_registration(cluster, view.target.name)
     credential, uri = record["status"]["secretName"], record["status"]["uri"]
 
     impostor = await _cluster_ca_leaf(cluster, uri)
@@ -330,11 +331,11 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
         )
         cleanup.push_async_callback(cluster.kubectl, "delete", "secret", name, "--wait=false")
         cleanup.push_async_callback(delete_sandbox, environment, target)
-        # The Sandbox's WorkloadCredential, once issued, names the Runtime's URI and its own key pair's Secret.
+        # The Sandbox's registration, once issued, names the Runtime's URI and its own key pair's Secret.
         async with asyncio.timeout(READY_SECONDS):
             while True:
-                with contextlib.suppress(RuntimeError):
-                    status = (await _object(cluster, "workloadcredential", name)).get("status", {})
+                with contextlib.suppress(LookupError):
+                    status = (await live_registration(cluster, name)).get("status", {})
                     if status.get("uri") and status.get("secretName"):
                         break
                 await asyncio.sleep(1)
