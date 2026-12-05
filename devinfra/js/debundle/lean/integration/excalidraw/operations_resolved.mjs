@@ -54,8 +54,6 @@ assert.equal(result.signal, null, result.stderr);
 const verdict = JSON.parse(result.stdout);
 const owner = ({ chunk, owner, units }) => ({ chunk, owner, units: units.length });
 const isRename = ({ request }) => request.op === "rename";
-// A rejected run (for example an unknown flag) has no `refused` list; surface its reason.
-assert(verdict.refused, verdict.reason);
 const renameRefusals = verdict.refused.filter(isRename);
 const refusedRenames = {};
 for (const { category } of renameRefusals) refusedRenames[category] = (refusedRenames[category] ?? 0) + 1;
