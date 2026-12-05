@@ -669,6 +669,11 @@ def add_staging_action_policies(
                 resources=[custom_resource(GROUP, "sandboxes"), custom_resource(GROUP, "sandboxtemplates")],
                 verbs=["get", "list"],
             ),
+            # Whether the provider wrote each declared template record, and the record's UID.
+            RolePolicyRule(
+                resources=[custom_resource("agentplane.m.allegedly.works", "environmenttemplates")],
+                verbs=["get", "list"],
+            ),
             # A `kind: vm` Sandbox's guest: state, and `virtctl console` for a runner that never connected.
             RolePolicyRule(
                 resources=[

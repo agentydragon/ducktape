@@ -14302,6 +14302,13 @@ rules:
       - get
       - list
   - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - environmenttemplates
+    verbs:
+      - get
+      - list
+  - apiGroups:
       - kubevirt.io
     resources:
       - virtualmachines
