@@ -84,6 +84,8 @@ def main() -> None:
             error = json.loads(raw).get("error", {})
             raise SystemExit(f"{phase} {model}: HTTP {response.status} {error.get('message', '')[:250]}")
         result = json.loads(raw)
+        if not isinstance(result, dict):
+            raise SystemExit(f"{phase} {model}: expected a Messages response object")
         blocks = result["content"]
         reply = "".join(block["text"] for block in blocks if block["type"] == "text").strip()
         recalled = reply == marker
