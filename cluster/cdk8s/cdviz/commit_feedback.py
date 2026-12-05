@@ -148,7 +148,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="How to read these clocks",
                 grid_pos=dashboard.GridPos(h=6, w=24),
                 options=text.Options(
-                    content="Each row is one head occurrence in the arrival cohort. **PR head event** starts at GitHub\u2019s PR opening or head-change timestamp: a proxy, not the commit\u2019s actual push time. **Workflow creation proxy** starts at the first observed workflow. Select one clock for comparable percentiles.\n\nResults use job completion timestamps, before webhook or agent delivery. Green replays the **latest observed required-check policy**; this is not historical merge eligibility. Missing results remain pending or unknown. Timed rates include censored heads in their denominators; younger heads are still observing. Blank timings mean no sample."
+                    content="Each row is one head occurrence in the arrival cohort. **PR head event** starts at GitHub\u2019s PR opening or head-change timestamp: a proxy, not the commit\u2019s actual push time. **Workflow creation proxy** starts at the first observed workflow. Select one clock for comparable percentiles.\n\nResults use job completion timestamps, before webhook or agent delivery. Each verdict uses the **required checks last observed at that time**. Rule changes are visible at the next poll. Full merge eligibility also depends on factors such as reviews and conflicts. Missing results remain pending or unknown. Timed rates include censored heads in their denominators; younger heads are still observing. Blank timings mean no sample."
                 ),
             ),
             dashboard.Panel(
@@ -362,7 +362,7 @@ def build_dashboard() -> dashboard.Dashboard:
                     )
                 ],
                 title="Required-policy replay coverage",
-                description="Latest observed policy replay is taken as of the selected dashboard end; the timestamp is shown in the table. Coverage counts do not establish historical eligibility, and equal gate counts alone do not mean a head is green. The recent-head table retains exact missing gate names and per-head policy observation time.",
+                description="The policy timestamp is the last poll before the head was superseded or the window ended. Coverage counts describe that policy. A head can have all gates observed and still be waiting for a result. The recent-head table shows the exact missing gate names.",
                 datasource=postgres_datasource(),
                 grid_pos=dashboard.GridPos(h=4, w=24, y=26),
                 field_config=_table_fields(
