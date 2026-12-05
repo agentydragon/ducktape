@@ -49,8 +49,7 @@ inputs:
       Newline-separated KEY=VALUE pairs forwarded to the runner via
       x-buildbuddy-platform.env-overrides. Active bazel-ci.yml forwards PR
       identity and BuildBuddy invocation IDs this way because the remote VM
-      does not inherit the GitHub Actions environment. The disabled
-      props-agents job in push-images.yml also uses it for registry access.
+      does not inherit the GitHub Actions environment.
       The GHCR image matrix downloads OCI layouts to the GitHub runner and
       calls `crane push` there.
     required: false
