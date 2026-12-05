@@ -6063,220 +6063,6 @@ template:
   spec:
     automountServiceAccountToken: false
     containers:
-      - args:
-          - --config
-          - /run/agentplane/config/environment-runtime.json
-          - --launch-file
-          - /run/agentplane/sandbox/launch.json
-        command:
-          - /run/agentplane/environment/bin/agentplane-environment-runtime
-        env:
-          - name: OTEL_SERVICE_NAME
-            value: agentplane-environment-runtime
-          - name: OTEL_RESOURCE_ATTRIBUTES
-            value: service.namespace=agentplane,deployment.environment.name=agentplane-staging
-          - name: OTEL_TRACES_EXPORTER
-            value: otlp
-          - name: OTEL_EXPORTER_OTLP_PROTOCOL
-            value: grpc
-          - name: OTEL_EXPORTER_OTLP_ENDPOINT
-            value: http://127.0.0.1:3130
-          - name: OTEL_TRACES_SAMPLER
-            value: parentbased_always_on
-          - name: BBR_BUILDBUDDY_API_KEY_FILE
-            value: /run/buildbuddy/api-key
-          - name: HTTP_PROXY
-            value: http://127.0.0.1:3128
-          - name: HTTPS_PROXY
-            value: http://127.0.0.1:3128
-          - name: http_proxy
-            value: http://127.0.0.1:3128
-          - name: https_proxy
-            value: http://127.0.0.1:3128
-          - name: NO_PROXY
-            value: 127.0.0.1,localhost
-          - name: no_proxy
-            value: 127.0.0.1,localhost
-          - name: SSL_CERT_FILE
-            value: /run/agentplane/trust/ca-certificates.crt
-          - name: NODE_EXTRA_CA_CERTS
-            value: /run/agentplane/trust/ca-certificates.crt
-          - name: CURL_CA_BUNDLE
-            value: /run/agentplane/trust/ca-certificates.crt
-          - name: GIT_SSL_CAINFO
-            value: /run/agentplane/trust/ca-certificates.crt
-          - name: REQUESTS_CA_BUNDLE
-            value: /run/agentplane/trust/ca-certificates.crt
-          - name: AGENTPLANE_ACTIONS_URL
-            value: http://actions.agentplane-staging.svc.cluster.local:8080
-          - name: AGENTPLANE_SESSIONS_URL
-            value: http://sessions.agentplane-staging.svc.cluster.local:8080
-          - name: AGENTPLANE_ENVIRONMENTS_URL
-            value: http://127.0.0.1:3130
-          - name: AGENTPLANE_HISTORY_URL
-            value: http://127.0.0.1:3130
-          - name: AGENTPLANE_NOTIFICATIONS_GRPC_URL
-            value: http://127.0.0.1:3130
-          - name: AGENTPLANE_EGRESS_GRPC_URL
-            value: http://127.0.0.1:3130
-          - name: ANTHROPIC_AUTH_TOKEN
-            value: unused
-          - name: OPENAI_API_KEY
-            value: unused
-          - name: TZ
-            value: America/Los_Angeles
-        image: git.allegedly.works/ducktape-ci/environment-tools:unset
-        name: environment-runtime
-        ports:
-          - containerPort: 9090
-            name: env-runtime
-        resources:
-          limits:
-            cpu: "2"
-            memory: 4Gi
-          requests:
-            cpu: 500m
-            memory: 1Gi
-        securityContext:
-          allowPrivilegeEscalation: false
-          capabilities:
-            drop:
-              - ALL
-        volumeMounts:
-          - mountPath: /state
-            name: state
-          - mountPath: /state/workspaces
-            name: workspace
-          - mountPath: /run/agentplane/environment
-            name: environment
-            readOnly: true
-          - mountPath: /run/agentplane/trust/ca-certificates.crt
-            name: egress-ca
-            readOnly: true
-            subPath: ca-certificates.crt
-          - mountPath: /etc/ssl/certs/ca-certificates.crt
-            name: egress-ca
-            readOnly: true
-            subPath: ca-certificates.crt
-          - mountPath: /run/agentplane/trust/ca-certificates.p12
-            name: egress-ca
-            readOnly: true
-            subPath: ca-certificates.p12
-          - mountPath: /run/agentplane/config/environment-runtime.json
-            name: environment-runtime-config
-            readOnly: true
-            subPath: environment-runtime.json
-          - mountPath: /home/runner
-            name: home
-          - mountPath: /tmp
-            name: tmp
-          - mountPath: /run/agentplane/executor
-            name: codex-executor
-          - mountPath: /run/buildbuddy
-            name: buildbuddy-api-key
-            readOnly: true
-        workingDir: /state
-      - args:
-          - companion
-          - --socket
-          - /run/agentplane/executor/control.sock
-          - --listen
-          - ws://127.0.0.1:4501
-          - --health-listen
-          - :4502
-          - --binary
-          - /run/agentplane/environment/bin/agentplane-execution-service
-        command:
-          - /run/agentplane/environment/bin/agentplane-execution-service
-        env:
-          - name: HTTP_PROXY
-            value: http://127.0.0.1:3128
-          - name: HTTPS_PROXY
-            value: http://127.0.0.1:3128
-          - name: http_proxy
-            value: http://127.0.0.1:3128
-          - name: https_proxy
-            value: http://127.0.0.1:3128
-          - name: NO_PROXY
-            value: 127.0.0.1,localhost
-          - name: no_proxy
-            value: 127.0.0.1,localhost
-          - name: SSL_CERT_FILE
-            value: /run/agentplane/trust/ca-certificates.crt
-          - name: NODE_EXTRA_CA_CERTS
-            value: /run/agentplane/trust/ca-certificates.crt
-          - name: CURL_CA_BUNDLE
-            value: /run/agentplane/trust/ca-certificates.crt
-          - name: GIT_SSL_CAINFO
-            value: /run/agentplane/trust/ca-certificates.crt
-          - name: REQUESTS_CA_BUNDLE
-            value: /run/agentplane/trust/ca-certificates.crt
-          - name: BBR_BUILDBUDDY_API_KEY_FILE
-            value: /run/buildbuddy/api-key
-          - name: TZ
-            value: America/Los_Angeles
-        image: git.allegedly.works/ducktape-ci/environment-tools:unset
-        livenessProbe:
-          failureThreshold: 3
-          httpGet:
-            path: /healthz
-            port: 4502
-          initialDelaySeconds: 5
-          periodSeconds: 5
-          timeoutSeconds: 2
-        name: codex-executor
-        readinessProbe:
-          failureThreshold: 1
-          httpGet:
-            path: /healthz
-            port: 4502
-          periodSeconds: 2
-          timeoutSeconds: 2
-        resources:
-          limits:
-            cpu: "2"
-            memory: 4Gi
-          requests:
-            cpu: 250m
-            memory: 1Gi
-        securityContext:
-          allowPrivilegeEscalation: false
-          capabilities:
-            drop:
-              - ALL
-        volumeMounts:
-          - mountPath: /state
-            name: state
-          - mountPath: /state/workspaces
-            name: workspace
-          - mountPath: /run/agentplane/environment
-            name: environment
-            readOnly: true
-          - mountPath: /run/agentplane/trust/ca-certificates.crt
-            name: egress-ca
-            readOnly: true
-            subPath: ca-certificates.crt
-          - mountPath: /etc/ssl/certs/ca-certificates.crt
-            name: egress-ca
-            readOnly: true
-            subPath: ca-certificates.crt
-          - mountPath: /run/agentplane/trust/ca-certificates.p12
-            name: egress-ca
-            readOnly: true
-            subPath: ca-certificates.p12
-          - mountPath: /home/runner
-            name: home
-          - mountPath: /tmp
-            name: tmp
-          - mountPath: /run/agentplane/executor
-            name: codex-executor
-          - mountPath: /run/buildbuddy
-            name: buildbuddy-api-key
-            readOnly: true
-        workingDir: /state
-    imagePullSecrets:
-      - name: forgejo-images-creds
-    initContainers:
       - env:
           - name: AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE
             value: /etc/agentplane-egress-sidecar/settings.yaml
@@ -6308,7 +6094,6 @@ template:
           requests:
             cpu: 10m
             memory: 32Mi
-        restartPolicy: Always
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -6321,44 +6106,19 @@ template:
           - mountPath: /etc/agentplane-egress-sidecar
             name: egress-sidecar-settings
             readOnly: true
-    restartPolicy: Always
+    imagePullSecrets:
+      - name: forgejo-images-creds
     securityContext:
       fsGroup: 1000
-      fsGroupChangePolicy: OnRootMismatch
       runAsGroup: 1000
       runAsNonRoot: true
       runAsUser: 1000
       seccompProfile:
         type: RuntimeDefault
-    shareProcessNamespace: false
-    terminationGracePeriodSeconds: 60
     volumes:
-      - configMap:
-          name: agentplane-egress-ca
-        name: egress-ca
-      - configMap:
-          name: sandbox-tool-config
-        name: tool-config
       - configMap:
           name: environment-tools-egress-sidecar
         name: egress-sidecar-settings
-      - image:
-          pullPolicy: IfNotPresent
-          reference: git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset
-        name: environment
-      - configMap:
-          name: environment-tools-config
-        name: environment-runtime-config
-      - emptyDir: {}
-        name: home
-      - emptyDir: {}
-        name: tmp
-      - emptyDir: {}
-        name: codex-executor
-      - name: buildbuddy-api-key
-        secret:
-          defaultMode: 288
-          secretName: buildbuddy-api-key
 ---
 apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy
@@ -6469,7 +6229,7 @@ spec:
         expression: "(has(object.spec.volumes) && object.spec.volumes.exists(x, x.name == 'agentplane-runner-relay-tls')) ? [] : (has(object.spec.volumes) ? [JSONPatch{op: 'add', path: '/spec/volumes/-', value: json.unmarshal('{\"name\":\"agentplane-runner-relay-tls\",\"projected\":{\"defaultMode\":292,\"sources\":[{\"secret\":{\"name\":\"set below\",\"items\":[{\"key\":\"tls.crt\",\"path\":\"tls.crt\"},{\"key\":\"tls.key\",\"path\":\"tls.key\"}]}},{\"configMap\":{\"name\":\"agentplane-workload-ca-bundle\",\"items\":[{\"key\":\"ca-certificates.crt\",\"path\":\"workload-ca.crt\"}]}}]}}')}] : [JSONPatch{op: 'add', path: '/spec/volumes', value: [json.unmarshal('{\"name\":\"agentplane-runner-relay-tls\",\"projected\":{\"defaultMode\":292,\"sources\":[{\"secret\":{\"name\":\"set below\",\"items\":[{\"key\":\"tls.crt\",\"path\":\"tls.crt\"},{\"key\":\"tls.key\",\"path\":\"tls.key\"}]}},{\"configMap\":{\"name\":\"agentplane-workload-ca-bundle\",\"items\":[{\"key\":\"ca-certificates.crt\",\"path\":\"workload-ca.crt\"}]}}]}}')]}]) + ([JSONPatch{op: 'replace', path: '/spec/volumes/' + string((has(object.spec.volumes) ? size(object.spec.volumes) : 0)) + '/projected/sources/0/secret/name', value: variables.runnerSecret}])"
       patchType: JSONPatch
     - jsonPatch:
-        expression: "(has(object.spec.initContainers) && object.spec.initContainers.exists(c, c.name == 'egress-sidecar')) ? [] : (has(object.spec.initContainers) ? [] : [JSONPatch{op: 'add', path: '/spec/initContainers', value: []}]) + [JSONPatch{op: 'add', path: '/spec/initContainers/-', value: variables.templateRelay}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/securityContext/runAsUser', value: 1000}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/securityContext/runAsGroup', value: 1000}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/securityContext/runAsNonRoot', value: true}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/volumeMounts/-', value: json.unmarshal('{\"name\":\"agentplane-runner-relay-tls\",\"mountPath\":\"/run/agentplane/environment-runtime-tls\",\"readOnly\":true}')}]"
+        expression: "(has(object.spec.initContainers) && object.spec.initContainers.exists(c, c.name == 'egress-sidecar')) ? [] : (has(object.spec.initContainers) ? [] : [JSONPatch{op: 'add', path: '/spec/initContainers', value: []}]) + [JSONPatch{op: 'add', path: '/spec/initContainers/-', value: variables.templateRelay}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/restartPolicy', value: 'Always'}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/securityContext/runAsUser', value: 1000}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/securityContext/runAsGroup', value: 1000}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/securityContext/runAsNonRoot', value: true}, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0)) + '/volumeMounts/-', value: json.unmarshal('{\"name\":\"agentplane-runner-relay-tls\",\"mountPath\":\"/run/agentplane/environment-runtime-tls\",\"readOnly\":true}')}]"
       patchType: JSONPatch
     - jsonPatch:
         expression: "lists.range(size(object.spec.containers)).filter(i, has(object.spec.containers[i].command) && object.spec.containers[i].command.size() > 0 && object.spec.containers[i].command[0] == '/usr/libexec/virtiofsd' && object.spec.containers[i].name in variables.eligibleVirtiofs.map(n, 'virtiofs-' + n)).reverse().map(i, JSONPatch{op: 'move', path: '/spec/initContainers/-', from: '/spec/containers/' + string(i)}) + lists.range(size(lists.range(size(object.spec.containers)).filter(i, has(object.spec.containers[i].command) && object.spec.containers[i].command.size() > 0 && object.spec.containers[i].command[0] == '/usr/libexec/virtiofsd' && object.spec.containers[i].name in variables.eligibleVirtiofs.map(n, 'virtiofs-' + n)).reverse())).map(k, JSONPatch{op: 'add', path: '/spec/initContainers/' + string((has(object.spec.initContainers) ? size(object.spec.initContainers) : 0) + k) + '/restartPolicy', value: 'Always'})"
@@ -6502,7 +6262,7 @@ spec:
       name: eligibleVirtiofs
     - expression: resource.Get('v1', 'podtemplates', request.namespace, 'launcher-relay').template.spec
       name: templatePod
-    - expression: variables.templatePod.initContainers.filter(c, c.name == 'egress-sidecar')[0]
+    - expression: variables.templatePod.containers.filter(c, c.name == 'egress-sidecar')[0]
       name: templateRelay
 ---
 apiVersion: rbac.authorization.k8s.io/v1

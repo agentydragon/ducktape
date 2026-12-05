@@ -1,7 +1,7 @@
 """The egress relay of a VM Sandbox. KubeVirt builds a VM's virt-launcher Pod from the VirtualMachine,
 not from a runner template's Pod, so a Kyverno `MutatingPolicy` adds the relay when the Pod is created: the
 same egress sidecar, routes and workload trust files as a runner Pod's (environment_sandbox.py), copied at
-admission from a core PodTemplate holding the runner Pod, so the sidecar image is pinned the way the runner's is.
+admission from a core PodTemplate holding the runner's sidecar, so its image is pinned the way the runner's is.
 
 The guest reaches the relay at its masquerade gateway, `10.0.2.1`, on the ports a runner Pod's
 workload dials on loopback: the HTTP proxy and the shared platform gRPC listener (platform_routes.py).
@@ -266,10 +266,12 @@ def _mutations(*, relay_name: str, settings_config_map: str, tls_secret: str) ->
         f"{_patch('add', "'/spec/automountServiceAccountToken'", value='false')}] + ({pull_secrets})"
     )
     tls_secret_name = _patch("replace", "'/spec/volumes/' + NEW + '/projected/sources/0/secret/name'", value=tls_secret)
-    # A runner Pod sets these Pod-wide; the launcher's own Pod security context is KubeVirt's.
+    # The PodTemplate holds the relay as an ordinary container; here it is a native sidecar. A runner Pod
+    # sets the user fields Pod-wide; the launcher's own Pod security context is KubeVirt's.
     relay_ops = ", ".join(
         [
             _patch("add", "'/spec/initContainers/-'", value="variables.templateRelay"),
+            _patch("add", f"{relay_path} + '/restartPolicy'", value="'Always'"),
             *(
                 _patch("add", f"{relay_path} + '/securityContext/{field}'", value=value)
                 for field, value in [("runAsUser", "1000"), ("runAsGroup", "1000"), ("runAsNonRoot", "true")]
@@ -312,10 +314,10 @@ def _mutations(*, relay_name: str, settings_config_map: str, tls_secret: str) ->
 
 
 class LauncherRelayPolicy(Construct):
-    """`relay_template` is the core PodTemplate holding the runner Pod, whose egress sidecar and pull secrets
-    the relay copies at admission, so its image is pinned where the template's is. `settings_config_map` holds the relay's own
-    sidecar settings, which listen where the guest can reach; the runner fence keeps every other peer off
-    those ports.
+    """`relay_template` is the core PodTemplate whose egress sidecar container and pull secrets the relay
+    copies at admission (sandbox_pod.relay_pod_spec), so its image is pinned where the runner's is.
+    `settings_config_map` holds the relay's own sidecar settings, which listen where the guest can reach; the
+    runner fence keeps every other peer off those ports.
 
     Mutation is a `MutatingPolicy` and validation a `ValidatingPolicy`: Kyverno runs every mutating
     webhook before any validating one, so validation sees the mutated Pod."""
@@ -376,7 +378,7 @@ class LauncherRelayPolicy(Construct):
         )
         template_variables = {
             "templatePod": _get("v1", "podtemplates", repr(relay_template)) + ".template.spec",
-            "templateRelay": f"variables.templatePod.initContainers.filter(c, c.name == '{relay_name}')[0]",
+            "templateRelay": f"variables.templatePod.containers.filter(c, c.name == '{relay_name}')[0]",
         }
         MutatingPolicy(
             self,

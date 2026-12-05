@@ -39,17 +39,12 @@ RELAY_SETTINGS = "relay-test-relay-settings"
 RUNNER_CREDENTIAL_ID = "0123456789abcdef0123456789abcdef"
 RUNNER_SECRET = f"svid-sandbox-a-{RUNNER_CREDENTIAL_ID}"
 RUNNER_SECRET_VOLUME = {"name": RUNNER_TLS_SECRET_VOLUME_NAME, "secret": {"secretName": RUNNER_SECRET}}
-RUNNER_POD: dict[str, dict] = {
-    "metadata": {"labels": {"app": "relay-test-runner"}},
+RELAY_POD: dict[str, dict] = {
     "spec": {
         "imagePullSecrets": [{"name": "relay-test-pull"}],
         "containers": [
-            {"name": "runner", "image": "runner:test", "volumeMounts": [{"name": "state", "mountPath": "/state"}]}
-        ],
-        "initContainers": [
             {
                 "name": "egress-sidecar",
-                "restartPolicy": "Always",
                 "image": "sidecar:test",
                 "env": [{"name": "AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE", "value": "/etc/relay-test/settings.yaml"}],
                 "securityContext": {"allowPrivilegeEscalation": False},
@@ -58,11 +53,8 @@ RUNNER_POD: dict[str, dict] = {
                 ],
             }
         ],
-        "volumes": [
-            {"name": "unrelated", "configMap": {"name": "relay-test-config"}},
-            {"name": SIDECAR_SETTINGS_VOLUME_NAME, "configMap": {"name": "relay-test-settings"}},
-        ],
-    },
+        "volumes": [{"name": SIDECAR_SETTINGS_VOLUME_NAME, "configMap": {"name": "relay-test-settings"}}],
+    }
 }
 
 
@@ -191,7 +183,7 @@ def _with_api_reads(rendered: dict, supplied: dict[str, dict]) -> dict:
 
 
 def mutation_policy(policy: Policies, **supplied: dict) -> dict:
-    return _with_api_reads(policy.mutation, {**supplied, "templatePod": RUNNER_POD["spec"]})
+    return _with_api_reads(policy.mutation, {**supplied, "templatePod": RELAY_POD["spec"]})
 
 
 def validation_policy(policy: Policies, operation: str, **supplied: dict) -> dict:
