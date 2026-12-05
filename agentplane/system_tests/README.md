@@ -298,10 +298,12 @@ attempted; decision history is authoritative for what the proxy served. Teardown
 inventory until the created Sandbox's exact UID has effective `Suspended` mode before requesting
 deletion. It rejects a replacement UID and does not reconnect a dropped watch; a delete acknowledgment
 does not prove deletion completed ([`app_sandbox.py`](driver/app_sandbox.py)). After teardown, confirm no
-`systest-*` Sandboxes remain in the selected namespace (the command below uses the default):
+`systest-*` Sandboxes remain in the selected namespace (the command below uses the default). The
+Environments database holds the Sandbox records:
 
 ```bash
-kubectl -n agentplane-staging get sandboxes.agentplane.allegedly.works
+kubectl -n agentplane-staging exec svc/postgres-rw -c postgres -- psql -d environments -tAc \
+  "SELECT name FROM sandbox_record WHERE namespace = 'agentplane-staging' AND name LIKE 'systest-%'"
 ```
 
 A killed test process cannot run fixture teardown. The fixture cleans up Sandboxes it created, but

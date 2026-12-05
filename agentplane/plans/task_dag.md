@@ -2291,6 +2291,13 @@ never-scheduled launcher and the seal restart never scheduled either; it left st
 22:34 UTC by an unrecorded cause. #18530 publishes a launcher only once it has a node, a narrower
 VM fix, not the redesign's exit criterion.
 
+**Resume racing deletion** (left open, operator 2026-12-05: "keep it open for now"). `DeleteEnvironment`
+accepts a Sandbox whose reported mode is Suspended, which the controller writes from the stopped spec
+as soon as it reads a suspension, before the Runtime has sealed. A resume written just before the
+deletion request sets the spec running while that report still says Suspended, so the deletion
+lands on a Sandbox starting again; deletion then seals it once more and tears it down. Requiring a
+stopped spec as well would refuse that deletion.
+
 **Exit:** a reviewed ownership and race contract identifying each durable proof and service
 boundary, the unused-Sandbox deletion behavior, and a testable migration from current guarantees.
 Select implementation separately after that decision.
@@ -3815,9 +3822,9 @@ the record is then one service's change. Since 2026-12-04, `orchestration_v1` (#
 Session Dispatcher (#22026, #22027, #22029) read and wake Sandboxes through EnvironmentService, and
 neither holds Sandbox RBAC. Sandbox record access left outside Environments:
 
-- **Policy Controller:** owner garbage collection of Sandbox-owned policy records (`ownersLive`), and
-  the `KubernetesEnvironments` fallback until it is deleted. Its launcher-grant, Sandbox-grant and
-  registration checks read EnvironmentService (#22170; staging sets `environment_service`).
+- **Policy Controller:** the `KubernetesEnvironments` fallback until it is deleted. Its launcher-grant,
+  Sandbox-grant and registration checks and its owner check for Sandbox-owned policy records read
+  EnvironmentService (#22170, #22197; staging sets `environment_service`).
 - **Session Dispatcher:** `sandboxes/api` constants only.
 - **Not record reads:** History ingress and the Dispatcher mailbox check that a credential's
   Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). The Egress Role still grants
@@ -3853,34 +3860,28 @@ Sandboxes in Git today.
 Identity deletion keeps its claims as built (operator chose to decide later, 2026-12-04).
 
 Preserve existing Environment UIDs: Dispatcher placement, queued work and History use them.
-The controller labels every child with the Environment UID and tears Pods, VMs, PVCs and the launch
-ConfigMap down by that label before its finalizer clears. On staging,
-the leader mirrors every Sandbox CR, existing ones included with their UIDs, into the `environments`
-database's `sandbox_record` table while the CR stays authoritative. EnvironmentService and the
-lifecycle policy write each change through to its row before answering, and the rows answer
-EnvironmentService's Get, List and Watch and the Runtime proxy's routing. Remaining: the authority
-switch steps below. If registration shares a database with Identity, a
-reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
-`KUBERNETES_DECOUPLING_DESIGN`. SandboxTemplates follow (`SANDBOX_TEMPLATE_RECORD_DB`).
+The controller labels every child with the Environment UID and tears it down by that label; no
+child created since #22202 and #22212 carries a Sandbox owner reference. With
+`record_store.authoritative` (#22232), the `environments` database's `sandbox_record` rows are the
+records: EnvironmentService, resume and the controller read and write them, the controller wakes on
+their NOTIFY, the store assigns new UIDs, and nothing reads or mirrors the CRs. Staging and the
+system-test fixture run it. Staging Sandboxes created before the switch keep their CRs, finalizers and older children's owner references,
+which nothing reads. If registration shares a database with Identity, a reference could replace
+the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related: `KUBERNETES_DECOUPLING_DESIGN`.
+SandboxTemplates follow (`SANDBOX_TEMPLATE_RECORD_DB`).
 [Architecture review and Environment sketch](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
-**Authority switch steps (proposed 2026-12-05).** Each runs on staging before the next.
+**Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change),
+after staging runs authoritative:
 
-1. Writes to the row, without a projection (operator, 2026-12-05: "Cut over without a projection").
-   From the switch the CR's spec and status stay as they were; the CR is only the owner-reference
-   anchor and new Environments' UID source. Rolling the switch back resumes from those CRs and loses
-   later changes. Before the switch, the Policy Controller's Sandbox checks read Environments
-   (`ENVIRONMENT_SERVICE_SOLE_OWNER`). The switch also decides what a CR delete means: the deletion-fence
-   system test deletes a running Sandbox's CR, which `DeleteEnvironment` refuses. Then a row store with Kubernetes write rules: version preconditions, finalizers, deletion marks,
-   and the CRD's schema and CEL rules on each write. Then the switch: EnvironmentService, the
-   lifecycle policy and the controller read and write the row, the controller reconciles from the
-   change feed, and the mirror goes. A deleted row stays until the controller's teardown finishes;
-   the controller then deletes the CR. New Environments keep the CR's API-assigned UID.
-2. Retire the CR per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
-   the store assigns new UIDs, owner references go (the controller's ownership checks, its `Owns`
-   watches and the WorkloadCredential's teardown move to the UID label), then CR instances (own data
-   PR), CRD and RBAC.
-   Needs the Policy Controller's owner cleanup off Sandbox CRs (`ENVIRONMENT_SERVICE_SOLE_OWNER`).
+1. Return the Environments Deployment to a rolling update (its `CLEANUP` in `sandbox_controller.py`).
+2. Strip the old Sandbox owner references from children. This comes before any CR deletion, because
+   Kubernetes garbage collection deletes objects whose owner is gone.
+3. Delete the CR instances in their own data PR, held until the WorkloadCredential cutover
+   confirms its Certificate transfer.
+4. Delete the CRD and the `sandboxes` RBAC: the launcher Kyverno Role (its `CLEANUP` in
+   `launcher_relay.py`), egress, the Policy Controller, and the operator Action role. Move or delete
+   the manual `x/vm_kvm` cleanup probe, which still creates a Sandbox CR.
 
 ### `SANDBOX_TEMPLATE_RECORD_DB` — move SandboxTemplates into the Agentplane database
 
