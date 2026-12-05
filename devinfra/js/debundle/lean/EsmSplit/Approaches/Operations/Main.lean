@@ -112,7 +112,8 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
     (pinned : List String := []) (standIns : List CoreJS.Module := []) :
     IO Unit := do
   let nativePrinter ← match ← IO.getEnv "SPLIT_PROOF_OUTPUT_PRINTER" with
-    | none | some "node" => pure false
+    | none => useNativeFrontend
+    | some "node" => pure false
     | some "native" => pure true
     | some value => throw (IO.userError s!"unknown SPLIT_PROOF_OUTPUT_PRINTER '{value}' (expected node or native)")
   let result ← certifyOutput parts out work false false (preferNative := true) (nativePrinter := nativePrinter)
