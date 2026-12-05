@@ -320,37 +320,20 @@ private def addIncoming {α} (rows : Array (Array α)) (edges : α → List Heap
             incoming := incoming.insert dst (src :: incoming.getD dst [])
     return incoming
 
-/-- Why `observerClosure` proposes no masking order. Diagnostics only. -/
-inductive ObserverClosureStop where
-  /-- The walk reached region `q` again while still inside it. -/
-  | cycle (q : Nat)
-  /-- More than 32 regions take part. -/
-  | tooLarge
-  /-- The walk went deeper than 32 regions. -/
-  | tooDeep
-
-def ObserverClosureStop.describe : ObserverClosureStop → String
-  | .cycle q => s!"the observers form a cycle through region {q}"
-  | .tooLarge => "the observer closure has more than 32 regions"
-  | .tooDeep => "the observer closure is deeper than 32 regions"
-
 /-- An observer may itself be captured by another hoist. Propose masking the
 incoming closure in dependency order: peel outer observers before their targets.
 This is only a bounded hint; each removal still needs an isolation proof on
 the current linked state. Cycles have no first isolated row. -/
-def observerClosure {w} (ready : State w) (r : Nat) : Except ObserverClosureStop (List Nat) := do
+def observerClosure? {w} (ready : State w) (r : Nat) : Option (List Nat) := do
   let incoming := addIncoming ready.cells Binding.nodes (addIncoming ready.heap Obj.nodes {})
   let rec visit (fuel : Nat) (q : Nat) (active done_ : Std.HashSet Nat) (rev : List Nat) :
-    Except ObserverClosureStop (Std.HashSet Nat × List Nat) := do
+    Option (Std.HashSet Nat × List Nat) := do
     if done_.contains q then
       return (done_, rev)
-    if active.contains q then
-      throw (.cycle q)
-    unless active.size + done_.size ≤ 32 do
-      throw .tooLarge
+    guard (!active.contains q && active.size + done_.size ≤ 32)
     match fuel with
     | 0 =>
-      throw .tooDeep
+      none
     | fuel + 1 =>
       let active := active.insert q
       let mut st := (done_, rev)
@@ -361,9 +344,6 @@ def observerClosure {w} (ready : State w) (r : Nat) : Except ObserverClosureStop
   for q in incoming.getD r [] do
     st ← visit 32 q ({r} : Std.HashSet Nat) st.1 st.2
   return st.2.reverse
-
-def observerClosure? {w} (ready : State w) (r : Nat) : Option (List Nat) :=
-  (observerClosure ready r).toOption
 
 def checkIsolated? {w} (s : State w) (q : Nat) (units : List PreparedUnit) :
     Option

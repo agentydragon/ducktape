@@ -1,5 +1,4 @@
-import EsmSplit.CoreJS.HiddenRegion
-import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.KeptPivot
 
 /-! Move an allocating declaration that reads bindings of other units ahead of
 crossed code. Its own region gets the usual frame. Each region holding a read
@@ -10,22 +9,6 @@ every other region. These results relate normal completions only; a read in its
 TDZ is the caller's concern. -/
 
 namespace CoreJS.LinkedBehavior
-
-theorem Access.linkState {w cells A} {s : State World.probe} (access : Access cells A s) :
-    Access cells A (linkState w display s) := by
-  refine ⟨access.handed, access.supplied, ?_⟩
-  intro src dst hsrc edge
-  cases edge with
-  | obj ho hm => exact access.closed _ _ hsrc (.obj ho hm)
-  | cell hc hm => exact access.closed _ _ hsrc (.cell hc hm)
-
-theorem Access.withRegion {w cells A} {s : State w} (access : Access cells A s) (k : Nat) :
-    Access cells A { s with region := k } := by
-  refine ⟨access.handed, access.supplied, ?_⟩
-  intro src dst hsrc edge
-  cases edge with
-  | obj ho hm => exact access.closed _ _ hsrc (.obj ho hm)
-  | cell hc hm => exact access.closed _ _ hsrc (.cell hc hm)
 
 /-- Replacing a region keeps every edge from outside it. -/
 private theorem Access.put_outside {w q} {s : State w} (access : Access [] (Outside q) s) (H C) :
@@ -119,14 +102,14 @@ structure CheckedRegion {w : World} (ready : State w) (pre crossed : List Linked
   crossed : ∀ u ∈ crossed, IsolatedUnit q u
 
 structure CheckedReads {w : World} (ready : State w) (pre crossed : List LinkedUnit)
-    (pivot : LinkedUnit) (reads : List Addr) : Prop where
-  pivot : CheckedPivot ready pre crossed pivot
+    (pivot : LinkedUnit) (reads : List Addr) (A : HeapNode → Prop) : Prop where
+  pivot : KeptPivot ready pre crossed pivot A
   regions : ∀ a ∈ reads, CheckedRegion ready pre crossed a.region
 
-theorem CheckedReads.forWorld {ready : State World.probe} {pre crossed pivot reads}
-    (checks : CheckedReads ready pre crossed pivot reads) (w : World) (display : Display) :
-    CheckedReads (linkState w display ready) pre crossed pivot reads :=
-  ⟨⟨Access.linkState checks.pivot.access, checks.pivot.scope⟩, fun a ha =>
+theorem CheckedReads.forWorld {ready : State World.probe} {pre crossed pivot reads A}
+    (checks : CheckedReads ready pre crossed pivot reads A) (w : World) (display : Display) :
+    CheckedReads (linkState w display ready) pre crossed pivot reads A :=
+  ⟨checks.pivot.forWorld w display, fun a ha =>
     let region := checks.regions a ha
     ⟨region.nonzero, Access.linkState region.access, region.pre, region.crossed⟩⟩
 
@@ -147,31 +130,29 @@ private theorem Res.Preserves.withReads {α} {W : World} {result : Res W α} {r 
     exact ⟨own.heap, own.cells, fun c hc => by
       unfold State.cellAt; rw [(regions c hc).cells], own.region⟩
 
-/-- The invariant the reading-pivot proof carries: no pointer into the pivot's
-region or into any read region. -/
-def ReadsAccess {W : World} (pivot : LinkedUnit) (reads : List Addr) (s : State W) : Prop :=
-  Access [] (Outside (pivot.id + 1)) s ∧ ∀ a ∈ reads, Access [] (Outside a.region) s
+/-- The invariant the reading-pivot proof carries: the window's envelope is
+closed, and no pointer leads into any read region. -/
+def ReadsAccess {W : World} (reads : List Addr) (A : HeapNode → Prop) (s : State W) : Prop :=
+  Access [] A s ∧ ∀ a ∈ reads, Access [] (Outside a.region) s
 
 theorem CheckedReads.keep {W : World} {ready : State W} {pre crossed : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} (checks : CheckedReads ready pre crossed pivot reads)
-    (n : Nat) : ∀ u ∈ crossed, ∀ (t t' : State W) (f : Flow), ReadsAccess pivot reads t →
-      unitStep n u t = .ok f t' → ReadsAccess pivot reads t' := by
-  have hr : pivot.id + 1 ≠ 0 := by omega
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop}
+    (checks : CheckedReads ready pre crossed pivot reads A)
+    (n : Nat) : ∀ u ∈ crossed, ∀ (t t' : State W) (f : Flow), ReadsAccess reads A t →
+      unitStep n u t = .ok f t' → ReadsAccess reads A t' := by
   intro u hu t t' f ht run
-  refine
-    ⟨isolated_access hr (checks.pivot.scope u (List.mem_append_right _ hu)) ht.1 run,
-      fun a ha => ?_⟩
+  refine ⟨(checks.pivot.step (List.mem_append_right _ hu) ht.1 run).1, fun a ha => ?_⟩
   let region := checks.regions a ha
   exact isolated_access region.nonzero (region.crossed u hu) (ht.2 a ha) run
 
 theorem CheckedReads.prefix {W : World} {ready : State W} {pre crossed : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} (checks : CheckedReads ready pre crossed pivot reads)
-    (n : Nat) : ∀ t, runUnits n pre ready = .ok () t → ReadsAccess pivot reads t := by
-  have hr : pivot.id + 1 ≠ 0 := by omega
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop}
+    (checks : CheckedReads ready pre crossed pivot reads A)
+    (n : Nat) : ∀ t, runUnits n pre ready = .ok () t → ReadsAccess reads A t := by
   have prefixKeep :
       ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre) →
-        ∀ (s t : State W), ReadsAccess pivot reads s → runUnits n us s = .ok () t →
-          ReadsAccess pivot reads t := by
+        ∀ (s t : State W), ReadsAccess reads A s → runUnits n us s = .ok () t →
+          ReadsAccess reads A t := by
     intro us
     induction us with
     | nil =>
@@ -183,9 +164,7 @@ theorem CheckedReads.prefix {W : World} {ready : State W} {pre crossed : List Li
       obtain ⟨flow, mid, step, tail⟩ := bind_ok run
       have hu := inPre u List.mem_cons_self
       refine ih (fun v hv => inPre v (List.mem_cons_of_mem _ hv)) mid t ?_ tail
-      refine
-        ⟨isolated_access hr (checks.pivot.scope u (List.mem_append_left _ hu)) hs.1 step,
-          fun a ha => ?_⟩
+      refine ⟨(checks.pivot.step (List.mem_append_left _ hu) hs.1 step).1, fun a ha => ?_⟩
       let region := checks.regions a ha
       rcases region.pre u hu with isolated | ⟨owner, owns⟩
       · exact isolated_access region.nonzero isolated (hs.2 a ha) step
@@ -198,30 +177,30 @@ theorem CheckedReads.prefix {W : World} {ready : State W} {pre crossed : List Li
 
 /-- A crossed unit leaves the pivot's region and the read bindings as they are. -/
 theorem CheckedReads.frame {W : World} {ready : State W} {pre crossed : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} (checks : CheckedReads ready pre crossed pivot reads)
-    (n : Nat) {u : LinkedUnit} (hu : u ∈ crossed) (s : State W) (hs : ReadsAccess pivot reads s) :
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop}
+    (checks : CheckedReads ready pre crossed pivot reads A)
+    (n : Nat) {u : LinkedUnit} (hu : u ∈ crossed) (s : State W) (hs : ReadsAccess reads A s) :
     FramesAt (pivot.id + 1) (· ∈ reads) (execStmt n u.env u.stmt) { s with region := u.id + 1 } := by
-  have hr : pivot.id + 1 ≠ 0 := by omega
-  have own := checks.pivot.scope u (List.mem_append_right _ hu)
-  obtain ⟨_, frameR⟩ := isolatedFrame (w := W) hr n own
+  have hw := List.mem_append_right pre hu
+  have frameR := checks.pivot.frame n hw
   have accessR := Access.withRegion hs.1 (u.id + 1)
-  refine ⟨fun H C => frameR.replace _ H C accessR ⟨own.1, trivial⟩, ?_⟩
-  apply Res.Preserves.withReads (frameR.preserves _ accessR ⟨own.1, trivial⟩)
+  refine ⟨fun H C => frameR.replace _ H C accessR (checks.pivot.runs hw), ?_⟩
+  apply Res.Preserves.withReads (frameR.preserves _ accessR (checks.pivot.runs hw))
   intro a ha
   let region := checks.regions a ha
   obtain ⟨_, frameQ⟩ := isolatedFrame (w := W) region.nonzero n (region.crossed u hu)
   exact frameQ.preserves _ (Access.withRegion (hs.2 a ha) _) ⟨(region.crossed u hu).1, trivial⟩
 
 theorem checkedReads_move {W : World} {ready : State W} {pre crossed suffix : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} (n : Nat) (final : State W)
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} (n : Nat) (final : State W)
     (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
-    (checks : CheckedReads ready pre crossed pivot reads) :
+    (checks : CheckedReads ready pre crossed pivot reads A) :
     runUnits n (pre ++ crossed ++ [pivot] ++ suffix) ready = .ok () final ↔
       runUnits n (pre ++ [pivot] ++ crossed ++ suffix) ready = .ok () final := by
   have hcomm :
       ∀ u ∈ crossed,
-        CommuteOn (ReadsAccess pivot reads) (unitStep n pivot) (unitStep n u) ∧
-          CommuteOn (ReadsAccess pivot reads) (unitStep n u) (unitStep n pivot) :=
+        CommuteOn (ReadsAccess reads A) (unitStep n pivot) (unitStep n u) ∧
+          CommuteOn (ReadsAccess reads A) (unitStep n u) (unitStep n pivot) :=
     fun u hu => ⟨local_frame_units_commuteOn localStep (checks.frame n hu),
       frame_local_units_commuteOn localStep (checks.frame n hu)⟩
   exact (runUnits_pivot n pre crossed suffix pivot _ ready final (checks.prefix n) (checks.keep n)
@@ -281,10 +260,10 @@ def checkRegions {w : World} (ready : State w) (pre crossed : List PreparedUnit)
 def checkReads {w : World} (ready : State w) (pre crossed : List PreparedUnit)
     (pivot : LinkedUnit) (reads : List Addr) :
     Except StructuralRefusal
-      (PLift (CheckedReads ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot reads)) :=
+      (PLift (∃ A, CheckedReads ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot reads A)) :=
   do
-  let ⟨own⟩ ← checkPivot ready pre crossed pivot
+  let ⟨own⟩ ← checkWindow ready pre crossed pivot
   let ⟨regions⟩ ← checkRegions ready pre crossed pivot.id reads
-  return ⟨own, regions⟩
+  return ⟨by obtain ⟨A, own⟩ := own; exact ⟨A, own, regions⟩⟩
 
 end CoreJS.LinkedBehavior

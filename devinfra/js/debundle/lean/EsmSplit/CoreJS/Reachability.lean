@@ -16,7 +16,7 @@ variable {W : World}
 inductive HeapNode where
   | obj (addr : Addr)
   | cell (addr : Addr)
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Hashable, Repr
 
 def HeapNode.addr : HeapNode → Addr
   | .obj a | .cell a => a
