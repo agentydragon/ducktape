@@ -17,10 +17,10 @@ from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
-from agentplane.grpc.calls import ServiceError
+from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import wait_for_history_session, wait_for_history_snapshot
-from agentplane.net.peertls.config import GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI
+from agentplane.net.peertls.config import APP_URI, GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI
 from agentplane.policy_controller.testing.fixtures import run_policy_controllers
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import command_pb2, event_log_pb2, session_pb2
@@ -78,6 +78,20 @@ async def inspect(runner: SandboxRunner, session_id: str) -> harness_host_pb2.Se
 
 async def history_snapshot(runner: RunningRunner, session_id: str) -> session_pb2.Attached:
     return await runner.history_snapshot(session_id)
+
+
+async def test_dispatcher_get_session_requires_workload_certificate(gateway_service: GatewayProcess) -> None:
+    request = session_dispatcher_pb2.GetSessionRequest(session_id=str(uuid4()))
+    async with (
+        dial(gateway_service.target, channel_credentials=gateway_service.service_credentials(APP_URI)) as app,
+        dial(gateway_service.target, channel_credentials=gateway_service.channel_credentials()) as anonymous,
+    ):
+        with pytest.raises(grpc.aio.AioRpcError) as absent_session:
+            await session_dispatcher_pb2_grpc.SessionDispatcherStub(app).GetSession(request, timeout=10)
+        assert absent_session.value.code() == grpc.StatusCode.NOT_FOUND
+        with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
+            await session_dispatcher_pb2_grpc.SessionDispatcherStub(anonymous).GetSession(request, timeout=10)
+        assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
 
 
 async def test_workload_listener_requires_svid_and_refuses_bearer(
