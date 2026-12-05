@@ -113,17 +113,7 @@ export class EpochWindow extends Listeners {
       for (const [key, json] of saved.rows) this.#rows.set(key, fromJson(ThreadEntitySchema, json));
       this.#lowest = saved.lowest === null ? null : BigInt(saved.lowest);
       const indices = [...this.#rows.values()].map((row) => row.entityIndex);
-      // Older checkpoints predate the page boundary. Infer one from their rows; an independent
-      // command snapshot beyond the page can cause a one-time tail reload of such a cache.
-      this.#highest =
-        saved.highest === undefined
-          ? indices.reduce<bigint | null>(
-              (highest, index) => (highest === null || index > highest ? index : highest),
-              null
-            )
-          : saved.highest === null
-            ? null
-            : BigInt(saved.highest);
+      this.#highest = saved.highest === null ? null : BigInt(saved.highest);
       if (this.#lowest !== null) {
         const lowest = this.#lowest;
         const highest = this.#highest;
