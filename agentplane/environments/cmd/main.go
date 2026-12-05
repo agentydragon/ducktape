@@ -149,6 +149,11 @@ func run(c config) error {
 			return err
 		}
 		defer records.Close()
+		if c.RecordStore.ServeReads {
+			if err := records.Listen(ctx); err != nil {
+				return err
+			}
+		}
 		mirror := &recordstore.Mirror{
 			Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Store: records, Namespace: c.Namespace,
 			SweepInterval: time.Duration(c.RecordStore.SweepIntervalSeconds) * time.Second,
@@ -162,7 +167,10 @@ func run(c config) error {
 	}
 	ready := healthz.Ping
 	if c.EnvironmentService != nil {
-		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector, records)
+		server, err := serving.New(
+			*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector, records,
+			c.RecordStore != nil && c.RecordStore.ServeReads,
+		)
 		if err != nil {
 			return err
 		}

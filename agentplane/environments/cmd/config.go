@@ -46,14 +46,16 @@ type config struct {
 	DatabaseURL string `mapstructure:"-"`
 }
 
-// recordStoreConfig is the `record_store` block. Both limits are required.
+// recordStoreConfig is the `record_store` block. Both limits are required; serve_reads defaults to off.
 type recordStoreConfig struct {
 	DatabaseMaxConnections int `mapstructure:"database_max_connections"`
 	// SweepIntervalSeconds is the period of the sweep that drops rows of Sandboxes deleted while no replica led.
 	SweepIntervalSeconds int `mapstructure:"sweep_interval_s"`
+	// ServeReads answers EnvironmentService Get, List and Watch from the rows instead of the API server.
+	ServeReads bool `mapstructure:"serve_reads"`
 }
 
-// validateRecordStore requires the database URL exactly when the block is present.
+// validateRecordStore requires the database URL exactly when the block is present, and a service to serve reads.
 func (c config) validateRecordStore() error {
 	if c.RecordStore == nil {
 		if c.DatabaseURL != "" {
@@ -69,6 +71,9 @@ func (c config) validateRecordStore() error {
 	}
 	if c.RecordStore.SweepIntervalSeconds <= 0 {
 		return errors.New("record_store.sweep_interval_s must be positive")
+	}
+	if c.RecordStore.ServeReads && c.EnvironmentService == nil {
+		return errors.New("record_store.serve_reads needs environment_service")
 	}
 	return nil
 }

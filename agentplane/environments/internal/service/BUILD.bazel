@@ -55,6 +55,7 @@ go_test(
         "delegated_resume_envtest_test.go",
         "diagnostics_test.go",
         "environment_grants_test.go",
+        "records_test.go",
         "service_svid_test.go",
         "service_test.go",
         "watch_test.go",
@@ -63,6 +64,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/environments/access",
+        "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/resume",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/lifecycle",
@@ -82,6 +84,7 @@ go_test(
         "//agentplane/testing/grpcmethods",
         "//agentplane/testing/kubeapiserver",
         "//agentplane/testing/kubefault",
+        "//agentplane/testing/postgres",
         "//agentplane/testing/testscheme",
         "@com_github_google_uuid//:uuid",
         "@io_k8s_api//core/v1:core",

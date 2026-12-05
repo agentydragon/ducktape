@@ -116,8 +116,15 @@ own column, its resource version; it removes the row once the API server no long
 row takes only a newer resource version (they compare as integers, KEP-5504), so a late copy never
 replaces a newer one. EnvironmentService and resume also write each Sandbox they create or change
 through to its row before answering; a failed write-through is logged and left to the leader. A sweep
-at startup and every `sweep_interval_s` drops rows of Sandboxes deleted while no replica led. The
-custom resources stay the authority, and nothing reads the rows yet.
+at startup and every `sweep_interval_s` drops rows of Sandboxes deleted while no replica led. Every
+row change NOTIFYs `sandbox_record_changes` with the row's `namespace/name` in its transaction. The
+custom resources stay the authority.
+
+With `serve_reads` (it needs `environment_service`), EnvironmentService answers Get, List and Watch
+from the rows: a watch re-reads a Sandbox when its row's notice arrives, and every row it shows or
+the table holds when the LISTEN connection drops or returns. A replica is not ready while that
+connection is down. Mutations still read the API server, whose `resourceVersion` their optimistic
+writes need, and so does the Runtime proxy.
 
 ## Design notes
 

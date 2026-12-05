@@ -45,18 +45,22 @@ type Server struct {
 	policyHealth *watchhealth.Health
 	rpcHealth    *health.Server
 	proxy        *runtimeProxy
-	mu           sync.RWMutex
-	address      string
-	serving      bool
+	// rows answers Sandbox reads when set.
+	rows    *recordstore.Store
+	mu      sync.RWMutex
+	address string
+	serving bool
 }
 
 // New validates local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's leader-scoped caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
-// records receives each Sandbox the service writes; nil while the record store is off.
+// records receives each Sandbox the service writes; nil while the record store is off. With serveRecords, a
+// listening records also answers Get, List and Watch.
 func New(
 	c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient,
 	identities *identitycache.Cache, claims *sandboxclaims.Owner, inspector requester.Inspector, records *recordstore.Store,
+	serveRecords bool,
 ) (*Server, error) {
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
@@ -107,7 +111,7 @@ func New(
 		}
 	}
 	serviceOptions := environmentservice.Options{
-		Claims: claims, Records: records, WorkloadInspector: inspector,
+		Claims: claims, Records: records, ServeRecords: serveRecords, WorkloadInspector: inspector,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
 		ServiceLaunchers: sets.New(c.ServiceLaunchers...), WakeExecutors: sets.New(c.WakeExecutors...),
 	}
@@ -148,7 +152,11 @@ func New(
 	rpcHealth := health.NewServer()
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	healthpb.RegisterHealthServer(server, rpcHealth)
-	return &Server{config: c, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy}, nil
+	result := &Server{config: c, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy}
+	if serveRecords {
+		result.rows = records
+	}
+	return result, nil
 }
 
 // NeedLeaderElection keeps RPCs and their independent policy watches running on standbys.
@@ -169,6 +177,9 @@ func (s *Server) Check(*http.Request) error {
 	if s.proxy != nil && !s.proxy.health.Available() {
 		return errors.New("Runtime proxy inventory is not ready")
 	}
+	if s.rows != nil {
+		return s.rows.Ready()
+	}
 	return nil
 }
 
@@ -178,6 +189,16 @@ func (s *Server) Start(ctx context.Context) error {
 		return fmt.Errorf("EnvironmentService listen: %w", err)
 	}
 	defer listener.Close()
+	// Row changes and LISTEN connection changes re-evaluate gRPC health.
+	var rowsChanged <-chan struct{}
+	if s.rows != nil {
+		signal, stop, err := s.rows.Subscribe()
+		if err != nil {
+			return err
+		}
+		defer stop()
+		rowsChanged = signal
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watchesDone := make(chan struct{})
@@ -214,6 +235,8 @@ func (s *Server) Start(ctx context.Context) error {
 		case <-changed:
 			continue
 		case <-proxyChanged:
+			continue
+		case <-rowsChanged:
 			continue
 		case <-proxyDone:
 			if ctx.Err() == nil {

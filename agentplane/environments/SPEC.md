@@ -17,7 +17,9 @@ Deployment when the cdk8s-authored settings ConfigMap changes.
 `environment_service` optionally enables EnvironmentService on every replica, independently of
 leadership. Reconcilers and the Controller's observe-only Runtime facts remain leader-only. RPCs use an uncached
 Kubernetes client, including watch streams and guarded desired-state mutations; they never use the
-leader's Runtime facts as inventory. Explicit resume and `WakeEnvironment` have no database or
+leader's Runtime facts as inventory. With `record_store.serve_reads`, Get, List and Watch read Sandboxes from
+their rows instead, and a watch re-reads on its rows' change notices and on every LISTEN connection change;
+mutations keep reading the API server. Explicit resume and `WakeEnvironment` have no database or
 wake-budget dependency: a configured wake executor reserves its own automatic-wake budget before it
 calls `WakeEnvironment`. Sessions still executes automatic wake in-process through the shared
 lifecycle package.
@@ -25,8 +27,8 @@ lifecycle package.
 The listener uses `spiffe://agentplane/sandbox-controller`; configured per-method service roles,
 workload Identity resolution, typed delegation and handler authorization retain their existing
 semantics. Enabling it never grants additional Runtime control authority. Readiness and gRPC health
-require the bound local listener and healthy, synchronized policy watches, without waiting for
-leadership, reconciler progress or Runtime readiness. Liveness stays independent of those watches.
+require the bound local listener, healthy, synchronized policy watches and, when serving rows, a round trip on
+the LISTEN connection, without waiting for leadership, reconciler progress or Runtime readiness. Liveness stays independent of those watches.
 Listener failure stops the process. Shutdown withdraws readiness, cancels policy watches and drains
 RPCs for up to five seconds before force-closing them. Leadership loss shuts down the manager and
 its RPC listener; clients reconnect and reconcile uncertain mutation outcomes without automatic replay.
