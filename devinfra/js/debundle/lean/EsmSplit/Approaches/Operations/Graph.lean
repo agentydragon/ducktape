@@ -140,7 +140,7 @@ def LocationUses.scan (files : List (String × Array ESTree.TopLevel)) : Except 
   for (name, nodes) in files do
     for node in nodes do
       let node := ESTree.Node.ofModuleItem node.item
-      if ModuleLocation.dependent node then
+      if ModuleLocation.dependent [] node then
         uses := { dependent := true, targets := uses.targets ++ (← (literalDynamicTargets name node).mapError
           fun why => s!"{name}: {why}") }
   return uses
@@ -203,6 +203,8 @@ structure GraphPart where
   An entry the module does not read is a bare import. Planning keeps them, and
   `GraphState.settle` refuses a layout whose dependencies a list does not cover. -/
   declared : Std.HashMap String (List String) := {}
+  /-- The `import.meta` keys a host premise makes absent in this module (`ModuleLocation.absentImportMetaKeys`). -/
+  absent : List String := []
 
 /-- With `retainRequests`, a module keeps every module it requested before the
 move, as a side-effect import where it no longer uses a binding. Its last named
@@ -212,7 +214,7 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainR
     Except String GraphPart := do
   let localRows (m : CoreJS.Module) := m.body.map fun (id, stmt) => (id - part.base, stmt)
   let current : Program := ⟨part.file.name, part.modules.map fun m => { m with body := localRows m }⟩
-  request.checkSelection current part.file.name (some part.file.nodes)
+  request.checkSelection current part.file.name (some part.file.nodes) part.absent
 
   -- Plan inside the original lexical scope. The extra planner row keeps the
   -- public interface in the original module, even for moved inline exports.
@@ -266,8 +268,8 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainR
       for (id, stmt) in m.body do
         if part.file.nodes[id - part.base]?.any fun node =>
             let n := ESTree.Node.ofModuleItem node.item
-            ModuleLocation.dependent n &&
-              !(ModuleLocation.relocatable part.file.name n && !stmt matches .opaque ..) then
+            ModuleLocation.dependent part.absent n &&
+              !(ModuleLocation.relocatable part.absent part.file.name n && !stmt matches .opaque ..) then
           throw s!"unit {id - part.base} uses import() or import.meta and must stay in {part.file.name}"
   let declared := match request.importOrder with
     | .declared order => part.declared.insert request.target order
@@ -284,9 +286,12 @@ structure GraphInput where
   standIns : List String := []
   /-- `import()` and `import.meta` uses of the stand-ins, which have no units to scan. -/
   standInUses : LocationUses := {}
+  /-- The `import.meta` keys the host premises make absent (`HostPremise.importMetaAbsentKeys`); each module
+  decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
+  absentKeys : List String := []
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
-  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.size).mapError
+  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.size input.absentKeys).mapError
     fun why => s!"{file.name}: {why}"
   return { input with files := input.files.push (file, original, sites), size := input.size + file.nodes.size }
 
@@ -358,6 +363,9 @@ private def GraphState.together (state : GraphState) (parts : Array GraphPart) :
 
 def GraphState.init (premises : List HostPremise) (entry : String) (input : GraphInput) :
     Except String GraphState := do
+  -- The modules decoded with `input.absentKeys`; the move checks assume exactly those premises.
+  unless input.absentKeys == HostPremise.importMetaAbsentKeys premises do
+    throw "the graph was decoded under other import.meta premises than the checks assume"
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
@@ -370,7 +378,8 @@ def GraphState.init (premises : List HostPremise) (entry : String) (input : Grap
     templates := templates ++ sites.toArray
     let part : GraphPart :=
       { file, base := nodes.size, original, modules := [original]
-        standIn := input.standIns.contains file.name }
+        standIn := input.standIns.contains file.name
+        absent := ModuleLocation.absentImportMetaKeys input.absentKeys file.nodes }
     parts := parts.push part
     nodes := nodes ++ file.nodes
   let before : Program := ⟨entry, parts.toList.flatMap (·.modules)⟩

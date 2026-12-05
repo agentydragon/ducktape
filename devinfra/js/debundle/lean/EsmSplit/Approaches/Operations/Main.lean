@@ -67,13 +67,14 @@ private def operations (json : Json) : Except String (List Operation) := do
 move. A source with tagged template sites, or a log with a batch, takes the
 one-file graph route. `nodes` are the units of the input at path `name`; units
 that use `import()` or `import.meta` stay in it. -/
-private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation) :
+private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation)
+    (absentKeys : List String) :
     Except String (Option (CoreJS.LinkedInput.DecodedSource × LocationUses)) := do
   let some module := requests.head?.bind (·.modules.head?) | throw "expected at least one operation"
   let uses ← LocationUses.scan [(name, nodes)]
   if uses.dependent && module != name then
     throw s!"the operation module `{module}` must name the input `{name}`, which uses import() or import.meta"
-  let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes module
+  let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes module absentKeys
   return if source.hasTemplates || requests.any (· matches .batch ..) then none else some (source, uses)
 
 /-- Record a refused operation in `refusal` before failing. -/
@@ -145,7 +146,7 @@ units that use `import()` or `import.meta`. `restore` maps the spellings of a re
 (`restoreProgram`) before its CoreJS is compared with `program`. -/
 private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.OriginalUnits) (out work : System.FilePath)
     (program : CoreJS.Program) (restore : String → ESTree.Program → ESTree.Program)
-    (maxImportDepth : Option Nat) (pinned : List String := []) (standIns : List CoreJS.Module := []) :
+    (maxImportDepth : Option Nat) (pinned : List String) (standIns : List CoreJS.Module) (absentKeys : List String) :
     IO Unit := do
   IO.ofExcept (checkImportDepth program maxImportDepth)
   let nativePrinter ← match ← IO.getEnv "DEBUNDLE_LEAN_OUTPUT_PRINTER" with
@@ -160,7 +161,7 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
       let verified : Except String Unit := do
         CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
         let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
-          (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns)
+          (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns) (absentKeys := absentKeys)
         return ()
       pure (verified.mapError fun reason => { reason })
   if let .error refusal := result then throw (IO.userError refusal.reason)
@@ -172,8 +173,9 @@ stops it. With `standIns`, a dependency that no operation names as its source
 is summarized and becomes an opaque stand-in instead. The frontend refuses a
 module whose bytes differ from its SHA-256 in `digests`. -/
 private def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath)
-    (standIns : Bool) (sources : List String) (digests : List (String × String)) : IO GraphInput := do
-  let mut result : GraphInput := {}
+    (standIns : Bool) (sources : List String) (digests : List (String × String)) (absentKeys : List String) :
+    IO GraphInput := do
+  let mut result : GraphInput := { absentKeys }
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
   let mut pending := deps
@@ -225,7 +227,8 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
   return result
 
 /-- Publish a checked graph to `out`. -/
-private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (maxImportDepth : Option Nat) :
+private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (maxImportDepth : Option Nat)
+    (absentKeys : List String) :
     IO CoreJS.Program := do
   let mut parts := #[]
   for (part, i) in graph.parts.zipIdx do
@@ -250,7 +253,7 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (ma
     | none => p
   publish parts.toList { nodes := graph.nodes, paths } out work graph.program restore maxImportDepth
     (graph.parts.map (·.file.name))
-    (graph.parts.filterMap fun part => if part.standIn then some part.original else none)
+    (graph.parts.filterMap fun part => if part.standIn then some part.original else none) absentKeys
   return graph.program
 
 /-- `record` receives the refused operations once all are checked, before
@@ -268,20 +271,22 @@ private def runSource (premises : List CoreJS.HostPremise) (path out work : Syst
   let root := path.parent.getD "."
   let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
   if deps.isEmpty then
-    if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests) then
+    if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests (CoreJS.HostPremise.importMetaAbsentKeys premises)) then
       let ((program, renames), refused) ← checked premises decoded requests existing keepGoing refusal
       record refused
       let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name) renames.display)
       let worker (module : String) := module != name && (program.find module).isSome
       publish [{ programs, source, input, work, renames }] (.single name entry.nodes) out work program
-        (restoreProgram renames.restore worker) maxImportDepth [name]
+        (restoreProgram renames.restore worker) maxImportDepth [name] [] (CoreJS.HostPremise.importMetaAbsentKeys premises)
       return program
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root work standIns (requests.flatMap (·.modules)) []
+    (CoreJS.HostPremise.importMetaAbsentKeys premises)
   let (state, refused) ← applyOperations keepGoing refusal (·.apply · existing)
     (← IO.ofExcept (GraphState.init premises name files)) requests
   record refused
   publishGraph state.checked out work maxImportDepth
+    (CoreJS.HostPremise.importMetaAbsentKeys premises)
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
@@ -344,6 +349,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
   let files ← discover entry deps root work standIns (chunks.map (·.2.1)) digests
+    (CoreJS.HostPremise.importMetaAbsentKeys premises)
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
@@ -385,6 +391,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
       (rename renames state next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
     return ← publishGraph state.checked out work maxImportDepth
+      (CoreJS.HostPremise.importMetaAbsentKeys premises)
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) :
       StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array ((String × String) × String))
@@ -438,6 +445,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
   renamed.set kept.toList
   report.set checked
   publishGraph state.checked out work maxImportDepth
+    (CoreJS.HostPremise.importMetaAbsentKeys premises)
 
 private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except String (ResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
@@ -584,11 +592,11 @@ def main (args : List String) : IO UInt32 := do
         let some module := requests.head?.bind (·.modules.head?) |
           throw (IO.userError "expected at least one operation")
         -- Without a deployment, the first operation's module names the input.
-        match ← IO.ofExcept (standalone? module nodes requests) with
+        match ← IO.ofExcept (standalone? module nodes requests (CoreJS.HostPremise.importMetaAbsentKeys premises)) with
         | some decoded => return (← checked premises decoded requests [] false refusal).1.1
         | none =>
           let file ← IO.ofExcept (GraphModule.fromAST module ast)
-          let input ← IO.ofExcept (({} : GraphInput).push file)
+          let input ← IO.ofExcept (({ absentKeys := CoreJS.HostPremise.importMetaAbsentKeys premises } : GraphInput).push file)
           let init ← IO.ofExcept (GraphState.init premises module input)
           return (← ofLog refusal (applyAll (·.apply · []) init requests)).checked.program
       | some path =>

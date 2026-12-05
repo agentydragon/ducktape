@@ -250,7 +250,7 @@ private def replayExprBlockers : Expr → List ReplayBlocker
       | some expr => replayExprBlockers expr)
   | .new fn args => .other "construct" :: replayExprBlockers fn ++ replayExprListBlockers args
   | .prim (.globalTypeof _) args => .other "global-typeof" :: replayExprListBlockers args
-  | .prim (.globalRef _) args | .prim (.opaqueAmbientRef _) args |
+  | .prim (.globalRef _) args | .prim (.importMeta _) args | .prim (.opaqueAmbientRef _) args |
     .prim (.opaqueConstructorRef _) args | .prim (.opaqueAmbientMemberRef ..) args =>
     .other "host-reference" :: replayExprListBlockers args
   | .prim _ args => .other "primitive-operation" :: replayExprListBlockers args

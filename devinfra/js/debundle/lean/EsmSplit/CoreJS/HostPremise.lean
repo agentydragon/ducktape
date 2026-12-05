@@ -14,43 +14,65 @@ namespace CoreJS
 
 inductive HostPremise where
   | intrinsic (d : StableIntrinsic)
+  /-- Every module's `import.meta` lacks the own property `key` throughout the
+  run. Its prototype is `null` (ECMA-262 `GetImportMeta`), so `import.meta.<key>`
+  is `undefined` without effects in every module, and lowering it to one host
+  read (`HostRef.importMeta`) is faithful. HTML's `HostGetImportMetaProperties`
+  provides only `url` and `resolve`. -/
+  | importMetaAbsent (key : String)
   deriving DecidableEq
 
 namespace HostPremise
 
 def id : HostPremise → String
   | .intrinsic d => d.id
+  | .importMetaAbsent key => s!"import-meta-absent-{key}@1"
 
 def Satisfied : HostPremise → World → Prop
   | .intrinsic d, w => d.Satisfied w
+  | .importMetaAbsent key, w => w.StableRead (.importMeta key) .undef
 
 abbrev Worlds (ps : List HostPremise) (w : World) : Prop :=
   ∀ p ∈ ps, p.Satisfied w
 
 def text : HostPremise → String
   | .intrinsic d => d.assumption
+  | .importMetaAbsent key =>
+    s!"import-meta-absent-{key}@1: Throughout the run, no module's import.meta object has an own property {key}; its prototype is null (ECMA-262), so import.meta.{key} evaluates to undefined with no observable effects in every module. HTML hosts provide only url and resolve."
 
 /-- The stable intrinsics among `ps`, for checks that use only those. -/
 def intrinsics (ps : List HostPremise) : List StableIntrinsic :=
-  ps.map fun | .intrinsic d => d
+  ps.filterMap fun
+    | .intrinsic d => some d
+    | _ => none
 
 theorem intrinsics_worlds {ps : List HostPremise} {w : World} (h : Worlds ps w) :
     StableIntrinsic.Worlds (intrinsics ps) w := by
   intro d hd
-  simp only [intrinsics, List.mem_map] at hd
-  obtain ⟨p, hp, rfl⟩ := hd
+  simp only [intrinsics, List.mem_filterMap] at hd
+  obtain ⟨p, hp, found⟩ := hd
   cases p with
-  | intrinsic d => exact h _ hp
+  | intrinsic d' =>
+    cases found
+    exact h _ hp
+  | importMetaAbsent _ => cases found
+
+/-- The `import.meta` keys some premise in `ps` makes absent in every module. -/
+def importMetaAbsentKeys (ps : List HostPremise) : List String :=
+  ps.filterMap fun
+    | .importMetaAbsent key => some key
+    | _ => none
 
 /-- The host reads a premise fixes, with the result it fixes for each. -/
 def reads : HostPremise → List (HostRef × HostValue)
   | .intrinsic d =>
     (.binding d.binding, .identity d.owner) ::
       (if d.constant then [] else [(.property d.owner d.key, d.value)])
+  | .importMetaAbsent key => [(.importMeta key, .undef)]
 
 /-- Every premise the CLI accepts by name. -/
 def catalog : List HostPremise :=
-  [.intrinsic .standardMathPI]
+  [.intrinsic .standardMathPI, .importMetaAbsent "env"]
 
 def ofId (name : String) : Except String HostPremise :=
   match catalog.find? (·.id == name) with
