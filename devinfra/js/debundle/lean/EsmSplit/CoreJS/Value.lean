@@ -1194,14 +1194,25 @@ def symbolMember (k : String) : M W Val :=
       else unknown s!"ambient {sym.description} has an unsupported identity"
   | none => unknown "a property of host value intrinsic.Symbol"
 
-/-- A member of a global of the host: a function the world answers for, or a well-known symbol. -/
+/-- Data properties of an intrinsic that ECMAScript defines as non-writable and
+non-configurable, so every conforming engine reads the same value without
+effects: `%Math%.PI` is the Number value for π (ECMA-262 § Math.PI). The host
+value `Math` is `%Math%`, the receiver of the `hostNamespaces` functions. -/
+def intrinsicConstant? (owner key : String) : Option HostValue :=
+  if owner == "Math" && key == "PI" then some (.number 0x400921fb54442d18) else none
+
+/-- A member of a global of the host: a function the world answers for, a well-known symbol,
+or an ECMAScript constant of an intrinsic (`intrinsicConstant?`). -/
 def hostMember (name k : String) : M W Val :=
   if ((hostNamespaces.lookup name).getD []).contains k then pure (.host s!"{name}.{k}")
   else
     if observedHostProperty name k then readHostRef (.property name k)
     else
       if name == "intrinsic.Symbol" then symbolMember k
-      else unknown s!"a property of host value {name}"
+      else
+        match intrinsicConstant? name k with
+        | some value => pure value.val
+        | none => unknown s!"a property of host value {name}"
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
 can re-enter the evaluator; its result flows out with that effect intact. -/

@@ -30,34 +30,70 @@ test("the fixture logs the prologue and reads Math.PI and Math.E", () => {
   });
 });
 
+const profile = { profile: "standard-globals", premises: [{ id: "Math.PI@2", source: "profile:standard-globals" }] };
+const flagged = { profile: null, premises: [{ id: "Math.PI@2", source: "flag" }] };
+
+/** `hostAssumptions` without the premise texts. */
+function assumptions(verdict) {
+  const host = verdict.hostAssumptions;
+  return host && { profile: host.profile, premises: host.premises.map(({ id, source }) => ({ id, source })) };
+}
+
 for (const [kind, unit, target] of [
   ["const", 1, "angle.mjs"],
   ["var", 3, "half.mjs"],
 ]) {
-  test(`a ${kind} Math.PI read moves ahead of the prologue only under browser-page`, () => {
-    const operations = operationsFile(unit, target);
-    // The read may throw in a host that patched `Math`, replacing the prologue's output.
-    const refused = run([], operations, 1);
-    assert.match(refused.verdict.reason, new RegExp(`unit ${unit} may throw ahead of units it follows in the source`));
-    assert.equal(refused.verdict.hostProfile, undefined);
-    assert.equal(existsSync(refused.out), false);
+  for (const [how, flags, expected] of [
+    ["the standard-globals profile", ["--host-profile", "standard-globals"], profile],
+    ["an explicit Math.PI@2 premise", ["--host-premise", "Math.PI@2"], flagged],
+  ]) {
+    test(`a ${kind} Math.PI read moves ahead of the prologue only under ${how}`, () => {
+      const operations = operationsFile(unit, target);
+      // The read may throw where earlier code replaced the global `Math`, suppressing the prologue's output.
+      const refused = run([], operations, 1);
+      assert.match(
+        refused.verdict.reason,
+        new RegExp(`unit ${unit} may throw ahead of units it follows in the source`)
+      );
+      assert.equal(refused.verdict.hostAssumptions, undefined);
+      assert.equal(existsSync(refused.out), false);
 
-    const { verdict, out } = run(["--host-profile", "browser-page"], operations, 0);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", target].toSorted());
-    assert.equal(verdict.hostProfile.name, "browser-page");
-    assert.deepEqual(verdict.hostProfile.stableIntrinsics, ["Math.PI@1"]);
-    copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
-    assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
-  });
+      const { verdict, out } = run(flags, operations, 0);
+      assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", target].toSorted());
+      assert.deepEqual(assumptions(verdict), expected);
+      copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
+      assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
+    });
+  }
 }
 
-test("browser-page offers no premise for Math.E", () => {
-  const { verdict } = run(["--host-profile", "browser-page"], operationsFile(2, "e.mjs"), 1);
+test("standard-globals offers no Math.E read", () => {
+  const { verdict } = run(["--host-profile", "standard-globals"], operationsFile(2, "e.mjs"), 1);
   assert.match(verdict.reason, /unit 2 may throw ahead of units it follows in the source/);
-  assert.equal(verdict.hostProfile.name, "browser-page");
+  assert.deepEqual(assumptions(verdict), profile);
 });
 
-test("an unknown host profile is refused", () => {
-  const { verdict } = run(["--host-profile", "node"], operationsFile(1, "angle.mjs"), 1);
-  assert.match(verdict.reason, /unsupported host profile `node`/);
-});
+for (const [name, flags, reason] of [
+  ["an unknown host profile", ["--host-profile", "node"], /unknown host profile `node`/],
+  ["an unknown host premise", ["--host-premise", "Math.E@1"], /unknown host premise `Math.E@1`/],
+  [
+    "a second host profile",
+    ["--host-profile", "standard-globals", "--host-profile", "standard-globals"],
+    /--host-profile is given twice/,
+  ],
+  [
+    "a premise the profile already has",
+    ["--host-profile", "standard-globals", "--host-premise", "Math.PI@2"],
+    /host premise `Math.PI@2` is given twice \(already from profile:standard-globals\)/,
+  ],
+  [
+    "a premise given twice",
+    ["--host-premise", "Math.PI@2", "--host-premise", "Math.PI@2"],
+    /host premise `Math.PI@2` is given twice \(already from flag\)/,
+  ],
+]) {
+  test(`${name} is refused`, () => {
+    const { verdict } = run(flags, operationsFile(1, "angle.mjs"), 1);
+    assert.match(verdict.reason, reason);
+  });
+}

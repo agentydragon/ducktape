@@ -4,11 +4,18 @@ namespace CoreJS
 
 namespace StableIntrinsic
 
+/-- The property read is ECMAScript semantics (`intrinsicConstant?`), which
+`hostMember` defines, rather than a host observation. -/
+def constant (d : StableIntrinsic) : Bool :=
+  !observedHostProperty d.owner d.key && d.owner != "intrinsic.Symbol" &&
+    intrinsicConstant? d.owner d.key == some d.value
+
 /-- Neither observation changes host state. The binding must keep returning the
-same receiver throughout initialization, including across retained units. -/
+same receiver throughout initialization, including across retained units. A
+`constant` descriptor premises only the binding read. -/
 def Satisfied (d : StableIntrinsic) (w : World) : Prop :=
   w.StableRead (.binding d.binding) (.identity d.owner) ∧
-    w.StableRead (.property d.owner d.key) d.value
+    (d.constant = false → w.StableRead (.property d.owner d.key) d.value)
 
 abbrev Worlds (ds : List StableIntrinsic) (w : World) : Prop :=
   ∀ d ∈ ds, d.Satisfied w
@@ -18,15 +25,20 @@ def assumption (d : StableIntrinsic) : String :=
     match d.value with
     | .identity name => s!"the stable host reference {name}"
     | .number bits => s!"the Number with binary64 bits {bits.toNat}"
-  s!"{d.id}: Throughout initialization, reading the ambient binding {d.binding} returns {d.owner}, and reading its own data property {d.key} returns {result}; both reads have no observable effects."
+  if d.constant then
+    s!"{d.id}: Throughout initialization, reading the global binding {d.binding} returns the unreplaced intrinsic %{d.owner}% and has no observable effects. (%{d.owner}%.{d.key} is {result} by ECMAScript, which CoreJS models, so it is not a premise.)"
+  else
+    s!"{d.id}: Throughout initialization, reading the ambient binding {d.binding} returns {d.owner}, and reading its own data property {d.key} returns {result}; both reads have no observable effects."
 
 def readExpr (d : StableIntrinsic) : Expr :=
   .get (.prim (.globalRef d.binding) []) (.str d.key)
 
 /-- The ordinary property evaluator must dispatch this descriptor to the
-world's receiver/key observation, not to an intrinsic method. -/
+world's receiver/key observation or to an ECMAScript constant, not to an
+intrinsic method. -/
 def dispatched (d : StableIntrinsic) : Bool :=
-  !((hostNamespaces.lookup d.owner).getD []).contains d.key && observedHostProperty d.owner d.key
+  !((hostNamespaces.lookup d.owner).getD []).contains d.key &&
+    (observedHostProperty d.owner d.key || d.constant)
 
 private theorem pureRead {w : World} {ref value} (h : w.StableRead ref value) :
     (readHostRef ref : M w Val) = pure value.val := by
@@ -34,21 +46,33 @@ private theorem pureRead {w : World} {ref value} (h : w.StableRead ref value) :
   simp only [readHostRef, h]
   rfl
 
+private theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
+    (route : d.dispatched = true) :
+    (hostMember d.owner d.key : M w Val) = pure d.value.val := by
+  simp only [dispatched, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true] at route
+  obtain ⟨notMethod, observed | isConstant⟩ := route
+  · have notConstant : d.constant = false := by simp [constant, observed]
+    simp only [hostMember, notMethod, observed, Bool.false_eq_true, ↓reduceIte,
+      pureRead (hw.2 notConstant)]
+  · have parts := isConstant
+    simp only [constant, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq,
+      beq_iff_eq] at parts
+    obtain ⟨⟨notObserved, notSymbol⟩, found⟩ := parts
+    simp only [hostMember, notMethod, notObserved, beq_iff_eq, notSymbol, found,
+      Bool.false_eq_true, ↓reduceIte]
+
 private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env d.readExpr = pure d.value.val := by
     have binding : (readHostRef (.binding d.binding) : M w Val) = pure (.host d.owner) :=
       pureRead hw.1
-    have property : (readHostRef (.property d.owner d.key) : M w Val) = pure d.value.val :=
-      pureRead hw.2
     change
       (readHostRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str d.key) :
           M w Val) =
         _
     rw [binding, M.pure_bind]
     change hostMember d.owner d.key = _
-    simp only [dispatched, Bool.and_eq_true, Bool.not_eq_true'] at route
-    simp only [hostMember, route.1, route.2, Bool.false_eq_true, ↓reduceIte, property]
+    exact member_ok hw route
 
 private theorem evalRead {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true) (env : Env) (fuel : Nat) :
