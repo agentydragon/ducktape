@@ -206,8 +206,8 @@ class GoHistoryService:
         """The registration `writer`'s runner writes as, and its URI.
 
         A Sandbox named `writer` lends its runner's registration when it runs as the Identity asked for, and is
-        registered for a runner Pod when it has none. Otherwise a Sandbox of the writer's own, running as the
-        Identity, is registered for a runner Pod.
+        registered for a runner Pod when it has none and names that Identity or none. Otherwise a Sandbox of the
+        writer's own, running as the Identity, is registered for a runner Pod.
         """
         custom = k8s_client.CustomObjectsApi(self.api.api)
         core = k8s_client.CoreV1Api(self.api.api)
@@ -230,17 +230,27 @@ class GoHistoryService:
             )
             async with self.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
                 current = await policy.inspect_workload_registration(owner)
-            if current is None:
-                # A Sandbox no controller registered, as the app tests' runners are.
-                owner.subject.CopyFrom(
-                    await self._writer_identity(
-                        writer,
-                        identity_name or sandbox["spec"].get("identity", {}).get("name") or f"history-{writer_id}",
-                        identity_uid,
-                    )
+            named = sandbox["spec"].get("identity", {}).get("name")
+            if current is None and (named is None or identity_name in {None, named}):
+                # A Sandbox no controller registered, as the app tests' runners are. PolicyService registers a
+                # Sandbox only for the Identity it names, so one naming none is given the writer's, as
+                # EnvironmentService would.
+                identity = await self._writer_identity(
+                    writer, identity_name or named or f"history-{writer_id}", identity_uid
                 )
+                if named is None:
+                    await custom.patch_namespaced_custom_object(
+                        GROUP,
+                        VERSION,
+                        writer.namespace,
+                        SANDBOXES_PLURAL,
+                        writer.name,
+                        {"spec": {"identity": {"name": identity.name}}},
+                        _content_type="application/merge-patch+json",
+                    )
+                owner.subject.CopyFrom(identity)
                 return owner, await self._register(owner, pod_name=writer.name)
-            if identity_name in {None, current.subject.name}:
+            if current is not None and identity_name in {None, current.subject.name}:
                 if identity_uid not in {None, current.subject.uid}:
                     raise ValueError(f"Sandbox {writer} runs as another incarnation of Identity {identity_name!r}")
                 owner.subject.CopyFrom(current.subject)
