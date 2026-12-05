@@ -25,13 +25,8 @@ REPOSITORY = "agentydragon/ducktape"
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 
 
-def current_run(runs: Iterable[Any], source_commit: str) -> Any | None:
-    """Select the latest attempt of this source's newest trusted push run.
-
-    Select before checking completion. A pending rerun must not expose an older
-    attempt, and a late old-source run must not overtake a newer no-op promotion.
-    """
-    matching = [
+def _trusted_push_runs(runs: Iterable[Any], source_commit: str) -> list[Any]:
+    return [
         run
         for run in runs
         if run.head_sha == source_commit
@@ -40,27 +35,35 @@ def current_run(runs: Iterable[Any], source_commit: str) -> Any | None:
         and run.path == ".github/workflows/ci.yml"
         and run.head_repository.full_name == REPOSITORY
     ]
-    if not matching:
-        return None
-    return max(matching, key=lambda run: (run.id, run.run_attempt))
 
 
 def publication_source(repo: Any, checkout_sha: str) -> tuple[str, Any] | None:
-    """Find the last CI-eligible first-parent source through intentional skips.
+    """Find the newest completed CI source on devel's first-parent history.
 
-    A missing run for an ordinary commit may be delayed or deleted metadata;
-    never interpret that as permission to promote an older source. A skipped
-    commit remains unbuilt, even if it changes code. No-op CI sources still
-    take precedence over late older runs without writing a tracked watermark.
+    An initial pending or cancelled run has never been eligible. A rerun can
+    replace evidence that already selected pins, even if that selection was a
+    no-op, so its latest attempt must settle before this source can be passed.
+    A missing run on an ordinary commit can also hide previously used evidence.
     """
     workflow = repo.get_workflow("ci.yml")
     source = checkout_sha
     for _ in range(32):
-        run = current_run(workflow.get_runs(branch="devel", event="push", head_sha=source), source)
-        if run is not None and not (run.status == "completed" and run.conclusion == "skipped"):
-            return (source, run) if run.status == "completed" and run.conclusion != "cancelled" else None
+        runs = _trusted_push_runs(workflow.get_runs(branch="devel", event="push", head_sha=source), source)
+        latest = max(runs, key=lambda run: (run.id, run.run_attempt), default=None)
+        if latest is not None:
+            if latest.status == "completed" and latest.conclusion not in {"cancelled", "skipped"}:
+                return source, latest
+            first_run = len(runs) == 1 and latest.run_attempt == 1
+            if not first_run:
+                return None
+            unfinished = latest.status in {"in_progress", "pending", "queued", "requested", "waiting"}
+            initial_run_unavailable = unfinished or (latest.status == "completed" and latest.conclusion == "cancelled")
+            if not initial_run_unavailable and (latest.status != "completed" or latest.conclusion != "skipped"):
+                return None
+        else:
+            initial_run_unavailable = False
         commit = repo.get_commit(source)
-        if "[skip ci]" not in commit.commit.message.lower() or not commit.parents:
+        if not commit.parents or (not initial_run_unavailable and "[skip ci]" not in commit.commit.message.lower()):
             return None
         source = commit.parents[0].sha
     return None
