@@ -20,8 +20,8 @@ var registrationResource = schema.GroupResource{
 	Group: workloadapi.SchemeGroupVersion.Group, Resource: "workloadcredentials",
 }
 
-// EnableWorkloadAuthoritySelection is called by the cutover fixture once all its consumers use
-// this API. Production must first migrate the issuer, lifecycle readers and native writers.
+// EnableWorkloadAuthoritySelection routes registrations by the store's authority phase instead of
+// to native records. `workload_registrations: database` and the handoff fixture turn it on.
 func (s *Service) EnableWorkloadAuthoritySelection() {
 	s.selectWorkloadAuthority = true
 }
