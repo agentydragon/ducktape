@@ -159,7 +159,9 @@ func bazelOperations(ctx context.Context) (baseOperations, error) {
 	}
 	return baseOperations{
 		inspect: func(location baseLocation) baseFinding { return inspectBase(location, initial) },
-		remove:  func(ctx context.Context, item baseFinding) removalResult { return removeBase(ctx, item, read) },
+		remove: func(ctx context.Context, item baseFinding, onDetach func(string)) removalResult {
+			return removeBase(ctx, item, read, onDetach)
+		},
 	}, nil
 }
 

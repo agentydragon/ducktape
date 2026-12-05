@@ -176,7 +176,7 @@ func TestRepoCacheReferenceScanWhenExternalTreeDisappears(t *testing.T) {
 	}
 }
 
-func TestRepoCachePrunesBeforeAndAfterOutputBaseCleanup(t *testing.T) {
+func TestRepoCachePrunesBeforeAndAfterOutputBaseDetachment(t *testing.T) {
 	plan := newCacheFixture(t)
 	base := createBase(t, plan.outputRoot, filepath.Join(plan.outputRoot, "gone"))
 	free, dependent := createCacheEntry(t, plan, 1), createCacheEntry(t, plan, 2)
@@ -203,11 +203,26 @@ func TestRepoCachePrunesBeforeAndAfterOutputBaseCleanup(t *testing.T) {
 				}
 			}
 		},
-		remove: func(ctx context.Context, finding baseFinding) removalResult {
+		remove: func(ctx context.Context, finding baseFinding, onDetach func(string)) removalResult {
 			if _, err := os.Stat(dependent); err != nil {
 				return removalResult{path: finding.location.path, status: failed, reason: "cache entry disappeared before its referencing base"}
 			}
-			return removeBase(ctx, finding, absentHost)
+			return removeBase(ctx, finding, absentHost, func(path string) {
+				onDetach(path)
+				// Keep the detached base on disk until its cache entry is gone.
+				ticker := time.NewTicker(10 * time.Millisecond)
+				defer ticker.Stop()
+				for {
+					if _, err := os.Lstat(dependent); errors.Is(err, os.ErrNotExist) {
+						return
+					}
+					select {
+					case <-ctx.Done():
+						return
+					case <-ticker.C:
+					}
+				}
+			})
 		},
 	}
 	err := runCleanup(ctx, locations, 1, true, operations, report, nil, &plan, nil)

@@ -22,7 +22,7 @@ func (r *baseReport) removalActivity(event cleanupRemoval) {
 
 type baseOperations struct {
 	inspect func(baseLocation) baseFinding
-	remove  func(context.Context, baseFinding) removalResult
+	remove  func(context.Context, baseFinding, func(string)) removalResult
 }
 
 func scanBases(ctx context.Context, locations []baseLocation, workers int, inspect func(baseLocation) baseFinding) <-chan baseFinding {
@@ -53,8 +53,14 @@ func scanBases(ctx context.Context, locations []baseLocation, workers int, inspe
 	return findings
 }
 
-func removeBases(ctx context.Context, jobs <-chan baseFinding, workers int, remove func(context.Context, baseFinding) removalResult) <-chan removalResult {
+func removeBases(ctx context.Context, jobs <-chan baseFinding, workers int,
+	remove func(context.Context, baseFinding, func(string)) removalResult, detachedBases chan<- string,
+) <-chan removalResult {
 	results := make(chan removalResult)
+	var onDetach func(string)
+	if detachedBases != nil {
+		onDetach = func(path string) { detachedBases <- path }
+	}
 	var removals errgroup.Group
 	for range workers {
 		removals.Go(func() error {
@@ -63,7 +69,7 @@ func removeBases(ctx context.Context, jobs <-chan baseFinding, workers int, remo
 					results <- removalResult{path: job.location.path, status: skipped, reason: err.Error()}
 					break
 				}
-				results <- remove(ctx, job)
+				results <- remove(ctx, job, onDetach)
 			}
 			return nil
 		})
@@ -82,25 +88,25 @@ func runCleanup(
 	findings := scanBases(ctx, locations, workers, operations.inspect)
 	var jobs chan baseFinding
 	var results <-chan removalResult
-	if prune && len(locations) > 0 {
-		jobs = make(chan baseFinding)
-		// Two simultaneous recursive deletions are enough to let progress
-		// continue around a busy disk without flooding it with metadata I/O.
-		results = removeBases(ctx, jobs, min(workers, 2), operations.remove)
-	}
 	var cacheEvents <-chan any
-	var removedBases chan string
+	var detachedBases chan string
 	if cache != nil {
 		events := make(chan any)
 		cacheEvents = events
 		// Each output base can be removed at most once. This buffer lets
 		// base removal continue while the cache scans or detaches entries.
 		notifications := make(chan string, len(locations))
-		removedBases = notifications
+		detachedBases = notifications
 		go func() {
 			defer close(events)
 			runRepoCache(ctx, *cache, prune, notifications, events)
 		}()
+	}
+	if prune && len(locations) > 0 {
+		jobs = make(chan baseFinding)
+		// Two simultaneous recursive deletions are enough to let progress
+		// continue around a busy disk without flooding it with metadata I/O.
+		results = removeBases(ctx, jobs, min(workers, 2), operations.remove, detachedBases)
 	}
 	done := ctx.Done()
 	var waiting []baseFinding
@@ -131,9 +137,9 @@ func runCleanup(
 			close(jobs)
 			jobs = nil
 		}
-		if results == nil && removedBases != nil {
-			close(removedBases)
-			removedBases = nil
+		if results == nil && detachedBases != nil {
+			close(detachedBases)
+			detachedBases = nil
 		}
 		var next baseFinding
 		var ready chan<- baseFinding
@@ -232,9 +238,6 @@ func runCleanup(
 			}
 			report.activeRemovals--
 			report.finished(result)
-			if removedBases != nil && result.status == removed {
-				removedBases <- result.path
-			}
 		case <-update.C:
 			report.progress(ctx.Err() != nil)
 		}

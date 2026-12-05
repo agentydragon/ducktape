@@ -290,8 +290,8 @@ func TestForeignCloneRemovalReleasesWaitingBaseAndCache(t *testing.T) {
 			finding.verdict, finding.waitsForWorkspace = keep, true
 			return finding
 		},
-		remove: func(ctx context.Context, finding baseFinding) removalResult {
-			return removeBase(ctx, finding, absentHost)
+		remove: func(ctx context.Context, finding baseFinding, onDetach func(string)) removalResult {
+			return removeBase(ctx, finding, absentHost, onDetach)
 		},
 	}
 	report := newReport(io.Discard, io.Discard, true, false, false, []baseLocation{base})
