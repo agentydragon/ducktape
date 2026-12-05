@@ -9,6 +9,8 @@ import { dump } from "../translation/parser.mjs";
 
 const native = process.env.NATIVE_JS;
 assert.ok(native, "NATIVE_JS must point to the native parser executable");
+const typed = process.env.NATIVE_JS_TYPED;
+assert.ok(typed, "NATIVE_JS_TYPED must point to the typed differential executable");
 
 function referenceProgram(source) {
   const program = dump(source, { includeOpaqueCaptures: true });
@@ -124,16 +126,33 @@ for (const file of [...syntheticFiles, ...corpus]) {
 }
 
 const writesFile = fileURLToPath(new URL("./testdata/import_writes.mjs.txt", import.meta.url));
+const typedScratch = mkdtempSync(join(process.env.TEST_TMPDIR ?? tmpdir(), "native-js-typed-differential-"));
 try {
+  const source = readFileSync(writesFile, "utf8");
+  const referencePath = join(typedScratch, "acorn-reference.json");
+  writeFileSync(referencePath, JSON.stringify(referenceProgram(source)));
+  const typedResult = spawnSync(resolve(typed), [resolve(writesFile), referencePath], {
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (typedResult.error) throw typedResult.error;
+  assert.equal(typedResult.signal, null, `typed checker died on ${typedResult.signal}`);
+  assert.equal(typedResult.status, 0, typedResult.stderr.trim());
+  console.log("Matched import-writes Acorn reference through typed Lean entry point");
+
   const result = nativeParse(writesFile, "parse-with-import-writes");
   assert.equal(result.status, 0, result.stderr.trim());
   const { program, writtenImports } = JSON.parse(result.stdout);
-  comparePrograms(referenceProgram(readFileSync(writesFile, "utf8")), program);
+  assert.equal(program.type, "Program");
+  assert.equal(program.sourceType, "module");
+  assert.ok(Array.isArray(program.body));
   assert.deepEqual(writtenImports, ["seed", "step"]);
   console.log("Matched written import names");
 } catch (error) {
   console.error(`${writesFile}: ${error.message}`);
   process.exitCode = 1;
+} finally {
+  rmSync(typedScratch, { recursive: true, force: true });
 }
 
 const invalid = new Map([
