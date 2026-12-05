@@ -58,3 +58,102 @@ source_matches:
         name: lastPointerUp
       - local: selectedApp
         name: App
+
+  # The React contexts and their hooks, beside the class.
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        AppContext = React.default.createContext(null),
+        AppPropsContext = React.default.createContext(null),
+        deviceContextInitialValue = {
+          viewport: { isMobile: !1, isLandscape: !1 },
+          editor: { isMobile: !1, canFitSidebar: !1 },
+          isTouchScreen: !1,
+        },
+        DeviceContext = React.default.createContext(deviceContextInitialValue);
+    bindings:
+      - AppContext
+      - AppPropsContext
+      - deviceContextInitialValue
+      - DeviceContext
+
+  - match: |
+      DeviceContext.displayName = "DeviceContext";
+    claim_statement: true
+
+  - match: |
+      var ExcalidrawContainerContext = React.default.createContext({ container: null, id: null });
+      ExcalidrawContainerContext.displayName = "ExcalidrawContainerContext";
+    bindings:
+      - ExcalidrawContainerContext
+
+  - match: |
+      ExcalidrawContainerContext.displayName = "ExcalidrawContainerContext";
+    claim_statement: true
+
+  - match: |
+      var ExcalidrawElementsContext = React.default.createContext([]);
+      ExcalidrawElementsContext.displayName = "ExcalidrawElementsContext";
+    bindings:
+      - ExcalidrawElementsContext
+
+  - match: |
+      ExcalidrawElementsContext.displayName = "ExcalidrawElementsContext";
+    claim_statement: true
+
+  - match: |
+      var ExcalidrawAppStateContext = React.default.createContext({
+        ...ANYTHING(),
+        width: 0,
+        height: 0,
+        offsetLeft: 0,
+        offsetTop: 0,
+      });
+    bindings:
+      - ExcalidrawAppStateContext
+
+  - match: |
+      ExcalidrawAppStateContext.displayName = "ExcalidrawAppStateContext";
+    claim_statement: true
+
+  - match: |
+      var ExcalidrawSetAppStateContext = React.default.createContext(() => {
+        console.warn("Uninitialized ExcalidrawSetAppStateContext context!");
+      });
+    bindings:
+      - ExcalidrawSetAppStateContext
+
+  - match: |
+      ExcalidrawSetAppStateContext.displayName = "ExcalidrawSetAppStateContext";
+    claim_statement: true
+
+  - match: |
+      var ExcalidrawActionManagerContext = React.default.createContext(null);
+      ExcalidrawActionManagerContext.displayName = "ExcalidrawActionManagerContext";
+    bindings:
+      - ExcalidrawActionManagerContext
+
+  - match: |
+      ExcalidrawActionManagerContext.displayName = "ExcalidrawActionManagerContext";
+    claim_statement: true
+
+  - match: |
+      var useApp = () => (0, React.useContext)(AppContext),
+        useAppProps = () => (0, React.useContext)(AppPropsContext),
+        useDevice = () => (0, React.useContext)(DeviceContext),
+        useExcalidrawContainer = () => (0, React.useContext)(ExcalidrawContainerContext),
+        useExcalidrawElements = () => (0, React.useContext)(ExcalidrawElementsContext),
+        useExcalidrawAppState = () => (0, React.useContext)(ExcalidrawAppStateContext),
+        useExcalidrawSetAppState = () => (0, React.useContext)(ExcalidrawSetAppStateContext),
+        useExcalidrawActionManager = () => (0, React.useContext)(ExcalidrawActionManagerContext),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - useApp
+      - useAppProps
+      - useDevice
+      - useExcalidrawContainer
+      - useExcalidrawElements
+      - useExcalidrawAppState
+      - useExcalidrawSetAppState
+      - useExcalidrawActionManager
+      # App.tsx's own default `react` import, pinned by its use here.
+      - React

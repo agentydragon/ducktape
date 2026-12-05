@@ -11,3 +11,15 @@ source_matches:
     bindings:
       - local: actionManagerImplementation
         name: ActionManager
+
+  - match: |
+      var trackAction = (action, source, appState, elements, app, value) => {
+        if (action.trackEvent)
+          try {
+            STMT;
+          } catch (error) {
+            console.error("error while logging action:", error);
+          }
+      };
+    bindings:
+      - trackAction

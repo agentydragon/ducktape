@@ -379,6 +379,8 @@ source_matches:
       };
     bindings:
       - PromisePool
+      # The default import of es6-promise-pool, pinned by its use here.
+      - Pool
 
   - match: |
       var escapeDoubleQuotes = str => str.replace(/"/g, "&quot;");
@@ -389,3 +391,63 @@ source_matches:
       var castArray = value => Array.isArray(value) ? value : [value];
     bindings:
       - castArray
+
+  # Private directionality character ranges in packages/excalidraw/utils.ts.
+  - match: |
+      var RS_LTR_CHARS = "A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02B8\u0300-\u0590\u0800-\u1FFF\u2C00-\uFB1C\uFDFE-\uFE6F\uFEFD-\uFFFF";
+    bindings:
+      - RS_LTR_CHARS
+
+  - match: |
+      var RS_RTL_CHARS = "\u0591-\u07FF\uFB1D-\uFDFD\uFE70-\uFEFC";
+    bindings:
+      - RS_RTL_CHARS
+
+  # Early utility declarations in upstream packages/excalidraw/utils.ts (v0.18.1).
+  - match: |
+      var mockDateTime = null,
+        getDateTime = () => {
+          if (mockDateTime) return mockDateTime;
+          let date = new Date(),
+            year = date.getFullYear(),
+            month = `${date.getMonth() + 1}`.padStart(2, "0"),
+            day = `${date.getDate()}`.padStart(2, "0"),
+            hours = `${date.getHours()}`.padStart(2, "0"),
+            minutes = `${date.getMinutes()}`.padStart(2, "0");
+          return `${year}-${month}-${day}-${hours}${minutes}`;
+        },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - mockDateTime
+      - getDateTime
+
+  - match: |
+      var capitalizeString = text => text.charAt(0).toUpperCase() + text.slice(1);
+    bindings:
+      - capitalizeString
+
+  - match: |
+      var isToolIcon = target => target instanceof HTMLElement && target.className.includes("ToolIcon");
+    bindings:
+      - isToolIcon
+
+  - match: |
+      var isInputLike = target =>
+        (target instanceof HTMLElement && target.dataset.type === "wysiwyg") ||
+        target instanceof HTMLBRElement || target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
+    bindings:
+      - isInputLike
+
+  - match: |
+      var isInteractive = target => isInputLike(target) || (target instanceof Element && !!target.closest("label, button"));
+    bindings:
+      - isInteractive
+
+  - match: |
+      var isWritableElement = target =>
+        (target instanceof HTMLElement && target.dataset.type === "wysiwyg") ||
+        target instanceof HTMLBRElement || target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLInputElement && (target.type === "text" || target.type === "number" || target.type === "password"));
+    bindings:
+      - isWritableElement
