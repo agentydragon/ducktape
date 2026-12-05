@@ -20,9 +20,9 @@ import (
 )
 
 // Create, Update, UpdateStatus and Delete write rows the way the API server writes a custom resource with a status
-// subresource: they take and return the same objects, check the same preconditions and fail with the same Kubernetes
-// errors, so code written against the API server writes Sandbox rows unchanged. Each write and its notice commit in
-// one transaction.
+// subresource: they take and return the same objects, check the same preconditions, validate against the Sandbox CRD
+// and fail with the same Kubernetes errors, so code written against the API server writes Sandbox rows unchanged. Each
+// write and its notice commit in one transaction.
 //
 // Deviation: a create keeps the caller's UID, which must be set, instead of assigning one.
 
@@ -57,8 +57,9 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 		created.DeletionGracePeriodSeconds = nil
 		created.Status = sandboxapi.SandboxStatus{}
 		created.ManagedFields = nil
-		if errs := apivalidation.ValidateObjectMetaAccessor(created, true, apivalidation.NameIsDNSSubdomain, metadataPath); len(errs) > 0 {
-			return apierrors.NewInvalid(sandboxKind, created.Name, errs)
+		errs := apivalidation.ValidateObjectMetaAccessor(created, true, apivalidation.NameIsDNSSubdomain, metadataPath)
+		if err := s.validate(ctx, errs, created, nil); err != nil {
+			return err
 		}
 		object, err := record(created)
 		if err != nil {
@@ -171,8 +172,8 @@ func (s *Store) update(ctx context.Context, sandbox *sandboxapi.Sandbox, next fu
 		updated.ResourceVersion = current.ResourceVersion
 		errs := apivalidation.ValidateObjectMetaAccessor(updated, true, apivalidation.NameIsDNSSubdomain, metadataPath)
 		errs = append(errs, apivalidation.ValidateObjectMetaAccessorUpdate(updated, current, metadataPath)...)
-		if len(errs) > 0 {
-			return apierrors.NewInvalid(sandboxKind, sandbox.Name, errs)
+		if err := s.validate(ctx, errs, updated, current); err != nil {
+			return err
 		}
 		unchanged, err := sameRecord(updated, current)
 		if err != nil {
@@ -193,6 +194,26 @@ func (s *Store) update(ctx context.Context, sandbox *sandboxapi.Sandbox, next fu
 		*sandbox = *updated
 		return nil
 	})
+}
+
+// validate checks sandbox, created or else updated from old, against the Sandbox CRD's schema and rules, and fails
+// with those errors and metadataErrs.
+func (s *Store) validate(ctx context.Context, metadataErrs field.ErrorList, sandbox, old *sandboxapi.Sandbox) error {
+	var schemaErrs field.ErrorList
+	var err error
+	// A nil *Sandbox would reach the validator as an old object.
+	if old == nil {
+		schemaErrs, err = s.sandboxes.Validate(ctx, sandbox, nil)
+	} else {
+		schemaErrs, err = s.sandboxes.Validate(ctx, sandbox, old)
+	}
+	if err != nil {
+		return err
+	}
+	if errs := append(metadataErrs, schemaErrs...); len(errs) > 0 {
+		return apierrors.NewInvalid(sandboxKind, sandbox.Name, errs)
+	}
+	return nil
 }
 
 // lockRecord reads the named record for update, with the transaction's time.

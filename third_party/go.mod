@@ -47,7 +47,18 @@ require (
 )
 
 // Direct dependencies for agentplane/environments
-require kubevirt.io/api v1.10.0
+require (
+	k8s.io/apiextensions-apiserver v0.37.3
+	kubevirt.io/api v1.10.0
+)
+
+// Indirect dependencies of the CEL rules apiextensions-apiserver validates custom resources with (agentplane/crds).
+// cel.dev/expr matches the cel-spec Bazel module, which go_deps takes it from.
+require (
+	cel.dev/expr v0.25.1 // indirect
+	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
+	github.com/google/cel-go v0.29.2 // indirect
+)
 
 // Direct dependencies for agentplane/session_dispatcher
 require github.com/go-logr/logr v1.4.4
@@ -325,7 +336,6 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 	gomodules.xyz/jsonpatch/v2 v2.4.0 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
-	k8s.io/apiextensions-apiserver v0.37.3 // indirect
 	k8s.io/code-generator v0.37.3 // indirect
 	kubevirt.io/containerized-data-importer-api v1.64.0 // indirect
 	kubevirt.io/controller-lifecycle-operator-sdk/api v0.2.4 // indirect
