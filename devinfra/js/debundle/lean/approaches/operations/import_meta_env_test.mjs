@@ -42,6 +42,7 @@ for (const [name, flags, premises] of [
     ["--host-profile", "standard-globals", ...premise],
     [
       { id: "unreplaced-Math", source: "profile:standard-globals" },
+      { id: "unreplaced-Symbol", source: "profile:standard-globals" },
       { id: "import-meta-absent-env", source: "flag" },
     ],
   ],
