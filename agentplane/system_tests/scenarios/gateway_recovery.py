@@ -27,6 +27,7 @@ from agentplane.system_tests.driver.containerd_task import stopped_container_tas
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.identity import get_identity
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
+from agentplane.system_tests.scenarios.central_sampler import check_deployed_history_endpoint_recovery
 from agentplane.system_tests.scenarios.session import (
     assert_projected_ready_for_input,
     assert_single_command_settlement,
@@ -794,6 +795,7 @@ async def delegated_action_wait_keeps_code_mode_live(
         assert_attribution(terminal)
         assert terminal.arguments.fields["message"].string_value == message
         assert_echoed_result(terminal.execution.result, message)
+        await check_deployed_history_endpoint_recovery(cluster, deployed, session_id)
 
 
 async def _wait_for_action_policy_readiness(cluster: Cluster) -> None:

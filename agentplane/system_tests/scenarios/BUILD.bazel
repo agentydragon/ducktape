@@ -572,6 +572,7 @@ py_library(
     name = "gateway_recovery",
     srcs = ["gateway_recovery.py"],
     deps = [
+        ":central_sampler",
         ":session",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/grpc:calls",

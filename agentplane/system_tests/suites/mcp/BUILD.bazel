@@ -1,5 +1,4 @@
 # gazelle:exclude test_gateway_budget.py
-# gazelle:exclude test_history_outage.py
 # gazelle:exclude test_sampler_roll.py
 
 load(
@@ -32,13 +31,6 @@ image_manifest(
     name = "central_native_image_manifest",
     testonly = True,
     fixture = BACKEND_SERVICE_IMAGES | HARNESSES_IMAGES | CENTRAL_IMAGES | RUNNER_DISK_IMAGE,
-    pki = PKI_IMAGES,
-)
-
-image_manifest(
-    name = "central_image_manifest",
-    testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | APP_IMAGES | MCP_EDGE_IMAGES | HARNESSES_IMAGES | CENTRAL_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
 
@@ -200,13 +192,6 @@ mcp_recovery_test(
     name = "test_sampler_roll",
     fixture_manifest = "//agentplane/system_tests/suites:recovery_manifests.json",
     image_manifest = ":central_native_image_manifest",
-)
-
-# The History outage is isolated so a failed recovery assertion cannot leave another case without History.
-mcp_recovery_test(
-    name = "test_history_outage",
-    fixture_manifest = "//agentplane/system_tests/suites:history_manifests.json",
-    image_manifest = ":central_image_manifest",
 )
 
 # External delegation acceptance scales App to zero after OAuth consent, independently from the other suites.

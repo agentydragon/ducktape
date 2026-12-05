@@ -40,6 +40,8 @@ class Request:
 class SamplerTestClient:
     harness_host: harness_host_pb2_grpc.HarnessHostStub
     admin: sampler_admin_pb2_grpc.SamplerAdminAsyncStub
+    target: str
+    client_tls: ClientTLS
 
     def __getattr__(self, method: str) -> Any:
         return getattr(self.harness_host, method)
@@ -209,12 +211,20 @@ async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[Sampler
             grace_s=10,
             pass_fds=(fd, health_fd),
         ):
-            channel = grpc.aio.secure_channel(
-                f"localhost:{bound.port}", client_credentials, options=(("grpc.ssl_target_name_override", "localhost"),)
-            )
+            target = f"localhost:{bound.port}"
+            channel = grpc.aio.secure_channel(target, client_credentials)
             async with channel:
                 yield SamplerTestClient(
-                    harness_host_pb2_grpc.HarnessHostStub(channel), sampler_admin_pb2_grpc.SamplerAdminStub(channel)
+                    harness_host=harness_host_pb2_grpc.HarnessHostStub(channel),
+                    admin=sampler_admin_pb2_grpc.SamplerAdminStub(channel),
+                    target=target,
+                    client_tls=ClientTLS(
+                        ca_file=ca_file,
+                        server_uri=CENTRAL_SAMPLER_URI,
+                        cert_file=client_cert,
+                        key_file=client_key,
+                        client_uri=GATEWAY_SESSIONS_URI,
+                    ),
                 )
 
 
