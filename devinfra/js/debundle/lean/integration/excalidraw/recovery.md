@@ -292,7 +292,7 @@ epsilon literal `1e-5`, as it appears in the pinned bundle.
 
 The pinned source defines `line`, `lineSegment` and `rectangle` as two-element
 array constructors in three different modules. The
-[selector fragments](proposals/math_geometry) distinguish them by the adjacent
+[selectors](../../../excalidraw/spec/modules/editor/packages/math) distinguish them by the adjacent
 intersection or distance calculation. The fourth module,
 [`math/curve.ts`](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/math/curve.ts),
 contains the four-point constructor, finite-difference gradient, solver and bounds.

@@ -14,7 +14,15 @@ import_order:
     - packages/math/vector
     - packages/math/utils
     - packages/math/point
+    - packages/math/line
+    - packages/math/segment
+    - packages/math/rectangle
+    - packages/math/curve
+    - packages/math/polygon
+    - packages/math/ellipse
+    - packages/math/triangle
     - packages/excalidraw/utils
+    - packages/math/range
     - packages/excalidraw/appstate
     - packages/excalidraw/change
     - packages/excalidraw/store

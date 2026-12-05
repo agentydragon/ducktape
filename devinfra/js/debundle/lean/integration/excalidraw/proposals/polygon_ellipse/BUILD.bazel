@@ -1,7 +1,0 @@
-exports_files(
-    [
-        "ellipse.yaml",
-        "polygon.yaml",
-    ],
-    visibility = ["//devinfra/js/debundle/excalidraw:__pkg__"],
-)
