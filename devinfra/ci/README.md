@@ -70,8 +70,7 @@ Every published pin corresponds 1:1 to a same-named entry in `nix/artifact-pins.
 release can be listed here before its first publish; PR-time source overrides build and check the
 new package, then `sync-pins.yml` adds its pin after the release is reachable from `devel`.
 `//devinfra/ci:test_artifact_pins` requires existing Ducktape pins to use canonical asset URLs for
-the registered release group and filename. This is the release-tag cutover gate. It fails until
-`sync-pins.yml` has moved every Ducktape pin to the `release/<group>/sha256-<hash>` namespace.
+the registered release group and filename in the `release/<group>/sha256-<hash>` namespace.
 
 ```text
 releases:
@@ -115,26 +114,6 @@ extension zip come out of one `bazel build //aiquota:aiquota_wheel
 //aiquota/gnome:aiquota_zip` invocation, and `nix/packages/gnome-shell-aiquota.nix`
 consumes both via `artifacts.aiquota` and `artifacts.aiquota-extension`.
 Changing either asset changes the release identity and publishes both assets.
-
-## Removing legacy release tag support
-
-Confirm the latest full publication run on `devel` succeeded. Check for blocked
-or failed rows, including any omitted from the publish matrix. Then run the
-read-only cutover gate with a GitHub token that has Contents read access.
-
-```sh
-GH_TOKEN="$(gh auth token)" bb run //devinfra/ci:verify_release_cutover_bin
-```
-
-The gate reads the release roster and Nix pins at one GitHub `devel` commit. It
-requires an asset-complete published `release/<component>/sha256-<12 lowercase hex>`
-release per component, including skills with no Nix pin. The tag must point to
-a commit reachable from `devel`. Each managed pin must use a new-format release
-of the expected component and match the corresponding uploaded asset's GitHub
-SHA-256 digest. The check fails when a required digest is unavailable.
-
-This is a point-in-time check. An earlier release commit can satisfy it, so
-the successful full publication run is the separate check for current content.
 
 ## Bootstrap dependencies
 
