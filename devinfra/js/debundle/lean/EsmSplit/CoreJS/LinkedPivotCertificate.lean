@@ -18,7 +18,9 @@ private structure CheckedSchedule (intrinsics : List StableIntrinsic) (ready : S
     (source : List PreparedUnit) where
   units : List LinkedUnit
   moves : Nat
-  equivalent : RunsAgree intrinsics ready (source.map (·.unit)) units
+  /-- Whether every step also relates stopping runs. -/
+  stops : Bool
+  equivalent : Agrees stops intrinsics ready (source.map (·.unit)) units
 
 private abbrev MoveEquivalent (intrinsics : List StableIntrinsic) (ready : State World.probe)
     (pre crossed : List PreparedUnit) (pivot : PreparedUnit) :=
@@ -26,19 +28,23 @@ private abbrev MoveEquivalent (intrinsics : List StableIntrinsic) (ready : State
     RunsAgree intrinsics ready (original pre ++ original crossed ++ [pivot.unit] ++ suffix)
       (original pre ++ [pivot.unit] ++ original crossed ++ suffix)
 
-/-- A checked local pivot that completes agrees on every outcome. -/
+/-- A checked local pivot that completes agrees on every outcome, stops included. -/
 private theorem pivotAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
     {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {A : HeapNode → Prop}
     (localStep : PivotLocalFor intrinsics pivot) (checks : KeptPivot ready pre crossed pivot A)
     (region0 : ready.region = 0) (done : completionChecked intrinsics ready [] pivot = true) :
-    RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
+    Agrees true intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
       (pre ++ [pivot] ++ crossed ++ suffix) := by
   obtain ⟨bound, completes⟩ := completionChecked_sound done
-  refine ⟨fun w hw display n final => keptPivot_move n final (localStep w hw n) (checks.forWorld w display),
-    bound, fun w hw display n hn v out world view => ?_⟩
-  exact checkedReads_throw n (Local.of_false (localStep w hw n))
-    ⟨checks.forWorld w display, fun _ h => by simp at h⟩
-    region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw display n hn t ht) v out world view
+  refine ⟨⟨fun w hw display n final => keptPivot_move n final (localStep w hw n) (checks.forWorld w display),
+    bound, fun w hw display n hn v out world view => ?_⟩,
+    fun _ => ⟨bound, fun w hw display n hn out world view => ?_⟩⟩
+  · exact checkedReads_throw n (Local.of_false (localStep w hw n))
+      ⟨checks.forWorld w display, fun _ h => by simp at h⟩
+      region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw display n hn t ht) v out world view
+  · exact checkedReads_stop n (Local.of_false (localStep w hw n))
+      ⟨checks.forWorld w display, fun _ h => by simp at h⟩
+      region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw display n hn t ht) out world view
 
 /-- A checked reading pivot that completes agrees on every outcome. -/
 private theorem readsAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
@@ -46,22 +52,26 @@ private theorem readsAgree {intrinsics : List StableIntrinsic} {ready : State Wo
     (reads : ReadsLocal pivot) (checks : CheckedReads ready pre crossed pivot (foreignReads pivot) A)
     (init : CheckedInit ready pre pivot) (region0 : ready.region = 0)
     (done : completionChecked intrinsics ready (foreignReads pivot) pivot = true) :
-    RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
+    Agrees true intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
       (pre ++ [pivot] ++ crossed ++ suffix) := by
   obtain ⟨bound, completes⟩ := completionChecked_sound done
-  refine ⟨fun w _ display n final => checkedReads_move n final (reads w n) (checks.forWorld w display),
-    bound, fun w hw display n hn v out world view => ?_⟩
-  exact checkedReads_throw n (reads w n) (checks.forWorld w display) region0
-    (CheckedInit.initialized (checks.forWorld w display) (init.forWorld w display) n)
-    (fun t ht => completes w hw display n hn t ht) v out world view
+  refine ⟨⟨fun w _ display n final => checkedReads_move n final (reads w n) (checks.forWorld w display),
+    bound, fun w hw display n hn v out world view => ?_⟩, fun _ => ⟨bound, fun w hw display n hn out world view => ?_⟩⟩
+  · exact checkedReads_throw n (reads w n) (checks.forWorld w display) region0
+      (CheckedInit.initialized (checks.forWorld w display) (init.forWorld w display) n)
+      (fun t ht => completes w hw display n hn t ht) v out world view
+  · exact checkedReads_stop n (reads w n) (checks.forWorld w display) region0
+      (CheckedInit.initialized (checks.forWorld w display) (init.forWorld w display) n)
+      (fun t ht => completes w hw display n hn t ht) out world view
 
 /-- An inert pivot leaves every reset state as it is. -/
 private theorem inertAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
     {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} (inert : pivot.stmt.inert = true)
     (region0 : ready.region = 0) :
-    RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
+    Agrees true intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
       (pre ++ [pivot] ++ crossed ++ suffix) := by
-  refine ⟨fun w hw display n final => ?_, 1, fun w hw display n hn v out world view => ?_⟩
+  refine ⟨⟨fun w hw display n final => ?_, 1, fun w hw display n hn v out world view => ?_⟩,
+    fun _ => ⟨1, fun w hw display n hn out world view => ?_⟩⟩
   · apply Iff.symm
     apply
       runUnits_pivot n _ _ _ pivot (fun _ => True) _ _ (fun _ _ => trivial)
@@ -73,6 +83,11 @@ private theorem inertAgree {intrinsics : List StableIntrinsic} {ready : State Wo
     have e2 := runUnits_idle idle pre (crossed ++ suffix) (linkState w display ready) region0
     simp only [List.append_assoc] at e1 e2 ⊢
     simp only [ThrowsAt, e1, e2]
+  · have idle := fun (t : State w) (ht : t.region = 0) => inert_idle inert hn t ht
+    have e1 := runUnits_idle idle (pre ++ crossed) suffix (linkState w display ready) region0
+    have e2 := runUnits_idle idle pre (crossed ++ suffix) (linkState w display ready) region0
+    simp only [List.append_assoc] at e1 e2 ⊢
+    simp only [StopsAt, e1, e2]
 
 /-- Instantiation has already initialized hoisted functions in both links. For an
 inert body step, even a crossed unit that calls the function commutes with it.
@@ -82,7 +97,7 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
     (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) :
     Except StructuralRefusal
       (PLift
-        (RunsAgree intrinsics ready ((pre ++ crossed ++ [pivot] ++ suffix).map (·.unit))
+        (Agrees true intrinsics ready ((pre ++ crossed ++ [pivot] ++ suffix).map (·.unit))
           ((pre ++ [pivot] ++ crossed ++ suffix).map (·.unit)))) :=
   do
   let some ⟨region0⟩ := (if h : ready.region = 0 then some (PLift.up h) else none) |
@@ -138,9 +153,9 @@ private def checkRun? (intrinsics : List StableIntrinsic) (ready : State World.p
     (group : List PreparedUnit) →
       Option
         (PLift
-          (RunsAgree intrinsics ready (original (pre ++ crossed ++ group ++ suffix))
+          (Agrees true intrinsics ready (original (pre ++ crossed ++ group ++ suffix))
             (original (pre ++ group ++ crossed ++ suffix))))
-  | [] => some ⟨by simpa using RunsAgree.refl intrinsics ready (original (pre ++ crossed ++ suffix))⟩
+  | [] => some ⟨by simpa using Agrees.refl true intrinsics ready (original (pre ++ crossed ++ suffix))⟩
   | a :: rest => do
     let ⟨first⟩ ← (checkMove intrinsics ready incoming pre crossed (rest ++ suffix) a).toOption
     let ⟨tail⟩ ← checkRun? intrinsics ready incoming (pre ++ [a]) crossed suffix rest
@@ -308,13 +323,15 @@ private def checkRows? (ready : State World.probe) (before : List PreparedUnit) 
 
 /-- For crossed code X, a local group G and its later initializer b, prove
 X G b ≃ X b G ≃ b X G ≃ b G X ≃ G b X. Only the two rotations use
-local commutation; every crossing of X uses the regular linked move check. -/
+local commutation; every crossing of X uses the regular linked move check.
+The rotations relate normal endings and throws only: a rotated unit may stop,
+and its local frame says nothing about a run that stops. -/
 private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready)))
     (pre crossed group suffix : List PreparedUnit) (b : PreparedUnit) :
     Option
       (PLift
-        (RunsAgree intrinsics ready (original (pre ++ crossed ++ group ++ [b] ++ suffix))
+        (Agrees false intrinsics ready (original (pre ++ crossed ++ group ++ [b] ++ suffix))
           (original (pre ++ group ++ [b] ++ crossed ++ suffix)))) :=
   do
   let ⟨hb⟩ ← checkedLocal? intrinsics b.unit
@@ -356,7 +373,7 @@ private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World
               (rowsAt _ (by simp only [original, List.map_append]; exact List.prefix_append _ _))
             simp only [original, List.map_append, List.map_cons, List.append_assoc,
               List.cons_append, List.nil_append] at before moveB moveGroup after ⊢
-            exact before.symm.trans (moveB.trans (moveGroup.trans after))⟩
+            exact (Agrees.weaken before).symm.trans (moveB.trans (moveGroup.trans (Agrees.weaken after)))⟩
       else
         none
     else
@@ -375,7 +392,7 @@ private structure Gathered (intrinsics : List StableIntrinsic) (ready : State Wo
   tail : List PreparedUnit
   ids' : List Nat
   shorter : ids'.length < ids.length
-  equivalent : RunsAgree intrinsics ready (original (pre ++ skipped ++ [p] ++ members ++ suffix))
+  equivalent : Agrees true intrinsics ready (original (pre ++ skipped ++ [p] ++ members ++ suffix))
     (original (pre ++ skipped' ++ [p] ++ members' ++ [b] ++ tail))
 
 /-- Walk the suffix after `p` in requested order up to the first captured
@@ -394,7 +411,7 @@ private def gather? (intrinsics : List StableIntrinsic) (ready : State World.pro
         return ⟨skipped, members, u, us, ids, by simp, by
           simp only [original, List.map_append, List.map_cons, List.append_assoc,
             List.cons_append, List.nil_append]
-          exact RunsAgree.refl intrinsics ready _⟩
+          exact Agrees.refl true intrinsics ready _⟩
       let g ← gather? intrinsics ready incoming pre regions p skipped (members ++ [u]) us ids
       return ⟨g.skipped', g.members', g.b, g.tail, g.ids', by have := g.shorter; simp; omega, by
         have later := g.equivalent
@@ -420,8 +437,8 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
   | [] => do
     unless remaining.isEmpty do
       throw (.unclassified "the candidate schedule omits linked units")
-    return ⟨original (prefixRev.reverse ++ remaining), 0,
-      RunsAgree.refl intrinsics ready (original (prefixRev.reverse ++ remaining))⟩
+    return ⟨original (prefixRev.reverse ++ remaining), 0, true,
+      Agrees.refl true intrinsics ready (original (prefixRev.reverse ++ remaining))⟩
   | id :: rest => do
     let crossed := remaining.takeWhile (fun u => u.unit.id != id)
     match h : remaining.dropWhile (fun u => u.unit.id != id) with
@@ -448,7 +465,7 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
             let next ←
               checkSchedule intrinsics ready incoming (g.b :: group.reverse ++ prefixRev) (crossed' ++ g.tail)
                 g.ids'
-            return ⟨next.units, next.moves + g.skipped'.length + group.length + 1, by
+            return ⟨next.units, next.moves + g.skipped'.length + group.length + 1, false && next.stops, by
                 have gathered := g.equivalent
                 have before := move
                 have after := next.equivalent
@@ -458,14 +475,14 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
                 exact gathered.trans (before.trans after)⟩
       if hc : crossed = [] then
         let next ← checkSchedule intrinsics ready incoming (pivot :: prefixRev) suffix rest
-        return ⟨next.units, next.moves, by
+        return ⟨next.units, next.moves, next.stops, by
             have after := next.equivalent
             simp only [split, hc, List.nil_append, List.reverse_cons, List.append_assoc,
               List.singleton_append] at after ⊢
             exact after⟩
       let ⟨move⟩ ← checkMove intrinsics ready incoming prefixRev.reverse crossed suffix pivot
       let next ← checkSchedule intrinsics ready incoming (pivot :: prefixRev) (crossed ++ suffix) rest
-      return ⟨next.units, next.moves + 1, by
+      return ⟨next.units, next.moves + 1, true && next.stops, by
           rw [split]
           have step := move
           have tail := next.equivalent
@@ -483,7 +500,7 @@ inductive StructuralProof where
 have already been related to the original unit lists. -/
 private def checkRuns (intrinsics : List StableIntrinsic) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready))) (source candidate : List LinkedUnit) :
-    Except StructuralRefusal (Nat × PLift (RunsAgree intrinsics ready source candidate)) :=
+    Except StructuralRefusal (Nat × (stops : Bool) × PLift (Agrees stops intrinsics ready source candidate)) :=
   do
   let schedule ←
     checkSchedule intrinsics ready incoming [] (PreparedUnit.ofUnits source)
@@ -491,19 +508,24 @@ private def checkRuns (intrinsics : List StableIntrinsic) (ready : State World.p
   let some ⟨same⟩ :=
     sameUnits? schedule.units
       candidate | throw (.unclassified "the linked schedules differ in unit order, syntax, or scope")
-  return (schedule.moves,
+  return ⟨schedule.moves, schedule.stops,
       ⟨by
         have scheduled := schedule.equivalent
         simp only [List.reverse_nil, List.nil_append, PreparedUnit.ofUnits_units] at scheduled
-        exact scheduled.trans (RunsAgree.of_runs fun w _ _ n => by rw [runUnits_same n same])⟩)
+        have joined := scheduled.trans (Agrees.of_runs (b := candidate) fun w _ _ n => by rw [runUnits_same n same])
+        rwa [Bool.and_true] at joined⟩⟩
 
+/-- `stops`: the schedules also stop with the same effects (`StopEquivalent`);
+implied by `.allOutcomes`. -/
 abbrev ScheduleResult (intrinsics : List StableIntrinsic) (source candidate : Program) :=
   (level : Guarantee) ×
+    (stops : Bool) ×
     StructuralProof ×
       PLift
         (ScheduleEquivalent level (StableIntrinsic.Worlds intrinsics) source candidate ∧
           SameExports source candidate ∧
-          ThrowEquivalent (StableIntrinsic.Worlds intrinsics) source candidate)
+          ThrowEquivalent (StableIntrinsic.Worlds intrinsics) source candidate ∧
+          (stops = true → StopEquivalent (StableIntrinsic.Worlds intrinsics) source candidate))
 
 /-- Equal runs at every bound end with the same uncaught exceptions. -/
 theorem throwEquivalent_of_runs {worlds : World → Prop} {source candidate : Program}
@@ -540,6 +562,36 @@ private theorem throwEquivalent_of_agree {intrinsics : List StableIntrinsic}
       (thrown w hw display (max n bound) (Nat.le_max_right _ _) v out world view).mpr
         ⟨t, raised, hout, hworld, hview⟩
     exact ⟨max n bound, t', by rw [units source before]; exact run', hout', hworld', hview'⟩
+
+/-- Linked schedules that stop alike above a bound stop with the same effects:
+raise the bound of a run that stops, which keeps its result. -/
+private theorem stopEquivalent_of_agree {intrinsics : List StableIntrinsic}
+    {source candidate : Program} (before : CheckedLink source World.probe [])
+    (after : CheckedLink candidate World.probe []) (initial : before.ready = after.ready)
+    (agree : StopsAgree intrinsics before.ready (unitsOf before.linked) (unitsOf after.linked)) :
+    StopEquivalent (StableIntrinsic.Worlds intrinsics) source candidate := by
+  obtain ⟨bound, stopped⟩ := agree
+  have units (P : Program) (link : CheckedLink P World.probe []) (w : World) (display : Display) (m : Nat) :
+      runProgram w display m P = runUnits m (unitsOf link.linked) (linkState w display link.ready) :=
+    run_after_link m (link.forWorld w display)
+  intro w hw display out world view
+  constructor
+  · rintro ⟨n, why, t, run, hout, hworld, hview⟩
+    have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
+    rw [units source before] at raised
+    obtain ⟨why', t', run', hout', hworld', hview'⟩ :=
+      (stopped w hw display (max n bound) (Nat.le_max_right _ _) out world view).mp
+        ⟨why, t, raised, hout, hworld, hview⟩
+    refine ⟨max n bound, why', t', ?_, hout', hworld', hview'⟩
+    rw [units candidate after, ← congrArg (linkState w display) initial]
+    exact run'
+  · rintro ⟨n, why, t, run, hout, hworld, hview⟩
+    have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
+    rw [units candidate after, ← congrArg (linkState w display) initial] at raised
+    obtain ⟨why', t', run', hout', hworld', hview'⟩ :=
+      (stopped w hw display (max n bound) (Nat.le_max_right _ _) out world view).mpr
+        ⟨why, t, raised, hout, hworld, hview⟩
+    exact ⟨max n bound, why', t', by rw [units source before]; exact run', hout', hworld', hview'⟩
 
 /-- Check the complete linked schedules. Callers checking additional public
 interfaces can use the same linker witnesses. -/
@@ -579,8 +631,9 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
         runUnits n sourceUnits (linkState w display before.ready) =
           runUnits n candidateUnits (linkState w display after.ready)
       rw [← congrArg (linkState w display) initial, runUnits_same n same]
-    return ⟨.allOutcomes, .preservedOrder,
-      ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent⟩⟩
+    return ⟨.allOutcomes, true, .preservedOrder,
+      ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent,
+        fun _ => stopEquivalent_of_runs equivalent⟩⟩
   if exactProjectedSwap then
     if let some ⟨runs⟩ := ExactProjectedSwap.check recordPivots before.ready sourceUnits candidateUnits then
       have equivalent :
@@ -591,8 +644,9 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
           runUnits n candidateUnits (linkState w display after.ready)
         rw [← congrArg (linkState w display) initial]
         exact runs w display n
-      return ⟨.allOutcomes, .singlePivot,
-        ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent⟩⟩
+      return ⟨.allOutcomes, true, .singlePivot,
+        ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent,
+          fun _ => stopEquivalent_of_runs equivalent⟩⟩
   let runs ←
     match checkRuns intrinsics before.ready incoming sourceUnits candidateUnits with
     | .ok ok =>
@@ -617,12 +671,13 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
           PrefixProjection.prepareExact recordPivots before.ready sourceUnits
         let ⟨afterUnits, ⟨right⟩⟩ :=
           PrefixProjection.prepareExact recordPivots before.ready candidateUnits
-        let (count, ⟨middle⟩) ← checkRuns intrinsics before.ready incoming beforeUnits afterUnits
+        let ⟨count, stops, ⟨middle⟩⟩ ← checkRuns intrinsics before.ready incoming beforeUnits afterUnits
         pure
-            (count,
-              PLift.up
-                ((RunsAgree.of_runs fun w _ display n => left w display n).trans
-                  (middle.trans (RunsAgree.of_runs fun w _ display n => (right w display n).symm))))
+            ⟨count, stops,
+              PLift.up (by
+                have joined := (Agrees.of_runs fun w _ display n => left w display n).trans
+                  (middle.trans (Agrees.of_runs fun w _ display n => (right w display n).symm))
+                rwa [Bool.and_true, Bool.true_and] at joined)⟩
   have equivalent : NormalEquivalent (StableIntrinsic.Worlds intrinsics) source candidate :=
     normalEquivalent_of_bounded fun w hw display n final => by
       rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
@@ -630,14 +685,15 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
         runUnits n sourceUnits (linkState w display before.ready) = .ok () final ↔
           runUnits n candidateUnits (linkState w display after.ready) = .ok () final
       rw [← congrArg (linkState w display) initial]
-      exact runs.2.down.1 w hw display n final
+      exact runs.2.2.down.1.1 w hw display n final
   let method :=
     match runs.1 with
     | 0 => .preservedOrder
     | 1 => .singlePivot
     | _ => .multiplePivots
-  return ⟨.normalCompletion, method,
-    ⟨equivalent, sameExports, throwEquivalent_of_agree before after initial runs.2.down⟩⟩
+  return ⟨.normalCompletion, runs.2.1, method,
+    ⟨equivalent, sameExports, throwEquivalent_of_agree before after initial runs.2.2.down.1,
+      fun h => stopEquivalent_of_agree before after initial (runs.2.2.down.2 h)⟩⟩
 
 def checkStructuralSchedule (intrinsics : List StableIntrinsic) (source candidate : Program)
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :

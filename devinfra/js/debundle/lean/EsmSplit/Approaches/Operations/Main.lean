@@ -9,6 +9,7 @@ import EsmSplit.ModuleFiles
 
 open Lean (Json)
 open EsmSplit.ModuleFiles
+open CoreJS.LinkedBehavior (Strength)
 
 namespace EsmSplit.Approaches.Operations
 
@@ -92,6 +93,22 @@ private def applyOperations {σ α : Type} (keepGoing : Bool) (refusal : IO.Ref 
   if keepGoing then pure (applyKeepGoing step init operations)
   else return (← ofLog refusal (applyAll step init operations), [])
 
+/-- `step`, also recording what each accepted operation's check established
+against the original (`none` for a rename, which changes no layout). -/
+private def leveled {σ : Type} (strength : σ → Strength) (step : σ → Operation → Except Refusal σ) :
+    σ × Array (Option Strength) → Operation → Except Refusal (σ × Array (Option Strength)) :=
+  fun (state, levels) operation => do
+    let next ← step state operation
+    return (next, levels.push (if operation matches .rename .. then none else some (strength next)))
+
+/-- Numbers (from 1) of the operations among `count` that were not refused. -/
+private def acceptedNumbers (count : Nat) (refused : List LogRefusal) : List Nat :=
+  (List.range count).filterMap fun i => if refused.any (·.operation == i + 1) then none else some (i + 1)
+
+/-- Pair the levels of the accepted operations with their numbers. -/
+private def numberLevels (accepted : List Nat) (levels : Array (Option Strength)) : List (Nat × Strength) :=
+  (accepted.zip levels.toList).filterMap fun (n, level) => level.map (n, ·)
+
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
 Renames change only the display table of the input's bindings, which is kept
 beside the proven program. A batch takes the graph route (`standalone?`). -/
@@ -112,12 +129,14 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
 
 private def checked (premises : List CoreJS.HostPremise)
     (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
-    (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal)) :
+    (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
+    (levels : IO.Ref (List (Nat × Strength))) :
     IO ((CoreJS.Program × Renames) × List LogRefusal) := do
   let (source, uses) := source
-  let ((state, renames), refused) ← applyOperations keepGoing refusal
-    (checkedStep uses (RenameFacts.ofNodes source.nodes) existing)
-    (← IO.ofExcept (initialDecoded premises source), []) requests
+  let (((state, renames), found), refused) ← applyOperations keepGoing refusal
+    (leveled (·.1.strength) (checkedStep uses (RenameFacts.ofNodes source.nodes) existing))
+    ((← IO.ofExcept (initialDecoded premises source), []), #[]) requests
+  levels.set (numberLevels (acceptedNumbers requests.length refused) found)
   return ((state.program, renames), refused)
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
@@ -260,7 +279,8 @@ private def publishGraph (graph : CheckedGraph) (out work : System.FilePath) (ma
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
 private def runSource (premises : List CoreJS.HostPremise) (path out work : System.FilePath)
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
-    (refusal : IO.Ref (Option LogRefusal)) (record : List LogRefusal → IO Unit) : IO CoreJS.Program := do
+    (refusal : IO.Ref (Option LogRefusal)) (levels : IO.Ref (List (Nat × Strength)))
+    (record : List LogRefusal → IO Unit) : IO CoreJS.Program := do
   let source ← IO.FS.readFile path
   let input := work / "input.mjs"
   IO.FS.writeFile input source
@@ -272,7 +292,7 @@ private def runSource (premises : List CoreJS.HostPremise) (path out work : Syst
   let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
   if deps.isEmpty then
     if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests (CoreJS.HostPremise.importMetaAbsentKeys premises)) then
-      let ((program, renames), refused) ← checked premises decoded requests existing keepGoing refusal
+      let ((program, renames), refused) ← checked premises decoded requests existing keepGoing refusal levels
       record refused
       let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name) renames.display)
       let worker (module : String) := module != name && (program.find module).isSome
@@ -282,8 +302,10 @@ private def runSource (premises : List CoreJS.HostPremise) (path out work : Syst
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root work standIns (requests.flatMap (·.modules)) []
     (CoreJS.HostPremise.importMetaAbsentKeys premises)
-  let (state, refused) ← applyOperations keepGoing refusal (·.apply · existing)
-    (← IO.ofExcept (GraphState.init premises name files)) requests
+  let ((state, found), refused) ← applyOperations keepGoing refusal
+    (leveled (·.layout.strength) (·.apply · existing))
+    (← IO.ofExcept (GraphState.init premises name files), #[]) requests
+  levels.set (numberLevels (acceptedNumbers requests.length refused) found)
   record refused
   publishGraph state.checked out work maxImportDepth
     (CoreJS.HostPremise.importMetaAbsentKeys premises)
@@ -307,6 +329,8 @@ private structure KeepGoingReport where
   Not operations: their owners are retried one at a time, and each owner's final status is
   its retry's. -/
   cycleSteps : List (List (String × String) × String) := []
+  /-- What the check of each accepted move or batch established, by operation number. -/
+  levels : List (Nat × Strength) := []
 
 /-- Resolved-mode options: resolver outputs, `ID=MODULE` bindings of each chunk ID
 to its module path relative to the entry, `(chunk ID, owner)` pairs to leave
@@ -333,7 +357,8 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
     (chunks : List (String × Json)) (chunkModules : List (String × String)) (options : ResolvedArgs)
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
-    (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal)) :
+    (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
+    (levels : IO.Ref (List (Nat × Strength))) :
     IO CoreJS.Program := do
   let excluded := options.excluded.toList
   let chunks ← IO.ofExcept (chunks.mapM fun (file, placement) => do
@@ -385,7 +410,9 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
     moves.set resolved
     let renames := renamesOf resolved
     renamed.set renames
-    let state ← ofLog refusal (← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)))
+    let (state, found) ← ofLog refusal
+      (← IO.ofExcept (explainLog (applyAll (leveled (·.layout.strength) (·.apply · existing)) (init, #[]) operations)))
+    levels.set (numberLevels (acceptedNumbers operations.length []) found)
     -- Renames are numbered after the moves, one per move even in a batch.
     let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
       (rename renames state next).mapError fun (why : RenameRefusal) =>
@@ -403,7 +430,9 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
       | none => state.apply step.operation existing
     match result with
     | .ok next =>
-      set (next, accepted ++ step.moves.toArray, { report with accepted := report.accepted ++ [number] }, owners)
+      set (next, accepted ++ step.moves.toArray,
+        { report with accepted := report.accepted ++ [number]
+                      levels := report.levels ++ [(number, next.layout.strength)] }, owners)
       return none
     | .error raw =>
       let why := step.hint (← explain owners.toList raw)
@@ -425,7 +454,9 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
     pure (state, accepted, checked)
   let (state, accepted, checked) ← if options.sequential then sequential else
     match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
-    | .ok state => pure (state, resolved.toArray, { accepted := (List.range resolved.length).map (· + 1) })
+    | .ok state =>
+      let accepted := (List.range resolved.length).map (· + 1)
+      pure (state, resolved.toArray, { accepted, levels := accepted.map (·, state.layout.strength) })
     | .error refused => do
       batchRefusal.set (some refused)
       sequential
@@ -447,6 +478,7 @@ private def runResolved (premises : List CoreJS.HostPremise) (path out work : Sy
   moves.set accepted.toList
   renamed.set kept.toList
   report.set checked
+  levels.set checked.levels
   publishGraph state.checked out work maxImportDepth
     (CoreJS.HostPremise.importMetaAbsentKeys premises)
 
@@ -511,6 +543,7 @@ def main (args : List String) : IO UInt32 := do
   let kept ← IO.mkRef ({} : KeepGoingReport)
   let refusal ← IO.mkRef (none : Option LogRefusal)
   let batchRefusal ← IO.mkRef (none : Option LogRefusal)
+  let levels ← IO.mkRef ([] : List (Nat × Strength))
   -- Graph dependencies that no operation names as a source are read as
   -- opaque stand-ins (`CoreJS.StandIn`); `--lower-all` lowers them instead.
   let (flagged, args) ← match flags {} args with
@@ -534,6 +567,13 @@ def main (args : List String) : IO UInt32 := do
     let cycleSteps := checked.cycleSteps.map fun (members, reason) => Json.mkObj [
       ("owners", .arr (members.map fun (chunk, owner) => Json.str s!"{chunk}::{owner}").toArray),
       ("reason", .str reason)]
+    -- Each check relates its layout to the original, so the published output has the last one's strength.
+    let proved ← levels.get
+    let fields := match proved.getLast? with
+      | none => fields
+      | some (_, final) => fields ++ [("guarantee", .str final.label),
+        ("guarantees", .arr (proved.map fun (n, level) =>
+          Json.mkObj [("operation", Lean.toJson n), ("level", .str level.label)]).toArray)]
     return if keepGoing then
         fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)] ++
           (if cycleSteps.isEmpty then [] else [("cycleStepRefusals", .arr cycleSteps.toArray)])
@@ -566,7 +606,7 @@ def main (args : List String) : IO UInt32 := do
       let program ← IO.FS.withTempDir fun work =>
         runResolved premises entry outDir work chunks.toList bound.toList options standIns keepGoing
           flagged.maxImportDepth renameMembers
-          moves renamed kept refusal batchRefusal
+          moves renamed kept refusal batchRefusal levels
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
     if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
     let (sourcePath, operationPath, output) ←
@@ -581,8 +621,7 @@ def main (args : List String) : IO UInt32 := do
       | _ => #[]
     let record (refused : List LogRefusal) : IO Unit := do
       kept.set {
-        accepted := (List.range requests.length).filterMap fun i =>
-          if refused.any (·.operation == i + 1) then none else some (i + 1)
+        accepted := acceptedNumbers requests.length refused
         refused := refused.map fun r => refusalJson r rows[r.operation - 1]! }
       if !refused.isEmpty && refused.length == requests.length then
         throw (IO.userError "every operation was refused")
@@ -596,15 +635,19 @@ def main (args : List String) : IO UInt32 := do
           throw (IO.userError "expected at least one operation")
         -- Without a deployment, the first operation's module names the input.
         match ← IO.ofExcept (standalone? module nodes requests (CoreJS.HostPremise.importMetaAbsentKeys premises)) with
-        | some decoded => return (← checked premises decoded requests [] false refusal).1.1
+        | some decoded => return (← checked premises decoded requests [] false refusal levels).1.1
         | none =>
           let file ← IO.ofExcept (GraphModule.fromAST module ast)
           let input ← IO.ofExcept (({ absentKeys := CoreJS.HostPremise.importMetaAbsentKeys premises } : GraphInput).push file)
           let init ← IO.ofExcept (GraphState.init premises module input)
-          return (← ofLog refusal (applyAll (·.apply · []) init requests)).checked.program
+          let (state, found) ← ofLog refusal
+            (applyAll (leveled (·.layout.strength) (·.apply · [])) (init, #[]) requests)
+          levels.set (numberLevels (acceptedNumbers requests.length []) found)
+          return state.checked.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
-        runSource premises sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal record
+        runSource premises sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal levels
+          record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []

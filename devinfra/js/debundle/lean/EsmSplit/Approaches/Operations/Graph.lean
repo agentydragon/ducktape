@@ -339,7 +339,8 @@ world that satisfies `premises` (`checkLinkedMove`). Both programs include
 the template objects' provider. -/
 structure CheckedLayout (premises : List HostPremise) (baseline : Program) where
   installed : Program
-  preserves : Preserves (HostPremise.Worlds premises) baseline installed
+  strength : Strength
+  holds : strength.Holds (HostPremise.Worlds premises) baseline installed
 
 /-- The link of the original graph, and its incoming-region index once a check
 needs it: every check links the same original program. -/
@@ -368,7 +369,7 @@ structure GraphState where
 /-- Every accepted operation, a batch included, preserves the original graph. -/
 theorem GraphState.preservesBaseline (state : GraphState) :
     Preserves (HostPremise.Worlds state.premises) state.installed state.layout.installed :=
-  state.layout.preserves
+  state.layout.holds.preserves
 
 private def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
@@ -402,7 +403,7 @@ def GraphState.init (premises : List HostPremise) (entry : String) (input : Grap
   return { premises, entry, nodes, parts, templates := templates.toList, uses, before, installed
            originalLink := (checkLink installed).map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
-           layout := { installed, preserves := Preserves.refl _ installed } }
+           layout := { installed, strength := .runs, holds := Strength.Holds.refl .runs _ installed } }
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
@@ -487,7 +488,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
     match resolve pair.before.linked, resolve pair.after.linked with
     | .ok a, .ok b => backEdges parts original after a b
     | _, _ => []
-  let ⟨_, preserves⟩ ← (checkLinkedMoveNaming state.premises pair (allowInitializerSwap := true)
+  let ⟨strength, ⟨_, holds⟩⟩ ← (checkLinkedMoveNaming state.premises pair (allowInitializerSwap := true)
       (incoming := shared.incoming)).mapError
     fun (refused : ExactProjectedSwap.ExchangeRefusal) =>
       ({ reason := refused.reason, units := refused.units, backEdges := edges () } : Refused)
@@ -497,7 +498,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
     unless decide (a.Perm b) do
       throw { reason := s!"{original.name}: {EntryExports.mismatch a b}", units := exportUnits original after a b
               backEdges := backEdges parts original after a b }
-  return { installed := candidate, preserves }
+  return { installed := candidate, strength, holds }
 
 /-- Apply `request` to `parts` without checking the layout. Also returns the
 graph-wide units it selects. `existing` is as for `GraphState.apply`. -/

@@ -66,7 +66,9 @@ const report = {
   elapsedMs,
   reason: verdict.reason,
   batchRefusal: verdict.batchRefusal,
-  accepted: (verdict.moves ?? []).map(owner),
+  // Accepted moves and the guarantee levels of their checks are in the same order.
+  accepted: (verdict.moves ?? []).map((move, i) => ({ ...owner(move), level: verdict.guarantees?.[i]?.level })),
+  guarantee: verdict.guarantee,
   // A refused run of owners is one refusal whose request lists its `moves`.
   refused: verdict.refused
     .filter((refusal) => !isRename(refusal))
@@ -101,6 +103,13 @@ console.log(
     elapsedMs,
     accepted: report.accepted.length,
     acceptedUnits: report.accepted.reduce((sum, move) => sum + move.units, 0),
+    guarantee: report.guarantee,
+    levels: Object.fromEntries(
+      Object.entries(Object.groupBy(report.accepted, ({ level }) => level)).map(([level, moves]) => [
+        level,
+        moves.length,
+      ])
+    ),
     refused: report.refused.length,
     renamed: report.renames.length,
     refusedRenames,
