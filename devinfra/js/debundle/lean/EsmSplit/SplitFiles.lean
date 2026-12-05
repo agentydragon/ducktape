@@ -320,7 +320,8 @@ private def auditOutput {α : Type} (reference candidate : IO (Except Certificat
 
 /-- Verify every staged module before publishing the directory by rename. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
-    (checkOnly timings : Bool) (check : Readback → IO (Except CertificationRefusal α)) :
+    (checkOnly timings : Bool) (check : Readback → IO (Except CertificationRefusal α))
+    (checkPhase : Option String := none) :
     IO (Except CertificationRefusal α) := do
   let names := parts.flatMap (·.programs.keys)
   IO.ofExcept (EsmSplit.validateModulePaths names)
@@ -343,7 +344,9 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
     let observed ←
       timePhase timings "output_comparison" fun _ =>
           compareDirectory manifests dir work
-    check observed
+    match checkPhase with
+    | some phase => timePhase timings phase fun _ => check observed
+    | none => check observed
   let audit := (← IO.getEnv "SPLIT_PROOF_OUTPUT_AUDIT") == some "1"
   let verify dir :=
     if audit then auditOutput (reference dir) (compareNativeDirectory parts dir >>= check)
