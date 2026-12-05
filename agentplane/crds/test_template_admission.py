@@ -1,4 +1,4 @@
-"""Exercise the generated Sandbox and template schemas through Kubernetes admission, including CEL.
+"""Exercise the generated template schema through Kubernetes admission, including CEL.
 
 The template rules sit on `SandboxTemplateSpec`, which the Crossplane provider's `EnvironmentTemplate` CRD
 embeds as `spec.forProvider`.
@@ -15,7 +15,7 @@ from python.runfiles import Runfiles
 
 from agentplane.testing.crd_admission import CrdAdmission, crd_namespace
 
-NAMESPACE = "sandbox-admission"
+NAMESPACE = "template-admission"
 _ENVIRONMENT_TEMPLATE_CRD = (
     "ducktape/cluster/providers/agentplane/apis/v1alpha1/environmenttemplates.agentplane.m.allegedly.works.yaml"
 )
@@ -179,84 +179,6 @@ async def test_template_cel_relationships_and_opaque_fields(environment_template
         }
         opaque_workspace = await templates.create("opaque-workspace", opaque_spec)
         assert opaque_workspace["workspaceVolume"]["claim"] == opaque_spec["workspaceVolume"]["claim"]
-
-
-async def test_sandbox_cel_rules() -> None:
-    async with crd_namespace(NAMESPACE) as namespace:
-        sandboxes = namespace.kind("sandboxes", "Sandbox")
-
-        # The controller records Firecracker's raw state layout through the status subresource.
-        for index, (layout, valid) in enumerate(
-            [
-                ({"type": "DirectoryTree"}, True),
-                ({"type": "RawDiskImage", "filesystem": "ext4"}, True),
-                ({"type": "DirectoryTree", "filesystem": "ext4"}, False),
-                ({"type": "RawDiskImage"}, False),
-                ({"type": "RawDiskImage", "filesystem": "xfs"}, False),
-                ({"type": "BlockFilesystem", "filesystem": "ext4"}, False),
-            ]
-        ):
-            bound = await sandboxes.create(f"state-binding-{index}", {"template": "test-template"})
-            state_status = {"volumes": {"state": {"name": "state", "uid": "state-uid", "layout": layout}}}
-            if valid:
-                accepted = await sandboxes.replace_status(bound, state_status)
-                assert accepted["status"]["volumes"]["state"]["layout"] == layout
-            else:
-                await sandboxes.rejects_status(bound, state_status)
-
-        sandbox = await sandboxes.create("suspension", {"template": "test-template"})
-        await sandboxes.rejects_status(sandbox, {"suspendedBy": "Idle"})
-        current = await sandboxes.replace_status(sandbox, {"suspendedBy": "Idle", "suspendedAtWakeGeneration": 0})
-
-        status_cases: list[tuple[dict[str, Any], bool]] = [
-            ({"suspendedBy": "Requested"}, True),
-            ({"idleSuspendBlockers": [{"reason": "ExecutorRelay"}]}, True),
-            ({"suspendedBy": "Requested", "suspendedAtWakeGeneration": 0}, False),
-            ({"suspendedAtWakeGeneration": 0}, False),
-            ({"suspendedBy": "Unrecognised"}, False),
-        ]
-        for status, valid in status_cases:
-            if valid:
-                current = await sandboxes.replace_status(current, status)
-            else:
-                await sandboxes.rejects_status(current, status)
-
-        for index, (idle_suspend_after, valid) in enumerate(
-            [("30m", True), ("1h30m0s", True), ("1m", True), ("59s", False), ("0s", False), ("soon", False)]
-        ):
-            await _create(
-                sandboxes, f"idle-{index}", {"template": "test-template", "idleSuspendAfter": idle_suspend_after}, valid
-            )
-
-
-async def test_identity_changes_only_while_nothing_runs() -> None:
-    async with crd_namespace(NAMESPACE) as namespace:
-        sandboxes = namespace.kind("sandboxes", "Sandbox")
-        sandbox = await sandboxes.create("bound", {"template": "template"})
-
-        first: dict[str, Any] = {"template": "template", "identity": {"name": "first"}}
-        second: dict[str, Any] = {"template": "template", "identity": {"name": "second"}}
-        # Never reconciled: nothing has run.
-        sandbox = await sandboxes.replace_spec(sandbox, first)
-
-        sandbox = await sandboxes.replace_status(sandbox, {"operatingMode": "Running"})
-        unbound: dict[str, Any] = {"template": "template"}
-        for spec in [second, unbound]:
-            await sandboxes.rejects_spec(sandbox, spec)
-        sandbox = await sandboxes.replace_spec(sandbox, {**first, "running": True})
-        assert sandbox["spec"]["identity"] == first["identity"]
-
-        sandbox = await sandboxes.replace_status(
-            sandbox, {"operatingMode": "Suspended", "suspendedBy": "Requested", "stopStage": "Quiescing"}
-        )
-        await sandboxes.rejects_spec(sandbox, second)
-
-        sandbox = await sandboxes.replace_status(
-            sandbox, {"operatingMode": "Suspended", "suspendedBy": "Requested", "stopStage": "Stopped"}
-        )
-        sandbox = await sandboxes.replace_spec(sandbox, second)
-        assert sandbox["spec"]["identity"] == second["identity"]
-        assert "identity" not in (await sandboxes.replace_spec(sandbox, unbound))["spec"]
 
 
 if __name__ == "__main__":

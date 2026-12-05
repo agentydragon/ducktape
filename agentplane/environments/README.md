@@ -191,8 +191,6 @@ lists the rows.
 - **No Pod waits on its Identity's bindings' readers.** Every reader fails closed, so a grant applied
   after the Pod starts only refuses its first requests, as for a running Pod whose
   Identity's grants change; a gate would make every Sandbox depend on every reader, optional ones included.
-- **Gotcha:** agent-sandbox's `Sandbox`, which the cluster installs for other workloads, makes
-  `kubectl get sandboxes` resolve to either kind; name ours as `sandboxes.agentplane.allegedly.works`.
 - Unit tests drive `Reconcile` against controller-runtime's fake client. The child-resource
   integration test runs the manager against an `envtest` API server to cover filtered-cache
   collisions, SSA ownership and drift correction. KubeVirt behavior is not simulated: unit
