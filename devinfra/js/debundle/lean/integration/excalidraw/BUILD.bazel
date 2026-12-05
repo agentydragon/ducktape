@@ -43,7 +43,7 @@ js_test(
 js_test(
     name = "operations_resolved",
     size = "large",
-    # `Math.PI@2`: `constants` initializers such as `Math.PI / 12` complete normally.
+    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
     args = [
         "--host-profile",
         "standard-globals",
@@ -69,7 +69,7 @@ js_test(
 js_test(
     name = "operations_resolved_selected",
     size = "large",
-    # `Math.PI@2`: `constants` initializers such as `Math.PI / 12` complete normally.
+    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
     args = [
         "--host-profile",
         "standard-globals",

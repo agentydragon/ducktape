@@ -28,6 +28,11 @@ view mostly fails. The Rust pipeline reads its own frozen copy (#22245), so the
 Rust gate no longer constrains this spec. Both targets pass
 `--host-profile standard-globals`; the runs below used its predecessor,
 `--host-profile browser-page`.
+With the profile the selected view accepts all 46 subset owners, as `lowersplit`
+once did ([deployment replay](joint.md)). That replay proved normal completion
+under `browser-page`, native metadata, `Math.PI@1` and an empty import map; this
+route proves normal completion and uncaught exceptions under the
+`standard-globals` premises alone.
 
 | Spec                                                                                                                                    | Owners accepted | Units | Refused |
 | --------------------------------------------------------------------------------------------------------------------------------------- | --------------: | ----: | ------: |
