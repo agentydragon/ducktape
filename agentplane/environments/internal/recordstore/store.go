@@ -1,5 +1,5 @@
-// Package recordstore is the Environments database. It holds a copy of every Sandbox record in the controller's
-// namespace, written from the Sandbox custom resources, which stay the authority.
+// Package recordstore is the Environments database. It holds every Sandbox record in the controller's namespace:
+// a copy of the Sandbox custom resources, or with Records.Authoritative, the records themselves.
 package recordstore
 
 import (

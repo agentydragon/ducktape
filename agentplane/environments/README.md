@@ -62,13 +62,15 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   generates the controller-gen deep-copy methods; build `//agentplane/sandboxes/api:deepcopy` to
   check them directly. The pinned upstream `controller-gen` binary and Go SDK run with declared
   Bazel inputs, so no generated Go file is committed.
-- [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM (`Owns`), its ConfigMap,
-  WorkloadCredential, its Pods, VMI and state PVC (by the Sandbox label), and the
-  templates and Identity it names (by a field index) map back to it. Every object the controller makes for a
+- [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM, VMI, ConfigMap,
+  WorkloadCredential, Pods and state PVC (by the Sandbox label) and the templates it names map back to it;
+  an Identity change retries every Sandbox. Every object the controller makes for a
   Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
   Sandbox without an owner reference or the name.
 - [`teardown.go`](internal/controller/teardown.go): a deleted Sandbox's Pod and VM, then its PVCs and launch
-  ConfigMap, found by the UID label, deleted before the finalizer clears.
+  ConfigMap, found by the UID label, deleted before the Sandbox's record goes.
+- [`records.go`](internal/controller/records.go): where the controller reads, writes and releases Sandbox records,
+  the custom resources or, with `record_store.authoritative`, the rows.
 - [`vm.go`](internal/controller/vm.go): a VM Sandbox's VirtualMachine (types from `kubevirt.io/api`), its run strategy,
   and the VMI and virt-launcher Pod its status comes from.
 - [`internal/runtimecredentials`](internal/runtimecredentials): credential decisions, Identity subject fences
@@ -122,7 +124,7 @@ replaces a newer one. EnvironmentService and resume also write each Sandbox they
 through to its row before answering; a failed write-through is logged and left to the leader. A sweep
 at startup and every `sweep_interval_s` drops rows of Sandboxes deleted while no replica led. Every
 row change NOTIFYs `sandbox_record_changes` with the row's `namespace/name` in its transaction. The
-custom resources stay the authority.
+custom resources stay the authority unless `authoritative` is set.
 
 With `serve_reads` (it needs `environment_service`), EnvironmentService answers Get, List and Watch
 from the rows: a watch re-reads a Sandbox when its row's notice arrives, and every row it shows or
@@ -132,19 +134,26 @@ notice arrives, and every recorded Sandbox when the LISTEN connection drops or r
 KubeVirt objects stay informer reads. A replica is not ready while that connection is down. Mutations
 still read the API server, whose `resourceVersion` their optimistic writes need.
 
+With `authoritative` (it needs `serve_reads`, and replaces `sweep_interval_s`), the rows are the Sandbox
+records and no Sandbox custom resource is read or written. EnvironmentService and resume create, change and
+request deletion of rows, each write refused, as the API server would, when the row changed since it was read
+or the name is taken. The controller reads its Sandboxes from the rows, writes their status there and removes a
+deleted Sandbox's row once its teardown ends; it is woken by row notices and relists every row when the LISTEN
+connection returns. The mirror is off. Rows have no admission, so EnvironmentService checks what the CRD did:
+an Identity changes only while nothing runs.
+
 The record store also holds `environment_template` rows, written through EnvironmentService's
 template RPCs by the services in `environment_service.template_writers`
 ([service README](internal/service/README.md)). Nothing reads them yet.
 
 ## Design notes
 
-- **A finalizer on every Sandbox**, unlike the Policy Controller: the seal, the Pod or VM and the
-  PVCs must be gone before the Sandbox can go.
-- **The PVC's owner reference does not block deletion.** Under foreground propagation or namespace
-  deletion a blocking reference would remove the state while a sealing runner still writes to it.
+- **A deleted Sandbox's record stays until its teardown ends**, unlike the Policy Controller's: the
+  seal, the Pod or VM and the PVCs must be gone first. A custom resource is held by a finalizer; a
+  deleted row stays until the controller removes it.
 - **The controller deletes the PVCs, not garbage collection**, and only once no Pod, VM or VMI of
   the Sandbox is left, so a PVC never goes while a container can still write to it. It finds them
-  by the UID label, so teardown does not depend on the Sandbox CR's owner references.
+  by the UID label; no child has an owner reference, so teardown needs no Sandbox custom resource.
 - **The runner seals, the controller asks.** The seal is a unary `EnvironmentRuntime.Quiesce` through the Environments
   proxy. The controller records the last request time for that runner incarnation before calling,
   and makes at most three attempts on transient `Unavailable` replies within one 30-second handshake, opening a new connection through the stable

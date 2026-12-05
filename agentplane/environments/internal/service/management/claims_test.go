@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -41,7 +42,7 @@ func claimingAccess(t *testing.T, wrap func(client.Client) client.Client, identi
 	if err != nil {
 		t.Fatal(err)
 	}
-	access, err := New(namespace, objectsClient, policy.View(), owner, nil, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	access, err := New(namespace, recordstore.Records{Objects: objectsClient}, policy.View(), owner, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +105,7 @@ func TestCreateFailsClosedAndLeavesNoSandboxWhenTheClaimIsRefused(t *testing.T) 
 	}
 }
 
-// rejectingPatchClient fails every Patch, as CRD admission does for a running Sandbox.
+// rejectingPatchClient fails every Patch.
 type rejectingPatchClient struct{ client.Client }
 
 func (rejectingPatchClient) Patch(context.Context, client.Object, client.Patch, ...client.PatchOption) error {
@@ -182,5 +183,28 @@ func TestSetIdentityCompensatesAFailedPatch(t *testing.T) {
 	got := fake.Claims()
 	if len(got) != 1 || got[0].Identity != identities["former"] {
 		t.Fatalf("claims after a rejected rebind = %+v, want only the former Identity's", got)
+	}
+}
+
+// The CRD refused an Identity change while anything runs; rows have no admission, so Access checks it itself.
+func TestSetIdentityRefusesARunningSandbox(t *testing.T) {
+	access, objects, fake, identities := claimingAccess(t, nil, "former", "next")
+	resource := testSandbox("rebind", "sandbox-uid", sandboxapi.OperatingModeRunning)
+	resource.Spec.Identity = &sandboxapi.IdentityRef{Name: "former"}
+	if err := objects.Create(t.Context(), resource); err != nil {
+		t.Fatal(err)
+	}
+	next := identities["next"]
+	for _, target := range []*identitypb.Identity{{Name: next.Name, Uid: next.UID}, nil} {
+		var notStopped *SandboxNotStoppedError
+		if err := access.SetIdentity(t.Context(), resource.Name, string(resource.UID), target); !errors.As(err, &notStopped) {
+			t.Fatalf("setting Identity %v on a running Sandbox returned %v, want SandboxNotStoppedError", target, err)
+		}
+	}
+	if stored := readSandbox(t, objects, "rebind"); stored.Spec.Identity == nil || stored.Spec.Identity.Name != "former" {
+		t.Fatalf("a refused change set spec.identity to %+v", stored.Spec.Identity)
+	}
+	if got := fake.Claims(); len(got) != 0 {
+		t.Fatalf("a refused change registered claims %+v", got)
 	}
 }

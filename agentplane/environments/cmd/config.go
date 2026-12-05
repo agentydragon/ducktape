@@ -40,19 +40,25 @@ type config struct {
 	// IdentityClaims turns the Sandboxes' claims on their Identities on or off; required.
 	IdentityClaims identityClaimsConfig `mapstructure:"identity_claims"`
 	// RecordStore turns on the Environments database, which copies every Sandbox record in Namespace while the
-	// custom resources stay the authority. Enabled only after the accepting image is pinned.
+	// custom resources stay the authority, or holds the records itself. Enabled only after the accepting image is
+	// pinned.
 	RecordStore *recordStoreConfig `mapstructure:"record_store"`
 	// DatabaseURL is the runtime Secret input for RecordStore; it is never in the settings file.
 	DatabaseURL string `mapstructure:"-"`
 }
 
-// recordStoreConfig is the `record_store` block. Both limits are required; serve_reads defaults to off.
+// recordStoreConfig is the `record_store` block. The connection limit is required, and so is the sweep interval
+// unless the rows are authoritative; serve_reads and authoritative default to off.
 type recordStoreConfig struct {
 	DatabaseMaxConnections int `mapstructure:"database_max_connections"`
-	// SweepIntervalSeconds is the period of the sweep that drops rows of Sandboxes deleted while no replica led.
+	// SweepIntervalSeconds is the period of the mirror's sweep, which drops rows of Sandboxes deleted while no replica
+	// led. Authoritative rows have no mirror and take none.
 	SweepIntervalSeconds int `mapstructure:"sweep_interval_s"`
 	// ServeReads answers EnvironmentService Get, List and Watch from the rows instead of the API server.
 	ServeReads bool `mapstructure:"serve_reads"`
+	// Authoritative makes the rows the Sandbox records: the controller, EnvironmentService and resume read and write
+	// them, and nothing reads or copies the custom resources.
+	Authoritative bool `mapstructure:"authoritative"`
 }
 
 // validateRecordStore requires the database URL exactly when the block is present, a service to serve reads, and the
@@ -73,11 +79,17 @@ func (c config) validateRecordStore() error {
 	if c.RecordStore.DatabaseMaxConnections < 1 || c.RecordStore.DatabaseMaxConnections > maxDatabaseConnections {
 		return fmt.Errorf("record_store.database_max_connections must be between 1 and %d", maxDatabaseConnections)
 	}
-	if c.RecordStore.SweepIntervalSeconds <= 0 {
+	switch {
+	case c.RecordStore.Authoritative && c.RecordStore.SweepIntervalSeconds != 0:
+		return errors.New("record_store.sweep_interval_s is for the mirror, which authoritative rows turn off")
+	case !c.RecordStore.Authoritative && c.RecordStore.SweepIntervalSeconds <= 0:
 		return errors.New("record_store.sweep_interval_s must be positive")
 	}
 	if c.RecordStore.ServeReads && c.EnvironmentService == nil {
 		return errors.New("record_store.serve_reads needs environment_service")
+	}
+	if c.RecordStore.Authoritative && !c.RecordStore.ServeReads {
+		return errors.New("record_store.authoritative needs serve_reads")
 	}
 	return nil
 }

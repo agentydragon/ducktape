@@ -94,12 +94,11 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   `status.volumes.state` before attaching it. An existing PVC without a creation record is rejected, including a controller-owned claim.
   A missing or changed claim, foreign PVC, lost or unsupported record, changed layout, or changed UID blocks workload
   start without replacing the retained PVC.
-- The Sandbox is the PVC's controller owner, without `blockOwnerDeletion`, so the Pod going away or
-  stopping never removes it, and foreground propagation or namespace deletion cannot remove it
-  before the seal completes. A Sandbox never uses a PVC another Sandbox controls, and reports
-  `StateVolumeConflict` instead.
+- The PVC carries the Sandbox's UID label and no owner reference, so the Pod going away or stopping
+  never removes it, and no deletion propagation removes it before the seal completes. A Sandbox
+  never uses a PVC labelled for another Sandbox, and reports `StateVolumeConflict` instead.
 - Deleting the Sandbox deletes its PVCs once its Sessions are sealed and its Pod or VM is gone, and
-  the finalizer clears only once they are gone (below). Stopping never does.
+  its record goes only once they are gone (below). Stopping never does.
 
 ## Incarnations
 
@@ -231,13 +230,10 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
 - The runner TLS Secret is a separate virtiofs config volume under a root-only guest directory.
   The runner reads its certificate and private key there; the guest's unprivileged native-agent
   account cannot traverse that directory. The KubeVirt launcher relay receives a projection of this
-  same Secret only after its admission policy checks the Sandbox's live `WorkloadCredential`: its
-  binding and accepted binding name the current VMI, and its credential ID matches the VM
-  annotation and the VMI's credential label, plus the existing Sandbox owner chain. The
+  same Secret only after its admission policy admits the launcher (see Identity below). The
   egress-sidecar alone mounts that projection; the guest Runtime uses the existing virtiofs mount.
-  Kyverno's admission controller gets only namespace-scoped `get` on Sandboxes and
-  WorkloadCredentials; the kubelet projects the Secret without Kyverno reading its value. A record
-  that has not accepted the VMI fails admission; KubeVirt retries after it has, without an admitted Pod
+  The kubelet projects the Secret without Kyverno reading its value. A VM that has not recorded the
+  VMI as accepted fails admission; KubeVirt retries after it has, without an admitted Pod
   waiting forever on a placeholder Secret. Each trust-manager bundle is its own virtiofs filesystem
   of public trust data: `agentplane-environment-runtime-trust` and
   `runner-workload-trust` (the QEMU tag; its guest mount path remains descriptive).
@@ -328,8 +324,8 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   (the UID does not exist earlier) and deletes the Sandbox if the claim fails; `SetEnvironmentIdentity`
   claims before the patch, releases it if the patch fails and releases the former claim after it commits.
   The controller's reconcile claims what it observes (a Sandbox written by Flux or `kubectl`), releases
-  when the Sandbox names no live Identity, and releases after the Sandbox is gone, i.e. after the
-  finalizer. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a
+  when the Sandbox names no live Identity, and releases after the Sandbox is gone, i.e. after its
+  teardown. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a
   running workload. The leader syncs all claims at startup and every `sync_interval_s`. With `disabled`
   no claim call is made. `identity_claims` is required and stays `disabled` until the cutover.
 
@@ -365,15 +361,15 @@ proxy's per-replica Runtime observation and callable connection.
   rotates the credential as an ordinary start does; deletion never reuses the previous workload's key.
 - Then the Pod or VM is deleted. Once it, any VMI and every Pod or VM carrying the Sandbox's UID label
   are gone, the PVCs and the launch ConfigMap carrying that label are deleted, and once they are gone
-  the finalizer clears. An object another controller owns, such as a virt-launcher Pod, is waited for,
-  not deleted. The WorkloadCredential, its Certificates and their Secrets go with the Sandbox by
-  garbage collection.
+  the controller revokes the Sandbox's WorkloadCredential, whose Certificates and Secrets go with it,
+  and lets the record go: the custom resource's finalizer clears, or with `record_store.authoritative`
+  the row is removed. An object another controller owns, such as a virt-launcher Pod, is waited for,
+  not deleted.
 - A Sandbox without a state PVC of its own never had a runner, so nothing is sealed.
-- Nothing forces a seal: a Sandbox whose seal cannot complete is cleared by removing its finalizer by hand.
-- The Pod or VM is owned by the Sandbox with `blockOwnerDeletion`, so foreground propagation and
-  namespace deletion remove it before the seal completes and the unsealed tail of a Session's
-  journal is lost; background propagation (the `kubectl` and `DeleteEnvironment` default) keeps it until
-  the finalizer clears.
+- Nothing forces a seal. A custom resource whose seal cannot complete is cleared by removing its
+  finalizer by hand, which leaves its children behind; a row has no such escape.
+- No child has an owner reference, so no deletion propagation removes the Pod or VM before the seal
+  completes. Namespace deletion does, and the unsealed tail of a Session's journal is lost.
 
 ## Status
 

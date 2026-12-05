@@ -397,6 +397,11 @@ func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
 	if c, err := loadConfig(); err != nil || !c.RecordStore.ServeReads {
 		t.Fatalf("serving reads: %+v, %v", c.RecordStore, err)
 	}
+	authoritative := "record_store:\n  database_max_connections: 4\n  serve_reads: true\n  authoritative: true\n"
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings+authoritative))
+	if c, err := loadConfig(); err != nil || !c.RecordStore.Authoritative {
+		t.Fatalf("authoritative rows: %+v, %v", c.RecordStore, err)
+	}
 	writers := environmentServiceSettings + "  template_writers: [spiffe://agentplane/app]\n"
 	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+writers+block))
 	if c, err := loadConfig(); err != nil || len(c.EnvironmentService.TemplateWriters) != 1 {
@@ -414,6 +419,10 @@ func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
 		"unknown record_store key": {validSettings + block + "  unknown_setting: 1\n", url},
 		"reads without a service":  {validSettings + serving, url},
 		"writers without a store":  {validSettings + writers, ""},
+		"authoritative without reads": {
+			validSettings + environmentServiceSettings + strings.Replace(authoritative, "  serve_reads: true\n", "", 1), url,
+		},
+		"authoritative with a sweep": {validSettings + environmentServiceSettings + authoritative + "  sweep_interval_s: 300\n", url},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, configtest.WriteSettings(t, settings.content))

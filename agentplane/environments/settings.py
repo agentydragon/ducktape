@@ -95,18 +95,37 @@ class IdentityClaimsEnabled(BaseModel):
 
 
 class RecordStore(BaseModel):
-    """The Environments database: a copy of every Sandbox record while the custom resources stay the authority."""
+    """The Environments database: a copy of every Sandbox record while the custom resources stay the authority, or
+    the records themselves."""
 
     model_config = ConfigDict(extra="forbid")
     database_max_connections: int = Field(ge=1, le=100, description="Bounds the database pool.")
-    sweep_interval_s: int = Field(
-        gt=0, description="Period of the sweep that drops rows of Sandboxes deleted while no replica led."
+    sweep_interval_s: int | None = Field(
+        default=None,
+        gt=0,
+        exclude_if=lambda value: value is None,
+        description="Period of the mirror's sweep, which drops rows of Sandboxes deleted while no replica led; "
+        "authoritative rows have no mirror and take none.",
     )
     serve_reads: bool = Field(
         default=False,
         exclude_if=lambda value: not value,
         description="Answer EnvironmentService Get, List and Watch from the rows instead of the API server.",
     )
+    authoritative: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Make the rows the Sandbox records, which the controller, EnvironmentService and resume read and "
+        "write; nothing reads or copies the custom resources.",
+    )
+
+    @model_validator(mode="after")
+    def authoritative_rows(self) -> Self:
+        if self.authoritative and not self.serve_reads:
+            raise ValueError("record_store.authoritative needs serve_reads")
+        if self.authoritative != (self.sweep_interval_s is None):
+            raise ValueError("record_store.sweep_interval_s is required exactly when the mirror runs")
+        return self
 
 
 class Settings(BaseModel):

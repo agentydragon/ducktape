@@ -47,6 +47,8 @@ type Service struct {
 	identities auth.IdentityUIDReader
 	claims     *sandboxclaims.Owner
 	records    *recordstore.Store
+	// writes reads and writes the Sandboxes management changes.
+	writes recordstore.Records
 	// sandboxObjects serves the Sandbox reads behind Get, List and Watch: rows when rows is set, else the API server.
 	sandboxObjects         client.Reader
 	rows                   *recordstore.Store
@@ -78,6 +80,9 @@ func New(
 	if options.ServeRecords && options.Records == nil {
 		return nil, errors.New("serving Sandbox records needs the record store")
 	}
+	if options.AuthoritativeRecords && !options.ServeRecords {
+		return nil, errors.New("authoritative Sandbox records must serve reads")
+	}
 	if options.TemplateWriters.Len() != 0 && options.Records == nil {
 		return nil, errors.New("template writers need the record store")
 	}
@@ -92,6 +97,7 @@ func New(
 	}
 	return &Service{
 		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
+		writes:         recordstore.Records{Objects: objects, Store: options.Records, Authoritative: options.AuthoritativeRecords},
 		sandboxObjects: sandboxObjects, rows: rows, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
@@ -112,13 +118,16 @@ type Options struct {
 	// Records receives each Sandbox the service writes; nil while the record store is off.
 	Records *recordstore.Store
 	// ServeRecords answers Get, List and Watch from Records, which must be listening. Mutations keep reading the API
-	// server: their optimistic writes need its current resource version.
-	ServeRecords       bool
-	RuntimeDiagnostics RuntimeDiagnostics
-	WorkloadInspector  requester.Inspector
-	ServiceReaders     sets.Set[string]
-	ServiceManagers    sets.Set[string]
-	ServiceLaunchers   sets.Set[string]
+	// server unless AuthoritativeRecords: their optimistic writes need the current resource version of what they write.
+	ServeRecords bool
+	// AuthoritativeRecords makes Records the Sandbox records, which mutations read and write instead of the custom
+	// resources; it needs ServeRecords.
+	AuthoritativeRecords bool
+	RuntimeDiagnostics   RuntimeDiagnostics
+	WorkloadInspector    requester.Inspector
+	ServiceReaders       sets.Set[string]
+	ServiceManagers      sets.Set[string]
+	ServiceLaunchers     sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors sets.Set[string]
 	// TemplateWriters may read and write templates; they need Records.

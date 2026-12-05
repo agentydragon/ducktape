@@ -19,6 +19,13 @@ func (e *SandboxRunningError) Error() string {
 	return fmt.Sprintf("sandbox %s is running; suspend it before deleting it", e.Name)
 }
 
+// SandboxNotStoppedError means the Sandbox's Identity changes only once nothing runs as it.
+type SandboxNotStoppedError struct{ Name string }
+
+func (e *SandboxNotStoppedError) Error() string {
+	return fmt.Sprintf("sandbox %s is not stopped; suspend it before changing its Identity", e.Name)
+}
+
 // SandboxModeUnknownError means the controller has not reported a usable operating mode.
 type SandboxModeUnknownError struct{ Name string }
 
