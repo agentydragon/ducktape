@@ -197,13 +197,6 @@ def unifyTemplateElement (a b : TemplateElement) : M Unit := do
   same "raw" a.raw b.raw
   same "tail" a.tail b.tail
 
-def unifyExportName (a b : ModuleExportName) : M Unit := do
-  match a, b with
-  | .identifier x, .identifier y => unifyIdent x y
-  | .string x, .string y => unifyLiteral x y
-  | .identifier x, .string _ => throw s!"{identifierType x} against Literal"
-  | .string _, .identifier y => throw s!"Literal against {identifierType y}"
-
 /-- Inside a function a top-level `await` is not top level. -/
 def inFunction (body : M Unit) : M Unit := do
   modify fun c => { c with depth := c.depth + 1 }
