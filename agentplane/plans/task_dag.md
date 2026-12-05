@@ -2676,6 +2676,8 @@ flowchart LR
     COMMAND_ADMISSION_REFUSAL_DESIGN[Decision: authoritative command admission refusals]
     SAMPLER_BLOCK_CAUSE_DESIGN[Decision: machine-readable sampler block causes]
     SESSION_AND_INBOX_LIFETIME[Decision: Session and inbox lifetimes after environment deletion]
+    MAILBOX_NOTICE_DELETED_ENVIRONMENT[Open bug: inbox notices retry forever after Sandbox deletion]
+    SANDBOX_DELETE_OPEN_SESSIONS[Decision, not released: Sandbox deletion with open Sessions]
     DELIVERY_DESTINATION_CONTRACT[In progress: Session-ID command addressing]
     SESSION_HISTORY_PRESENTATION[Blocked: Session history and environment presentation]
     DISPATCHER_RUNNING_STATUS[Acceptance: Runtime restart is the operator's call]
@@ -2706,6 +2708,9 @@ flowchart LR
     SESSION_IDENTITY_CONTRACT -. independent identity .-> SESSION_LIFETIME_IMPLEMENTATION
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. central lifecycle .-> SESSION_LIFETIME_IMPLEMENTATION
     SESSION_AND_INBOX_LIFETIME --> CENTRAL_SESSION_NOTIFICATIONS
+    SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> MAILBOX_NOTICE_DELETED_ENVIRONMENT
+    SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> SANDBOX_DELETE_OPEN_SESSIONS
+    RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service] -. same block or cascade question .-> SANDBOX_DELETE_OPEN_SESSIONS
     SESSION_IDENTITY_CONTRACT -. identity review .-> SESSION_ACCESS_GROUPING_DESIGN
     SESSION_ATTACHMENT_CONTRACT -. attachment review .-> SESSION_ACCESS_GROUPING_DESIGN
     SESSION_AND_INBOX_LIFETIME -. lifetime review .-> SESSION_ACCESS_GROUPING_DESIGN
@@ -3394,9 +3399,70 @@ and receipts. Decide what command evidence remains readable after explicit Sessi
 a bounded watch reconnects if receipts expire. Coordinate data ownership and store boundaries with
 `SESSION_DATA_OWNERSHIP_DESIGN`. See the [Session and inbox lifetime discussion](session_environment_model.md#decision-session-and-inbox-lifetimes-after-environment-deletion).
 
+**Stopped Sessions (operator, 2026-12-05).** "I've already proposed having a state of a session
+where we retain it but don't allow further messages unless restarted, and we iirc also unsub it.
+There would be probably more to wire up if we do a proper session _deletion_ beyond that."
+"Generally the stopped state and restart should be possible to do from the web ui". Today the
+thread menu's Close Session and Reopen Session call Dispatcher `CloseSession`/`ReopenSession`.
+Close refuses commands, mailbox appends and acknowledgements, holds the queue, interrupts the turn
+and stops notices. It cancels no provider subscription: their appends are refused and Notification
+Service records a processing error on each. Reopen restores admission only; nothing attaches a new
+Environment to a Session whose Sandbox was deleted. Sandbox deletion does not close the Session.
+App archive is a separate flag (hides the thread, refused while busy, changes no admission, mailbox
+or subscription): "Right now we have an archived state, TBD how that should relate to stopped
+sessions" (`SESSION_ARCHIVE_CONTRACT`).
+
+- **Candidate for subscriptions on stop (operator, 2026-12-05):** "We might actually want to talk a
+  bit about what to do about subscriptions when you stop. I guess one way to do it might be to
+  enqueue a message to the effect of "hey you are being stopped, this removes your active
+  subscriptions, which are those: ... - if/when you get restarted make sure you reconnect and reread
+  their state and resub to them if you care about them"". Stop would cancel the Session's
+  subscriptions and leave a mailbox entry naming them, read after a restart.
+- **Open: stop state and Crossplane reconciliation.** "Stopping / starting state and xpln
+  reconciliation. I guess we might wanna think about that too". When the operator stops a Session,
+  or a Session whose subscriptions are declared, does the reconciler restart or resubscribe it, or
+  does the declaration carry the desired run state?
+
 **Exit:** a reviewed lifecycle and authority contract for both Session kinds, with owners and
 cross-service failure behavior identified before implementing central Session inbox lifetime changes.
 This decision does not block independently safe native-only addressing cleanup.
+
+### `MAILBOX_NOTICE_DELETED_ENVIRONMENT` — inbox notices retry forever after Sandbox deletion
+
+**Open bug, found 2026-12-05.** Both staging Sessions replicas log
+`mailbox notices unavailable; retrying` every 5 s for Session
+`f1537219-dbe7-40c6-94e7-45e32eb2b49b`, whose Sandbox is deleted and whose admission is open.
+`EndSandbox` sets `environment_deleted_at` but leaves admission open, and appends check only
+admission, so entries keep arriving. `PrepareDueMailboxNotices` skips only closed Sessions; the
+enqueue then fails the deleted-Sandbox fence and the worker rescans every 5 s. Any Session whose
+Sandbox is deleted with unannounced entries, or that receives one later, loops the same way.
+Closing the Session from the thread menu stops it for that Session.
+
+Narrow fix, consistent with the selected policy above (keep collecting entries while delivery is
+unavailable): the notice scan skips Sessions without a live Environment, leaving entries readable
+and unannounced. What a stopped or restarted Session does with them belongs to
+`SESSION_AND_INBOX_LIFETIME`. **Exit:** a store test with a deleted Sandbox and an unannounced entry
+prepares no notice and returns no error, and staging logs no retry for such Sessions.
+
+### `SANDBOX_DELETE_OPEN_SESSIONS` — what deleting a Sandbox does to its open Sessions
+
+**Wanted by the operator (2026-12-05), not released to build:** "it would be good to make it either
+impossible or hard to delete a sandbox while it has open sessions", then "Or maybe deleting it should
+cascade? Idk. Tbd. It might be a similar question to identities." Today nothing checks: deletion
+fails the Sessions' queued commands and leaves their admission open (`MAILBOX_NOTICE_DELETED_ENVIRONMENT`).
+Open Session means admission open. **Open decision**, not to be asked yet:
+
+- **Block (impossible):** open Sessions block the delete, the way claims block Identity deletion.
+  EnvironmentService refuses with `FAILED_PRECONDITION` naming them until each is closed. Needs the
+  Dispatcher's open Sessions visible to Environments without racing a concurrent `CreateSession`
+  (claims, or a fenced check at delete time).
+- **Confirm (hard):** the delete names the open Sessions and needs an explicit confirmation (web UI
+  dialog, an API flag); a confirmed delete closes them first.
+- **Cascade:** deleting the Sandbox stops its Sessions as part of the delete.
+
+This is the Identity question in `RECORD_COLOCATION_DESIGN` (blocking claims, revoke-style delete
+with an advisory impact preview, or foreign keys) applied to Sandboxes; decide them together. A
+confirmed or cascading delete leaves its Sessions in the stopped state of `SESSION_AND_INBOX_LIFETIME`.
 
 ### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Sandbox
 
@@ -3675,6 +3741,16 @@ Remaining slices, each its own PR: Policy Controller reads; Bazel visibility
 keeping `sandboxes/api`, `sandboxreader` and `environments/lifecycle` inside Environments.
 **Exit:** nothing outside `environments/` can import the Sandbox API or readers, and no deployment
 outside Environments holds Sandbox RBAC except operator diagnostics roles.
+
+Bazel visibility goes last (checked 2026-12-05). Outside `environments/`, production code imports
+`sandboxes/api` for the Policy Controller reads, the two owner checks under
+`ENVIRONMENT_ATTACHMENT_AUTH`, the App's `IsValidSandboxName`, the Runtime proxy metadata keys and
+target template (Dispatcher, `environmentruntimeclient`), and `SuspendedByRequested` and
+`StopStageStopped`, which the Dispatcher compares with the EnvironmentDescriptor's `suspended_by`
+and `stop_stage` strings. About 20 tests in orchestration_v1, the App, Notification Service, identity
+auth, History, Policy Controller and the Dispatcher seed Sandbox objects directly and need
+Environments test support first. Constant moves alone do not change who reads the record, so they
+wait for the visibility PR.
 
 ### `SANDBOX_RECORD_DB` — move the durable Sandbox record into an Agentplane database
 
