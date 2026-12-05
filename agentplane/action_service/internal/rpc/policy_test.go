@@ -390,9 +390,10 @@ func TestAPolicyIndexWhoseWatchFailsShowsNothingAutoDecided(t *testing.T) {
 	}
 
 	index.Health.RecordFailure(reader.PolicyBindings, errors.New("test: the watch failed"))
-	// The binding and its set remain, but the workload fails closed and the operator sees unsynced policy.
+	// The binding and its set remain, but the workload is refused until the index recovers, as Unavailable so that it
+	// retries, and the operator sees unsynced policy.
 	_, err := s.readPolicy(t, callerCertificate, nil)
-	wantCode(t, "unavailable Identity binding index", err, codes.Unauthenticated)
+	wantCode(t, "unavailable Identity binding index", err, codes.Unavailable)
 	unsynced := &action_servicepb.CallerActionPolicy{Subject: accountView(callerAccount)}
 	for name, tc := range map[string]struct {
 		token   string

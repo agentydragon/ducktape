@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -16,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -140,11 +138,6 @@ func TestWorkloadSVIDRequiresItsLiveCredentialAndIdentityBinding(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// While the policy index cannot tell whom it admits, a live workload is told to retry, not that its credentials
-	// are invalid.
-	s.index.Health.RecordFailure(reader.PolicyBindings, errors.New("test PolicyBinding stream failure"))
-	wantCode(t, "a live workload while the policy index is unavailable", read(callerCertificate), codes.Unavailable)
-	s.index.Health.RecordSuccess(reader.PolicyBindings)
 	s.removeCallerBinding(t)
 	wantCode(t, "Identity without a binding", read(callerCertificate), codes.Unauthenticated)
 	s.revokeCertificate(t, otherCertificate)
