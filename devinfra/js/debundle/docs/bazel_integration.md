@@ -8,7 +8,7 @@ is no combined rule or target-family macro that can silently start another
 analysis when adding a spec variant.
 
 ```python
-load("@ducktape//devinfra/js/debundle:pipeline.bzl", "debundle_analysis", "debundle_apply")
+load("@ducktape//devinfra/js/debundle/rust_pipeline:pipeline.bzl", "debundle_analysis", "debundle_apply")
 
 _TREE = {
     "input_data": ["//path/to:bundle_inputs"],
@@ -161,7 +161,7 @@ Declare a `debundle_cli` target for the graph you want to inspect. Its runfiles
 carry the exported graph and any generated relocation roots.
 
 ```python
-load("@ducktape//devinfra/js/debundle:debundle_cli.bzl", "debundle_cli")
+load("@ducktape//devinfra/js/debundle/rust_pipeline:debundle_cli.bzl", "debundle_cli")
 
 debundle_cli(
     name = "inspect_graph",
@@ -236,13 +236,13 @@ at the valid roots in the relocated input tree.
 
 ## Integration boundary
 
-Corpus integrations use `pipeline.bzl`'s explicit `debundle_analysis` and
-`debundle_apply` rules, `debundle_cli.bzl`, the public
-`:runner`, `:debundler`, `:analyzer`, and `:projector` label flags, or the public CLI
-executables.
-`README.md`, `SPEC.md`, and `perf_wrapper.sh` are exported resources.
+Corpus integrations use `rust_pipeline/pipeline.bzl`'s explicit `debundle_analysis` and
+`debundle_apply` rules, `rust_pipeline/debundle_cli.bzl`, the public
+`rust_pipeline:{runner,debundler,analyzer,projector}` label flags, or the public CLI
+executables. `resolver/placement.bzl` holds `debundle_resolve_placement(s)`.
+`README.md`, `SPEC.md`, and `rust_pipeline/perf_wrapper.sh` are exported resources.
 
-The Rust libraries in the root BUILD are internal to this subtree (including
+The Rust libraries in the `rust_pipeline` BUILD are internal to this subtree (including
 `e2e/`). They are dependency boundaries, not a supported Rust SDK. A corpus
 should not import selector, graph, or lowering internals to duplicate part of
 `debundle-run`; extend the CLI or pipeline rule when an integration needs a new
@@ -253,7 +253,7 @@ capability. Diagnostic binaries can still be run directly as Bazel targets.
 Build the native CLI and runner optimized for large captured programs and contract audits:
 
 ```sh
-bbr build -c opt //devinfra/js/debundle:debundle //devinfra/js/debundle:debundle-run
+bbr build -c opt //devinfra/js/debundle/rust_pipeline:debundle //devinfra/js/debundle/rust_pipeline:debundle-run
 ```
 
 The Rust executable follows the requested Bazel compilation mode. The optimized
@@ -355,7 +355,7 @@ stub; its header lists the report files and the `PERF_*` knobs:
 
 ```sh
 PERF_RECORD_FREQ=49 \
-  devinfra/js/debundle/perf_wrapper.sh --output-dir /tmp/debundle-profile -- \
+  devinfra/js/debundle/rust_pipeline/perf_wrapper.sh --output-dir /tmp/debundle-profile -- \
   <debundle-run> <transform args...>
 ```
 

@@ -1,5 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("//devinfra/js/debundle:pipeline.bzl", "debundle_resolve_placement")
+load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placement")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
 package(

@@ -3,7 +3,8 @@ load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//devinfra/js/debundle:pipeline.bzl", "debundle_analysis", "debundle_apply", "debundle_resolve_placements")
+load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placements")
+load("//devinfra/js/debundle/rust_pipeline:pipeline.bzl", "debundle_analysis", "debundle_apply")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_testonly = True)
@@ -119,8 +120,8 @@ run_binary(
     out_dirs = ["chunks"],
     tool = ":gen_inputs_bin",
     visibility = [
-        "//devinfra/js/debundle:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
+        "//devinfra/js/debundle/rust_pipeline:__pkg__",
         "//devinfra/js/debundle/rust_pipeline/perf:__pkg__",
     ],
 )

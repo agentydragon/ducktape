@@ -42,7 +42,7 @@ Owner-requested (option C). No selector reads references any more.
 `selectors/resolution/source_unit_census.rs` still computes each unit's
 `referenced` top-level bindings, and only the static spec-gap report
 (`spec_gaps.rs`, through `selector_ownership::UnitReferences`) reads them.
-`//devinfra/js/debundle:source_unit_census_equivalence_test` holds them equal
+`//devinfra/js/debundle/rust_pipeline:source_unit_census_equivalence_test` holds them equal
 to the analysis collector's buckets while both exist.
 
 - **Next:** feed the spec-gap report from the analysis collector or the
@@ -175,10 +175,10 @@ retain the detailed semantic designs. Preserve the ordinary realizability gate,
 shared import order, explicit saved DTOs, and validated writer boundary.
 
 - **AR1 — Compose operation effects and proof authority across consumers.**
-  `SynchronousCalls` in <facts/statement_facts.rs> carries timing, lexical
+  `SynchronousCalls` in <rust_pipeline/facts/statement_facts.rs> carries timing, lexical
   receipts, whole-owner completion, heap effects and classifier disagreement
-  separately; <facts/purity_classification.rs> and
-  <realizability/effect_translation_validation.rs> consume different judgments.
+  separately; <rust_pipeline/facts/purity_classification.rs> and
+  <rust_pipeline/realizability/effect_translation_validation.rs> consume different judgments.
   Extend the shared operation transfers to compose effects, unresolved
   obligations and proof dependencies through calls and owner finalization;
   audit purity, graph, heap and imported-summary consumers together. Follow
@@ -249,7 +249,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   pass-contract and sealed-input handoffs.
 
 - **AR5 — Reuse one prepared source/index across analysis phases.**
-  <frontend_elaboration/source_sites.rs> and <rust_pipeline/staged_analysis/chunk_facts.rs>
+  <rust_pipeline/frontend_elaboration/source_sites.rs> and <rust_pipeline/staged_analysis/chunk_facts.rs>
   recollect structural facts. Prepared syntax now survives through the selected
   static provider closure; consolidate the remaining censuses. Extend
   `SourceProgram`/manifest ownership so selectors, provider analysis and local

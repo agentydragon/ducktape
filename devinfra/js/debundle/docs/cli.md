@@ -5,8 +5,8 @@ interactions that span commands. The per-command and per-flag reference is
 available through `debundle <command> --help`. See the [task chooser](../README.md#choose-a-task)
 for authoring workflows and `TODO.md` for open requests.
 
-The source-built CLI target is `@ducktape//devinfra/js/debundle:debundle` in
-consuming repositories, or `//devinfra/js/debundle:debundle` inside Ducktape.
+The source-built CLI target is `@ducktape//devinfra/js/debundle/rust_pipeline:debundle` in
+consuming repositories, or `//devinfra/js/debundle/rust_pipeline:debundle` inside Ducktape.
 The companion `:debundle-run` executable applies specs and exports graphs. Install
 the pair together for graph-backed queries, edits, snapshots, and replay.
 Prefer the project's CLI wrapper when provided: it supplies the matching

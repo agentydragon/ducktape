@@ -1,8 +1,8 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
 
-_RUNNER = "//devinfra/js/debundle:debundle-run"
-_ANALYZER = "//devinfra/js/debundle:debundle_analyze"
-_PROJECTOR = "//devinfra/js/debundle:debundle_project_analysis"
+_RUNNER = "//devinfra/js/debundle/rust_pipeline:debundle-run"
+_ANALYZER = "//devinfra/js/debundle/rust_pipeline:debundle_analyze"
+_PROJECTOR = "//devinfra/js/debundle/rust_pipeline:debundle_project_analysis"
 
 def debundle_e2e_test(name, source = None, deps = [], data = [], env = {}, saved_analysis_tools = False, srcs = [], **kwargs):
     """A `rust_test` over its source with the shared harness and runtime tools.
@@ -33,10 +33,10 @@ def debundle_e2e_test(name, source = None, deps = [], data = [], env = {}, saved
         srcs = [source] + srcs,
         crate_root = source,
         edition = "2024",
-        data = ["//devinfra/js/debundle:debundle_e2e", _RUNNER] + data,
+        data = ["//devinfra/js/debundle/rust_pipeline:debundle_e2e", _RUNNER] + data,
         deps = ["//devinfra/js/debundle/rust_pipeline/e2e:support"] + deps,
         env = dict({
-            "DEBUNDLE_TEST_DEBUNDLER": "$(rlocationpath //devinfra/js/debundle:debundle_e2e)",
+            "DEBUNDLE_TEST_DEBUNDLER": "$(rlocationpath //devinfra/js/debundle/rust_pipeline:debundle_e2e)",
             "DEBUNDLE_TEST_RUNNER": "$(rlocationpath {})".format(_RUNNER),
             "DEBUNDLE_TV_ORACLE": "1",
         }, **env),

@@ -8,7 +8,7 @@ rust_library(
     crate_root = "lib.rs",
     edition = "2024",
     deps = [
-        "//devinfra/js/debundle:work_metrics",
+        "//devinfra/js/debundle/rust_pipeline:work_metrics",
         "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
         "@crates//:rustc-hash",
     ],
@@ -19,7 +19,7 @@ rust_test(
     crate = ":inference",
     edition = "2024",
     deps = [
-        "//devinfra/js/debundle:telemetry",
+        "//devinfra/js/debundle/rust_pipeline:telemetry",
         "@crates//:serde_json",
         "@crates//:tempfile",
     ],

@@ -61,7 +61,7 @@ pub fn source_unit_census(body: &[ModuleItem]) -> Vec<SourceUnit> {
 /// Every identifier a unit reads or rebinds. Walks exactly the syntax the
 /// analysis statement-facts collector walks (the shared lazy-boundary
 /// traversal), ignoring where in that syntax each name sits: the equivalence
-/// test in `//devinfra/js/debundle:source_unit_census_equivalence_test`
+/// test in `//devinfra/js/debundle/rust_pipeline:source_unit_census_equivalence_test`
 /// holds the two to the same set.
 #[derive(Default)]
 struct NamedBindings {

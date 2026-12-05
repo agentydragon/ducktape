@@ -11,7 +11,7 @@ rust_library(
     crate_root = "mod.rs",
     edition = "2024",
     deps = [
-        "//devinfra/js/debundle:analysis",
+        "//devinfra/js/debundle/rust_pipeline:analysis",
         "//devinfra/js/debundle/rust_pipeline/analysis_domain",
         "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
         "//devinfra/js/debundle/rust_pipeline/analyze",
@@ -31,6 +31,6 @@ rust_test(
     crate = ":chunk_analysis",
     edition = "2024",
     deps = [
-        "//devinfra/js/debundle:raw_js_test_support",
+        "//devinfra/js/debundle/rust_pipeline:raw_js_test_support",
     ],
 )

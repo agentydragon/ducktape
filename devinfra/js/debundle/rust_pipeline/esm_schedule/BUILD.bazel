@@ -9,7 +9,7 @@ _SRCS = [
 ]
 
 _DEPS = [
-    "//devinfra/js/debundle:analysis",
+    "//devinfra/js/debundle/rust_pipeline:analysis",
     "//devinfra/js/debundle/source:source_identity",
     "//devinfra/js/debundle/spec",
     "//devinfra/js/debundle/rust_pipeline/graph",
@@ -36,7 +36,7 @@ rust_library(
     crate_name = "esm_schedule",
     crate_root = "mod.rs",
     edition = "2024",
-    visibility = ["//devinfra/js/debundle:__pkg__"],
+    visibility = ["//devinfra/js/debundle/rust_pipeline:__pkg__"],
     deps = _DEPS,
 )
 

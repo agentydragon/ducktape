@@ -85,3 +85,18 @@ rust_library(
         "@crates//:swc_ecma_visit",
     ],
 )
+
+rust_library(
+    name = "parse_chunks",
+    srcs = ["parse_chunks.rs"],
+    crate_root = "parse_chunks.rs",
+    edition = "2024",
+    deps = [
+        ":js_ast",
+        ":source_identity",
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "@crates//:anyhow",
+        "@crates//:rayon",
+        "@crates//:swc_common",
+    ],
+)

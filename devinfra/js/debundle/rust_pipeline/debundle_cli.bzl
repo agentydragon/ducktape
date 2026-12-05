@@ -2,10 +2,10 @@
 
 load("@bazel_skylib//lib:shell.bzl", "shell")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
-load(":directory_artifact.bzl", "named_package_roots", "single_directory")
+load("//devinfra/js/debundle/resolver:directory_artifact.bzl", "named_package_roots", "single_directory")
 
-_DEBUNDLER = Label("@ducktape//devinfra/js/debundle:debundler")
-_LAUNCHER = Label("//devinfra/js/debundle:debundle_cli.sh")
+_DEBUNDLER = Label("@ducktape//devinfra/js/debundle/rust_pipeline:debundler")
+_LAUNCHER = Label("//devinfra/js/debundle/rust_pipeline:debundle_cli.sh")
 
 def _debundler_tool_impl(ctx):
     debundler = ctx.executable.debundler

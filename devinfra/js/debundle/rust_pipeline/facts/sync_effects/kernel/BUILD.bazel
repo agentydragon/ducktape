@@ -8,9 +8,9 @@ rust_library(
     crate_root = "mod.rs",
     edition = "2024",
     deps = [
-        "//devinfra/js/debundle:analysis",
-        "//devinfra/js/debundle/artifacts:analysis_model",
+        "//devinfra/js/debundle/rust_pipeline:analysis",
         "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
         "//devinfra/js/debundle/rust_pipeline/facts/sync_effects/value_model",
         "//devinfra/js/debundle/rust_pipeline/facts/sync_effects/world",
         "@crates//:imbl",

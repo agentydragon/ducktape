@@ -3,7 +3,7 @@
 Historical measurement-only baseline for the abstract-interpreter migration.
 No engine, spec or fixture changes. Measured public revision: ducktape
 `origin/devel` head `4377a57bae156d0fd2d3ac363a0ad0d71ff6de10` (2026-10-29).
-The `-c opt` `//devinfra/js/debundle:debundle` executable and the five scale
+The `-c opt` `//devinfra/js/debundle/rust_pipeline:debundle` executable and the five scale
 test binaries were built in invocation
 [fa340938-e854-49a9-83b3-3208495b5ef3](https://app.buildbuddy.io/invocation/fa340938-e854-49a9-83b3-3208495b5ef3);
 the measured executable has SHA-256
