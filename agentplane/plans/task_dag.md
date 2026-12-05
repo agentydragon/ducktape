@@ -534,7 +534,7 @@ flowchart TD
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN --> SESSION_TOOL_SURFACE_CONSOLIDATION
     ACTION_PROTO_CONTRACT_DESIGN[Later decision: protobuf wrapper Actions and generated schemas]
     ENVIRONMENT_SHARED_IDENTITY[Blocked: environments sharing an Identity]
-    ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: catalogue ownership and location]
+    ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: catalogue ownership and publication]
     ENVIRONMENT_MANAGEMENT[Deferred: environment catalogue and creation]
     THREAD_CREATE_AUTHORIZATION[Operator follow-up: usable caller-privilege delegation]
     AGENT_LAUNCH_POLICY_DESIGN[Decision: constrained Sandbox launch and delegation]
@@ -797,12 +797,13 @@ incarnations. Discovery follows the Sandbox-owned account relation for its bound
 lookup; its list backend must move to the Identity reference while preserving the existing paged
 list contract.
 
-### `ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN` — catalogue ownership and location
+### `ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN` — catalogue ownership and publication
 
 **Deferred decision; operator, 2026-10-31.** The first release can reuse existing environments
-without exposing creation/templates. Decide where the backend's full published configurations
-live, who publishes them, how underlying Kubernetes `SandboxTemplate` objects and app/deployment
-launch defaults become one coherent catalogue, and how revisions/snapshots are retained. Compare
+without exposing creation/templates. **Storage decided (operator, 2026-12-04):** "Sandbox templates
+should move into database like sandboxes are going" (`SANDBOX_TEMPLATE_RECORD_DB`). Still open: who
+publishes the backend's full configurations, how `SandboxTemplate`s and app/deployment launch
+defaults become one coherent catalogue, and how revisions/snapshots are retained. Compare
 Git/deployment-owned publication with a backend-managed catalogue; no app dependency or new
 mandatory process is assumed. Full catalogue visibility and pinning approved configuration across
 restarts are accepted; storage/ownership and the explicit update interface remain to review.
@@ -3576,6 +3577,7 @@ flowchart LR
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
     ENVIRONMENT_SERVICE_SOLE_OWNER[EnvironmentService is the only reader and writer of Sandbox records]
     SANDBOX_RECORD_DB[Move the durable Sandbox record into an Agentplane database]
+    SANDBOX_TEMPLATE_RECORD_DB[Move SandboxTemplates into the Agentplane database]
     ENVIRONMENT_RECORD_GRANULARITY[Deferred: reconsider the Environment record's granularity]
     ENVIRONMENT_ATTACHMENT_AUTH[Authenticate the Environment attachment, not a Kubernetes owner]
     WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN[Decision: certificates and revocation instead of a per-request lookup?]
@@ -3583,6 +3585,7 @@ flowchart LR
     POLICY_WATCH_FRESHNESS -. partition behavior .-> WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN
     ENVIRONMENT_SERVICE_SOLE_OWNER --> SANDBOX_RECORD_DB
     SANDBOX_RECORD_DB --> ENVIRONMENT_RECORD_GRANULARITY
+    SANDBOX_RECORD_DB -- same database and migration path --> SANDBOX_TEMPLATE_RECORD_DB
     SANDBOX_RECORD_DB -. if registration and Identity share a database .-> IDENTITY_CLAIMS_RETIRE
     KUBERNETES_DECOUPLING_DESIGN -. same direction .-> SANDBOX_RECORD_DB
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
@@ -3697,8 +3700,22 @@ Inventory controller owner references on Pods, VMs and PVCs before retiring the 
 schema written through while the CR stays authoritative; a UID-preserving import as a data-only
 PR; the authority switch with its rollback. If registration shares a database with Identity, a
 reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
-`KUBERNETES_DECOUPLING_DESIGN`.
+`KUBERNETES_DECOUPLING_DESIGN`. SandboxTemplates follow (`SANDBOX_TEMPLATE_RECORD_DB`).
 [Architecture review and Environment sketch](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
+
+### `SANDBOX_TEMPLATE_RECORD_DB` — move SandboxTemplates into the Agentplane database
+
+**Decided (operator, 2026-12-04):** "Sandbox templates should move into database like sandboxes are
+going". Sequenced after `SANDBOX_RECORD_DB`, reusing its database, write-through, import and
+authority switch. No shape was given, so carry today's `SandboxTemplate` over as for Sandboxes.
+
+Today cdk8s generates the templates from Git (`cluster/cdk8s/agentplane/staging.py`) and Flux applies
+them. The move needs a publication path that writes through the EnvironmentService API; Identities
+and policy already use a Crossplane declaration for this. Kubernetes readers to replace first:
+launcher-relay admission (its `MutatingPolicy` reads the template's Pod spec, `launcher_relay.py`),
+the App's `list` grant and the `claude-ai` diagnostics role. Sandboxes name templates; keep the
+names stable across the import. Catalogue questions beyond storage stay in
+`ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN`.
 
 ### `ENVIRONMENT_RECORD_GRANULARITY` — reconsider the Environment record's granularity
 

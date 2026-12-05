@@ -23,7 +23,7 @@ in this document. The following parts still need a data or process decision.
 | Registration writers      | Staging Sandboxes use the API. Actions has its grant and passed rollback in disposable k3s. The Crossplane standing-workload adapter exists.                 | Verify fresh Sandbox binding and revocation in staging. Roll out exact Action-box disposal and switch the staging writer. Transfer the four standing registrations. [Writer gates](#writers-before-the-database-handoff)                     |
 | Registration storage      | Kubernetes still owns live registrations. Import, renewal and issuer failover passed in disposable k3s.                                                      | Replace launcher admission's native proof, fence old writers and issuers, and verify the PostgreSQL handoff in staging before removing native CRs, the CRD and obsolete access. [Handoff and retirement](#postgresql-handoff-and-retirement) |
 | Attachment key            | Registrations and SVID URIs name a Kubernetes namespace, name and credential ID.                                                                             | After the handoff, key registrations by Environment UID and credential ID. Receivers accept the new URI before issuers write it. [Decision](#where-does-workload-registration-end-and-provisioning-begin)                                    |
-| Durable Environments      | Sessions address an Environment by UID. The Sandbox CR holds the durable record today.                                                                       | Make EnvironmentService the only Sandbox record reader and writer, then move today's record to an Agentplane database as one row. [Environment model](#what-is-an-environment-across-backends)                                               |
+| Durable Environments      | Sessions address an Environment by UID. The Sandbox CR holds the durable record today.                                                                       | Make EnvironmentService the only Sandbox record reader and writer, then move today's record to an Agentplane database as one row. SandboxTemplates follow. [Environment model](#what-is-an-environment-across-backends)                      |
 | Inference                 | The combined binary is on `devel`. Staging serves standalone inference.                                                                                      | Land the opt-in endpoint, verify the hosted and sampler paths through staging cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                          |
 | Command execution         | Dispatcher checks the execution Identity UID at admission and again before delivering queued Session commands. Standalone shell Actions run in Action boxes. | Choose the API for running a standalone command in an Environment. Enforce its Identity binding when accepting the command and again before executing queued work. [Command authorization](#who-can-run-commands-in-an-environment)          |
 | Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                              | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                            |
@@ -79,7 +79,7 @@ custom resources were once assumed to be the authoritative store for Agentplane 
 PolicyService owns Identities, policy sets and bindings in PostgreSQL, and Crossplane reconciles
 Git-authored declarations through its API. PolicyService will also own workload credential
 registrations in its existing database. The durable Sandbox record will move to an Agentplane
-database. Its successor objects and their database allocation remain open.
+database, and SandboxTemplates after it. Their successor objects and database allocation remain open.
 [Credential migration](#where-does-workload-registration-end-and-provisioning-begin) · [Environment model](#what-is-an-environment-across-backends)
 
 **When a record leaves Kubernetes.** Run the replacement in `agentplane-staging` and verify
@@ -311,6 +311,11 @@ over as one row. Splitting registration, credential binding, attachment and prov
 the questions below explore, waits until after the move. A Crossplane declaration that writes
 through the EnvironmentService API stays possible. Before the move, EnvironmentService becomes the
 only component that reads or writes Sandbox records.
+
+**SandboxTemplates, December 4.** The operator decided that "Sandbox templates should move into
+database like sandboxes are going". They follow the Sandbox record and need a publication path
+through the EnvironmentService API to replace today's Git-generated CRs.
+[Template task](task_dag.md#sandbox_template_record_db--move-sandboxtemplates-into-the-agentplane-database)
 
 **Open design question.** Which parts need their own records? For example, an optional field on
 the Environment could express the desire to run managed compute. Giving a provisioning request
