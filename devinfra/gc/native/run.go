@@ -189,6 +189,12 @@ func runCleanup(
 				} else {
 					report.checkingPRs--
 				}
+			case gitComparingPatches:
+				if item.active {
+					report.patchComparisons++
+				} else {
+					report.patchComparisons--
+				}
 			case gitFinding:
 				report.gitInspected(item)
 				if !prune && item.kind == gitWorktrees && item.verdict == candidate {

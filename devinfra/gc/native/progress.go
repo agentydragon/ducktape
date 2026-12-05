@@ -171,6 +171,9 @@ func (r *baseReport) liveFrame(stopping bool) progressFrame {
 	if r.checkingPRs > 0 {
 		frame.activities = append(frame.activities, "Checking GitHub PRs")
 	}
+	if r.patchComparisons > 0 {
+		frame.activities = append(frame.activities, "Comparing Git patches")
+	}
 	for _, kind := range progressKinds {
 		if activity := r.activities[kind]; activity != "" {
 			frame.activities = append(frame.activities, activity)

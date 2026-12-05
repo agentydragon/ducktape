@@ -49,6 +49,7 @@ type baseReport struct {
 	showBases           bool
 	rows                map[itemKind]reportRow
 	checkingPRs         int
+	patchComparisons    int
 	activities          map[itemKind]string
 	activeRemovals      int
 	deleteForeignClones bool

@@ -635,12 +635,16 @@ func TestProgressReportsActivePhaseBeforeInventory(t *testing.T) {
 	report := newReport(io.Discard, io.Discard, true, false, false, nil)
 	report.showBases = false
 	report.activities[repoCacheEntries] = "Checking Bazel references"
-	report.activities[gitBranches] = "Comparing Git patches"
+	report.patchComparisons = 2
 	frame := report.liveFrame(false).render(60)
 	for _, text := range []string{"Comparing Git patches", "Checking Bazel references"} {
 		if !strings.Contains(frame, text) {
 			t.Fatalf("progress missing %q:\n%s", text, frame)
 		}
+	}
+	report.patchComparisons--
+	if stillComparing := report.liveFrame(false).render(60); !strings.Contains(stillComparing, "Comparing Git patches") {
+		t.Fatalf("completion of one comparison hid the other:\n%s", stillComparing)
 	}
 	report.removalActivity(cleanupRemoval{started: true})
 	stopping := report.liveFrame(true).render(60)
