@@ -5,8 +5,8 @@
 // units stay in their chunk. Test arguments (`--test_arg`) are passed to the
 // CLI: `--sequential` (skip the batch) and `--exclude CHUNK::OWNER` (leave an
 // owner in its chunk) after `--placements`, anything else as leading flags,
-// for example `--host-profile standard-globals --host-premise ID`. Writes `report.json` to the
-// undeclared outputs.
+// for example `--host-premise ID`. The targets pass `--host-profile standard-globals`.
+// Writes `report.json` to the undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -51,6 +51,8 @@ const elapsedMs = Math.round(performance.now() - start);
 assert.ifError(result.error);
 assert.equal(result.signal, null, result.stderr);
 const verdict = JSON.parse(result.stdout);
+// A rejected invocation (for example an unknown flag) has no per-operation outcomes.
+assert(verdict.refused, verdict.reason);
 const owner = ({ chunk, owner, units }) => ({ chunk, owner, units: units.length });
 const isRename = ({ request }) => request.op === "rename";
 const renameRefusals = verdict.refused.filter(isRename);

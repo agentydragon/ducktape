@@ -22,8 +22,9 @@ The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) gives the curr
 checks only the bindings listed in `deployment_smoke_subset.json`. The subset
 leaves out each owner's unmovable members, such as `ORIG_ID` and
 `DEFAULT_ELEMENT_PROPS` in `constants` or `COLOR_PALETTE` in `colors`. That is
-why the selected view passes and the full view mostly fails. All runs below use
-`--host-profile browser-page` on devel `f160483`, except the combined run on
+why the selected view passes and the full view mostly fails. Both targets pass
+`--host-profile standard-globals`. All runs below use its predecessor,
+`--host-profile browser-page`, on devel `f160483`, except the combined run on
 `36b15cd`, where devel measured the same 12/158/49.
 
 | Spec                                                                                                                              | Owners accepted | Units | Refused |
