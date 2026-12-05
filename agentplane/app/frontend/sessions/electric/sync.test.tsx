@@ -969,13 +969,6 @@ it("accepts a saved page with a separate command beyond its upper boundary", () 
   expect(() => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, rows: [row(10), row(11)] })).toThrow(
     "incomplete page"
   );
-  const oldSaved = { ...saved, highest: undefined, rows: [row(10), row(11), row(12)] };
-  const oldEpoch = new EpochWindow("thread", scope, vi.fn(), null, null, oldSaved);
-  expect(oldEpoch.getState().rows).toHaveLength(3);
-  oldEpoch.close();
-  expect(() => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, highest: undefined })).toThrow(
-    "incomplete page"
-  );
 });
 
 it("keeps held rows when a second must-refetch arrives before the first reload finishes", async () => {

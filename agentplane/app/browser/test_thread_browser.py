@@ -348,7 +348,7 @@ def _bodies_read(requests: list[Request]) -> int:
     )
 
 
-@pytest.mark.parametrize("missing", ["oldest", "interior"])
+@pytest.mark.parametrize("missing", ["oldest", "interior", "legacy"])
 async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
     threads, _, ingress = navigation
     thread = str(threads[0])
@@ -388,6 +388,12 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
             const entry = cursor.value;
             if (missing === "oldest") {
               entry.value.rows = entry.value.rows.filter(([, row]) => row.viewState);
+            } else if (missing === "legacy") {
+              // A legacy page with a contiguous missing suffix looks valid if its upper
+              // boundary is inferred from the rows that remain.
+              const highest = BigInt(entry.value.highest);
+              entry.value.rows = entry.value.rows.filter(([, row]) => BigInt(row.entityIndex ?? "0") < highest);
+              delete entry.value.highest;
             } else {
               const lowest = BigInt(entry.value.lowest);
               const newest = entry.value.rows.reduce((max, [, row]) => {
@@ -426,6 +432,32 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
         and "where" not in json.loads(request.post_data or "{}")
         for request in requests
     )
+    if missing == "legacy":
+        # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
+        await page.wait_for_function(
+            """async (thread) => {
+          const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
+          const db = await new Promise(resolve => {
+            const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
+          });
+          const entries = await new Promise(resolve => {
+            const r = db.transaction("entries").objectStore("entries").getAll();
+            r.onsuccess = () => resolve(r.result);
+          });
+          db.close();
+          return entries.some(e => e.id.includes(thread) && e.id.endsWith("window") && e.value.highest !== undefined);
+        }""",
+            arg=thread,
+        )
+        requests.clear()
+        await page.reload(wait_until="domcontentloaded")
+        await tail.wait_for(state="visible")
+        assert not any(
+            request.method == "POST"
+            and "/sync/entities?" in request.url
+            and "where" not in json.loads(request.post_data or "{}")
+            for request in requests
+        )
 
 
 async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
