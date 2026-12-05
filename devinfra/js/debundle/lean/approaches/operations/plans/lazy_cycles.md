@@ -8,7 +8,7 @@ Paths relative to `devinfra/js/debundle/lean/`.
 
 1. **Semantics and proof already cover cyclic output.** The checker needs no new obligation, and `Preserves` and its premises are unchanged (§ Theorem). The gap is in emission: no request can give the module order that a cycle needs.
 2. **Why Tana's cycles are refused today.** ESM evaluates an imported module before its importer unless the imported module is already on the DFS stack. When owner `o1` lazily reads `o2` (later in `import_order`), the importer of `o1` enters the SCC at `o1`. ESM then evaluates `o2` first, so every `o2` unit crosses every `o1` unit, and the schedule check refuses the crossings. This is the "back edge → import of a later block" item in [PLAN.md](../PLAN.md). Node check (`a.mjs` imports `isB`, `b.mjs` imports `isA`): with the entry importing only `a.mjs`, Node prints `b`, `a`. With `import "./b.mjs"` added first, it prints `a`, `b`.
-3. **Fix: ordering imports.** Bare `import "./prev.mjs"` imports chain each run of owners in the requested order, and the importer enters the run at its last owner. DFS post-order then equals the requested order (§ Evaluation order). This is untrusted emission: a wrong chain only gives a different linked schedule, which the existing check refuses.
+3. **Fix: ordering imports.** Bare `import "./prev.mjs"` imports chain each run of owners in the requested order, and the importer enters the run at its last owner. DFS post-order then equals the requested order (§ Evaluation order). The chains are part of each module's declared import list (§ Declared import lists in the layout), and they are untrusted: a wrong chain only gives a different linked schedule, which the existing check refuses.
 4. **DFS depth is a host limit.** Evaluating `s₁` first in an SCC `S` needs every later member of `S` on the DFS stack, so depth ≥ |S|. Node v24.22.3 overflows its default stack at about 735 nested modules: a [synthetic chain](../debug/module_depth/chain_depth.mjs) passes at 735 and fails at 740, the same RangeError at link time in `ModuleJob.syncLink`. An acyclic chain behaves the same: 600 passes, 900 fails. `--stack-size=4000` passes 2,000. In source-ordered `import_order`, Tana's 734-owner SCC spans owner positions 19–1763, so a chain that follows source order is about 1,745 deep. Browser limits are not measured.
 5. **An eager cycle is never realizable.** If owners `u` and `v` each read the other during initialization (`Bundle.readsSet`), the owner that evaluates first runs its reading unit before the other owner's declaration. That is a TDZ throw the source does not have. The planner reports these as spec work; the checker refuses them in either order.
 
@@ -76,40 +76,55 @@ theorem GraphState.preservesBaseline (state : GraphState) :
   - Chain only the SCC members and order the SCC's acyclic dependencies before it (condensation-topological `π`). Depth is about |SCC| = 734, at the cost of more crossings for dependencies that run ahead.
   - Split the SCC by spec work.
   - Pick per measurement. The lower bound is depth ≥ 1 + #owners reachable from the first SCC member that are `π`-later, for any realization.
-- Lean sketch (planning, untrusted):
+
+### Declared import lists in the layout
+
+Owner decision (2026-12-05): a module is its contents plus its ordered imports, and both are declared in the layout the CLI receives. There is no separate ordering step. Moves and replans respect the declared list instead of re-deriving the order per move. The proof obligation is unchanged: the final linked schedule must match the source order or be a provable exchange (`GraphState.check`).
+
+- **State.**
+  - `GraphPart.declared : Std.HashMap String (List String)` holds the declared import list of each module split from that original module, keyed by output path. It persists across operations, as `modules` does.
+  - A module without an entry keeps today's behavior: imports ordered by its prior imports, or by the move's `importOrder` for a new target.
+  - `GraphState` needs no new field, because the parts carry the lists.
+- **Where declarations come from.**
+  - Request files: a move's `importOrder` is the target's declared list. It may name bare entries, and it may name targets that later moves of the same batch create. A batch gains `"imports": {"<module>": [...]}` for existing modules (the source chunk, an earlier target), which replaces their declaration.
+  - `--placements`: `Resolved.convert` declares every owner's list (authored or derived) and the chunk's list (derived) in the same way.
+- **Planning** (`GraphPart.move`, every replan):
+  - `priority := declared[m.name]?.getD (prior imports)`.
+  - A declared module's imports are its named dependencies sorted by the declared list, plus a bare import for each declared entry it does not read.
+  - Entries naming modules that do not exist yet are skipped while planning: inside a batch, a forward read is still served by the chunk until its owner moves. Intermediate layouts are never checked.
+  - `retainRequests` does not touch declared modules, whose lists are exact.
+- **Check: a move or replan that changes a declared module.** It runs after `planAll`, before `GraphState.check`, for every module with a declaration (`checkDeclared`). A move never creates a module that already has a list, so a "move into" a declared module is always a replan: a later move relocates a binding the module reads, so its named dependencies change.
+  - Missing: a named dependency is absent from the list. Refuse `<module>: imports: missing <entry> (read by units …)`; never append it.
+  - Not moved: a declared entry is not an existing module of the final layout. Refuse `<module>: imports: <entry> is not moved (<standing>)`.
+  - Duplicate entry or self entry: refuse.
+  - The emitted imports are then exactly the declared list. `GraphState.check` decides the traversal. The adapter prefixes an order refusal with the derived suggestion (§ Conflicts).
+  - `--sequential`, or a single move outside a batch, whose list names a not-yet-created module is refused as "not moved". Runs therefore need a batch, which matches run-granular keep-going.
+  - Replaces `MoveOperation.checkImportOrder`'s per-move "must list exactly" check, which checked the target before later moves could change its dependencies.
+- Lean sketch (planning, untrusted; no new theorem):
 
 ```lean
-/-- Requested static import order per module, bare entries included; kept across replans. -/
 structure GraphPart where
   -- existing fields …
-  ordering : List (String × List String) := []
+  /-- Declared static import list per module of this part (output paths), bare entries included. -/
+  declared : Std.HashMap String (List String) := {}
 
-/-- Set `module`'s import order from an authored or derived `imports:` list (§ Output and spec side):
-each dependency once, extra entries are bare imports of existing modules. Checked like a move
-(`GraphState.check`). -/
-structure OrderOperation where
-  module : String
-  importOrder : List String
+inductive Operation where
+  | move (request : MoveOperation)            -- `importOrder` = the target's declared list
+  | batch (moves : List MoveOperation) (imports : List (String × List String) := [])
+  | rename (op : RenameOperation)
 
-inductive BatchStep where
-  | move (op : MoveOperation)
-  | order (op : OrderOperation)
+/-- Every declared module's imports are exactly its list: named dependencies covered,
+other entries bare, every entry an existing module. -/
+def checkDeclared (program : Program) (declared : String → Option (List String)) :
+    Except Refused Unit
 
-/-- `importOrder` lists every named dependency once, in order, and may add bare entries. -/
-def MoveOperation.checkImportOrder (op : MoveOperation) (target : CoreJS.Module) : Except String Unit := do
-  let named := (target.imports.filter (!·.names.isEmpty)).map (·.source)
-  unless op.importOrder.Nodup && named.Sublist op.importOrder && !op.importOrder.contains target.name do
-    throw s!"dependency import order for `{target.name}` must list {named} in order, plus bare imports"
-
-/-- Runs: maximal intervals of `π` covered by forward edges. -/
+/-- Runs: maximal intervals of `π` covered by forward edges (adapter, derivation only). -/
 def runs (π : List String) (edges : List (String × String)) : List (List String)
 
 /-- Optional, test-pinned rather than proved. -/
 theorem evalOrder_runs (P : Program) (π : List String) (h : RunsEmitted P π) :
     P.evalOrder.filter (π.contains ·) = π
 ```
-
-- `GraphPart.move` changes: build each module's imports as `sortBy (ordering ++ priority)`, keeping its `ordering` bare entries. Today a replan drops bare imports unless `retainRequests` is set.
 
 ## Output and spec side (Q5)
 
@@ -151,10 +166,10 @@ Owner decision (2026-12-05): hybrid.
    - An `--ownership-subset` view drops lists of owners it filters out and keeps the entries of the rest. Lean refuses an entry that names a filtered owner (step 3).
 3. **Lean `--placements` adapter** (`Approaches/Operations/Resolved.lean`, `Resolved.convert`):
    - It parses `module_imports` next to `import_order` (`parseResolvedSpec`).
-   - Planning moves keep today's per-move `importOrder` (providers, earlier targets, then the chunk for a back edge). This is planning only, because later owners do not exist yet.
-   - It derives each unauthored module's list with rules 1–2 over `import_order`. The runs come from the summaries' `eager`, `lazy` and `deps` names, the read graph `convert` already builds for `homes`. The chunk's list is always derived (rule 2).
-   - After the last move of a batch, it appends one `order` step per module in the batch, then one for the chunk. Entries are mapped to output paths: `module:` → `<chunk dir>/<chunk>/<owner>.mjs`, `chunk:` → that chunk's module path.
-   - The `order` op checks each list against the final layout's dependencies, and `GraphPart.ordering` keeps the lists across later batches' replans.
+   - It derives each unauthored module's list with rules 1–2 over `import_order`, against the **final** layout of the batch, where every owner of the run is placed. The runs come from the summaries' `eager`, `lazy` and `deps` names, the read graph `convert` already builds for `homes`. The chunk's list is always derived (rule 2).
+   - Each move's `importOrder` is its owner's declared list, authored or derived. Entries are mapped to output paths: `module:` → `<chunk dir>/<chunk>/<owner>.mjs`, `chunk:` → that chunk's module path. The batch's `imports` declares the chunk's list.
+   - Removed: today's transitional per-move list (providers, earlier targets, then the chunk for a back edge). A forward entry may now name a later target of the same batch (§ Declared import lists in the layout).
+   - One batch per run. Owners outside runs keep the current batch or `--sequential` form, with lists that name only earlier modules.
 4. **Conflicts.** An authored list is used exactly as written, or the run is refused. Each refusal names the module and the entry:
 
    | Conflict                                                                        | Refusal                                                                                                                            |
@@ -191,12 +206,15 @@ Owner decision (2026-12-05): hybrid.
   export const result = isA({ kind: "b", parent: { kind: "b", child: { kind: "a" } } });
   ```
 
-  The request is a batch:
-  - move `[0,1]` → `a.mjs`, `importOrder: ["entry.mjs"]`;
+  The request is one batch:
+  - move `[0,1]` → `a.mjs`, `importOrder: ["b.mjs"]` (a forward entry to the next move's target);
   - move `[2,3]` → `b.mjs`, `importOrder: ["a.mjs"]`;
-  - `{"op":"order","module":"entry.mjs","importOrder":["b.mjs","a.mjs"]}`.
+  - `"imports": {"entry.mjs": ["b.mjs", "a.mjs"]}`.
 
-  Expected output: `a ready`, `b ready`, `result === true`. Control: without the `order` step it is refused with a source-order reason, because `b.mjs` evaluates first.
+  Expected output: `a ready`, `b ready`, `result === true`. Controls:
+  - entry declared `["a.mjs"]`: refused with a source-order reason, because `b.mjs` evaluates first;
+  - `a.mjs` declared `[]`: refused as `a.mjs: imports: missing b.mjs`;
+  - the same moves with `--sequential`: refused as `b.mjs … is not moved`.
 
 - **`eager` (refuse both orders).**
 
@@ -223,20 +241,20 @@ Owner decision (2026-12-05): hybrid.
   - Variant with `kind: "a"` (short-circuit, `isB` never called): still refused, by the capture frame. Pins today's conservative boundary.
   - Spec gaps: `a → b` is init-time (via `readsSet`), `b → a` is lazy.
 
-- Resolved route: extend `resolved_placement_test.mjs` with a 2-owner lazy cycle spec. Converted moves carry the chain, the chunk `order` step comes last, and keep-going refuses the run as one row.
+- Resolved route: extend `resolved_placement_test.mjs` with a 2-owner lazy cycle spec. Converted moves declare the chain (forward entries included), the batch declares the chunk list, and keep-going refuses the run as one row.
 - Depth: `debug/module_depth/chain_depth.mjs` (Finding 4). The browser measurement is below.
 
 ## Scope, staging, size (Q6)
 
-| PR  | Content                                                                                                                                                                                                                                                                                                                                                                                               | Size (est.)                          | Depends                     |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | --------------------------- |
-| 0   | This plan + `debug/module_depth/chain_depth.mjs`                                                                                                                                                                                                                                                                                                                                                      | —                                    | —                           |
-| 1   | Lean ordering imports: `GraphPart.ordering`, bare entries in `importOrder`, `order` op (request JSON in `Main.lean`, `BatchStep` in `Graph.lean`), README § Import order; fixtures `two_module`, `eager`, `init_call` (request files, no spec)                                                                                                                                                        | Lean ~200 (3 files), JS ~200         | — (awaiting owner approval) |
-| 2   | Spec schema: `imports:` in `LogicalModuleYaml` + `spec.rs` + wire proto; structural validation (unknown module or chunk, duplicate, self, empty); SPEC.md + `docs/spec_editing.md`; `rust_pipeline/` refuses `imports:`                                                                                                                                                                               | Rust ~150 + tests                    | — (parallel with 1)         |
-| 3   | Resolver passthrough: `module_imports` in the placement JSON next to `import_order`, subset filtering, docs/selector_resolution.md                                                                                                                                                                                                                                                                    | Rust ~60 + tests                     | 2                           |
-| 4   | Lean adapter: parse `module_imports`; derive unauthored lists (runs, rules 1–2); `order` steps per batch; one batch per run; keep-going by run; conflict refusals (§ Conflicts); `cycle` explanation. Extend `resolved_placement_test.mjs`: an authored list overrides the derived one, a missing import is refused, an authored list without the chain import is refused with the derived suggestion | Lean ~250 (`Resolved.lean`), JS ~150 | 1, 3                        |
-| 5   | Browser depth probe: Chromium (RBE browser test) runs `chain_depth.mjs` output at 1k/2k/4k. Then `--max-import-depth` if the owner approves (§ Theorem)                                                                                                                                                                                                                                               | JS ~80, Lean ~40                     | — / owner decision          |
-| 6   | Tana run (gaffer-private #1548): source-order `π` vs condensation-topological `π`, derived lists only. Report accepted owners, crossings, depth, time                                                                                                                                                                                                                                                 | measurement                          | 4                           |
+| PR  | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Size (est.)                                                     | Depends                     |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------- |
+| 0   | This plan + `debug/module_depth/chain_depth.mjs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | —                                                               | —                           |
+| 1   | Layout import lists in the graph state: `GraphPart.declared`, the move `importOrder` as the target's declared list (bare and same-batch forward entries), batch `imports` for existing modules (JSON in `Main.lean`), `checkDeclared` after `planAll`, the planner respecting lists on every replan; README § Import order; fixtures `two_module` (+ controls), `eager`, `init_call` (request files, no spec)                                                                                                     | Lean ~150–180 (`Graph.lean`, `Move.lean`, `Main.lean`), JS ~200 | — (awaiting owner approval) |
+| 2   | Spec schema: `imports:` in `LogicalModuleYaml` + `spec.rs` + wire proto; structural validation (unknown module or chunk, duplicate, self, empty); SPEC.md + `docs/spec_editing.md`; `rust_pipeline/` refuses `imports:`                                                                                                                                                                                                                                                                                           | Rust ~150 + tests                                               | — (parallel with 1)         |
+| 3   | Resolver passthrough: `module_imports` in the placement JSON next to `import_order`, subset filtering, docs/selector_resolution.md                                                                                                                                                                                                                                                                                                                                                                                | Rust ~60 + tests                                                | 2                           |
+| 4   | Lean adapter: parse `module_imports`; derive unauthored lists over the final layout (runs, rules 1–2); declare them as move `importOrder` + batch `imports`; drop the transitional per-move list; one batch per run; keep-going by run; conflict refusals (§ Conflicts) with the derived suggestion; `cycle` explanation. Extend `resolved_placement_test.mjs`: an authored list overrides the derived one, a missing import is refused, an authored list without the chain import is refused with the suggestion | Lean ~220 (`Resolved.lean`), JS ~150                            | 1, 3                        |
+| 5   | Browser depth probe: Chromium (RBE browser test) runs `chain_depth.mjs` output at 1k/2k/4k. Then `--max-import-depth` if the owner approves (§ Theorem)                                                                                                                                                                                                                                                                                                                                                           | JS ~80, Lean ~40                                                | — / owner decision          |
+| 6   | Tana run (gaffer-private #1548): source-order `π` vs condensation-topological `π`, derived lists only. Report accepted owners, crossings, depth, time                                                                                                                                                                                                                                                                                                                                                             | measurement                                                     | 4                           |
 
 - Minimal first step = PR 1 (2-module cycle by request file). It needs no spec or resolver change.
 - PRs 2–3 can proceed in parallel with PR 1. They are spec data only, with no behavior until PR 4 reads them.
@@ -245,8 +263,13 @@ Owner decision (2026-12-05): hybrid.
 
 ## Performance (Q7)
 
+- **Versus the `order`-op version.**
+  - Lean is smaller: no `Operation`/`BatchStep` variant, no `order` request parsing, no post-move ordering pass, and no `ordering` versus `priority` merge. The declared list replaces `priority` (~150–180 lines vs ~200 for PR 1).
+  - Runtime is the same: one linked check per batch either way. Planning drops a step, because a list is applied as each module is built instead of rewriting imports afterwards.
+  - New constraint: lists with forward entries need a batch (`--sequential` refuses them). That costs nothing, because runs are batch-granular already.
+
 - Per run: one `GraphState.check` (batch), not per-pair work. The check cost is driven by crossings (interleaving), not by SCC size.
-- Runs and SCCs: a linear pass (Tarjan) over the owner read graph in `Resolved.convert`. Each chain adds one bare import per module. `order` steps add one dependency check per module in the final layout, linear in imports.
+- Runs and SCCs: a linear pass (Tarjan) over the owner read graph in `Resolved.convert`. Each chain adds one bare import per module. `checkDeclared` is one pass per declared module after planning, linear in imports.
 - `evalOrder` with `List.contains` is O(n²) on modules: ~3.4M steps for 1,836 owners, negligible. `cycleEdge?` uses `idxOf` the same way.
 - The existing hot spot is `GraphPart.move`, which replans the whole part per move inside a batch (O(owners × units)). That cost exists without cycles too and belongs to `lean-perf`.
 - Coordinated with `lean-perf` (2026-12-05): no fast path may assume an acyclic module order (`SharedProviderBoundary` and `NestedModuleExtension` are acyclic-only). Such a fast path must fall back, not refuse, on cyclic graphs.
@@ -257,7 +280,7 @@ Owner decision (2026-12-05): hybrid.
 - Owner:
   - approve PR 1;
   - the explicit host-depth premise and the `--max-import-depth` gate (§ Theorem).
-- Visibility of derived lists. Only the operations verdict shows them, through the `order` steps in the converted `moves`. If review needs them, options:
+- Visibility of derived lists. Only the operations verdict shows them, as each converted move's `importOrder` and the batch `imports`. If review needs them, options:
   - a verdict field `derivedImports`;
   - a tool that writes them into YAML, which the owner has deferred.
 - Chunk residual override (tree-config `chunk_imports`): not planned; revisit if a derived chunk list must be hand-fixed.
