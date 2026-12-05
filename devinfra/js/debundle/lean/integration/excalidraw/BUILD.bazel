@@ -64,6 +64,35 @@ js_test(
     tags = ["manual"],
 )
 
+# The same run, timed: `elapsedMs` in the test log and `report.json`. Run it before and
+# after a change to the Operations checker (README § Timing).
+js_test(
+    name = "operations_resolved_bench",
+    size = "large",
+    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
+    args = [
+        "--host-profile",
+        "standard-globals",
+    ],
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/excalidraw:inputs",
+        "//devinfra/js/debundle/excalidraw:spec_placements",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "operations_resolved.mjs",
+    env = {
+        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "PLACEMENTS": "$(rootpath //devinfra/js/debundle/excalidraw:spec_placements)",
+    },
+    tags = [
+        "bench",
+        "manual",
+    ],
+)
+
 # The deployment smoke subset that the ordered-plan route accepts whole
 # (`excalidraw_authored_placements`); the operations route's parity target.
 js_test(
