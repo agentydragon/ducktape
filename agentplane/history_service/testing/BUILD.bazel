@@ -1,3 +1,4 @@
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 load("@io_bazel_rules_go//go:def.bzl", "go_library")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
@@ -146,6 +147,7 @@ py_library(
     srcs = ["go_service.py"],
     data = ["//agentplane/history_service/cmd:history-service"],
     deps = [
+        "//agentplane:crd_group",
         "//agentplane:subjects",
         "//agentplane/grpc:calls",
         "//agentplane/history_service:client",
@@ -188,5 +190,38 @@ py_test(
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_managed_cli",
+    size = "medium",
+    srcs = ["test_managed_cli.py"],
+    data = [
+        "//agentplane/cli/cmd:agentplane",
+        "//agentplane/egress/sidecar:egress-sidecar",
+    ],
+    requires_docker = True,
+    deps = [
+        ":fixtures",
+        ":go_service",
+        "//:conftest",
+        "//agentplane/egress:platform_routes",
+        "//agentplane/egress:sidecar_config",
+        "//agentplane/egress/testing:sidecar_process",
+        "//agentplane/env/e2e/testing:history_ingress",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:tls",
+        "//testing:postgres_fixtures",
+        "@pypi//protobuf",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
