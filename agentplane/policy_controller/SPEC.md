@@ -215,7 +215,7 @@ three-segment workload URIs:
 - The first binding the controller sees for an ID becomes `status.acceptedBinding`. When
   `spec.binding` later differs from it, cleared or replaced, a fresh ID is minted; nothing else
   rotates an ID.
-- A new record with a controller owner or a binding gets `svid-<name>-<id>`. An initially
+- A new record of a Sandbox's or with a binding gets `svid-<name>-<id>`. An initially
   ownerless, unbound record gets `svid-<name>` so a standing Deployment can name it. The Secret name
   stays fixed for that credential ID, including its first Pod binding. A later ID rotation always
   gets `svid-<name>-<id>`, including when an accepted binding is cleared.

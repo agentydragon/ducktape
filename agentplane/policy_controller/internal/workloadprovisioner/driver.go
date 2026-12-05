@@ -100,7 +100,7 @@ func (w fencedWrites) Delete(ctx context.Context, obj client.Object, opts ...cli
 func reconcile(ctx context.Context, records AuthorityRecords, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) (time.Duration, error) {
 	provisioner := issuer.Reconciler{
 		Client: fencedWrites{objects, records}, APIReader: reader, Issuer: clusterIssuer,
-		Registrations: records, AllowDetachedCertificates: true,
+		Registrations: records,
 	}
 	var retryAfter time.Duration
 	var failures []error
@@ -108,7 +108,7 @@ func reconcile(ctx context.Context, records AuthorityRecords, namespaces []strin
 		if err := ctx.Err(); err != nil {
 			return retryAfter, errors.Join(append(failures, err)...)
 		}
-		if err := provisioner.SweepDetachedCertificates(ctx, namespace); err != nil {
+		if err := provisioner.SweepRevoked(ctx, namespace); err != nil {
 			failures = append(failures, fmt.Errorf("collect workload artifacts in %s: %w", namespace, err))
 			continue
 		}

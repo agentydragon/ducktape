@@ -63,7 +63,7 @@ rollback. The one-time migration was already completed and its script removed; d
 ## WorkloadCredentials
 
 A workload's SVID is requested by its owner as a `WorkloadCredential`
-(`agentplane/identity/credentials`), named after the owner and controlled by it; an Identity's Action
+(`agentplane/identity/credentials`), named after the owner and labelled with it; an Identity's Action
 box's record has no owner and lives until the box is disposed of. The owner writes
 `spec`; only the issuer, hosted in the Policy Controller, writes `status` and creates the
 Certificate. The Sandbox Controller requests one per Sandbox, and the Action Service one per command
@@ -75,7 +75,9 @@ kind: WorkloadCredential
 metadata:
   name: agent-123 # the Sandbox's name
   namespace: agentplane-staging
-  ownerReferences: [{ kind: Sandbox, name: agent-123, uid: <sandbox-uid>, controller: true }]
+  labels: # the Sandbox's
+    agentplane.allegedly.works/sandbox: agent-123
+    agentplane.allegedly.works/sandbox-uid: <sandbox-uid>
 spec: # the Sandbox Controller's
   subject: { identity: { name: agent-123, uid: <identity-uid> } }
   binding: { podUID: <pod-uid> } # or { vmiUID: <vmi-uid> }
@@ -89,7 +91,7 @@ status: # the Policy Controller's
   conditions: [{ type: Ready, status: "True" }]
 ```
 
-The issuer reads the owner reference as data and never reads the owner. Its contract is in the
+The issuer reads the Sandbox labels as data and never reads the Sandbox. Its contract is in the
 [Policy Controller SPEC](../policy_controller/SPEC.md#workload-credentials).
 
 - **The URI** is `spiffe://agentplane/<namespace>/<name>/<credential-id>`. The credential ID is the
