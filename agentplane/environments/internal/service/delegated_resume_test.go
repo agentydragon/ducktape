@@ -13,27 +13,22 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
-	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Exercise certificate admission and the guarded write against the real envtest API server.
+// Exercise certificate admission and the guarded row write.
 // Even an actor with a separate direct operator grant cannot lend it to its effective Identity.
 func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 	for _, tc := range []struct {
@@ -51,34 +46,20 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 		{name: "explicit grant independent of automatic wake opt-in", grant: true, token: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			objects, err := client.NewWithWatch(watchAPI.Config, client.Options{Scheme: testscheme.New(t)})
-			if err != nil {
-				t.Fatal(err)
-			}
-			namespace := "test-delegated-resume-" + uuid.NewString()
-			if err := objects.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
-				t.Fatal(err)
-			}
-			policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
-			identity := policy.CreateIdentityAndWait(t, "test-owner")
-			other := policy.CreateIdentityAndWait(t, "test-other")
-			sandbox := sandboxObject("")
-			sandbox.Namespace = namespace
-			sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name}
+			sandbox := sandboxObject(sandboxUID)
+			sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "test-owner"}
 			sandbox.Spec.WakeGeneration = 3
 			sandbox.Spec.WakeOnSend = true
 			sandbox.Spec.ResumePolicy.AllowOwnServiceAccount = tc.allowOwn
-			if err := objects.Create(t.Context(), sandbox); err != nil {
-				t.Fatal(err)
-			}
 			idle := sandboxapi.SuspendedByIdle
 			sandbox.Status = sandboxapi.SandboxStatus{
 				OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: sandboxapi.StopStageStopped,
 				SuspendedBy: &idle, SuspendedAtWakeGeneration: proto.Int64(3),
 			}
-			if err := objects.Status().Update(t.Context(), sandbox); err != nil {
-				t.Fatal(err)
-			}
+			objects := readerWithObjects(t, sandbox)
+			policy := newPolicy(t, objects)
+			identity := policy.CreateIdentityAndWait(t, "test-owner")
+			other := policy.CreateIdentityAndWait(t, "test-other")
 			rules := access.NewIndex()
 			caller := identity
 			if tc.other {
@@ -87,27 +68,27 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			rules.PutIdentity(caller)
 			if tc.grant {
 				rules.PutPolicySet(&policyapi.PolicySet{
-					ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-resume"},
+					ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-resume"},
 					Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 						Type: "environment", Operations: []string{"resume"},
 						Environments: []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}},
 					}}},
 				})
 				rules.PutBinding(&policyapi.PolicyBinding{
-					ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-binding"},
+					ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-binding"},
 					Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}}, PolicySets: []string{"test-resume"}},
 				})
 			}
 			identities := policy.View()
 			manager, err := resume.NewManager(lifecycle.Options{
-				Namespace: namespace, Objects: objects, Identities: identities,
+				Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,
 				EnvironmentRules: rules, PolicyReady: func() error { return nil },
 				OperatorServiceCallers: []string{peertls.ActionsURI},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			service, err := New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, Options{Claims: sandboxclaims.Disabled()})
+			service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager, objects.options(Options{Claims: sandboxclaims.Disabled()}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -122,7 +103,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
 				environmentpb.RegisterEnvironmentServiceServer(server, service)
 			}, peertls.ActionsURI)
-			target := &identitypb.EnvironmentTarget{Namespace: namespace, Name: sandbox.Name, Uid: string(sandbox.UID)}
+			target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandbox.Name, Uid: string(sandbox.UID)}
 			// Automatic wake has a separate policy: matching execution Identity plus opt-in.
 			// Explicit resume below continues to require its current environment grant.
 			wake, err := manager.AssessAutomaticWake(t.Context(), target, lifecycle.IdentityWakeCaller{
@@ -150,10 +131,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if status.Code(err) != tc.wantCode {
 				t.Fatalf("ResumeEnvironment = %v, %v; want %v", response, err, tc.wantCode)
 			}
-			var current sandboxapi.Sandbox
-			if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), &current); err != nil {
-				t.Fatal(err)
-			}
+			current := objects.sandbox(t, sandbox.Name)
 			wantGeneration := int64(3)
 			if tc.wantCode == codes.OK {
 				wantGeneration++
@@ -171,27 +149,13 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 // Managers create directly; only launchers may attach an Action launch origin. Both roles
 // must reach the handler over mTLS without acquiring one another's authority.
 func TestServiceManagerCreateAdmission(t *testing.T) {
-	objects, err := client.NewWithWatch(watchAPI.Config, client.Options{Scheme: testscheme.New(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	namespace := "test-manager-create-" + uuid.NewString()
-	if err := objects.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
-		t.Fatal(err)
-	}
-	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
+	objects := readerWithObjects(t)
+	policy := newPolicy(t, objects)
 	identity := policy.CreateIdentityAndWait(t, "owner")
-	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: objects, Identities: policy.View()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	service, err := New(namespace, objects, policy.View(), runtimeconfig.Catalog{}, manager, Options{
+	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
 		Claims:          sandboxclaims.Disabled(),
 		ServiceManagers: sets.New(peertls.AppURI), ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	methods, err := WithServiceCallers(Methods(nil), []string{peertls.NotificationsURI}, []string{peertls.AppURI}, []string{peertls.ActionsURI}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -225,8 +189,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 			if status.Code(err) != tc.code {
 				t.Fatalf("create = %v, %v; want %v", created, err, tc.code)
 			}
-			var stored sandboxapi.Sandbox
-			readErr := objects.Get(t.Context(), types.NamespacedName{Namespace: namespace, Name: tc.name}, &stored)
+			stored, readErr := objects.rows.Get(t.Context(), types.NamespacedName{Namespace: discoveryNamespace, Name: tc.name})
 			if tc.code != codes.OK {
 				if !apierrors.IsNotFound(readErr) {
 					t.Fatalf("denied create wrote a Sandbox: %v", readErr)
@@ -234,7 +197,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 				return
 			}
 			if readErr != nil || created.GetUid() == "" || created.GetUid() != string(stored.UID) {
-				t.Fatalf("persisted create = %v, %v; target %v", stored.UID, readErr, created)
+				t.Fatalf("persisted create = %v, %v; target %v", stored, readErr, created)
 			}
 			retried, err := rpc.CreateEnvironment(t.Context(), request)
 			if err != nil || !proto.Equal(created, retried) {

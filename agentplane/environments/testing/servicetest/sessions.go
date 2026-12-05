@@ -3,6 +3,7 @@ package servicetest
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
@@ -24,7 +25,7 @@ func Sessions(t *testing.T, namespace string, objects client.WithWatch, policy *
 	t.Helper()
 	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: namespace, Objects: objects, Identities: identities, WakeServiceCallers: wakeServiceCallers,
+		Namespace: namespace, Objects: objects, Records: recordstore.Records{Objects: objects}, Identities: identities, WakeServiceCallers: wakeServiceCallers,
 	})
 	if err != nil {
 		t.Fatal(err)

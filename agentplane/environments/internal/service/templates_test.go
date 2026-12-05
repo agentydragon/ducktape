@@ -4,7 +4,6 @@ import (
 	"slices"
 	"testing"
 
-	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -23,16 +22,11 @@ const templateWriter = peertls.AppURI
 
 func serveTemplates(t *testing.T) environmentpb.EnvironmentServiceClient {
 	t.Helper()
-	records, _ := recordstoretesting.Listening(t)
 	objects := baseReader(t)
-	policy := newPolicy(t, objects)
-	service, err := New(discoveryNamespace, objects, policy.View(), runtimeconfig.Catalog{}, discoveryLifecycle(t, policy, objects, nil), Options{
-		Claims: sandboxclaims.Disabled(), Records: records, TemplateWriters: sets.New(templateWriter),
+	service := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{
+		Claims: sandboxclaims.Disabled(), TemplateWriters: sets.New(templateWriter),
 		ServiceManagers: sets.New(peertls.ActionsURI),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	methods, err := WithTemplateWriters(fixtureMethods(t), []string{templateWriter})
 	if err != nil {
 		t.Fatal(err)

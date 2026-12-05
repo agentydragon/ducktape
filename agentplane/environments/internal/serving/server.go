@@ -98,8 +98,7 @@ func New(
 		},
 		WakeServiceCallers:     c.WakeServiceCallers,
 		OperatorServiceCallers: c.ServiceOperators,
-		Records:                records,
-		AuthoritativeRecords:   authoritative,
+		Records:                recordstore.Records{Objects: objects, Store: records, Authoritative: authoritative},
 	})
 	if err != nil {
 		return nil, err

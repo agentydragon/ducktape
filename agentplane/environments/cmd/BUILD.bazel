@@ -55,6 +55,8 @@ go_test(
     embed = [":cmd_lib"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/environments/internal/recordstore",
+        "//agentplane/environments/internal/recordstore/testing",
         "//agentplane/environments/internal/resume",
         "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service",
