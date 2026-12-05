@@ -85,8 +85,8 @@ releases:
 
 Every pin assigned to a release has equal standing. `release-artifact` hashes
 the complete, filename-addressed asset set to build the release tag suffix and
-uploads every asset. A one-asset release uses that asset's SHA-256 as its release
-identity.
+uploads every asset. The identity uses the unstamped build; for a one-asset
+release it is that build's SHA-256. Uploaded stamped assets may hash differently.
 
 `release_assets.py` resolves each asset path from the build event stream by target
 label and checks its basename against `filename`. The planner uses the same
@@ -114,6 +114,14 @@ extension zip come out of one `bazel build //aiquota:aiquota_wheel
 //aiquota/gnome:aiquota_zip` invocation, and `nix/packages/gnome-shell-aiquota.nix`
 consumes both via `artifacts.aiquota` and `artifacts.aiquota-extension`.
 Changing either asset changes the release identity and publishes both assets.
+
+## Release retention
+
+[Pruning](../../.github/workflows/prune-releases.yml) runs daily. It deletes
+non-draft, non-prerelease releases whose GitHub `created_at` is over 30 days old,
+except pinned releases and the newest release per component. Deletion removes
+the Git tag as well as the GitHub release. Only `release/<component>/sha256-<hash>`
+tags are managed; historical flat tags are left in place.
 
 ## Bootstrap dependencies
 
