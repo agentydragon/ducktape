@@ -109,7 +109,9 @@ Each PR adds a fixture under `approaches/operations/fixtures/` per [bug reproduc
 
 4 after 2.
 
-Other `constants` blockers after `An`, from upstream `constants.ts` (order in the bundle unverified), not in this plan: `MIME_TYPES = {…, ...IMAGE_MIME_TYPES}` (spread), `ALLOWED_PASTE_MIME_TYPES` (`Object.values`, spread), `LIBRARY_DISABLED_TYPES = new Set(…)`, `EXPORT_SOURCE = window.… || window.location.origin`. `constants` does not extract on this plan alone.
+Other `constants` declarations after `An` that this plan does not cover, in bundle order (`chunk-PN7KOLDJ.js`): `MIME_TYPES = {…, ...IMAGE_MIME_TYPES}` (spread), `ALLOWED_PASTE_MIME_TYPES` (`Object.values`, spread), `EXPORT_SOURCE = window.… || window.location.origin`, then `LIBRARY_DISABLED_TYPES = new Set(…)` and `DEFAULT_ELEMENT_PROPS`. `constants` does not extract on this plan alone.
+
+`DEFAULT_ELEMENT_PROPS` (`Ee`) also reads `COLOR_PALETTE.black`/`.transparent` (`q`), whose literal calls code (`gray: gt("gray", pt)`), so `q` gets no fact under steps 2 and 4 either. Admitting it needs facts for the primitive fields of a record whose other fields run code. Its `ROUGHNESS.artist` read is the shape this plan's nested reads admit.
 
 ## (e) Risks
 
