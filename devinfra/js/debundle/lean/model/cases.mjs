@@ -1299,7 +1299,7 @@ export const cases = [
   },
   {
     name: "a member of a host global the world does not answer for",
-    source: `console.log(Math.abs(-1)); console.log(Math.PI);`,
+    source: `console.log(Math.abs(-1)); console.log(Math.E);`,
     end: "unknown",
   },
   {
