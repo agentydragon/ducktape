@@ -1,5 +1,20 @@
 # CI TODOs
 
+## Reduce required feedback on ordinary PRs
+
+Find a conservative, demand-driven Bazel selection path for inputs with provable
+ownership. Resolve the exact base and candidate and retain the full selector for
+ambiguous inputs. In shadow, compare affected labels and selected tests against
+the full selector and check known gaps against configured actions, including
+removed edges, `package(features)`, scalar `select`, generated inputs and external
+resolution. Measure the required-gate maximum across normal PR classes. See the
+[selection profiles](debug/bazel_diff_selection_latency.md) and
+[known Starlark gaps](debug/bazel_diff_starlark.md).
+
+Measure the independent lint and artifact/import paths in the same cohort.
+[Pinned lint tooling #22123](https://github.com/agentydragon/ducktape/issues/22123)
+tracks the design discussion for CI, Nix devshells and Nix-free agent pods.
+
 ## Recover automatically from lost publication evidence
 
 Pin sync retains pins when its selected source's BuildBuddy evidence is lost;
