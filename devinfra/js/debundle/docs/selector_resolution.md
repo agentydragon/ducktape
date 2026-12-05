@@ -387,7 +387,7 @@ authoring specs in parallel produces several at once.
    `DerivedFactRequirements::from_program`, and its tables in `FactDomains` and
    `RelationSupportCache`.
 3. Prove it through `debundle-run` on a fixture whose chunk also exports and
-   uses the anchor, as the cases in <../e2e/cases/emission/cross_ref> do: real
+   uses the anchor, as the cases in <../e2e/cases/emission/reads_member> do: real
    graphs model `export { … }` and side-effect statements as source units that
    reference every binding they touch, which is the discriminating case bare
    fixtures miss.

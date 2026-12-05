@@ -2,7 +2,7 @@
 //! what it declares and which of the chunk's top-level bindings it names.
 //!
 //! TODO(option C, <devinfra/js/debundle/TODO.md> § Selector reference census):
-//! retire the reference census once `cross_ref` and `intrinsic_alias` are gone.
+//! retire the reference census once `intrinsic_alias` is gone.
 
 use std::collections::{BTreeMap, BTreeSet};
 

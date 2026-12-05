@@ -31,8 +31,8 @@ its whole eager-use cone" is inexpressible.
 (<../docs/selectors.md> § Naming other entities) and claim an entity through a
 statement that uses it (§ Pinning by use site), so "has this shape and
 references `@Anchor`" is expressible. The validated `MemberSelectorSpec` is
-still a one-of between a template and a relational kind (`cross_ref`,
-`reads_member`, …): "emits this literal **and** is imported by
+still a one-of between a template and a relational kind (`reads_member`,
+`makes_decorate_call`, …): "emits this literal **and** is imported by
 `@settingsModule`" needs conjunction across the two. Authored YAML remains
 permissive as `RawMemberSelector` so invalid combinations stay available to
 repair commands; frontends validate it into that existing semantic union.

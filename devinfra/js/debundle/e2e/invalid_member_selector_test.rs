@@ -14,7 +14,7 @@ fn unverified_merge_refuses_a_module_whose_selector_fails_validation() {
     // write.
     write_text_file(
         &fixture.modules.join("a.yaml"),
-        "members: [{name: Alpha, selector: {binding: {name: alpha}, cross_ref: {references: Beta}}}]\n",
+        "members: [{name: Alpha, selector: {binding: {name: alpha}, reads_member: {member: beta}}}]\n",
     );
     fixture.assert_rejected_unchanged_without_graph(
         &["modules", "merge", "--target", "b", "a", "--no-verify"],

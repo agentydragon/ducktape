@@ -126,7 +126,6 @@ impl RelationSupportCache {
 
 #[derive(Debug, Default)]
 struct DerivedFactRequirements {
-    references_unit: bool,
     member_reads: bool,
     reads_member_of_unit: bool,
     makes_decorate_call_for_unit: bool,
@@ -138,9 +137,6 @@ impl DerivedFactRequirements {
         let mut requirements = Self::default();
         for atom in &program.atoms {
             match atom {
-                SelectorAtom::SourceUnitReferencesSourceUnit { .. } => {
-                    requirements.references_unit = true;
-                }
                 SelectorAtom::ReadsMember { .. } => {
                     requirements.member_reads = true;
                 }
@@ -169,7 +165,6 @@ pub(super) struct FactDomains {
     strings: BTreeSet<String>,
     source_unit_statement_ordinals: BTreeSet<(SourceUnitId, SourceUnitOrdinal)>,
     raw_source_unit_references_binding: BTreeSet<(SourceUnitId, String)>,
-    pub(super) references_unit: BTreeSet<(SourceUnitId, SourceUnitId)>,
     raw_member_reads: BTreeSet<(SourceUnitOrdinal, Option<String>, String)>,
     pub(super) member_reads: BTreeSet<(SourceUnitId, String)>,
     reads_member_of_unit: BTreeSet<(SourceUnitId, SourceUnitId, String)>,
@@ -308,10 +303,6 @@ impl FactDomains {
     }
 
     fn add_derived_facts(&mut self, requirements: &DerivedFactRequirements) {
-        if requirements.references_unit {
-            self.derive_references_unit();
-        }
-
         let member_reads_from_binding =
             if requirements.member_reads || requirements.reads_member_of_unit {
                 let source_unit_by_ordinal = self
@@ -334,26 +325,6 @@ impl FactDomains {
 
         if requirements.intrinsic_alias_referenced_by {
             self.derive_intrinsic_alias_referenced_by();
-        }
-    }
-
-    fn derive_references_unit(&mut self) {
-        let source_units_by_binding = &self.declared_bindings_index.source_units_by_value;
-        for (source_unit, binding) in &self.raw_source_unit_references_binding {
-            if !self
-                .declared_bindings_index
-                .values_by_unit
-                .contains_key(source_unit)
-            {
-                continue;
-            }
-            if let Some(referenced_source_units) = source_units_by_binding.get(binding) {
-                self.references_unit.extend(
-                    referenced_source_units
-                        .iter()
-                        .map(|referenced| (*source_unit, *referenced)),
-                );
-            }
         }
     }
 

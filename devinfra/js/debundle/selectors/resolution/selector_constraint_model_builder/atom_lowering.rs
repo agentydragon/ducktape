@@ -55,18 +55,6 @@ pub(super) fn lower_atom_constraint(
             source_unit,
             excluded,
         } => lower_source_unit_not_in(source_unit, excluded, variables, model),
-        SelectorAtom::SourceUnitReferencesSourceUnit {
-            source_unit,
-            referenced,
-        } => add_cached_source_unit_pair_allowed_tuples(
-            model,
-            variables,
-            source_unit,
-            referenced,
-            &domains.references_unit,
-            "references_source_unit".to_string(),
-            support_cache,
-        ),
         SelectorAtom::ReadsMember {
             source_unit,
             member,

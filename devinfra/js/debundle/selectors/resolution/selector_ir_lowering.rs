@@ -458,16 +458,6 @@ impl MemberSelectorProgramBuilder {
             MemberSelectorSpec::Binding(binding) => {
                 self.lower_binding_selector(source_unit, binding)
             }
-            MemberSelectorSpec::CrossRef(target) => {
-                let anchor = self.source_unit_for_global_export(&target.references)?;
-                self.program
-                    .add_atom(SelectorAtom::SourceUnitReferencesSourceUnit {
-                        source_unit: source_unit_term(source_unit),
-                        referenced: anchor,
-                    });
-                self.add_kind_atom(source_unit, target.kind);
-                Ok(())
-            }
             MemberSelectorSpec::ReadsMember(target) => {
                 if let Some(object) = &target.object {
                     let object = self.source_unit_for_global_export(object)?;
@@ -573,7 +563,7 @@ pub enum SelectorIrLoweringError {
         reason: &'static str,
     },
     #[error(
-        "cross_ref/reads_member/makes_decorate_call/intrinsic_alias \
+        "reads_member/makes_decorate_call/intrinsic_alias \
                  selector anchor `@{export_name}` does not name a lowered member in module \
                  {logical_module}"
     )]
@@ -582,7 +572,7 @@ pub enum SelectorIrLoweringError {
         export_name: String,
     },
     #[error(
-        "cross_ref/reads_member/makes_decorate_call/intrinsic_alias \
+        "reads_member/makes_decorate_call/intrinsic_alias \
                  selector anchor `@{export_name}` is ambiguous across lowered members"
     )]
     AmbiguousAnchor { export_name: String },
@@ -612,7 +602,7 @@ impl From<selector_ir::SelectorProgramError> for SelectorIrLoweringError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use spec::member_selectors::CrossRefSelector;
+    use spec::member_selectors::ReadsMemberSelector;
 
     const MODULE: &str = "runtime/widgets";
 
@@ -633,9 +623,10 @@ mod tests {
         }
     }
 
-    fn references(anchor: &str) -> CrossRefSelector {
-        CrossRefSelector {
-            references: anchor.to_string(),
+    fn reads_value_of(anchor: &str) -> ReadsMemberSelector {
+        ReadsMemberSelector {
+            member: "value".to_string(),
+            object: Some(anchor.to_string()),
             kind: Some(BindingSourceKind::FunctionDeclaration),
         }
     }
@@ -674,7 +665,7 @@ mod tests {
         let delegator = lower(
             &mut builder,
             "Delegator",
-            &MemberSelectorSpec::CrossRef(references("Anchor")),
+            &MemberSelectorSpec::ReadsMember(reads_value_of("Anchor")),
         )
         .unwrap();
 
@@ -688,11 +679,12 @@ mod tests {
             "plain binding targets are not source_unit-injective by themselves"
         );
         assert!(matches!(
-            program.atoms.iter().find(|atom| matches!(atom, SelectorAtom::SourceUnitReferencesSourceUnit { .. })),
-            Some(SelectorAtom::SourceUnitReferencesSourceUnit {
+            program.atoms.iter().find(|atom| matches!(atom, SelectorAtom::ReadsMemberOfSourceUnit { .. })),
+            Some(SelectorAtom::ReadsMemberOfSourceUnit {
                 source_unit: SourceUnitTerm::Var { id: source_unit_id },
-                referenced: SourceUnitTerm::Var { id: referenced_id },
-            }) if *source_unit_id == delegator_source_unit && *referenced_id == anchor_source_unit
+                object: SourceUnitTerm::Var { id: object_id },
+                ..
+            }) if *source_unit_id == delegator_source_unit && *object_id == anchor_source_unit
         ));
     }
 
@@ -708,13 +700,13 @@ mod tests {
         let first = lower(
             &mut builder,
             "First",
-            &MemberSelectorSpec::CrossRef(references("Anchor")),
+            &MemberSelectorSpec::ReadsMember(reads_value_of("Anchor")),
         )
         .unwrap();
         let second = lower(
             &mut builder,
             "Second",
-            &MemberSelectorSpec::CrossRef(references("Anchor")),
+            &MemberSelectorSpec::ReadsMember(reads_value_of("Anchor")),
         )
         .unwrap();
 

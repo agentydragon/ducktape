@@ -434,8 +434,7 @@ impl<'a> DebtTally<'a> {
                         export_name: member.name.clone(),
                     });
                 }
-                MemberSelectorSpec::CrossRef(_)
-                | MemberSelectorSpec::ReadsMember(_)
+                MemberSelectorSpec::ReadsMember(_)
                 | MemberSelectorSpec::MakesDecorateCall(_)
                 | MemberSelectorSpec::IntrinsicAlias(_) => {
                     // Relational selectors are re-minify-proof by construction —
