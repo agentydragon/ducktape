@@ -1043,6 +1043,15 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_run_ahead",
+    srcs = ["EsmSplit/CoreJS/RunAhead.lean"],
+    deps = [
+        ":corejs_linked_pivot_reads",
+        ":corejs_prefix_projection",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_certificate",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCertificate.lean"],
     deps = [
@@ -1476,7 +1485,7 @@ lean_library(
         ":corejs_link_world",
         ":corejs_linked_pivot_certificate",
         ":corejs_linked_pivot_check",
-        ":corejs_quiet_ahead",
+        ":corejs_run_ahead",
         ":corejs_state_match",
         ":hoisted_function_link",
     ],
