@@ -133,7 +133,10 @@ describe("QuotaBoard", () => {
     const quotas = sampleQuotas();
     quotas.providers[0]!.display_windows[0]!.forecast = "with ~25% unused";
     await render(quotas);
-    expect(container.querySelector(".aiquota-window-meta")?.textContent).toBe("↻ in 2h 30m with ~25% unused");
+    expect(Array.from(container.querySelector(".aiquota-window-meta")!.children, (node) => node.textContent)).toEqual([
+      "↻ in 2h 30m",
+      "with ~25% unused",
+    ]);
   });
 
   it("keeps exhaustion visible without repeating it in status; pending resets remain warnings", async () => {
