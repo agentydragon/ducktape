@@ -204,6 +204,40 @@ func TestForeignCloneDeletionWaitsOnlyForItsOwnPRs(t *testing.T) {
 	}
 }
 
+func TestPausedRebaseInForeignClonePrimaryCheckoutRequiresReview(t *testing.T) {
+	source := createGitRepository(t)
+	remote := "https://github.example/acme/widgets"
+	fixtureGit(t, source, "remote", "add", "origin", remote)
+	root := fixtureClone(t, source, remote)
+	fixtureGit(t, root, "commit", "--allow-empty", "-m", "unlanded work")
+	mainTip := fixtureGit(t, source, "rev-parse", "HEAD")
+	state := pauseBeforeFirstRebaseReplay(t, root, mainTip)
+
+	repo, err := openGitRepository(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trees, err := repo.worktrees(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
+	snapshot, err := clone.snapshot(t.Context(), trees)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict, reason := inspectForeignClone(t.Context(), repo, snapshot, nil, nil); verdict != keep || !strings.Contains(reason, "rebase in progress") {
+		t.Fatalf("foreign clone primary checkout with a paused rebase was not kept: %s: %s", verdict, reason)
+	}
+	var skip gitSkip
+	if err := clone.remove(t.Context(), repo, snapshot, nil, canonicalTemp(t), source); !errors.As(err, &skip) || !strings.Contains(skip.Error(), "rebase in progress") {
+		t.Fatalf("foreign clone removal did not recheck the paused rebase: %v", err)
+	}
+	if _, err := os.Stat(state); err != nil {
+		t.Fatalf("paused rebase state was removed: %v", err)
+	}
+}
+
 func TestForeignCloneRevalidatesBeforeRemovingIt(t *testing.T) {
 	path := createGitRepository(t)
 	remote := "https://github.example/acme/widgets"

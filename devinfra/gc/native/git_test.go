@@ -53,6 +53,35 @@ func fixtureWorktree(t *testing.T, repository, branch string) string {
 	return path
 }
 
+func pauseBeforeFirstRebaseReplay(t *testing.T, path, onto string) string {
+	t.Helper()
+	editor := filepath.Join(canonicalTemp(t), "invalid-sequence-editor")
+	writeFixture(t, editor, []byte("#!/bin/sh\nprintf 'invalid\\n' > \"$1\"\n"))
+	if err := os.Chmod(editor, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitOutput(gitCommand(t.Context(), path, "-c", "sequence.editor="+editor, "rebase", "--interactive", "--onto", onto, onto)); err == nil {
+		t.Fatal("invalid rebase todo unexpectedly succeeded")
+	}
+	status := fixtureGit(t, path, "status", "--porcelain=v1")
+	if status != "" {
+		t.Fatalf("paused rebase fixture is not porcelain-clean: %q", status)
+	}
+	if head := fixtureGit(t, path, "rev-parse", "HEAD"); head != onto {
+		t.Fatalf("paused rebase HEAD is %s, want landed base %s", head, onto)
+	}
+	state := fixtureGit(t, path, "rev-parse", "--path-format=absolute", "--git-path", "rebase-merge")
+	if _, err := os.Stat(state); err != nil {
+		t.Fatalf("paused rebase state is absent at %q: %v", state, err)
+	}
+	t.Cleanup(func() {
+		if _, err := gitOutput(gitCommand(context.Background(), path, "rebase", "--abort")); err != nil {
+			t.Errorf("abort disposable paused rebase: %v", err)
+		}
+	})
+	return state
+}
+
 func TestGitDoesNotDeleteBranchThatMovedAfterInspection(t *testing.T) {
 	path := createGitRepository(t)
 	fixtureGit(t, path, "branch", "changes")
@@ -289,6 +318,56 @@ func TestWorktreeRemovalRejectsNewChanges(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(wt, "unsaved")); err != nil {
 		t.Fatalf("untracked file was not preserved: %v", err)
+	}
+}
+
+func TestPausedRebaseAtLandedTipPreventsWorktreeRemoval(t *testing.T) {
+	root := createGitRepository(t)
+	repo, err := openGitRepository(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worktree := filepath.Join(canonicalTemp(t), "worktree")
+	fixtureGit(t, root, "worktree", "add", "--detach", worktree, repo.mainTip)
+	unrelated := fixtureWorktree(t, root, "unrelated")
+	gitDir := fixtureGit(t, worktree, "rev-parse", "--absolute-git-dir")
+	for _, marker := range gitOperationMarkers {
+		path := fixtureGit(t, worktree, "rev-parse", "--path-format=absolute", "--git-path", marker.path)
+		if want := filepath.Join(gitDir, marker.path); path != want {
+			t.Fatalf("Git operation marker %q is not in the worktree's private admin directory: got %q, want %q", marker.path, path, want)
+		}
+	}
+	fixtureGit(t, worktree, "commit", "--allow-empty", "-m", "unlanded work")
+	state := pauseBeforeFirstRebaseReplay(t, worktree, repo.mainTip)
+	operation, err := gitOperationInProgress(t.Context(), unrelated)
+	if err != nil || operation != "" {
+		t.Fatalf("paused rebase leaked into an unrelated worktree: %q, %v", operation, err)
+	}
+	trees, err := repo.worktrees(t.Context())
+	if err != nil {
+		t.Fatalf("list paused worktrees: %v", err)
+	}
+	var paused gitWorktree
+	for _, tree := range trees {
+		if tree.path == worktree {
+			paused = tree
+		}
+	}
+	if paused.path == "" {
+		t.Fatalf("paused worktree is absent from registrations: %v", trees)
+	}
+	if finding := inspectWorktree(t.Context(), paused, false, worktreeUse{}); finding.verdict != keep || !strings.Contains(finding.reason, "rebase in progress") {
+		t.Fatalf("paused rebase was not protected during inspection: %+v", finding)
+	}
+	var skip gitSkip
+	if err := repo.removeWorktree(t.Context(), paused); !errors.As(err, &skip) || !strings.Contains(skip.Error(), "rebase in progress") {
+		t.Fatalf("paused rebase was not protected immediately before removal: %v", err)
+	}
+	if _, err := os.Stat(state); err != nil {
+		t.Fatalf("paused rebase state was removed: %v", err)
+	}
+	if _, err := os.Stat(worktree); err != nil {
+		t.Fatalf("worktree was removed: %v", err)
 	}
 }
 

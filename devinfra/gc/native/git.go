@@ -335,6 +335,40 @@ func checkWorktreePath(path string) (exists bool, err error) {
 
 const worktreeIndexFlagsReason = "worktree has assume-unchanged or skip-worktree index entries"
 
+var gitOperationMarkers = []struct {
+	path, reason string
+}{
+	{"rebase-merge", "rebase in progress"},
+	{"rebase-apply", "rebase or git am in progress"},
+	{"MERGE_HEAD", "merge in progress"},
+	{"CHERRY_PICK_HEAD", "cherry-pick in progress"},
+	{"REVERT_HEAD", "revert in progress"},
+	{"sequencer", "sequencer operation in progress"},
+	{"BISECT_LOG", "bisect in progress"},
+	{"BISECT_START", "bisect in progress"},
+}
+
+func gitOperationInProgress(ctx context.Context, path string) (string, error) {
+	output, err := gitOutput(gitCommand(ctx, path, "rev-parse", "--absolute-git-dir"))
+	if err != nil {
+		return "", fmt.Errorf("cannot locate the worktree's Git directory: %w", err)
+	}
+	gitDir := strings.TrimSuffix(output, "\n")
+	if !filepath.IsAbs(gitDir) {
+		return "", errors.New("Git returned a non-absolute worktree Git directory")
+	}
+	// Git keeps these operation markers in each worktree's private admin
+	// directory, which --absolute-git-dir resolves for the selected checkout.
+	for _, marker := range gitOperationMarkers {
+		if _, err := os.Lstat(filepath.Join(gitDir, marker.path)); err == nil {
+			return marker.reason, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("cannot inspect Git operation state %q: %w", marker.path, err)
+		}
+	}
+	return "", nil
+}
+
 func hasWorktreeIndexFlags(ctx context.Context, path string) (bool, error) {
 	entries, err := gitOutput(gitCommand(ctx, path, "ls-files", "-v", "-z"))
 	if err != nil {
@@ -382,6 +416,13 @@ func (r gitRepository) removeWorktree(ctx context.Context, tree gitWorktree) err
 				}
 				if flagged {
 					return gitSkip(worktreeIndexFlagsReason)
+				}
+				operation, err := gitOperationInProgress(ctx, tree.path)
+				if err != nil {
+					return err
+				}
+				if operation != "" {
+					return gitSkip(operation)
 				}
 			}
 			return r.change(ctx, "worktree", "remove", "--", tree.path)

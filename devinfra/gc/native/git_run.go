@@ -78,6 +78,13 @@ func inspectWorktree(ctx context.Context, tree gitWorktree, primary bool, use wo
 	if err != nil || strings.TrimSuffix(top, "\n") != tree.path {
 		return result(review, "Git could not confirm the worktree's checkout path")
 	}
+	operation, err := gitOperationInProgress(ctx, tree.path)
+	if err != nil {
+		return result(review, err.Error())
+	}
+	if operation != "" {
+		return result(keep, operation)
+	}
 	status, err := gitOutput(gitCommand(ctx, tree.path, "status", "--porcelain=v1", "-z", "--untracked-files=normal"))
 	if err != nil {
 		return result(review, err.Error())
