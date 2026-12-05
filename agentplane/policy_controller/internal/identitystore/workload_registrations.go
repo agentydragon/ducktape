@@ -14,6 +14,10 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 )
 
+// RegistrationsChannel is notified when a registration row changes, so the provisioner issues
+// without waiting for its sweep.
+const RegistrationsChannel = "workload_registration_changes"
+
 var (
 	ErrRegistrationNotFound = errors.New("workload registration not found")
 	ErrRegistrationChanged  = errors.New("workload registration changed")
@@ -160,7 +164,7 @@ func insertRegistration(ctx context.Context, tx *sql.Tx, record *workloadapi.Wor
 	if err := rememberRegistrationURI(ctx, tx, record.Status.URI, uid); err != nil {
 		return RegistrationVersion{}, err
 	}
-	return RegistrationVersion{UID: uid, Revision: 1}, nil
+	return RegistrationVersion{UID: uid, Revision: 1}, postgres.Notify(ctx, tx, RegistrationsChannel, "")
 }
 
 // ImportFrozenWorkloadRegistrations switches an empty store to one complete, consistent Kubernetes
@@ -308,9 +312,11 @@ func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, 
 			return err
 		}
 		if old.Status.URI != current.Record.Status.URI {
-			return rememberRegistrationURI(ctx, tx, current.Record.Status.URI, uid)
+			if err := rememberRegistrationURI(ctx, tx, current.Record.Status.URI, uid); err != nil {
+				return err
+			}
 		}
-		return nil
+		return postgres.Notify(ctx, tx, RegistrationsChannel, "")
 	})
 }
 
@@ -318,8 +324,48 @@ func (s *Store) RevokeWorkloadRegistration(ctx context.Context, epoch int64, exp
 	return s.withRegistrationWriter(ctx, epoch, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `UPDATE workload_registration SET revoked=true, revision=revision+1
 			WHERE uid=$1 AND revision=$2 AND NOT revoked`, expected.UID, expected.Revision)
-		return checkRegistrationWrite(result, err)
+		if err := checkRegistrationWrite(result, err); err != nil {
+			return err
+		}
+		return postgres.Notify(ctx, tx, RegistrationsChannel, "")
 	})
+}
+
+// StartPostgresWorkloadRegistrations makes PostgreSQL authoritative with no imported records: the
+// existing native registrations are abandoned, and their workloads must request new ones. It is
+// idempotent, and refuses a store that already holds registrations from another authority path.
+func (s *Store) StartPostgresWorkloadRegistrations(ctx context.Context) error {
+	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		var phase string
+		if err := tx.QueryRowContext(ctx, `SELECT phase FROM workload_registration_authority FOR UPDATE`).Scan(&phase); err != nil {
+			return err
+		}
+		switch phase {
+		case "postgres":
+			return nil
+		case "kubernetes":
+		default:
+			return ErrRegistrationFenced
+		}
+		var rows int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM workload_registration`).Scan(&rows); err != nil {
+			return err
+		}
+		if rows != 0 {
+			return fmt.Errorf("a Kubernetes-authoritative registration store already holds %d rows", rows)
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE workload_registration_authority SET phase='postgres', epoch=epoch+1, source_revision=''`)
+		return err
+	})
+}
+
+// SubscribeRegistrations wakes after a registration row changed in any replica, or the LISTEN
+// connection was re-established.
+func (s *Store) SubscribeRegistrations() (<-chan struct{}, func(), error) {
+	if s.changes == nil {
+		return nil, nil, errors.New("registration store is not listening")
+	}
+	return s.changes.Subscribe(RegistrationsChannel)
 }
 
 func checkRegistrationWrite(result sql.Result, err error) error {

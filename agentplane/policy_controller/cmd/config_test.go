@@ -268,9 +268,13 @@ func TestInvalidNamespaceNamesAreRefused(t *testing.T) {
 
 func TestWorkloadIssuanceIsConfiguredWhole(t *testing.T) {
 	for name, extra := range map[string]map[string]any{
-		"an issuer without namespaces": {"workload_issuer": "test-workload-issuer"},
-		"namespaces without an issuer": {"workload_namespaces": []string{"agents"}},
-		"an invalid namespace":         {"workload_issuer": "test-workload-issuer", "workload_namespaces": []string{"Agents"}},
+		"an issuer without namespaces":       {"workload_issuer": "test-workload-issuer"},
+		"namespaces without an issuer":       {"workload_namespaces": []string{"agents"}},
+		"an invalid namespace":               {"workload_issuer": "test-workload-issuer", "workload_namespaces": []string{"Agents"}},
+		"a database store without an issuer": {"workload_registrations": "database"},
+		"an unknown registration store": {
+			"workload_issuer": "test-workload-issuer", "workload_namespaces": []string{"agents"}, "workload_registrations": "etcd",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := requiredSettings()
@@ -291,8 +295,14 @@ func TestWorkloadIssuanceIsConfiguredWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.WorkloadIssuer != "test-workload-issuer" || !slices.Equal(c.WorkloadNamespaces, []string{"agents", "tools"}) {
+	if c.WorkloadIssuer != "test-workload-issuer" || !slices.Equal(c.WorkloadNamespaces, []string{"agents", "tools"}) ||
+		c.WorkloadRegistrations != kubernetesWorkloadRegistrations {
 		t.Fatalf("workload issuance settings were not read: %+v", c)
+	}
+	settings["workload_registrations"] = "database"
+	writeSettings(t, settings)
+	if c, err := loadConfig(); err != nil || c.WorkloadRegistrations != databaseWorkloadRegistrations {
+		t.Fatalf("database registration store was not read: %+v, %v", c, err)
 	}
 }
 

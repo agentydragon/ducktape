@@ -222,6 +222,13 @@ three-segment workload URIs:
   Certificates are gone. A deleted record's Secrets go once the garbage collector removes its
   Certificates.
 
+With `workload_registrations: database` the records live in the controller's PostgreSQL database,
+served through PolicyService, instead of `WorkloadCredential`s. The first start imports nothing:
+each writer registers its workloads again, under new credential IDs. A Certificate carries its
+registration's UID in an annotation instead of an owner reference, and is swept once that
+registration is revoked. A registration change wakes the leader's issuer at once;
+`binding_sweep_interval_seconds` bounds a missed wakeup.
+
 ## Revocation timing
 
 Expiry takes effect when the controller deletes the `PolicyBinding` or grant, and deletion when it
