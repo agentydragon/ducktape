@@ -61,8 +61,8 @@
       "sha256": "yDeyE9ag3tfJ9gaV0A4KynB6DpErPkUC4D1Onzj7+Go="
     },
     "debundle": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-46186e5cbf5d/debundle",
-      "sha256": "Nf+nUx157nXtMsmgGw9SwuOVFgEZV/DCk6bz+pm5Hfg="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-67b6691839eb/debundle",
+      "sha256": "JZP1xKf/WziGiEQhrXf7oHgZrbt+SGgz0BzLf3Ad+t4="
     },
     "skill-cluster_health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cluster_health%2Fsha256-81a6e5b648f2/cluster_health.skill",
@@ -289,8 +289,8 @@
       "sha256": "vT5Cpag3oseVseRIpc8bilinDCqDshwutu9gg/yCRLQ="
     },
     "debundle-run": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-46186e5cbf5d/debundle-run",
-      "sha256": "4hEb+NmzxGf1Pck7tl0Lu84mnyXl6FG0+AdtHkY0xeA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-67b6691839eb/debundle-run",
+      "sha256": "INVbUv9XRI+qttKlWssPyNgiHTQGTnZKbOhW22Vup/Y="
     }
   }
 }
