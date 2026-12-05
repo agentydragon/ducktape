@@ -2,6 +2,7 @@ package recordstore
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"testing"
 	"time"
@@ -19,10 +20,15 @@ func create(t *testing.T, store *Store, name string, uid types.UID, finalizers .
 	t.Helper()
 	sandbox := testSandbox(name, uid, "test-template", "")
 	sandbox.Finalizers = finalizers
-	if err := store.Create(t.Context(), sandbox); err != nil {
+	if err := store.Create(t.Context(), sandbox, anchoredAs(uid)); err != nil {
 		t.Fatal(err)
 	}
 	return sandbox
+}
+
+// anchoredAs is an anchor that gives the Sandbox uid.
+func anchoredAs(uid types.UID) func(context.Context) (types.UID, error) {
+	return func(context.Context) (types.UID, error) { return uid, nil }
 }
 
 func get(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) *sandboxapi.Sandbox {
@@ -46,10 +52,10 @@ func version(t *testing.T, sandbox *sandboxapi.Sandbox) uint64 {
 func TestCreateRecordsANewSandbox(t *testing.T) {
 	store, _ := openMigrated(t)
 	ctx := t.Context()
-	sandbox := testSandbox("test-box", firstUID, "test-template", "")
+	sandbox := testSandbox("test-box", secondUID, "test-template", "")
 	sandbox.Generation = 5
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
-	if err := store.Create(ctx, sandbox); err != nil {
+	if err := store.Create(ctx, sandbox, anchoredAs(firstUID)); err != nil {
 		t.Fatal(err)
 	}
 	if sandbox.Generation != 1 || sandbox.CreationTimestamp.IsZero() || sandbox.Status.OperatingMode != "" || sandbox.ResourceVersion == "" {
@@ -65,14 +71,79 @@ func TestCreateRecordsANewSandbox(t *testing.T) {
 		sandbox *sandboxapi.Sandbox
 		is      func(error) bool
 	}{
-		{"taken name", testSandbox("test-box", secondUID, "test-template", ""), apierrors.IsAlreadyExists},
-		{"resource version", testSandbox("test-box-versioned", secondUID, "test-template", "1"), apierrors.IsBadRequest},
-		{"no UID", testSandbox("test-box-unnamed", "", "test-template", ""), apierrors.IsInvalid},
-		{"invalid name", testSandbox("Test_Box", secondUID, "test-template", ""), apierrors.IsInvalid},
+		{"taken name", testSandbox("test-box", "", "test-template", ""), apierrors.IsAlreadyExists},
+		{"resource version", testSandbox("test-box-versioned", "", "test-template", "1"), apierrors.IsBadRequest},
+		{"invalid name", testSandbox("Test_Box", "", "test-template", ""), apierrors.IsInvalid},
 	} {
-		if err := store.Create(ctx, refused.sandbox); !refused.is(err) {
+		unanchored := func(context.Context) (types.UID, error) {
+			t.Errorf("%s: anchored a refused create", refused.name)
+			return secondUID, nil
+		}
+		if err := store.Create(ctx, refused.sandbox, unanchored); !refused.is(err) {
 			t.Errorf("%s: create returned %v", refused.name, err)
 		}
+	}
+
+	failed := testSandbox("test-box-unanchored", "", "test-template", "")
+	anchorErr := errors.New("test anchor failure")
+	if err := store.Create(ctx, failed, func(context.Context) (types.UID, error) { return "", anchorErr }); !errors.Is(err, anchorErr) {
+		t.Fatalf("a create whose anchor failed returned %v", err)
+	}
+	if _, err := store.Get(ctx, client.ObjectKeyFromObject(failed)); !apierrors.IsNotFound(err) {
+		t.Fatalf("a create whose anchor failed recorded a row: %v", err)
+	}
+}
+
+func TestUnrecordedWaitsForACreateOfTheName(t *testing.T) {
+	store, db := openMigrated(t)
+	ctx := t.Context()
+	sandbox := testSandbox("test-box", "", "test-template", "")
+	anchoring, release := make(chan struct{}), make(chan struct{})
+	created := make(chan error, 1)
+	go func() {
+		created <- store.Create(ctx, sandbox, func(context.Context) (types.UID, error) {
+			close(anchoring)
+			<-release
+			return firstUID, nil
+		})
+	}()
+	<-anchoring
+	checked := make(chan bool, 1)
+	go func() {
+		ran := false
+		err := store.Unrecorded(ctx, client.ObjectKeyFromObject(sandbox), func(context.Context) error {
+			ran = true
+			return nil
+		})
+		if err != nil {
+			t.Error(err)
+		}
+		checked <- ran
+	}()
+	// Unrecorded waits for the name once a lock request is pending.
+	for waiting := false; !waiting; {
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND NOT granted)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(release)
+	if err := <-created; err != nil {
+		t.Fatal(err)
+	}
+	if <-checked {
+		t.Fatal("Unrecorded ran during a create of the name")
+	}
+
+	if err := store.Delete(ctx, client.ObjectKeyFromObject(sandbox), metav1.Preconditions{}); err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	if err := store.Unrecorded(ctx, client.ObjectKeyFromObject(sandbox), func(context.Context) error {
+		ran = true
+		return nil
+	}); err != nil || !ran {
+		t.Fatalf("Unrecorded of a removed Sandbox ran %v, returned %v", ran, err)
 	}
 }
 
@@ -270,7 +341,7 @@ func TestWritesFollowTheSandboxCRD(t *testing.T) {
 	ctx := t.Context()
 	quickIdle := testSandbox("test-box-quick-idle", secondUID, "test-template", "")
 	quickIdle.Spec.IdleSuspendAfter = &metav1.Duration{Duration: 30 * time.Second}
-	if err := store.Create(ctx, quickIdle); !apierrors.IsInvalid(err) {
+	if err := store.Create(ctx, quickIdle, anchoredAs(secondUID)); !apierrors.IsInvalid(err) {
 		t.Fatalf("creating a Sandbox that idles for under a minute returned %v", err)
 	}
 

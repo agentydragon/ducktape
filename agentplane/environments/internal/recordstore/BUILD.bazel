@@ -3,6 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "recordstore",
     srcs = [
+        "client.go",
         "migrations.go",
         "mirror.go",
         "reader.go",
@@ -20,10 +21,12 @@ go_library(
         "//agentplane/sandboxes/api",
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
+        "@in_gopkg_evanphx_json_patch_v4//:json-patch_v4",
         "@io_k8s_apimachinery//pkg/api/equality",
         "@io_k8s_apimachinery//pkg/api/errors",
         "@io_k8s_apimachinery//pkg/api/validation",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/fields",
         "@io_k8s_apimachinery//pkg/types",
         "@io_k8s_apimachinery//pkg/util/resourceversion",
         "@io_k8s_apimachinery//pkg/util/validation/field",
@@ -37,6 +40,7 @@ go_test(
     name = "store_integration_test",
     size = "medium",
     srcs = [
+        "client_integration_test.go",
         "integration_testmain_test.go",
         "reader_integration_test.go",
         "store_integration_test.go",
@@ -46,6 +50,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/sandboxes/api",
+        "//agentplane/testing/kubeapiserver",
         "//agentplane/testing/postgres",
         "//agentplane/testing/testscheme",
         "@io_k8s_api//core/v1:core",

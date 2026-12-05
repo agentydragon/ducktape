@@ -601,6 +601,7 @@ use_repo(
     "com_github_yosida95_uritemplate_v3",
     "com_github_zitadel_oidc_v3",
     "dev_dny_code_ssrf",
+    "in_gopkg_evanphx_json_patch_v4",
     "in_gopkg_yaml_v3",
     "in_yaml_go_yaml_v4",
     "io_etcd_go_bbolt",

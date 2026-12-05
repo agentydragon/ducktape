@@ -24,7 +24,8 @@ import (
 // and fail with the same Kubernetes errors, so code written against the API server writes Sandbox rows unchanged. Each
 // write and its notice commit in one transaction.
 //
-// Deviation: a create keeps the caller's UID, which must be set, instead of assigning one.
+// Deviation: a create takes its UID from an anchor, an object the API server creates under the same name, instead of
+// assigning one.
 
 var (
 	sandboxResource = sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource()
@@ -35,22 +36,24 @@ var (
 // optimisticLockMessage is the API server's text for a write against an older resource version.
 const optimisticLockMessage = "the object has been modified; please apply your changes to the latest version and try again"
 
-// Create records a new Sandbox with generation 1, the creation time and no status, and sets sandbox to the record.
-func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+// Create records a new Sandbox with generation 1, the creation time and no status, and sets sandbox to the record. It
+// holds the name while it checks the name is free, validates the Sandbox, calls anchor for its UID and inserts the row,
+// so Unrecorded never runs while a create of that name is under way.
+func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox, anchor func(context.Context) (types.UID, error)) error {
 	if sandbox.ResourceVersion != "" {
 		return apierrors.NewBadRequest("resourceVersion should not be set on objects to be created")
 	}
-	if _, err := uuid.Parse(string(sandbox.UID)); err != nil {
-		return apierrors.NewInvalid(sandboxKind, sandbox.Name, field.ErrorList{
-			field.Invalid(metadataPath.Child("uid"), sandbox.UID, "a recorded Sandbox is created with its UID"),
-		})
-	}
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		var now time.Time
-		if err := tx.QueryRowContext(ctx, `SELECT now()`).Scan(&now); err != nil {
+		name := types.NamespacedName{Namespace: sandbox.Namespace, Name: sandbox.Name}
+		recorded, now, err := holdName(ctx, tx, name)
+		if err != nil {
 			return err
 		}
+		if recorded {
+			return apierrors.NewAlreadyExists(sandboxResource, sandbox.Name)
+		}
 		created := sandbox.DeepCopy()
+		created.UID = ""
 		created.Generation = 1
 		created.CreationTimestamp = metav1.NewTime(now).Rfc3339Copy()
 		created.DeletionTimestamp = nil
@@ -61,6 +64,12 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 		if err := s.validate(ctx, errs, created, nil); err != nil {
 			return err
 		}
+		if created.UID, err = anchor(ctx); err != nil {
+			return err
+		}
+		if _, err := uuid.Parse(string(created.UID)); err != nil {
+			return fmt.Errorf("anchor of Sandbox %s has UID %q: %w", name, created.UID, err)
+		}
 		object, err := record(created)
 		if err != nil {
 			return err
@@ -70,6 +79,7 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 			ON CONFLICT DO NOTHING RETURNING resource_version::text`,
 			created.UID, created.Namespace, created.Name, object).Scan(&created.ResourceVersion)
 		if errors.Is(err, sql.ErrNoRows) {
+			// The mirror writes rows without holding their names.
 			return apierrors.NewAlreadyExists(sandboxResource, created.Name)
 		}
 		if err != nil {
@@ -77,6 +87,17 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 		}
 		*sandbox = *created
 		return postgres.Notify(ctx, tx, Channel, key(created.Namespace, created.Name))
+	})
+}
+
+// Unrecorded calls then if no Sandbox of that name is recorded, holding the name meanwhile so no create records one.
+func (s *Store) Unrecorded(ctx context.Context, name types.NamespacedName, then func(context.Context) error) error {
+	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		recorded, _, err := holdName(ctx, tx, name)
+		if err != nil || recorded {
+			return err
+		}
+		return then(ctx)
 	})
 }
 
@@ -214,6 +235,20 @@ func (s *Store) validate(ctx context.Context, metadataErrs field.ErrorList, sand
 		return apierrors.NewInvalid(sandboxKind, sandbox.Name, errs)
 	}
 	return nil
+}
+
+// holdName takes the transaction's lock on the name and reports whether a Sandbox of that name is recorded, with the
+// transaction's time.
+func holdName(ctx context.Context, tx *sql.Tx, name types.NamespacedName) (bool, time.Time, error) {
+	var recorded bool
+	var now time.Time
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		"sandbox_record "+key(name.Namespace, name.Name)); err != nil {
+		return false, now, err
+	}
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM sandbox_record WHERE namespace = $1 AND name = $2), now()`,
+		name.Namespace, name.Name).Scan(&recorded, &now)
+	return recorded, now, err
 }
 
 // lockRecord reads the named record for update, with the transaction's time.
