@@ -338,9 +338,10 @@ mod tests {
                                 {"local": "second", "name": "Second"}
                             ],
                             "note": "grouped selector"
-                        }],
-                        "anonymous_statements": [{
+                        }, {
                             "match": "console.log(first, second);",
+                            "claim_statement": true,
+                            "exact": true,
                             "comment": "Keep the log with these values",
                             "note": "anonymous source claim"
                         }],
@@ -413,8 +414,10 @@ mod tests {
 
         let asserted_anonymous = subset_with_paths(json!({
             "fresh": {
-                "anonymous_statements": [{
+                "source_matches": [{
                     "match": "invoke(callback);",
+                    "claim_statement": true,
+                    "exact": true,
                     "no_reentry_call": {"callback_arguments": [0]}
                 }]
             }
