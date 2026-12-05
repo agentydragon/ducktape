@@ -549,7 +549,7 @@ Units pinned for `import()` or `import.meta` stay in the original module.
 ### Untouched modules as opaque stand-ins
 
 A dependency that no operation names as its source is not lowered. The
-frontend (`module_io.mjs --summarize-modules`) reports its imports, export
+frontend reports its imports, export
 table, top-level bindings with their `var`/`let`/`const` kinds, hoisted
 function declarations, the imports it reads, and its `import()` and
 `import.meta` uses. Lean builds the module as one opaque unit
@@ -560,8 +560,10 @@ its functions. The move, frame and export checks run unchanged on the program
 that contains it, so the stand-in only needs to stand for the module, not to
 be checked line by line. Publication copies it byte for byte, and the output
 check compares those bytes with the input instead of reparsing it.
-Set `SPLIT_PROOF_STAND_IN_FRONTEND=native` to collect typed summaries with the Lean parser and resolver.
-The default, `acorn`, uses the Node helper. The native resolver refuses direct `eval` in stand-in modules.
+Operations collects typed stand-in summaries in Lean when the source parser is Lean. The native
+resolver refuses direct `eval` in stand-in modules. With `SPLIT_PROOF_JS_FRONTEND=acorn`, summaries
+default to Acorn through the Node helper. Set `SPLIT_PROOF_STAND_IN_FRONTEND=acorn` or
+`SPLIT_PROOF_STAND_IN_FRONTEND=native` to select the summary frontend independently.
 `--lower-all` lowers every module instead.
 
 **Premise (stand-ins).** The JavaScript evaluation of an untouched module,

@@ -185,7 +185,8 @@ def SummaryRead.cancel : SummaryRead → IO Unit
 /-- Summarize requests for opaque stand-ins alongside any full module reads. -/
 def startSummarizeModules (root work : System.FilePath) (requests : Array String) : IO SummaryRead := do
   let native ← match ← IO.getEnv "SPLIT_PROOF_STAND_IN_FRONTEND" with
-    | none | some "acorn" => pure false
+    | none => useNativeFrontend
+    | some "acorn" => pure false
     | some "native" => pure true
     | some value =>
       throw (IO.userError s!"unknown SPLIT_PROOF_STAND_IN_FRONTEND '{value}' (expected acorn or native)")

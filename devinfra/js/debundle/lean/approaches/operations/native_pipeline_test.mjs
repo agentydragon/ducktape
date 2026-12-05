@@ -4,7 +4,7 @@ import { cpSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-test("Operations emits a working split with the Node helper unavailable", () => {
+test("Operations emits a working split with its defaults and the Node helper unavailable", () => {
   const tmp = process.env.TEST_TMPDIR;
   const input = path.join(tmp, "input");
   const output = path.join(tmp, "output");
@@ -14,12 +14,12 @@ test("Operations emits a working split with the Node helper unavailable", () => 
   const env = {
     ...process.env,
     SPLIT_PROOF_MODULE_IO: path.join(tmp, "unavailable-module-io"),
-    SPLIT_PROOF_JS_FRONTEND: "native",
-    SPLIT_PROOF_STAND_IN_FRONTEND: "native",
-    SPLIT_PROOF_OUTPUT_FRONTEND: "native",
-    SPLIT_PROOF_OUTPUT_AUDIT: "0",
   };
+  delete env.SPLIT_PROOF_JS_FRONTEND;
+  delete env.SPLIT_PROOF_STAND_IN_FRONTEND;
+  delete env.SPLIT_PROOF_OUTPUT_FRONTEND;
   delete env.SPLIT_PROOF_OUTPUT_PRINTER;
+  delete env.SPLIT_PROOF_OUTPUT_AUDIT;
   const args = [path.join(input, "entry.mjs"), path.join(input, "operations.json")];
   const stdout = execFileSync(process.env.OPERATIONS_CORE, [...args, output], { encoding: "utf8", env });
   const verdict = JSON.parse(stdout);

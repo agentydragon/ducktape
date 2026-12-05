@@ -47,22 +47,34 @@ test("an unchanged dependency the model cannot lower takes part as an opaque sta
   assert.deepEqual(outputs[0], outputs[1]);
 });
 
-test("the native stand-in frontend refuses direct eval before publication", () => {
+test("Operations refuses direct eval in a stand-in by default and supports Acorn rollback", () => {
   const input = copyInput("stand-in-direct-eval", "stand_in");
   writeFileSync(
     path.join(input, "dependency.mjs"),
     'export const total = 6; export function describe(value) { return eval("value"); }'
   );
   const env = { ...process.env };
+  delete env.SPLIT_PROOF_JS_FRONTEND;
   delete env.SPLIT_PROOF_STAND_IN_FRONTEND;
-  const accepted = split(input, path.join(tmp, "stand-in-eval-default"), "entry.mjs", [], env);
-  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
 
-  const out = path.join(tmp, "stand-in-eval-native");
-  const refused = split(input, out, "entry.mjs", [], { ...env, SPLIT_PROOF_STAND_IN_FRONTEND: "native" });
+  const out = path.join(tmp, "stand-in-eval-default");
+  const refused = split(input, out, "entry.mjs", [], env);
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: scope resolution does not support direct `eval`/);
   assert.equal(existsSync(out), false);
+
+  for (const [flag, label] of [
+    ["SPLIT_PROOF_STAND_IN_FRONTEND", "stand-in"],
+    ["SPLIT_PROOF_JS_FRONTEND", "source"],
+  ]) {
+    const rollback = path.join(tmp, `stand-in-eval-acorn-${label}`);
+    const accepted = split(input, rollback, "entry.mjs", [], { ...env, [flag]: "acorn" });
+    assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+    assert.deepEqual(
+      readFileSync(path.join(rollback, "dependency.mjs")),
+      readFileSync(path.join(input, "dependency.mjs"))
+    );
+  }
 });
 
 test("the native printer terminates a statement whose former separator moved", async () => {
