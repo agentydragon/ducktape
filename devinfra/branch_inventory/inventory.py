@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 from devinfra.branch_inventory.cleanup import GitHubRemote, apply_candidates, preview, validate_plan
 from devinfra.branch_inventory.github import pages, pr_history, run
+from devinfra.branch_inventory.interactive import confirm_selection, edit_selection
 
 
 def patch_equivalent(repo: Path, base: str, sha: str) -> bool:
@@ -128,7 +129,9 @@ def main() -> None:
     parser.add_argument(
         "--output", type=Path, help="JSON preview path (default: stdout); required for the apply ledger"
     )
-    parser.add_argument("--apply", type=Path, help="delete only candidates from this previously reviewed preview")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", type=Path, help="delete only candidates from this previously reviewed preview")
+    mode.add_argument("--interactive", action="store_true", help="review in Git's editor and confirm in this run")
     parser.add_argument(
         "--patch-equivalence", action="store_true", help="also compare individual commits by patch ID (slower)"
     )
@@ -138,6 +141,10 @@ def main() -> None:
         parser.error("--workers must be positive")
     if args.apply and not args.output:
         parser.error("--apply requires --output for the results ledger")
+    if args.interactive and args.output:
+        parser.error("--interactive writes its results ledger automatically; omit --output")
+    if args.interactive and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        parser.error("--interactive requires a terminal for review and confirmation")
     remote_url = run("git", "remote", "get-url", args.remote).strip()
     slug = json.loads(run("gh", "repo", "view", remote_url, "--json", "nameWithOwner"))["nameWithOwner"]
     if args.repo and args.repo.casefold() != slug.casefold():
@@ -191,6 +198,23 @@ def main() -> None:
             check_history=True,
         )
         report["cleanup_candidates"] = preview(report)
+        if args.interactive:
+            selected = edit_selection(report["cleanup_candidates"], run("git", "var", "GIT_EDITOR").strip(), scratch)
+            if selected is None or not confirm_selection(selected):
+                print("Cleanup cancelled; no refs deleted.", file=sys.stderr)
+                return
+            candidates = validate_plan({**report, "cleanup_candidates": selected}, slug, metadata["default_branch"])
+            with tempfile.NamedTemporaryFile(dir=scratch, prefix="cleanup-results-", suffix=".json", delete=False) as f:
+                result_path = Path(f.name)
+            print(f"Cleanup results ledger: {result_path}", file=sys.stderr)
+            ledger = apply_candidates(
+                GitHubRemote(slug, remote_url, repo), metadata["default_branch"], candidates, result_path
+            )
+            counts = Counter(result["status"] for result in ledger["results"])
+            print(f"Cleanup results: {dict(counts)}; ledger: {result_path}", file=sys.stderr)
+            if counts.get("error"):
+                raise SystemExit(1)
+            return
     rendered = json.dumps(report, indent=2) + "\n"
     if args.output:
         args.output.write_text(rendered)

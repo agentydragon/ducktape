@@ -12,11 +12,17 @@ py_library(
 )
 
 py_library(
+    name = "interactive",
+    srcs = ["interactive.py"],
+)
+
+py_library(
     name = "inventory",
     srcs = ["inventory.py"],
     deps = [
         ":cleanup",
         ":github",
+        ":interactive",
     ],
 )
 
@@ -25,6 +31,17 @@ py_binary(
     main_module = "devinfra.branch_inventory.inventory",
     visibility = ["//visibility:public"],
     deps = [":inventory"],
+)
+
+py_test(
+    name = "test_interactive",
+    srcs = ["test_interactive.py"],
+    deps = [
+        ":interactive",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
 )
 
 py_test(

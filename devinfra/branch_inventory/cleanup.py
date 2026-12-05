@@ -113,7 +113,13 @@ class GitHubRemote:
 
 
 def apply_candidates(remote: Any, default: str, candidates: list[dict], output: Path) -> dict:
-    ledger = {"repository": remote.slug, "default_branch": default, "candidate_count": len(candidates), "results": []}
+    ledger = {
+        "repository": remote.slug,
+        "default_branch": default,
+        "candidate_count": len(candidates),
+        "candidates": candidates,
+        "results": [],
+    }
 
     def save() -> None:
         output.write_text(json.dumps(ledger, indent=2) + "\n")
