@@ -45,7 +45,6 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
@@ -61,10 +60,8 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -169,12 +166,11 @@ func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 // WorkloadCredentials. The offered templates are read once, here, so that a missing or unsafe one stops the service
 // rather than failing each create.
 func sandboxExecutors(
-	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration, credentials requester.Requester,
+	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration, credentials requester.Lifecycle,
 ) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
 	var exec sandbox.Exec
 	var kubeClient kubernetes.Interface
-	var records client.Reader
 	for key, group := range groups.Groups() {
 		binding, isSandbox := group.Executor.(catalog.PodBinding)
 		if !isSandbox {
@@ -189,23 +185,8 @@ func sandboxExecutors(
 				return nil, err
 			}
 			exec = sandbox.KubernetesExec(kube, kubeClient)
-			if credentials == nil {
-				scheme := runtime.NewScheme()
-				if err := workloadapi.AddToScheme(scheme); err != nil {
-					return nil, err
-				}
-				// A native credential is read from the API server, without a cache.
-				native, err := client.New(kube, client.Options{Scheme: scheme})
-				if err != nil {
-					return nil, err
-				}
-				records = native
-				if credentials, err = requester.New(native, native); err != nil {
-					return nil, err
-				}
-			}
 		}
-		inventory := sandbox.NewInventory(binding, kubeClient, exec, credentials, records)
+		inventory := sandbox.NewInventory(binding, kubeClient, exec, credentials)
 		if err := inventory.CheckTemplates(ctx); err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
@@ -457,14 +438,11 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err := linkages.RemoveUnconfigured(ctx); err != nil {
 		return fmt.Errorf("removing the linkages of unconfigured MCP servers: %w", err)
 	}
-	var workloadWriter requester.Requester
-	if c.PolicyServiceWorkloadWriter {
-		workloadWriter, err = requester.NewPolicyService(policyClient)
-		if err != nil {
-			return err
-		}
+	registrations, err := requester.NewPolicyService(policyClient)
+	if err != nil {
+		return err
 	}
-	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube, c.argumentPatternBudget(), workloadWriter)
+	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube, c.argumentPatternBudget(), registrations)
 	if err != nil {
 		return err
 	}

@@ -135,6 +135,8 @@ func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identi
 type workloadResolution struct {
 	reader     string
 	namespaces []string
+	// actionBoxes are where the Action Service registers its boxes.
+	actionBoxes []string
 }
 
 func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string, lookup workloadResolution) (identitycache.Peer, identitycache.Peer, identitycache.Peer) {
@@ -162,12 +164,19 @@ func serveConfigured(
 	if objects != nil {
 		environments = policyrpc.KubernetesEnvironments(objects)
 	}
-	service, err := policyrpc.New(namespace, lookup.namespaces, environments, readers, writers, managers, claimOwners, records)
+	workloadNamespaces := slices.Concat(lookup.namespaces, lookup.actionBoxes)
+	slices.Sort(workloadNamespaces)
+	service, err := policyrpc.New(namespace, slices.Compact(workloadNamespaces), environments, readers, writers, managers, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if lookup.reader != "" {
 		if err := service.ConfigureWorkloadResolution(map[string][]string{lookup.reader: lookup.namespaces}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(lookup.actionBoxes) != 0 {
+		if err := service.ConfigureWorkloadWriters(policyrpc.WorkloadWriterNamespaces{Actions: lookup.actionBoxes}); err != nil {
 			t.Fatal(err)
 		}
 	}

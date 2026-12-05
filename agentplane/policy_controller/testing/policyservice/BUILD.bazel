@@ -15,6 +15,7 @@ go_library(
         "//agentplane/identity/auth",
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/resolver",
+        "//agentplane/identity/credentials/testing",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/policy/api/v1alpha1",
@@ -23,6 +24,7 @@ go_library(
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/policy_controller/internal/identitystore",
         "//agentplane/policy_controller/internal/rpc",  # keep
+        "//agentplane/policy_controller/internal/workloadprovisioner",
         "//agentplane/postgres",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/postgres",

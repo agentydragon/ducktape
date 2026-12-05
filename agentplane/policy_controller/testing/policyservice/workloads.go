@@ -9,7 +9,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
+	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
+	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner"
 	"github.com/google/uuid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -63,6 +67,21 @@ func (f *Fixture) SVIDResolver(t *testing.T, namespaces []string, identities res
 		t.Fatal(err)
 	}
 	return svids
+}
+
+// Issuance issues the fixture's registrations in namespace as the Policy Controller's provisioner would, writing
+// Certificates and Secrets through objects, which must read the API server directly; it plays cert-manager with ca.
+func (f *Fixture) Issuance(objects client.Client, ca *transporttesting.CA, namespace string) workloadidentitytesting.Issuance {
+	return workloadidentitytesting.Issuance{
+		Objects: objects, CA: ca, Namespace: namespace,
+		Provision: func(ctx context.Context) error {
+			records, err := policyrpc.OpenPostgresIssuerRecords(ctx, f.records)
+			if err != nil {
+				return err
+			}
+			return workloadprovisioner.ReconcileOnce(ctx, records, []string{namespace}, objects, objects, "test-workload-issuer")
+		},
+	}
 }
 
 // RegisterWorkload stores a new registration with record's metadata and spec, as a requester's request would, then

@@ -60,6 +60,22 @@ func NewWithWorkloadReader(t *testing.T, objects client.WithWatch, namespace, cl
 	return newServedFixture(t, objects, namespace, clientURI, workloadResolution{reader: workloadReaderURI, namespaces: workloadNamespaces})
 }
 
+// NewWithActionBoxes serves the Action Service (peertls.ActionsURI) as NewWithWorkloadReader does, and lets it
+// register its boxes in boxNamespaces, as the Policy Controller's `workload_writer_namespaces.actions` does. With no
+// workloadNamespaces it resolves no workloads.
+func NewWithActionBoxes(t *testing.T, objects client.WithWatch, namespace string, workloadNamespaces, boxNamespaces []string) *Fixture {
+	t.Helper()
+	if len(boxNamespaces) == 0 {
+		t.Fatal("PolicyService Action box writer requires box namespaces")
+	}
+	lookup := workloadResolution{namespaces: slices.Clone(workloadNamespaces), actionBoxes: slices.Clone(boxNamespaces)}
+	if len(workloadNamespaces) != 0 {
+		lookup.reader = peertls.ActionsURI
+	}
+	fixture, _ := newServedFixture(t, objects, namespace, peertls.ActionsURI, lookup)
+	return fixture
+}
+
 func newServedFixture(t *testing.T, objects client.WithWatch, namespace, clientURI string, lookup workloadResolution) (*Fixture, identitycache.Peer) {
 	t.Helper()
 	records, databaseURL := openRecords(t)

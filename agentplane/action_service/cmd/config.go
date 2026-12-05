@@ -30,6 +30,8 @@ const (
 // config holds the required YAML settings plus the explicitly named runtime Secret inputs.
 // DatabaseURL and the Web Push private key are never read from the settings file.
 type config struct {
+	// PolicyServiceWorkloadWriter is ignored: Action box registrations always go through PolicyService. CLEANUP(added
+	// 2026-12-05): remove once the manifests stop setting `policy_service_workload_writer`.
 	PolicyServiceWorkloadWriter bool            `mapstructure:"policy_service_workload_writer"`
 	ServiceReaders              []string        `mapstructure:"service_readers"`
 	OperatorServices            []string        `mapstructure:"operator_services"`

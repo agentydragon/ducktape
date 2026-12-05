@@ -411,11 +411,11 @@ containers; it checks those invariants at startup and again on creation. It also
 defining the `workload-svid` volume or a mount at `/run/agentplane/workload-svid`. The deployed
 offline boxes retain their DNS-only network fence and receive no proxy settings or credentials.
 
-Each box has a `WorkloadCredential` of the box Pod's name, subject the caller, bound to the box's Pod
+Each box has a workload registration in PolicyService of the box Pod's name, subject the caller, bound to the box's Pod
 once it exists. Create waits for the record's unbound credential, starts the
 Pod with that credential's Secret mounted into its egress sidecar alone, and then binds the Pod,
 which accepts that credential ID. A box made from a template without a sidecar mounts nothing.
-The record is the box Pod's controller owner. A ServiceAccount caller is rejected by the Sandbox
+The box Pod's `workload-credential-uid` annotation pins the record. A ServiceAccount caller is rejected by the Sandbox
 executor; a box runs on the group namespace's `default`
 ServiceAccount, and its record names the caller's exact Identity incarnation and has no owner:
 acting as an Identity confers no authority over a box's lifecycle, so the box lives until it is

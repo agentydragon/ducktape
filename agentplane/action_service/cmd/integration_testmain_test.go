@@ -15,7 +15,7 @@ import (
 var integrationDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	// The sandbox group's boxes request WorkloadCredentials, whose issuer writes Certificates.
+	// The sandbox group's boxes wait for credentials, whose provisioner writes Certificates.
 	certificates, err := workloadidentitytesting.CertificateCRD()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
