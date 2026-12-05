@@ -189,23 +189,6 @@ private theorem isModuleReceiver_eq {v : Val} (h : isModuleReceiver v = true) : 
     | rfl
     | contradiction
 
-/-- `List.lookup` on a scope's bindings through a hash map. A linked schedule
-gives every unit of a module the same scope with tens of thousands of bindings. -/
-private structure ScopeIndex where
-  vars : List (Name × Addr)
-  map : Std.HashMap Name Addr
-  exact : ∀ x, map[x]? = vars.lookup x
-
-/-- Reuse the previous unit's index for the same bindings, which consecutive
-units of one module share as one object, so the comparison is by pointer. -/
-private def ScopeIndex.of (vars : List (Name × Addr)) :
-    Option ScopeIndex → {i : ScopeIndex // i.vars = vars}
-  | some i =>
-    match withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) i.vars vars (fun _ => inferInstance) with
-    | isTrue h => ⟨{ i with vars, exact := h ▸ i.exact }, rfl⟩
-    | isFalse _ => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
-  | none => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
-
 private theorem capture_mem {env : Env} {i : ScopeIndex} (hi : i.vars = env.vars)
     (free : List Name) (n : HeapNode) :
     n ∈ (free.filterMap fun x => i.map[x]?.map HeapNode.cell) ++
