@@ -106,6 +106,10 @@ export class EpochWindow extends Listeners {
     if (saved) {
       for (const [key, json] of saved.rows) this.#rows.set(key, fromJson(ThreadEntitySchema, json));
       this.#lowest = saved.lowest === null ? null : BigInt(saved.lowest);
+      // A saved page must still contain its oldest row: the fold never deletes rows within an
+      // epoch. Following only the log from a checkpoint that lost it cannot restore the page.
+      if (this.#lowest !== null && ![...this.#rows.values()].some((row) => row.entityIndex === this.#lowest))
+        throw new Error("Saved thread window is missing its oldest row");
       this.#exhausted = saved.exhausted;
       this.#ready = true;
       this.#state = { ...NO_WINDOW, hasCaughtUp: true };
