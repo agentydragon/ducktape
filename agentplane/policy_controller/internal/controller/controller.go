@@ -25,6 +25,7 @@ import (
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 )
 
 const (
@@ -73,6 +74,8 @@ type Reconciler struct {
 	AccountsNamespace   string
 	Policies            *identitystore.Store
 	PolicySweepInterval time.Duration
+	// Environments tells whether a policy record's Sandbox owner is still recorded.
+	Environments rpc.EnvironmentReader
 }
 
 // native is one binding to keep; a ClusterRoleBinding when Namespace is empty.

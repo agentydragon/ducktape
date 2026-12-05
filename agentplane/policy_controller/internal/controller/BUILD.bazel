@@ -13,8 +13,11 @@ _SRCS = [
 _DEPS = [
     "//agentplane/egress/api/v1alpha1",
     "//agentplane/egress/resources",
+    "//agentplane/environments/v1:environment_service_go_proto",
     "//agentplane/policy/api/v1alpha1",
     "//agentplane/policy_controller/internal/identitystore",
+    "//agentplane/policy_controller/internal/rpc",
+    "//agentplane/proto:identity_go_proto",
     "//agentplane/sandboxes/api",
     "@com_github_google_uuid//:uuid",
     "@io_k8s_api//core/v1:core",
@@ -35,6 +38,8 @@ _DEPS = [
     "@io_k8s_sigs_controller_runtime//pkg/manager",
     "@io_k8s_sigs_controller_runtime//pkg/reconcile",
     "@io_k8s_sigs_controller_runtime//pkg/source",
+    "@org_golang_google_grpc//codes",
+    "@org_golang_google_grpc//status",
 ]
 
 go_library(
@@ -58,8 +63,10 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/egress/api/v1alpha1",
+        "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy_controller/internal/identitystore",
+        "//agentplane/sandboxes/api",
         "//agentplane/testing/kubeapiserver",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
@@ -78,8 +85,12 @@ go_test(
         "@io_k8s_sigs_controller_runtime//pkg/client",
         "@io_k8s_sigs_controller_runtime//pkg/client/fake",
         "@io_k8s_sigs_controller_runtime//pkg/config",
+        "@io_k8s_sigs_controller_runtime//pkg/event",
         "@io_k8s_sigs_controller_runtime//pkg/metrics/server",
         "@io_k8s_sigs_controller_runtime//pkg/reconcile",
         "@io_k8s_sigs_controller_runtime//pkg/webhook",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
     ],
 )
