@@ -5,7 +5,7 @@ import OrderedPlan.Input
 import SplitDeclaratorSchedule
 
 open Lean EsmSplit
-open EsmSplit.Approaches.OrderedPlan EsmSplit.SplitFiles
+open EsmSplit.Approaches.OrderedPlan EsmSplit.ModuleFiles
 
 private def check (sourceName : String) (source outputRoot : System.FilePath) (request : Spec)
     (work : System.FilePath) : IO (CoreJS.Program × CoreJS.Program) := do

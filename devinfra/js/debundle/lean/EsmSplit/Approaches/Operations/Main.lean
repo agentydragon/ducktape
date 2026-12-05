@@ -5,10 +5,10 @@ import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
-import EsmSplit.SplitFiles
+import EsmSplit.ModuleFiles
 
 open Lean (Json)
-open EsmSplit.SplitFiles
+open EsmSplit.ModuleFiles
 
 namespace EsmSplit.Approaches.Operations
 
@@ -126,11 +126,11 @@ private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.Origin
     (program : CoreJS.Program) (restore : String → ESTree.Program → ESTree.Program)
     (pinned : List String := []) (standIns : List CoreJS.Module := []) :
     IO Unit := do
-  let nativePrinter ← match ← IO.getEnv "SPLIT_PROOF_OUTPUT_PRINTER" with
+  let nativePrinter ← match ← IO.getEnv "DEBUNDLE_LEAN_OUTPUT_PRINTER" with
     | none => useNativeFrontend
     | some "node" => pure false
     | some "native" => pure true
-    | some value => throw (IO.userError s!"unknown SPLIT_PROOF_OUTPUT_PRINTER '{value}' (expected node or native)")
+    | some value => throw (IO.userError s!"unknown DEBUNDLE_LEAN_OUTPUT_PRINTER '{value}' (expected node or native)")
   let result ← certifyOutput parts out work false false (preferNative := true) (nativePrinter := nativePrinter)
     fun readback => do
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>

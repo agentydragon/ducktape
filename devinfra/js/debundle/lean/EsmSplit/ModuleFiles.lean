@@ -7,7 +7,7 @@ import EsmSplit.ESTreeUnits
 import EsmSplit.ModulePath
 import NativeJs.Input
 
-namespace EsmSplit.SplitFiles
+namespace EsmSplit.ModuleFiles
 
 open Lean
 
@@ -40,7 +40,7 @@ def startJavascript (flags : Array String) (paths : Array System.FilePath) : IO 
   let cwd ← IO.currentDir
   let args := flags ++ paths.map fun p => (if p.isAbsolute then p else cwd / p).toString
   let (cmd, args) ←
-    match ← IO.getEnv "SPLIT_PROOF_MODULE_IO" with
+    match ← IO.getEnv "DEBUNDLE_LEAN_MODULE_IO" with
     | some "" => throw (IO.userError
         "Node helper unavailable. Use //devinfra/js/debundle/lean:operations_with_node for Acorn or Node modes.")
     | some exe => pure (exe, args)
@@ -77,10 +77,10 @@ def readProgram (path : System.FilePath) : IO ESTree.Program := do
 
 /-- Whether the selected frontend parses raw JavaScript in Lean. -/
 def useNativeFrontend : IO Bool := do
-  match ← IO.getEnv "SPLIT_PROOF_JS_FRONTEND" with
+  match ← IO.getEnv "DEBUNDLE_LEAN_JS_FRONTEND" with
   | none | some "native" => return true
   | some "acorn" => return false
-  | some value => throw (IO.userError s!"unknown SPLIT_PROOF_JS_FRONTEND '{value}' (expected acorn or native)")
+  | some value => throw (IO.userError s!"unknown DEBUNDLE_LEAN_JS_FRONTEND '{value}' (expected acorn or native)")
 
 /-- A parsed module and, when available, the import writes resolved from the same source. -/
 structure ParsedModule where
@@ -186,12 +186,12 @@ def SummaryRead.cancel : SummaryRead → IO Unit
 
 /-- Summarize requests for opaque stand-ins alongside any full module reads. -/
 def startSummarizeModules (root work : System.FilePath) (requests : Array String) : IO SummaryRead := do
-  let native ← match ← IO.getEnv "SPLIT_PROOF_STAND_IN_FRONTEND" with
+  let native ← match ← IO.getEnv "DEBUNDLE_LEAN_STAND_IN_FRONTEND" with
     | none => useNativeFrontend
     | some "acorn" => pure false
     | some "native" => pure true
     | some value =>
-      throw (IO.userError s!"unknown SPLIT_PROOF_STAND_IN_FRONTEND '{value}' (expected acorn or native)")
+      throw (IO.userError s!"unknown DEBUNDLE_LEAN_STAND_IN_FRONTEND '{value}' (expected acorn or native)")
   if native then
     let read _ path := do
       let parsed ← NativeJs.readModule path
@@ -384,14 +384,14 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
       ancestor := if ancestor.isEmpty then segment else ancestor ++ "/" ++ segment
       if routes.contains ancestor then
         throw (IO.userError s!"output module {name} crosses output file {ancestor}")
-  let audit := (← IO.getEnv "SPLIT_PROOF_OUTPUT_AUDIT") == some "1"
+  let audit := (← IO.getEnv "DEBUNDLE_LEAN_OUTPUT_AUDIT") == some "1"
   let native ←
-    match ← IO.getEnv "SPLIT_PROOF_OUTPUT_FRONTEND" with
+    match ← IO.getEnv "DEBUNDLE_LEAN_OUTPUT_FRONTEND" with
     | none => if preferNative && !audit then useNativeFrontend else pure false
     | some "acorn" => pure false
     | some "native" => pure true
     | some value =>
-      throw (IO.userError s!"unknown SPLIT_PROOF_OUTPUT_FRONTEND '{value}' (expected acorn or native)")
+      throw (IO.userError s!"unknown DEBUNDLE_LEAN_OUTPUT_FRONTEND '{value}' (expected acorn or native)")
   -- Only the Node printer or the Acorn verifier needs serialized programs.
   let needsManifests := !native || (!checkOnly && !nativePrinter)
   let manifests ← parts.zipIdx.mapM fun (part, i) => do
@@ -457,4 +457,4 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
       | .error (.noFileOrDirectory ..) => pure ()
       | .error error => throw error
 
-end EsmSplit.SplitFiles
+end EsmSplit.ModuleFiles

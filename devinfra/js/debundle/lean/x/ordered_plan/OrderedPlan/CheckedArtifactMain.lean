@@ -6,7 +6,7 @@ import OrderedPlan.TestSupport.SparseArtifact
 /-! Test-only entry point for the checked construction and real file staging. -/
 
 open Lean (Json toJson)
-open EsmSplit EsmSplit.SplitFiles EsmSplit.Approaches.OrderedPlan
+open EsmSplit EsmSplit.ModuleFiles EsmSplit.Approaches.OrderedPlan
 open CoreJS (Guarantee)
 open TestSupport
 
@@ -19,14 +19,14 @@ private def run (manifestPath out : System.FilePath) (requested : Guarantee) (ch
   unless javascriptSource chunk.sourceFile && (spec.modules.map Prod.fst).all (·.endsWith ".mjs") do
     throw (IO.userError "the fixture requires JavaScript input and .mjs output modules")
   let out ← IO.ofExcept (outputDirectory out)
-  let timings := (← IO.getEnv "SPLIT_PROOF_TIMINGS") == some "1"
+  let timings := (← IO.getEnv "DEBUNDLE_LEAN_TIMINGS") == some "1"
   IO.FS.withTempDir fun work => do
       let input ← readBundle chunk.sourceFile work true timings
       let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes input.program input.source)
       let source ←
         timePhase timings "source_lowering" fun _ =>
             IO.ofExcept (CoreJS.LinkedInput.decodeSingletonSource input.program spec.entry)
-      let sparse := (← IO.getEnv "SPLIT_PROOF_TEST_SPARSE") == some "1"
+      let sparse := (← IO.getEnv "DEBUNDLE_LEAN_TEST_SPARSE") == some "1"
       let (programs, check) : ESTree.Files × (Readback → IO (Except CertificationRefusal Unit)) ←
         if sparse then
           do

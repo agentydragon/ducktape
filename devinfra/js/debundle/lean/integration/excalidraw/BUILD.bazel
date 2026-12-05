@@ -309,10 +309,10 @@ js_test(
     entry_point = "visible_elements_region.mjs",
     env = dict(
         _SPLIT_DIAGNOSTIC_ENV,
+        DEBUNDLE_LEAN_MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
         EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         LINKED_INPUT_CHECKER = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:linked_input_test_runner)",
         MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
-        SPLIT_PROOF_MODULE_IO = "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
         VISIBLE_ELEMENTS_MODEL = "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:visible_elements_model_test_runner)",
     ),
     tags = ["manual"],

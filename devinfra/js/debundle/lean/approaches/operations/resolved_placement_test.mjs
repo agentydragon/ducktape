@@ -17,7 +17,7 @@ function split(name, edit = (p) => p, extra = [], flags = [], frontend) {
   const result = spawnSync(
     process.env.OPERATIONS,
     [...flags, "--placements", file, "--chunk", "main=main.js", ...extra, source, out],
-    { encoding: "utf8", env: frontend ? { ...process.env, SPLIT_PROOF_JS_FRONTEND: frontend } : process.env }
+    { encoding: "utf8", env: frontend ? { ...process.env, DEBUNDLE_LEAN_JS_FRONTEND: frontend } : process.env }
   );
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
