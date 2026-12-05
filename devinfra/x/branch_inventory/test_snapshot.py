@@ -46,7 +46,9 @@ def test_snapshot_isolated_from_local_and_other_runs_and_cleaned_on_error(tmp_pa
             source, "owner/repo", "devel", set(), [], check_patches=False, workers=1, heads_ref=f"{namespace}/heads"
         )
         assert {row["branch"] for row in report["branches"]} == {"devel", "feature/nested"}
-        assert GitHubRemote("owner/repo", str(bare), source, namespace).is_ancestor("devel", sha)
+        remote = GitHubRemote("owner/repo", str(bare), source, namespace)
+        remote.fetch_default("devel")
+        assert remote.is_ancestor(sha)
         with fetched_refs(source, str(bare)) as other:
             assert namespace != other
             assert git(source, "rev-parse", f"{namespace}/heads/devel") == sha

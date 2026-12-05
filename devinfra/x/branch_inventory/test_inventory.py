@@ -22,6 +22,9 @@ def test_default_is_interactive_and_preview_is_explicit(monkeypatch: pytest.Monk
     assert not parse_args(["--preview"]).interactive
     assert not parse_args(["--output", "preview.json"]).interactive
     assert not parse_args(["--apply", "preview.json", "--output", "results.json"]).interactive
+    assert parse_args(["--preview"]).batch_size == 50
+    with pytest.raises(SystemExit, match="2"):
+        parse_args(["--preview", "--batch-size", "51"])
 
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     with pytest.raises(SystemExit, match="2"):
