@@ -26,7 +26,6 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -34,10 +33,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const (
@@ -51,29 +49,12 @@ const (
 	}}`
 )
 
-var (
-	server     *kubeapiserver.Server
-	kube       client.Client
-	namespaces atomic.Int32
-)
+var namespaces atomic.Int32
 
-// TestMain runs one API server for every test; each test works in a namespace of its own. No controller runs, so a
-// launched Sandbox never starts and nothing is garbage-collected.
+// TestMain runs PostgreSQL for PolicyService and the Sandbox records; each test works in a namespace of its own. No
+// controller runs, so a launched Sandbox never starts.
 func TestMain(m *testing.M) {
-	os.Exit(policyservice.RunTests(func() int {
-		return kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
-			server = started
-			scheme := runtime.NewScheme()
-			for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme, corev1.AddToScheme} {
-				if err := add(scheme); err != nil {
-					return err
-				}
-			}
-			var err error
-			kube, err = client.New(started.Config, client.Options{Scheme: scheme})
-			return err
-		})
-	}))
+	os.Exit(servicetest.RunTests(func() int { return policyservice.RunTests(m.Run) }))
 }
 
 // fixture is a namespace holding the default and an extra PolicySet, an Executor launching there, and the
@@ -84,6 +65,8 @@ type fixture struct {
 	dispatcher *recordingDispatcher
 	history    *fakeHistory
 	executor   *Executor
+	// records are the Sandboxes EnvironmentService launched.
+	records servicetest.Records
 	// identities is PolicyService over namespace; Identities exist only through it, and tests read them with
 	// getIdentity.
 	identities *policyservice.Fixture
@@ -93,16 +76,14 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	namespace := fmt.Sprintf("orchestration-test-%d", namespaces.Add(1))
-	ctx := t.Context()
-	if _, err := server.Clientset.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}, metav1.CreateOptions{}); err != nil {
-		t.Fatal(err)
-	}
 	dispatcher := &recordingDispatcher{openings: map[string]*dispatcherpb.Session{}}
 	history := &fakeHistory{summaries: map[string]*historypb.SessionSummary{}}
-	objects, err := client.NewWithWatch(server.Config, client.Options{Scheme: kube.Scheme()})
-	if err != nil {
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
+	// Launches read Sandbox records and their Identities only; no Pod or ServiceAccount exists here.
+	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	identities := policyservice.New(t, objects, namespace, peertls.ActionsURI)
 	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
 		identities.SeedDatabasePolicySet(t, name, policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
@@ -110,7 +91,8 @@ func newFixture(t *testing.T) fixture {
 		}}})
 	}
 	policy := identities.Policy()
-	environment := servicetest.Launcher(t, namespace, objects, identities)
+	records := servicetest.NewRecords(t)
+	environment := servicetest.Launcher(t, namespace, objects, identities, records)
 	executor, err := NewExecutor(testGroup, catalog.OrchestrationBinding{
 		Description: "test orchestration", Namespace: namespace,
 		Presets: json.RawMessage(testPresets),
@@ -122,9 +104,19 @@ func newFixture(t *testing.T) fixture {
 	}
 	return fixture{
 		namespace: namespace, caller: store.ServiceAccount{Namespace: namespace, Name: "test-caller"},
-		dispatcher: dispatcher, history: history, executor: executor,
+		dispatcher: dispatcher, history: history, executor: executor, records: records,
 		identities: identities, policy: policy,
 	}
+}
+
+// sandbox reads the record of the fixture's Sandbox name, which must exist.
+func (f fixture) sandbox(t *testing.T, name string) *sandboxapi.Sandbox {
+	t.Helper()
+	sandbox, found := f.records.Get(t, types.NamespacedName{Namespace: f.namespace, Name: name})
+	if !found {
+		t.Fatalf("Sandbox %s has no record", name)
+	}
+	return sandbox
 }
 
 // serve starts the registered in-memory services and returns a ready connection.
