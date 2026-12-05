@@ -53,6 +53,30 @@ def Obj.nodes (o : Obj) : List HeapNode :=
     o.code.toList.flatMap Code.nodes ++
     o.promise.toList.flatMap PromiseSlot.nodes
 
+/-- Test capture cells in place. Opaque hoists often share long capture lists. -/
+private def Code.allNodes (code : Code) (p : HeapNode → Bool) : Bool :=
+  match code with
+  | .opaque _ _ cells _ => cells.all fun cell => cell.all fun a => p (.cell a)
+  | code => code.nodes.all p
+
+private theorem Code.allNodes_eq (code : Code) (p : HeapNode → Bool) :
+    code.allNodes p = code.nodes.all p := by
+  cases code <;> simp [Code.allNodes, Code.nodes]
+  case «opaque» _ _ cells _ =>
+    apply congrArg (List.all cells)
+    funext cell
+    cases cell <;> rfl
+
+private def Obj.allNodes (o : Obj) (p : HeapNode → Bool) : Bool :=
+  o.proto.toList.all (p ∘ HeapNode.obj) &&
+    o.props.all (fun prop => prop.2.nodes.all p) &&
+    o.code.toList.all (fun code => code.allNodes p) &&
+    o.promise.toList.all (fun slot => slot.nodes.all p)
+
+private theorem Obj.allNodes_eq (o : Obj) (p : HeapNode → Bool) :
+    o.allNodes p = o.nodes.all p := by
+  simp [Obj.allNodes, Obj.nodes, Code.allNodes_eq, Bool.and_assoc]
+
 def Binding.nodes (b : Binding) : List HeapNode :=
   b.value.toList.flatMap Val.nodes
 
@@ -122,6 +146,18 @@ def accessOk (s : State W) (cells : List (Option Addr)) (allowed : HeapNode → 
     rowsClosed s.heap .obj Obj.nodes allowed &&
     rowsClosed s.cells .cell Binding.nodes allowed
 
+private def accessOkFused (s : State W) (cells : List (Option Addr)) (allowed : HeapNode → Bool) :
+    Bool :=
+  s.world.handed.all (fun a => allowed (.obj a)) &&
+    cells.all (fun cell => cell.all (fun a => allowed (.cell a))) &&
+    rowsCheck s.heap (fun a obj => !allowed (.obj a) || obj.allNodes allowed) &&
+    rowsClosed s.cells .cell Binding.nodes allowed
+
+@[csimp]
+private theorem accessOk_eq_fused : @accessOk = @accessOkFused := by
+  funext w s cells allowed
+  simp [accessOk, accessOkFused, rowsClosed, Obj.allNodes_eq]
+
 theorem accessOk_sound {s : State W} {cells allowed} (ok : accessOk s cells allowed = true) :
     Access cells (fun n => allowed n = true) s := by
   simp only [accessOk, Bool.and_eq_true] at ok
@@ -140,29 +176,53 @@ structure IncomingRegions (s : State W) where
   complete : ∀ {src dst}, Edge s src dst →
     src.addr.region ∈ incoming.getD dst.addr.region {}
 
-private def addRegions (rows : Array (Array α)) (edges : α → List HeapNode)
+private def objectTargets (targets : Std.HashSet Nat) (o : Obj) : Std.HashSet Nat := Id.run do
+  let mut targets := targets
+  if let some proto := o.proto then
+    targets := targets.insert proto.region
+  for (_, p) in o.props do
+    for node in p.nodes do
+      targets := targets.insert node.addr.region
+  if let some code := o.code then
+    match code with
+    | .opaque _ _ cells _ =>
+      for cell in cells do
+        if let some addr := cell then
+          targets := targets.insert addr.region
+    | code =>
+      for node in code.nodes do
+        targets := targets.insert node.addr.region
+  if let some slot := o.promise then
+    for node in slot.nodes do
+      targets := targets.insert node.addr.region
+  return targets
+
+private def addRegions (rows : Array (Array α)) (collect : Std.HashSet Nat → α → Std.HashSet Nat)
     (incoming : Std.HashMap Nat (Std.HashSet Nat)) : Std.HashMap Nat (Std.HashSet Nat) := Id.run do
   let mut incoming := incoming
   for (row, src) in rows.zipIdx do
     let mut targets : Std.HashSet Nat := {}
     for item in row do
-      for node in edges item do
-        targets := targets.insert node.addr.region
+      targets := collect targets item
     for dst in targets do
       incoming := incoming.insert dst ((incoming.getD dst {}).insert src)
   return incoming
 
 def IncomingRegions.prepare? (s : State W) : Option (IncomingRegions s) := do
-  let incoming := addRegions s.cells Binding.nodes (addRegions s.heap Obj.nodes {})
-  let valid (src : Addr) (edges : List HeapNode) :=
-    edges.all fun dst => (incoming.getD dst.addr.region {}).contains src.region
-  if objects : rowsCheck s.heap (fun a o => valid a o.nodes) = true then
-    if bindings : rowsCheck s.cells (fun a b => valid a b.nodes) = true then
+  let collectBinding := fun targets (b : Binding) =>
+    b.nodes.foldl (fun targets node => targets.insert node.addr.region) targets
+  let incoming := addRegions s.cells collectBinding (addRegions s.heap objectTargets {})
+  let valid (src : Addr) (dst : HeapNode) :=
+    (incoming.getD dst.addr.region {}).contains src.region
+  if objects : rowsCheck s.heap (fun a o => o.allNodes (valid a)) = true then
+    if bindings : rowsCheck s.cells (fun a b => b.nodes.all (valid a)) = true then
       return ⟨incoming, by
         intro src dst edge
         cases edge with
-        | obj found mem =>
-          exact List.all_eq_true.mp (rowsCheck_entry objects found) _ mem
+        | @obj a o dst found mem =>
+          have ok : o.allNodes (valid a) = true := rowsCheck_entry objects found
+          rw [Obj.allNodes_eq] at ok
+          exact List.all_eq_true.mp ok dst mem
         | cell found mem =>
           exact List.all_eq_true.mp (rowsCheck_entry bindings found) _ mem⟩
   none
