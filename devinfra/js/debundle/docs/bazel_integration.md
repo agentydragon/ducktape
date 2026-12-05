@@ -236,13 +236,13 @@ at the valid roots in the relocated input tree.
 
 ## Integration boundary
 
-Corpus integrations use `pipeline.bzl`'s explicit `debundle_analysis` and
-`debundle_apply` rules, `debundle_cli.bzl`, the public
-`:runner`, `:debundler`, `:analyzer`, and `:projector` label flags, or the public CLI
-executables.
-`README.md`, `SPEC.md`, and `perf_wrapper.sh` are exported resources.
+Corpus integrations use `rust_pipeline/pipeline.bzl`'s explicit `debundle_analysis` and
+`debundle_apply` rules, `rust_pipeline/debundle_cli.bzl`, the public
+`rust_pipeline:{runner,debundler,analyzer,projector}` label flags, or the public CLI
+executables. `resolver/placement.bzl` holds `debundle_resolve_placement(s)`.
+`README.md`, `SPEC.md`, and `rust_pipeline/perf_wrapper.sh` are exported resources.
 
-The Rust libraries in the root BUILD are internal to this subtree (including
+The Rust libraries in the `rust_pipeline` BUILD are internal to this subtree (including
 `e2e/`). They are dependency boundaries, not a supported Rust SDK. A corpus
 should not import selector, graph, or lowering internals to duplicate part of
 `debundle-run`; extend the CLI or pipeline rule when an integration needs a new
