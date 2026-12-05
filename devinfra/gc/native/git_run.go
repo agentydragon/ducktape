@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"golang.org/x/sync/errgroup"
@@ -64,12 +63,12 @@ func findWorktree(
 	if reason := use.blocks(tree); reason != "" {
 		return result(keep, reason)
 	}
-	_, err := os.Lstat(tree.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return result(candidate, "worktree directory is absent")
-	}
-	if err := checkWorktreePath(tree.path); err != nil {
+	exists, err := checkWorktreePath(tree.path)
+	if err != nil {
 		return result(review, err.Error())
+	}
+	if !exists {
+		return result(candidate, "worktree directory is absent")
 	}
 	top, err := gitOutput(gitCommand(ctx, tree.path, "rev-parse", "--show-toplevel"))
 	if err != nil || strings.TrimSuffix(top, "\n") != tree.path {
@@ -86,6 +85,13 @@ func findWorktree(
 		return result(keep, fmt.Sprintf("PR #%d is open", number))
 	}
 	if reason := repo.landed(ctx, tree.tip, prs); reason != "" {
+		flagged, err := hasWorktreeIndexFlags(ctx, tree.path)
+		if err != nil {
+			return result(review, err.Error())
+		}
+		if flagged {
+			return result(keep, worktreeIndexFlagsReason)
+		}
 		return result(candidate, reason)
 	}
 	return result(review, "worktree tip is not proven to have landed")

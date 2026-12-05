@@ -271,19 +271,40 @@ func (r gitRepository) defaultUnchanged(ctx context.Context) bool {
 	return err == nil && fresh.defaultRef == r.defaultRef && fresh.mainTip == r.mainTip
 }
 
-func checkWorktreePath(path string) error {
+func checkWorktreePath(path string) (exists bool, err error) {
 	stat, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil // Git can remove the stale registration.
+		return false, nil // Git can remove the stale registration.
 	}
 	if err != nil || !stat.IsDir() {
-		return errors.New("worktree path is not an accessible directory")
+		return false, errors.New("worktree path is not an accessible directory")
 	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil || resolved != path {
-		return errors.New("worktree path changed or uses a symlink")
+		return false, errors.New("worktree path changed or uses a symlink")
 	}
-	return nil
+	return true, nil
+}
+
+const worktreeIndexFlagsReason = "worktree has assume-unchanged or skip-worktree index entries"
+
+func hasWorktreeIndexFlags(ctx context.Context, path string) (bool, error) {
+	entries, err := gitOutput(gitCommand(ctx, path, "ls-files", "-v", "-z"))
+	if err != nil {
+		return false, fmt.Errorf("cannot inspect worktree index flags: %w", err)
+	}
+	// TODO: If these flags occur in worktrees we want to prune, consider
+	// checking the flagged paths directly for edits hidden from git status.
+	for entry := range strings.SplitSeq(entries, "\x00") {
+		if entry == "" {
+			continue
+		}
+		tag := entry[0]
+		if tag == 'S' || ('a' <= tag && tag <= 'z') {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (r gitRepository) removeWorktree(ctx context.Context, tree gitWorktree) error {
@@ -303,8 +324,18 @@ func (r gitRepository) removeWorktree(ctx context.Context, tree gitWorktree) err
 			if reason := use.blocks(fresh); reason != "" {
 				return gitSkip(reason)
 			}
-			if err := checkWorktreePath(tree.path); err != nil {
+			exists, err := checkWorktreePath(tree.path)
+			if err != nil {
 				return gitSkip(err.Error())
+			}
+			if exists {
+				flagged, err := hasWorktreeIndexFlags(ctx, tree.path)
+				if err != nil {
+					return err
+				}
+				if flagged {
+					return gitSkip(worktreeIndexFlagsReason)
+				}
 			}
 			return r.change(ctx, "worktree", "remove", "--", tree.path)
 		}
