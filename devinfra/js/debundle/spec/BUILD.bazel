@@ -10,6 +10,7 @@ rust_library(
         "annotations.rs",
         "input_contracts.rs",
         "member_selectors.rs",
+        "module_yaml.rs",
         "spec.rs",
         "vendor_marks.rs",
     ],

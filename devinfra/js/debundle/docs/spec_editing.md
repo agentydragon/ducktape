@@ -261,8 +261,8 @@ bundled output. Reliable signals:
 2. The second argument is `<Class>.prototype` where `<Class>` is a
    binding the spec already owns.
 
-When both hold, the statement belongs in `<Class>`'s module via
-`anonymous_statements:` — the chunker just happened to place it separately.
+When both hold, the statement belongs in `<Class>`'s module via a
+`claim_statement` entry — the chunker just happened to place it separately.
 The source and graph support this reviewed ownership decision.
 
 ### Adjacent-ordinal singletons referencing each other
@@ -290,22 +290,22 @@ named home.
 a one-liner. Its only non-`asset_map` neighbor is the module that
 mounts `<X />`. Move `X` into that consumer's YAML.
 
-### Commenting `anonymous_statements:` entries
+### Commenting anonymous statements
 
-Each `anonymous_statements:` entry can carry the `comment:` and `note:` fields
-described below. The materializer resolves `source_match` and emits the comment
+Each `claim_statement` entry can carry the `comment:` and `note:` fields
+described below. The materializer resolves its template and emits the comment
 above the matched statement. Graph-backed CLI checks resolve the same selector
 against source and map the matched statement back to the dependency graph, so the
 spec stays selector-based.
 
 ```yaml
-anonymous_statements:
-  - source_match:
-      match: "Foo.prototype.bar = true;"
+source_matches:
+  - match: "Foo.prototype.bar = true;"
+    claim_statement: true
     comment: |
       Enables Foo.bar before consumers import Foo.
-  - source_match:
-      match: "registerFoo(foo);"
+  - match: "registerFoo(foo);"
+    claim_statement: true
     note: "uncertain: looks like a registration side effect"
 ```
 
@@ -315,8 +315,8 @@ anonymous_statements:
 debundle modules merge --target <T> <source1> [<source2> ...]
 ```
 
-Splices `members:`, `source_matches:`, `annotations:`, and
-`anonymous_statements:` from each source YAML into `<T>`; creates `<T>` if
+Splices `members:`, `source_matches:` (anonymous statements after the
+target's) and `annotations:` from each source YAML into `<T>`; creates `<T>` if
 needed, then deletes the source YAML files.
 Module-file args may include or omit `.yaml`, so `runtime/plugins`
 and `runtime/plugins.yaml` name the same module file.
@@ -339,7 +339,7 @@ for what the edit gate checks. Run `debundle-run` to validate reconstruction.
 
 ## Comments and notes
 
-Module YAMLs, binding annotations, and `anonymous_statements:` entries accept
+Module YAMLs, binding annotations, and `claim_statement` entries accept
 optional `comment:` and `note:` strings; the config's `host_behavior` block
 accepts `note:` only, for the audited executable's identity (<../SPEC.md> § Host
 behavior). `comment:` survives rebuilds and emits
@@ -367,7 +367,7 @@ note. For binding moves and automatic cleanup of drained sources, see the
 ### Workflow: authoring `comment:` fields
 
 Module YAMLs and binding annotations use the same fields as
-`anonymous_statements:` entries:
+`claim_statement` entries:
 
 ```yaml
 # Module YAML

@@ -1,7 +1,7 @@
 ---
 name: debundle_stabilize
 description: >-
-  Author forward-compatible `source_match` selectors for a debundle spec,
+  Author forward-compatible `source_matches[]` selectors for a debundle spec,
   replacing fragile minified-name pins with structural anchors tied to each
   entity's purpose. Not for renaming symbols (debundle_mint_names) or moving
   module boundaries (debundle_architect).

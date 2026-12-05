@@ -27,8 +27,8 @@ For an ownership-subset run, `graph_summary.json` and `modules.json` include
 objects. The two optional include lists are independent: a missing `bindings`
 field retains every named claim and `[]` retains none; a missing
 `anonymous_statements` field retains every authored anonymous claim and `[]`
-retains none. Anonymous selector indices refer to the original module's
-`anonymous_statements` list, before source resolution. An empty
+retains none. Anonymous selector indices count the original module's
+`claim_statement` entries, before source resolution. An empty
 `ownership_subset` array means no explicit module was selected. This records the
 requested ownership selection, while final module contents show any bindings
 co-located by ordinary placement rules.

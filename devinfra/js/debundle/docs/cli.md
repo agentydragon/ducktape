@@ -671,8 +671,8 @@ selected module, using the module's authored readable member/export names:
 
 Omitting `bindings` retains all named claims in that module; an empty list
 retains none. Add an independent `anonymous_statements` include list to select
-zero-based indices in the module's authored `anonymous_statements` selector
-list:
+anonymous statements by zero-based index: their order among the module's
+`claim_statement` entries:
 
 ```json
 { "modules": [{ "chunk": "app", "module": "features/view", "bindings": [], "anonymous_statements": [1] }] }
@@ -1150,9 +1150,9 @@ refactors whose intermediate states would be invalid can land in one shot:
    resolved identity; contradictory moves for one member are rejected,
    duplicates collapse with a stderr warning.
 2. Compute the post-batch spec in memory — parsed through the same claims
-   model `debundle-run` loads, so `members:`, `source_matches:`,
-   `annotations:`, and `anonymous_statements:` in every module stay
-   claimed. Moving a `source_matches[].bindings[]` entry carries its
+   model `debundle-run` loads, so `members:`, `source_matches:` (binding
+   claims and `claim_statement` entries) and `annotations:` in every module
+   stay claimed. Moving a `source_matches[].bindings[]` entry carries its
    structural template and claim note. Selecting only some bindings from a
    claim splits the claim; move atomic siblings together in one batch when
    the gate reports that a single move would split their source statement.
@@ -1278,7 +1278,7 @@ claims and several destinations in one batch. Both preview and write require
 the current graph, modules tree and source context and perform the same checks. `--assignments -` reads stdin.
 
 Residual declarations receive proven structural `source_matches`; anonymous
-units receive proven `anonymous_statements` selectors. An ambiguous selector is
+units receive proven `claim_statement` entries. An ambiguous selector is
 a realization failure even when the graph assignment passed. Existing selectors
 and binding/statement metadata move intact. Module notes/comments remain with
 their owner, and this mode keeps empty authored owners so its module order agrees

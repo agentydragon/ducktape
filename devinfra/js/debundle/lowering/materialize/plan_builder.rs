@@ -97,7 +97,7 @@ pub(super) struct ExplicitRequestContext<'a> {
 pub(super) struct ChunkPlanBuilder {
     /// Per-source-body-index → `module_plans` index, for anonymous
     /// (non-declared) top-level statements claimed by spec
-    /// `anonymous_statements` entries.
+    /// `claim_statement` entries.
     whole_statement_assignment: BTreeMap<StatementId, usize>,
     /// The plans being constructed, in append order. Final indices
     /// stable: binding destinations and `whole_statement_assignment`

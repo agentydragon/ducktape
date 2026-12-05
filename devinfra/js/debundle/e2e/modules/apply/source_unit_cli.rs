@@ -246,7 +246,6 @@ fn moves_member_source_match_group_and_anonymous_claim_with_metadata() {
             .is_none_or(|claims| claims.as_sequence().is_some_and(Vec::is_empty)),
         "source-match claims remained in the original module: {home:#?}"
     );
-    assert!(home.get("anonymous_statements").is_none());
 
     let alpha_doc: serde_yaml::Value =
         serde_yaml::from_slice(&fs::read(fixture.modules.join("values/alpha.yaml")).unwrap())
@@ -297,11 +296,9 @@ fn moves_member_source_match_group_and_anonymous_claim_with_metadata() {
     let log_doc: serde_yaml::Value =
         serde_yaml::from_slice(&fs::read(fixture.modules.join("effects/log.yaml")).unwrap())
             .unwrap();
-    assert_eq!(log_doc["anonymous_statements"][0]["note"], "log provenance");
-    assert_eq!(
-        log_doc["anonymous_statements"][0]["comment"],
-        "Log all values"
-    );
+    assert_eq!(log_doc["source_matches"][0]["claim_statement"], true);
+    assert_eq!(log_doc["source_matches"][0]["note"], "log provenance");
+    assert_eq!(log_doc["source_matches"][0]["comment"], "Log all values");
     fixture.assert_runs("1 2 3\n");
 }
 

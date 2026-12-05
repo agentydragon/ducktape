@@ -3,17 +3,17 @@
 //! Powers `debundle spec selector-debt`. A spec author targets minified
 //! top-level statements two ways: by **name** (`selector.binding.name`,
 //! cheap but unstable — a rebuild can reassign the token) or by
-//! **structure** (`selector.source_match`, robust but verbose and prone
-//! to copy-paste). This report surfaces the debt that accrues from the
+//! **structure** (`source_matches[]` templates, robust but verbose and
+//! prone to copy-paste). This report surfaces the debt that accrues from the
 //! cheap path, so authors can see what rests on fragile name-only
 //! selection and which structural selectors have been copied:
 //!
 //! - **name-only selectors**, scored by how minified the bound name
 //!   looks (`minified_score`). Short / vowel-poor tokens rank highest
 //!   because they are the most likely to move under a rebuild.
+//! - **`exact: true` statements**, whose identifiers pin minified names.
 //! - **repeated `source_match` bodies** — identical structural selector
-//!   text reused across members / anonymous statements / canonical
-//!   `source_matches[]` claims.
+//!   text reused across `source_matches[]` entries.
 //!
 //! By default this reads only the on-disk modules tree (same walk as
 //! `spec stats` / `modules list`). With [`SourceAwareSelectorDebtConfig`],
@@ -112,6 +112,16 @@ pub struct NameOnlyModuleGroup {
     pub max_minified_score: u8,
 }
 
+/// An anonymous statement pinned by `exact: true`: its identifiers must equal
+/// the chunk's, so it is a minified-name pin like a name-only member.
+#[derive(Debug, Clone, Serialize)]
+pub struct ExactStatement {
+    pub module: String,
+    /// Its anonymous-statement index (order among `claim_statement` entries).
+    pub index: usize,
+    pub match_source: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SourceMatchOccurrence {
     pub module: String,
@@ -175,6 +185,7 @@ pub struct SourceAwareBindingGroupSuggestion {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct SelectorDebtSummary {
     pub name_only_total: usize,
+    pub exact_statement_total: usize,
     /// Name-only selectors scoring `>= FRAGILE_THRESHOLD`.
     pub name_only_fragile: usize,
     /// Every `source_match` occurrence (repeated or not).
@@ -202,6 +213,8 @@ pub struct SelectorDebtReport {
     /// Every name-only (`selector.binding`) selector, sorted most
     /// rebuild-fragile first.
     pub name_only: Vec<NameOnlySelector>,
+    /// Every `exact: true` anonymous statement, in module order.
+    pub exact_statements: Vec<ExactStatement>,
     /// `source_match` bodies that appear two or more times, sorted by
     /// occurrence count (descending).
     pub repeated_source_match: Vec<RepeatedSourceMatch>,
@@ -365,6 +378,7 @@ struct DebtTally<'a> {
     runtime_module: Option<&'a SwcModule>,
     runtime_debt: std::cell::OnceCell<source_match_diagnostics::SourceMatchDebtRuntime<'a>>,
     name_only: Vec<NameOnlySelector>,
+    exact_statements: Vec<ExactStatement>,
     // normalized body -> every occurrence of it.
     by_normalized: BTreeMap<String, Vec<SourceMatchOccurrence>>,
     source_match_total: usize,
@@ -385,6 +399,7 @@ impl<'a> DebtTally<'a> {
             runtime_module,
             runtime_debt: std::cell::OnceCell::new(),
             name_only: Vec::new(),
+            exact_statements: Vec::new(),
             by_normalized: BTreeMap::new(),
             source_match_total: 0,
             source_aware_checked: 0,
@@ -476,10 +491,17 @@ impl<'a> DebtTally<'a> {
         module_path: &str,
         module: &ModuleFile,
     ) -> Result<()> {
-        for statement in &module.anonymous_statements {
+        for (index, statement) in module.anonymous_statements.iter().enumerate() {
             let selector = statement
                 .selector()
                 .with_context(|| format!("module {module_path}: anonymous statement selector"))?;
+            if let Some(match_source) = &statement.match_source {
+                self.exact_statements.push(ExactStatement {
+                    module: module_path.to_owned(),
+                    index,
+                    match_source: match_source.clone(),
+                });
+            }
             self.source_match_total += 1;
             let exact_body_indices =
                 self.source_aware_debt(module_path, SelectorSite::AnonymousStatement, &selector)?;
@@ -520,6 +542,7 @@ impl<'a> DebtTally<'a> {
 
         let summary = SelectorDebtSummary {
             name_only_total: name_only.len(),
+            exact_statement_total: self.exact_statements.len(),
             name_only_fragile: name_only
                 .iter()
                 .filter(|n| n.minified_score >= FRAGILE_THRESHOLD)
@@ -536,6 +559,7 @@ impl<'a> DebtTally<'a> {
 
         SelectorDebtReport {
             name_only,
+            exact_statements: self.exact_statements,
             repeated_source_match,
             source_aware_near_ambiguous: self.source_aware_near_ambiguous,
             source_aware_repeated_exact,

@@ -624,8 +624,8 @@ pub fn parse_batch_json(text: &str) -> Result<Vec<Move>> {
 ///   * Destination modules are auto-created.
 ///   * Only modules that were sources of a move in THIS batch are
 ///     swept after draining, and only when they have no module-level
-///     `comment:` or `note:`, no remaining `source_matches:`, `annotations:`, or
-///     `anonymous_statements:`.
+///     `comment:` or `note:`, no remaining `source_matches:` or
+///     `annotations:`.
 ///   * [`Gate::Run`] runs the unified realizability gate
 ///     ([`Gate::check`]) against the
 ///     in-memory post-batch spec; cycle or atom-split rejections
@@ -994,8 +994,8 @@ fn member_selector_binding_name(member: &Member) -> Option<String> {
 /// auto-delete. Only modules that were sources of the current batch
 /// are considered — a pre-existing empty module shell is not this
 /// command's business — and a drained source survives when it still
-/// carries a module-level `comment:` or `note:`, `source_matches:`, `annotations:`,
-/// or `anonymous_statements:` (all of which are spec content the sweep must
+/// carries a module-level `comment:` or `note:`, `source_matches:` or
+/// `annotations:` (all of which are spec content the sweep must
 /// not destroy).
 pub fn drained_source_modules(
     docs: &ModuleDocs,
@@ -1174,8 +1174,8 @@ pub struct UnassignOutcome {
 
 /// Remove one or more bindings from their current modules as one validated batch.
 /// Source modules drained of members are deleted unless they carry a
-/// module-level `comment:` or `note:`, remaining `source_matches:`, `annotations:`,
-/// or `anonymous_statements:` — same drain rule as
+/// module-level `comment:` or `note:`, remaining `source_matches:` or
+/// `annotations:` — same drain rule as
 /// `run_bindings_assign`.
 ///
 /// After unassign, the bindings fall through to residual (the default

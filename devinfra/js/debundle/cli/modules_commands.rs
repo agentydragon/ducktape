@@ -163,8 +163,8 @@ enum ModulesNsCommand {
     Comment(ModuleCommentArgs),
     /// Splice source module YAMLs into a target YAML and delete the sources.
     ///
-    /// Concatenates `members:`, `source_matches:`, `annotations:`, and
-    /// `anonymous_statements:` into the target (created if needed);
+    /// Concatenates `members:`, `source_matches:` and `annotations:` into
+    /// the target (created if needed);
     /// source `comment:` fields concatenate into the target's with a
     /// `--- from <source>:` divider, and `merged from: <sources>`
     /// provenance lands in the target's `note:`. Validates the
@@ -175,8 +175,8 @@ enum ModulesNsCommand {
     Merge(Box<MergeArgs>),
     /// Delete one or more module YAML files. Refuses non-empty modules unless `--force`.
     ///
-    /// "Non-empty" means any `members:`, `source_matches:`,
-    /// `annotations:`, or `anonymous_statements:`. Multiple paths delete
+    /// "Non-empty" means any `members:`, `source_matches:` or
+    /// `annotations:`. Multiple paths delete
     /// atomically: every path is validated up front; if any check fails,
     /// nothing is deleted. Every deletion checks the final owner universe
     /// and import priority, including empty owners (requires `--graph`
@@ -761,10 +761,9 @@ struct ModulesListArgs {
     pub modules_root: PathBuf,
 
     /// Restrict to truly empty modules — no `members:`,
-    /// `source_matches:`, `annotations:`, or `anonymous_statements:` —
-    /// matching `modules delete`'s default-deletable predicate. A
-    /// module with only `source_matches:`, `annotations:`, or
-    /// `anonymous_statements:` is not empty and isn't reported.
+    /// `source_matches:` or `annotations:` — matching `modules delete`'s
+    /// default-deletable predicate. A module with only `source_matches:`
+    /// or `annotations:` is not empty and isn't reported.
     #[arg(long)]
     pub empty: bool,
 
@@ -800,7 +799,7 @@ struct ModulesListArgs {
 struct ModuleListEntry {
     pub path: String,
     pub member_count: usize,
-    /// Count of `anonymous_statements:` entries — side-effecting
+    /// Count of `claim_statement` entries — side-effecting
     /// statements the module claims but that declare no binding.
     /// A module with `member_count == 0` and
     /// `anonymous_statement_count > 0` carries side effects on
