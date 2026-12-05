@@ -8,7 +8,10 @@ import { observeModule } from "../../TestSupport/observe_module.mjs";
 const fixture = path.join(import.meta.dirname, "fixtures", "rename_binding");
 
 function operations(entry, ops, out) {
-  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], {
+    encoding: "utf8",
+    env: { ...process.env, SPLIT_PROOF_OUTPUT_AUDIT: "1" },
+  });
   assert.ifError(run.error);
   return run;
 }

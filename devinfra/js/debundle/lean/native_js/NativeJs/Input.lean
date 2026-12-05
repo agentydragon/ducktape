@@ -4,6 +4,9 @@ import NativeJs.Sha256
 
 namespace NativeJs
 
+def resolveSource (source : String) (identifierSpans := false) : Except String ResolvedProgram :=
+  parse source identifierSpans >>= resolve
+
 /-- Authenticate and decode the same bytes that supply the typed tree and its source spans. -/
 def readModule (path : System.FilePath) (sourceHash : Option String := none) : IO ResolvedProgram := do
   let bytes ← IO.FS.readBinFile path
@@ -12,6 +15,6 @@ def readModule (path : System.FilePath) (sourceHash : Option String := none) : I
       throw (IO.userError s!"{path}: resolved placement source_sha256 differs from source bytes")
   let some source := String.fromUTF8? bytes
     | throw (IO.userError s!"{path}: source is not UTF-8")
-  IO.ofExcept ((parse source >>= resolve).mapError fun why => s!"{path}: {why}")
+  IO.ofExcept ((resolveSource source).mapError fun why => s!"{path}: {why}")
 
 end NativeJs

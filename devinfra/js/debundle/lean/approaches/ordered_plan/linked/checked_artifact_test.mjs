@@ -76,6 +76,14 @@ const { read } = await import(pathToFileURL(workerFile).href);
 assert.equal(read.name, "read");
 assert.equal(Function.prototype.toString.call(read), readDefinition);
 
+const goodWorker = readFileSync(workerFile, "utf8");
+const changedCallable = goodWorker.replace(readDefinition, readDefinition.replace("return seed", "return  seed"));
+assert.notEqual(changedCallable, goodWorker);
+writeFileSync(workerFile, changedCallable);
+const wrongText = check("wrong-callable-text", "rejected", { checkOutput: true });
+assert.match(wrongText.run.verdict.reason, /output module worker\.mjs differs from its generated ESTree/);
+writeFileSync(workerFile, goodWorker);
+
 const goodEntry = readFileSync(entryFile);
 writeFileSync(
   entryFile,

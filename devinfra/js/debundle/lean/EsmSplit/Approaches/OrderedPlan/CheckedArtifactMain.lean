@@ -43,10 +43,9 @@ private def run (manifestPath out : System.FilePath) (requested : Guarantee) (ch
                   IO.ofExcept (SparseArtifact.prepare input.program input.source placement)
             pure
                 (prepared.programs, fun readback =>
-                  timePhase timings "checked_correspondence" fun _ =>
-                    match SparseArtifact.verify input.program readback.files built prepared.plan with
-                    | .ok _ => pure (.ok ())
-                    | .error reason => pure (.error { reason }))
+                  match SparseArtifact.verify input.program readback.files built prepared.plan with
+                  | .ok _ => pure (.ok ())
+                  | .error reason => pure (.error { reason }))
         else
           do
             let built ←
@@ -57,13 +56,12 @@ private def run (manifestPath out : System.FilePath) (requested : Guarantee) (ch
                   IO.ofExcept (ESTreeEmit.programs nodes built.bundle built.plan input.source)
             pure
                 (programs, fun readback =>
-                  timePhase timings "checked_correspondence" fun _ =>
-                    match CheckedArtifact.verify input.program readback.files built with
-                    | .ok _ => pure (.ok ())
-                    | .error reason => pure (.error { reason }))
+                  match CheckedArtifact.verify input.program readback.files built with
+                  | .ok _ => pure (.ok ())
+                  | .error reason => pure (.error { reason }))
       let part : OutputPart := { programs, source := input.source, input := input.input, work }
       let verified ←
-        certifyOutput (α := Unit) [part] out work checkOnly timings check
+        certifyOutput (α := Unit) [part] out work checkOnly timings check (some "checked_correspondence")
       IO.ofExcept (verified.mapError (·.reason))
 
 def main (args : List String) : IO UInt32 := do

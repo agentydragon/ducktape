@@ -171,6 +171,26 @@ lean_library(
     deps = [":estree_syntax"],
 )
 
+lean_library(
+    name = "estree_output_check",
+    srcs = ["EsmSplit/ESTree/OutputCheck.lean"],
+    deps = [
+        ":estree_map",
+        ":estree_node",
+        ":estree_units",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "estree_output_check_test",
+    src = "ESTreeOutputCheckTest.lean",
+    deps = [
+        ":estree_output_check",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 test_runner(
     name = "estree_round_trip_test_runner",
     src = "ESTreeRoundTripTest.lean",
@@ -1235,6 +1255,7 @@ lean_library(
     deps = [
         ":estree_decode",
         ":estree_encode",
+        ":estree_output_check",
         ":estree_units",
         ":module_path",
         "//devinfra/js/debundle/lean/native_js:input",

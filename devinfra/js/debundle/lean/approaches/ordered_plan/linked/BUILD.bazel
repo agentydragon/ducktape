@@ -108,6 +108,7 @@ js_test(
     env = {
         "CHECKED_ARTIFACT": "$(rootpath //devinfra/js/debundle/lean:checked_artifact_test_runner)",
         "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/translation:module_io)",
+        "SPLIT_PROOF_OUTPUT_AUDIT": "1",
         "SPLIT_PROOF_TIMINGS": "1",
     },
 )

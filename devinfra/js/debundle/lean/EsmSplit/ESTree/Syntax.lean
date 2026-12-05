@@ -50,6 +50,8 @@ structure Identifier where
   binder : Option Nat := none
   /-- `d`: this identifier declares a module-scope binding that an import does not create. -/
   declares : Bool := false
+  /-- Collected on demand for source-preserving identifier edits. -/
+  span : Option Span := none
   deriving Repr, BEq, Hashable, Inhabited
 
 /-- The `value` field of a `Literal`. A regular expression's value is `null`; a bigint and a non-finite number arrive
