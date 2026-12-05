@@ -348,6 +348,67 @@ def _bodies_read(requests: list[Request]) -> int:
     )
 
 
+async def test_reload_repairs_saved_window_missing_its_oldest_row(page: Page, navigation: Navigation) -> None:
+    threads, _, ingress = navigation
+    thread = str(threads[0])
+    await page.goto(f"{ingress.url}/#/threads/{thread}")
+    tail = page.get_by_text("Thread 0 message 129", exact=True)
+    await tail.wait_for(state="visible")
+    await page.wait_for_function(
+        """async (thread) => {
+      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
+      const db = await new Promise(resolve => {
+        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
+      });
+      const entries = await new Promise(resolve => {
+        const r = db.transaction("entries").objectStore("entries").getAll();
+        r.onsuccess = () => resolve(r.result);
+      });
+      db.close();
+      return entries.some(e => e.id.includes(thread) && e.id.endsWith("window") && e.value.rows.length > 1);
+    }""",
+        arg=thread,
+    )
+    # Model the observed broken checkpoint: the view state survived, the page did not, and its
+    # original boundary and log position were retained. The next document must re-read the tail.
+    await page.evaluate(
+        """async (thread) => {
+      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
+      const db = await new Promise(resolve => {
+        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
+      });
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("entries", "readwrite");
+        const store = tx.objectStore("entries");
+        const request = store.openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return;
+          if (cursor.key.includes(thread) && cursor.key.endsWith("window")) {
+            const entry = cursor.value;
+            entry.value.rows = entry.value.rows.filter(([, row]) => row.viewState);
+            cursor.update(entry);
+          }
+          cursor.continue();
+        };
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+      });
+      db.close();
+    }""",
+        thread,
+    )
+    requests: list[Request] = []
+
+    def record(request: Request) -> None:
+        requests.append(request)
+
+    page.on("request", record)
+    await page.reload(wait_until="domcontentloaded")
+    await tail.wait_for(state="visible")
+    assert any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)
+
+
 async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
     review_view: VisualPage, navigation: Navigation
 ) -> None:
