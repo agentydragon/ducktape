@@ -1,0 +1,36 @@
+# Trusted metadata-only controller: reruns a first CI attempt whose only failures are
+# BuildBuddy remote runners lost by the executor (devinfra/ci/rerun_lost_runner.py).
+name: Rerun CI after a lost remote runner
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      ((github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.head_repository.id == github.event.repository.id) ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'devel'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Rerun failed jobs if BuildBuddy lost the remote runner
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -m devinfra.ci.rerun_lost_runner
