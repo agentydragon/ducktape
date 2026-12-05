@@ -279,6 +279,7 @@ class Settings(BaseModel):
         description="The server-authenticated TLS listener for HarnessHost and SamplerAdmin RPCs."
     )
     connections: dict[str, ConnectionConfig] = Field(min_length=1)
+    # TODO: Rename models to routes. The same weights can be served through different providers or API shapes.
     models: dict[str, ModelConfig] = Field(min_length=1)
 
     platform_instructions: str | None = Field(default=None, min_length=1)
