@@ -3,6 +3,7 @@
 from agentplane.app.testing.gateway_fixtures import (
     app_token_file,
     dispatcher_database_url,
+    environments_database_url,
     gateway_service,
     history_writer_namespaces,
     sandbox,

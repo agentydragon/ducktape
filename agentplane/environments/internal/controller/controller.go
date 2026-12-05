@@ -83,6 +83,8 @@ type Reconciler struct {
 	// Rows, when set, holds the Sandbox records instead of the custom resources (records.go). It must be listening,
 	// and needs Namespace.
 	Rows *recordstore.Store
+	// Templates holds the templates Sandboxes name; required.
+	Templates TemplateRecords
 
 	idle idleTimers
 }
@@ -493,13 +495,12 @@ func claimConflict(pvc *corev1.PersistentVolumeClaim, sandbox *sandboxapi.Sandbo
 	return &unready{reason: reason, message: fmt.Sprintf("PVC %s belongs to another Sandbox or is being deleted", pvc.Name)}
 }
 
-func (r *Reconciler) template(ctx context.Context, sandbox *sandboxapi.Sandbox) (*sandboxapi.SandboxTemplate, *unready, error) {
-	var template sandboxapi.SandboxTemplate
-	key := types.NamespacedName{Namespace: sandbox.Namespace, Name: sandbox.Spec.Template}
-	if err := r.Get(ctx, key, &template); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("SandboxTemplate %s not found", sandbox.Spec.Template)}, nil
-		}
+func (r *Reconciler) template(ctx context.Context, sandbox *sandboxapi.Sandbox) (*recordstore.Template, *unready, error) {
+	template, err := r.Templates.Template(ctx, sandbox.Spec.Template)
+	if errors.Is(err, recordstore.ErrTemplateNotFound) {
+		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("template %s not found", sandbox.Spec.Template)}, nil
+	}
+	if err != nil {
 		return nil, nil, err
 	}
 	if blocked := validTemplate(&template); blocked != nil {
@@ -509,7 +510,7 @@ func (r *Reconciler) template(ctx context.Context, sandbox *sandboxapi.Sandbox) 
 }
 
 // validTemplate is the condition a template that cannot start a Sandbox holds it in, or nil.
-func validTemplate(template *sandboxapi.SandboxTemplate) *unready {
+func validTemplate(template *recordstore.Template) *unready {
 	err := sandboxapi.ValidateTemplateSpec(&template.Spec)
 	var layout *sandboxapi.VolumeLayoutError
 	switch {
@@ -518,7 +519,7 @@ func validTemplate(template *sandboxapi.SandboxTemplate) *unready {
 	case errors.As(err, &layout):
 		return layoutMismatch(layout.Message)
 	default:
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s: %s", template.Name, err)}
+		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s: %s", template.Name, err)}
 	}
 }
 
@@ -552,7 +553,7 @@ func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 			return w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving the checkpoint for operator recovery"}, nil
 		}
 	}
-	var template *sandboxapi.SandboxTemplate
+	var template *recordstore.Template
 	if gate == nil && (sealed || ended || (w.pod == nil && !runtimecredentials.VMRunning(w.vm) && w.vmi == nil)) {
 		var blocked *unready
 		var err error
@@ -652,7 +653,7 @@ func renderedSpec(spec any) string {
 // render is the template's Pod for this Sandbox, with the state volume filled in. It runs as the
 // namespace's default account with no ServiceAccount token mounted: the template's own projections,
 // such as its egress sidecar's, are all it gets.
-func render(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, credential requester.Issued) (*corev1.Pod, *unready) {
+func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credential requester.Issued) (*corev1.Pod, *unready) {
 	if blocked := validTemplate(template); blocked != nil {
 		return nil, blocked
 	}
@@ -665,7 +666,7 @@ func render(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, c
 	spec := podTemplate.Spec.DeepCopy()
 	volume := template.Spec.StateVolume.Name
 	if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == volume }) {
-		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("SandboxTemplate %s defines the state volume %s itself", template.Name, volume)}
+		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the state volume %s itself", template.Name, volume)}
 	}
 	// A Sandbox acts as its Identity through its WorkloadCredential, never a ServiceAccount token.
 	spec.ServiceAccountName, spec.AutomountServiceAccountToken = "default", new(false)
@@ -1031,8 +1032,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// A virt-launcher Pod is its VMI's, not the Sandbox's, so Pods map back by the label.
 		Watches(&corev1.Pod{}, bySandboxLabel).
 		Watches(&corev1.PersistentVolumeClaim{}, bySandboxLabel).
-		Watches(&corev1.Event{}, byPodEvent).
-		Watches(&sandboxapi.SandboxTemplate{}, byTemplate)
+		Watches(&corev1.Event{}, byPodEvent)
 	if r.States != nil {
 		setup = setup.WatchesRawSource(source.Channel(r.States.Events, &handler.EnqueueRequestForObject{}))
 	}
@@ -1060,6 +1060,11 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return err
 	}
 	setup = setup.WatchesRawSource(source.Channel(changes, &handler.EnqueueRequestForObject{}))
+	templateChanges := make(chan event.GenericEvent)
+	if err := mgr.Add(templateChangeSource{templates: r.Templates, namespace: r.Namespace, changes: templateChanges}); err != nil {
+		return err
+	}
+	setup = setup.WatchesRawSource(source.Channel(templateChanges, byTemplate))
 	return setup.Complete(r)
 }
 

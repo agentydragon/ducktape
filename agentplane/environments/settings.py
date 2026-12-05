@@ -57,8 +57,7 @@ class EnvironmentService(BaseModel):
     template_writers: tuple[ServiceSPIFFEID, ...] = Field(
         default=(),
         exclude_if=lambda value: not value,
-        description="Exact service SVIDs that may read and write templates through the template RPCs; "
-        "they need record_store.",
+        description="Exact service SVIDs that may read and write templates through the template RPCs.",
     )
 
     @model_validator(mode="after")
@@ -95,8 +94,8 @@ class IdentityClaimsEnabled(BaseModel):
 
 
 class RecordStore(BaseModel):
-    """The Environments database: a copy of every Sandbox record while the custom resources stay the authority, or
-    the records themselves."""
+    """The Environments database: the templates Sandboxes name, and every Sandbox record, as a copy while the custom
+    resources stay the authority or as the records themselves."""
 
     model_config = ConfigDict(extra="forbid")
     database_max_connections: int = Field(ge=1, le=100, description="Bounds the database pool.")
@@ -168,10 +167,8 @@ class Settings(BaseModel):
     runner_gateway_token_file: Path | None = Field(
         default=None, description="Projected token path; absent when the controller presents its service SVID."
     )
-    record_store: RecordStore | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-        description="Enabled only after the accepting image is pinned; the Deployment then supplies the database URL.",
+    record_store: RecordStore = Field(
+        description="Where the controller reads the templates Sandboxes name; the Deployment supplies the database URL."
     )
 
     @model_validator(mode="after")
@@ -181,12 +178,6 @@ class Settings(BaseModel):
         elif self.runner_gateway_token_file is None:
             raise ValueError("a bearer token file or service SVID is required")
         self.policy_service.tls.validate_caller(None, SANDBOX_CONTROLLER_URI)
-        if self.record_store is not None and self.record_store.serve_reads and self.environment_service is None:
+        if self.record_store.serve_reads and self.environment_service is None:
             raise ValueError("record_store.serve_reads needs environment_service")
-        if (
-            self.record_store is None
-            and self.environment_service is not None
-            and self.environment_service.template_writers
-        ):
-            raise ValueError("environment_service.template_writers needs record_store")
         return self

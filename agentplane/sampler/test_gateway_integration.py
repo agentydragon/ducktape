@@ -153,6 +153,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
     with (
         create_temporary_database(postgres_admin_url, "central_gateway_" + uuid4().hex) as gateway_database,
         create_temporary_database(postgres_admin_url, "central_history_" + uuid4().hex) as history_database,
+        create_temporary_database(postgres_admin_url, "central_environments_" + uuid4().hex) as environments_database,
     ):
         migrate_history_database(history_database)
         async with (
@@ -162,6 +163,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             run_environment_service(
                 api_server.kubeconfig,
                 policy_controller,
+                database_url=environments_database,
                 caller_uri=APP_URI,
                 runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
             ) as environments,

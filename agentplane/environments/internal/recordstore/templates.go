@@ -13,6 +13,10 @@ import (
 	"github.com/google/uuid"
 )
 
+// TemplateChannel is notified, in the committing transaction, with the name of every template created, updated or
+// deleted.
+const TemplateChannel = "environment_template_changes"
+
 var (
 	ErrTemplateNotFound = errors.New("environment template not found")
 	// ErrTemplateReplaced is a write naming a UID that its template name no longer holds.
@@ -57,6 +61,43 @@ func (s *Store) Template(ctx context.Context, name string) (Template, error) {
 	return readTemplate(ctx, s.db, name)
 }
 
+// TemplateNames returns the names of all templates, sorted.
+func (s *Store) TemplateNames(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT name FROM environment_template ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
+
+// SubscribeTemplateNames calls changed, synchronously and without dropping any, with the name of every template
+// created, updated or deleted; changed must return promptly. A connection gap loses names: reconnected is signalled
+// after each notice and each change of the LISTEN connection, and Generation tells a connection change apart.
+func (s *Store) SubscribeTemplateNames(changed func(name string)) (reconnected <-chan struct{}, stop func(), err error) {
+	if s.changes == nil {
+		return nil, nil, errors.New("Sandbox record store is not listening")
+	}
+	stopNames, err := s.changes.SubscribePayload(TemplateChannel, changed)
+	if err != nil {
+		return nil, nil, err
+	}
+	signal, stopSignal, err := s.changes.Subscribe(TemplateChannel)
+	if err != nil {
+		stopNames()
+		return nil, nil, err
+	}
+	return signal, func() { stopNames(); stopSignal() }, nil
+}
+
 // TemplateCreatedBy returns the template of this name that the keyed create made, while it still exists.
 func (s *Store) TemplateCreatedBy(ctx context.Context, name string, key TemplateCreateKey) (Template, error) {
 	return scanTemplate(s.db.QueryRowContext(ctx, `SELECT t.name, t.uid, t.spec FROM environment_template t
@@ -92,6 +133,9 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, spec *sandboxap
 			return err
 		}
 		if inserted == 1 {
+			if err := postgres.Notify(ctx, tx, TemplateChannel, name); err != nil {
+				return err
+			}
 			if key == nil {
 				return nil
 			}
@@ -144,8 +188,10 @@ func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, 
 		if err := lockTemplate(ctx, tx, name, uid); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE environment_template SET spec = $2 WHERE name = $1`, name, encoded)
-		return err
+		if _, err := tx.ExecContext(ctx, `UPDATE environment_template SET spec = $2 WHERE name = $1`, name, encoded); err != nil {
+			return err
+		}
+		return postgres.Notify(ctx, tx, TemplateChannel, name)
 	})
 	return Template{Name: name, UID: uid, Spec: *spec}, err
 }
@@ -156,8 +202,10 @@ func (s *Store) DeleteTemplate(ctx context.Context, name string, uid uuid.UUID) 
 		if err := lockTemplate(ctx, tx, name, uid); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM environment_template WHERE name = $1`, name)
-		return err
+		if _, err := tx.ExecContext(ctx, `DELETE FROM environment_template WHERE name = $1`, name); err != nil {
+			return err
+		}
+		return postgres.Notify(ctx, tx, TemplateChannel, name)
 	})
 }
 

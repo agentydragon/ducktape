@@ -121,6 +121,27 @@ class EnvironmentServiceClient:
             request.idle_suspend_after.FromTimedelta(after)
         await self.unary(self.stub.SetEnvironmentIdleSuspend, request)
 
+    async def get_template(self, name: str) -> environment_service_pb2.EnvironmentTemplate:
+        request = environment_service_pb2.GetEnvironmentTemplateRequest(name=name)
+        return (await self.unary(self.stub.GetEnvironmentTemplate, request)).template
+
+    async def create_template(self, name: str, spec: dict[str, Any]) -> environment_service_pb2.EnvironmentTemplate:
+        request = environment_service_pb2.CreateEnvironmentTemplateRequest(name=name)
+        request.spec.update(spec)
+        return (await self.unary(self.stub.CreateEnvironmentTemplate, request)).template
+
+    async def update_template(
+        self, template: environment_service_pb2.EnvironmentTemplate, spec: dict[str, Any]
+    ) -> environment_service_pb2.EnvironmentTemplate:
+        """Replace the spec of `template`, while its name still holds that template."""
+        request = environment_service_pb2.UpdateEnvironmentTemplateRequest(name=template.name, uid=template.uid)
+        request.spec.update(spec)
+        return (await self.unary(self.stub.UpdateEnvironmentTemplate, request)).template
+
+    async def delete_template(self, template: environment_service_pb2.EnvironmentTemplate) -> None:
+        request = environment_service_pb2.DeleteEnvironmentTemplateRequest(name=template.name, uid=template.uid)
+        await self.unary(self.stub.DeleteEnvironmentTemplate, request)
+
     async def environment_updates(
         self, target: identity_pb2.EnvironmentTarget
     ) -> AsyncGenerator[environment_service_pb2.EnvironmentDescriptor]:

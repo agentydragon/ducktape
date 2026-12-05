@@ -36,6 +36,7 @@ from agentplane.testing.go_process import (
 )
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+from util.db_url import render_postgresql_url
 from util.net import listen_tcp
 
 
@@ -45,6 +46,8 @@ class EnvironmentServiceProcess:
 
     target: str
     client_uri: str
+    # Another replica of the same deployment shares it.
+    database_url: str
     ca: CertificateAuthority
     ca_file: Path
     service_certificates: dict[str, tuple[Path, Path]]
@@ -112,6 +115,7 @@ async def run_environment_service(
     kubeconfig: Path,
     policy_controller: PolicyController,
     *,
+    database_url: str,
     caller_uri: str,
     environment_runtime_ca: CertificateAuthority | None = None,
     runtime_proxy_controller_callers: Sequence[str] = (),
@@ -119,7 +123,8 @@ async def run_environment_service(
 ) -> AsyncIterator[EnvironmentServiceProcess]:
     """Serve production methods and auth over a supplied Kubernetes API server.
 
-    Identities are read through `policy_controller`, whose namespace is the Sandbox namespace.
+    Identities are read through `policy_controller`, whose namespace is the Sandbox namespace. Templates are read
+    from the Environments database at `database_url`, which the process migrates.
 
     The Runtime proxy uses its dedicated service SVID to connect to each Sandbox Runtime.
     Its method grants are configurable so tests can opt into Controller or Executor operations.
@@ -169,6 +174,9 @@ async def run_environment_service(
             **os.environ,
             "KUBECONFIG": str(kubeconfig),
             "ENVIRONMENTS_TEST_NAMESPACE": policy_controller.namespace,
+            "ENVIRONMENTS_TEST_DATABASE_URL": render_postgresql_url(
+                database_url, "postgresql", query={"sslmode": "disable"}
+            ),
             "ENVIRONMENTS_TEST_POLICY_TARGET": policy_service.target,
             "ENVIRONMENTS_TEST_POLICY_CA": str(policy_service.tls.ca_file),
             "ENVIRONMENTS_TEST_POLICY_CERT": str(policy_service.tls.cert_file),
@@ -205,6 +213,7 @@ async def run_environment_service(
             yield EnvironmentServiceProcess(
                 target=f"localhost:{listener.port}",
                 client_uri=caller_uri,
+                database_url=database_url,
                 ca=ca,
                 ca_file=ca_file,
                 service_certificates=service_certificates,

@@ -245,6 +245,7 @@ py_library(
         "//agentplane/system_tests/driver:environment_records",
         "//agentplane/system_tests/driver:fixture_database",
         "//agentplane/system_tests/driver:identity",
+        "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:policy_service",
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/k3s:baseline",

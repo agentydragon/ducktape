@@ -1018,6 +1018,7 @@ py_library(
     deps = [
         ":cluster",
         ":dispatcher_transport",
+        ":native_auth",
         ":tls",
         "//agentplane/grpc:calls",
         "//agentplane/policy_controller/testing:policy_client",

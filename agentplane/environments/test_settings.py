@@ -31,6 +31,7 @@ def controller_settings() -> dict[str, object]:
         "runner_gateway_target": "runner-gateway.test.svc:8080",
         "runner_gateway_token_file": "/run/test/token",
         "identity_claims": {"mode": "disabled"},
+        "record_store": {"database_max_connections": 4, "sweep_interval_s": 300},
     }
 
 
@@ -51,7 +52,7 @@ def policy_service(*, target: str = "policy-controller:8443", **tls: object) -> 
 def test_omitted_opt_in_blocks_add_no_deployment_key() -> None:
     settings = Settings.model_validate(controller_settings() | {"policy_service": policy_service()})
     assert settings.environment_service is None
-    assert {"environment_service", "record_store"}.isdisjoint(settings.model_dump(mode="json"))
+    assert "environment_service" not in settings.model_dump(mode="json")
 
 
 def test_policy_service_is_rendered_with_or_without_the_environment_service() -> None:
@@ -102,8 +103,11 @@ def test_identity_claims_is_required_and_rejects_partial_blocks() -> None:
     )
 
 
-def test_record_store_serves_reads_only_with_the_environment_service() -> None:
+def test_record_store_is_required_and_serves_reads_only_with_the_environment_service() -> None:
     base = controller_settings() | {"policy_service": policy_service()}
+    del base["record_store"]
+    with pytest.raises(ValidationError):
+        Settings.model_validate(base | {"environment_service": receiver_settings()})
     record_store = {"database_max_connections": 4, "sweep_interval_s": 300, "serve_reads": True}
     serving = Settings.model_validate(
         base | {"environment_service": receiver_settings(), "record_store": record_store}
@@ -111,16 +115,6 @@ def test_record_store_serves_reads_only_with_the_environment_service() -> None:
     assert serving["record_store"]["serve_reads"] is True
     with pytest.raises(ValidationError):
         Settings.model_validate(base | {"record_store": record_store})
-
-
-def test_template_writers_need_the_record_store() -> None:
-    base = controller_settings() | {"policy_service": policy_service()}
-    writing = {"environment_service": receiver_settings() | {"template_writers": ["spiffe://agentplane/app"]}}
-    record_store = {"database_max_connections": 4, "sweep_interval_s": 300}
-    rendered = Settings.model_validate(base | writing | {"record_store": record_store}).model_dump(mode="json")
-    assert rendered["environment_service"]["template_writers"] == ["spiffe://agentplane/app"]
-    with pytest.raises(ValidationError):
-        Settings.model_validate(base | writing)
 
 
 @pytest.mark.parametrize(

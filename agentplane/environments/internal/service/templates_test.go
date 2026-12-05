@@ -1,6 +1,7 @@
 package service
 
 import (
+	"slices"
 	"testing"
 
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
@@ -12,6 +13,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
@@ -131,5 +133,19 @@ func TestTemplateWritesRefuseSpecsThatCannotStartASandbox(t *testing.T) {
 				t.Fatalf("create = %v, want InvalidArgument", err)
 			}
 		})
+	}
+}
+
+func TestEnvironmentManagersListTheStoredTemplates(t *testing.T) {
+	rpc := serveTemplates(t)
+	for _, name := range []string{"test-template-z", "test-template-a"} {
+		create := &environmentpb.CreateEnvironmentTemplateRequest{Name: name, Spec: podTemplateSpec(t, "test-image:1", nil)}
+		if _, err := rpc.CreateEnvironmentTemplate(serviceContext(t, templateWriter), create); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed, err := rpc.ListEnvironmentTemplates(serviceContext(t, peertls.ActionsURI), &emptypb.Empty{})
+	if err != nil || !slices.Equal(listed.GetNames(), []string{"test-template-a", "test-template-z"}) {
+		t.Fatalf("listed templates = %v, %v", listed.GetNames(), err)
 	}
 }

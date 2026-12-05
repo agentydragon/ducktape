@@ -3,7 +3,7 @@ PVCs, WorkloadCredentials and Pod or VM incarnations for Sandboxes using their r
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Set
 from dataclasses import dataclass, replace
 
 from cdk8s import ApiObjectMetadata, Size
@@ -34,7 +34,6 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
-    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     MTLS,
@@ -207,6 +206,7 @@ class SandboxController(Construct):
         authority: EnvironmentServiceAuthority,
         runtime_proxy_readers: Iterable[ServiceSPIFFEID],
         database_url: EnvValue,
+        template_writers: Set[ServiceSPIFFEID],
         crossplane_provider_agentplane: Pods | None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
@@ -214,7 +214,8 @@ class SandboxController(Construct):
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
         """The controller uses its SVID; callers choose the fixture or production Runtime-proxy readers.
-        `crossplane_provider_agentplane` writes EnvironmentTemplate records, where the provider runs."""
+        `template_writers` write the templates Sandboxes name; `crossplane_provider_agentplane` is admitted to the
+        RPC port, where the provider runs."""
         super().__init__(scope, id)
         self.env = env
         self.authority = authority
@@ -285,7 +286,7 @@ class SandboxController(Construct):
                 executor_callers=(CENTRAL_SAMPLER_URI,) if env.central_sampler is not None else (),
             ),
             runtime_catalog=env.runtime_catalog,
-            template_writers=() if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,),
+            template_writers=tuple(sorted(template_writers)),
         )
         environments_settings = Settings(
             environment_service=serving,

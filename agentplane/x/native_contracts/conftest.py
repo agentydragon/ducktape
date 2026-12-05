@@ -13,6 +13,7 @@ from agentplane.testing.native_service_fixtures import (
     dispatcher,
     dispatcher_database_url,
     endpoint,
+    environments_database_url,
     gateway_service,
     history_certificate_crd,
     history_service,

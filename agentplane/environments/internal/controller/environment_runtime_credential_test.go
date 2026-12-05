@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
@@ -124,7 +125,7 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
 	policy := policyservicetesting.New(t, c, "sandboxes", peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
-	r := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, Credentials: testRequester(t, c), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now}
+	r := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, Credentials: testRequester(t, c), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Templates: testTemplates{}}
 	registerIdentities(t, r, policy, identity)
 	return r, c
 }
@@ -143,7 +144,7 @@ func readRecord(t *testing.T, c client.Client, sandbox *sandboxapi.Sandbox) *wor
 }
 
 func TestPodEnvironmentRuntimeTLSVolumeUsesCredentialSpecificSecret(t *testing.T) {
-	template := &sandboxapi.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "sandboxes", Name: "environment-runtime"}}
+	template := &recordstore.Template{Name: "environment-runtime"}
 	podSpec := corev1.PodSpec{
 		Containers: []corev1.Container{
 			{Name: EnvironmentRuntimeContainer},
@@ -183,7 +184,7 @@ func TestPodEnvironmentRuntimeTLSVolumeUsesCredentialSpecificSecret(t *testing.T
 }
 
 func TestPodEnvironmentRuntimeTLSWithoutEgressSidecarMountsOnlyRuntime(t *testing.T) {
-	template := &sandboxapi.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "sandboxes", Name: "runtime-only"}}
+	template := &recordstore.Template{Name: "runtime-only"}
 	podSpec := corev1.PodSpec{Containers: []corev1.Container{{Name: EnvironmentRuntimeContainer}, {Name: "workload"}}}
 	if blocked := withEnvironmentRuntimeTLS(template, &podSpec, runtimeCredentialTestSecret); blocked != nil {
 		t.Fatalf("runtime-only template was rejected: %v", blocked)
@@ -200,7 +201,7 @@ func TestPodEnvironmentRuntimeTLSWithoutEgressSidecarMountsOnlyRuntime(t *testin
 }
 
 func TestPodEnvironmentRuntimeTLSRejectsOtherContainersClaimingReservedMount(t *testing.T) {
-	template := &sandboxapi.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "sandboxes", Name: "environment-runtime"}}
+	template := &recordstore.Template{Name: "environment-runtime"}
 	cases := []struct {
 		name          string
 		container     corev1.Container
@@ -629,7 +630,7 @@ func TestVMChildWriteSurvivesCredentialStatusConflict(t *testing.T) {
 				t.Fatalf("VMI acceptance did not survive: %v", vm.Annotations)
 			}
 			// Fresh API objects and a new Reconciler model a leader restart after the conflict.
-			recovered := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now}
+			recovered := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now, Templates: r.Templates}
 			if _, err := recovered.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}

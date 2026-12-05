@@ -33,6 +33,7 @@ __all__ = [
     "database_names",
     "dispatcher",
     "dispatcher_database_url",
+    "environments_database_url",
     "gateway_service",
     "kubeconfig",
     "policy_controllers",
@@ -57,16 +58,24 @@ def controller_enabled() -> bool:
 
 
 @pytest.fixture
+def environments_database_url(postgres_admin_url: str, database_names: DatabaseNames) -> Iterator[str]:
+    with create_temporary_database(postgres_admin_url, database_names()) as url:
+        yield url
+
+
+@pytest.fixture
 async def gateway_service(
     api_server: KubernetesApiServer,
     policy_controllers: PolicyControllers,
     sandbox: SandboxCluster,
     dispatcher_database_url: str,
+    environments_database_url: str,
     controller_enabled: bool,
 ) -> AsyncIterator[GatewayProcess]:
     async with run_gateway(
         api_server.kubeconfig,
         database_url=dispatcher_database_url,
+        environments_database_url=environments_database_url,
         policy_controller=await policy_controllers.serving(sandbox.namespace),
         runtime_proxy_controller_callers=(SANDBOX_CONTROLLER_URI,) if controller_enabled else (),
     ) as service:

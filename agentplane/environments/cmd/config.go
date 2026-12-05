@@ -17,7 +17,7 @@ import (
 
 const (
 	configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
-	// databaseURLEnv is the runtime Secret input holding the Environments database's URL, for record_store.
+	// databaseURLEnv is the runtime Secret input holding the Environments database's URL.
 	databaseURLEnv = "AGENTPLANE_ENVIRONMENTS_DATABASE_URL"
 
 	maxDatabaseConnections = 100
@@ -39,9 +39,8 @@ type config struct {
 	RunnerGatewayTokenFile string             `mapstructure:"runner_gateway_token_file"`
 	// IdentityClaims turns the Sandboxes' claims on their Identities on or off; required.
 	IdentityClaims identityClaimsConfig `mapstructure:"identity_claims"`
-	// RecordStore turns on the Environments database, which copies every Sandbox record in Namespace while the
-	// custom resources stay the authority, or holds the records itself. Enabled only after the accepting image is
-	// pinned.
+	// RecordStore is the Environments database: the templates Sandboxes name, and every Sandbox record in Namespace,
+	// as a copy while the custom resources stay the authority or as the records themselves. Required.
 	RecordStore *recordStoreConfig `mapstructure:"record_store"`
 	// DatabaseURL is the runtime Secret input for RecordStore; it is never in the settings file.
 	DatabaseURL string `mapstructure:"-"`
@@ -61,17 +60,11 @@ type recordStoreConfig struct {
 	Authoritative bool `mapstructure:"authoritative"`
 }
 
-// validateRecordStore requires the database URL exactly when the block is present, a service to serve reads, and the
-// block for template writers.
+// validateRecordStore requires the block, which the controller reads templates from, with its database URL, and
+// settings that agree with its mode.
 func (c config) validateRecordStore() error {
 	if c.RecordStore == nil {
-		if c.DatabaseURL != "" {
-			return fmt.Errorf("%s is set without record_store", databaseURLEnv)
-		}
-		if c.EnvironmentService != nil && len(c.EnvironmentService.TemplateWriters) != 0 {
-			return errors.New("environment_service.template_writers needs record_store")
-		}
-		return nil
+		return errors.New("record_store is required: the Sandbox Controller reads templates from it")
 	}
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("record_store needs %s", databaseURLEnv)

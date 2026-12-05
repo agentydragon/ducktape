@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -72,7 +73,7 @@ func readVMGuestContract(t *testing.T) vmGuestContract {
 	return contract
 }
 
-func testVMTemplate(image string) *sandboxapi.SandboxTemplate {
+func testVMTemplate(image string) *recordstore.Template {
 	template := testTemplate(image)
 	template.Spec.Pod = nil
 	template.Spec.VM = &kubevirtv1.VirtualMachineSpec{
@@ -93,7 +94,7 @@ func testVMTemplate(image string) *sandboxapi.SandboxTemplate {
 
 // testWorkspaceVMTemplate is testVMTemplate with the workspace disk a PVC the controller creates
 // instead of a DataVolume the VM does.
-func testWorkspaceVMTemplate(image string) *sandboxapi.SandboxTemplate {
+func testWorkspaceVMTemplate(image string) *recordstore.Template {
 	template := testVMTemplate(image)
 	template.Spec.VM.DataVolumeTemplates = nil
 	volumes := &template.Spec.VM.Template.Spec.Volumes
@@ -130,18 +131,6 @@ func volume(vm *kubevirtv1.VirtualMachine, name string) *kubevirtv1.Volume {
 		}
 	}
 	return nil
-}
-
-func replaceTemplate(t *testing.T, c client.Client, template *sandboxapi.SandboxTemplate) {
-	t.Helper()
-	var current sandboxapi.SandboxTemplate
-	if err := c.Get(context.Background(), client.ObjectKeyFromObject(template), &current); err != nil {
-		t.Fatal(err)
-	}
-	current.Spec = template.Spec
-	if err := c.Update(context.Background(), &current); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // startVMI is KubeVirt running the VM: its VMI in phase, and the VMI's virt-launcher Pod.
@@ -446,7 +435,7 @@ func TestStartRendersAHaltedVMFromTheTemplateAsItIsThen(t *testing.T) {
 	reconcileOnce(t, r)
 	before := getVM(t, c)
 
-	replaceTemplate(t, c, testVMTemplate("test-guest:v2"))
+	replaceTemplate(t, r, testVMTemplate("test-guest:v2"))
 	setRunning(t, c, true)
 	reconcileOnce(t, r)
 	vm := getVM(t, c)
@@ -469,7 +458,7 @@ func TestSwitchToAPodTemplateDeletesTheVMBeforeThePodStarts(t *testing.T) {
 	setRunning(t, c, false)
 	reconcileOnce(t, r)
 
-	replaceTemplate(t, c, testTemplate("test-image:v1"))
+	replaceTemplate(t, r, testTemplate("test-image:v1"))
 	setRunning(t, c, true)
 	reconcileOnce(t, r)
 	if getVM(t, c) != nil || getPod(t, c) != nil {

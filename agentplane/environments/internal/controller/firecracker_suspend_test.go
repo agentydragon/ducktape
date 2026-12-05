@@ -150,7 +150,7 @@ func TestFirecrackerLostPrepareReplyRetriesPersistedGenerationAfterControllerRes
 		Client: r.Client, Objects: r.Objects, KubeVirt: r.KubeVirt,
 		Quiescer: r.Quiescer, Credentials: r.Credentials, Identities: r.Identities,
 		Now: r.Now, FirecrackerStatus: r.FirecrackerStatus, Suspender: suspender,
-		States: NewRuntimeStates(nil, r.Now),
+		States: NewRuntimeStates(nil, r.Now), Templates: r.Templates,
 	}
 	reconcileResult(t, restarted)
 	if len(suspender.prepares) != 2 || suspender.prepares[0].generation != 1 || suspender.prepares[1].generation != 1 ||

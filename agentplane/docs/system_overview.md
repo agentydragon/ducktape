@@ -275,9 +275,9 @@ embeds files through an embedding endpoint and owns its own PostgreSQL database
 Each service owns a database on one shared CNPG cluster: `app`, `sandbox_service`
 (Session history, owned by the History Service), `actions`, `egress`, `notifications` and
 `session_dispatcher` (including the Sessions queue), `policy` (Identity, PolicySet, PolicyBinding
-and claim records) and `environments` (a copy of each Sandbox record; the `Sandbox` resources stay the
-authority. It also holds template records that crossplane-provider-agentplane writes from `EnvironmentTemplate`
-declarations; Sandboxes still start from `SandboxTemplate` resources). The optional central sampler owns its separate continuation database and uses
+and claim records) and `environments` (the templates Sandboxes start from, which crossplane-provider-agentplane
+writes from `EnvironmentTemplate` declarations, and a copy of each Sandbox record; the `Sandbox` resources stay the
+authority). The optional central sampler owns its separate continuation database and uses
 PostgreSQL notifications for resident Session work and History export wakeups.
 
 ### Sandbox lifecycle and runner control

@@ -48,7 +48,7 @@ that Sandbox UID and generation; the backend rechecks current identity, policy a
 token is used.
 
 Workspace paths and harness/model/effort choices are deployment-configured facts. They are returned
-only when the target's exact SandboxTemplate has a published mapping; custom templates preserve
+only when the target's exact template has a published mapping; custom templates preserve
 these fields as unavailable. The workspace descriptor says whether the configured root is enforced
 by that template's Runner; it does not add a cwd restriction. The current Runner creates missing
 requested cwd directories while materializing a Session.
@@ -77,8 +77,8 @@ unique names; the store assigns each template a UID. A create may carry an idemp
 with the same spec returns the template it made, and a key whose template is gone stays spent.
 Update and delete name the UID and fail `FAILED_PRECONDITION` once the name holds another template.
 Specs decode strictly into `SandboxTemplateSpec` and must pass the controller's own template checks.
-No reader uses these rows yet: Sandboxes still start from the `SandboxTemplate` custom resources.
-They have no HTTP facade.
+Sandboxes start from these rows, and `ListEnvironmentTemplates`, for Environment launchers and managers,
+lists their names. The template-writer RPCs have no HTTP facade.
 
 Call `EnvironmentService.ResumeEnvironment` explicitly, then observe the same target again.
 `REQUESTED` confirms acceptance of desired running state, not readiness; no Session or input is

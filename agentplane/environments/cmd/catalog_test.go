@@ -14,7 +14,6 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
@@ -28,7 +27,7 @@ import (
 func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 
 func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) {
-	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+`environment_service:
+	t.Setenv(configFileEnv, settingsFile(t, validSettings+`environment_service:
   policy_namespace: agentplane
   rpc:
     listen_address: ":8082"

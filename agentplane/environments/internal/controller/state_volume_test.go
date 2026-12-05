@@ -105,7 +105,7 @@ func TestStateVolumeMismatchRetainsPVCAndRefusesResume(t *testing.T) {
 	reconcileOnce(t, r) // Persisted quiescence is observed before the old Pod is removed.
 
 	template.Spec.StateVolume.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.RawDiskImage, Filesystem: "ext4"}
-	replaceTemplate(t, c, template)
+	replaceTemplate(t, r, template)
 	setRunning(t, c, true)
 	reconcileOnce(t, r)
 

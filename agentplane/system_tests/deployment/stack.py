@@ -41,6 +41,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_records import DATABASE, records_query
 from agentplane.system_tests.driver.fixture_database import POSTGRES, psql
 from agentplane.system_tests.driver.identity import create_scenario_identity
+from agentplane.system_tests.driver.native_platform import template_writer_client
 from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.k3s import baseline, pki_infrastructure
@@ -200,6 +201,13 @@ async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> Non
         for obj in objects:
             if obj["kind"] == "PolicyBinding":
                 await client.create_policy_binding(obj["metadata"]["name"], obj["spec"]["forProvider"])
+
+
+async def _seed_templates(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
+    """Write each rendered template where Environments reads it, as staging's Crossplane provider does."""
+    async with template_writer_client(cluster) as environment:
+        for obj in objects:
+            await environment.create_template(obj["metadata"]["name"], obj["spec"])
 
 
 def _ready_fixture_postgres_pod(
@@ -664,6 +672,7 @@ def running_stack(
                     raise RuntimeError(f"Deployments not Available: {failed}")
                 setup.add_event("Deployments Available")
                 asyncio.run(_seed_policies(cluster, policies))
+                asyncio.run(_seed_templates(cluster, [d for d in rest if d["kind"] == "SandboxTemplate"]))
                 if deferred_import is not None:
                     deferred_import.result()
                     setup.add_event("images imported")

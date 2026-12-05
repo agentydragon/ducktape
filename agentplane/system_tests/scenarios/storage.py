@@ -12,19 +12,24 @@ from dataclasses import dataclass
 from functools import partial
 from uuid import uuid4
 
+from google.protobuf.json_format import MessageToDict
 from kubernetes_asyncio import client as k8s
 from opentelemetry.trace import Span
 
 from agentplane.crd_group import GROUP, VERSION
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_UID_LABEL
+from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_records import sandbox_record, sandbox_records
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped, sandbox_status
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
-from agentplane.system_tests.driver.native_platform import NativePlatformClients, native_platform_clients
+from agentplane.system_tests.driver.native_platform import (
+    NativePlatformClients,
+    native_platform_clients,
+    template_writer_client,
+)
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.session import run_session_setup_script
 from agentplane.system_tests.driver.tracing import tracer
@@ -349,7 +354,8 @@ async def fresh_workspace_storage_survives_replacement(
     controller_image = controller["spec"]["template"]["spec"]["containers"][0]["image"]
     existing = await sandbox_records(cluster)
     assert not existing, "serialize this scenario with the deployment's other Sandbox users"
-    base = await _object(cluster, f"sandboxtemplates.{GROUP}", executor.template)
+    async with template_writer_client(cluster) as templates:
+        base = MessageToDict(await templates.get_template(executor.template))
     name = f"systest-storage-{case}-{uuid4().hex[:8]}"
     stage = partial(_stage, case=case, name=name)
     template = name
@@ -385,27 +391,17 @@ async def fresh_workspace_storage_survives_replacement(
         path.write_text(json.dumps(evidence, indent=2) + "\n")
 
     save()
-    async with native_platform_clients(cluster) as platform, AsyncExitStack() as stack:
+    async with (
+        native_platform_clients(cluster) as platform,
+        template_writer_client(cluster) as templates,
+        AsyncExitStack() as stack,
+    ):
         with stage("create_template"):
-            created_template = json.loads(
-                await cluster.kubectl(
-                    "create",
-                    "-f",
-                    "-",
-                    "-o",
-                    "json",
-                    body={
-                        "apiVersion": SANDBOX_API_VERSION,
-                        "kind": "SandboxTemplate",
-                        "metadata": {"name": template, "namespace": cluster.namespace},
-                        "spec": spec,
-                    },
-                )
-            )
+            created_template = await templates.create_template(template, spec)
 
         async def delete_template() -> None:
             with stage("delete_template"):
-                await _delete(cluster, "sandboxtemplates", template, created_template["metadata"]["uid"])
+                await templates.delete_template(created_template)
 
         stack.push_async_callback(delete_template)
         identity = await stack.enter_async_context(scenario_identity(cluster, name, policies))
@@ -501,9 +497,9 @@ async def fresh_workspace_storage_survives_replacement(
         # Exercise the durable record at the actual resume boundary: an incompatible claim
         # edit must refuse before starting any replacement or changing retained contents.
         with stage("incompatible_claim_refusal"):
-            changed = await _object(cluster, f"sandboxtemplates.{GROUP}", template)
-            changed["spec"]["workspaceVolume"]["claim"]["resources"]["requests"]["storage"] = "11Gi"
-            await cluster.kubectl("replace", "-f", "-", body=changed)
+            changed = copy.deepcopy(spec)
+            changed["workspaceVolume"]["claim"]["resources"]["requests"]["storage"] = "11Gi"
+            await templates.update_template(created_template, changed)
             await environment.resume_environment(target)
             refused = await environment.wait_for_environment(
                 target,
@@ -517,9 +513,7 @@ async def fresh_workspace_storage_survives_replacement(
         with stage("suspend_after_refusal"):
             await _suspend(environment, target)
         with stage("resume_request"):
-            changed = await _object(cluster, f"sandboxtemplates.{GROUP}", template)
-            changed["spec"] = spec
-            await cluster.kubectl("replace", "-f", "-", body=changed)
+            await templates.update_template(created_template, spec)
             await environment.resume_environment(target)
         with stage("resumed_ready"):
             await _condition(environment, target, "Ready", check_boot=check_boot)

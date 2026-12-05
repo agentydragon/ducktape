@@ -132,36 +132,31 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
+	// Migrations finish before the manager starts.
+	records, err := recordstore.Open(ctx, c.DatabaseURL, c.RecordStore.DatabaseMaxConnections)
+	if err != nil {
+		return err
+	}
+	defer records.Close()
+	if err := records.Listen(ctx); err != nil {
+		return err
+	}
 	reconciler := &sandboxcontroller.Reconciler{
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Namespace: c.Namespace, KubeVirt: kubeVirt,
 		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         runtimecontrol.GatewaySuspender{Target: c.RunnerGatewayTarget, TokenFile: c.RunnerGatewayTokenFile, TLS: c.RunnerGatewayTLS},
+		Templates:         records,
 	}
-	var records *recordstore.Store
-	authoritative := c.RecordStore != nil && c.RecordStore.Authoritative
-	if c.RecordStore != nil {
-		// Migrations finish before the manager starts.
-		records, err = recordstore.Open(ctx, c.DatabaseURL, c.RecordStore.DatabaseMaxConnections)
-		if err != nil {
+	if c.RecordStore.Authoritative {
+		reconciler.Rows = records
+	} else {
+		mirror := &recordstore.Mirror{
+			Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Store: records, Namespace: c.Namespace,
+			SweepInterval: time.Duration(c.RecordStore.SweepIntervalSeconds) * time.Second,
+		}
+		if err := mirror.SetupWithManager(mgr); err != nil {
 			return err
-		}
-		defer records.Close()
-		if c.RecordStore.ServeReads {
-			if err := records.Listen(ctx); err != nil {
-				return err
-			}
-		}
-		if authoritative {
-			reconciler.Rows = records
-		} else {
-			mirror := &recordstore.Mirror{
-				Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Store: records, Namespace: c.Namespace,
-				SweepInterval: time.Duration(c.RecordStore.SweepIntervalSeconds) * time.Second,
-			}
-			if err := mirror.SetupWithManager(mgr); err != nil {
-				return err
-			}
 		}
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
@@ -174,7 +169,7 @@ func run(c config) error {
 	if c.EnvironmentService != nil {
 		server, err := serving.New(
 			*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, inspector, records,
-			c.RecordStore != nil && c.RecordStore.ServeReads, authoritative,
+			c.RecordStore.ServeReads, c.RecordStore.Authoritative,
 		)
 		if err != nil {
 			return err

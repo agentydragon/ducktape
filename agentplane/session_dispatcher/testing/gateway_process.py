@@ -139,6 +139,7 @@ async def run_gateway(
     kubeconfig: Path,
     *,
     database_url: str,
+    environments_database_url: str,
     policy_controller: PolicyController,
     runtime_proxy_controller_callers: Sequence[str] = (),
     runtime_proxy_executor_callers: Sequence[str] = (),
@@ -152,6 +153,7 @@ async def run_gateway(
         run_environment_service(
             kubeconfig,
             policy_controller,
+            database_url=environments_database_url,
             caller_uri=runtime_transport.APP_URI,
             environment_runtime_ca=environment_runtime_ca,
             runtime_proxy_controller_callers=runtime_proxy_controller_callers,
