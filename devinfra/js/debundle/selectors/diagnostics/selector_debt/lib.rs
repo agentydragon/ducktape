@@ -3,17 +3,17 @@
 //! Powers `debundle spec selector-debt`. A spec author targets minified
 //! top-level statements two ways: by **name** (`selector.binding.name`,
 //! cheap but unstable — a rebuild can reassign the token) or by
-//! **structure** (`selector.source_match`, robust but verbose and prone
-//! to copy-paste). This report surfaces the debt that accrues from the
+//! **structure** (`source_matches[]` templates, robust but verbose and
+//! prone to copy-paste). This report surfaces the debt that accrues from the
 //! cheap path, so authors can see what rests on fragile name-only
 //! selection and which structural selectors have been copied:
 //!
 //! - **name-only selectors**, scored by how minified the bound name
 //!   looks (`minified_score`). Short / vowel-poor tokens rank highest
 //!   because they are the most likely to move under a rebuild.
+//! - **`exact: true` statements**, whose identifiers pin minified names.
 //! - **repeated `source_match` bodies** — identical structural selector
-//!   text reused across members / anonymous statements / canonical
-//!   `source_matches[]` claims.
+//!   text reused across `source_matches[]` entries.
 //!
 //! By default this reads only the on-disk modules tree (same walk as
 //! `spec stats` / `modules list`). With [`SourceAwareSelectorDebtConfig`],
