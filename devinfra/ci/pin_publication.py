@@ -14,6 +14,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
+from devinfra.bazel.workspace import BazelLabel, BazelTargetPattern, target_pattern_matches, try_parse_target_pattern
 from devinfra.buildbuddy.ci import bes
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
 from devinfra.ci.artifacts import Artifact, parse_artifacts
@@ -24,8 +25,6 @@ from devinfra.ci.release_content_hash import content_tag, release_content_hash_f
 
 REPOSITORY = "agentydragon/ducktape"
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
-_TEST_LABEL = re.compile(r"(?:@{1,2}[\w.+~-]*)?//[^:\s*?\[\]]*:[^:\s*?\[\]]+\Z")
-_RECURSIVE_TEST_PATTERN = re.compile(r"(?:@{1,2}[\w.+~-]*)?//(?:[^:\s*?\[\]]+/)?\.\.\.\Z")
 
 
 def _trusted_push_runs(runs: Iterable[Any], source_commit: str) -> list[Any]:
@@ -290,31 +289,24 @@ def read_pin_test_evidence(*, source_commit: str, run_id: str, attempt: str, rbe
     )
 
 
-def _main_repo_spelling(value: str) -> str:
-    # Apparent and canonical spellings of the main repository have no repository name.
-    return value.lstrip("@") if value.startswith(("@//", "@@//")) else value
-
-
 def failed_pin_tests(tests: TestEvidence, selector: str) -> list[str]:
     """Return confirmed failures selected by explicit labels or recursive package patterns."""
     # A failed summary contradicts a successful full-workspace test command.
     if tests.problem is None or not tests.failed_labels:
         return []
-    selectors = [_main_repo_spelling(value) for value in selector.split()]
-    if any(not (_TEST_LABEL.fullmatch(value) or _RECURSIVE_TEST_PATTERN.fullmatch(value)) for value in selectors):
-        # An unsupported selector, such as an exclusion, can change the selected tests.
-        return []
-    labels = set(selectors)
-    recursive = [value.removesuffix("...") for value in selectors if _RECURSIVE_TEST_PATTERN.fullmatch(value)]
+    patterns: list[BazelTargetPattern] = []
+    for value in selector.split():
+        pattern = try_parse_target_pattern(value)
+        if pattern is None:
+            # An unsupported selector, such as an exclusion, can change the selected tests.
+            return []
+        patterns.append(pattern)
     failures = []
     for label in sorted(tests.failed_labels):
         summaries = tests.summaries[label]
         if len(summaries) != 1 or not summaries[0].configuration_id:
             continue
-        normalized = _main_repo_spelling(label)
-        package, _, _ = normalized.partition(":")
-        if normalized in labels or any(
-            package == prefix.removesuffix("/") or package.startswith(prefix) for prefix in recursive
-        ):
+        parsed = BazelLabel.try_parse(label)
+        if parsed is not None and any(target_pattern_matches(pattern, parsed) for pattern in patterns):
             failures.append(label)
     return failures

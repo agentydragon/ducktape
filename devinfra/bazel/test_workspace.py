@@ -9,7 +9,13 @@ from unittest.mock import patch
 import pytest
 import pytest_bazel
 
-from devinfra.bazel.workspace import BazelBackend, BazelLabel, BazelWorkspace
+from devinfra.bazel.workspace import (
+    BazelBackend,
+    BazelLabel,
+    BazelWorkspace,
+    target_pattern_matches,
+    try_parse_target_pattern,
+)
 
 
 @pytest.mark.parametrize(
@@ -17,16 +23,18 @@ from devinfra.bazel.workspace import BazelBackend, BazelLabel, BazelWorkspace
     [
         ("//foo/bar:baz.py", BazelLabel(repo="", package=Path("foo/bar"), name="baz.py")),
         ("//:root.txt", BazelLabel(repo="", package=Path(), name="root.txt")),
+        ("@//:root.txt", BazelLabel(repo="", package=Path(), name="root.txt")),
+        ("@@//:root.txt", BazelLabel(repo="", package=Path(), name="root.txt")),
         ("//a/b/c:d/e.rs", BazelLabel(repo="", package=Path("a/b/c"), name="d/e.rs")),
-        ("@repo//pkg:target", BazelLabel(repo="repo", package=Path("pkg"), name="target")),
-        ("@@canonical//pkg:target", BazelLabel(repo="canonical", package=Path("pkg"), name="target")),
+        ("@repo//pkg:target", BazelLabel(repo="@repo", package=Path("pkg"), name="target")),
+        ("@@canonical//pkg:target", BazelLabel(repo="@@canonical", package=Path("pkg"), name="target")),
         # Short form: //pkg implies //pkg:pkg
         ("//foo/bar", BazelLabel(repo="", package=Path("foo/bar"), name="bar")),
         (
             "//cluster/scripts/validate_cluster/cmd/main",
             BazelLabel(repo="", package=Path("cluster/scripts/validate_cluster/cmd/main"), name="main"),
         ),
-        ("@repo//pkg", BazelLabel(repo="repo", package=Path("pkg"), name="pkg")),
+        ("@repo//pkg", BazelLabel(repo="@repo", package=Path("pkg"), name="pkg")),
     ],
 )
 def test_parse_valid(raw: str, expected: BazelLabel) -> None:
@@ -40,10 +48,13 @@ def test_parse_valid(raw: str, expected: BazelLabel) -> None:
         "",  # empty
         "@repo",  # @ but no //
         "@@canonical",  # @@ but no //
+        "//pkg/../other:target",
+        "//pkg//nested:target",
+        "///absolute:target",
     ],
 )
 def test_parse_invalid_raises(raw: str) -> None:
-    with pytest.raises(ValueError, match=repr(raw) if raw else ""):
+    with pytest.raises(ValueError, match="Invalid Bazel"):
         BazelLabel.parse(raw)
 
 
@@ -55,7 +66,7 @@ def test_parse_invalid_raises(raw: str) -> None:
         (BazelLabel(repo="", package=Path(), name="root.txt"), Path("root.txt")),
         (BazelLabel(repo="", package=Path("foo/bar"), name="tool"), Path("foo/bar/tool")),
         # external → None
-        (BazelLabel(repo="repo", package=Path("foo"), name="bar.py"), None),
+        (BazelLabel(repo="@repo", package=Path("foo"), name="bar.py"), None),
     ],
 )
 def test_path_property(label: BazelLabel, expected: Path | None) -> None:
@@ -67,19 +78,50 @@ def test_path_property(label: BazelLabel, expected: Path | None) -> None:
     [
         (BazelLabel(repo="", package=Path("foo/bar"), name="baz.py"), "//foo/bar:baz.py"),
         (BazelLabel(repo="", package=Path(), name="root.txt"), "//:root.txt"),
-        (BazelLabel(repo="repo", package=Path("pkg"), name="target"), "@repo//pkg:target"),
-        (BazelLabel(repo="canonical", package=Path("pkg"), name="target"), "@canonical//pkg:target"),
+        (BazelLabel(repo="@repo", package=Path("pkg"), name="target"), "@repo//pkg:target"),
+        (BazelLabel(repo="@@canonical", package=Path("pkg"), name="target"), "@@canonical//pkg:target"),
         # Short form: name matches last package component
         (BazelLabel(repo="", package=Path("foo/bar"), name="bar"), "//foo/bar"),
         (
             BazelLabel(repo="", package=Path("cluster/scripts/validate_cluster/cmd/main"), name="main"),
             "//cluster/scripts/validate_cluster/cmd/main",
         ),
-        (BazelLabel(repo="repo", package=Path("pkg"), name="pkg"), "@repo//pkg"),
+        (BazelLabel(repo="@repo", package=Path("pkg"), name="pkg"), "@repo//pkg"),
     ],
 )
 def test_str(label: BazelLabel, expected: str) -> None:
     assert str(label) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw_pattern", "raw_label", "matches"),
+    [
+        ("//pkg:test", "//pkg:test", True),
+        ("//pkg", "//pkg:pkg", True),
+        ("@@//pkg:test", "@//pkg:test", True),
+        ("//pkg/...", "//pkg:test", True),
+        ("//pkg/...", "//pkg/nested:test", True),
+        ("//pkg/...", "//pkg/test:test", True),
+        ("//pkg/...", "//pkg_extra:test", False),
+        ("@@//...", "//:test", True),
+        ("//...", "@repo//:test", False),
+        ("@repo//pkg/...", "@repo//pkg:test", True),
+        ("@repo//pkg/...", "@@repo//pkg:test", False),
+        ("@@repo//pkg:test", "@repo//pkg:test", False),
+        ("@@repo//...", "@@repo//:test", True),
+    ],
+)
+def test_target_pattern_matches(raw_pattern: str, raw_label: str, matches: bool) -> None:
+    pattern = try_parse_target_pattern(raw_pattern)
+    assert pattern is not None
+    assert target_pattern_matches(pattern, BazelLabel.parse(raw_label)) is matches
+
+
+@pytest.mark.parametrize(
+    "value", ["-//pkg:test", "//:all", "//pkg:all-targets", "//pkg:*", "//pkg/...:all", "//pkg/.../..."]
+)
+def test_unsupported_target_pattern(value: str) -> None:
+    assert try_parse_target_pattern(value) is None
 
 
 def test_query_parses_labels(tmp_path: Path) -> None:
@@ -93,7 +135,7 @@ def test_query_parses_labels(tmp_path: Path) -> None:
     assert kwargs == {"capture_output": True, "text": True, "cwd": tmp_path, "check": False}
     assert result == [
         BazelLabel(repo="", package=Path("foo"), name="bar.py"),
-        BazelLabel(repo="ext", package=Path("pkg"), name="target"),
+        BazelLabel(repo="@ext", package=Path("pkg"), name="target"),
     ]
     assert not any(isinstance(label, str) for label in result)
 
@@ -124,7 +166,7 @@ def test_query_filters_bbr_log_lines(tmp_path: Path) -> None:
     assert result == [
         BazelLabel(repo="", package=Path("devinfra/precommit"), name="test_filename_conventions.py"),
         BazelLabel(repo="", package=Path("devinfra/bazel"), name="test_workspace.py"),
-        BazelLabel(repo="pypi", package=Path("pytest"), name="pkg"),
+        BazelLabel(repo="@pypi", package=Path("pytest"), name="pkg"),
     ]
 
 

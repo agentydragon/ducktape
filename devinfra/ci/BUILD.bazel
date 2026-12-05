@@ -59,6 +59,7 @@ py_library(
         ":publication_test_verdicts",
         ":release_assets",
         ":release_content_hash",
+        "//devinfra/bazel:workspace",
         "//devinfra/buildbuddy/ci:bes",
         "//devinfra/buildbuddy/ci:invocation_ids",
     ],
