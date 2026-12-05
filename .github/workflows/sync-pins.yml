@@ -11,8 +11,10 @@ name: Sync artifact pins
     - cron: "*/30 * * * *"
   workflow_dispatch: {}
 concurrency:
-  group: sync-pins
-  cancel-in-progress: true
+  # Shared with prune-releases so an asset stays available from verification to pin push.
+  group: release-pin-retention
+  queue: max
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
