@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from agentplane.app.testing.gateway_fixtures import (
     dispatcher_database_url,
+    environments_database_url,
     gateway_service,
     sandbox,
     sandbox_control,
@@ -53,6 +54,7 @@ __all__ = [
     "database_clones",
     "database_names",
     "dispatcher_database_url",
+    "environments_database_url",
     "gateway_service",
     "history_certificate_crd",
     "history_on",
@@ -163,6 +165,7 @@ def gateway_access(gateway_service: GatewayProcess) -> GatewayAccess:
     return GatewayAccess(
         gateway_service.target,
         policy_controller=gateway_service.policy_controller,
+        environments_database_url=gateway_service.environment_service.database_url,
         tls=gateway_service.client_tls,
         environment_runtime_ca=gateway_service.environment_service.ca,
     )

@@ -62,6 +62,8 @@ class SandboxesAccess:
 class GatewayAccess:
     target: str
     policy_controller: PolicyController
+    # The app's Environments replica shares the gateway's database.
+    environments_database_url: str
     tls: ClientTLS | None = None
     environment_runtime_ca: CertificateAuthority | None = None
 
@@ -635,6 +637,7 @@ async def app_process(
                     run_environment_service(
                         sandboxes.kubeconfig,
                         gateway.policy_controller,
+                        database_url=gateway.environments_database_url,
                         caller_uri=APP_URI,
                         environment_runtime_ca=gateway.environment_runtime_ca,
                     )

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
-
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -85,6 +85,12 @@ func run() error {
 		return err
 	}
 	defer stopIdentities()
+	// Templates live in the record store, as in deployment.
+	records, err := recordstore.Open(ctx, os.Getenv("ENVIRONMENTS_TEST_DATABASE_URL"), 2)
+	if err != nil {
+		return err
+	}
+	defer records.Close()
 	server, err := serving.New(serving.Config{
 		PolicyNamespace: namespace,
 		RPC: listener.Config{
@@ -95,7 +101,7 @@ func run() error {
 		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		WakeExecutors: split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
 		RuntimeProxy:  runtimeProxy,
-	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil, nil, false, false)
+	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil, records, false, false)
 	if err != nil {
 		return err
 	}

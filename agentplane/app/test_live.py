@@ -107,10 +107,12 @@ async def gateway_service(
     api_server: KubernetesApiServer,
     policy_controllers: PolicyControllers,
     dispatcher_database_url: str,
+    environments_database_url: str,
 ) -> AsyncIterator[GatewayProcess]:
     async with run_gateway(
         api_server.kubeconfig,
         database_url=dispatcher_database_url,
+        environments_database_url=environments_database_url,
         policy_controller=await policy_controllers.serving(namespace.name),
     ) as service:
         yield service

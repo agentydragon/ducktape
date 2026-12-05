@@ -115,11 +115,13 @@ class TestGatewayContinuity:
         policy_controllers: PolicyControllers,
         sandbox: SandboxCluster,
         dispatcher_database_url: str,
+        environments_database_url: str,
         tmp_path: Path,
     ) -> AsyncIterator[GatewayProcess]:
         async with run_gateway(
             api_server.kubeconfig,
             database_url=dispatcher_database_url,
+            environments_database_url=environments_database_url,
             policy_controller=await policy_controllers.serving(sandbox.namespace),
             runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
         ) as gateway:
@@ -138,6 +140,7 @@ class TestGatewayContinuity:
         async with run_environment_service(
             api_server.kubeconfig,
             gateway_service.policy_controller,
+            database_url=gateway_service.environment_service.database_url,
             caller_uri=APP_URI,
             environment_runtime_ca=gateway_service.environment_service.ca,
             runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
