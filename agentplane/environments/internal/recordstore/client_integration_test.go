@@ -25,7 +25,7 @@ func TestClientKeepsSandboxesInRowsUnderTheirAnchors(t *testing.T) {
 	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace}}); err != nil {
 		t.Fatal(err)
 	}
-	records := Client{Client: objects, Store: store}
+	records := Client{Client: objects, Store: store, Anchors: objects}
 	anchorOf := func(sandbox *sandboxapi.Sandbox) *sandboxapi.Sandbox {
 		t.Helper()
 		var anchor sandboxapi.Sandbox

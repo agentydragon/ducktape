@@ -30,6 +30,8 @@ const patchConflictRetries = 5
 type Client struct {
 	client.Client
 	Store *Store
+	// Anchors reads anchors from the API server, so a lagging cache behind Client never decides an anchor's removal.
+	Anchors client.Reader
 }
 
 func (c Client) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -116,7 +118,7 @@ func (c Client) Status() client.SubResourceWriter {
 func (c Client) RemoveAnchor(ctx context.Context, name types.NamespacedName) error {
 	return c.Store.Unrecorded(ctx, name, func(ctx context.Context) error {
 		var anchor sandboxapi.Sandbox
-		if err := c.Client.Get(ctx, name, &anchor); err != nil {
+		if err := c.Anchors.Get(ctx, name, &anchor); err != nil {
 			return client.IgnoreNotFound(err)
 		}
 		if len(anchor.Finalizers) > 0 {
