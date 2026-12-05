@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/crds"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -27,12 +26,12 @@ import (
 // Channel is notified, in the committing transaction, with the "namespace/name" key of every changed row.
 const Channel = "sandbox_record_changes"
 
+var sandboxResource = sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource()
+
 // Store is an open connection pool on the migrated database.
 type Store struct {
 	db          *sql.DB
 	databaseURL string
-	// sandboxes checks the store's own writes against the Sandbox CRD.
-	sandboxes *crds.Validator
 	// changes follows Channel once Listen ran.
 	changes *wakeups.Hub
 }
@@ -40,10 +39,6 @@ type Store struct {
 // Open applies the migrations, then opens a pool of at most maxConnections and verifies it. A failing migration or
 // an unreachable database is an error: the process must not run against a partially initialized schema.
 func Open(ctx context.Context, databaseURL string, maxConnections int) (*Store, error) {
-	sandboxes, err := crds.SandboxValidator(sandboxapi.GroupVersion.Version)
-	if err != nil {
-		return nil, err
-	}
 	if err := migrate.Run(ctx, databaseURL, Up); err != nil {
 		return nil, fmt.Errorf("migrate Environments database: %w", err)
 	}
@@ -51,7 +46,7 @@ func Open(ctx context.Context, databaseURL string, maxConnections int) (*Store, 
 	if err != nil {
 		return nil, fmt.Errorf("Environments PostgreSQL unavailable: %w", err)
 	}
-	return &Store{db: db, databaseURL: databaseURL, sandboxes: sandboxes}, nil
+	return &Store{db: db, databaseURL: databaseURL}, nil
 }
 
 // Listen starts following Channel, which the Subscribe methods and Ready need. It returns once the LISTEN connection

@@ -9,43 +9,8 @@
 # Each *_crds module below is generated at build time by cdk8s_import, not a pip
 # package -- gazelle can't resolve it from the requirements manifest.
 
-load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
-
-go_library(
-    name = "crds_go",
-    srcs = ["validator.go"],
-    embedsrcs = ["manifests/crd-sandboxes.yaml"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/crds",
-    visibility = ["//agentplane/environments:__subpackages__"],
-    deps = [
-        "@io_k8s_apiextensions_apiserver//pkg/apis/apiextensions",
-        "@io_k8s_apiextensions_apiserver//pkg/apis/apiextensions/v1:apiextensions",
-        "@io_k8s_apiextensions_apiserver//pkg/apiserver/schema",
-        "@io_k8s_apiextensions_apiserver//pkg/apiserver/schema/cel",
-        "@io_k8s_apiextensions_apiserver//pkg/apiserver/schema/cel/model",
-        "@io_k8s_apiextensions_apiserver//pkg/apiserver/schema/listtype",
-        "@io_k8s_apiextensions_apiserver//pkg/apiserver/schema/objectmeta",
-        "@io_k8s_apiextensions_apiserver//pkg/apiserver/validation",
-        "@io_k8s_apimachinery//pkg/runtime",
-        "@io_k8s_apimachinery//pkg/util/validation/field",
-        "@io_k8s_apimachinery//pkg/util/yaml",
-        "@io_k8s_apiserver//pkg/apis/cel",
-        "@io_k8s_apiserver//pkg/cel/common",
-    ],
-)
-
-go_test(
-    name = "crds_go_test",
-    srcs = ["validator_test.go"],
-    embed = [":crds_go"],
-    deps = [
-        "//agentplane/sandboxes/api",
-        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
-        "@io_k8s_apimachinery//pkg/runtime",
-    ],
-)
 
 filegroup(
     name = "crds",
