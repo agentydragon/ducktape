@@ -32,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
@@ -469,7 +470,7 @@ func TestRunningSandboxGetsStateVolumeAndPod(t *testing.T) {
 	if owner == nil || owner.UID != "uid-sandbox" || (owner.BlockOwnerDeletion != nil && *owner.BlockOwnerDeletion) {
 		t.Errorf("state PVC owner = %v; want the Sandbox, without blocking its deletion so foreground deletion cannot remove the state before the seal", owner)
 	}
-	if pvc.Labels[sandboxapi.SandboxLabel] != sandboxName {
+	if pvc.Labels[sandboxapi.SandboxLabel] != sandboxName || pvc.Labels[sandboxapi.SandboxUIDLabel] != "uid-sandbox" {
 		t.Errorf("state PVC labels = %v", pvc.Labels)
 	}
 	if got := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; got.String() != "1Gi" {
@@ -483,7 +484,8 @@ func TestRunningSandboxGetsStateVolumeAndPod(t *testing.T) {
 	if !metav1.IsControlledBy(pod, getSandbox(t, c)) {
 		t.Errorf("Pod owner references = %v", pod.OwnerReferences)
 	}
-	if pod.Labels[sandboxapi.SandboxLabel] != sandboxName || pod.Labels["app.kubernetes.io/name"] != "test-runner" {
+	if pod.Labels[sandboxapi.SandboxLabel] != sandboxName || pod.Labels[sandboxapi.SandboxUIDLabel] != "uid-sandbox" ||
+		pod.Labels["app.kubernetes.io/name"] != "test-runner" {
 		t.Errorf("Pod labels = %v", pod.Labels)
 	}
 	var claim string
@@ -500,6 +502,34 @@ func TestRunningSandboxGetsStateVolumeAndPod(t *testing.T) {
 	}
 	if reason := runningReason(t, c); reason != "Starting" {
 		t.Errorf("Running reason = %s, want Starting before the Pod runs", reason)
+	}
+}
+
+func TestChildrenMadeWithoutTheUIDLabelGetIt(t *testing.T) {
+	template := testTemplate("test-image:v1")
+	r, c := newReconciler(t, false, template)
+	sandbox := getSandbox(t, c)
+	nameLabelOnly := map[string]string{sandboxapi.SandboxLabel: sandbox.Name}
+	controlled := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: StateVolumeName(sandbox.Name), Labels: nameLabelOnly},
+		Spec:       *template.Spec.StateVolume.Claim.DeepCopy(),
+	}
+	if err := controllerutil.SetControllerReference(sandbox, controlled, r.Scheme(), controllerutil.WithBlockOwnerDeletion(false)); err != nil {
+		t.Fatal(err)
+	}
+	foreign := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-foreign-configmap", Labels: nameLabelOnly}}
+	for _, object := range []client.Object{controlled, foreign} {
+		if err := c.Create(context.Background(), object); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reconcileOnce(t, r)
+
+	if labels := getPVC(t, c).Labels; labels[sandboxapi.SandboxLabel] != sandbox.Name || labels[sandboxapi.SandboxUIDLabel] != string(sandbox.UID) {
+		t.Errorf("state PVC labels = %v, want the Sandbox's name and UID", labels)
+	}
+	if labels := getOrNil[corev1.ConfigMap](t, c, client.ObjectKeyFromObject(foreign)).Labels; len(labels) != 1 {
+		t.Errorf("a ConfigMap the Sandbox does not control was labelled %v", labels)
 	}
 }
 

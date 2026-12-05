@@ -158,6 +158,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 	r.trackRuntime(&sandbox, w)
+	if err := r.labelChildren(ctx, &sandbox); err != nil {
+		return ctrl.Result{}, err
+	}
 	if !sandbox.DeletionTimestamp.IsZero() {
 		r.idle.forget(req.NamespacedName)
 		if !controllerutil.ContainsFinalizer(&sandbox, StateVolumeFinalizer) {
@@ -716,7 +719,7 @@ func render(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, c
 		annotations = map[string]string{}
 	}
 	annotations[RenderedSpecAnnotation] = renderedSpec(spec)
-	labels := withSandboxLabel(podTemplate.Labels, sandbox)
+	labels := withSandboxLabels(podTemplate.Labels, sandbox)
 	if template.Spec.Firecracker != nil {
 		annotations[FirecrackerRunningAnnotation] = "true"
 		labels[EnvironmentBackendLabel] = "firecracker"
@@ -733,12 +736,18 @@ func render(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate, c
 	}, nil
 }
 
-func withSandboxLabel(labels map[string]string, sandbox *sandboxapi.Sandbox) map[string]string {
+// sandboxLabels label an object made for the Sandbox: its name maps the object's events back to the Sandbox, and its
+// UID finds the object for teardown.
+func sandboxLabels(sandbox *sandboxapi.Sandbox) map[string]string {
+	return map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)}
+}
+
+func withSandboxLabels(labels map[string]string, sandbox *sandboxapi.Sandbox) map[string]string {
 	labels = maps.Clone(labels)
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	labels[sandboxapi.SandboxLabel] = sandbox.Name
+	maps.Copy(labels, sandboxLabels(sandbox))
 	return labels
 }
 
