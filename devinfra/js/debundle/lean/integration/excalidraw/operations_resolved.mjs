@@ -5,7 +5,8 @@
 // units stay in their chunk. Test arguments (`--test_arg`) are passed to the
 // CLI: `--sequential` (skip the batch) and `--exclude CHUNK::OWNER` (leave an
 // owner in its chunk) after `--placements`, anything else as leading flags,
-// for example `--host-premise ID`. The targets pass `--host-profile standard-globals`.
+// for example `--host-premise ID`. The targets pass `--host-profile standard-globals`
+// and `--host-premise import-meta-absent-env`.
 // Writes `report.json` to the undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
