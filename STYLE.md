@@ -140,6 +140,8 @@ Reuse a `Runfiles` instance for related lookups within an operation: `CreateOrRa
 
 ## Testing
 
+- **Admission: add a test only when some plausible wrong edit would fail it and nothing lower or higher already catches that edit.** Refactors and moves, renames, value and configuration edits, manifest and generated-output changes covered by a snapshot or validator, dependency bumps, deletions, and docs need no new test. A bug fix adds one regression test at the highest level that reproduces the bug. The PR description names, for each added test, the wrong edit it catches; delete a test that cannot name one.
+  - **Verify by diff:** verify a text edit (copy, prompts, messages, docs), rename, value change, or removal by reading the diff and running the existing suite. Never assert that old text is gone or new text is present. Update an existing test only when it breaks; delete it when it pinned only the text. Exception: text that is itself a contract (a program parses it, an outside protocol holds it, legal or safety wording).
 - `a/b/c.py` → `a/b/test_c.py`; cross-module tests get descriptive names.
 - Shared fixtures in `conftest.py`; never import fixtures into `test_*.py` (F811), import them in the nearest `conftest.py`.
 - **A conftest reaches every test beneath it**, its imports and Bazel deps included (gazelle wires the conftest chain
