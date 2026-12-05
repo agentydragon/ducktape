@@ -29,7 +29,7 @@ The pairing tool matches the previous readable tree against the new bundle: unit
 
 ## 5. Chunks
 
-Only the entry's export list is checked. Other chunks import from the tree. Check their imports against the tree's exports, and model several chunks as one plan (step 6 of the root [`PLAN.md`](../PLAN.md)).
+Only the entry's export list is checked. Other chunks import from the tree. Check their imports against the tree's exports, and model several chunks as one plan (step 6 of the root [historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md)).
 
 ## 6. Fewer things to trust
 

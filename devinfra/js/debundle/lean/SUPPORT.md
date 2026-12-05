@@ -30,7 +30,7 @@ The inventory is static and by name: it is a lower bound on the globals and an u
 
 ## Only start-up code needs a precise model
 
-Both lists say what the inputs contain, not what runs when a module is evaluated. A split only changes the order in which top-level code is evaluated, so a precise model is needed only for the code that runs then: the top-level statements and what they call. A function body that is not called at start-up still has to be parsed, carried over unchanged and scanned for the names it mentions and the standard objects it patches, and it counts for what unknown code can reach; it does not have to be evaluated. How much of the syntax and of the standard library runs at start-up is not measured yet. It decides how large a proved model has to be ([`PLAN.md`](PLAN.md) § Direction).
+Both lists say what the inputs contain, not what runs when a module is evaluated. A split only changes the order in which top-level code is evaluated, so a precise model is needed only for the code that runs then: the top-level statements and what they call. A function body that is not called at start-up still has to be parsed, carried over unchanged and scanned for the names it mentions and the standard objects it patches, and it counts for what unknown code can reach; it does not have to be evaluated. How much of the syntax and of the standard library runs at start-up is not measured yet. It decides how large a proved model has to be ([historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md) § Direction).
 
 ## Features that are hard to reason about
 
@@ -126,5 +126,5 @@ Refused today, open whether to support:
 
 - **`export * from "…"`.** `lowersplit` exits 3: it publishes names that only the other module knows, so a glue export could shadow one.
 - **A unit that reads `import.meta`** (except `new URL("/absolute", import.meta.url)`). `translate` rejects the tree: moving the unit changes what it sees. 71 input files read it at the top level, so this needs support.
-- **Several `var` statements that declare one name.** `UniqueDefs` rejects the bundle ([`PLAN.md`](PLAN.md) step 2).
-- **Several chunks checked as one program.** Each chunk is checked alone, and an `import` or `export` statement must stay in the entry module ([`PLAN.md`](PLAN.md) step 6).
+- **Several `var` statements that declare one name.** `UniqueDefs` rejects the bundle ([historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md) step 2).
+- **Several chunks checked as one program.** Each chunk is checked alone, and an `import` or `export` statement must stay in the entry module ([historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md) step 6).

@@ -269,7 +269,7 @@ bbr test //devinfra/js/debundle/lean/es_order:es_order_sweep_test  # 500 graphs
 
 debundle does the same job without Lean. Its corpus ([`cases`](../../cases)) has 207 entries: a bundle, a spec, and the verdict debundle must give.
 The original experiment compared diagnostic previews with Node. The current corpus adapter can check an authored certificate or report that one is missing. [Corpus commands](../debundle_cases/README.md)
-Run it with the [Bazel corpus commands](../debundle_cases/README.md#run-it). Details, causes and the plan: [`debundle_cases/README.md`](../debundle_cases/README.md), [`PLAN.md`](../PLAN.md).
+Run it with the [Bazel corpus commands](../debundle_cases/README.md#run-it). Details, causes and the plan: [`debundle_cases/README.md`](../debundle_cases/README.md), [historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md).
 
 | Outcome                                                                                    | Entries |
 | ------------------------------------------------------------------------------------------ | ------- |
@@ -332,7 +332,7 @@ The obligations are effect-effect pairs the tree runs in the opposite order from
 
 ## 14. An executable model of a core of JavaScript
 
-[`CoreJS`](../EsmSplit/CoreJS/) is the model that footprint rules are to be proved against ([`PLAN.md`](../PLAN.md) § Direction). It is an interpreter: total functions by recursion on a fuel bound, no `partial`, no `sorry`. A program has one right answer, so the model is tested against Node.
+[`CoreJS`](../EsmSplit/CoreJS/) is the model that footprint rules are to be proved against ([historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md) § Direction). It is an interpreter: total functions by recursion on a fuel bound, no `partial`, no `sorry`. A program has one right answer, so the model is tested against Node.
 
 | File                                                  | Holds                                                                                                                                                                                | Lines |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----: |
@@ -413,7 +413,7 @@ console.log("printed");
 const w = o.a.b;
 ```
 
-Here the spec puts the first and the third statement in a module of their own, which the entry imports, so the `TypeError` is raised first and nothing is printed. `lowersplit` accepts: an exception that the language raises itself in pure code is not an effect to it. The model agrees with Node on both programs. So the theorem for a split that moves code has P4 as a hypothesis ([`PLAN.md`](../PLAN.md) § Direction). A split that runs the statements in the bundle's order needs none, and the test compares such a split with its bundle however the bundle ends.
+Here the spec puts the first and the third statement in a module of their own, which the entry imports, so the `TypeError` is raised first and nothing is printed. `lowersplit` accepts: an exception that the language raises itself in pure code is not an effect to it. The model agrees with Node on both programs. So the theorem for a split that moves code has P4 as a hypothesis ([historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md) § Direction). A split that runs the statements in the bundle's order needs none, and the test compares such a split with its bundle however the bundle ends.
 
 The low share of generated units is the finding of [`SUPPORT.md`](../SUPPORT.md) again: no small fragment covers what programs use. The model is for proving rules about a core, not for running the inputs.
 
@@ -451,7 +451,7 @@ theorem capture_faithful (n : Nat) (env : Env) (s : Stmt) (N : List Name) (hN : 
 
 `Same W n` is that statement for each of the nine functions of the interpreter that take a scope: with `Agree` on the free names of the code, the two computations are equal, for every bound and every world. They are equal as functions of the state, results and final states included, not related up to something: a closure made on either side keeps the same bindings. `capture_faithful` is the reason closures may keep so little: code runs in the kept bindings as it runs in the scope.
 
-[`Split.lean`](../EsmSplit/CoreJS/Split.lean) proves the first slice of the theorem of [`PLAN.md`](../PLAN.md), a split that keeps the order:
+[`Split.lean`](../EsmSplit/CoreJS/Split.lean) proves the first slice of the theorem of [historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md), a split that keeps the order:
 
 ```lean
 def ScopesAgree (P P' : Program) : Prop :=
@@ -481,7 +481,7 @@ theorem moves_preserve (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax
 - _Only normal endings._ The theorem says nothing about a run that throws or reaches unknown code. That is why it needs no invariant that an allocating expression never ends `unknown`: a run that ends normally ran every statement to its end.
 - _Class boundary:_ fixed-string-key classes may have deferred instance fields and allocation-only static initializers. The proof tracks static initializers' eager binding reads; static blocks, effectful initializers and heritage remain outside `Expr.allocOnly`.
 
-`corejs --lowering-census bundle.json [--host-contract contract.json]` reports every executable unit refused by concrete linked lowering, including units that structural mode can retain as opaque. The annotated ESTree is produced by `translation:dump_ast`. The default profile is `empty`; select `ecmascript` or `browser-page` with a contract such as `{"profile":"ecmascript"}`. Refusals include the unit ordinal and its first reason. The census does not link providers or certify a split; callable bodies may be deferred opaque code. [Public corpus results](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/lean/PLAN.md#one-lowering-in-lean).
+`corejs --lowering-census bundle.json [--host-contract contract.json]` reports every executable unit refused by concrete linked lowering, including units that structural mode can retain as opaque. The annotated ESTree is produced by `translation:dump_ast`. The default profile is `empty`; select `ecmascript` or `browser-page` with a contract such as `{"profile":"ecmascript"}`. Refusals include the unit ordinal and its first reason. The census does not link providers or certify a split; callable bodies may be deferred opaque code. [Public corpus results](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md#one-lowering-in-lean).
 
 The ordered-plan move census (`ordered_plan_move_census`, which counts candidates for `MayMove`) reads an annotated AST through the same per-unit lowering as the refusal census, with an opaque fallback when that lowering refuses. Include callable capture annotations so deferred bodies lower as they do in the compiled checker:
 
@@ -505,7 +505,7 @@ The JSON report counts executable source units, excluding static imports, export
 - Where the rest of a rule depends on what the first part returned (the name an assignment target gave, the names a new frame declares), the sequencing lemma has to hand the continuation that fact (`M.bind_congr_ok`); a plain congruence does not.
 - Taking the world as a parameter cost no proof: `State W` threads through every definition, and the lemmas never look at `W`.
 
-**The world, stage two: opaque code.** Stage one stops where the host would be handed an object. Stage two lets the world run code that the model does not define, and that code may be handed objects and functions. It is built for one use: a statement outside the model's syntax becomes an _opaque statement_, and the world runs it. That is what lets the order-kept theorem reach real bundles ([`PLAN.md`](../PLAN.md) § State when parked).
+**The world, stage two: opaque code.** Stage one stops where the host would be handed an object. Stage two lets the world run code that the model does not define, and that code may be handed objects and functions. It is built for one use: a statement outside the model's syntax becomes an _opaque statement_, and the world runs it. That is what lets the order-kept theorem reach real bundles ([historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md) § State when parked).
 
 - _An opaque statement_ is `Stmt.opaque code decls funs free run`: a number for its code, the names it declares (with their kind), the functions it declares (with their `length` and whether they construct), the other names it mentions, and whether the world runs it (`OpaqueRun`). The front end takes all of them from the scope analysis. The statement's free names are these names (`opaqueNames`), so `Same` and `capture_faithful` hold for it with no new argument.
 - _The world names an object only by its position in the list of objects it was handed_ (`Host.handed`, part of the state). An object goes on the list when it is given to the world, as an argument, a `this`, or the answer to a request. A handle that is not on the list ends the run as `unknown`. So the world reaches only what it was handed and what it read from that, by construction.

@@ -38,7 +38,7 @@ It requires:
    the same reason and queue, cannot serve as this witness. The witness proves
    support; it does not choose checkpoint policy or prove a host checkpoint.
 
-The [historical literal-reorder proof](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/lean/docs/production_turn.md) exercised the synchronous lift. A future reorder certificate must prove preservation for the requested exchange and the resulting linked schedule.
+The [historical literal-reorder proof](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/docs/production_turn.md) exercised the synchronous lift. A future reorder certificate must prove preservation for the requested exchange and the resulting linked schedule.
 
 ## Before adding suspension to production
 

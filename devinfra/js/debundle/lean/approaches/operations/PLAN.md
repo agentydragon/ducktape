@@ -2,6 +2,18 @@
 
 Use a checked-in JavaScript input, operation log and Node consumer for each new runtime behavior. The pinned [Retrier integration test](../../integration/library_splits/retrier/README.md) checks a real package consumer. Retrier has one upstream implementation file. For multi-file packages, use the [public placement ladder](../../integration/library_splits/COMPLEXITY_LADDER.md) to assess how closely the split recovers the upstream grouping of definitions.
 
+## Deployment-level evidence
+
+Goal from the [contract](../../SPEC.md#target), not met yet: evidence that ties a split to the deployment, not just to equal initialization runs. Evidence (supplied by the caller or derived by the CLI) should describe:
+
+- **The input graph.** Identify the captured chunk bytes and their URLs, the public entries, and the resolution inputs that affect them, such as an import map or the bundle loader's module table. A statement ordinal is local to a particular chunk. The verifier must resolve an evidence reference against that exact input.
+- **The realization of the spec.** Account for the source units in each proposed output module, any binding renames, and the ordered import and export glue. An author should be able to cite a contiguous run of unchanged statements once. The verifier still accounts for every statement and checks references that cross into or out of the run.
+- **The evidence for each changed boundary.** For a moved function, identify the bindings it captures. For an exchange of initializers, supply what the checker needs to prove their reads, writes, and abrupt outcomes permit the exchange. The checker derives the actual linked schedule from the proposed modules and verifies all the evidence together. Two individually valid extractions can introduce a cycle that reads an uninitialized binding when combined.
+
+The certificate can name the relevant source facts and the reusable rule to apply. The verifier checks the rule’s premises against the graph. This lets many extractions share one Lean proof.
+
+For example, suppose a main chunk registers a factory that calls `makeStore()`, and a lazy settings chunk first requests it when the user opens Settings. Extracting the factory body into a named function in `settings/store.js` could leave the original loader in charge of calling and caching it. The certificate would identify the registration, the captured bindings, and the call and cache used by subsequent requests. The check must establish that initialization still happens on the first request and that later callers still share the result. Moving `makeStore()` to the top level of a statically imported module would run it during startup and needs to be rejected when that timing is observable.
+
 ## Apply the same proof across an existing ESM graph
 
 The whole-graph checker now proves each initializer exchange in its linked

@@ -15,7 +15,7 @@ Start with two original ESM chunks. The consumer imports a public binding from t
 
 Add a second extraction to the same fixture. Supply certificates for the two extractions separately and for a valid combination. Then exercise a pair that works separately but introduces an early read when combined. The checker must reject the combined plan against its actual linked schedule. This is the first test that local placement proofs compose.
 
-Next, tackle the first concrete placement that requires different initialization order. Prove one local exchange against its captures, effects, and possible throws, then compose it with the order-preserving regions around it. For a lazy chunk, retain the loader and cache while extracting the factory body. Check startup, first request, and repeated requests. Moving an effect to startup or allocating a fresh result on the second request must invalidate the evidence. [Factory example and target contract](PLAN.md#what-a-deployment-certificate-should-describe)
+Next, tackle the first concrete placement that requires different initialization order. Prove one local exchange against its captures, effects, and possible throws, then compose it with the order-preserving regions around it. For a lazy chunk, retain the loader and cache while extracting the factory body. Check startup, first request, and repeated requests. Moving an effect to startup or allocating a fresh result on the second request must invalidate the evidence. [Factory example and target contract](approaches/operations/PLAN.md#deployment-level-evidence)
 
 | Placement                                                 | Additional evidence to check                                                                                                                                                 |
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -27,4 +27,4 @@ Next, tackle the first concrete placement that requires different initialization
 
 Each extension should work across combinations of placements. Exercise it with authored fixture certificates, a failed premise, and a disk mutation. The public checker must consume all evidence needed for acceptance. A future search tool could propose certificates through the same file format and would carry no authority to approve them.
 
-[Proof contract](PLAN.md) · [Historical implementation roadmap](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/lean/CONSTRUCTION_ROADMAP.md)
+[Proof contract](SPEC.md) · [Historical implementation roadmap](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/CONSTRUCTION_ROADMAP.md)

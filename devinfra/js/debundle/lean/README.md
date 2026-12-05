@@ -12,7 +12,7 @@ The CLI also takes the selector resolver's ownership export instead of a hand-wr
 
 After printing, the CLI reparses the staged output and checks that it lowers to the program Lean constructed. The guarantee is about the CoreJS model of JavaScript. It relies on the parser, scope annotations, lowering and the model's fidelity. [Uncaught exceptions](approaches/operations/README.md#uncaught-exceptions) states the guarantee. [Host profiles](approaches/operations/README.md#host-profiles) lists the optional host premises. The [import guarantees specification](docs/import_guarantees.md) covers external clients and deployment.
 
-Next work: [operations PLAN](approaches/operations/PLAN.md). Contract and acceptance: [PLAN.md](PLAN.md). Required inputs: [`SUPPORT.md`](SUPPORT.md). Fragment covered by the model tests: [CoreJS coverage](model/README.md).
+Next work: [operations PLAN](approaches/operations/PLAN.md). Contract and acceptance: [SPEC.md](SPEC.md). Required inputs: [`SUPPORT.md`](SUPPORT.md). Fragment covered by the model tests: [CoreJS coverage](model/README.md).
 
 ## Layout
 
