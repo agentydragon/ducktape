@@ -3701,16 +3701,17 @@ reference could replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`). Related:
 
 **Authority switch steps (proposed 2026-12-05).** Each runs on staging before the next.
 
-1. Change feed: each `sandbox_record` row gains a `version`; every write NOTIFYs its UID through
-   `postgres/wakeups`.
-2. Reads from the row, behind a setting: EnvironmentService Get/List/Watch, the Runtime proxy, runtime
-   control and the lifecycle policy. Pods and VMs stay Kubernetes reads. Create writes its row before
-   returning, so the caller reads its own create.
+1. Ordered write-through: a row keeps its CR's `resourceVersion` and takes only newer ones
+   (comparable since Kubernetes 1.35, KEP-5504). EnvironmentService and the lifecycle policy write each
+   CR they create or change through to its row before returning; only a create inserts, so a late
+   write cannot bring back a removed row. Every change NOTIFYs its UID through `postgres/wakeups`.
+2. Reads from the row, behind a setting: EnvironmentService Get/List/Watch, the Runtime proxy and the
+   lifecycle policy. Pods and VMs stay Kubernetes reads. Write-through keeps read-your-writes.
 3. Teardown without the CR: label Pods, VMs and PVCs with the Environment UID; the controller deletes
    them by label, and the row carries the state-volume finalizer. Owner references stay while the CR
    exists.
 4. Writes to the row: EnvironmentService, the lifecycle policy and the controller write it with
-   optimistic concurrency on `version`; the controller reconciles from the change feed. New
+   optimistic concurrency on a row version; the controller reconciles from the change feed. New
    Environments keep the CR's API-assigned UID while the CR exists. Open, ask before this step: keep
    the CR as a projection of the row during a soak, so rollback resumes from CRs, or cut over
    without one.
