@@ -81,6 +81,14 @@ private def describeUnits (source candidate : Program) (before after : List Link
   let order (p : Program) := ", ".intercalate (p.evalOrder.map moduleName)
   s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
 
+/-- The shape `PrefixProjection.numeric?` can project: Number literals and
+bindings combined by Number arithmetic. Anything else (`Math.PI / 2`) is left
+to `pureInitializer?`. -/
+private def numericShape : Expr → Bool
+  | .num _ | .var _ => true
+  | .binary op left right => op.numberArithmetic && numericShape left && numericShape right
+  | _ => false
+
 /-- The first executable unit that runs ahead of a unit it followed in the
 source and is neither an allocation-only declaration or statement, a
 declaration whose initializer `intrinsics` prove pure (`pureInitializer?`), nor
@@ -105,8 +113,7 @@ private def throwingAdvance? (intrinsics : List StableIntrinsic) (source candida
       -- property, and arithmetic over known Number bindings, by pure
       -- stand-ins; the linked check refuses any other such initializer.
       | .decl _ _ (.get (.var _) (.str (.text _))) => true
-      | .decl _ _ (.binary op _ _) => op.numberArithmetic
-      | .decl _ _ e => (pureInitializer? intrinsics e).isSome
+      | .decl _ _ e => (e matches .binary ..) && numericShape e || (pureInitializer? intrinsics e).isSome
       | _ => false
     if done < i && !u.stmt.quietAhead && u.stmt.allocs.isNone && !pure then
       return some u.id
