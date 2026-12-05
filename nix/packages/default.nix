@@ -354,6 +354,7 @@ let
 
 in
 rec {
+  ducktape-clone-config = import ./ducktape-clone-config.nix { inherit pkgs lib; };
   inherit ducktape-util;
   inherit ducktape-network-monitor;
   inherit ducktape-git-hooks;

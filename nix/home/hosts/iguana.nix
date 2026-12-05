@@ -17,6 +17,8 @@
 
   ducktape.codex.chatgptPackage = ducktapePackages.chatgpt;
 
+  ducktape.cloneConfig.paths = [ "/home/agentydragon/code/ducktape" ];
+
   ducktape.sessionBackup = {
     enable = true;
     host = "iguana";

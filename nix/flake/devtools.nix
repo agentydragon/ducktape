@@ -60,6 +60,7 @@ let
   # See devinfra/claude/docs/devtools-closure-size.md for details.
   # Packages only needed by local development or cluster operations.
   localOnlyPackages = [
+    ducktapePkgs.ducktape-clone-config
     # cargo-fmt is included with rustfmt but requires cargo on PATH.
     rustToolchain.cargo
     # Anthropic CLI (`ant`): Claude API / Managed Agents control plane, for
