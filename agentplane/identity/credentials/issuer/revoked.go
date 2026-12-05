@@ -2,7 +2,6 @@ package issuer
 
 import (
 	"context"
-	"errors"
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -15,12 +14,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// SweepDetachedCertificates uses the active registration source to collect Certificates after
-// explicit ownership transfer. Secrets are collected by sweep only after their Certificates go.
-func (r *Reconciler) SweepDetachedCertificates(ctx context.Context, namespace string) error {
-	if !r.AllowDetachedCertificates || r.Registrations == nil || namespace == "" {
-		return errors.New("detached Certificate cleanup requires an explicit registration source and namespace")
-	}
+// SweepRevoked deletes the Certificates of namespace's revoked registrations, then each such
+// Secret whose Certificate is gone.
+func (r *Reconciler) SweepRevoked(ctx context.Context, namespace string) error {
 	issued, err := labels.NewRequirement(RecordUIDLabel, selection.Exists, nil)
 	if err != nil {
 		return err
@@ -32,7 +28,7 @@ func (r *Reconciler) SweepDetachedCertificates(ctx context.Context, namespace st
 	}
 	for i := range certificates.Items {
 		certificate := &certificates.Items[i]
-		if len(certificate.GetOwnerReferences()) != 0 || !certificate.GetDeletionTimestamp().IsZero() {
+		if !certificate.GetDeletionTimestamp().IsZero() {
 			continue
 		}
 		uris, _, err := unstructured.NestedStringSlice(certificate.Object, "spec", "uris")

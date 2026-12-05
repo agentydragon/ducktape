@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/testing/memoryrecords"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc"
@@ -20,14 +21,14 @@ import (
 const testNamespace = "test-requests"
 
 // stored holds every test's records; each test names its own.
-var stored = newMemoryRecords()
+var stored = memoryrecords.New()
 
 // The owner is data to the requester: no Sandbox exists here.
 func owner(name string, uid types.UID) Owner { return ForSandbox(testNamespace, name, uid) }
 
-// labelsOf reports the Sandbox labels the record carries, and whether it has any owner reference.
-func labelsOf(record *workloadapi.WorkloadCredential) (name string, uid types.UID, owned bool) {
-	return record.Labels[sandboxapi.SandboxLabel], types.UID(record.Labels[sandboxapi.SandboxUIDLabel]), len(record.OwnerReferences) != 0
+// labelsOf reports the Sandbox labels the record carries.
+func labelsOf(record *workloadapi.WorkloadCredential) (name string, uid types.UID) {
+	return record.Labels[sandboxapi.SandboxLabel], types.UID(record.Labels[sandboxapi.SandboxUIDLabel])
 }
 
 func newRequester() Requester { return ForRecords(stored) }
@@ -72,7 +73,7 @@ func issue(t *testing.T, record *workloadapi.WorkloadCredential, id string, acce
 	meta.SetStatusCondition(&record.Status.Conditions, metav1.Condition{
 		Type: workloadapi.ConditionReady, Status: ready, Reason: reason, Message: "test " + reason, ObservedGeneration: record.Generation,
 	})
-	if err := stored.updateStatus(record); err != nil {
+	if err := stored.UpdateStatus(t.Context(), record, record.Status); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -91,7 +92,7 @@ func TestARequestIsPendingUntilIssuedForItsCurrentSpec(t *testing.T) {
 		t.Fatalf("first Ensure = %+v", credential)
 	}
 	created := record(t, "test-lifecycle")
-	if name, uid, owned := labelsOf(created); name != "test-lifecycle" || uid != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" || owned ||
+	if name, uid := labelsOf(created); name != "test-lifecycle" || uid != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" ||
 		created.Spec.Subject.Identity == nil || created.Spec.Subject.Identity.Name != "test-agent" || created.Spec.Binding != nil {
 		t.Fatalf("created %+v", created)
 	}
@@ -145,7 +146,7 @@ func TestAnEarlierOwnersRecordIsReplacedAndAForeignOneKept(t *testing.T) {
 		t.Fatalf("an earlier owner's record = %+v", credential)
 	}
 	ensure(t, requester, later)
-	if _, uid, _ := labelsOf(record(t, "test-reused")); uid != "cccccccc-cccc-4ccc-8ccc-cccccccccccc" {
+	if _, uid := labelsOf(record(t, "test-reused")); uid != "cccccccc-cccc-4ccc-8ccc-cccccccccccc" {
 		t.Fatalf("the record is still the earlier owner's: %s", uid)
 	}
 
@@ -159,7 +160,7 @@ func TestAnEarlierOwnersRecordIsReplacedAndAForeignOneKept(t *testing.T) {
 	if err := requester.Revoke(t.Context(), foreign.Owner); err != nil {
 		t.Fatal(err)
 	}
-	if _, uid, _ := labelsOf(record(t, "test-reused")); uid != "cccccccc-cccc-4ccc-8ccc-cccccccccccc" {
+	if _, uid := labelsOf(record(t, "test-reused")); uid != "cccccccc-cccc-4ccc-8ccc-cccccccccccc" {
 		t.Fatalf("a foreign request changed the record: %s", uid)
 	}
 
@@ -182,7 +183,7 @@ func TestAnUnownedRecordIsKnownByItsLabels(t *testing.T) {
 	first := Request{Owner: labelled("first"), Subject: Identity{Name: "test-agent", UID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}}
 	ensure(t, requester, first)
 	created := record(t, "test-unowned")
-	if len(created.OwnerReferences) != 0 || created.Labels["test.example/owner-uid"] != "first" || created.Labels[UnownedLabel] != "true" {
+	if created.Labels["test.example/owner-uid"] != "first" || created.Labels[UnownedLabel] != "true" {
 		t.Fatalf("created %+v", created.ObjectMeta)
 	}
 	issue(t, created, firstID, nil, metav1.ConditionTrue, "Issued")
@@ -226,34 +227,6 @@ func TestASandboxRecordIsNotAnUnownedOnes(t *testing.T) {
 		if credential, ok := ensure(t, requester, request).(Pending); !ok || credential.Reason != "RecordConflict" {
 			t.Errorf("%s: a record with both holders' labels = %+v, want RecordConflict", name, credential)
 		}
-	}
-}
-
-// A record written with its Sandbox's owner reference is the Sandbox's, and takes the Sandbox's
-// labels in place of the reference.
-func TestARecordWithItsSandboxsOwnerReferenceTakesItsLabels(t *testing.T) {
-	requester := newRequester()
-	request := Request{Owner: owner("test-referenced", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"), Subject: Identity{Name: "test-agent"}}
-	referenced := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-referenced", OwnerReferences: []metav1.OwnerReference{{
-			APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: "test-referenced",
-			UID: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", Controller: new(true),
-		}}},
-		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: "test-agent"}}},
-	}
-	if err := stored.Create(t.Context(), referenced); err != nil {
-		t.Fatal(err)
-	}
-	issue(t, referenced, firstID, nil, metav1.ConditionTrue, "Issued")
-	if credential, ok := ensure(t, requester, request).(Issued); !ok || credential.ID != firstID {
-		t.Fatalf("the Sandbox's referenced record = %+v", credential)
-	}
-	relabelled := record(t, "test-referenced")
-	if name, uid, owned := labelsOf(relabelled); name != "test-referenced" || uid != "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" || owned || relabelled.UID != referenced.UID {
-		t.Fatalf("relabelled %+v", relabelled.ObjectMeta)
-	}
-	if credential, ok := ensure(t, requester, request).(Issued); !ok || credential.ID != firstID {
-		t.Fatalf("the relabelled record = %+v", credential)
 	}
 }
 
@@ -350,7 +323,7 @@ func TestExactBoxRevokeDoesNotDeleteAChangedSnapshot(t *testing.T) {
 		current.Status.ObservedGeneration = current.Generation
 		current.Status.CredentialID = secondID
 		current.Status.AcceptedBinding = &workloadapi.Binding{PodUID: secondPod}
-		if err := stored.updateStatus(current); err != nil {
+		if err := stored.UpdateStatus(ctx, current, current.Status); err != nil {
 			t.Fatal(err)
 		}
 	}
