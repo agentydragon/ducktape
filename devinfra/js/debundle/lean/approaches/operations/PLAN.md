@@ -336,6 +336,16 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
       reports a generic placement failure for a move that creates an import
       cycle (`export const a = 1; export const b = a;`, moving `b`).
 
+- [ ] **Inert window units in the pivot envelope.** From the landed
+      unreachable-observer check ([`KeptPivot.lean`](../../EsmSplit/CoreJS/KeptPivot.lean)) (#22148):
+      inert window units (function declarations) still put their region in the
+      envelope's `K`, so their hoisted functions must not reach the pivot's
+      region even if no window unit calls them. Frame inert units with their own
+      `G` if Excalidraw needs it.
+- [ ] **Envelope check cost.** One reachability DFS per refused pivot plus a
+      full `accessOk` scan (`KeptPivot.lean`). Cache the edge index per schedule
+      if profiling shows it.
+
 ## Write and maintain operation logs at scale
 
 Nobody hand-writes moves for ~47k units, and a log keyed by unit ordinals
@@ -366,3 +376,10 @@ something of that kind, not necessarily that code or syntax.
 - [ ] **More operation kinds.** Readable output needs more than moves:
       rename or merge modules. Binding renames of functions and classes
       wait on [the presentation in CoreJS](plans/binding_identities.md).
+
+## Cross-chunk and deployment coverage
+
+Unmet items carried over from the retired ordered-plan construction roadmap. Exchanges, closures, static graphs, import cycles and in-graph lazy factories are already covered above and in the [README](README.md).
+
+- [ ] **Lazy chunk factory across requests.** Extract a factory body that a lazy chunk requests through the original loader and cache. Check startup, first request and repeated requests: first-use effects and shared result identity. `fixtures/lazy_factory` covers a factory table within one initialization run only.
+- [ ] **External consumers.** Specify the client observations and runtime assumptions that connect the checked graph to deployed files ([import guarantees](../../docs/import_guarantees.md)).
