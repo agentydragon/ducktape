@@ -23,10 +23,11 @@ resolved_anchor_order.spec.yaml:
     entry: static/app
     exports:
       static/app/modules/anchors.js: { include: [isTranscriptionProvider] }
-      static/app/modules/delegators.js: { include: [isMeetingTranscriptionProvider] }
+      static/app/modules/delegators.js:
+        include: [isMeetingTranscriptionProvider, transcriptionScore]
     source:
       static/app/modules/delegators.js:
-        contains: ["import { isTranscriptionProvider }"]
+        contains: ["import { isTranscriptionProvider }", "return isMeetingTranscriptionProvider("]
     stdout: "42 42\n"
     check_all_js: true
 unsettled_anchor.spec.yaml:

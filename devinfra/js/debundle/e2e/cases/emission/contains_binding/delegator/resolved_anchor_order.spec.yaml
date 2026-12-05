@@ -12,6 +12,13 @@ logical_modules:
               AST_CONTAINS_BINDING(isTranscriptionProvider);
             }
           bindings: [isMeetingTranscriptionProvider]
+        # Depth 2 from a source_match root: matched once the delegator above
+        # settles, which waits on the root's own rows settling.
+        - match: |
+            function transcriptionScore(ANYTHING) {
+              return AST_CONTAINS_BINDING(isMeetingTranscriptionProvider);
+            }
+          bindings: [transcriptionScore]
 import_order:
   static/app: [anchors, delegators]
 unassigned_mode:
