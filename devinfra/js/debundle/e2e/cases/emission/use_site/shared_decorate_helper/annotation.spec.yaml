@@ -16,8 +16,9 @@ logical_modules:
             }
           bindings:
             - { local: C, name: DecoratedClass }
-      anonymous_statements:
-        - { match: 'd0([tag], C.prototype, "greet", 1);' }
+        - match: d0([tag], C.prototype, "greet", 1);
+          claim_statement: true
+          exact: true
 import_order:
   static/app: [model, decorate_helper, residual]
 unassigned_mode:
