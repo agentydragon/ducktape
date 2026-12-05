@@ -67,6 +67,7 @@ export class EpochWindow extends Listeners {
   // Pages load one at a time, each before the oldest row the last one held.
   #pages: Promise<void> = Promise.resolve();
   #lowest: bigint | null = null;
+  #highest: bigint | null = null;
   #exhausted = false;
   #loadingOlder = false;
   // The epoch is gone: the window that replaces this one loads what it would have.
@@ -111,10 +112,27 @@ export class EpochWindow extends Listeners {
     if (saved) {
       for (const [key, json] of saved.rows) this.#rows.set(key, fromJson(ThreadEntitySchema, json));
       this.#lowest = saved.lowest === null ? null : BigInt(saved.lowest);
-      // A saved page must still contain its oldest row: the fold never deletes rows within an
-      // epoch. Following only the log from a checkpoint that lost it cannot restore the page.
-      if (this.#lowest !== null && ![...this.#rows.values()].some((row) => row.entityIndex === this.#lowest))
-        throw new Error("Saved thread window is missing its oldest row");
+      const indices = [...this.#rows.values()].map((row) => row.entityIndex);
+      // Older checkpoints predate the page boundary. Infer one from their rows; an independent
+      // command snapshot beyond the page can cause a one-time tail reload of such a cache.
+      this.#highest =
+        saved.highest === undefined
+          ? indices.reduce<bigint | null>(
+              (highest, index) => (highest === null || index > highest ? index : highest),
+              null
+            )
+          : saved.highest === null
+            ? null
+            : BigInt(saved.highest);
+      if (this.#lowest !== null) {
+        const lowest = this.#lowest;
+        const highest = this.#highest;
+        // Rows within the paged range are dense and never deleted in an epoch. Rows outside it
+        // can come from independent snapshots ahead of the stream and need not be contiguous.
+        const held = new Set(indices.filter((index) => highest !== null && index >= lowest && index <= highest));
+        if (highest === null || highest < lowest || BigInt(held.size) !== highest - lowest + 1n)
+          throw new Error("Saved thread window has an incomplete page");
+      }
       this.#exhausted = saved.exhausted;
       this.#ready = true;
       this.#state = { ...NO_WINDOW, hasCaughtUp: true };
@@ -252,15 +270,19 @@ export class EpochWindow extends Listeners {
 
   /** The page before the oldest row held, or the tail; how many rows it read. */
   async #page(limit: number): Promise<number> {
+    const tail = this.#lowest === null;
     const rows = await this.#shape.subset(
       this.#lowest === null
         ? { orderBy: NEWEST_FIRST, limit }
         : { where: "entity_index < $1", params: { "1": this.#lowest.toString() }, orderBy: NEWEST_FIRST, limit }
     );
+    let highest: bigint | null = null;
     for (const row of rows) {
       const index = parseThreadEntity(row).entityIndex;
+      if (highest === null || index > highest) highest = index;
       if (this.#lowest === null || index < this.#lowest) this.#lowest = index;
     }
+    if (tail) this.#highest = highest;
     this.#exhausted = rows.length < limit || this.#lowest === 0n;
     return rows.length;
   }
@@ -419,6 +441,7 @@ export class EpochWindow extends Listeners {
       await this.cache?.saveWindow({
         position,
         lowest: this.#lowest?.toString() ?? null,
+        highest: this.#highest?.toString() ?? null,
         exhausted: this.#exhausted,
         rows: [...this.#rows].map(([key, row]) => [key, toJson(ThreadEntitySchema, row)]),
       });

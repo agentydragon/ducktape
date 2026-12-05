@@ -348,7 +348,8 @@ def _bodies_read(requests: list[Request]) -> int:
     )
 
 
-async def test_reload_repairs_saved_window_missing_its_oldest_row(page: Page, navigation: Navigation) -> None:
+@pytest.mark.parametrize("missing", ["oldest", "interior"])
+async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
     threads, _, ingress = navigation
     thread = str(threads[0])
     await page.goto(f"{ingress.url}/#/threads/{thread}")
@@ -369,10 +370,9 @@ async def test_reload_repairs_saved_window_missing_its_oldest_row(page: Page, na
     }""",
         arg=thread,
     )
-    # Model the observed broken checkpoint: the view state survived, the page did not, and its
-    # original boundary and log position were retained. The next document must re-read the tail.
+    # Keep the boundary in the interior case, so the old boundary-only check cannot catch it.
     await page.evaluate(
-        """async (thread) => {
+        """async ({thread, missing}) => {
       const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
       const db = await new Promise(resolve => {
         const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
@@ -386,7 +386,21 @@ async def test_reload_repairs_saved_window_missing_its_oldest_row(page: Page, na
           if (!cursor) return;
           if (cursor.key.includes(thread) && cursor.key.endsWith("window")) {
             const entry = cursor.value;
-            entry.value.rows = entry.value.rows.filter(([, row]) => row.viewState);
+            if (missing === "oldest") {
+              entry.value.rows = entry.value.rows.filter(([, row]) => row.viewState);
+            } else {
+              const lowest = BigInt(entry.value.lowest);
+              const newest = entry.value.rows.reduce((max, [, row]) => {
+                const index = BigInt(row.entityIndex ?? "0");
+                return index > max ? index : max;
+              }, 0n);
+              const hole = entry.value.rows.findIndex(([, row]) => {
+                const index = BigInt(row.entityIndex ?? "0");
+                return row.item && index > lowest && index < newest;
+              });
+              if (hole < 0) throw new Error("No interior item in saved window");
+              entry.value.rows.splice(hole, 1);
+            }
             cursor.update(entry);
           }
           cursor.continue();
@@ -396,7 +410,7 @@ async def test_reload_repairs_saved_window_missing_its_oldest_row(page: Page, na
       });
       db.close();
     }""",
-        thread,
+        {"thread": thread, "missing": missing},
     )
     requests: list[Request] = []
 
@@ -406,7 +420,12 @@ async def test_reload_repairs_saved_window_missing_its_oldest_row(page: Page, na
     page.on("request", record)
     await page.reload(wait_until="domcontentloaded")
     await tail.wait_for(state="visible")
-    assert any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)
+    assert any(
+        request.method == "POST"
+        and "/sync/entities?" in request.url
+        and "where" not in json.loads(request.post_data or "{}")
+        for request in requests
+    )
 
 
 async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(

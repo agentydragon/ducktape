@@ -22,6 +22,7 @@ import {
   ReadThreadEntitiesResponseSchema,
   ThreadCommandOutcome,
   ThreadCommandSchema,
+  ThreadEntitySchema,
   ThreadFeedStatus,
   ThreadItemSchema,
   ThreadPayloadField,
@@ -937,6 +938,44 @@ it("reloads as many rows as it held when Electric retires the shape's log, dropp
   await vi.waitFor(() => expect(itemsShown(container)).not.toContain("item-50@50"));
   expect(itemsShown(container)).toHaveLength(120);
   expect(itemsShown(container)).toContain("item-10@10");
+});
+
+it("accepts a saved page with a separate command beyond its upper boundary", () => {
+  const sync = stubSync();
+  const scope = create(ReadThreadEntitiesResponseSchema, { projectionEpoch: sync.epoch, throughCursor: 0n });
+  const row = (index: number, command = false): [string, JsonValue] => [
+    `row-${index}`,
+    toJson(
+      ThreadEntitySchema,
+      create(ThreadEntitySchema, {
+        entityIndex: BigInt(index),
+        entity: command ? { case: "command", value: create(ThreadCommandSchema) } : undefined,
+      })
+    ),
+  ];
+  const saved = {
+    rows: [row(10), row(11), row(12), row(50, true)],
+    lowest: "10",
+    highest: "12",
+    exhausted: false,
+    position: { handle: "entities-1", offset: "100_0" as const },
+  };
+  const epoch = new EpochWindow("thread", scope, vi.fn(), null, null, saved);
+  expect(epoch.getState().rows).toHaveLength(4);
+  epoch.close();
+  expect(
+    () => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, rows: [row(10), row(12), row(50, true)] })
+  ).toThrow("incomplete page");
+  expect(() => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, rows: [row(10), row(11)] })).toThrow(
+    "incomplete page"
+  );
+  const oldSaved = { ...saved, highest: undefined, rows: [row(10), row(11), row(12)] };
+  const oldEpoch = new EpochWindow("thread", scope, vi.fn(), null, null, oldSaved);
+  expect(oldEpoch.getState().rows).toHaveLength(3);
+  oldEpoch.close();
+  expect(() => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, highest: undefined })).toThrow(
+    "incomplete page"
+  );
 });
 
 it("keeps held rows when a second must-refetch arrives before the first reload finishes", async () => {
