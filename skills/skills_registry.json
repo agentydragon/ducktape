@@ -4,290 +4,338 @@
       "name": "cdk8s_builders",
       "pkg": "skill-cdk8s_builders",
       "target": "//cluster/skills/cdk8s_builders:cdk8s_builders_skill",
-      "filename": "cdk8s_builders.skill"
+      "filename": "cdk8s_builders.skill",
+      "tests": "//cluster/skills/cdk8s_builders:cdk8s_builders_frontmatter_test"
     },
     {
       "name": "cluster_health",
       "pkg": "skill-cluster_health",
       "target": "//cluster/skills/cluster_health:cluster_health_skill",
-      "filename": "cluster_health.skill"
+      "filename": "cluster_health.skill",
+      "tests": "//cluster/skills/cluster_health:cluster_health_frontmatter_test"
     },
     {
       "name": "cnpg_region_switch",
       "pkg": "skill-cnpg_region_switch",
       "target": "//cluster/skills/cnpg_region_switch:cnpg_region_switch_skill",
-      "filename": "cnpg_region_switch.skill"
+      "filename": "cnpg_region_switch.skill",
+      "tests": "//cluster/skills/cnpg_region_switch:cnpg_region_switch_frontmatter_test"
     },
     {
       "name": "flux_reconcile_audit",
       "pkg": "skill-flux_reconcile_audit",
       "target": "//cluster/skills/flux_reconcile_audit:flux_reconcile_audit_skill",
-      "filename": "flux_reconcile_audit.skill"
+      "filename": "flux_reconcile_audit.skill",
+      "tests": "//cluster/skills/flux_reconcile_audit:flux_reconcile_audit_frontmatter_test"
     },
     {
       "name": "grafana",
       "pkg": "skill-grafana",
       "target": "//grafana/skill:grafana_skill",
-      "filename": "grafana.skill"
+      "filename": "grafana.skill",
+      "tests": "//grafana/skill:grafana_frontmatter_test"
     },
     {
       "name": "hetzner_vnc_screenshot",
       "pkg": "skill-hetzner_vnc_screenshot",
       "target": "//cluster/skills/hetzner_vnc_screenshot:hetzner_vnc_screenshot_skill",
       "filename": "hetzner_vnc_screenshot.skill",
-      "nix": false
+      "nix": false,
+      "tests": "//cluster/skills/hetzner_vnc_screenshot:hetzner_vnc_screenshot_frontmatter_test"
     },
     {
       "name": "proxmox_vm",
       "pkg": "skill-proxmox_vm",
       "target": "//cluster/skills/proxmox_vm:proxmox_vm_skill",
-      "filename": "proxmox_vm.skill"
+      "filename": "proxmox_vm.skill",
+      "tests": "//cluster/skills/proxmox_vm:proxmox_vm_frontmatter_test"
     },
     {
       "name": "seaweed_operator",
       "pkg": "skill-seaweed_operator",
       "target": "//cluster/skills/seaweed_operator:seaweed_operator_skill",
-      "filename": "seaweed_operator.skill"
+      "filename": "seaweed_operator.skill",
+      "tests": "//cluster/skills/seaweed_operator:seaweed_operator_frontmatter_test"
     },
     {
       "name": "cpap",
       "pkg": "skill-cpap",
       "target": "//cpap/skill:cpap_skill",
-      "filename": "cpap.skill"
+      "filename": "cpap.skill",
+      "tests": "//cpap/skill:cpap_frontmatter_test"
     },
     {
       "name": "buildbuddy",
       "pkg": "skill-buildbuddy",
       "target": "//devinfra/buildbuddy/skill:buildbuddy_skill",
-      "filename": "buildbuddy.skill"
+      "filename": "buildbuddy.skill",
+      "tests": "//devinfra/buildbuddy/skill:buildbuddy_frontmatter_test"
     },
     {
       "name": "cihealth",
       "pkg": "skill-cihealth",
       "target": "//devinfra/ci/skills/cihealth:cihealth_skill",
-      "filename": "cihealth.skill"
+      "filename": "cihealth.skill",
+      "tests": "//devinfra/ci/skills/cihealth:cihealth_frontmatter_test"
     },
     {
       "name": "web_selfcheck",
       "pkg": "skill-web_selfcheck",
       "target": "//devinfra/claude/skills/web_selfcheck:web_selfcheck_skill",
-      "filename": "web_selfcheck.skill"
+      "filename": "web_selfcheck.skill",
+      "tests": "//devinfra/claude/skills/web_selfcheck:web_selfcheck_frontmatter_test"
     },
     {
       "name": "workspace-gc",
       "pkg": "skill-workspace-gc",
       "target": "//devinfra/gc:workspace-gc_skill",
-      "filename": "workspace-gc.skill"
+      "filename": "workspace-gc.skill",
+      "tests": "//devinfra/gc:workspace-gc_frontmatter_test"
     },
     {
       "name": "debundle_architect",
       "pkg": "skill-debundle_architect",
       "target": "//devinfra/js/debundle/skills/debundle_architect:debundle_architect_skill",
-      "filename": "debundle_architect.skill"
+      "filename": "debundle_architect.skill",
+      "tests": "//devinfra/js/debundle/skills/debundle_architect:debundle_architect_frontmatter_test"
     },
     {
       "name": "debundle_explain",
       "pkg": "skill-debundle_explain",
       "target": "//devinfra/js/debundle/skills/debundle_explain:debundle_explain_skill",
-      "filename": "debundle_explain.skill"
+      "filename": "debundle_explain.skill",
+      "tests": "//devinfra/js/debundle/skills/debundle_explain:debundle_explain_frontmatter_test"
     },
     {
       "name": "debundle_intake",
       "pkg": "skill-debundle_intake",
       "target": "//devinfra/js/debundle/skills/debundle_intake:debundle_intake_skill",
-      "filename": "debundle_intake.skill"
+      "filename": "debundle_intake.skill",
+      "tests": "//devinfra/js/debundle/skills/debundle_intake:debundle_intake_frontmatter_test"
     },
     {
       "name": "debundle_integrator",
       "pkg": "skill-debundle_integrator",
       "target": "//devinfra/js/debundle/skills/debundle_integrator:debundle_integrator_skill",
-      "filename": "debundle_integrator.skill"
+      "filename": "debundle_integrator.skill",
+      "tests": "//devinfra/js/debundle/skills/debundle_integrator:debundle_integrator_frontmatter_test"
     },
     {
       "name": "debundle_lane_worker",
       "pkg": "skill-debundle_lane_worker",
       "target": "//devinfra/js/debundle/skills/debundle_lane_worker:debundle_lane_worker_skill",
-      "filename": "debundle_lane_worker.skill"
+      "filename": "debundle_lane_worker.skill",
+      "tests": "//devinfra/js/debundle/skills/debundle_lane_worker:debundle_lane_worker_frontmatter_test"
     },
     {
       "name": "debundle_mint_names",
       "pkg": "skill-debundle_mint_names",
       "target": "//devinfra/js/debundle/skills/debundle_mint_names:debundle_mint_names_skill",
-      "filename": "debundle_mint_names.skill"
+      "filename": "debundle_mint_names.skill",
+      "tests": "//devinfra/js/debundle/skills/debundle_mint_names:debundle_mint_names_frontmatter_test"
     },
     {
       "name": "debundle_orchestrator",
       "pkg": "skill-debundle_orchestrator",
       "target": "//devinfra/js/debundle/skills/debundle_orchestrator:debundle_orchestrator_skill",
-      "filename": "debundle_orchestrator.skill"
+      "filename": "debundle_orchestrator.skill",
+      "tests": "//devinfra/js/debundle/skills/debundle_orchestrator:debundle_orchestrator_frontmatter_test"
     },
     {
       "name": "debundle_plan_work",
       "pkg": "skill-debundle_plan_work",
       "target": "//devinfra/js/debundle/skills/debundle_plan_work:debundle_plan_work_skill",
-      "filename": "debundle_plan_work.skill"
+      "filename": "debundle_plan_work.skill",
+      "tests": "//devinfra/js/debundle/skills/debundle_plan_work:debundle_plan_work_frontmatter_test"
     },
     {
       "name": "debundle_stabilize",
       "pkg": "skill-debundle_stabilize",
       "target": "//devinfra/js/debundle/skills/debundle_stabilize:debundle_stabilize_skill",
-      "filename": "debundle_stabilize.skill"
+      "filename": "debundle_stabilize.skill",
+      "tests": "//devinfra/js/debundle/skills/debundle_stabilize:debundle_stabilize_frontmatter_test"
     },
     {
       "name": "action_report",
       "pkg": "skill-action_report",
       "target": "//skills/action_report:action_report_skill",
-      "filename": "action_report.skill"
+      "filename": "action_report.skill",
+      "tests": "//skills/action_report:action_report_frontmatter_test"
     },
     {
       "name": "backtrace",
       "pkg": "skill-backtrace",
       "target": "//skills/backtrace:backtrace_skill",
-      "filename": "backtrace.skill"
+      "filename": "backtrace.skill",
+      "tests": "//skills/backtrace:backtrace_frontmatter_test"
     },
     {
       "name": "followups",
       "pkg": "skill-followups",
       "target": "//skills/followups:followups_skill",
-      "filename": "followups.skill"
+      "filename": "followups.skill",
+      "tests": "//skills/followups:followups_frontmatter_test"
     },
     {
       "name": "github_stacks",
       "pkg": "skill-github_stacks",
       "target": "//devinfra/skills/github_stacks:github_stacks_skill",
-      "filename": "github_stacks.skill"
+      "filename": "github_stacks.skill",
+      "tests": "//devinfra/skills/github_stacks:github_stacks_frontmatter_test"
     },
     {
       "name": "forensic_surgeon",
       "pkg": "skill-forensic_surgeon",
       "target": "//skills/forensic_surgeon:forensic_surgeon_skill",
-      "filename": "forensic_surgeon.skill"
+      "filename": "forensic_surgeon.skill",
+      "tests": "//skills/forensic_surgeon:forensic_surgeon_frontmatter_test"
     },
     {
       "name": "forgejo",
       "pkg": "skill-forgejo",
       "target": "//devinfra/skills/forgejo:forgejo_skill",
-      "filename": "forgejo.skill"
+      "filename": "forgejo.skill",
+      "tests": "//devinfra/skills/forgejo:forgejo_frontmatter_test"
     },
     {
       "name": "freecad",
       "pkg": "skill-freecad",
       "target": "//skills/freecad:freecad_skill",
-      "filename": "freecad.skill"
+      "filename": "freecad.skill",
+      "tests": "//skills/freecad:freecad_frontmatter_test"
     },
     {
       "name": "google_photos_link",
       "pkg": "skill-google_photos_link",
       "target": "//skills/google_photos_link:google_photos_link_skill",
-      "filename": "google_photos_link.skill"
+      "filename": "google_photos_link.skill",
+      "tests": "//skills/google_photos_link:google_photos_link_frontmatter_test"
     },
     {
       "name": "ground_skill",
       "pkg": "skill-ground_skill",
       "target": "//skills/ground_skill:ground_skill_skill",
-      "filename": "ground_skill.skill"
+      "filename": "ground_skill.skill",
+      "tests": "//skills/ground_skill:ground_skill_frontmatter_test"
     },
     {
       "name": "ikea_3d_models",
       "pkg": "skill-ikea_3d_models",
       "target": "//skills/ikea_3d_models:ikea_3d_models_skill",
-      "filename": "ikea_3d_models.skill"
+      "filename": "ikea_3d_models.skill",
+      "tests": "//skills/ikea_3d_models:ikea_3d_models_frontmatter_test"
     },
     {
       "name": "info_gathering",
       "pkg": "skill-info_gathering",
       "target": "//skills/info_gathering:info_gathering_skill",
-      "filename": "info_gathering.skill"
+      "filename": "info_gathering.skill",
+      "tests": "//skills/info_gathering:info_gathering_frontmatter_test"
     },
     {
       "name": "knowledge_hygiene",
       "pkg": "skill-knowledge_hygiene",
       "target": "//skills/knowledge_hygiene:knowledge_hygiene_skill",
-      "filename": "knowledge_hygiene.skill"
+      "filename": "knowledge_hygiene.skill",
+      "tests": "//skills/knowledge_hygiene:knowledge_hygiene_frontmatter_test"
     },
     {
       "name": "later",
       "pkg": "skill-later",
       "target": "//skills/later:later_skill",
-      "filename": "later.skill"
+      "filename": "later.skill",
+      "tests": "//skills/later:later_frontmatter_test"
     },
     {
       "name": "lint_audit",
       "pkg": "skill-lint_audit",
       "target": "//devinfra/skills/lint_audit:lint_audit_skill",
-      "filename": "lint_audit.skill"
+      "filename": "lint_audit.skill",
+      "tests": "//devinfra/skills/lint_audit:lint_audit_frontmatter_test"
     },
     {
       "name": "mcp_design",
       "pkg": "skill-mcp_design",
       "target": "//devinfra/skills/mcp_design:mcp_design_skill",
-      "filename": "mcp_design.skill"
+      "filename": "mcp_design.skill",
+      "tests": "//devinfra/skills/mcp_design:mcp_design_frontmatter_test"
     },
     {
       "name": "pave",
       "pkg": "skill-pave",
       "target": "//skills/pave:pave_skill",
-      "filename": "pave.skill"
+      "filename": "pave.skill",
+      "tests": "//skills/pave:pave_frontmatter_test"
     },
     {
       "name": "readback",
       "pkg": "skill-readback",
       "target": "//skills/readback:readback_skill",
-      "filename": "readback.skill"
+      "filename": "readback.skill",
+      "tests": "//skills/readback:readback_frontmatter_test"
     },
     {
       "name": "reverse_engineer",
       "pkg": "skill-reverse_engineer",
       "target": "//devinfra/skills/reverse_engineer:reverse_engineer_skill",
-      "filename": "reverse_engineer.skill"
+      "filename": "reverse_engineer.skill",
+      "tests": "//devinfra/skills/reverse_engineer:reverse_engineer_frontmatter_test"
     },
     {
       "name": "semantic_branch_pruner",
       "pkg": "skill-semantic_branch_pruner",
       "target": "//devinfra/skills/semantic_branch_pruner:semantic_branch_pruner_skill",
-      "filename": "semantic_branch_pruner.skill"
+      "filename": "semantic_branch_pruner.skill",
+      "tests": "//devinfra/skills/semantic_branch_pruner:semantic_branch_pruner_frontmatter_test"
     },
     {
       "name": "session_logs",
       "pkg": "skill-session_logs",
       "target": "//skills/session_logs:session_logs_skill",
-      "filename": "session_logs.skill"
+      "filename": "session_logs.skill",
+      "tests": "//skills/session_logs:session_logs_frontmatter_test"
     },
     {
       "name": "superforecaster",
       "pkg": "skill-superforecaster",
       "target": "//skills/superforecaster:superforecaster_skill",
-      "filename": "superforecaster.skill"
+      "filename": "superforecaster.skill",
+      "tests": "//skills/superforecaster:superforecaster_frontmatter_test"
     },
     {
       "name": "trimcode",
       "pkg": "skill-trimcode",
       "target": "//devinfra/skills/trimcode:trimcode_skill",
-      "filename": "trimcode.skill"
+      "filename": "trimcode.skill",
+      "tests": "//devinfra/skills/trimcode:trimcode_frontmatter_test"
     },
     {
       "name": "update_deps",
       "pkg": "skill-update_deps",
       "target": "//devinfra/skills/update_deps:update_deps_skill",
-      "filename": "update_deps.skill"
+      "filename": "update_deps.skill",
+      "tests": "//devinfra/skills/update_deps:update_deps_frontmatter_test"
     },
     {
       "name": "verify_docs",
       "pkg": "skill-verify_docs",
       "target": "//skills/verify_docs:verify_docs_skill",
-      "filename": "verify_docs.skill"
+      "filename": "verify_docs.skill",
+      "tests": "//skills/verify_docs:verify_docs_frontmatter_test"
     },
     {
       "name": "ci_latency",
       "pkg": "skill-ci_latency",
       "target": "//devinfra/ci/skills/ci_latency:ci_latency_skill",
-      "filename": "ci_latency.skill"
+      "filename": "ci_latency.skill",
+      "tests": "//devinfra/ci/skills/ci_latency:ci_latency_frontmatter_test"
     },
     {
       "name": "ci_reliability",
       "pkg": "skill-ci_reliability",
       "target": "//devinfra/ci/skills/ci_reliability:ci_reliability_skill",
-      "filename": "ci_reliability.skill"
+      "filename": "ci_reliability.skill",
+      "tests": "//devinfra/ci/skills/ci_reliability:ci_reliability_frontmatter_test"
     }
   ]
 }

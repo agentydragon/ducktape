@@ -8,7 +8,7 @@ import pytest_bazel
 from devinfra.buildbuddy.ci.bes import Output
 from devinfra.ci.plan_releases import content_hash, is_published, main, matrix_include, plan
 from devinfra.ci.publication_test_verdicts import TestEvidence
-from devinfra.ci.release_assets import Release, load_releases
+from devinfra.ci.release_assets import Release, load_releases, parse_releases
 from devinfra.ci.release_content_hash import release_content_hash_from_digests
 from devinfra.ci.release_lookup import ReleaseLookupError
 
@@ -102,6 +102,23 @@ def test_a_release_whose_tests_push_ci_already_failed_gets_no_job() -> None:
     release = dataclasses.replace(SINGLE_ASSET, tests="//:a_test")
     decided = plan([release], by_label_a(), lambda _: False, workers=2)
     assert matrix_include(decided, TestEvidence(problem=None, failed_labels=frozenset({"//:a_test"}))) == []
+
+
+def test_skill_test_config_flows_to_planner_and_old_snapshots_keep_empty_selector() -> None:
+    configured_skill, historical_skill = json.loads(SKILLS_REGISTRY.read_text())["skills"][:2]
+    releases = {release.pkg: release for release in load_releases(ARTIFACT_TARGETS, SKILLS_REGISTRY)}
+    configured = releases[configured_skill["pkg"]]
+    historical = parse_releases(
+        '{"pins": {}, "releases": {}}',
+        json.dumps({"skills": [{key: value for key, value in historical_skill.items() if key != "tests"}]}),
+    )[0]
+
+    assert configured.tests == configured_skill["tests"]
+    assert configured.tests
+    assert historical.tests == ""
+    evidence = TestEvidence(problem="test invocation failed", failed_labels=frozenset({configured.tests}))
+    rows = matrix_include([(configured, False), (historical, False)], evidence)
+    assert [(row["pkg"], row["tests"]) for row in rows] == [(historical.pkg, "")]
 
 
 def test_the_tag_looked_up_is_the_content_tag() -> None:

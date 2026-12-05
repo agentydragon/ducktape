@@ -68,9 +68,12 @@ def parse_releases(artifact_targets_json: str, skills_registry_json: str) -> lis
         if (owned := [pin for pin in pins.values() if pin["release"] == name])
     ]
     # One release per deployable skill; skills/skills_registry.json is the SSOT.
-    # Their `<name>_frontmatter_test` already runs in bazel-ci, so tests stays empty.
+    # Missing `tests` is valid for historical source snapshots read by pin sync.
     skills = json.loads(skills_registry_json)["skills"]
-    rows.extend(Release(pkg=skill["pkg"], assets=((skill["target"], skill["filename"]),)) for skill in skills)
+    rows.extend(
+        Release(pkg=skill["pkg"], assets=((skill["target"], skill["filename"]),), tests=skill.get("tests", ""))
+        for skill in skills
+    )
     return rows
 
 
