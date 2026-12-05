@@ -457,7 +457,6 @@ impl MaterializationFacts {
                         .or_default()
                         .insert(binding.clone());
                 }
-                _ => {}
             }
         }
         index

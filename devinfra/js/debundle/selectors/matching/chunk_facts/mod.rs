@@ -18,10 +18,10 @@ mod extractor;
 mod tests;
 
 use extractor::Extractor;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use js_ast::source_unit_ordinal_for_statement;
-use source_identity::{SourceUnitOrdinal, StatementId};
+use source_identity::StatementId;
 use swc_ecma_ast::{Expr, Module, ModuleDecl, ModuleItem, VarDeclarator};
 
 pub type NodeId = u32;
@@ -251,114 +251,6 @@ pub fn extract_single_declarator_facts(
     };
     extractor.facts.top_level.push((root, 0));
     Ok(extractor.facts)
-}
-
-/// Which AST relations the selector program needs.
-#[derive(Debug, Default)]
-pub struct RelationalFactNeeds {
-    pub member_reads: bool,
-}
-
-#[derive(Debug, Default)]
-pub struct RelationalFacts {
-    pub member_reads: Vec<(SourceUnitOrdinal, MemberReadFact)>,
-}
-
-/// A non-computed `obj.member` access. Only a bare identifier names the object.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MemberReadFact {
-    pub object: Option<String>,
-    pub member: String,
-}
-
-/// Project each statement once for the requested relations. An unsupported
-/// subtree discards that statement's entire projection. Rows retain statement
-/// and node order.
-pub fn extract_relational_facts(module: &Module, needs: RelationalFactNeeds) -> RelationalFacts {
-    let mut rows = RelationalFacts::default();
-    if !needs.member_reads {
-        return rows;
-    }
-
-    let mut ordinal = SourceUnitOrdinal(0);
-    for item in &module.body {
-        let statement_ordinal = ordinal;
-        ordinal.0 += js_ast::post_split_top_level_count(item);
-        let mut extractor = Extractor::default();
-        if extractor.module_item(item, statement_ordinal.0).is_err() {
-            continue;
-        }
-        let facts = &extractor.facts;
-        let index = StatementFactIndex::new(facts);
-        for &(node, kind) in &facts.node_kind {
-            if kind != NodeKind::Member {
-                continue;
-            }
-            if let Some((object, member)) = index.member(node) {
-                rows.member_reads.push((
-                    statement_ordinal,
-                    MemberReadFact {
-                        object: object.map(str::to_owned),
-                        member: member.to_owned(),
-                    },
-                ));
-            }
-        }
-    }
-    rows
-}
-
-struct StatementFactIndex<'a> {
-    facts: &'a ChunkFacts,
-    children: HashMap<(NodeId, u32), NodeId>,
-    ident_names: HashMap<NodeId, &'a str>,
-    prop_names: HashMap<NodeId, &'a str>,
-}
-
-impl<'a> StatementFactIndex<'a> {
-    fn new(facts: &'a ChunkFacts) -> Self {
-        Self {
-            facts,
-            children: facts.child.iter().map(|&(p, i, c)| ((p, i), c)).collect(),
-            ident_names: facts
-                .ident_name
-                .iter()
-                .map(|(id, s)| (*id, s.as_str()))
-                .collect(),
-            prop_names: facts
-                .prop_name
-                .iter()
-                .map(|(id, s)| (*id, s.as_str()))
-                .collect(),
-        }
-    }
-
-    fn child(&self, node: NodeId, ordinal: u32) -> Option<NodeId> {
-        self.children.get(&(node, ordinal)).copied()
-    }
-
-    fn kind(&self, node: NodeId) -> NodeKind {
-        // Extractor::node assigns IDs in node_kind insertion order.
-        self.facts.node_kind[node as usize].1
-    }
-
-    fn ident(&self, node: NodeId, kind: NodeKind) -> Option<&'a str> {
-        self.ident_names
-            .get(&node)
-            .copied()
-            .filter(|_| self.kind(node) == kind)
-    }
-
-    fn member(&self, node: NodeId) -> Option<(Option<&'a str>, &'a str)> {
-        if self.kind(node) != NodeKind::Member {
-            return None;
-        }
-        let property = self.prop_names.get(&self.child(node, 1)?)?;
-        let object = self
-            .child(node, 0)
-            .and_then(|node| self.ident(node, NodeKind::Ident));
-        Some((object, property))
-    }
 }
 
 /// Per-top-level-statement coverage of the extractor over a chunk: how many

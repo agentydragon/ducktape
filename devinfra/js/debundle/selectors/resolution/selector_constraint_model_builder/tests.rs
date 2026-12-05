@@ -1,9 +1,7 @@
 use super::*;
 use selector_constraint_backend::{AllowedTupleConstraintId, BackendValueId};
 use selector_ir::{ClaimKind, SelectorFact, SelectorProjectedValue};
-use selector_test_fixtures::{
-    broad_specific_targets, declared_binding, member_read, source_unit_fact,
-};
+use selector_test_fixtures::{broad_specific_targets, declared_binding, source_unit_fact};
 use source_identity::SourceUnitId;
 use std::collections::BTreeSet;
 
@@ -142,44 +140,6 @@ fn decoded_variable_domain(
 }
 
 #[test]
-fn duplicate_variables_in_allowed_tuple_atoms_are_merged() {
-    let mut program = SelectorProgram::default();
-    let source_unit_var =
-        program.add_variable(VariableDomain::SourceUnit, Some("source unit".to_string()));
-    program.add_atom(SelectorAtom::ReadsMemberOfSourceUnit {
-        source_unit: SourceUnitTerm::Var {
-            id: source_unit_var,
-        },
-        object: SourceUnitTerm::Var {
-            id: source_unit_var,
-        },
-        member: StringTerm::Const {
-            value: "m".to_string(),
-        },
-    });
-
-    let facts = fact_store(vec![
-        source_unit_fact(10, 0, "var"),
-        source_unit_fact(20, 1, "var"),
-        source_unit_fact(30, 2, "var"),
-        declared_binding(10, "a"),
-        declared_binding(20, "b"),
-        declared_binding(30, "c"),
-        member_read(0, Some("a"), "m"),
-        member_read(0, Some("b"), "m"),
-        member_read(1, Some("b"), "m"),
-        member_read(2, Some("a"), "m"),
-    ]);
-
-    let model = compile_selector_problem(&program, &facts).unwrap();
-
-    assert_eq!(
-        decoded_variable_domain(&model, ConstraintVariableId(0)),
-        vec![source_unit(10), source_unit(20)]
-    );
-}
-
-#[test]
 fn single_row_projected_allowed_tuples_restricts_domains_without_table() {
     let mut program = SelectorProgram::default();
     let source_unit_var =
@@ -314,85 +274,6 @@ fn target_binding_projection_preserves_binding_variable() {
             ],
         }
     );
-}
-
-#[test]
-fn relational_atoms_lower_to_allowed_tuple_constraints() {
-    let mut program = SelectorProgram::default();
-    let reader_source_unit = program.add_variable(
-        VariableDomain::SourceUnit,
-        Some("reader_source_unit".to_string()),
-    );
-    let object_source_unit = program.add_variable(
-        VariableDomain::SourceUnit,
-        Some("object_source_unit".to_string()),
-    );
-    let read_member = program.add_variable(VariableDomain::String, Some("read_member".to_string()));
-
-    program.add_atom(SelectorAtom::ReadsMember {
-        source_unit: SourceUnitTerm::Var {
-            id: reader_source_unit,
-        },
-        member: StringTerm::Var { id: read_member },
-    });
-    program.add_atom(SelectorAtom::ReadsMemberOfSourceUnit {
-        source_unit: SourceUnitTerm::Const {
-            source_unit: SourceUnitId(40),
-        },
-        object: SourceUnitTerm::Var {
-            id: object_source_unit,
-        },
-        member: StringTerm::Const {
-            value: "value".to_string(),
-        },
-    });
-
-    let facts = fact_store(vec![
-        source_unit_fact(40, 3, "function"),
-        declared_binding(40, "reader"),
-        member_read(3, None, "size"),
-        member_read(3, Some("objectBinding"), "value"),
-        source_unit_fact(50, 4, "var_decl"),
-        declared_binding(50, "objectBinding"),
-    ]);
-
-    let model = compile_selector_problem(&program, &facts).unwrap();
-
-    assert_eq!(
-        satisfying_tuples_for(&model, &[ConstraintVariableId(0), ConstraintVariableId(2)]),
-        vec![
-            vec![source_unit(40), string("size")],
-            vec![source_unit(40), string("value")],
-        ]
-    );
-    assert_eq!(
-        decoded_variable_domain(&model, ConstraintVariableId(1)),
-        vec![source_unit(50)]
-    );
-}
-
-#[test]
-fn unsupported_atoms_fail_closed() {
-    let mut program = SelectorProgram::default();
-    let source_unit_var =
-        program.add_variable(VariableDomain::SourceUnit, Some("source unit".to_string()));
-    let object_var = program.add_variable(VariableDomain::SourceUnit, Some("object".to_string()));
-    let member_var = program.add_variable(VariableDomain::String, Some("member".to_string()));
-    program.add_atom(SelectorAtom::ReadsMemberOfSourceUnit {
-        source_unit: SourceUnitTerm::Var {
-            id: source_unit_var,
-        },
-        object: SourceUnitTerm::Var { id: object_var },
-        member: StringTerm::Var { id: member_var },
-    });
-
-    let facts = fact_store(vec![source_unit_fact(10, 0, "var")]);
-
-    let err = compile_selector_problem(&program, &facts).unwrap_err();
-    assert!(matches!(
-        err,
-        CompiledSelectorProblemBuildError::UnsupportedAtom { .. }
-    ));
 }
 
 #[test]

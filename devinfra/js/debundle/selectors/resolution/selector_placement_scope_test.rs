@@ -7,9 +7,9 @@ use selector_resolve::{
 };
 use source_identity::SourceUnitOrdinal;
 use source_match::{ParsedSourceMatchSelector, SelectorField};
+use spec::SourceMatchIdentifierMode;
 use spec::annotations::AnonymousStatementSelector;
-use spec::member_selectors::{BindingSelector, MemberSelectorSpec, ReadsMemberSelector};
-use spec::{BindingSourceKind, SourceMatchIdentifierMode};
+use spec::member_selectors::{BindingSelector, MemberSelectorSpec};
 
 const SOURCE: &str = r#"const anchor = {x: 1};
 const other = {x: 2};
@@ -46,17 +46,6 @@ fn source_match_member(export_name: &str, binding: &str, match_source: &str) -> 
             )
             .expect("test selector parses"),
         ),
-    }
-}
-
-fn reads_x_of_member(export_name: &str, object: &str) -> Member {
-    Member {
-        export_name: export_name.to_string(),
-        selector: MemberSelector::Authored(MemberSelectorSpec::ReadsMember(ReadsMemberSelector {
-            member: "x".to_string(),
-            object: Some(object.to_string()),
-            kind: Some(BindingSourceKind::VariableDeclarator),
-        })),
     }
 }
 
@@ -270,30 +259,6 @@ fn anonymous_source_match_obeys_occupied_units() {
 }
 
 #[test]
-fn relational_overlay_uses_a_frozen_source_unit_anchor() {
-    let source = "const anchor = { x: 1 }; const first = anchor.x + 1; const second = anchor.x + 2; console.log(first, second);";
-    with_source(source, |chunk| {
-        let base = [module(
-            "anchor-owner",
-            vec![binding_member("anchor", "anchor")],
-        )];
-        let anchors = frozen_anchors(chunk, &base);
-        let overlay = [module(
-            "new-owner",
-            vec![reads_x_of_member("Consumer", "anchor")],
-        )];
-        let placement = chunk
-            .resolve_placement(
-                &overlay,
-                &anchors,
-                &BTreeSet::from([SourceUnitOrdinal(0), SourceUnitOrdinal(1)]),
-            )
-            .unwrap();
-        assert_eq!(resolved_body(&placement, 0, 0), 2);
-    });
-}
-
-#[test]
 fn imported_base_anchor_keeps_binding_identity_without_a_source_unit() {
     let source = "import { value as imported } from './base.js'; const local = imported.x; console.log(local);";
     with_source(source, |chunk| {
@@ -321,69 +286,6 @@ fn imported_base_anchor_keeps_binding_identity_without_a_source_unit() {
             .resolve_placement(&overlay, &anchors, &BTreeSet::new())
             .unwrap();
         assert_eq!(resolved_body(&placement, 0, 0), 1);
-    });
-}
-
-#[test]
-fn import_anchor_rejects_relational_use_without_a_source_unit() {
-    let source = "import { value as imported } from './base.js'; const local = imported.x;";
-    with_source(source, |chunk| {
-        let base = [module("base-owner", Vec::new())];
-        let mut anchors = frozen_anchors(chunk, &base);
-        chunk
-            .add_frozen_import_anchors(
-                &mut anchors,
-                &[FrozenImportAnchor {
-                    logical_module: "base-owner".to_string(),
-                    export_name: "Anchor".to_string(),
-                    imported_binding: "imported".to_string(),
-                }],
-            )
-            .unwrap();
-        let overlay = [module(
-            "new-owner",
-            vec![reads_x_of_member("Consumer", "Anchor")],
-        )];
-        assert!(
-            chunk
-                .resolve_placement(&overlay, &anchors, &BTreeSet::new())
-                .is_err()
-        );
-    });
-}
-
-#[test]
-fn repeated_declaration_anchor_uses_the_resolvers_canonical_first_site() {
-    let source =
-        "var anchor = 0; var value = { x: 1 }; var value = { x: 2 }; const consumer = value.x;";
-    with_source(source, |chunk| {
-        let base = [
-            module("anchor-owner", vec![binding_member("anchor", "anchor")]),
-            module(
-                "repeated-owner",
-                vec![source_match_member(
-                    "Repeated",
-                    "target",
-                    "var target = { x: 2 };",
-                )],
-            ),
-        ];
-        let base_resolution = chunk.resolve(&base).unwrap();
-        // The matcher finds the later `var value = 2`, but `member_place`
-        // uses the first declaration site as the repeated binding's
-        // canonical source unit, just as it does for ordinary resolution.
-        assert_eq!(resolved_body(&base_resolution, 1, 0), 1);
-        let anchors = chunk
-            .freeze_placement_anchors(&base, &base_resolution)
-            .unwrap();
-        let overlay = [module(
-            "new-owner",
-            vec![reads_x_of_member("Consumer", "Repeated")],
-        )];
-        let placement = chunk
-            .resolve_placement(&overlay, &anchors, &BTreeSet::from([SourceUnitOrdinal(0)]))
-            .unwrap();
-        assert_eq!(resolved_body(&placement, 0, 0), 3);
     });
 }
 

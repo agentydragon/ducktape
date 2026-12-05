@@ -173,14 +173,9 @@ fn resolve_claim_sets(
         return Ok(resolved);
     }
     let direct_binding_claims = !has_anonymous
-        && claim_sets.iter().all(|claims| {
-            claims.module.source_matches.is_empty()
-                && claims
-                    .module
-                    .member_selectors
-                    .iter()
-                    .all(|(_, selector)| matches!(selector, MemberSelectorSpec::Binding(_)))
-        });
+        && claim_sets
+            .iter()
+            .all(|claims| claims.module.source_matches.is_empty());
     js_ast::with_swc_globals(|| -> Result<()> {
         let modules = (!direct_binding_claims)
             .then(|| {
@@ -194,7 +189,7 @@ fn resolve_claim_sets(
             "spec contains anonymous_statements, but dependency_graph.json.gz has no source_location \
              data; cannot resolve anonymous selectors"
         } else {
-            "spec contains typed direct, source-backed, or relational binding claims, but \
+            "spec contains typed direct or source-backed binding claims, but \
              dependency_graph.json.gz has no source_location data; cannot resolve selectors"
         };
         let parsed_by_source = read_source_modules(context, no_sources)?;
@@ -366,9 +361,7 @@ fn record_direct_binding_checks(
             .member_selectors
             .iter()
             .map(|(_, selector)| {
-                let MemberSelectorSpec::Binding(binding) = selector else {
-                    return None;
-                };
+                let MemberSelectorSpec::Binding(binding) = selector;
                 let expected_kind = binding.kind?;
                 Some(resolve_direct_binding_source(
                     expected_kind,

@@ -1,10 +1,12 @@
 logical_modules:
   static/app:
     helpers:
-      members:
-        - name: generateUniqueId
-          selector:
-            reads_member: { member: nextUniqueId, kind: function_declaration }
+      source_matches:
+        - match: |-
+            function generateUniqueId() {
+              return idGenerator.nextUniqueId();
+            }
+          bindings: [generateUniqueId]
     registry:
       members:
         - { name: idGenerator, selector: { binding: { name: gen } } }

@@ -343,9 +343,8 @@ rows label each identity kind; `unrenamed` means no explicit readable name:
 
 - `direct_binding_identifier` has `name` from `selector.binding.name`.
 - `source_match_capture` has `local` from `source_matches[].bindings[].local`.
-- `structural_member` has `selector` from the typed member selector, such as
-  `reads_member`; it has no direct binding identifier. An invalid
-  selector is reported as `members.selector`.
+- `structural_member` is a member whose selector has no `binding`; its
+  `selector` is `unparsed_member` and it has no direct binding identifier.
 
 Neither a direct identifier's spelling nor a capture's local spelling alone
 implies volatility. A source-match capture can use `Widget` in its template
@@ -1138,8 +1137,7 @@ Aliases resolve anew on every invocation: after a chain or swap, replaying the
 same readable names can select different bindings or become ambiguous. There is
 no replay-idempotence promise. Names-only validation does not prove selector or
 free-reference identities. Run the separate source-only validation and compare
-its outcomes and templates; use fresh graph-backed validation for relational
-selectors. See [Naming](naming.md).
+its outcomes and templates. See [Naming](naming.md).
 
 ## Batch atomicity (`bindings assign`)
 
@@ -1287,9 +1285,8 @@ their owner, and this mode keeps empty authored owners so its module order agree
 with the checked assignment. For either a saved plan or a raw batch, use
 `--readable-names FILE` to map new runtime bindings to reviewed readable names.
 Omitted entries retain their source spelling. Use `--selector-overrides FILE`
-to map source-unit IDs to binding names and reviewed selectors. Entries may use
-the `source_matches` claim shape or a relational `members[].selector`. An
-override must claim exactly the selected binding. Binding-name pins are rejected.
+to map source-unit IDs to binding names and reviewed selectors. Entries use the
+`source_matches` claim shape and must claim exactly the selected binding.
 Omitted overrides use selector synthesis. Review with the same options on the
 dry run and the write.
 

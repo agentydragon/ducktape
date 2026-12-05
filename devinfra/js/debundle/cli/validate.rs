@@ -415,16 +415,9 @@ fn validate_modules_against_source(
         let mut members = Vec::new();
         for member in module.members {
             match member.selector.validate() {
-                // A member without an export name was reported above.
                 Ok(selector) => {
-                    let export_name = match (&member.name, &selector) {
-                        (Some(name), _) => name.clone(),
-                        (None, MemberSelectorSpec::Binding(binding)) => binding.name.clone(),
-                        (None, _) => {
-                            validation.record(false);
-                            continue;
-                        }
-                    };
+                    let MemberSelectorSpec::Binding(binding) = &selector;
+                    let export_name = member.name.clone().unwrap_or_else(|| binding.name.clone());
                     members.push(member_from_spec(export_name, selector));
                 }
                 Err(error) => {

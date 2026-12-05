@@ -155,27 +155,9 @@ pub fn build_members(
         .map(|m| {
             let selected = m.selector.validate()?;
             let origin = SelectorKind::from(&selected).origin(None);
-            let binding = match &selected {
-                spec::member_selectors::MemberSelectorSpec::Binding(binding) => {
-                    binding.name.clone()
-                }
-                _ => String::new(),
-            };
-            let export_name = match &selected {
-                spec::member_selectors::MemberSelectorSpec::Binding(binding) => {
-                    m.name.clone().unwrap_or_else(|| binding.name.clone())
-                }
-                // A solver-resolved member's public export name can't default to a
-                // binding name — the binding isn't known until the selector resolves
-                // — so `name:` is required.
-                _ => m
-                    .name
-                    .clone()
-                    .ok_or_else(|| ClaimValidationError::MissingExportName {
-                        logical_module: request_id.to_string(),
-                        selector_kind: SelectorKind::from(&selected),
-                    })?,
-            };
+            let spec::member_selectors::MemberSelectorSpec::Binding(pin) = &selected;
+            let binding = pin.name.clone();
+            let export_name = m.name.clone().unwrap_or_else(|| binding.clone());
             let claim_origin = format!("{origin} as `{export_name}`");
             let selector = MemberSelector::Authored(selected);
             Ok(MemberRequest {

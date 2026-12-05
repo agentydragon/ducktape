@@ -35,7 +35,6 @@ fn many_pairs_beside_many_unrelated_edges_fit_the_budget() {
             name: Some(name.clone()),
             selector: RawMemberSelector {
                 binding: Some(BindingSelector { name, kind: None }),
-                ..Default::default()
             },
         });
     }
