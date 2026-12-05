@@ -4,6 +4,45 @@ Goal: move common setup-time initializers that the operations CLI refuses with `
 
 Paths relative to `devinfra/js/debundle/lean/`.
 
+## Status
+
+Approved (2026-12-05): A, B, C, D0, E (E only where no new promise is needed). Not approved: D, D2, H (host promises), F, G (vendor promises).
+
+- A: #22294. D0: #22306 (`Math` methods only; `Object` needs an approved promise).
+- Front end: the operations route keeps `const x = <call | member | chain>` as a retained opaque unit (`LinkedInput.opaqueConstInitializer`). An opaque unit is never a pivot, so every item here moves only `var`/`let` forms. esbuild output uses `var`; Tana's `const WY = ut.createContext(…)` stays opaque whatever the proof can do.
+- Excalidraw full spec, `standard-globals`, base `839c734d05` (bbr `c23bd1b1`): 23 owners / 209 units, 57 refused, 14 of them `may throw ahead`:
+
+  | Blocking unit                                       | Owners                                           | Item           |
+  | --------------------------------------------------- | ------------------------------------------------ | -------------- |
+  | `__toESM` aliases (main 625, 96, 90, 804)           | Card, PickerHeading, HotkeyLabel, ExcalidrawLogo | F              |
+  | es6-promise-pool `__commonJS` wrapper (editor 1650) | es6-promise-pool, utils (65 units)               | B              |
+  | `new Set([...])` (main 864)                         | analytics, manager                               | D2             |
+  | `DUMMY_TEXT` `toLocaleUpperCase` (editor 2272)      | textmeasurements, textwrapping, restore, fonts   | H              |
+  | `getSpecificColorShades` call (editor 2002)         | colors                                           | C (local call) |
+  | `new Random(Date.now())` (editor 3063)              | random                                           | —              |
+
+## Revised sizes after reading the machinery
+
+- **C** needs completion and locality through a call: `evalExpr` → `callFn` → invocation of a fresh closure, the body run, the `ret` flow. `ReadyCompletion` covers no call. The callee is a literal function expression, so locality stays unconditional (`PivotLocal`). ~800–1,200 lines, not ~400.
+- **B** needs more than a pinned summary. The callee `Ve` is an import of a stand-in, whose cells the world writes, so `Ve(cb)` is local only under a state fact (the cell holds the pinned factory). `PivotLocal` is unconditional over states. Needed:
+  1. a stand-in split, so the pinned declarator is a modeled unit and the rest are retained units naming only what they reference;
+  2. a conditional pivot arm: a `WrapperAt` fact established by the provider unit (`wrapperVar_origin`), framed across crossed units by region protection (`WrapperAt.after_local`, `CheckedRegion`), and locality under it.
+
+  ~1,000–1,300 lines. New lemma statements only; `Preserves` and existing statements unchanged.
+
+## Proving F and G from the bundled code instead of promising them
+
+Requested estimate; nothing here is approved or started.
+
+- **G (React factories).** The production bodies are straight-line allocations: `createContext` builds the context and its `Consumer`, `forwardRef`/`memo` return `{$$typeof, …}`, `jsx` copies `config` with `for…in` and stringifies `key`. They sit in the CommonJS callbacks inside source chunks, so they lower concretely. `REACT_*_TYPE` are `Symbol.for` results computed when React initializes; moving a factory call needs only that the init completed earlier, not their values, so no `Symbol` promise.
+  - Needs: B's conditional-callee arm, C's closed-call completion extended to `for…in` and string concatenation, and an exports-stability fact table (cell → closure code; object `o`'s property `k` holds `v`; no window unit writes `o`), framed like `PrefixProjection` facts. Per call site, the arguments must be literals or allocation-only.
+  - Size: ~1,500–2,500 lines on top of B and C.
+  - Holds in every world only if no world-run unit can reach React's exports object. A retained or stand-in unit that is handed it breaks the fact, and the check must refuse there.
+- **F (cached `__toESM`).** Cannot be proven from bundle code alone. The runtime chunk captures `Object.create`, `getPrototypeOf`, `defineProperty`, `getOwnPropertyNames`, `getOwnPropertyDescriptor` and `hasOwnProperty` from the global `Object` at its own init. Without a promise on `Object` (owner's `standard-globals` ECMAScript layer, not yet in the catalog), those are world values and every `__toESM` call is world talk.
+  - With that promise: model those six as callable intrinsics (~600 lines), plus the same exports-stability facts as G for the key snapshot, plus the loader cache fact from B.
+  - Size: ~2,000–3,000 lines on top of B.
+  - The vendor promise `settled-cjs-exports` becomes provable once every unit that can reach the exports object is modeled. Only the `Object` promise remains.
+
 ## Where it stops
 
 - Pre-filter `throwingAdvance?` ([`Hoisted.lean`](../../../EsmSplit/Approaches/Operations/Hoisted.lean)) admits a run-ahead unit only if it is `quietAhead`, `allocs.isSome`, `pureInitializer?`, `o.k`, Number arithmetic or `PrefixProjection.nestedReads`.
