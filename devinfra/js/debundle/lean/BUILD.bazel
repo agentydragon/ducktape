@@ -1148,10 +1148,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_pivot_reads",
     srcs = ["EsmSplit/CoreJS/LinkedPivotReads.lean"],
-    deps = [
-        ":corejs_hidden_region",
-        ":corejs_link_world",
-    ],
+    deps = [":corejs_kept_pivot"],
 )
 
 lean_library(
@@ -1177,7 +1174,11 @@ lean_library(
 lean_library(
     name = "corejs_kept_pivot",
     srcs = ["EsmSplit/CoreJS/KeptPivot.lean"],
-    deps = [":corejs_throw_pivot"],
+    deps = [
+        ":corejs_hidden_region",
+        ":corejs_link_world",
+        ":corejs_throw_equivalent",
+    ],
 )
 
 lean_library(
@@ -2725,10 +2726,7 @@ lean_proof_test(
         "CoreJS.evaluatorFramesIn",
         "CoreJS.split_import_alias",
         "CoreJS.split_import_original_cell",
-        "CoreJS.LinkedBehavior.checkedPivot_move",
         "CoreJS.LinkedBehavior.keptPivot_move",
-        "CoreJS.LinkedBehavior.keptPivot_throw",
-        "CoreJS.LinkedBehavior.pivotFrameOk_move",
         "CoreJS.LinkedBehavior.pivotFrameOk_sound",
         "CoreJS.LinkedBehavior.certifyDeployment",
         "CoreJS.LinkedBehavior.certifyStructuralASTs",

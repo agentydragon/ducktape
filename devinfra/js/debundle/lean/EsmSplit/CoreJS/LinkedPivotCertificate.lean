@@ -11,41 +11,6 @@ import EsmSplit.CoreJS.ThrowPivot
 
 namespace CoreJS.LinkedBehavior
 
-theorem checkedPivot_move {W : World} {ready : State W} {pre crossed suffix} {pivot : LinkedUnit}
-    (n : Nat) (final : State W) (localStep : PivotLocal W n pivot)
-    (checks : CheckedPivot ready pre crossed pivot) :
-    runUnits n (pre ++ crossed ++ [pivot] ++ suffix) ready = .ok () final ↔
-      runUnits n (pre ++ [pivot] ++ crossed ++ suffix) ready = .ok () final := by
-  refine runUnits_pivot_normal (G := fun _ => True) n final (fun _ => False) _ checks.access localStep ?_
-  intro u hu
-  obtain ⟨away, scope⟩ := checks.scope u hu
-  refine ⟨fun eq => away (congrArg (· + 1) eq), trivial, [], by simp, ?_⟩
-  rw [← capture_faithful n u.env u.stmt u.stmt.free (fun _ h => h)]
-  have frames :=
-    evaluatorFrames W (r := pivot.id + 1) (by omega) (R := fun _ => False) (fun _ _ h => h) n
-  have step := frames.stmt [] (u.env.capture u.stmt.free) u.stmt scope
-  refine ⟨step.replace, step.preserves, ?_⟩
-  intro s access away
-  have result := step.accessible s access away
-  cases h : execStmt n (u.env.capture u.stmt.free) u.stmt s <;> rw [h] at result
-  case ok v t => exact ⟨trivial, result.2⟩
-  all_goals exact result
-
-/-- A successful frame check and a local pivot preserve successful final states across the move. -/
-theorem pivotFrameOk_move {W : World} {ready : State W} {pre crossed : List PreparedUnit}
-    {suffix : List LinkedUnit} {pivot : LinkedUnit} (n : Nat) (final : State W)
-    (localStep : PivotLocal W n pivot) (ok : pivotFrameOk ready pre crossed pivot = true) :
-    runUnits n (pre.map (·.unit) ++ crossed.map (·.unit) ++ [pivot] ++ suffix) ready =
-        .ok () final ↔
-      runUnits n (pre.map (·.unit) ++ [pivot] ++ crossed.map (·.unit) ++ suffix) ready =
-        .ok () final :=
-  checkedPivot_move n final localStep (pivotFrameOk_sound ok)
-
-private theorem CheckedPivot.forWorld {ready pre crossed pivot}
-    (checks : CheckedPivot ready pre crossed pivot) (w : World) (display : Display) :
-    CheckedPivot (linkState w display ready) pre crossed pivot :=
-  ⟨Access.linkState checks.access, checks.scope⟩
-
 private abbrev original (units : List PreparedUnit) :=
   units.map PreparedUnit.unit
 
@@ -63,13 +28,13 @@ private abbrev MoveEquivalent (intrinsics : List StableIntrinsic) (ready : State
 
 /-- A checked local pivot that completes agrees on every outcome. -/
 private theorem pivotAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
-    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit}
-    (localStep : PivotLocalFor intrinsics pivot) (checks : CheckedPivot ready pre crossed pivot)
+    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {A : HeapNode → Prop}
+    (localStep : PivotLocalFor intrinsics pivot) (checks : KeptPivot ready pre crossed pivot A)
     (region0 : ready.region = 0) (done : completionChecked intrinsics ready [] pivot = true) :
     RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
       (pre ++ [pivot] ++ crossed ++ suffix) := by
   obtain ⟨bound, completes⟩ := completionChecked_sound done
-  refine ⟨fun w hw display n final => checkedPivot_move n final (localStep w hw n) (checks.forWorld w display),
+  refine ⟨fun w hw display n final => keptPivot_move n final (localStep w hw n) (checks.forWorld w display),
     bound, fun w hw display n hn v out world view => ?_⟩
   exact checkedReads_throw n (Local.of_false (localStep w hw n))
     ⟨checks.forWorld w display, fun _ h => by simp at h⟩
@@ -77,8 +42,8 @@ private theorem pivotAgree {intrinsics : List StableIntrinsic} {ready : State Wo
 
 /-- A checked reading pivot that completes agrees on every outcome. -/
 private theorem readsAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
-    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} (reads : ReadsLocal pivot)
-    (checks : CheckedReads ready pre crossed pivot (foreignReads pivot))
+    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {A : HeapNode → Prop}
+    (reads : ReadsLocal pivot) (checks : CheckedReads ready pre crossed pivot (foreignReads pivot) A)
     (init : CheckedInit ready pre pivot) (region0 : ready.region = 0)
     (done : completionChecked intrinsics ready (foreignReads pivot) pivot = true) :
     RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
@@ -108,20 +73,6 @@ private theorem inertAgree {intrinsics : List StableIntrinsic} {ready : State Wo
     have e2 := runUnits_idle idle pre (crossed ++ suffix) (linkState w display ready) region0
     simp only [List.append_assoc] at e1 e2 ⊢
     simp only [ThrowsAt, e1, e2]
-
-/-- A pivot whose region only unreachable rows observe, completing, agrees on every outcome. -/
-private theorem keptAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
-    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {A : HeapNode → Prop}
-    (localStep : PivotLocalFor intrinsics pivot) (checks : KeptPivot ready pre crossed pivot A)
-    (region0 : ready.region = 0) (done : completionChecked intrinsics ready [] pivot = true) :
-    RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
-      (pre ++ [pivot] ++ crossed ++ suffix) := by
-  obtain ⟨bound, completes⟩ := completionChecked_sound done
-  refine ⟨fun w hw display n final =>
-      keptPivot_move n final (localStep w hw n) (checks.forWorld w display),
-    bound, fun w hw display n hn v out world view => ?_⟩
-  exact keptPivot_throw n (localStep w hw n) (checks.forWorld w display) region0
-    (fun t ht => completes w hw display n hn t ht) v out world view
 
 /-- Instantiation has already initialized hoisted functions in both links. For an
 inert body step, even a crossed unit that calls the function commutes with it.
@@ -161,6 +112,7 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
         (if h : completionChecked intrinsics ready (foreignReads pivot.unit) pivot.unit = true then
           some (PLift.up h) else none) | throw notCompleted
       return ⟨by
+          obtain ⟨A, checks⟩ := checks
           simpa only [List.map_append, List.map_cons, List.map_nil] using
             readsAgree (suffix := original suffix) reads checks init region0 done⟩
     | none =>
@@ -168,28 +120,14 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
         (.coded .nonLocalAllocation s!"unit {pivot.unit.id} is not a local allocating declaration")
   unless completionChecked intrinsics ready [] pivot.unit do
     throw notCompleted
-  match checkPivot ready pre crossed pivot.unit with
-  | .ok ⟨checks⟩ =>
-    let some ⟨done⟩ :=
-      (if h : completionChecked intrinsics ready [] pivot.unit = true then some (PLift.up h)
-        else none) | throw notCompleted
-    return ⟨by
-        simpa only [List.map_append, List.map_cons, List.map_nil] using
-          pivotAgree (suffix := original suffix) localStep checks region0 done⟩
-  | .error (.coded code message) => throw (.coded code message)
-  | .error why =>
-    -- Rows pointing into the region may lie outside everything the window reaches.
-    let r := pivot.unit.id + 1
-    let (K, N) ← (keptEnvelope ready (pre ++ crossed) r).mapError fun node =>
-      .unclassified
-        s!"the linked state already exposes the region of unit {pivot.unit.id}: the moved window reaches {node.describe}, which points into it"
-    let some ⟨checks⟩ := checkKept? ready pre crossed pivot.unit K N | throw why
-    let some ⟨done⟩ :=
-      (if h : completionChecked intrinsics ready [] pivot.unit = true then some (PLift.up h)
-        else none) | throw notCompleted
-    return ⟨by
-        simpa only [List.map_append, List.map_cons, List.map_nil] using
-          keptAgree (suffix := original suffix) localStep checks region0 done⟩
+  let ⟨checks⟩ ← checkWindow ready pre crossed pivot.unit
+  let some ⟨done⟩ :=
+    (if h : completionChecked intrinsics ready [] pivot.unit = true then some (PLift.up h)
+      else none) | throw notCompleted
+  return ⟨by
+      obtain ⟨A, checks⟩ := checks
+      simpa only [List.map_append, List.map_cons, List.map_nil] using
+        pivotAgree (suffix := original suffix) localStep checks region0 done⟩
 
 /-- Move an ordered run across the same crossed code one declaration at a time.
 Each check sees the prefix produced by the previous one. -/

@@ -1,4 +1,6 @@
-import EsmSplit.CoreJS.ThrowPivot
+import EsmSplit.CoreJS.HiddenRegion
+import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.ThrowEquivalent
 
 /-! Move an allocating pivot ahead of units that cannot reach the rows
 observing its region. The units that run before the pivot has crossed stay in
@@ -8,6 +10,22 @@ the hoisted functions of a module that evaluates later, may point into it. -/
 namespace CoreJS.LinkedBehavior
 
 variable {W : World}
+
+theorem Access.linkState {w cells A} {s : State World.probe} (access : Access cells A s) :
+    Access cells A (linkState w display s) := by
+  refine ⟨access.handed, access.supplied, ?_⟩
+  intro src dst hsrc edge
+  cases edge with
+  | obj ho hm => exact access.closed _ _ hsrc (.obj ho hm)
+  | cell hc hm => exact access.closed _ _ hsrc (.cell hc hm)
+
+theorem Access.withRegion {w cells A} {s : State w} (access : Access cells A s) (k : Nat) :
+    Access cells A { s with region := k } := by
+  refine ⟨access.handed, access.supplied, ?_⟩
+  intro src dst hsrc edge
+  cases edge with
+  | obj ho hm => exact access.closed _ _ hsrc (.obj ho hm)
+  | cell hc hm => exact access.closed _ _ hsrc (.cell hc hm)
 
 /-- Every record of region `g` lies in `A`, so a unit running there allocates inside it. -/
 def Admits (A : HeapNode → Prop) (g : Nat) : Prop :=
@@ -28,6 +46,21 @@ theorem KeptPivot.forWorld {ready : State World.probe} {pre crossed pivot A}
     (checks : KeptPivot ready pre crossed pivot A) (w : World) (display : Display) :
     KeptPivot (linkState w display ready) pre crossed pivot A :=
   ⟨Access.linkState checks.access, checks.away, checks.intrinsic, checks.scope⟩
+
+/-- The maximal envelope: everything outside the pivot's region. -/
+theorem CheckedPivot.kept {ready : State W} {pre crossed pivot}
+    (checks : CheckedPivot ready pre crossed pivot) :
+    KeptPivot ready pre crossed pivot (Outside (pivot.id + 1)) where
+  access := checks.access
+  away := (unprotected_away _ _).region
+  intrinsic _ := show 0 ≠ pivot.id + 1 by omega
+  scope u hu := by
+    obtain ⟨away, captured⟩ := checks.scope u hu
+    refine ⟨fun eq => away (by rw [eq]), fun a ha => ⟨?_, ?_, fun h => h⟩, captured⟩
+    · show a.region ≠ pivot.id + 1
+      rw [ha]; exact away
+    · show a.region ≠ pivot.id + 1
+      rw [ha]; exact away
 
 theorem KeptPivot.frame {ready : State W} {pre crossed pivot A}
     (checks : KeptPivot ready pre crossed pivot A) (n : Nat) {u : LinkedUnit}
@@ -123,60 +156,6 @@ theorem keptPivot_move {ready : State W} {pre crossed suffix : List LinkedUnit}
   case ok v t => exact ⟨trivial, result.2⟩
   all_goals exact result
 
-/-- **Unreachable observers, uncaught exceptions.** A pivot that completes from
-every state between units ends with the same uncaught exceptions in both orders. -/
-theorem keptPivot_throw {ready : State W} {pre crossed suffix : List LinkedUnit}
-    {pivot : LinkedUnit} {A : HeapNode → Prop} (n : Nat) (localStep : PivotLocal W n pivot)
-    (checks : KeptPivot ready pre crossed pivot A) (region0 : ready.region = 0)
-    (completes : ∀ t : State W, PivotReady ready pivot [] t →
-      ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u)
-    (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
-    ThrowsAt n (pre ++ crossed ++ [pivot] ++ suffix) ready v out world view ↔
-      ThrowsAt n (pre ++ [pivot] ++ crossed ++ suffix) ready v out world view := by
-  let P : State W → Prop := fun s => Access [] A s ∧ PivotReady ready pivot [] s
-  have hprefix : ∀ t, runUnits n pre ready = .ok () t → P t := by
-    intro t run
-    obtain ⟨access, heap, cells, region⟩ :=
-      KeptPivot.prefix checks pre (fun u hu => List.mem_append_left _ hu) ready t checks.access run
-    exact ⟨access, region region0, heap, cells, fun _ h => by simp at h⟩
-  have hkeep : ∀ u ∈ crossed, ∀ t t' f, P t → unitStep n u t = .ok f t' → P t' := by
-    intro u hu t t' f ht run
-    obtain ⟨access, heap, cells, region⟩ := checks.step (List.mem_append_right _ hu) ht.1 run
-    obtain ⟨_, heap0, cells0, _⟩ := ht.2
-    exact ⟨access, region, heap.trans heap0, cells.trans cells0, fun _ h => by simp at h⟩
-  have framesAt : ∀ u ∈ crossed, ∀ t, P t →
-      FramesAt (pivot.id + 1) (fun _ => False) (execStmt n u.env u.stmt)
-        { t with region := u.id + 1 } := by
-    intro u hu t ht
-    have hw := List.mem_append_right pre hu
-    have frame := checks.frame n hw
-    exact ⟨fun H C => frame.replace _ H C (Access.withRegion ht.1 _) (checks.runs hw),
-      frame.preserves _ (Access.withRegion ht.1 _) (checks.runs hw)⟩
-  have hcomm :
-      ∀ u ∈ crossed,
-        CommuteOn P (unitStep n pivot) (unitStep n u) ∧
-          CommuteOn P (unitStep n u) (unitStep n pivot) :=
-    fun u hu => ⟨local_frame_units_commuteOn localStep (framesAt u hu),
-      frame_local_units_commuteOn localStep (framesAt u hu)⟩
-  have completes' : ∀ t, P t → ∃ f H C, unitStep n pivot t = .ok f (t.put (pivot.id + 1) H C) := by
-    intro t ht
-    obtain ⟨f, u, hu⟩ := completes t ht.2
-    obtain ⟨H, C, rfl, _⟩ := localStep _ _ f u (Sees.refl rfl) hu
-    refine ⟨f, H, C, ?_⟩
-    rw [← put_region ht.2.1]
-    exact runUnit_of hu
-  have replace : ∀ u ∈ crossed, ∀ t, P t → ∀ H C,
-      unitStep n u (t.put (pivot.id + 1) H C) = (unitStep n u t).put (pivot.id + 1) H C :=
-    fun u hu t ht H C => FramesAt.runUnit_replace (framesAt u hu t ht) H C
-  have hidden : ∀ t, P t → ∀ v t', runUnits n crossed t = .throw v t' → ∀ H C,
-      View (t'.put (pivot.id + 1) H C) v = View t' v := by
-    intro t ht v t' run H C
-    obtain ⟨access, safe⟩ :=
-      KeptPivot.throw checks crossed (fun u hu => List.mem_append_right _ hu) t t' v ht.1 run
-    exact view_put access safe checks.away H C
-  exact runUnits_pivot_throw n (pivot.id + 1) pre crossed suffix pivot P ready hprefix hkeep hcomm
-    completes' replace hidden v out world view
-
 /-! ## Checking a proposed envelope -/
 
 /-- A record by kind and the unit owning its region; region 0 holds the intrinsics. -/
@@ -261,5 +240,20 @@ def keptEnvelope {w} (ready : State w) (window : List PreparedUnit) (r : Nat) :
     throw node
   let N ← closeFrom ready r stack {}
   return (K, N)
+
+/-- The window's envelope: everything outside the pivot's region when no row
+points into it, else everything the window can reach. -/
+def checkWindow {w} (ready : State w) (pre crossed : List PreparedUnit) (pivot : LinkedUnit) :
+    Except StructuralRefusal
+      (PLift (∃ A, KeptPivot ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot A)) := do
+  match checkPivot ready pre crossed pivot with
+  | .ok ⟨checks⟩ => return ⟨⟨_, checks.kept⟩⟩
+  | .error (.coded code message) => throw (.coded code message)
+  | .error why =>
+    let (K, N) ← (keptEnvelope ready (pre ++ crossed) (pivot.id + 1)).mapError fun node =>
+      .unclassified
+        s!"the linked state already exposes the region of unit {pivot.id}: the moved window reaches {node.describe}, which points into it"
+    let some ⟨checks⟩ := checkKept? ready pre crossed pivot K N | throw why
+    return ⟨⟨_, checks⟩⟩
 
 end CoreJS.LinkedBehavior

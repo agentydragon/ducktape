@@ -343,7 +343,8 @@ theorem prefix_key {w : World} {q n : Nat} (hq : q ≠ 0) {c : Addr} (hc : c.reg
 /-- At its new position, after any successful run of the units placed before
 it, a checked lexical reading pivot does not throw. -/
 theorem checkedInit_noThrow {w : World} {ready : State w} {pre crossed : List LinkedUnit}
-    {pivot : LinkedUnit} (reads : CheckedReads ready pre crossed pivot (foreignReads pivot))
+    {pivot : LinkedUnit} {A : HeapNode → Prop}
+    (reads : CheckedReads ready pre crossed pivot (foreignReads pivot) A)
     (init : CheckedInit ready pre pivot)
     (lexical : ∀ kind x e, pivot.stmt = .decl kind x e → kind ≠ .var) (n : Nat) (t : State w)
     (run : runUnits n pre ready = .ok () t) : (unitStep n pivot t).NoThrow := by
