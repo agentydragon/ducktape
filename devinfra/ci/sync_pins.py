@@ -13,8 +13,6 @@ import base64
 import dataclasses
 import io
 import os
-import re
-import subprocess
 import sys
 import zipfile
 from collections import defaultdict
@@ -28,6 +26,7 @@ if str(_REPO_ROOT) not in sys.path:
 import httpx
 from github import Auth, Github
 from github.GithubException import GithubException, UnknownObjectException
+from github.Repository import Repository
 
 from devinfra.ci.artifacts import REPO, Artifact, Pin, Sources, release_asset_url, sources_path, url_sha256
 from devinfra.ci.pin_publication import desired_tags, job_attempts, publication_source, read_build, source_configuration
@@ -64,21 +63,11 @@ class PinUpdate:
     sources: Sources
     packages: list[str]
 
-    def write(self, path: Path) -> None:
-        path.write_text(self.sources.model_dump_json(indent=2) + "\n")
-        print(f"Updated: {' '.join(self.packages)}")
+    def contents(self) -> str:
+        return self.sources.model_dump_json(indent=2) + "\n"
 
 
-def plan_sync(checkout_sha: str, *, dry_run: bool = False) -> PinUpdate | None:
-    gh_token = os.environ["GH_TOKEN"]
-    repo = Github(auth=Auth.Token(gh_token)).get_repo(REPO)
-    devel_sha = repo.get_branch("devel").commit.sha
-    if checkout_sha != devel_sha:
-        if not dry_run:
-            print("Devel advanced since checkout; retaining pins until the next sync")
-            return None
-        devel_sha = checkout_sha
-        print("Historical dry run; no pin changes will be written")
+def plan_sync(repo: Repository, devel_sha: str, sources: Sources) -> PinUpdate | None:
     try:
         selected = publication_source(repo, devel_sha)
         config = source_configuration(repo, selected[0]) if selected else None
@@ -116,7 +105,6 @@ def plan_sync(checkout_sha: str, *, dry_run: bool = False) -> PinUpdate | None:
         successful_jobs=successful_jobs,
         read=read_build,
     )
-    sources = Sources.model_validate_json(sources_path().read_text())
     candidates: dict[str, Pin] = {}
     for release in releases:
         if not (tag := tags.get(release.pkg)):
@@ -178,90 +166,70 @@ def plan_sync(checkout_sha: str, *, dry_run: bool = False) -> PinUpdate | None:
     if not updated:
         print("No pin changes")
         return None
-    if dry_run:
-        for pkg in updated:
-            print(f"Would update {pkg}: {candidates[pkg].url}")
-        return None
     sources.pins.update(candidates)
     return PinUpdate(sources, updated)
 
 
-_DEVEL_REF = "refs/heads/devel"
 _SYNC_ATTEMPTS = 4
+_PIN_PATH = "nix/artifact-pins.json"
+_COMMIT_MUTATION = """
+mutation CommitPins($input: CreateCommitOnBranchInput!) {
+  createCommitOnBranch(input: $input) {
+    commit { oid }
+  }
+}
+"""
 
 
-def _stale_push(output: str) -> bool:
-    return re.search(
-        r"^!\s+.*\[rejected\]\s+\((?:fetch first|non-fast-forward)\)", output, re.MULTILINE
-    ) is not None or (
-        re.search(r"^!\s+.*\[remote rejected\]\s+\(failed to update ref\)", output, re.MULTILINE) is not None
-        and re.search(r"cannot lock ref 'refs/heads/devel': is at [0-9a-f]+ but expected [0-9a-f]+", output) is not None
-    )
-
-
-def _sync_and_push() -> None:
-    pin_file = sources_path().absolute()
-    checkout = pin_file.parent.parent
-
-    def git(*args: str) -> str:
-        return subprocess.check_output(["git", *args], cwd=checkout, text=True).strip()
-
-    def remote_sha() -> str:
-        return git("ls-remote", "--exit-code", "origin", _DEVEL_REF).split()[0]
-
-    if git("status", "--porcelain", "--", str(pin_file)):
-        raise SystemExit(f"Refusing to overwrite local changes in {pin_file}")
-
-    app_slug = os.environ["APP_SLUG"]
-    author = f"{app_slug}[bot]"
-    email = f"{os.environ['APP_USER_ID']}+{author}@users.noreply.github.com"
-    push_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}.git"
+def _sync_and_push(repo: Repository) -> None:
     token = os.environ["APP_TOKEN"]
-    encoded = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    # The workflow disables checkout's persisted credentials. Supply the App
-    # credential only for the push and keep it out of Git's arguments.
-    push_env = os.environ | {
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": f"http.{push_url}.extraheader",
-        "GIT_CONFIG_VALUE_0": f"Authorization: Basic {encoded}",
-        "LC_ALL": "C",
-    }
+    with httpx.Client(headers={"Authorization": f"Bearer {token}"}, timeout=30.0) as client:
+        for _ in range(_SYNC_ATTEMPTS):
+            head = repo.get_branch("devel").commit.sha
+            pin_file = repo.get_contents(_PIN_PATH, ref=head)
+            if isinstance(pin_file, list):
+                raise SystemExit(f"Expected a pin file at {_PIN_PATH} in {head}")
+            update = plan_sync(repo, head, Sources.model_validate_json(pin_file.decoded_content))
+            if update is None:
+                if repo.get_branch("devel").commit.sha == head:
+                    print(f"No pin changes from {head}")
+                    return
+                print(f"devel advanced during pin sync from {head}")
+                continue
 
-    for _ in range(_SYNC_ATTEMPTS):
-        git("fetch", "--no-tags", "origin", "devel")
-        git("switch", "--detach", "FETCH_HEAD")
-        checkout_sha = git("rev-parse", "HEAD")
-        update = plan_sync(checkout_sha)
-        current = remote_sha()
-        if current != checkout_sha:
-            print(f"devel advanced during pin sync from {checkout_sha} to {current}")
-            continue
-        if update is None:
-            print(f"No pin changes from {checkout_sha}")
+            # Apply only to the exact branch tip whose pin file we used.
+            response = client.post(
+                "https://api.github.com/graphql",
+                json={
+                    "query": _COMMIT_MUTATION,
+                    "variables": {
+                        "input": {
+                            "branch": {"repositoryNameWithOwner": REPO, "branchName": "devel"},
+                            "expectedHeadOid": head,
+                            "message": {"headline": f"chore: sync artifact pins ({', '.join(update.packages)})"},
+                            "fileChanges": {
+                                "additions": [
+                                    {
+                                        "path": _PIN_PATH,
+                                        "contents": base64.b64encode(update.contents().encode()).decode(),
+                                    }
+                                ]
+                            },
+                        }
+                    },
+                },
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if errors := payload.get("errors"):
+                if all(error.get("type") == "STALE_DATA" for error in errors):
+                    print(f"devel advanced during pin write from {head}")
+                    continue
+                details = ", ".join(error.get("message", "Unknown GraphQL error") for error in errors)
+                raise SystemExit(f"GitHub rejected pin update: {details.replace(token, '[REDACTED]')}")
+            oid = payload["data"]["createCommitOnBranch"]["commit"]["oid"]
+            print(f"Updated: {' '.join(update.packages)} in {oid}")
             return
-
-        update.write(pin_file)
-        message = f"chore: sync artifact pins ({', '.join(update.packages)})"
-        git("-c", f"user.name={author}", "-c", f"user.email={email}", "commit", "-m", message, "--", str(pin_file))
-        result = subprocess.run(
-            ["git", "push", "--porcelain", push_url, f"HEAD:{_DEVEL_REF}"],
-            cwd=checkout,
-            env=push_env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            check=False,
-        )
-        output = result.stdout.replace(encoded, "[REDACTED]").replace(token, "[REDACTED]")
-        if result.returncode == 0:
-            print(output, end="")
-            return
-
-        print(output, end="", file=sys.stderr)
-        if _stale_push(result.stdout) and (current := remote_sha()) != checkout_sha:
-            print(f"devel advanced during pin push from {checkout_sha} to {current}")
-            continue
-        raise SystemExit("Pin push failed without a confirmed devel advance")
     raise SystemExit(f"devel kept advancing during {_SYNC_ATTEMPTS} pin-sync attempts")
 
 
@@ -274,15 +242,30 @@ def main(argv: list[str] | None = None) -> None:
         "--dry-run", action="store_true", help="verify candidates and print changes without writing pins"
     )
     args = parser.parse_args(argv)
+    if args.push and args.dry_run:
+        parser.error("--dry-run requires --source-commit")
+    repo = Github(auth=Auth.Token(os.environ["GH_TOKEN"])).get_repo(REPO)
     if args.push:
-        if args.dry_run:
-            parser.error("--dry-run requires --source-commit")
-        _sync_and_push()
-    elif update := plan_sync(args.source_commit, dry_run=args.dry_run):
-        update.write(sources_path())
-        if output := os.environ.get("GITHUB_OUTPUT"):
-            with Path(output).open("a") as f:
-                f.write(f"updated={', '.join(update.packages)}\n")
+        _sync_and_push(repo)
+        return
+    if args.source_commit != repo.get_branch("devel").commit.sha:
+        if not args.dry_run:
+            print("Devel advanced since checkout; retaining pins until the next sync")
+            return
+        print("Historical dry run; no pin changes will be written")
+    pin_file = sources_path()
+    update = plan_sync(repo, args.source_commit, Sources.model_validate_json(pin_file.read_text()))
+    if update is None:
+        return
+    if args.dry_run:
+        for pkg in update.packages:
+            print(f"Would update {pkg}: {update.sources.pins[pkg].url}")
+        return
+    pin_file.write_text(update.contents())
+    print(f"Updated: {' '.join(update.packages)}")
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with Path(output).open("a") as f:
+            f.write(f"updated={', '.join(update.packages)}\n")
 
 
 if __name__ == "__main__":

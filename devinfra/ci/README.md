@@ -111,9 +111,9 @@ A completed failure is still the authority for its source, and cancelled Bazel
 jobs supply no normal-build evidence.
 
 The selected immutable SHA supplies the artifact registry, skills registry and
-RBE image pin through GitHub's read API. When it precedes the checkout, only
-release groups with identical build definitions and pin ownership at both
-revisions can update. The checkout supplies the current pins.
+RBE image pin through GitHub's read API. When it precedes the current branch
+tip, only release groups with identical build definitions and pin ownership at
+both revisions can update. The workflow reads the existing pins at that tip.
 Partial reruns use each record in GitHub's latest-job view and that job's own
 attempt. A newer release matrix invalidates an older package job it omitted;
 historical job lists are never stitched together to recover omitted rows.
@@ -145,8 +145,9 @@ Missing/expired BuildBuddy evidence, missing assets or asset digests, and failed
 verification retain the affected pins. An unrelated CI failure does not block
 successful package jobs. Pending first attempts can remain in flight as pins
 advance to the last eligible source. API failures before the final write leave
-the pin file untouched. A concurrent devel advance rejects the push, and sync
-recomputes on a fresh checkout.
+the pin file untouched. GitHub appends the pin commit only if `devel` is still at
+the expected tip. A stale-head response restarts selection from the new tip,
+up to four attempts per run.
 
 Automatic convergence is conditional on retained, readable CI evidence; no
 hosted BuildBuddy retention duration is assumed. A service outage retries on
