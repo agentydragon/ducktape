@@ -8,14 +8,16 @@
 //! CLEANUP(added 2026-12-05): delete with the legacy `anonymous_statements:`
 //! spelling (`spec/module_yaml.rs`).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args as ClapArgs;
+use serde::Deserialize;
 use serde_yaml::{Mapping, Value};
 
 use spec::LogicalModule;
-use spec_modules::{collect_module_files, read_flat_transform_spec};
+use spec_modules::collect_module_files;
 
 #[derive(Debug, ClapArgs)]
 pub struct MigrateSelectorsArgs {
@@ -66,6 +68,14 @@ pub fn run(args: MigrateSelectorsArgs, output: &mut dyn std::io::Write) -> Resul
     Ok(())
 }
 
+/// The part of a flat spec the migration touches. Other fields are ignored,
+/// so partial specs (e2e cases, whose harness supplies `inputs`) also check.
+#[derive(Deserialize, PartialEq)]
+struct FlatModules {
+    #[serde(default)]
+    logical_modules: BTreeMap<String, BTreeMap<String, LogicalModule>>,
+}
+
 #[derive(Clone, Copy)]
 enum Kind {
     Module,
@@ -81,13 +91,9 @@ impl Kind {
                         .with_context(|| format!("re-reading migrated {}", path.display()))?
             }
             Kind::Flat => {
-                let dir = tempfile::tempdir()?;
-                let read = |text: &str| -> Result<_> {
-                    let file = dir.path().join("spec.yaml");
-                    std::fs::write(&file, text)?;
-                    Ok(read_flat_transform_spec(&file)?.logical_modules)
-                };
-                read(before)? == read(after)?
+                serde_yaml::from_str::<FlatModules>(before)?
+                    == serde_yaml::from_str::<FlatModules>(after)
+                        .with_context(|| format!("re-reading migrated {}", path.display()))?
             }
         };
         ensure!(
