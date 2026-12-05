@@ -3,7 +3,6 @@
 use super::FrontendChunkInput;
 use super::chunk_preparation::solve_selectors;
 use anyhow::{Context, Result, ensure};
-use artifact::ChunkBundle;
 use selector_outcome::SelectorOutcome;
 use source_identity::SourceUnitOrdinal;
 use spec::{ModulePath, PlacementSpec};
@@ -39,21 +38,12 @@ pub struct CanonicalOwnership {
 /// Every chunk's selector outcomes go to `outcomes` before any claim is
 /// projected, so a failing claim still leaves them there.
 pub fn resolve_ownership(
-    artifact: &ChunkBundle,
+    inputs: Vec<FrontendChunkInput<'_>>,
     spec: &PlacementSpec,
     elimination: selector_resolve::Elimination,
     warnings: &mut Vec<SelectorOutcome>,
     outcomes: &mut Vec<SelectorOutcome>,
 ) -> Result<BTreeMap<String, CanonicalOwnership>> {
-    let chunks = &spec.chunks;
-    let inputs = chunks
-        .iter()
-        .map(|id| FrontendChunkInput {
-            artifact,
-            chunk_id: id,
-            file: spec.file.as_deref(),
-        })
-        .collect();
     let solved = solve_selectors(
         inputs,
         &spec.logical_modules,

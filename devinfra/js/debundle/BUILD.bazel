@@ -653,12 +653,28 @@ rust_test(
 )
 
 rust_library(
+    name = "parse_chunks",
+    srcs = ["parse_chunks.rs"],
+    crate_root = "parse_chunks.rs",
+    edition = "2024",
+    deps = [
+        ":js_ast",
+        ":source_identity",
+        "//devinfra/js/debundle/artifacts:artifact",
+        "@crates//:anyhow",
+        "@crates//:rayon",
+        "@crates//:swc_common",
+    ],
+)
+
+rust_library(
     name = "prepare_chunks",
     srcs = ["prepare_chunks.rs"],
     crate_root = "prepare_chunks.rs",
     edition = "2024",
     deps = [
         ":js_ast",
+        ":parse_chunks",
         ":program_analysis",
         ":source_identity",
         "//devinfra/js/debundle/artifacts:artifact",
@@ -791,7 +807,8 @@ rust_library(
     deps = [
         ":graph_provenance",
         ":ownership_subset",
-        ":prepare_chunks",
+        ":parse_chunks",
+        ":source_identity",
         ":transform_inputs",
         "//devinfra/js/debundle/artifacts:artifact",
         "//devinfra/js/debundle/selectors/ownership:selector_ownership",

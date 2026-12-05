@@ -543,14 +543,9 @@ pub fn with_selected_ownership_preflight<R>(
         .filter(|chunk| selected_chunk_id_set.contains(chunk))
         .collect::<BTreeSet<_>>();
     let frontend = frontend_elaboration::elaborate(
-        selected_chunk_ids
-            .iter()
-            .map(|selected_chunk_id| selector_ownership::FrontendChunkInput {
-                artifact,
-                chunk_id: selected_chunk_id,
-                file: materialize_config.file.as_deref(),
-            })
-            .collect(),
+        artifact,
+        &selected_chunk_ids,
+        materialize_config.file.as_deref(),
         frontend_elaboration::FrontendSpecInputs {
             logical_modules,
             placement_chunks: placement_chunks.clone(),
@@ -718,14 +713,9 @@ pub fn materialize_logical_modules(
     // premises belong to the independent frontend service. The result is
     // shared with project-analysis; only this caller constructs output plans.
     let frontend = frontend_elaboration::elaborate(
-        selected_chunk_ids
-            .iter()
-            .map(|chunk_id| selector_ownership::FrontendChunkInput {
-                artifact: artifact_ref,
-                chunk_id,
-                file: options.config.file.as_deref(),
-            })
-            .collect(),
+        artifact_ref,
+        &selected_chunk_ids,
+        options.config.file.as_deref(),
         frontend_elaboration::FrontendSpecInputs {
             logical_modules,
             placement_chunks: options
