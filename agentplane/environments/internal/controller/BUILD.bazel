@@ -14,7 +14,6 @@ go_library(
         "identity.go",
         "identity_claim.go",
         "idle.go",
-        "labels.go",
         "launch.go",
         "quiescer.go",
         "runtime_credential_apply.go",

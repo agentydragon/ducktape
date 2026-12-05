@@ -158,9 +158,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 	r.trackRuntime(&sandbox, w)
-	if err := r.labelChildren(ctx, &sandbox); err != nil {
-		return ctrl.Result{}, err
-	}
 	if !sandbox.DeletionTimestamp.IsZero() {
 		r.idle.forget(req.NamespacedName)
 		if !controllerutil.ContainsFinalizer(&sandbox, StateVolumeFinalizer) {

@@ -32,7 +32,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
@@ -503,37 +502,6 @@ func TestRunningSandboxGetsStateVolumeAndPod(t *testing.T) {
 	}
 	if reason := runningReason(t, c); reason != "Starting" {
 		t.Errorf("Running reason = %s, want Starting before the Pod runs", reason)
-	}
-}
-
-func TestChildrenMadeWithoutTheUIDLabelGetIt(t *testing.T) {
-	template := testTemplate("test-image:v1")
-	r, c := newReconciler(t, false, template)
-	sandbox := getSandbox(t, c)
-	nameLabelOnly := map[string]string{sandboxapi.SandboxLabel: sandbox.Name}
-	controlled := &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: StateVolumeName(sandbox.Name), Labels: nameLabelOnly},
-		Spec:       *template.Spec.StateVolume.Claim.DeepCopy(),
-	}
-	if err := controllerutil.SetControllerReference(sandbox, controlled, r.Scheme(), controllerutil.WithBlockOwnerDeletion(false)); err != nil {
-		t.Fatal(err)
-	}
-	foreign := &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-foreign-claim", Labels: nameLabelOnly},
-		Spec:       *template.Spec.StateVolume.Claim.DeepCopy(),
-	}
-	for _, object := range []client.Object{controlled, foreign} {
-		if err := c.Create(context.Background(), object); err != nil {
-			t.Fatal(err)
-		}
-	}
-	reconcileOnce(t, r)
-
-	if labels := getPVC(t, c).Labels; labels[sandboxapi.SandboxLabel] != sandbox.Name || labels[sandboxapi.SandboxUIDLabel] != string(sandbox.UID) {
-		t.Errorf("state PVC labels = %v, want the Sandbox's name and UID", labels)
-	}
-	if labels := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(foreign)).Labels; len(labels) != 1 {
-		t.Errorf("a PVC the Sandbox does not control was labelled %v", labels)
 	}
 }
 
