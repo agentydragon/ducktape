@@ -37,7 +37,8 @@ class Release(BaseModel, frozen=True):
     """The fields of a GitHub Release this decision needs."""
 
     tag: str
-    created_at: datetime = Field(description="Timezone-aware; compared against the cutoff")
+    created_at: datetime = Field(description="The source commit date used to rank releases")
+    published_at: datetime | None = Field(description="When the release became public, if known")
 
 
 def pinned_tags(sources: Sources) -> set[str]:
@@ -62,10 +63,9 @@ def releases_to_delete(releases: list[Release], *, pinned: set[str], cutoff: dat
     Two protections, both load-bearing:
 
     - **Pinned tags**, because nix fetches them by URL.
-    - **The newest release of each package**, because a package whose content has not
-      changed publishes nothing new -- the release-artifact skip check sees its tag
-      already exists -- so its live release ages past the cutoff while still being the
-      current one.
+    - **The release with the newest source commit date for each package**, matching
+      the ordering in sync_pins. A late publication of an older commit should
+      not displace the release for a newer source revision.
     """
     newest: dict[str, Release] = {}
     for release in releases:
@@ -79,7 +79,10 @@ def releases_to_delete(releases: list[Release], *, pinned: set[str], cutoff: dat
     return [
         release.tag
         for release in releases
-        if tag_package(release.tag) is not None and release.created_at < cutoff and release.tag not in keep
+        if tag_package(release.tag) is not None
+        and release.published_at is not None
+        and release.published_at < cutoff
+        and release.tag not in keep
     ]
 
 
@@ -92,7 +95,11 @@ def main() -> None:
     published = {
         release.tag_name: release for release in repo.get_releases() if not release.draft and not release.prerelease
     }
-    releases = [Release(tag=tag, created_at=release.created_at) for tag, release in published.items()]
+    releases = [
+        Release(tag=tag, created_at=release.created_at, published_at=release.published_at)
+        for tag, release in published.items()
+        if tag_package(tag) is not None
+    ]
     pinned = pinned_tags(Sources.model_validate_json(sources_path().read_text()))
     stale = releases_to_delete(releases, pinned=pinned, cutoff=datetime.now(UTC) - timedelta(days=RETENTION_DAYS))
 
