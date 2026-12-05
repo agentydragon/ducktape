@@ -339,7 +339,7 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 			name    string
 			allowed []string
 		}{
-			{policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName, []string{peertls.SandboxControllerURI, peertls.ActionsURI}},
+			{policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName, []string{peertls.SandboxControllerURI}},
 			{policypb.PolicyService_RevokeActionBoxWorkloadRegistration_FullMethodName, []string{peertls.ActionsURI}},
 		} {
 			_, err := methods.AdmitContext(ctx, method.name, time.Second)
@@ -1086,16 +1086,8 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		t.Fatalf("register deleting Sandbox = %v, %v", response, err)
 	}
 
-	legacyRevoke := &policypb.RevokeWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{
-		Namespace: box.Namespace, Name: box.Name, Subject: identity,
-	}, RecordUid: oldUID}
-	if _, err := boxes.RevokeWorkloadRegistration(ctx, legacyRevoke); err != nil {
-		t.Fatalf("legacy Action client revoke of a replaced registration = %v, want an idempotent no-op", err)
-	}
-	if !liveRegistration(t, kube.policies, box.Namespace, box.Name) {
-		t.Fatal("legacy revoke revoked the successor")
-	}
-	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{Owner: legacyRevoke.Owner, RecordUid: oldUID, PodUid: "box-pod", CredentialId: boxCredential}
+	boxOwner := &policypb.WorkloadRegistrationOwner{Namespace: box.Namespace, Name: box.Name, Subject: identity}
+	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{Owner: boxOwner, RecordUid: oldUID, PodUid: "box-pod", CredentialId: boxCredential}
 	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, revoke); status.Code(err) != codes.Aborted {
 		t.Fatalf("stale registration revoke = %v, want Aborted", err)
 	}
