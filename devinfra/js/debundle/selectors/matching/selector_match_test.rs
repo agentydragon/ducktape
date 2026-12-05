@@ -881,12 +881,16 @@ fn contains_binding_matches_a_reference_at_any_depth() {
                 true,
             ),
             (statement, "function g(a) { a.q(); }", false),
-            (statement, "function g() {}", false),
+            (statement, "function g(a) {}", false),
             // A written reference counts; a declaration does not.
-            (statement, "function g() { q = 1; }", true),
-            (statement, "function g() { let q; }", false),
-            (statement, "function g() { return { q }; }", true),
-            (statement, "function g() { return function q() {}; }", false),
+            (statement, "function g(a) { q = 1; }", true),
+            (statement, "function g(a) { let q; }", false),
+            (statement, "function g(a) { return { q }; }", true),
+            (
+                statement,
+                "function g(a) { return function q() {}; }",
+                false,
+            ),
             (expression, "function g(a) { return h(a, () => q); }", true),
             (expression, "function g(a) { return h(a); }", false),
         ] {
@@ -923,10 +927,12 @@ fn contains_binding_anchor_must_agree_with_its_other_references() {
 
 #[test]
 fn contains_binding_anchor_is_free() {
-    assert_eq!(
-        free("function f() { AST_CONTAINS_BINDING(Anchor, \"q\"); }"),
-        BTreeSet::from(["Anchor".to_string()]),
-    );
+    js_ast::with_swc_globals(|| {
+        assert_eq!(
+            free("function f() { AST_CONTAINS_BINDING(Anchor, \"q\"); }"),
+            BTreeSet::from(["Anchor".to_string()]),
+        );
+    });
 }
 
 #[test]
