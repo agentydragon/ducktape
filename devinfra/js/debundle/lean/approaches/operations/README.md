@@ -242,6 +242,16 @@ initialization (TDZ)`). The
 [index exchange fixture](fixtures/index_exchange/) moves two tables past an
 effectful prologue, then the index object over both.
 
+A declaration reading `o.k`, or Number arithmetic over bindings, can also run
+ahead when Lean knows the value in both schedules
+([`PrefixProjection.lean`](../../EsmSplit/CoreJS/PrefixProjection.lean)):
+`o` holds a record literal with distinct static keys and Number values, `k`
+is one of its own data properties, and every unit between them in each order
+is allocation-only. The read is then replaced by its value, which runs ahead
+like a literal. A write to `o`, a getter or a missing key refuses the move. The
+[stable member read fixture](fixtures/stable_member_read/) moves
+`chosen = sizes.large` past a host call.
+
 A supported `export default <expression>` stays in its original module and
 evaluates once, in the checked statement order. The default import sees the
 value produced at that point, including when a referenced variable changes
