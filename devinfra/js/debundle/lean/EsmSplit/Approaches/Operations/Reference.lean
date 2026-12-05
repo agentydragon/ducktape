@@ -39,6 +39,7 @@ def referenceWorld : World where
     | .binding n, st => (referenceIntrinsics.lookup n).map fun identity => (.identity identity, st)
     | .property receiver key, st =>
       if receiver.startsWith "intrinsic." then some (.identity s!"{receiver}.{key}", st) else none
+    | .importMeta _, _ => none
   talk := fun _ st => (.unknown s!"{referencePrefix}opaque code", st)
 
 /-- The evaluator's text for a host reference the world does not answer

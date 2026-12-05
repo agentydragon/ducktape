@@ -163,7 +163,7 @@ private def GraphState.report (state : GraphState) (sink : ReportSink) (levels :
     IO Unit := do
   match state.originalLink with
   | .ok link =>
-    sink.report.set (some (guaranteeReport (← ReferenceRun.bounded link sink.budgetMs) state.locate
+    sink.report.set (some (guaranteeReport (← ReferenceRun.bounded link.link sink.budgetMs) state.locate
       state.unitIds levels))
   | .error _ => sink.report.set none
 
