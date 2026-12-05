@@ -48,8 +48,8 @@ selected grants. Direct and caller-delegated Identity Session creation and Ident
 remain denied until explicit lifecycle grants exist; an operator-approved broker acts under its own
 platform authority.
 
-For a later roll, observe the `ducktape-flux` Kustomizations `agentplane-crds`, `agentplane-staging`
-and `agentplane-staging-delivery`, their ExternalArtifact revisions, Deployment generations and actual
+For a later roll, observe the `ducktape-flux` Kustomizations `agentplane-staging` and
+`agentplane-staging-delivery`, their ExternalArtifact revisions, Deployment generations and actual
 image IDs. Image pins are owned by the shared `flux-system/all-images` automation. A source merge,
 image publication and applied runtime are separate observations.
 

@@ -18,25 +18,6 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
-    description: Agentplane's own CRDs (agentplane/crds/manifests), cluster-scoped and shared by every Agentplane namespace; the environment seeds, the egress proxy and the Action Service depend on this.
-  name: agentplane-crds
-  namespace: ducktape-flux
-spec:
-  interval: 10m
-  path: ./agentplane/crds/manifests
-  prune: false
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: agentplane-crds
-    namespace: ducktape-flux
-  timeout: 2m
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
     description: kubernetes-sigs/agent-sandbox v1.0.12 combined release asset (Sandbox, SandboxTemplate, SandboxClaim, SandboxWarmPool CRDs).
   name: agent-sandbox-controller
   namespace: ducktape-flux
@@ -4802,8 +4783,6 @@ spec:
       name: sops-age-cluster-secrets
   deletionPolicy: Orphan
   dependsOn:
-    - name: agentplane-crds
-      namespace: ducktape-flux
     - name: cert-manager-trust
       namespace: ducktape-flux
     - name: cert-manager-environment

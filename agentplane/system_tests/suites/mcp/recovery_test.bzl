@@ -18,7 +18,6 @@ def mcp_recovery_test(name, fixture_manifest, image_manifest):
         size = "enormous",
         srcs = [name + ".py"],
         data = [
-            "//agentplane/crds",
             K3S_BINARY,
             image_manifest,
             trust_manager,

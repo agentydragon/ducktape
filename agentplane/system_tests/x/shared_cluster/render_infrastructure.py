@@ -19,7 +19,6 @@ def main() -> None:
     parser.add_argument("--trust-manager", type=Path, required=True)
     parser.add_argument("--kubevirt-operator", type=Path, required=True)
     parser.add_argument("--kyverno", type=Path, required=True)
-    parser.add_argument("--crd", type=Path, action="append", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     releases = {
@@ -27,7 +26,6 @@ def main() -> None:
         "trust-manager": _load(args.trust_manager),
         "kubevirt-operator": operator_releases.kubevirt_operator(_load(args.kubevirt_operator)),
         "kyverno": operator_releases.kyverno(_load(args.kyverno), cleanup=True),
-        "agentplane-crds": [doc for path in args.crd for doc in _load(path)],
         "kubevirt": [operator_releases.kubevirt(use_emulation=False)],
         # Server dry-runs exercise the webhooks without persisting probe resources.
         "cert-manager-probe": [

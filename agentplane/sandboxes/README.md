@@ -30,12 +30,12 @@ nullable Session IDs.
 
 `spec.inboxTags` are plain strings with no backing object; a `session_inbox_access` rule targeting
 one covers every Sandbox holding it ([messages](../notification_service/docs/api.md#messages)).
-Sandbox RBAC controls who can change those tags; Flux and the app both write them. Server-side apply
-owns each entry of the set-typed list separately, so on a Sandbox that Flux creates, Flux and the
-app can each own different tags, and Flux reverts a tag it declares if someone changes it live. Flux
-cannot tag a Sandbox the app created, because it would then own the whole object. A recreated
-Sandbox has only the tags its manifest or launch gives it.
 
-`testing/kubernetes.py` seeds a running Sandbox and its Pod (`SandboxCluster`) on an envtest API
-server for integration tests. `testing/sandbox_namespace.py` provides the shared Kubernetes fixture
+Kubebuilder markers on the template types shape the Crossplane provider's `EnvironmentTemplate` CRD, which
+embeds `SandboxTemplateSpec`; `api/test_template_admission.py` exercises their CEL rules through a real API
+server. CEL rules must fit the API server's cost budget: bound every list a rule iterates or sits under with
+`MaxItems`.
+
+`testing/kubernetes.py` seeds a running Sandbox, recorded in an Environments database, and its Pod on an
+envtest API server (`SandboxCluster`) for integration tests. `testing/sandbox_namespace.py` provides the shared Kubernetes fixture
 operations.

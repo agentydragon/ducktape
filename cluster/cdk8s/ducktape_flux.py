@@ -150,7 +150,6 @@ def chart(app: App) -> Chart:
                 # copies only session-backup.yaml into its own Kustomize directory; omitting this
                 # source would make that exact-file copy fail.
                 "secrets/shared/",
-                "agentplane/crds/manifests/",
                 "props/deploy/",
                 f"{TF_GITOPS_ROOT}/",
             ],

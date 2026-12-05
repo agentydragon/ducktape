@@ -1303,16 +1303,6 @@ py_library(
 )
 
 py_library(
-    name = "agentplane_crds",
-    srcs = ["agentplane_crds.py"],
-    deps = [
-        ":flux",
-        "//agentplane/crds:generate",
-        "@pypi//cdk8s",
-    ],
-)
-
-py_library(
     name = "ntfy",
     srcs = ["ntfy.py"],
     visibility = ["//cluster/cdk8s/monitoring:__pkg__"],
@@ -1686,7 +1676,6 @@ py_library(
         ":agent_rbac_base",
         ":agent_sandbox",
         ":agent_shared_rbac",
-        ":agentplane_crds",
         ":aiquota",
         ":airlock",
         ":alloy_otlp_bearer",
@@ -1754,7 +1743,6 @@ py_library(
         ":volsync",
         ":vpa",
         ":website",
-        "//agentplane/crds:generate",
         "//cluster/cdk8s:ducktape_flux",
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s/activitywatch:app",
@@ -2194,7 +2182,6 @@ py_test(
     data = [
         ":synthesized_manifests",
         "//:MODULE.bazel",
-        "//agentplane/crds:manifests",
         "//cluster:generated_manifests",
         "//cluster:haku_openclaw_spike_backup_sources",
         "//cluster:parked_yaml_manifests",

@@ -1,5 +1,6 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path", "go_test")
 load("//devinfra/go:controller_gen.bzl", "controller_deepcopy")
+load("//devinfra/python:defs.bzl", "py_test")
 
 go_library(
     name = "api",
@@ -66,4 +67,18 @@ filegroup(
         ":deepcopy",
     ],
     visibility = ["//cluster/providers/agentplane/apis/v1alpha1:__pkg__"],
+)
+
+py_test(
+    name = "test_template_admission",
+    srcs = ["test_template_admission.py"],
+    data = ["//cluster/providers/agentplane/apis/v1alpha1:environment_template_crd"],
+    deps = [
+        "//:conftest",
+        "//agentplane/testing:crd_admission",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
+    ],
 )

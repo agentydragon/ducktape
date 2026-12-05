@@ -8,10 +8,9 @@ does not write fails it). A directory holding any hand-written file (a SOPS secr
 directory is never split across the two; one whose only hand-written file would be its
 `image-pins` Component lives under `GENERATED_ROOT` and includes the Component, a directory
 of its own under `HAND_WRITTEN_ROOT`, across the roots (cluster/docs/cdk8s_remainder.md
-§ Mixed-directory layout). `AGENTPLANE_CRDS_ROOT` is the authored CRD source directory,
-packaged directly as a Flux artifact.
+§ Mixed-directory layout).
 
-Dependency-free so `cluster/validation` can walk all three without loading cdk8s.
+Dependency-free so `cluster/validation` can walk both without loading cdk8s.
 """
 
 from collections.abc import Iterator
@@ -19,8 +18,7 @@ from pathlib import Path
 
 GENERATED_ROOT = "cluster/generated"
 HAND_WRITTEN_ROOT = "cluster/k8s"
-AGENTPLANE_CRDS_ROOT = "agentplane/crds/manifests"
-MANIFEST_ROOTS = (HAND_WRITTEN_ROOT, GENERATED_ROOT, AGENTPLANE_CRDS_ROOT)
+MANIFEST_ROOTS = (HAND_WRITTEN_ROOT, GENERATED_ROOT)
 # Decommissioned or indefinitely suspended third-party apps, kept for manual revival
 # (`cluster/AGENTS.md` § Parked). Not a manifest root: Flux applies nothing here.
 PARKED_ROOT = "cluster/parked"

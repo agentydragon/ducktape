@@ -19,11 +19,10 @@ that configuration before rolling back to an image that cannot decode it.
 the App has no raw-proxy grant. The Sessions binary serves neither EnvironmentService nor the proxy
 and Executor, and starts no direct Runtime watches.
 
-Reconciles `Sandbox` into retained state and optional workspace PVCs and, while running as the
-`Identity` its spec names, one Pod or KubeVirt VM from the template it names. Contract: [`SPEC.md`](SPEC.md). The CRDs are in
-[`agentplane/crds`](../crds/BUILD.bazel). The integration app submits Sandbox desired state and
-operator grants through the Kubernetes API; this controller reconciles each Sandbox and owns its
-status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
+Reconciles each Sandbox, a row of the Environments database, into retained state and optional workspace
+PVCs and, while running as the `Identity` its spec names, one Pod or KubeVirt VM from the template it names.
+Contract: [`SPEC.md`](SPEC.md). Requesters write Sandbox desired state through EnvironmentService; this
+controller reconciles each Sandbox and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
 current incarnation using its per-incarnation certificate. The elected Controller observes Runtime
 facts directly with a narrow SVID; that authenticated watch binds the current workload UID before
 publishing facts, while proxy watches cannot select or replace the binding. History and telemetry

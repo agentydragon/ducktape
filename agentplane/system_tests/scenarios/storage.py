@@ -16,7 +16,6 @@ from google.protobuf.json_format import MessageToDict
 from kubernetes_asyncio import client as k8s
 from opentelemetry.trace import Span
 
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
@@ -220,9 +219,7 @@ async def _readiness_snapshot(cluster: Cluster, name: str) -> dict:
     return snapshot
 
 
-async def _delete(
-    cluster: Cluster, plural: str, name: str, uid: str, *, group: str = GROUP, version: str = VERSION
-) -> None:
+async def _delete(cluster: Cluster, plural: str, name: str, uid: str, *, group: str, version: str) -> None:
     async with cluster.api_client() as api:
         await k8s.CustomObjectsApi(api).delete_namespaced_custom_object(
             group,

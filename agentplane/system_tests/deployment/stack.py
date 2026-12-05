@@ -27,7 +27,6 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from python.runfiles import Runfiles
 
 from agentplane.system_tests.deployment import certificates, mcp_access, process_traces, rendered_fixture
 from agentplane.system_tests.deployment.operator_tokens import OperatorTokens
@@ -411,7 +410,6 @@ def running_stack(
 ) -> Iterator[Stack]:
     """Create fresh fixtures; retain infrastructure only with the executor's lifecycle permission."""
     profile_image_imports = _image_import_profiles_enabled()
-    crds = sorted((Runfiles.CreateOrRaise().root() / "ducktape/agentplane/crds/manifests").glob("crd-*.yaml"))
     fixture = inputs.fixture
     # Virtualized suites keep image layers on disk: a 2026-10-30 tmpfs trial beside six VM guests
     # lost an executor without a reliable warm-start gain.
@@ -475,7 +473,6 @@ def running_stack(
                     inputs.binary,
                     baseline.fingerprint(
                         inputs.binary,
-                        crds,
                         cert_manager
                         + trust_manager
                         + baseline_resources
@@ -624,14 +621,11 @@ def running_stack(
                     # The raw boot disk's cold unpack competes with PostgreSQL initialization and
                     # k3s SQLite writes on the KVM worker. Finish it before starting app workloads.
                     guest_import.result()
-                with tracer.start_as_current_span("system_test.crds.apply"):
-                    for crd in crds:
-                        k3s.kubectl("apply", "-f", str(crd))
                 if retained_infrastructure is not None:
                     retained_infrastructure.wait_for_apis(k3s)
                 if runtime_setup is not None:
                     runtime_setup.wait_for_apis(k3s)
-                setup.add_event("CRDs applied")
+                setup.add_event("APIs ready")
                 # Namespaces first, then CRD-backed and the rest; one apply tolerates ordering within a kind only.
                 namespaces = [d for d in fixture.objects if d["kind"] == "Namespace"]
                 # Records the Crossplane provider would write; the fixture seeds them through the services.

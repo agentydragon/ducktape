@@ -5,7 +5,6 @@ _TEST_VISIBILITY = [
     "//agentplane/app/browser:__pkg__",
     "//agentplane/app/testing:__pkg__",
     "//agentplane/sampler:__pkg__",
-    "//agentplane/crds:__pkg__",
     "//agentplane/egress:__pkg__",
     "//agentplane/egress/testing:__pkg__",
     "//agentplane/environments/testing:__pkg__",
@@ -67,7 +66,6 @@ py_library(
     name = "kubernetes_apiserver",
     srcs = ["kubernetes_apiserver.py"],
     data = [
-        "//agentplane/crds",  # keep: envtest installs these at startup
         "//agentplane/testing/envtest:server",  # keep: fixture subprocess
         "@envtest_kubernetes_linux_amd64//:assets",  # keep: pinned control-plane executables
     ],
