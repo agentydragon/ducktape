@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
@@ -142,10 +143,19 @@ func (r *switchableIdentities) GetIdentityUID(ctx context.Context, name string) 
 
 func newWatchFixture(t *testing.T) watchFixture {
 	t.Helper()
-	return newWatchFixtureWithReadHook(t, nil)
+	return newWatchFixtureWith(t, watchFixtureOptions{authInterval: 50 * time.Millisecond})
 }
 
-func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *policyservicetesting.Fixture, *identitycache.Cache) error) watchFixture {
+type watchFixtureOptions struct {
+	// afterRead runs after each successful API server Get.
+	afterRead func(client.Object, *policyservicetesting.Fixture, *identitycache.Cache) error
+	// records serves Sandbox reads from its rows, which the test fills, when set.
+	records *recordstore.Store
+	// authInterval is how often idle watches revalidate their caller and re-read what they show.
+	authInterval time.Duration
+}
+
+func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(cancel)
@@ -176,8 +186,8 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *po
 	observedObjects := kubefault.New(objects, kubefault.Hooks{
 		Get: func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
 			err := source.Get(ctx, key, object, options...)
-			if err == nil && afterRead != nil {
-				err = afterRead(object, policy, identities)
+			if err == nil && setup.afterRead != nil {
+				err = setup.afterRead(object, policy, identities)
 			}
 			if err == nil && object.GetAnnotations()["test.example/ignored"] == "changed" {
 				metadataOnce.Do(func() { close(metadataRead) })
@@ -192,11 +202,14 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *po
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(namespace, observedObjects, identities, runtimeconfig.Catalog{}, manager, Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.CentralSamplerURI)})
+	service, err := New(namespace, observedObjects, identities, runtimeconfig.Catalog{}, manager, Options{
+		Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.CentralSamplerURI),
+		Records: setup.records, ServeRecords: setup.records != nil,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.collectionAuthInterval = 50 * time.Millisecond
+	service.collectionAuthInterval = setup.authInterval
 	revalidation := &switchableIdentities{inner: identities}
 	methods, err := WithServiceCallers(Methods(nil), []string{peertls.CentralSamplerURI}, nil, nil, nil, nil)
 	if err != nil {
@@ -411,7 +424,7 @@ func TestWatchEnvironmentIdentityRevokedDuringDescriptorRead(t *testing.T) {
 	for _, replace := range []bool{false, true} {
 		t.Run(fmt.Sprintf("replace=%t", replace), func(t *testing.T) {
 			var armed atomic.Bool
-			f := newWatchFixtureWithReadHook(t, func(object client.Object, policy *policyservicetesting.Fixture, identities *identitycache.Cache) error {
+			f := newWatchFixtureWith(t, watchFixtureOptions{authInterval: 50 * time.Millisecond, afterRead: func(object client.Object, policy *policyservicetesting.Fixture, identities *identitycache.Cache) error {
 				sandbox, ok := object.(*sandboxapi.Sandbox)
 				if !ok || !armed.CompareAndSwap(true, false) {
 					return nil
@@ -429,7 +442,7 @@ func TestWatchEnvironmentIdentityRevokedDuringDescriptorRead(t *testing.T) {
 					policy.DeleteIdentityAndWait(t, admitted)
 				}
 				return nil
-			})
+			}})
 			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
 			if err != nil {
 				t.Fatal(err)

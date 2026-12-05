@@ -392,6 +392,11 @@ func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
 	if want := (recordStoreConfig{DatabaseMaxConnections: 4, SweepIntervalSeconds: 300}); c.RecordStore == nil || *c.RecordStore != want || c.DatabaseURL != url {
 		t.Fatalf("record store = %+v with URL %q, want %+v", c.RecordStore, c.DatabaseURL, want)
 	}
+	serving := block + "  serve_reads: true\n"
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings+serving))
+	if c, err := loadConfig(); err != nil || !c.RecordStore.ServeReads {
+		t.Fatalf("serving reads: %+v, %v", c.RecordStore, err)
+	}
 
 	for name, settings := range map[string]struct {
 		content, url string
@@ -402,6 +407,7 @@ func TestRecordStoreTakesItsDatabaseURLAndBothLimits(t *testing.T) {
 		"too many connections":     {validSettings + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
 		"missing sweep interval":   {validSettings + strings.Replace(block, "  sweep_interval_s: 300\n", "", 1), url},
 		"unknown record_store key": {validSettings + block + "  unknown_setting: 1\n", url},
+		"reads without a service":  {validSettings + serving, url},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, configtest.WriteSettings(t, settings.content))

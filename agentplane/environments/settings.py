@@ -96,6 +96,11 @@ class RecordStore(BaseModel):
     sweep_interval_s: int = Field(
         gt=0, description="Period of the sweep that drops rows of Sandboxes deleted while no replica led."
     )
+    serve_reads: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Answer EnvironmentService Get, List and Watch from the rows instead of the API server.",
+    )
 
 
 class Settings(BaseModel):
@@ -150,4 +155,6 @@ class Settings(BaseModel):
         elif self.runner_gateway_token_file is None:
             raise ValueError("a bearer token file or service SVID is required")
         self.policy_service.tls.validate_caller(None, SANDBOX_CONTROLLER_URI)
+        if self.record_store is not None and self.record_store.serve_reads and self.environment_service is None:
+            raise ValueError("record_store.serve_reads needs environment_service")
         return self

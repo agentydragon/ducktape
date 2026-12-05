@@ -102,6 +102,17 @@ def test_identity_claims_is_required_and_rejects_partial_blocks() -> None:
     )
 
 
+def test_record_store_serves_reads_only_with_the_environment_service() -> None:
+    base = controller_settings() | {"policy_service": policy_service()}
+    record_store = {"database_max_connections": 4, "sweep_interval_s": 300, "serve_reads": True}
+    serving = Settings.model_validate(
+        base | {"environment_service": receiver_settings(), "record_store": record_store}
+    ).model_dump(mode="json")
+    assert serving["record_store"]["serve_reads"] is True
+    with pytest.raises(ValidationError):
+        Settings.model_validate(base | {"record_store": record_store})
+
+
 def test_runtime_proxy_omission_does_not_add_a_deployment_key() -> None:
     receiver = EnvironmentService.model_validate(receiver_settings())
     assert receiver.runtime_proxy is None

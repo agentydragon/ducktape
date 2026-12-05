@@ -43,11 +43,14 @@ const maxLimit = 100
 type Service struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 
-	namespace              string
-	objects                client.WithWatch
-	identities             auth.IdentityUIDReader
-	claims                 *sandboxclaims.Owner
-	records                *recordstore.Store
+	namespace  string
+	objects    client.WithWatch
+	identities auth.IdentityUIDReader
+	claims     *sandboxclaims.Owner
+	records    *recordstore.Store
+	// sandboxObjects serves the Sandbox reads behind Get, List and Watch: rows when rows is set, else the API server.
+	sandboxObjects         client.Reader
+	rows                   *recordstore.Store
 	sandboxes              *sandboxreader.Reader
 	runtime                runtimeconfig.Catalog
 	lifecycle              *resume.Manager
@@ -72,13 +75,21 @@ func New(
 	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil || options.Claims == nil {
 		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager and Identity claims are required")
 	}
-	sandboxes, err := sandboxreader.New(namespace, objects, identities)
+	if options.ServeRecords && options.Records == nil {
+		return nil, errors.New("serving Sandbox records needs the record store")
+	}
+	var sandboxObjects client.Reader = objects
+	var rows *recordstore.Store
+	if options.ServeRecords {
+		sandboxObjects, rows = recordstore.Reader{Store: options.Records, Objects: objects}, options.Records
+	}
+	sandboxes, err := sandboxreader.New(namespace, sandboxObjects, identities)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
 		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
-		sandboxes: sandboxes, runtime: runtime,
+		sandboxObjects: sandboxObjects, rows: rows, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
 		workloadInspector:      options.WorkloadInspector,
@@ -95,7 +106,10 @@ type Options struct {
 	// Claims holds the Identity claims of the Sandboxes the service binds; required.
 	Claims *sandboxclaims.Owner
 	// Records receives each Sandbox the service writes; nil while the record store is off.
-	Records            *recordstore.Store
+	Records *recordstore.Store
+	// ServeRecords answers Get, List and Watch from Records, which must be listening. Mutations keep reading the API
+	// server: their optimistic writes need its current resource version.
+	ServeRecords       bool
 	RuntimeDiagnostics RuntimeDiagnostics
 	WorkloadInspector  requester.Inspector
 	ServiceReaders     sets.Set[string]
@@ -306,7 +320,7 @@ func (s *Service) listIdentityEnvironments(
 	caller environmentCaller,
 ) (*environmentpb.ListEnvironmentsResponse, error) {
 	var list api.SandboxList
-	if err := s.objects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
+	if err := s.sandboxObjects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
 		return nil, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
 	}
 	slices.SortFunc(list.Items, func(left, right api.Sandbox) int {
@@ -354,7 +368,7 @@ func (s *Service) listAll(ctx context.Context, request *environmentpb.ListEnviro
 	if request.GetPageToken() != "" {
 		opts = append(opts, client.Continue(request.GetPageToken()))
 	}
-	if err := s.objects.List(ctx, &list, opts...); err != nil {
+	if err := s.sandboxObjects.List(ctx, &list, opts...); err != nil {
 		return nil, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
 	}
 	response := &environmentpb.ListEnvironmentsResponse{NextPageToken: list.Continue}

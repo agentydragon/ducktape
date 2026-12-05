@@ -16,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 )
 
@@ -40,11 +41,11 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 		}
 		return err
 	}
-	sandboxes, err := s.watchCollection(ctx, &api.SandboxList{}, target.GetNamespace(), target.GetName())
+	sandboxEvents, sandboxChanged, stopSandboxes, err := s.watchSandbox(ctx, target.GetNamespace(), target.GetName())
 	if err != nil {
 		return err
 	}
-	defer sandboxes.Stop()
+	defer stopSandboxes()
 	var accountEvents <-chan watch.Event
 	if broad {
 		accounts, err := s.watchCollection(ctx, &corev1.ServiceAccountList{}, target.GetNamespace(), target.GetName())
@@ -102,7 +103,9 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 					return err
 				}
 				break waitForChange
-			case event, open = <-sandboxes.ResultChan():
+			case event, open = <-sandboxEvents:
+			case <-sandboxChanged:
+				break waitForChange
 			case event, open = <-accountEvents:
 			case event, open = <-pods.ResultChan():
 				podEvent = true
@@ -125,6 +128,23 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 			break
 		}
 	}
+}
+
+// watchSandbox follows the named Sandbox: the API server's watch events, or, when rows serve reads, a signal after its
+// row changed or the change listener reconnected. Exactly one of the two channels is set.
+func (s *Service) watchSandbox(ctx context.Context, namespace, name string) (<-chan watch.Event, <-chan struct{}, func(), error) {
+	if s.rows != nil {
+		changed, stop, err := s.rows.SubscribeName(types.NamespacedName{Namespace: namespace, Name: name})
+		if err != nil {
+			return nil, nil, nil, watchFailure(ctx, err)
+		}
+		return nil, changed, stop, nil
+	}
+	sandboxes, err := s.watchCollection(ctx, &api.SandboxList{}, namespace, name)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return sandboxes.ResultChan(), nil, sandboxes.Stop, nil
 }
 
 func sendEnvironmentWatch[Frame any](ctx context.Context, send func(*Frame) error, frame *Frame) error {
