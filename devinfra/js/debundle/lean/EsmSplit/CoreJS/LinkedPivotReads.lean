@@ -12,7 +12,7 @@ TDZ is the caller's concern. -/
 namespace CoreJS.LinkedBehavior
 
 theorem Access.linkState {w cells A} {s : State World.probe} (access : Access cells A s) :
-    Access cells A (linkState w s) := by
+    Access cells A (linkState w display s) := by
   refine ⟨access.handed, access.supplied, ?_⟩
   intro src dst hsrc edge
   cases edge with
@@ -124,8 +124,8 @@ structure CheckedReads {w : World} (ready : State w) (pre crossed : List LinkedU
   regions : ∀ a ∈ reads, CheckedRegion ready pre crossed a.region
 
 theorem CheckedReads.forWorld {ready : State World.probe} {pre crossed pivot reads}
-    (checks : CheckedReads ready pre crossed pivot reads) (w : World) :
-    CheckedReads (linkState w ready) pre crossed pivot reads :=
+    (checks : CheckedReads ready pre crossed pivot reads) (w : World) (display : Display) :
+    CheckedReads (linkState w display ready) pre crossed pivot reads :=
   ⟨⟨Access.linkState checks.pivot.access, checks.pivot.scope⟩, fun a ha =>
     let region := checks.regions a ha
     ⟨region.nonzero, Access.linkState region.access, region.pre, region.crossed⟩⟩

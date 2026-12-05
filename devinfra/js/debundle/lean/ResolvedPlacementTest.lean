@@ -46,16 +46,16 @@ def proveSparse (resolved : LegacyPlacement sparse spec) :
     sameUnits? (unitsOf links.before.linked)
       (unitsOf links.after.linked) | throw "linked unit schedules differ"
   if exported : exportsMatchFrom links.before links.after = true then
-    have runs (w : World) (fuel : Nat) : runProgram w fuel sparse = runProgram w fuel output := by
-      rw [run_after_link fuel (links.before.forWorld w),
-        run_after_link fuel (links.after.forWorld w)]
-      have sameReady := congrArg (linkState w) ready
+    have runs (w : World) (display : Display) (fuel : Nat) : runProgram w display fuel sparse = runProgram w display fuel output := by
+      rw [run_after_link fuel (links.before.forWorld w display),
+        run_after_link fuel (links.after.forWorld w display)]
+      have sameReady := congrArg (linkState w display) ready
       change
-        runUnits fuel (unitsOf links.before.linked) (linkState w links.before.ready) =
-          runUnits fuel (unitsOf links.after.linked) (linkState w links.after.ready)
+        runUnits fuel (unitsOf links.before.linked) (linkState w display links.before.ready) =
+          runUnits fuel (unitsOf links.after.linked) (linkState w display links.after.ready)
       rw [← sameReady]
       exact congrFun (runUnits_same fuel units) _
-    return ⟨places, links.sameExports exported, fun w _ fuel => runs w fuel⟩
+    return ⟨places, links.sameExports exported, fun w _ display fuel => runs w display fuel⟩
   else
     throw "entry exports do not resolve to the source cells"
 

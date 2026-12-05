@@ -5,9 +5,9 @@ import EsmSplit.CoreJS.Declaration.Program
 namespace CoreJS.DeclarationCertificate
 
 /-- Evaluate the declaration lists of a closed, annotated source module without going through unit extraction. -/
-def eval (W : World) (fuel : Nat) (source : ESTree.Program) : Except String (Res W Unit) :=
+def eval (W : World) (display : Display) (fuel : Nat) (source : ESTree.Program) : Except String (Res W Unit) :=
   match DeclarationInput.decode source with
-  | .ok groups => .ok (DeclarationProgram.run W fuel groups)
+  | .ok groups => .ok (DeclarationProgram.run W display fuel groups)
   | .error reason => .error reason
 
 /-- The input decoded by the independent declaration-list evaluator matches the checker's actual units. -/
@@ -18,7 +18,7 @@ def covers (source : ESTree.Program) (ss : List Stmt) : Bool :=
 
 theorem eval_eq_single {W : World} {source : ESTree.Program} {ss : List Stmt}
     (covered : covers source ss = true) (fuel : Nat) :
-    eval W fuel source = .ok (runProgram W fuel (Program.single ss)) := by
+    eval W display fuel source = .ok (runProgram W display fuel (Program.single ss)) := by
   unfold covers at covered
   cases h : DeclarationInput.decode source with
   | error err => simp [h] at covered
@@ -32,7 +32,7 @@ including abrupt completion. The endpoint is the modeled split plan. -/
 theorem order_kept {W : World} {source : ESTree.Program} {ss : List Stmt} {B : EsmSplit.Bundle}
     {S : EsmSplit.Spec} {P : EsmSplit.Plan} (covered : covers source ss = true)
     (valid : EsmSplit.Valid B S P) (footprints : FootprintsOfSyntax ss B) (order : OrderKept ss P)
-    (fuel : Nat) : eval W fuel source = .ok (runProgram W fuel (splitProgram ss B P)) := by
+    (fuel : Nat) : eval W display fuel source = .ok (runProgram W display fuel (splitProgram ss B P)) := by
   rw [eval_eq_single covered]
   obtain ⟨regions, tops⟩ := split_holds_statements (B := B) (orderKept_perm order)
   exact congrArg Except.ok (run_same regions tops (split_scopes_agree valid footprints order) fuel)
@@ -43,7 +43,7 @@ theorem moves {W : World} {source : ESTree.Program} {ss : List Stmt} {B : EsmSpl
     (valid : EsmSplit.Valid B S P) (footprints : FootprintsOfSyntax ss B)
     (order : movesOk ss.toArray P.execOrder = true ∨ certifiedMovesOk ss B P.execOrder = true)
     (fuel : Nat) (s : State W) :
-    eval W fuel source = .ok (.ok () s) ↔ runProgram W fuel (splitProgram ss B P) = .ok () s := by
+    eval W display fuel source = .ok (.ok () s) ↔ runProgram W display fuel (splitProgram ss B P) = .ok () s := by
   rw [eval_eq_single covered, Except.ok.injEq]
   rcases order with h | h
   · exact moves_preserve_run valid footprints ((movesOk_iff ss _).1 h) fuel s

@@ -34,15 +34,15 @@ theorem runUnits_swap (fuel : Nat) (pre tail : List LinkedUnit) (a b : Nat) (f g
 the candidate must match the exact transposition, including free cell
 addresses for every retained step. Equality is at the same fuel and includes
 all abrupt results and the complete state. -/
-theorem runProgram_eq {source candidate : Program} (fuel : Nat) (before : CheckedLink source w)
-    (after : CheckedLink candidate w) (ready : before.ready = after.ready)
+theorem runProgram_eq {source candidate : Program} (fuel : Nat) (before : CheckedLink source w display)
+    (after : CheckedLink candidate w display) (ready : before.ready = after.ready)
     (pre tail : List LinkedUnit) (a b : Nat) (f g : Func) (envF envG : Env)
     (original :
       unitsOf before.linked = pre ++ ((a, .funDecl f, envF) :: (b, .funDecl g, envG) :: tail))
     (swapped :
       SameUnits (pre ++ ((b, .funDecl g, envG) :: (a, .funDecl f, envF) :: tail))
         (unitsOf after.linked)) :
-    runProgram w fuel source = runProgram w fuel candidate := by
+    runProgram w display fuel source = runProgram w display fuel candidate := by
   rw [run_after_link fuel before, run_after_link fuel after, original, ready, runUnits_swap,
     runUnits_same fuel swapped]
 

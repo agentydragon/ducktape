@@ -76,7 +76,7 @@ private def observeMemoCall (program : Program) : Except String Json := do
         obj.props.filter (·.1 != .str "then") }
     return (receiver, key, args, unit.env, unit.id)
   let .ok (receiver, key, args, env, ordinal) state :=
-    setup (initialState World.probe program.regions) | throw "could not prepare the saved call"
+    setup (initialState World.probe program.regions []) | throw "could not prepare the saved call"
   let needed := receiver.free ++ key.free ++ freeExprs args
   let captured := env.capture needed
   let op (scope : Env) := memberCallTurn (fuel - 2) scope receiver key args (callFnTurn (fuel - 2))
@@ -108,13 +108,13 @@ private def probe (input : Json) : Except String Json := do
   if mode == "memo-call" then
     observeMemoCall program
   else if mode == "arrows" then
-    match observeArrows program (initialState World.probe program.regions) with
+    match observeArrows program (initialState World.probe program.regions []) with
     | .ok result _ => return result
     | .unknown msg _ => throw msg
     | .throw _ _ => throw "arrow call threw synchronously"
     | .fuel => throw "ran out of fuel"
   else if mode == "normal" then
-    match observe program (initialState World.probe program.regions) with
+    match observe program (initialState World.probe program.regions []) with
     | .ok result _ =>
       return result
     | .unknown msg _ =>
@@ -124,7 +124,7 @@ private def probe (input : Json) : Except String Json := do
     | .fuel =>
       throw "ran out of fuel"
   else
-    match runProgram World.probe 100 program with
+    match runProgram World.probe [] 100 program with
     | .unknown msg _ =>
       return Json.mkObj [("unknown", toJson msg)]
     | _ =>

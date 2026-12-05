@@ -61,7 +61,7 @@ theorem literalRoundTrip : (quotedFixture%source) = source ∧ (quotedFixture%li
 private def unaryCall : Program :=
   Program.single [.expr (.call (.func (.mk (.fixed "") .arrow false [] [.ret (.unary .typeof .undef)])) [])]
 
-example (W : World) : LinkedBehavior.normal (runProgram W 16 unaryCall) = true := by cbv
+example (W : World) : LinkedBehavior.normal (runProgram W [] 16 unaryCall) = true := by cbv
 
 -- The linked reducer must finish a wide dense array even with the ordinary
 -- argument recursion hidden from `cbv`.
@@ -69,7 +69,7 @@ private def denseArray : Program :=
   Program.single [.decl .const "values" (.arr (List.replicate 16 (.arr [.str "item"])))]
 
 attribute [local cbv_opaque] evalArgs in
-example (W : World) : LinkedBehavior.normal (runProgram W 32 denseArray) = true := by cbv
+example (W : World) : LinkedBehavior.normal (runProgram W [] 32 denseArray) = true := by cbv
 
 /-- Moving the independent closure to a dependency evaluates it before the imported
 factory call. The public export and the returned closure still refer to the same cells. -/
@@ -89,10 +89,10 @@ private def ordered : Program where
         imports := [⟨"split", [("created", "created")]⟩], body := [movedUnit] }]
 
 private noncomputable def sourceLink (w : World) :
-    Option (LinkedBehavior.CheckedLink source w) := by check_linked_layout
+    Option (LinkedBehavior.CheckedLink source w display) := by check_linked_layout
 
 private noncomputable def orderedLink (w : World) :
-    Option (LinkedBehavior.CheckedLink ordered w) := by check_linked_layout
+    Option (LinkedBehavior.CheckedLink ordered w display) := by check_linked_layout
 
 private def premises : HostPremises :=
   {}
@@ -141,14 +141,14 @@ private def allocationPair (value : Expr) (swap : Bool) : Program :=
       (allocationPair (.var "a") true)).isNone
 
 private noncomputable def allocationLink (w : World) :
-    Option (LinkedBehavior.CheckedLink (allocationPair (.arr []) false) w) := by check_linked_layout
+    Option (LinkedBehavior.CheckedLink (allocationPair (.arr []) false) w display) := by check_linked_layout
 
 private noncomputable def swappedLink (w : World) :
-    Option (LinkedBehavior.CheckedLink (allocationPair (.arr []) true) w) := by check_linked_layout
+    Option (LinkedBehavior.CheckedLink (allocationPair (.arr []) true) w display) := by check_linked_layout
 
 example (w : World) (final : State w)
-    (sourceRun : runProgram w 16 (allocationPair (.arr []) false) = .ok () final) :
-    runProgram w 16 (allocationPair (.arr []) true) = .ok () final := by
+    (sourceRun : runProgram w [] 16 (allocationPair (.arr []) false) = .ok () final) :
+    runProgram w [] 16 (allocationPair (.arr []) true) = .ok () final := by
   apply
     LinkedBehavior.run_ok_of_moved_link (start := 0) (width := 1) ((allocationLink w).get (by rfl))
       ((swappedLink w).get (by rfl)) _ _ sourceRun
@@ -265,7 +265,7 @@ private def asyncMethodShape : M World.probe Bool := do
       (hasPrototype matches .bool false)
 
 #guard
-  match asyncMethodShape (initialState World.probe 1) with
+  match asyncMethodShape (initialState World.probe 1 []) with
   | .ok result _ => result
   | _ => false
 
@@ -286,13 +286,13 @@ private def changedSuperclass (inPrefix : Bool) : Program :=
 
 -- A superclass change during argument evaluation stops the checker before invoking either constructor.
 #guard
-  match runProgram World.probe 96 (changedSuperclass false) with
+  match runProgram World.probe [] 96 (changedSuperclass false) with
   | .unknown reason state =>
     reason == "superclass changed while evaluating super arguments" && state.out == #["argument"]
   | _ => false
 
 #guard
-  match runProgram World.probe 96 (changedSuperclass true) with
+  match runProgram World.probe [] 96 (changedSuperclass true) with
   | .ok _ state => state.out == #["argument", "alternate"]
   | _ => false
 
@@ -303,7 +303,7 @@ private def modifiedIterator : M World.probe (List Val) := do
   forwardFreshArguments [.num 7]
 
 #guard
-  match modifiedIterator (initialState World.probe 1) with
+  match modifiedIterator (initialState World.probe 1 []) with
   | .unknown reason _ => reason == "arguments spread uses a modified array iterator"
   | _ => false
 
@@ -325,7 +325,7 @@ private def changedMethodPrototype : Program :=
 -- The arrow keeps the lexical home even after the method is borrowed. A later call
 -- reads that object's current prototype, so only the second result sees the update.
 #guard
-  match runProgram World.probe 96 changedMethodPrototype with
+  match runProgram World.probe [] 96 changedMethodPrototype with
   | .ok _ state => state.out == #["original", "updated"]
   | _ => false
 

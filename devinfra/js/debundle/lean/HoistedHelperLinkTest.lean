@@ -17,7 +17,7 @@ private def cell (linked : List (CoreJS.Module × Env)) (path name : String) : E
 private def checkResult (program : Program) : Except String Unit := do
   let some [("result", address)] :=
     LinkedBehavior.exports World.probe program | throw "expected one public result cell"
-  let .ok () state := runProgram World.probe 32 program | throw "expected normal completion"
+  let .ok () state := runProgram World.probe [] 32 program | throw "expected normal completion"
   let some { value := some (.num result), .. } := state.cellAt address | throw "expected a number"
   unless result == 7 do
     throw "expected result 7"

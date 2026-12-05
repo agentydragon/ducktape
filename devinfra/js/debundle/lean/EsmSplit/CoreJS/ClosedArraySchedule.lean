@@ -229,11 +229,11 @@ theorem indexed_normal_of_schedule {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P 
     LinkedBehavior.ScheduleEquivalent .normalCompletion (fun _ => True) original
       (splitProgramIndexed source.body B P) := by
   have unitSchedule :
-    ∀ {w} (links : IndexedReorder.ScheduleLinks (B := B) (P := P) original source scheduled w)
+    ∀ {w display} (links : IndexedReorder.ScheduleLinks (B := B) (P := P) original source scheduled w display)
       (fuel : Nat) (final : State w),
       runUnits fuel (inScope links.env source.body) links.ready = .ok () final ↔
         runUnits fuel (inScope links.env scheduled) links.ready = .ok () final := by
-    intro w links fuel final
+    intro w display links fuel final
     have cells :
       ∀ id name init,
         (id, .decl .const name init) ∈ source.body →

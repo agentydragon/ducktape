@@ -147,7 +147,8 @@ private def checkSparse (j : ESTree.Program) (specText : String) : IO Unit := do
           (IndexedCheckedSplit.SourceFacts.fromSequence evidence.sequence))
   let _samePlan : built.plan = evidence.plan := built.planEq.trans evidence.planEq.symm
   let _allWorldsAndFuels :
-    ∀ world fuel, runProgram world fuel p = runProgram world fuel built.program := built.allOutcomes
+    ∀ world display fuel, runProgram world display fuel p = runProgram world display fuel built.program :=
+      built.allOutcomes
   let _publicNamesAndLiveCells : LinkedBehavior.SameExports p built.program := built.sameExports
   let _authoredOwners :
     ∀ id owner, (id, owner) ∈ built.assignment → request.claimants bundle id = [owner] :=

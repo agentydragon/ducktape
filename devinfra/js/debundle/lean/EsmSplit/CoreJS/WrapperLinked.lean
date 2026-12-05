@@ -34,9 +34,9 @@ private def consumerEnv (swap : Bool) : Env :=
       [("importedWrapper", ⟨1, 0⟩)],
     .undef, none⟩
 
-private def linkedState (W : World) : State W :=
+private def linkedState (W : World) (display : Display) : State W :=
   let frame : Array Binding := #[⟨some .undef, true⟩]
-  { initialState W 3 with cells := #[#[], frame, frame, frame] }
+  { initialState W 3 display with cells := #[#[], frame, frame, frame] }
 
 private def units (swap : Bool) (returned callback moved : Func) : List LinkedUnit :=
   let a := (1, callerStmt callback, consumerEnv swap)
@@ -54,9 +54,9 @@ private theorem sort_three (swap : Bool) (a b c : α) :
     simp [List.mergeSort, List.MergeSort.Internal.splitInTwo, List.splitAt_eq, List.take, List.drop]
 
 /-- Compute the linker on both module orders, including the export and import aliases. -/
-private theorem run_linked (W : World) (fuel : Nat) (swap : Bool) (returned callback moved : Func) :
-    runProgram W fuel (program swap returned callback moved) =
-      runUnits fuel (units swap returned callback moved) (linkedState W) := by
+private theorem run_linked (W : World) (display : Display) (fuel : Nat) (swap : Bool) (returned callback moved : Func) :
+    runProgram W display fuel (program swap returned callback moved) =
+      runUnits fuel (units swap returned callback moved) (linkedState W display) := by
   let p := program swap returned callback moved
   let tops := [(0, providerStmt returned), (1, callerStmt callback), (2, movedStmt moved)]
   let modules := p.loaded.zip [providerEnv, consumerEnv swap]
@@ -69,7 +69,7 @@ private theorem run_linked (W : World) (fuel : Nat) (swap : Bool) (returned call
     have ids : (tops.map (·.1)).Nodup := by
       change ([0, 1, 2] : List Nat).Nodup; decide
     simp [checkIdentities, ids]
-  have hd : declareTops tops (initialState W 3) = .ok frames (linkedState W) := by rfl
+  have hd : declareTops tops (initialState W 3 display) = .ok frames (linkedState W display) := by rfl
   have hs : p.scopes frames p.loaded = .ok modules := by cases swap <;> rfl
   have hu : unitsOf modules = units swap returned callback moved := by cases swap <;> rfl
   have init :
@@ -79,7 +79,7 @@ private theorem run_linked (W : World) (fuel : Nat) (swap : Bool) (returned call
     unfold units
     rw [sort_three]
     rfl
-  change runProgram W fuel p = _
+  change runProgram W display fuel p = _
   unfold runProgram
   rw [link_bind, ht, hi, M.pure_bind, hr, bind_of_ok hd, hs, lift, M.pure_bind, hu, init,
     M.pure_bind]
@@ -95,9 +95,9 @@ private theorem consumer_agree (names : List Name) :
 
 /-- Both orders of the linked two-module program give exactly the same normal final states, for
 every world, fuel bound, and choice of callback, returned function, and independent closure. -/
-theorem normal_iff (W : World) (fuel : Nat) (returned callback moved : Func) (t : State W) :
-    runProgram W fuel (program false returned callback moved) = .ok () t ↔
-      runProgram W fuel (program true returned callback moved) = .ok () t := by
+theorem normal_iff (W : World) (display : Display) (fuel : Nat) (returned callback moved : Func) (t : State W) :
+    runProgram W display fuel (program false returned callback moved) = .ok () t ↔
+      runProgram W display fuel (program true returned callback moved) = .ok () t := by
   rw [run_linked, run_linked]
   simp only [units, Bool.false_eq_true, ↓reduceIte, runUnits]
   rw [runUnit_agree (s := movedStmt moved) (consumer_agree _) fuel 2,

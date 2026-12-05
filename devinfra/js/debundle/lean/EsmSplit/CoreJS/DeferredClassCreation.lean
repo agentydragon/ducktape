@@ -16,9 +16,9 @@ structure Checked (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSp
   after : Program
   decoded : LinkedInput.decodeDeferredClassPair source files plan ordinal = .ok (before, after)
   exports : SameExports before after
-  allFuel : ∀ w n, runProgram w n before = runProgram w n after
+  allFuel : ∀ w display n, runProgram w display n before = runProgram w display n after
   final : State World.probe
-  created : ∀ w, runProgram w fuel before = .ok () (replaceWorld w final)
+  created : ∀ w display, runProgram w display fuel before = .ok () (replaceWorld w display final)
 
 def check (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSplit.Plan) (ordinal fuel : Nat) :
     Except String (Checked source files plan ordinal fuel) := do
@@ -37,10 +37,10 @@ def check (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSplit.Plan
     return {
       before, after, decoded, final, created,
       exports := pair.sameExports h.down
-      allFuel := fun w n => by
-        rw [run_after_link n (pair.before.forWorld w), run_after_link n (pair.after.forWorld w)]
-        change runUnits n (unitsOf pair.before.linked) (linkState w pair.before.ready) =
-          runUnits n (unitsOf pair.after.linked) (linkState w pair.after.ready)
+      allFuel := fun w display n => by
+        rw [run_after_link n (pair.before.forWorld w display), run_after_link n (pair.after.forWorld w display)]
+        change runUnits n (unitsOf pair.before.linked) (linkState w display pair.before.ready) =
+          runUnits n (unitsOf pair.after.linked) (linkState w display pair.after.ready)
         rw [initial, runUnits_same n units]
     }
 

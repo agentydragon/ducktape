@@ -163,8 +163,8 @@ structure CheckedInit {w : World} (ready : State w) (pre : List LinkedUnit) (piv
   keys : ∀ c ∈ foreignReads pivot, c ∈ keyCells pivot → keyCellReady ready pre c = true
 
 theorem CheckedInit.forWorld {ready : State World.probe} {pre pivot}
-    (checks : CheckedInit ready pre pivot) (w : World) :
-    CheckedInit (linkState w ready) pre pivot :=
+    (checks : CheckedInit ready pre pivot) (w : World) (display : Display) :
+    CheckedInit (linkState w display ready) pre pivot :=
   ⟨checks.pivotReady, checks.cells, checks.keys⟩
 
 /-- The foreign key reads are `keyable` once the units before the pivot have run. -/

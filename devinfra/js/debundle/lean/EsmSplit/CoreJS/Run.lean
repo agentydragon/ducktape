@@ -444,15 +444,15 @@ def runLine (fuel : Nat) (line : String)
     Json.parse line >>= fun j => do
       let scripts ← Decode.scripts j
       pure (← decode j scripts, ← Decode.world j, scripts, ← Decode.hostRefs j) with
-  | .error msg => report [] (initialState (replay [] []) 0) "malformed" msg
+  | .error msg => report [] (initialState (replay [] []) 0 []) "malformed" msg
   | .ok (program, calls, scripts, refs) =>
     let order := program.evalOrder
     let recorded := replay calls scripts refs
-    match runProgram recorded fuel program with
+    match runProgram recorded [] fuel program with
     | .ok () s => report order s "normal" ""
     | .throw v s => report order s "throw" (describe s v)
     | .unknown why s => report order s "unknown" why
-    | .fuel => report order (initialState recorded 0) "fuel" ""
+    | .fuel => report order (initialState recorded 0 []) "fuel" ""
 
 def strings (names : List String) : Json :=
   Json.arr (names.toArray.map Json.str)

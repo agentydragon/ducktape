@@ -32,7 +32,7 @@ private def checkResult (baseline output : Program) : IO Unit := do
     throw (IO.userError "the operation changed the public live cell")
   let some [("result", resultCell)] := some after
     | throw (IO.userError "the operation changed the public export")
-  let .ok () state := runProgram World.probe 16 output
+  let .ok () state := runProgram World.probe [] 16 output
     | throw (IO.userError "the moved bundle did not complete normally")
   let .ok (.num value) _ := readCell resultCell state
     | throw (IO.userError "the moved bundle did not publish a number")
@@ -130,11 +130,11 @@ private def testRetainedOpaque : IO Unit := do
   for program in [baseline, built.program] do
     unless exports World.probe program == some [("result", resultCell)] do
       throw (IO.userError "retained opaque code changed the result export cell")
-    let .ok () normal := runProgram (opaqueWorld false) 16 program
+    let .ok () normal := runProgram (opaqueWorld false) [] 16 program
       | throw (IO.userError "the opaque expression did not return normally")
     unless Nat.beq normal.world.state 2 && (normal.cellAt resultCell).bind Binding.value == some (.bool true) do
       throw (IO.userError "the opaque expression did not read the capture and continue")
-    let .throw (.str "opaque failure") abrupt := runProgram (opaqueWorld true) 16 program
+    let .throw (.str "opaque failure") abrupt := runProgram (opaqueWorld true) [] 16 program
       | throw (IO.userError "the opaque expression did not propagate its throw")
     let some uninitialized := abrupt.cellAt resultCell
       | throw (IO.userError "abrupt evaluation lost the allocated result cell")

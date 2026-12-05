@@ -94,11 +94,11 @@ example :
   exact split_indexed_authored_owner samplePlanValid.2.2.1 samplePathsSafe member
 
 example :
-    declareTops constructed.tops (initialState World.probe constructed.regions) =
-      declareTops sourceRows (initialState World.probe sourceProgram.regions) := by
+    declareTops constructed.tops (initialState World.probe constructed.regions []) =
+      declareTops sourceRows (initialState World.probe sourceProgram.regions []) := by
   have h :=
     split_indexed_declareTops_initial (source := sourceRows) (B := bundle) (P := plan)
-      sampleProjection (by decide) World.probe
+      sampleProjection (by decide) World.probe []
   simpa [constructed, Program.regions, sourceProgram, sourceRows] using h
 
 example : (plan.find "worker.mjs").map (·.stmts) = some [0] := by decide

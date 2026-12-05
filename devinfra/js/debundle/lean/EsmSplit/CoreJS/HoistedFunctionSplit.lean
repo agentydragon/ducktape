@@ -14,17 +14,17 @@ open LinkedBehavior
 /-- Link-level identity and capture facts established for a planned function.
 Membership of the original statement carries its exact parameters and body. -/
 def FunctionLinkage {statements : List Stmt}
-    (sourceLink : CheckedLink (Program.single statements) World.probe) (candidate : Program)
+    (sourceLink : CheckedLink (Program.single statements) World.probe []) (candidate : Program)
     (functionId : Nat) (f : Func) (captureName : Name) : Prop :=
-  ∀ w,
-    ∃ after : CheckedLink candidate w,
-      (sourceLink.forWorld w).ready = after.ready ∧
+  ∀ w display,
+    ∃ after : CheckedLink candidate w display,
+      (sourceLink.forWorld w display).ready = after.ready ∧
         ∃ sourceEnv candidateEnv functionCell capturedCell,
-          (functionId, .funDecl f, sourceEnv) ∈ unitsOf (sourceLink.forWorld w).linked ∧
+          (functionId, .funDecl f, sourceEnv) ∈ unitsOf (sourceLink.forWorld w display).linked ∧
             (functionId, .funDecl f, candidateEnv) ∈ unitsOf after.linked ∧
             sourceEnv.vars.lookup f.name = some functionCell ∧
             candidateEnv.vars.lookup f.name = some functionCell ∧
-            (sourceLink.forWorld w).ready.cellAt functionCell = after.ready.cellAt functionCell ∧
+            (sourceLink.forWorld w display).ready.cellAt functionCell = after.ready.cellAt functionCell ∧
             sourceEnv.capture f.free = candidateEnv.capture f.free ∧
             (sourceEnv.capture f.free).vars.lookup captureName = some capturedCell ∧
             (candidateEnv.capture f.free).vars.lookup captureName = some capturedCell
@@ -33,7 +33,7 @@ def FunctionLinkage {statements : List Stmt}
 exports, and every bounded outcome in every world. -/
 def Sound (source : Program) (request : EsmSplit.Spec) (output : Program) : Prop :=
   Places (CheckedSplit.requestedPlacement source request) source output ∧
-    SameExports source output ∧ ∀ w fuel, runProgram w fuel source = runProgram w fuel output
+    SameExports source output ∧ ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel output
 
 private structure CrossingInput (body : List (Nat × Stmt)) where
   captureName : Name
@@ -74,13 +74,13 @@ structure Construction (source : Program) (request : EsmSplit.Spec) where
   constructed : output = splitProgram statements bundle plan
   placement : Places (CheckedSplit.requestedPlacement source request) source output
   exports : SameExports source output
-  sourceLink : CheckedLink (Program.single statements) World.probe
+  sourceLink : CheckedLink (Program.single statements) World.probe []
   captureName : Name
   literalName : Name
   functionId : Nat
   function : Func
   linkage : FunctionLinkage sourceLink output functionId function captureName
-  outcomes : ∀ w fuel, runProgram w fuel source = runProgram w fuel output
+  outcomes : ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel output
 
 theorem Construction.sound {source request} (c : Construction source request) :
     Sound source request c.output :=
@@ -175,7 +175,7 @@ def construct (source : Program) (request : EsmSplit.Spec) :
           rw [length]
           rfl
         have linkage : FunctionLinkage sourceLink output 2 f captureName := by
-          intro w
+          intro w display
           obtain
             ⟨_, after, readyEq, sourceEnv, candidateEnv, functionCell, capturedCell, sourceMember,
               candidateMember, sourceCell, candidateCell, functionState, captures, sourceCaptured,
@@ -184,15 +184,15 @@ def construct (source : Program) (request : EsmSplit.Spec) :
               sourceLink [0] [] 0 1 2 captureName literalName captureValue literalValue f (by simp)
               (by simp [statements]) (by simp [statements]) literalPrimitive (by simp [statements])
               functionShape.1 functionShape.2.1 functionShape.2.2 capturesEarlier independent
-              sourceOrder crossingOrder w 0
+              sourceOrder crossingOrder w display 0
           exact
             ⟨after, readyEq, sourceEnv, candidateEnv, functionCell, capturedCell, sourceMember,
               candidateMember, sourceCell, candidateCell, functionState, captures, sourceCaptured,
               candidateCaptured⟩
-        have outcomes : ∀ w fuel, runProgram w fuel source = runProgram w fuel output := by
-          intro w fuel
+        have outcomes : ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel output := by
+          intro w display fuel
           have sourceRun :
-            runProgram w fuel source = runProgram w fuel (Program.single statements) := by
+            runProgram w display fuel source = runProgram w display fuel (Program.single statements) := by
             rw [sourceEq, moduleCanonical]
             simpa [Program.single, statements, bodyShape] using
               runProgram_singleModuleMetadata module.body
@@ -204,7 +204,7 @@ def construct (source : Program) (request : EsmSplit.Spec) :
               sourceLink [0] [] 0 1 2 captureName literalName captureValue literalValue f (by simp)
               (by simp [statements]) (by simp [statements]) literalPrimitive (by simp [statements])
               functionShape.1 functionShape.2.1 functionShape.2.2 capturesEarlier independent
-              sourceOrder crossingOrder w fuel
+              sourceOrder crossingOrder w display fuel
           exact sourceRun.trans crossed.1
         return {
             statements := statements

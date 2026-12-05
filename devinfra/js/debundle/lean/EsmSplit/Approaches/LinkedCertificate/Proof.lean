@@ -23,7 +23,8 @@ def EquivalentFor (premises : HostPremises) (source candidate : Program) : Prop 
   if premises = {} then Equivalent source candidate
   else
     ∀ w,
-      premises.Satisfied w → ∃ t : State w, Ends w source (.ok () t) ∧ Ends w candidate (.ok () t)
+      premises.Satisfied w →
+        ∀ display, ∃ t : State w, Ends w display source (.ok () t) ∧ Ends w display candidate (.ok () t)
 
 /-- The linked claim gives the structural checker's statement over the worlds that satisfy
 the same host premises. Empty premises hold in every world. -/
@@ -39,20 +40,20 @@ theorem EquivalentFor.normalEquivalent {premises : HostPremises} {source candida
 
 theorem of_host_evaluation {premises : HostPremises} {source candidate : Program} (fuel : Nat)
     (checks :
-      ∀ w,
-        normal (runProgram (premises.specialize w) fuel source) = true ∧
-          runProgram (premises.specialize w) fuel source =
-            runProgram (premises.specialize w) fuel candidate) :
+      ∀ w display,
+        normal (runProgram (premises.specialize w) display fuel source) = true ∧
+          runProgram (premises.specialize w) display fuel source =
+            runProgram (premises.specialize w) display fuel candidate) :
     EquivalentFor premises source candidate := by
   by_cases empty : premises = {}
   · subst premises
     exact of_evaluation fuel checks
   simp [EquivalentFor, empty]
-  intro w hw
+  intro w hw display
   have e := premises.specialize_eq w hw
-  obtain ⟨hc, he⟩ := checks w
+  obtain ⟨hc, he⟩ := checks w display
   rw [e] at hc he
-  cases hs : runProgram w fuel source with
+  cases hs : runProgram w display fuel source with
   | ok _ t => exact ⟨t, ⟨fuel, hs, by simp⟩, ⟨fuel, he.symm.trans hs, by simp⟩⟩
   | _ => simp [hs, normal] at hc
 
@@ -264,7 +265,7 @@ macro "verify_linked_programs " fuel:num useCbv:(" cbv_first")? : tactic => do
         · first
           | apply of_evaluation $fuel
           | apply of_host_evaluation $fuel
-          intro w <;> $reduceExecution
+          intro w display <;> $reduceExecution
         · apply sameExports_of_match
           intro w <;> $reduce))
 
@@ -320,7 +321,7 @@ macro "verify_ordered_linked_programs " fuel:num source:ident candidate:ident pr
   `(tactic|
     (constructor
      · apply of_host_evaluation (premises := $premises) $fuel
-       intro w
+       intro w display
        constructor
        · rw [run_after_link $fuel (($source (HostPremises.specialize $premises w)).get (by rfl))]
          first | cbv <;> rfl | rfl
@@ -339,12 +340,12 @@ macro "verify_linked_programs_from " fuel:num source:ident candidate:ident premi
       ( constructor
         · first
           | apply of_evaluation $fuel
-            intro w
+            intro w display
             rw [run_after_link $fuel (($source w).get (by rfl)),
                 run_after_link $fuel (($candidate w).get (by rfl))] <;>
               $reduce
           | apply of_host_evaluation (premises := $premises) $fuel
-            intro w
+            intro w display
             rw [run_after_link $fuel (($source (HostPremises.specialize $premises w)).get (by rfl)),
               run_after_link $fuel
                 (($candidate (HostPremises.specialize $premises w)).get (by rfl))]

@@ -373,10 +373,10 @@ theorem split_indexed_authored_owner {source : List (Nat × Stmt)} {B : EsmSplit
 same state and allocate the same frames for a sparse source and its split. -/
 theorem split_indexed_declareTops_initial {source : List (Nat × Stmt)} {B : EsmSplit.Bundle}
     {P : EsmSplit.Plan} (kept : OrderKept source P) (ordered : source.Pairwise fun a b => a.1 ≤ b.1)
-    (w : World) :
+    (w : World) (display : Display) :
     declareTops (splitProgramIndexed source B P).tops
-        (initialState w (splitProgramIndexed source B P).regions) =
-      declareTops source (initialState w ((source.map fun row => row.1 + 1).foldl max 0)) := by
+        (initialState w (splitProgramIndexed source B P).regions display) =
+      declareTops source (initialState w ((source.map fun row => row.1 + 1).foldl max 0) display) := by
   rw [split_indexed_regions_eq_source kept, split_indexed_tops_eq_source kept ordered]
 
 /-- For any source rows and plan, keeping the projected original IDs proves

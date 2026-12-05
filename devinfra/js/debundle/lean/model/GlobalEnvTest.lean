@@ -68,7 +68,7 @@ private def scenario : M World.probe (List String) := do
   pure [a, b, c, d, e, f, g, h, i, j, toString del, k, l]
 
 def main : IO Unit := do
-  let s := { initialState World.probe 1 with region := 1 }
+  let s := { initialState World.probe 1 [] with region := 1 }
   match scenario s with
   | .ok values _ =>
     IO.println (String.intercalate "\n" values)

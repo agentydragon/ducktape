@@ -78,7 +78,7 @@ private def outsidePivot (node : HeapNode) : Bool :=
 private def linkedHoistCheck (W : World) (kind : OpaqueHoistKind) (free : List Name) :
     Option Bool :=
   let p := hoistedProgram kind free
-  match link p (initialState W p.regions) with
+  match link p (initialState W p.regions []) with
   | .ok _ s => some (accessOk s [] outsidePivot)
   | _ => none
 

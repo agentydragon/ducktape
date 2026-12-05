@@ -521,7 +521,7 @@ theorem row_actual_links_from_allocation {body : List (Nat × Stmt)} {B : EsmSpl
     (candidateTops : (splitProgramIndexed body B P).tops = body)
     (candidateRegions : (splitProgramIndexed body B P).regions = sourceProgram.regions)
     {ready : State W} {frames : List (Nat × List (Name × Addr))}
-    (allocated : declareTops body (initialState W sourceProgram.regions) = .ok frames ready)
+    (allocated : declareTops body (initialState W sourceProgram.regions display) = .ok frames ready)
     {row : EsmSplit.LocalExportUnit} (sourceRow : InteriorExportNames.SourceRow source row)
     (rowFootprint : row.FootprintMatches (B.stmt row.ordinal)) {owner : EsmSplit.Module}
     (ownerIn : owner ∈ P.mods) (rowWithin : row.ordinal < B.length)
@@ -530,10 +530,10 @@ theorem row_actual_links_from_allocation {body : List (Nat × Stmt)} {B : EsmSpl
     (onlyRow : ∀ id ∈ owner.stmts, id ≠ row.ordinal → (B.stmt id).exports = [])
     (sourceDefs : ∀ pair ∈ row.names, ∃ id, id < B.length ∧ pair.2 ∈ (B.stmt id).defs) :
     ∃ targetLinked table,
-      link sourceProgram (initialState W sourceProgram.regions) =
+      link sourceProgram (initialState W sourceProgram.regions display) =
           .ok [(source, { vars := source.scope frames, this := .undef })] ready ∧
         link (splitProgramIndexed body B P)
-            (initialState W (splitProgramIndexed body B P).regions) =
+            (initialState W (splitProgramIndexed body B P).regions display) =
           .ok targetLinked ready ∧
         row.ordinal ∈ owner.stmts ∧
         EntryExports.resolve sourceProgram.entry
@@ -557,7 +557,7 @@ theorem row_actual_links_from_allocation {body : List (Nat × Stmt)} {B : EsmSpl
       sourceRow rowFootprint ownerIn rowWithin planEntry authored unitsUnique glue onlyRow
       sourceDefs
   have targetAllocation :
-    declareTops body (initialState W (splitProgramIndexed body B P).regions) =
+    declareTops body (initialState W (splitProgramIndexed body B P).regions display) =
       .ok frames ready := by
     rw [candidateRegions]
     exact allocated
@@ -569,9 +569,9 @@ theorem row_actual_links_from_allocation {body : List (Nat × Stmt)} {B : EsmSpl
 
 /-- The public entry tables agree after successful linking; all modeled
 link-time failures and their states agree exactly. -/
-def EntryLinkOutcomesAgree (source candidate : Program) (w : World) : Prop :=
-  match link source (initialState w source.regions),
-    link candidate (initialState w candidate.regions) with
+def EntryLinkOutcomesAgree (source candidate : Program) (w : World) (display : Display) : Prop :=
+  match link source (initialState w source.regions display),
+    link candidate (initialState w candidate.regions display) with
   | .ok sourceLinked sourceState, .ok candidateLinked candidateState =>
     sourceState = candidateState ∧
       ∃ table,
@@ -603,13 +603,13 @@ theorem row_link_outcomes_from_plan {body : List (Nat × Stmt)} {B : EsmSplit.Bu
     (unitsUnique : owner.stmts.Nodup) (glue : owner.exports = [])
     (onlyRow : ∀ id ∈ owner.stmts, id ≠ row.ordinal → (B.stmt id).exports = [])
     (sourceDefs : ∀ pair ∈ row.names, ∃ id, id < B.length ∧ pair.2 ∈ (B.stmt id).defs) :
-    ∀ w : World, EntryLinkOutcomesAgree sourceProgram (splitProgramIndexed body B P) w := by
-  intro w
+    ∀ (w : World) (display : Display), EntryLinkOutcomesAgree sourceProgram (splitProgramIndexed body B P) w display := by
+  intro w display
   have sourceOrdered : source.body.Pairwise (fun a b => a.1 ≤ b.1) := by
     rw [sourceBody]; exact ordered
   have sourceTops : sourceProgram.tops = body :=
     (import_free_source_tops sourceFind sourceImports sourceOrdered).trans sourceBody
-  cases allocation : declareTops body (initialState w sourceProgram.regions) with
+  cases allocation : declareTops body (initialState w sourceProgram.regions display) with
   | ok frames
     ready =>
     obtain ⟨targetLinked, table, sourceLink, targetLink, _, sourceTable, targetTable, _⟩ :=
@@ -622,10 +622,10 @@ theorem row_link_outcomes_from_plan {body : List (Nat × Stmt)} {B : EsmSplit.Bu
   | throw value
     state =>
     have sourceFail :=
-      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions) sourceTops
+      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions display) sourceTops
         footprints.uniqueIds
     have targetFail :=
-      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions) candidateTops
+      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions display) candidateTops
         footprints.uniqueIds
     rw [allocation] at sourceFail targetFail
     unfold EntryLinkOutcomesAgree
@@ -634,10 +634,10 @@ theorem row_link_outcomes_from_plan {body : List (Nat × Stmt)} {B : EsmSplit.Bu
   | unknown why
     state =>
     have sourceFail :=
-      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions) sourceTops
+      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions display) sourceTops
         footprints.uniqueIds
     have targetFail :=
-      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions) candidateTops
+      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions display) candidateTops
         footprints.uniqueIds
     rw [allocation] at sourceFail targetFail
     unfold EntryLinkOutcomesAgree
@@ -645,10 +645,10 @@ theorem row_link_outcomes_from_plan {body : List (Nat × Stmt)} {B : EsmSplit.Bu
     exact ⟨rfl, rfl⟩
   | fuel =>
     have sourceFail :=
-      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions) sourceTops
+      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions display) sourceTops
         footprints.uniqueIds
     have targetFail :=
-      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions) candidateTops
+      link_allocation_failure (W := w) (start := initialState w sourceProgram.regions display) candidateTops
         footprints.uniqueIds
     rw [allocation] at sourceFail targetFail
     unfold EntryLinkOutcomesAgree

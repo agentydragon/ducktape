@@ -123,8 +123,8 @@ private def findProviderCell (provider : Module) (env : Env) (exported : Name) :
       return ⟨localName, address, hExport, hCell⟩
 
 structure ProviderLinkCertificate (source candidate : Program) where
-  before : CheckedLink source World.probe
-  after : CheckedLink candidate World.probe
+  before : CheckedLink source World.probe []
+  after : CheckedLink candidate World.probe []
   providerName : String
   providerExport : Name
   providerLocal : Name

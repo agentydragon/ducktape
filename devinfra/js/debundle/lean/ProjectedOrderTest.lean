@@ -70,9 +70,9 @@ def main : IO Unit := do
       consumer.body.map Prod.fst == (List.range 8).map (· + 24) &&
       entry.body.isEmpty do
     throw (IO.userError "authored executable owners or entry metadata placement changed")
-  match h : link generated (initialState World.probe generated.regions) with
+  match h : link generated (initialState World.probe generated.regions []) with
   | .ok linked state =>
-    let checked : LinkedBehavior.CheckedLink generated World.probe := ⟨linked, state, h⟩
+    let checked : LinkedBehavior.CheckedLink generated World.probe [] := ⟨linked, state, h⟩
     have _ids := linked_ids statements bundle plan checked
     have _originalIds : (unitsOf checked.linked).map Prod.fst = source.body.map Prod.fst := by
       apply terminal_linked_ids source 32 bundle plan sourceShape sourceKept

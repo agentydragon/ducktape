@@ -41,8 +41,8 @@ theorem pivotFrameOk_move {W : World} {ready : State W} {pre crossed : List Prep
   checkedPivot_move n final localStep (pivotFrameOk_sound ok)
 
 private theorem CheckedPivot.forWorld {ready pre crossed pivot}
-    (checks : CheckedPivot ready pre crossed pivot) (w : World) :
-    CheckedPivot (linkState w ready) pre crossed pivot :=
+    (checks : CheckedPivot ready pre crossed pivot) (w : World) (display : Display) :
+    CheckedPivot (linkState w display ready) pre crossed pivot :=
   ⟨Access.linkState checks.access, checks.scope⟩
 
 private abbrev original (units : List PreparedUnit) :=
@@ -68,11 +68,11 @@ private theorem pivotAgree {intrinsics : List StableIntrinsic} {ready : State Wo
     RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
       (pre ++ [pivot] ++ crossed ++ suffix) := by
   obtain ⟨bound, completes⟩ := completionChecked_sound done
-  refine ⟨fun w hw n final => checkedPivot_move n final (localStep w hw n) (checks.forWorld w),
-    bound, fun w hw n hn v out world view => ?_⟩
+  refine ⟨fun w hw display n final => checkedPivot_move n final (localStep w hw n) (checks.forWorld w display),
+    bound, fun w hw display n hn v out world view => ?_⟩
   exact checkedReads_throw n (Local.of_false (localStep w hw n))
-    ⟨checks.forWorld w, fun _ h => by simp at h⟩
-    region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw n hn t ht) v out world view
+    ⟨checks.forWorld w display, fun _ h => by simp at h⟩
+    region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw display n hn t ht) v out world view
 
 /-- A checked reading pivot that completes agrees on every outcome. -/
 private theorem readsAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
@@ -83,11 +83,11 @@ private theorem readsAgree {intrinsics : List StableIntrinsic} {ready : State Wo
     RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
       (pre ++ [pivot] ++ crossed ++ suffix) := by
   obtain ⟨bound, completes⟩ := completionChecked_sound done
-  refine ⟨fun w _ n final => checkedReads_move n final (reads w n) (checks.forWorld w),
-    bound, fun w hw n hn v out world view => ?_⟩
-  exact checkedReads_throw n (reads w n) (checks.forWorld w) region0
-    (CheckedInit.initialized (checks.forWorld w) (init.forWorld w) n)
-    (fun t ht => completes w hw n hn t ht) v out world view
+  refine ⟨fun w _ display n final => checkedReads_move n final (reads w n) (checks.forWorld w display),
+    bound, fun w hw display n hn v out world view => ?_⟩
+  exact checkedReads_throw n (reads w n) (checks.forWorld w display) region0
+    (CheckedInit.initialized (checks.forWorld w display) (init.forWorld w display) n)
+    (fun t ht => completes w hw display n hn t ht) v out world view
 
 /-- An inert pivot leaves every reset state as it is. -/
 private theorem inertAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
@@ -95,7 +95,7 @@ private theorem inertAgree {intrinsics : List StableIntrinsic} {ready : State Wo
     (region0 : ready.region = 0) :
     RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
       (pre ++ [pivot] ++ crossed ++ suffix) := by
-  refine ⟨fun w hw n final => ?_, 1, fun w hw n hn v out world view => ?_⟩
+  refine ⟨fun w hw display n final => ?_, 1, fun w hw display n hn v out world view => ?_⟩
   · apply Iff.symm
     apply
       runUnits_pivot n _ _ _ pivot (fun _ => True) _ _ (fun _ _ => trivial)
@@ -103,8 +103,8 @@ private theorem inertAgree {intrinsics : List StableIntrinsic} {ready : State Wo
     intro u _
     exact ⟨fun s _ => inert_commute inert s, fun s _ => commute_inert inert s⟩
   · have idle := fun (t : State w) (ht : t.region = 0) => inert_idle inert hn t ht
-    have e1 := runUnits_idle idle (pre ++ crossed) suffix (linkState w ready) region0
-    have e2 := runUnits_idle idle pre (crossed ++ suffix) (linkState w ready) region0
+    have e1 := runUnits_idle idle (pre ++ crossed) suffix (linkState w display ready) region0
+    have e2 := runUnits_idle idle pre (crossed ++ suffix) (linkState w display ready) region0
     simp only [List.append_assoc] at e1 e2 ⊢
     simp only [ThrowsAt, e1, e2]
 
@@ -128,8 +128,8 @@ private def checkMaskedMove? (intrinsics : List StableIntrinsic) (ready : State 
         simp only [List.map_append, List.map_cons, List.map_nil] at scope
         let H := ready.heap[q]?.getD #[]
         let C := ready.cells[q]?.getD #[]
-        have restore (w : World) : (linkState w masked).put q H C = linkState w ready := by
-          change linkState w ((ready.put q #[] #[]).put q H C) = _
+        have restore (w : World) (display : Display) : (linkState w display masked).put q H C = linkState w display ready := by
+          change linkState w display ((ready.put q #[] #[]).put q H C) = _
           rw [State.put_put]
           simp only [State.put, H, C, set!_same rfl]
         have reordered :
@@ -138,27 +138,27 @@ private def checkMaskedMove? (intrinsics : List StableIntrinsic) (ready : State 
           apply scope
           simpa only [List.mem_append, List.mem_singleton, or_assoc, or_left_comm, or_comm] using hu
         have ok : ∀ (suffix : List LinkedUnit) w, StableIntrinsic.Worlds intrinsics w →
-            ∀ n (final : State w),
+            ∀ display n (final : State w),
               runUnits n (original pre ++ original crossed ++ [pivot.unit] ++ suffix)
-                  (linkState w ready) = .ok () final ↔
+                  (linkState w display ready) = .ok () final ↔
                 runUnits n (original pre ++ [pivot.unit] ++ original crossed ++ suffix)
-                  (linkState w ready) = .ok () final := by
-          intro suffix w hw n final
-          rw [← restore w, runUnits_restore hq n _ suffix scope _ _ (Access.linkState access) H C,
+                  (linkState w display ready) = .ok () final := by
+          intro suffix w hw display n final
+          rw [← restore w display, runUnits_restore hq n _ suffix scope _ _ (Access.linkState access) H C,
             runUnits_restore hq n _ suffix reordered _ _ (Access.linkState access) H C]
           apply exists_congr
           intro t
           apply and_congr_left
           intro _
-          simpa only [List.append_nil] using (inner []).1 w hw n t
+          simpa only [List.append_nil] using (inner []).1 w hw display n t
         intro suffix
         obtain ⟨bound, thrown⟩ := (inner []).2
-        refine ⟨ok suffix, bound, fun w hw n hn v out world view => ?_⟩
-        apply throwsAt_append_congr (fun t => by simpa only [List.append_nil] using ok [] w hw n t)
+        refine ⟨ok suffix, bound, fun w hw display n hn v out world view => ?_⟩
+        apply throwsAt_append_congr (fun t => by simpa only [List.append_nil] using ok [] w hw display n t)
         intro v out world view
-        rw [← restore w, throwsAt_put_isolated hq scope (Access.linkState access) H C,
+        rw [← restore w display, throwsAt_put_isolated hq scope (Access.linkState access) H C,
           throwsAt_put_isolated hq reordered (Access.linkState access) H C]
-        simpa only [List.append_nil] using thrown w hw n hn v out world view⟩
+        simpa only [List.append_nil] using thrown w hw display n hn v out world view⟩
 
 /-- Instantiation has already initialized hoisted functions in both links. For an
 inert body step, even a crossed unit that calls the function commutes with it.
@@ -265,7 +265,7 @@ private theorem rotateLocal (n : Nat) (s final : State w) (pre group suffix : Li
 /-- The binding rows of `u`'s own region are as in `ready`. -/
 private abbrev OwnCells {w : World} (ready : State World.probe) (u : LinkedUnit) (s : State w) :
     Prop :=
-  ∀ c, c.region = u.id + 1 → s.cellAt c = (linkState w ready).cellAt c
+  ∀ c, c.region = u.id + 1 → s.cellAt c = (linkState w [] ready).cellAt c
 
 /-- A unit that cannot throw from a state keeping its own binding rows: a quiet
 statement, or a checked `var` declaration, whose binding is writable as linked. -/
@@ -277,7 +277,7 @@ private theorem rowQuiet_noThrow {ready : State World.probe} {u : LinkedUnit}
     (own : u.stmt.quietAhead = false → OwnCells ready u s) : (unitStep n u s).NoThrow := by
   cases hq : u.stmt.quietAhead
   · simp only [rowQuiet, hq, Bool.false_or] at h
-    exact varPivot_noThrow (ready := linkState w ready) h n (own hq)
+    exact varPivot_noThrow (ready := linkState w [] ready) h n (own hq)
   · exact runUnit_noThrow (quietAhead_noThrow hq n u.env _)
 
 /-- Local units in distinct regions keep each other's binding rows, so a run of
@@ -313,11 +313,11 @@ private theorem rotateAgree {intrinsics : List StableIntrinsic} {ready : State W
     (locals : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
       ∀ a ∈ group, b.id ≠ a.id ∧ PivotLocal w n a)
     (nodup : ((b :: group).map (·.id)).Nodup) (quiet : ∀ u ∈ b :: group, rowQuiet ready u = true)
-    (rows : ∀ u ∈ b :: group, u.stmt.quietAhead = false → ∀ w n t,
-      runUnits n pre (linkState w ready) = .ok () t → OwnCells ready u t) :
+    (rows : ∀ u ∈ b :: group, u.stmt.quietAhead = false → ∀ w display n t,
+      runUnits n pre (linkState w display ready) = .ok () t → OwnCells ready u t) :
     RunsAgree intrinsics ready (pre ++ [b] ++ group ++ suffix) (pre ++ group ++ [b] ++ suffix) := by
-  refine ⟨fun w hw n final => rotateLocal n _ final pre group suffix b (hb w hw n)
-    (locals w hw n), 0, fun w hw n _ v out world view => ?_⟩
+  refine ⟨fun w hw display n final => rotateLocal n _ final pre group suffix b (hb w hw n)
+    (locals w hw n), 0, fun w hw display n _ v out world view => ?_⟩
   have perm : ∀ u, u ∈ group ++ [b] ↔ u ∈ b :: group := fun u => by simp [or_comm]
   have allLocal : ∀ u ∈ b :: group, PivotLocal w n u := by
     intro u hu
@@ -331,12 +331,12 @@ private theorem rotateAgree {intrinsics : List StableIntrinsic} {ready : State W
     intro s t
     simpa using rotateLocal n s t [] group [] b (hb w hw n) (locals w hw n)
   simpa only [List.append_assoc] using
-    throwsAt_quiet_segment (pre := pre) (a := [b] ++ group) (suffix := suffix) (linkState w ready)
+    throwsAt_quiet_segment (pre := pre) (a := [b] ++ group) (suffix := suffix) (linkState w display ready)
       (fun t ht => runUnits_noThrow_own (b :: group) nodup allLocal quiet t
-        fun u hu nq => rows u hu nq w n t ht)
+        fun u hu nq => rows u hu nq w display n t ht)
       (fun t ht => runUnits_noThrow_own _ nodup' (fun u hu => allLocal u ((perm u).1 hu))
         (fun u hu => quiet u ((perm u).1 hu)) t
-        fun u hu nq => rows u ((perm u).1 hu) nq w n t ht)
+        fun u hu nq => rows u ((perm u).1 hu) nq w display n t ht)
       ok v out world view
 
 /-- Every prefix of `before` keeps the binding rows of `u`'s region, once the
@@ -344,11 +344,11 @@ observer rows `qs` are masked in order. Each masked row is restored after the
 prefix; the prefix is isolated from it, so it reads nothing there. -/
 private def checkOwnRows? (u : LinkedUnit) (before : List PreparedUnit) :
     (s : State World.probe) → List Nat →
-      Option (PLift (∀ pre, pre <+: original before → ∀ w n t,
-        runUnits n pre (linkState w s) = .ok () t → OwnCells s u t))
+      Option (PLift (∀ pre, pre <+: original before → ∀ w display n t,
+        runUnits n pre (linkState w display s) = .ok () t → OwnCells s u t))
   | s, [] => do
     let ⟨hz, access, scope⟩ ← checkIsolated? s (u.id + 1) before
-    return ⟨fun pre hpre w n t run c hc =>
+    return ⟨fun pre hpre w display n t run c hc =>
       prefix_cells hz pre (fun x hx => scope x (hpre.subset hx)) _ t (Access.linkState access) run
         c hc⟩
   | s, o :: rest => do
@@ -357,20 +357,20 @@ private def checkOwnRows? (u : LinkedUnit) (before : List PreparedUnit) :
     let ⟨ho, access, scope⟩ ← checkIsolated? masked o before
     let ⟨inner⟩ ← checkOwnRows? u before masked rest
     return ⟨by
-      intro pre hpre w n t run c hc
+      intro pre hpre w display n t run c hc
       let H := s.heap[o]?.getD #[]
       let C := s.cells[o]?.getD #[]
-      have restore : (linkState w masked).put o H C = linkState w s := by
-        change linkState w ((s.put o #[] #[]).put o H C) = _
+      have restore : (linkState w display masked).put o H C = linkState w display s := by
+        change linkState w display ((s.put o #[] #[]).put o H C) = _
         rw [State.put_put]
         simp only [State.put, H, C, set!_same rfl]
       have away : c.region ≠ o := fun eq => other (eq ▸ hc)
       rw [← restore] at run
       have split := (runUnits_restore ho n pre [] (fun x hx => scope x (hpre.subset hx))
-        (linkState w masked) t (Access.linkState access) H C).mp (by simpa using run)
+        (linkState w display masked) t (Access.linkState access) H C).mp (by simpa using run)
       obtain ⟨t', run', last⟩ := split
       cases last
-      rw [State.cellAt_put, if_neg away, inner pre hpre w n t' run' c hc]
+      rw [State.cellAt_put, if_neg away, inner pre hpre w display n t' run' c hc]
       change (s.put o #[] #[]).cellAt c = s.cellAt c
       rw [State.cellAt_put, if_neg away]⟩
 
@@ -380,8 +380,8 @@ masked as for a move. -/
 private def checkRows? (ready : State World.probe) (before : List PreparedUnit) :
     (us : List PreparedUnit) →
       Option (PLift (∀ u ∈ us.map (·.unit), u.stmt.quietAhead = false →
-        ∀ pre, pre <+: original before → ∀ w n t,
-          runUnits n pre (linkState w ready) = .ok () t → OwnCells ready u t))
+        ∀ pre, pre <+: original before → ∀ w display n t,
+          runUnits n pre (linkState w display ready) = .ok () t → OwnCells ready u t))
   | [] => some ⟨by simp⟩
   | u :: us => do
     let ⟨tail⟩ ← checkRows? ready before us
@@ -439,8 +439,8 @@ private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World
           · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
             exact all v (List.mem_cons_of_mem _ hv)
         have rowsAt : ∀ pre', pre' <+: original (pre ++ crossed) →
-            ∀ u ∈ b.unit :: original group, u.stmt.quietAhead = false → ∀ w n t,
-              runUnits n pre' (linkState w ready) = .ok () t → OwnCells ready u t :=
+            ∀ u ∈ b.unit :: original group, u.stmt.quietAhead = false → ∀ w display n t,
+              runUnits n pre' (linkState w display ready) = .ok () t → OwnCells ready u t :=
           fun pre' hpre u hu nq => rows u (by simpa only [original, List.map_cons] using hu) nq
             pre' hpre
         return ⟨by
@@ -589,7 +589,7 @@ private def checkRuns (intrinsics : List StableIntrinsic) (ready : State World.p
         have scheduled := schedule.equivalent
         simp only [List.reverse_nil, List.nil_append, List.map_map, Function.comp_def,
           PreparedUnit.ofUnit, List.map_id'] at scheduled
-        exact scheduled.trans (RunsAgree.of_runs fun w _ n => by rw [runUnits_same n same])⟩)
+        exact scheduled.trans (RunsAgree.of_runs fun w _ _ n => by rw [runUnits_same n same])⟩)
 
 abbrev ScheduleResult (intrinsics : List StableIntrinsic) (source candidate : Program) :=
   (level : Guarantee) ×
@@ -601,44 +601,44 @@ abbrev ScheduleResult (intrinsics : List StableIntrinsic) (source candidate : Pr
 
 /-- Equal runs at every bound end with the same uncaught exceptions. -/
 theorem throwEquivalent_of_runs {worlds : World → Prop} {source candidate : Program}
-    (runs : ∀ w, worlds w → ∀ n, runProgram w n source = runProgram w n candidate) :
+    (runs : ∀ w, worlds w → ∀ display n, runProgram w display n source = runProgram w display n candidate) :
     ThrowEquivalent worlds source candidate :=
   (preserves_of_runs runs).2
 
 /-- Linked schedules that agree above a bound end with the same uncaught
 exceptions: raise the bound of a run that throws, which keeps its result. -/
 private theorem throwEquivalent_of_agree {intrinsics : List StableIntrinsic}
-    {source candidate : Program} (before : CheckedLink source World.probe)
-    (after : CheckedLink candidate World.probe) (initial : before.ready = after.ready)
+    {source candidate : Program} (before : CheckedLink source World.probe [])
+    (after : CheckedLink candidate World.probe []) (initial : before.ready = after.ready)
     (agree : RunsAgree intrinsics before.ready (unitsOf before.linked) (unitsOf after.linked)) :
     ThrowEquivalent (StableIntrinsic.Worlds intrinsics) source candidate := by
   obtain ⟨_, bound, thrown⟩ := agree
-  have units (P : Program) (link : CheckedLink P World.probe) (w : World) (m : Nat) :
-      runProgram w m P = runUnits m (unitsOf link.linked) (linkState w link.ready) :=
-    run_after_link m (link.forWorld w)
-  intro w hw v out world view
+  have units (P : Program) (link : CheckedLink P World.probe []) (w : World) (display : Display) (m : Nat) :
+      runProgram w display m P = runUnits m (unitsOf link.linked) (linkState w display link.ready) :=
+    run_after_link m (link.forWorld w display)
+  intro w hw display v out world view
   constructor
   · rintro ⟨n, t, run, hout, hworld, hview⟩
     have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
     rw [units source before] at raised
     obtain ⟨t', run', hout', hworld', hview'⟩ :=
-      (thrown w hw (max n bound) (Nat.le_max_right _ _) v out world view).mp
+      (thrown w hw display (max n bound) (Nat.le_max_right _ _) v out world view).mp
         ⟨t, raised, hout, hworld, hview⟩
     refine ⟨max n bound, t', ?_, hout', hworld', hview'⟩
-    rw [units candidate after, ← congrArg (linkState w) initial]
+    rw [units candidate after, ← congrArg (linkState w display) initial]
     exact run'
   · rintro ⟨n, t, run, hout, hworld, hview⟩
     have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
-    rw [units candidate after, ← congrArg (linkState w) initial] at raised
+    rw [units candidate after, ← congrArg (linkState w display) initial] at raised
     obtain ⟨t', run', hout', hworld', hview'⟩ :=
-      (thrown w hw (max n bound) (Nat.le_max_right _ _) v out world view).mpr
+      (thrown w hw display (max n bound) (Nat.le_max_right _ _) v out world view).mpr
         ⟨t, raised, hout, hworld, hview⟩
     exact ⟨max n bound, t', by rw [units source before]; exact run', hout', hworld', hview'⟩
 
 /-- Check the complete linked schedules. Callers checking additional public
 interfaces can use the same linker witnesses. -/
 def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate : Program}
-    (before : CheckedLink source World.probe) (after : CheckedLink candidate World.probe)
+    (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :
     Except StructuralRefusal (ScheduleResult intrinsics source candidate) := do
   let some ⟨initial⟩ :=
@@ -658,31 +658,31 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
         throw (.unclassified (EntryExports.mismatch a b))
   have sameExports : SameExports source candidate :=
     sameExports_of_match fun w => by
-      rw [exportsMatch_from_checked (before.forWorld w) (after.forWorld w)]
+      rw [exportsMatch_from_checked (before.forWorld w []) (after.forWorld w [])]
       exact exportsEqual
   let sourceUnits := unitsOf before.linked
   let candidateUnits := unitsOf after.linked
   if let some ⟨same⟩ := sameUnits? sourceUnits candidateUnits then
     have equivalent :
       ScheduleEquivalent .allOutcomes (StableIntrinsic.Worlds intrinsics) source candidate := by
-      intro w _ n
-      rw [run_after_link n (before.forWorld w), run_after_link n (after.forWorld w)]
+      intro w _ display n
+      rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
       change
-        runUnits n sourceUnits (linkState w before.ready) =
-          runUnits n candidateUnits (linkState w after.ready)
-      rw [← congrArg (linkState w) initial, runUnits_same n same]
+        runUnits n sourceUnits (linkState w display before.ready) =
+          runUnits n candidateUnits (linkState w display after.ready)
+      rw [← congrArg (linkState w display) initial, runUnits_same n same]
     return ⟨.allOutcomes, .preservedOrder,
       ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent⟩⟩
   if exactProjectedSwap then
     if let some ⟨runs⟩ := ExactProjectedSwap.check recordPivots before.ready sourceUnits candidateUnits then
       have equivalent :
           ScheduleEquivalent .allOutcomes (StableIntrinsic.Worlds intrinsics) source candidate := by
-        intro w _ n
-        rw [run_after_link n (before.forWorld w), run_after_link n (after.forWorld w)]
-        change runUnits n sourceUnits (linkState w before.ready) =
-          runUnits n candidateUnits (linkState w after.ready)
-        rw [← congrArg (linkState w) initial]
-        exact runs w n
+        intro w _ display n
+        rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
+        change runUnits n sourceUnits (linkState w display before.ready) =
+          runUnits n candidateUnits (linkState w display after.ready)
+        rw [← congrArg (linkState w display) initial]
+        exact runs w display n
       return ⟨.allOutcomes, .singlePivot,
         ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent⟩⟩
   let runs ←
@@ -711,16 +711,16 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
         pure
             (count,
               PLift.up
-                ((RunsAgree.of_runs fun w _ n => left w n).trans
-                  (middle.trans (RunsAgree.of_runs fun w _ n => (right w n).symm))))
+                ((RunsAgree.of_runs fun w _ display n => left w display n).trans
+                  (middle.trans (RunsAgree.of_runs fun w _ display n => (right w display n).symm))))
   have equivalent : NormalEquivalent (StableIntrinsic.Worlds intrinsics) source candidate :=
-    normalEquivalent_of_bounded fun w hw n final => by
-      rw [run_after_link n (before.forWorld w), run_after_link n (after.forWorld w)]
+    normalEquivalent_of_bounded fun w hw display n final => by
+      rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
       change
-        runUnits n sourceUnits (linkState w before.ready) = .ok () final ↔
-          runUnits n candidateUnits (linkState w after.ready) = .ok () final
-      rw [← congrArg (linkState w) initial]
-      exact runs.2.down.1 w hw n final
+        runUnits n sourceUnits (linkState w display before.ready) = .ok () final ↔
+          runUnits n candidateUnits (linkState w display after.ready) = .ok () final
+      rw [← congrArg (linkState w display) initial]
+      exact runs.2.down.1 w hw display n final
   let method :=
     match runs.1 with
     | 0 => .preservedOrder

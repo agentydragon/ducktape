@@ -89,7 +89,7 @@ private def programResult (live moved : Bool) : Res (world live) Val :=
         linked.find? (fun (pair : Module × Env) => pair.1.name == record) | unknown "missing entry"
       runUnits 24 (unitsOf linked)
       readVar entry "observed")
-    (initialState (world live) p.regions)
+    (initialState (world live) p.regions [])
 
 private def observed (live moved : Bool) : Option Val :=
   match programResult live moved with
@@ -110,7 +110,7 @@ private def separated (w : World) (s : State w) : Bool :=
 
 private def linkAccess (live : Bool) : Option Bool :=
   let p := graph false
-  match linkRecord p record (receiver (live := live)) (initialState (world live) p.regions) with
+  match linkRecord p record (receiver (live := live)) (initialState (world live) p.regions []) with
   | .ok _ s => some (separated _ s)
   | _ => none
 
@@ -122,7 +122,7 @@ with one transported link snapshot. The production transport copies the heap
 and cells and changes only world state, which accessOk does not consult. -/
 theorem no_common_probe :
     ¬∃ s : State World.probe,
-        ∀ live, linkAccess live = some (separated _ (linkState (world live) s)) := by
+        ∀ live, linkAccess live = some (separated _ (linkState (world live) display s)) := by
   rintro ⟨s, h⟩
   have equal : linkAccess false = linkAccess true := (h false).trans (h true).symm
   rw [access_differs.1, access_differs.2] at equal

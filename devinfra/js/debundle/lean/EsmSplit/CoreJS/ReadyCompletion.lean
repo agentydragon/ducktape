@@ -818,7 +818,7 @@ theorem needProps_pos (ps : List PropDef) : 1 ≤ needProps ps := by
 
 private theorem literal_eval {n : Nat} {env : Env} {e : Expr} (h : e.isLiteral = true) (hn : 1 ≤ n)
     (s : State W) : ∃ v, evalExpr n env e s = .ok v s ∧ v.plain = true ∧
-      ∀ op, localUnaryOperand op e = true → ∃ r, unop (initialState W 0) op v = .ok r := by
+      ∀ op, localUnaryOperand op e = true → ∃ r, unop (initialState W 0 []) op v = .ok r := by
   obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
   cases e <;> simp only [Expr.isLiteral, Bool.false_eq_true] at h
   all_goals

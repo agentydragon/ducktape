@@ -298,7 +298,7 @@ def Graph.linkNamespaceCells (graph : Graph) (entry : String) : Except String Na
   unless decide (program.evalOrder.Perm (modules.map (·.name))) do
     throw "static graph has missing or unreachable modules"
   -- Only allocation and scopes run here. No hoist or body can make a value.
-  let .ok frames _ := (declareTops program.tops : M World.probe _) (initialState World.probe program.regions)
+  let .ok frames _ := (declareTops program.tops : M World.probe _) (initialState World.probe program.regions [])
     | throw "could not allocate namespace link cells"
   let linked ← (program.scopes frames program.loaded).mapError fun
     | .error _ reason | .unknown reason => reason

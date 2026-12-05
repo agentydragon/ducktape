@@ -10,12 +10,12 @@ Paths are relative to `devinfra/js/debundle/lean/`.
 
 Lifts the refusal of bindings that name a function or class (`facts.named`).
 
-Landed: the representation, with no behavior change. A `DisplayName` (`.binding key | .fixed text`, `CoreJS/Syntax.lean`) names every function and class. Its `DisplayKey` is (declaring unit, spelling); the lowering marks only module-scope bindings (`Lowering.bindingName`, `CoreJS/FromESTree.lean`). The heap stores `Property.named key`; a read renders it through `State.display` (`getFromWith`, `CoreJS/Value.lean`). `display` is always `[]` so far.
+Landed: the representation. A `DisplayName` (`.binding key | .fixed text`, `CoreJS/Syntax.lean`) names every function and class. Its `DisplayKey` is (declaring unit, spelling); the lowering marks only module-scope bindings (`Lowering.bindingName`, `CoreJS/FromESTree.lean`). The heap stores `Property.named key`; a read renders it through `State.display` (`getFromWith`, `CoreJS/Value.lean`).
 
-- **`linkState` takes `d`** and sets `State.display` beside the world's initial state (`CoreJS/LinkWorld.lean:11`). This follows the owner's choice of a field of the linked state over a `World` field. `M W` keeps its signature. Existing `∀ w` proofs that transport a probe link (`WorldIndependent`) extend to `∀ w d` because linking never reads `d`. A proof that replays a concrete run (`CoreJS/ProbeReplay.lean`) must treat a display read as presentation-dependent and fall back. Use a decidable table (`List`), not a function, because states are compared. `DisplayIndependent` is then stated up to that field.
+Landed: `runProgram` and `linkState` take the display table `d` (`State.display`, not a `World` field). `Ends`, `Equivalent` and `Preserves` quantify over every `d`, so every move certificate holds under every presentation. Linking never reads `d`; the probe link transports to any `w` and `d` (`CoreJS/LinkWorld.lean`), and replay transports to any `d` (`CoreJS/ProbeReplay.lean`).
+
 - **Opaque statements name their functions `.fixed`** (`initOpaque`, `initClosures`, `.newFunction` in `CoreJS/Eval.lean`). Their hoists carry spellings only; give them `DisplayKey`s before a rename may target one.
 - **Engine error text** (`CoreJS/Value.lean:373-399`; copies `CoreJS/ClassOrigin.lean:172`, `CoreJS/Frame.lean:791`) names the identity. A message for a renamed binding would need the cell's display key (`Binding`, `CoreJS/Value.lean:149`). Until then, message text is model-internal. The model already lets no program read it (inspection ends `unknown`, `CoreJS/Value.lean:1302`), but `ThrowEquivalent` compares thrown values literally, so the guarantee's statement must say the text is not JavaScript's.
-- Size: up to 95 Lean files / 1,146 theorems touched, ~15 with real proof edits (`ProbeReplay`, `ObjectFrame`, `WrapperMove`, `TwoJobAwait`, `LinkWorld`, `Fuel`, `CellFootprint`). 1.5–2.5k changed lines.
 
 ## Relaxations of the landed checks
 

@@ -37,7 +37,7 @@ private def launchFrom (env : Env) (mark : String) (operand : Expr) (resume : Li
     60 turn
 
 private def withTrace : IO (Env × Turn World.probe) := do
-  let initial := { initialState World.probe 2 with region := 1 }
+  let initial := { initialState World.probe 2 [] with region := 1 }
   let (addr, next) ← onState (newCell ⟨some (.str ""), true⟩) ⟨initial, []⟩
   pure (⟨[("trace", addr)], .undef, none⟩, next)
 

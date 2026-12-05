@@ -152,13 +152,14 @@ theorem check_sound {source files ss B P} (ok : check source files ss B P = .ok 
 
 /-- Evaluation of the independently decoded output modules, including module instantiation,
 allocations, and initialization, in the model's original declaration regions. -/
-def eval (W : World) (fuel : Nat) (files : ESTree.Files) (P : EsmSplit.Plan) : Except String (Res W Unit) :=
-  (decode files P).map (runProgram W fuel)
+def eval (W : World) (display : Display) (fuel : Nat) (files : ESTree.Files) (P : EsmSplit.Plan) :
+    Except String (Res W Unit) :=
+  (decode files P).map (runProgram W display fuel)
 
 theorem order_kept {W : World} {source files ss B S P}
     (accepted : check source files ss B P = .ok ()) (valid : EsmSplit.Valid B S P)
     (footprints : FootprintsOfSyntax ss B) (order : OrderKept ss P) (fuel : Nat) :
-    DeclarationCertificate.eval W fuel source = eval W fuel files P := by
+    DeclarationCertificate.eval W display fuel source = eval W display fuel files P := by
   have h := check_sound accepted
   rw [DeclarationCertificate.order_kept h.covered valid footprints order, eval, h.decoded]
   rfl
@@ -167,8 +168,8 @@ theorem moves {W : World} {source files ss B S P} (accepted : check source files
     (valid : EsmSplit.Valid B S P) (footprints : FootprintsOfSyntax ss B)
     (order : movesOk ss.toArray P.execOrder = true ∨ certifiedMovesOk ss B P.execOrder = true)
     (fuel : Nat) (s : State W) :
-    DeclarationCertificate.eval W fuel source = .ok (.ok () s) ↔
-      eval W fuel files P = .ok (.ok () s) := by
+    DeclarationCertificate.eval W display fuel source = .ok (.ok () s) ↔
+      eval W display fuel files P = .ok (.ok () s) := by
   have h := check_sound accepted
   rw [DeclarationCertificate.moves h.covered valid footprints order, eval, h.decoded]
   simp [Except.map]
@@ -176,10 +177,10 @@ theorem moves {W : World} {source files ss B S P} (accepted : check source files
 /-- The level determines what can be observed about initialization of the decoded output. -/
 private def holds (level : Guarantee) (source : ESTree.Program) (actual : Program) : Prop :=
   match level with
-  | .allOutcomes => ∀ w n, DeclarationCertificate.eval w n source = .ok (runProgram w n actual)
+  | .allOutcomes => ∀ w display n, DeclarationCertificate.eval w display n source = .ok (runProgram w display n actual)
   | .normalCompletion =>
-    ∀ w n (s : State w),
-      DeclarationCertificate.eval w n source = .ok (.ok () s) ↔ runProgram w n actual = .ok () s
+    ∀ w display n (s : State w),
+      DeclarationCertificate.eval w display n source = .ok (.ok () s) ↔ runProgram w display n actual = .ok () s
 
 /-- Prepare the placement before emission. Only a successful check of the supplied module
 ASTs can produce the execution proof at the advertised level for those modules. -/
@@ -205,11 +206,11 @@ def prepare? (source : ESTree.Program) (ss : List Stmt) (B : EsmSplit.Bundle) (S
           let ⟨matched⟩ ← verify source files ss B P
           return ⟨⟨_, matched.decoded, matched.surface, rule matched.covered⟩⟩⟩
       if kept : OrderKept ss P then
-        return finish .allOutcomes fun covered w n =>
+        return finish .allOutcomes fun covered w display n =>
             DeclarationCertificate.order_kept (W := w) covered valid fp kept n
       if moved :
           movesOk ss.toArray P.execOrder = true ∨ certifiedMovesOk ss B P.execOrder = true then
-        return finish .normalCompletion fun covered _ n s =>
+        return finish .normalCompletion fun covered _ _ n s =>
             DeclarationCertificate.moves covered valid fp moved n s
   none
 

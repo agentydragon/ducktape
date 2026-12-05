@@ -18,11 +18,11 @@ def LinkedSwap (before after : List LinkedUnit) : Prop :=
 
 structure Behavior (source candidate : Program) : Prop where
   linked :
-    ∀ w,
-      ∃ (before : CheckedLink source w) (after : CheckedLink candidate w),
+    ∀ w display,
+      ∃ (before : CheckedLink source w display) (after : CheckedLink candidate w display),
         before.ready = after.ready ∧ LinkedSwap (unitsOf before.linked) (unitsOf after.linked)
   publicCells : SameExports source candidate
-  allOutcomes : ∀ w fuel, runProgram w fuel source = runProgram w fuel candidate
+  allOutcomes : ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel candidate
 
 /-- Check both complete linker results; the probe world suffices because
 linking does not call the host. No evaluation outcome is tested here. -/
@@ -38,14 +38,14 @@ def checkBehavior (source candidate : Program) :
     let some ⟨ready⟩ :=
       StateMatch.probe pair.before.ready pair.after.ready | throw "linked ready states differ"
     if exports : exportsMatchFrom pair.before pair.after = true then
-      have readyFor (w : World) : (pair.before.forWorld w).ready = (pair.after.forWorld w).ready :=
-        congrArg (linkState w) ready
-      return ⟨⟨fun w =>
-            ⟨pair.before.forWorld w, pair.after.forWorld w, readyFor w, a, b, f, g, envF, envG,
+      have readyFor (w : World) (display : Display) : (pair.before.forWorld w display).ready = (pair.after.forWorld w display).ready :=
+        congrArg (linkState w display) ready
+      return ⟨⟨fun w display =>
+            ⟨pair.before.forWorld w display, pair.after.forWorld w display, readyFor w display, a, b, f, g, envF, envG,
               tail, original, swapped⟩,
-            pair.sameExports exports, fun w fuel =>
-            HoistedAdjacentSwap.runProgram_eq fuel (pair.before.forWorld w) (pair.after.forWorld w)
-              (readyFor w) [] tail a b f g envF envG original swapped⟩⟩
+            pair.sameExports exports, fun w display fuel =>
+            HoistedAdjacentSwap.runProgram_eq fuel (pair.before.forWorld w display) (pair.after.forWorld w display)
+              (readyFor w display) [] tail a b f g envF envG original swapped⟩⟩
     else
       throw "entry exports do not resolve to the same live cells"
   | _ =>

@@ -10,29 +10,29 @@ namespace CoreJS
 
 /-- Share initialization, linking, and propagation of linking failures. This
 combinator is also used by the explicit await model during its migration. -/
-def withLinkedTurn (w : World) (p : Program)
+def withLinkedTurn (w : World) (display : Display) (p : Program)
     (next : List (Module × Env) → Turn w → TurnResult w α) : TurnResult w α :=
-  TurnResult.andThen (link p) ⟨initialState w p.regions, []⟩ next
+  TurnResult.andThen (link p) ⟨initialState w p.regions display, []⟩ next
 
 /-- The fixed evaluator runs the linked schedule and the executable bodies
 carried by the lowered program. It takes no certificate or evaluation mode. -/
-def runProgramTurn (w : World) (fuel : Nat) (p : TurnProgram) : TurnResult w Unit :=
-  withLinkedTurn w p.program fun linked turn =>
+def runProgramTurn (w : World) (display : Display) (fuel : Nat) (p : TurnProgram) : TurnResult w Unit :=
+  withLinkedTurn w display p.program fun linked turn =>
     TurnUnits.runLinked fuel p.cuts (unitsOf linked) turn
 
 /-- An ordinary program embeds without any suspension bodies, including on
 failed links. -/
-theorem runProgramTurn_sync (w : World) (fuel : Nat) (p : Program) :
-    runProgramTurn w fuel (p : TurnProgram) = TurnResult.withJobs [] (runProgram w fuel p) := by
+theorem runProgramTurn_sync (w : World) (display : Display) (fuel : Nat) (p : Program) :
+    runProgramTurn w display fuel (p : TurnProgram) = TurnResult.withJobs [] (runProgram w display fuel p) := by
   simp only [runProgramTurn, withLinkedTurn, TurnResult.andThen, runProgram, M.bind_apply,
     TurnUnits.runLinked]
-  cases link p (initialState w p.regions)
+  cases link p (initialState w p.regions display)
   case ok linked ready => cases runUnits fuel (unitsOf linked) ready <;> rfl
   all_goals rfl
 
 /-- Recover the legacy observation for ordinary programs. -/
-theorem runProgram_eq_erase (w : World) (fuel : Nat) (p : Program) :
-    (runProgramTurn w fuel (p : TurnProgram)).erase = runProgram w fuel p := by
+theorem runProgram_eq_erase (w : World) (display : Display) (fuel : Nat) (p : Program) :
+    (runProgramTurn w display fuel (p : TurnProgram)).erase = runProgram w display fuel p := by
   rw [runProgramTurn_sync, TurnResult.erase_withJobs]
 
 end CoreJS
