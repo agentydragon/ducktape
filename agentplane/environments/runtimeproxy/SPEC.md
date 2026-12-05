@@ -17,8 +17,9 @@ cannot establish or advance that binding. Each replica can then serve the Runtim
 locally.
 
 Each forwarded RPC is fenced by the current Sandbox UID, workload Pod UID and Runtime boot ID.
-Those values come from the proxy's live Kubernetes inventory and its authenticated Runtime
-observation, never from caller metadata. Runtime rejects a stale Sandbox, workload incarnation or
+Those values come from the proxy's live inventory (Kubernetes objects, with Sandboxes from their
+Environments database rows when those serve reads) and its authenticated Runtime observation, never
+from caller metadata. Runtime rejects a stale Sandbox, workload incarnation or
 process boot before admitting work. Loss of one replica's observation closes that replica's local
 connection; it does not revoke another replica's connection or cancel Runtime-owned admitted work.
 An uncertain mutation is never replayed after reconnect or failover.
@@ -69,9 +70,9 @@ SVIDs and delegation grant no proxy admission.
   Dispatcher delegation and lifecycle wake authorization remain separate boundaries.
 
 Runtime Session creation and commands, including queued interrupts, are writes: the proxy
-refuses forwarding once its synchronized inventory observes `Quiescing` or deletion. Diagnostics
+refuses forwarding once its inventory observes `Quiescing` or deletion. Diagnostics
 remain available while quiescing, and the controller's authorized `Quiesce` can still complete the
-seal. Cache observation is asynchronous; this routing check does not make Kubernetes
+seal. Inventory observation is asynchronous; this routing check does not make Kubernetes
 `deletionTimestamp` atomic with Runtime admission.
 
 ### Managed Environment deletion

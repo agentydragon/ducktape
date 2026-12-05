@@ -3,7 +3,7 @@
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-use crate::paths::{
+use paths::{
     is_path_specifier, join_module_path, module_path_dirname, normalize_module_path,
     relative_module_specifier,
 };

@@ -147,10 +147,10 @@ private def exampleEnv : Env :=
   ⟨[("x", ⟨1, 0⟩)], .undef, none⟩
 
 private def exampleState : State World.probe :=
-  { initialState World.probe 1 with cells := #[#[], #[⟨none, true⟩]] }
+  { initialState World.probe 1 [] with cells := #[#[], #[⟨none, true⟩]] }
 
 private def objectState : State World.probe :=
-  { initialState World.probe 1 with cells := #[#[], #[⟨some (.obj ⟨0, 0⟩), true⟩]] }
+  { initialState World.probe 1 [] with cells := #[#[], #[⟨some (.obj ⟨0, 0⟩), true⟩]] }
 
 /-- The special unresolvable `typeof` rule does not evaluate its operand. -/
 example (s : State W) :

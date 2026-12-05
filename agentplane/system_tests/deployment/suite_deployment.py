@@ -1,6 +1,6 @@
 """Build the system-test deployment without external OAuth fixture servers."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from agentplane.system_tests.deployment import fixture_chart, fixture_database, fixture_finalization
 from agentplane.system_tests.deployment.rendered_fixture import (
@@ -21,9 +21,12 @@ def render(
     include_app: bool,
     include_mcp_edge: bool = False,
     include_central_sampler: bool = False,
+    include_history_and_notifications: bool = True,
     guest_root_host_disk: bool = False,
     executor_reconnect_timeout_seconds: int | None = None,
 ) -> RenderedFixture:
+    if not include_history_and_notifications and (include_app or include_mcp_edge or include_central_sampler):
+        raise ValueError("App, MCP Edge and central sampler fixtures require History and Notifications")
     models = MODEL_PLACEHOLDERS[backend]
     if include_central_sampler:
         if backend is not Backend.LOCAL_MODEL:
@@ -52,21 +55,28 @@ def render(
         if include_central_sampler
         else None
     )
+    action_props = fixture_chart.actions_props(
+        operator_oidc=operator_oidc if include_app else None,
+        oauth_secret_items=("client-secret",) if include_app else (),
+        central_sampler_session_delegation=include_central_sampler,
+    )
+    if not include_history_and_notifications:
+        # The Pod platform suite uses real sandbox Actions and Dispatcher reads without launching a Session.
+        action_props = replace(action_props, orchestration_v1=None)
     env = fixture_chart.environment(
         runtime=runtime,
         routes=routes,
         app=app_props,
         central_sampler=sampler_props,
-        actions=fixture_chart.actions_props(
-            operator_oidc=operator_oidc if include_app else None,
-            oauth_secret_items=("client-secret",) if include_app else (),
-            central_sampler_session_delegation=include_central_sampler,
-        ),
+        actions=action_props,
         mcp_edge=fixture_chart.mcp_edge_props(operator_oidc=operator_oidc, oauth_secret_name=None),
     )
 
     chart = fixture_chart.new_chart(env)
     databases = list(fixture_chart.BACKEND_DATABASES)
+    if not include_history_and_notifications:
+        databases.remove(Database.HISTORY)
+        databases.remove(Database.NOTIFICATIONS)
     if include_app:
         databases.append(Database.APP)
     if include_mcp_edge:
@@ -81,6 +91,7 @@ def render(
         chart,
         env,
         models=models,
+        include_history_and_notifications=include_history_and_notifications,
         platform_callers=fixture_chart.APP_CALLERS if include_app else fixture_chart.NATIVE_CALLERS,
         notification_callers=[fixture_chart.APP_SERVICE.pods] if include_app else [],
     )

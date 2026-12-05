@@ -233,14 +233,14 @@ private def inlineConstructor (input : Json) : Except String Json := do
     let originalCells ← exportCells decoded.program
     let outputCells ← exportCells output
     let .ok () before :=
-      CoreJS.runProgram CoreJS.World.probe fuel
+      CoreJS.runProgram CoreJS.World.probe [] fuel
         decoded.program | throw "source probe did not complete"
     let .ok () after :=
-      CoreJS.runProgram CoreJS.World.probe fuel output | throw "constructed probe did not complete"
+      CoreJS.runProgram CoreJS.World.probe [] fuel output | throw "constructed probe did not complete"
     unless (CoreJS.StateMatch.probe before after).isSome do
       throw "constructed probe changed final state"
-    match CoreJS.runProgram CoreJS.World.probe 0 decoded.program,
-      CoreJS.runProgram CoreJS.World.probe 0 output with
+    match CoreJS.runProgram CoreJS.World.probe [] 0 decoded.program,
+      CoreJS.runProgram CoreJS.World.probe [] 0 output with
     | .fuel, .fuel =>
       pure ()
     | _, _ =>
@@ -401,11 +401,11 @@ private def defaultLayout (input : Json) : Except String Json := do
       (fun (row, _) => row.exports.any (·.1 == "default")) | throw "missing default row"
   let row := bundle.stmt defaultOrdinal
   let checked ← CoreJS.LinkedBehavior.checkLink decoded.program
-  let before := checked.forWorld CoreJS.World.probe
+  let before := checked.forWorld CoreJS.World.probe []
   let exports ← CoreJS.EntryExports.resolve decoded.program.entry before.linked
   let some cell := exports.lookup "default" | throw "missing default cell"
   let .ok () after :=
-    CoreJS.runProgram CoreJS.World.probe 16
+    CoreJS.runProgram CoreJS.World.probe [] 16
       decoded.program | throw "default probe did not evaluate successfully"
   let value (state : CoreJS.State CoreJS.World.probe) :=
     (state.cellAt cell).bind CoreJS.Binding.value
@@ -451,7 +451,7 @@ private def outerCallableRefusal (s : CoreJS.Stmt) : Option String := do
   reason
 
 private def dependencyFreeProbe (m : CoreJS.Module) : Json :=
-  let result := CoreJS.runProgram CoreJS.World.probe 1024 { entry := m.name, modules := [m] }
+  let result := CoreJS.runProgram CoreJS.World.probe [] 1024 { entry := m.name, modules := [m] }
   let failed (reason : String) (region : Nat) :=
     Json.mkObj
       [("reason", toJson reason),
@@ -535,7 +535,7 @@ private def starReadback (input : Json) : Except String Json := do
   let program ← graph.lower (← input.getObjValAs? String "entry")
   let linked ← CoreJS.LinkedBehavior.checkLink program
   let .ok () ready :=
-    CoreJS.runProgram CoreJS.World.probe 256 program | throw "execution did not complete"
+    CoreJS.runProgram CoreJS.World.probe [] 256 program | throw "execution did not complete"
   let queries ← input.getObjValAs? (List (String × String)) "queries"
   let values ←
     queries.mapM fun (path, name) => do

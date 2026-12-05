@@ -784,7 +784,7 @@ private def explain : Abort → String
 private def scopes (p : Program) : Except String (List (Module × Env)) := do
   unless p.evalOrder.Perm (p.modules.map (·.name)) do
     throw "linked files are missing or unreachable from the entry"
-  let .ok frames _ := declareTops (W := World.probe) p.tops (initialState World.probe p.regions)
+  let .ok frames _ := declareTops (W := World.probe) p.tops (initialState World.probe p.regions [])
     | throw "the linked linker could not allocate declaration cells"
   for m in p.modules do
     let locals := (m.scope frames).map Prod.fst

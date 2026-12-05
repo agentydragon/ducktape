@@ -234,11 +234,11 @@ fn describe_resolves_joint_relations_and_anonymous_claims_across_roots() {
                 ),
                 (
                     "right/consumer.yaml",
-                    "members: [{name: Consumer, selector: {reads_member: {member: x, object: Anchor, kind: function_declaration}}}]\n",
+                    "source_matches: [{match: 'function consumer() { AST_CONTAINS_BINDING(Anchor); }', bindings: [{local: consumer, name: Consumer}]}]\n",
                 ),
                 (
                     "right/log.yaml",
-                    "anonymous_statements: [{match: 'console.log(\"tail\");'}]\n",
+                    "source_matches: [{claim_statement: true, exact: true, match: 'console.log(\"tail\");'}]\n",
                 ),
             ],
         },
@@ -406,7 +406,7 @@ fn batch_preserves_joint_source_matches_and_anonymous_module_claims() {
             ),
             (
                 "features/log.yaml",
-                "anonymous_statements: [{match: 'console.log(\"task\");'}]\n",
+                "source_matches: [{claim_statement: true, exact: true, match: 'console.log(\"task\");'}]\n",
             ),
         ],
     );

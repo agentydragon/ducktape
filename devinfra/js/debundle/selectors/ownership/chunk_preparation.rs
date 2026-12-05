@@ -4,8 +4,8 @@ use super::member_claims::{MemberClaimInput, project_member_claims};
 use super::{FrontendChunkInput, MemberClaimProjection};
 use crate::chunk_ast::{ChunkAstAnalysis, analyze_chunk_ast, binding_declaration};
 use crate::source_ast::RuntimeImportKind;
-use anyhow::{Result, bail};
-use artifact::{JsFile, chunk_runtime_entry, chunk_unassigned_mode};
+use anyhow::{Context, Result, bail};
+use js_chunk::JsFile;
 use rayon::prelude::*;
 use selector_outcome::{Entity, EntityRef, Outcome, SelectorOutcome};
 use selector_resolve::Chunk as SelectorChunk;
@@ -79,13 +79,12 @@ fn prepare_chunk<'a>(
     fail_fast: bool,
 ) -> Result<PreparedChunk<'a>> {
     let FrontendChunkInput {
-        artifact,
         chunk_id,
-        file,
+        chunk_id_interned,
+        runtime_file,
+        runtime_ast,
     } = input;
     let chunk_unassigned_mode = chunk_unassigned_mode(unassigned_mode, chunk_id)?;
-    let (chunk_id_interned, runtime_file, runtime_ast) =
-        chunk_runtime_entry(artifact, chunk_id, file)?;
     let ast_analysis = analyze_chunk_ast(&runtime_ast.module);
     let requests = logical_requests_for_chunk(
         logical_modules.get(chunk_id),
@@ -244,4 +243,16 @@ impl PreparedChunk<'_> {
             warnings,
         })
     }
+}
+
+/// The spec validator requires an `unassigned_mode` entry for every chunk this
+/// run materializes, so a miss here is a validator bug rather than a
+/// recoverable spec error. Both front ends look the entry up the same way.
+pub fn chunk_unassigned_mode(
+    unassigned_mode: &BTreeMap<String, UnassignedMode>,
+    chunk_id: &str,
+) -> Result<UnassignedMode> {
+    unassigned_mode.get(chunk_id).cloned().with_context(|| {
+        format!("materialize_logical_modules missing unassigned_mode for chunk: {chunk_id}")
+    })
 }

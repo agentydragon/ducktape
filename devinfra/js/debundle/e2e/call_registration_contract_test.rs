@@ -31,7 +31,7 @@ fn run_registration_fixture(main: &str, registration_module: &str) -> TreeRun {
 fn anonymous_registration_call_without_contract_is_rejected() {
     let run = run_registration_fixture(
         "import * as peer from './peer.js';\nfunction callback() { later.count += 1; }\npeer.register('topic', callback);\nconst later = { count: 0 };\npeer.fire();\nconsole.log(later.count);\n",
-        "members:\n  - name: callback\n    selector: {binding: {name: callback}}\nanonymous_statements:\n  - match: \"peer.register('topic', callback);\"\n",
+        "members:\n  - name: callback\n    selector: {binding: {name: callback}}\nsource_matches:\n  - match: \"peer.register('topic', callback);\"\n    claim_statement: true\n    exact: true\n",
     );
     assert!(
         !run.result.status.success(),
@@ -50,7 +50,7 @@ fn anonymous_registration_call_without_contract_is_rejected() {
 fn annotated_registration_preserves_call_effects_and_retains_callback() {
     let run = run_registration_fixture(
         "import * as peer from './peer.js';\npeer.register('topic', () => { later.count += 1; });\nconst later = { count: 0 };\npeer.fire();\nconsole.log(later.count);\n",
-        "anonymous_statements:\n  - match: \"peer.register('topic', () => { later.count += 1; });\"\n    no_reentry_call: {callback_arguments: [1]}\n",
+        "source_matches:\n  - match: \"peer.register('topic', () => { later.count += 1; });\"\n    claim_statement: true\n    exact: true\n    no_reentry_call: {callback_arguments: [1]}\n",
     );
     assert!(
         run.result.status.success(),
@@ -80,7 +80,7 @@ fn annotated_registration_preserves_call_effects_and_retains_callback() {
 fn later_opaque_call_keeps_tdz_callback_rejection() {
     let run = run_registration_fixture(
         "import * as peer from './peer.js';\npeer.register('topic', () => { later.count += 1; });\npeer.fire();\nconst later = { count: 0 };\nconsole.log(later.count);\n",
-        "anonymous_statements:\n  - match: \"peer.register('topic', () => { later.count += 1; });\"\n    no_reentry_call: {callback_arguments: [1]}\n",
+        "source_matches:\n  - match: \"peer.register('topic', () => { later.count += 1; });\"\n    claim_statement: true\n    exact: true\n    no_reentry_call: {callback_arguments: [1]}\n",
     );
     assert!(
         !run.result.status.success(),
@@ -113,7 +113,7 @@ fn guarded_registration_preserves_condition_effects_and_callback_lifetime() {
             "import * as peer from './peer.js';\n{statement}\nconst later = {{ count: 0 }};\npeer.fire();\nconsole.log(later.count);\n"
         );
         let registration_module = format!(
-            "anonymous_statements:\n  - match: \"{statement}\"\n    no_reentry_call: {{callback_arguments: [1]}}\n"
+            "source_matches:\n  - match: \"{statement}\"\n    claim_statement: true\n    exact: true\n    no_reentry_call: {{callback_arguments: [1]}}\n"
         );
         let run = run_registration_fixture(&main, &registration_module);
         assert!(
@@ -140,7 +140,7 @@ fn guarded_registration_keeps_guard_and_later_call_tdz_rejections() {
             "import * as peer from './peer.js';\n{statement}\n{before_initializer}\nconst later = {{ count: 0 }};\npeer.fire();\n"
         );
         let registration_module = format!(
-            "anonymous_statements:\n  - match: \"{statement}\"\n    no_reentry_call: {{callback_arguments: [1]}}\n"
+            "source_matches:\n  - match: \"{statement}\"\n    claim_statement: true\n    exact: true\n    no_reentry_call: {{callback_arguments: [1]}}\n"
         );
         let run = run_registration_fixture(&main, &registration_module);
         assert!(
@@ -161,7 +161,7 @@ fn guarded_registration_keeps_guard_and_later_call_tdz_rejections() {
 fn registration_signature_errors_are_reported() {
     let duplicate = run_registration_fixture(
         "import * as peer from './peer.js';\nfunction callback() { later.count += 1; }\npeer.register('topic', callback);\nconst later = { count: 0 };\npeer.fire();\n",
-        "members:\n  - name: callback\n    selector: {binding: {name: callback}}\nanonymous_statements:\n  - match: \"peer.register('topic', callback);\"\n    no_reentry_call: {callback_arguments: [1, 1]}\n",
+        "members:\n  - name: callback\n    selector: {binding: {name: callback}}\nsource_matches:\n  - match: \"peer.register('topic', callback);\"\n    claim_statement: true\n    exact: true\n    no_reentry_call: {callback_arguments: [1, 1]}\n",
     );
     assert!(
         !duplicate.result.status.success(),
@@ -178,7 +178,7 @@ fn registration_signature_errors_are_reported() {
 
     let out_of_range = run_registration_fixture(
         "import * as peer from './peer.js';\nfunction callback() { later.count += 1; }\npeer.register('topic', callback);\nconst later = { count: 0 };\npeer.fire();\n",
-        "members:\n  - name: callback\n    selector: {binding: {name: callback}}\nanonymous_statements:\n  - match: \"peer.register('topic', callback);\"\n    no_reentry_call: {callback_arguments: [2]}\n",
+        "members:\n  - name: callback\n    selector: {binding: {name: callback}}\nsource_matches:\n  - match: \"peer.register('topic', callback);\"\n    claim_statement: true\n    exact: true\n    no_reentry_call: {callback_arguments: [2]}\n",
     );
     assert!(
         !out_of_range.result.status.success(),
@@ -225,7 +225,7 @@ fn unsupported_registration_shapes_keep_conservative_rejection() {
     ];
     for (main, statement, shape) in cases {
         let registration_module = format!(
-            "members:\n  - name: callback\n    selector: {{binding: {{name: callback}}}}\nanonymous_statements:\n  - match: \"{statement}\"\n    no_reentry_call: {{callback_arguments: [1]}}\n"
+            "members:\n  - name: callback\n    selector: {{binding: {{name: callback}}}}\nsource_matches:\n  - match: \"{statement}\"\n    claim_statement: true\n    exact: true\n    no_reentry_call: {{callback_arguments: [1]}}\n"
         );
         let run = run_registration_fixture(main, &registration_module);
         assert!(

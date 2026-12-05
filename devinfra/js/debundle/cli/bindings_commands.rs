@@ -97,8 +97,8 @@ enum BindingsNsCommand {
     /// semantics means invoking once per move. Destination modules are
     /// auto-created (paths canonicalized/lowercased); batch source
     /// modules drained of all ownership claims are deleted unless they carry a
-    /// module-level `comment:`, `source_matches:`, `annotations:`, or
-    /// `anonymous_statements:`. A `source_matches[].bindings[]` move
+    /// module-level `comment:`, `source_matches:` (including
+    /// `claim_statement` entries) or `annotations:`. A `source_matches[].bindings[]` move
     /// carries the source template and its claim note; moving only part
     /// of a claim splits that claim across modules. The post-batch gate
     /// rejects any split of a source statement's atomic source_unit.

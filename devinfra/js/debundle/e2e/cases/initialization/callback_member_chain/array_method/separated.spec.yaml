@@ -4,13 +4,17 @@ logical_modules:
       members:
         - { "selector": { "binding": { "name": "observed" } } }
         - { "selector": { "binding": { "name": "result" } } }
-      anonymous_statements:
-        - { "match": "Array.prototype.forEach = function () { observed = later; };" }
+      source_matches:
+        - match: Array.prototype.forEach = function () { observed = later; };
+          claim_statement: true
+          exact: true
     values/later:
       members:
         - { "selector": { "binding": { "name": "later" } } }
-      anonymous_statements:
-        - { "match": "later = 42;" }
+      source_matches:
+        - match: later = 42;
+          claim_statement: true
+          exact: true
 unassigned_mode:
   main:
     kind: "catchall_file"

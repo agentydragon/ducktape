@@ -201,9 +201,9 @@ private def checkPlanSchedule (intrinsics : List StableIntrinsic) {baseline : Pr
     let built ← IndexedInlineConstructor.constructWithPlan indexed.source indexed.bundle spec plan
     return {
       output := built.program
-      preserves := preserves_of_runs fun world _ fuel => by
-        have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
-        rw [sourceRun.symm.trans (built.allOutcomes world fuel)] }
+      preserves := preserves_of_runs fun world _ display fuel => by
+        have sourceRun := congrArg (runProgram world display fuel) indexed.sourceEq
+        rw [sourceRun.symm.trans (built.allOutcomes world display fuel)] }
 
 private def checkIndexedPlan (intrinsics : List StableIntrinsic) {baseline : Program}
     (indexed : IndexedBaseline baseline) (spec : EsmSplit.Spec) (plan : EsmSplit.Plan) :

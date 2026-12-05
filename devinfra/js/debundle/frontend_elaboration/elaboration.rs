@@ -8,13 +8,14 @@ use analysis::facts::statement_facts::StructuralChunkSourceFacts;
 use analysis_projection::{self, AnalysisProjection, AnalysisSpec, ChunkGraphInputs};
 use analysis_vocabulary::execution_evidence::SourceLocator;
 use analysis_vocabulary::inputs::{AnalysisAssumptions, SourceDeclaration};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use artifact::{
-    ChunkBundle, JsFile, ensure_commuting_statements_materialize, export_policies,
+    ChunkBundle, chunk_runtime_entry, ensure_commuting_statements_materialize, export_policies,
     normalized_chunk_ids, prune_artifact_to_chunk_ids,
 };
 use binding_contracts::collect_binding_contracts;
 use graph_provenance::GraphProvenance;
+use js_chunk::JsFile;
 use selector_ownership::chunk_ast::ChunkAstAnalysis;
 use selector_ownership::{
     FrontendChunkInput, MemberClaimProjection, PreparedChunk, solve_selectors,
@@ -127,7 +128,7 @@ pub fn project_analysis(
     diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<AnalysisSpec> {
     if !spec.materialize_logical_modules.target_dir.is_empty() {
-        artifact::paths::normalize_module_path(&spec.materialize_logical_modules.target_dir)?;
+        paths::normalize_module_path(&spec.materialize_logical_modules.target_dir)?;
     }
     let chunk_ids = normalized_chunk_ids(spec.materialize_chunk_ids())?;
     ensure!(
@@ -141,16 +142,10 @@ pub fn project_analysis(
     if spec.materialize_logical_modules.prune_other_chunks {
         prune_artifact_to_chunk_ids(&mut artifact, &chunk_ids);
     }
-    let inputs = chunk_ids
-        .iter()
-        .map(|chunk_id| FrontendChunkInput {
-            artifact: &artifact,
-            chunk_id,
-            file: spec.materialize_logical_modules.file.as_deref(),
-        })
-        .collect();
     let frontend = elaborate(
-        inputs,
+        &artifact,
+        &chunk_ids,
+        spec.materialize_logical_modules.file.as_deref(),
         FrontendSpecInputs {
             logical_modules: &spec.logical_modules,
             placement_chunks: BTreeSet::new(),
@@ -169,20 +164,37 @@ pub fn project_analysis(
     complete_analysis_spec(base, &frontend.projection)
 }
 
+/// `chunk_id`'s runtime entry in a prepared bundle; `file` overrides the entry.
+fn frontend_input<'a>(
+    artifact: &'a ChunkBundle,
+    chunk_id: &'a str,
+    file: Option<&str>,
+) -> Result<FrontendChunkInput<'a>> {
+    let (chunk_id_interned, runtime_file, runtime_ast) =
+        chunk_runtime_entry(artifact, chunk_id, file)?;
+    Ok(FrontendChunkInput {
+        chunk_id,
+        chunk_id_interned,
+        runtime_file,
+        runtime_ast,
+    })
+}
+
+/// `file` overrides each chunk's runtime entry in `prepared_artifact`.
 pub fn elaborate<'a>(
-    inputs: Vec<FrontendChunkInput<'a>>,
+    prepared_artifact: &'a ChunkBundle,
+    chunk_ids: &'a [String],
+    file: Option<&str>,
     spec: FrontendSpecInputs<'a>,
 ) -> Result<FrontendElaboration<'a>> {
-    let prepared_artifact = inputs
-        .first()
-        .map(|input| input.artifact)
-        .context("frontend elaboration requires at least one chunk")?;
     ensure!(
-        inputs
-            .iter()
-            .all(|input| std::ptr::eq(input.artifact, prepared_artifact)),
-        "frontend elaboration inputs must share one prepared artifact"
+        !chunk_ids.is_empty(),
+        "frontend elaboration requires at least one chunk"
     );
+    let inputs = chunk_ids
+        .iter()
+        .map(|chunk_id| frontend_input(prepared_artifact, chunk_id, file))
+        .collect::<Result<Vec<_>>>()?;
     let solved = solve_selectors(
         inputs,
         spec.logical_modules,

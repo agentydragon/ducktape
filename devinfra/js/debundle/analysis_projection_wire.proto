@@ -1,7 +1,7 @@
 syntax = "proto3";
 package debundle.analysis_projection;
 
-import "devinfra/js/debundle/spec_wire.proto";
+import "devinfra/js/debundle/spec/spec_wire.proto";
 
 // Resolved source-analysis inputs; authored vocabulary lives in spec_wire.proto.
 // Scalar-key maps use deterministic BTreeMap encoding in the Rust boundary.

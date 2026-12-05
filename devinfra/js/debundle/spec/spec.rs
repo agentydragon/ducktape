@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 pub mod annotations;
 pub mod input_contracts;
 pub mod member_selectors;
+mod module_yaml;
 pub mod vendor_marks;
 
 use annotations::AnonymousStatement;
@@ -1129,41 +1130,33 @@ pub use spec_wire_proto::debundle::spec::PartialSwapKind;
 
 pub use spec_wire_proto::debundle::spec::WrapperShape;
 
+/// Authored as [`module_yaml::LogicalModuleYaml`].
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    try_from = "module_yaml::LogicalModuleYaml",
+    into = "module_yaml::LogicalModuleYaml"
+)]
 pub struct LogicalModule {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<Member>,
     /// Compact source-backed ownership claims. Each entry describes one source
     /// shape and names the selector-local bindings this module owns from that
     /// shape. Semantic metadata for the claimed readable names lives in
     /// [`LogicalModule::annotations`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_matches: Vec<SourceMatchClaim>,
     /// Module-level semantic annotations keyed by the final readable binding
     /// name. This keeps shared metadata out of repeated selector entries and
     /// lets source-match binding claims stay focused on ownership.
-    #[serde(
-        default,
-        deserialize_with = "deserialize_unique_annotations",
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
     pub annotations: BTreeMap<String, BindingAnnotation>,
     /// Anonymous (empty-`declared_bindings`) top-level statements
-    /// the materializer must co-move into this module's body.
-    /// Required when a source-unit assignment includes side-effect
-    /// statements that have no name to address as `members`
-    /// (decorator applications, IIFE preludes, runtime init calls).
-    /// Each entry is matched by AST shape against the chunk's
-    /// top-level statements; the resolver requires exactly one
-    /// match per entry.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// the materializer must co-move into this module's body: decorator
+    /// applications, IIFE preludes, runtime init calls. Authored as
+    /// `source_matches[]` entries with `claim_statement: true`, in that
+    /// order; the resolver requires exactly one match per entry.
     pub anonymous_statements: Vec<AnonymousStatement>,
     /// Optional human-readable comment emitted at the top of the
     /// generated module file, before any imports. Per-line literal
     /// `// ` prefix; empty input lines emit as `//`. See
     /// `docs/spec_editing.md` § Comments and notes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
     /// Optional YAML-only note: module-level provenance / honest-debt
     /// rationale (e.g. `merged from: …` provenance written by
@@ -1171,7 +1164,6 @@ pub struct LogicalModule {
     /// generated JS. Ignored by the lowering pass — unlike `comment:`,
     /// which emits a `//` block. Same non-emitting contract and STYLE.md local
     /// exemption (see AGENTS.md § Spec).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
 
@@ -1192,7 +1184,7 @@ impl LogicalModule {
     }
 }
 
-fn deserialize_unique_annotations<'de, D>(
+pub(crate) fn deserialize_unique_annotations<'de, D>(
     deserializer: D,
 ) -> Result<BTreeMap<String, BindingAnnotation>, D::Error>
 where

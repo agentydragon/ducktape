@@ -19,12 +19,18 @@ def Res.Accessible (result : Res W α) (cells : List (Option Addr)) (A : HeapNod
   | .unknown _ s => Access cells A s
   | .fuel => True
 
-/-- A frame on states with a closed capability envelope, with a successful-result postcondition for composition. -/
-structure ReachFrame (r : Nat) (R : Addr → Prop) (cells : List (Option Addr)) (A : HeapNode → Prop)
-    (P : α → Prop) (m : M W α) : Prop where
-  replace : ∀ s H C, Access cells A s → s.region ≠ r → m (s.put r H C) = (m s).put r H C
-  preserves : ∀ s, Access cells A s → s.region ≠ r → (m s).Preserves r R s
-  accessible : ∀ s, Access cells A s → s.region ≠ r → (m s).Accessible cells A P
+/-- The computation runs, and allocates, in region `g`: never the protected
+region `r`, and one of the regions `G` whose fresh records the envelope admits. -/
+def Runs (G : Nat → Prop) (r g : Nat) : Prop :=
+  g ≠ r ∧ G g
+
+/-- A frame on states with a closed capability envelope, with a successful-result postcondition for composition.
+`G` bounds the running region: a non-maximal envelope admits fresh records only there. -/
+structure ReachFrame (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : List (Option Addr))
+    (A : HeapNode → Prop) (P : α → Prop) (m : M W α) : Prop where
+  replace : ∀ s H C, Access cells A s → Runs G r s.region → m (s.put r H C) = (m s).put r H C
+  preserves : ∀ s, Access cells A s → Runs G r s.region → (m s).Preserves r R s
+  accessible : ∀ s, Access cells A s → Runs G r s.region → (m s).Accessible cells A P
 
 /-- Selecting a unit's allocation region leaves the stored graph and its roots intact. -/
 private theorem Access.with_region {cells A} {s : State W} (hs : Access cells A s) (region : Nat) :
@@ -37,7 +43,7 @@ private theorem Access.with_region {cells A} {s : State W} (hs : Access cells A 
 
 /-- A successful crossed unit preserves the condition needed at the next swap. -/
 theorem ReachFrame.runUnit_access {r R cells A Q n j env st}
-    (hf : ReachFrame r R cells A Q (execStmt n env st : M W Flow)) (hj : j + 1 ≠ r) {s t : State W}
+    (hf : ReachFrame G r R cells A Q (execStmt n env st : M W Flow)) (hj : Runs G r (j + 1)) {s t : State W}
     {f : Flow} (hs : Access cells A s) (run : runUnit n env j st s = .ok f t) :
     Access cells A t := by
   obtain ⟨u, hu, rfl⟩ := runUnit_ok run
@@ -47,11 +53,11 @@ theorem ReachFrame.runUnit_access {r R cells A Q n j env st}
 
 /-- Both orders have the same successful outcomes from states with the required capability envelope. -/
 theorem ReachFrame.local_commuteOn {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} {R cells A Q}
-    (hf : ReachFrame (i + 1) R cells A Q (execStmt n e2 st2 : M W Flow)) (hij : i ≠ j)
-    (hl : Local (i + 1) R (execStmt n e1 st1 : M W Flow)) :
+    (hf : ReachFrame G (i + 1) R cells A Q (execStmt n e2 st2 : M W Flow)) (hij : i ≠ j)
+    (hg : G (j + 1)) (hl : Local (i + 1) R (execStmt n e1 st1 : M W Flow)) :
     CommuteOn (Access cells A) (runUnit n e1 i st1 : M W Flow) (runUnit n e2 j st2) ∧
       CommuteOn (Access cells A) (runUnit n e2 j st2 : M W Flow) (runUnit n e1 i st1) := by
-  have hj : j + 1 ≠ i + 1 := by omega
+  have hj : Runs G (i + 1) (j + 1) := ⟨by omega, hg⟩
   have frame (s : State W) (hs : Access cells A s) :
     FramesAt (i + 1) R (execStmt n e2 st2) { s with region := j + 1 } :=
     ⟨fun H C => hf.replace _ H C (hs.with_region _) hj, hf.preserves _ (hs.with_region _) hj⟩
@@ -65,33 +71,41 @@ theorem runUnits_reachFrame_pivot (n i : Nat) (env : Env) (st : Stmt) (R : Addr 
     (hprefix : ∀ t, runUnits n pre s = .ok () t → Access [] A t)
     (framed :
       ∀ u ∈ crossed,
-        i ≠ u.1 ∧
+        i ≠ u.1 ∧ G (u.1 + 1) ∧
           ∃ cells,
             (∀ a, some a ∈ cells → A (.cell a)) ∧
-              ReachFrame (i + 1) R cells A (fun _ => True) (execStmt n u.2.2 u.2.1 : M W Flow)) :
+              ReachFrame G (i + 1) R cells A (fun _ => True) (execStmt n u.2.2 u.2.1 : M W Flow)) :
     runUnits n (pre ++ [(i, st, env)] ++ crossed ++ suffix) s = .ok () s' ↔
       runUnits n (pre ++ crossed ++ [(i, st, env)] ++ suffix) s = .ok () s' := by
   apply runUnits_pivot n pre crossed suffix (i, st, env) (Access [] A) s s' hprefix
   · intro u hu t t' f ht run
-    obtain ⟨hij, cells, roots, hf⟩ := framed u hu
+    obtain ⟨hij, hg, cells, roots, hf⟩ := framed u hu
     have next :=
-      hf.runUnit_access (show u.1 + 1 ≠ i + 1 by omega) (s := t) ⟨ht.handed, roots, ht.closed⟩ run
+      hf.runUnit_access ⟨show u.1 + 1 ≠ i + 1 by omega, hg⟩ (s := t) ⟨ht.handed, roots, ht.closed⟩ run
     exact ⟨next.handed, by simp, next.closed⟩
   · intro u hu
-    obtain ⟨hij, cells, roots, hf⟩ := framed u hu
-    obtain ⟨forward, backward⟩ := hf.local_commuteOn hij localUnit
+    obtain ⟨hij, hg, cells, roots, hf⟩ := framed u hu
+    obtain ⟨forward, backward⟩ := hf.local_commuteOn hij hg localUnit
     exact
       ⟨fun t ht => forward t ⟨ht.handed, roots, ht.closed⟩, fun t ht =>
         backward t ⟨ht.handed, roots, ht.closed⟩⟩
 
 theorem ReachFrame.of_frames {r R cells A P} {m : M W α} (h : Frames r R m)
-    (hs : ∀ s, Access cells A s → s.region ≠ r → (m s).Accessible cells A P) :
-    ReachFrame r R cells A P m :=
-  ⟨fun s H C _ hr => h.replace s H C hr, fun s _ hr => h.preserves s hr, hs⟩
+    (hs : ∀ s, Access cells A s → Runs G r s.region → (m s).Accessible cells A P) :
+    ReachFrame G r R cells A P m :=
+  ⟨fun s H C _ hr => h.replace s H C hr.1, fun s _ hr => h.preserves s hr.1, hs⟩
+
+/-- Every framed state supplies `cells` inside the envelope. -/
+theorem ReachFrame.ofSupplied {r R cells A P} {m : M W α}
+    (h : (∀ a, some a ∈ cells → A (.cell a)) → ReachFrame G r R cells A P m) :
+    ReachFrame G r R cells A P m :=
+  ⟨fun s H C hs hr => (h hs.supplied).replace s H C hs hr,
+    fun s hs hr => (h hs.supplied).preserves s hs hr,
+    fun s hs hr => (h hs.supplied).accessible s hs hr⟩
 
 theorem ReachFrame.bind {r R cells A P Q} {m : M W α} {f : α → M W β}
-    (hm : ReachFrame r R cells A P m) (hf : ∀ a, P a → ReachFrame r R cells A Q (f a)) :
-    ReachFrame r R cells A Q (m >>= f) := by
+    (hm : ReachFrame G r R cells A P m) (hf : ∀ a, P a → ReachFrame G r R cells A Q (f a)) :
+    ReachFrame G r R cells A Q (m >>= f) := by
   constructor
   · intro s H C hs hr
     rw [M.bind_apply, M.bind_apply, hm.replace s H C hs hr]
@@ -128,8 +142,8 @@ theorem ReachFrame.bind {r R cells A P Q} {m : M W α} {f : α → M W β}
     | fuel => trivial
 
 /-- Catching an exception retains both the state invariant and the safety of the caught value. -/
-theorem ReachFrame.attempt {r R cells A P} {m : M W α} (hm : ReachFrame r R cells A P m) :
-    ReachFrame r R cells A
+theorem ReachFrame.attempt {r R cells A P} {m : M W α} (hm : ReachFrame G r R cells A P m) :
+    ReachFrame G r R cells A
       (fun result =>
         match result with
         | .ok a => P a
@@ -158,22 +172,22 @@ theorem ReachFrame.attempt {r R cells A P} {m : M W α} (hm : ReachFrame r R cel
     | unknown => simpa only [h, Res.Accessible] using hp
 
 theorem reachFrame_pure (r R cells A) {P : α → Prop} (a : α) (hp : P a) :
-    ReachFrame r R cells A P (pure a : M W α) :=
+    ReachFrame G r R cells A P (pure a : M W α) :=
   .of_frames (frames_pure r R a) (fun _ hs _ => ⟨hp, hs⟩)
 
 /-- Reading a display name allocates nothing and yields a string. -/
 theorem reachFrame_displayName {r R cells A} (key : DisplayKey) :
-    ReachFrame r R cells A (SafeVal A)
+    ReachFrame G r R cells A (SafeVal A)
       (do
         return Val.str ((← getState).display.render key) : M W Val) := by
   refine ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ => ⟨fun _ hn => (by cases hn), hs⟩⟩
 
 theorem reachFrame_unknown (r R cells A) (P : α → Prop) (why : String) :
-    ReachFrame r R cells A P (unknown why : M W α) :=
+    ReachFrame G r R cells A P (unknown why : M W α) :=
   .of_frames (frames_unknown r R why) (fun _ hs _ => hs)
 
 theorem reachFrame_lift {r R cells A} {P : α → Prop} (result : Except Abort α)
-    (safe : ∀ a, result = .ok a → P a) : ReachFrame r R cells A P (lift result : M W α) := by
+    (safe : ∀ a, result = .ok a → P a) : ReachFrame G r R cells A P (lift result : M W α) := by
   cases result with
   | ok value => exact reachFrame_pure r R cells A value (safe value rfl)
   | error why =>
@@ -196,7 +210,7 @@ theorem array_index_mem {α : Type} {xs : Array α} {i : Nat} {a : α} (h : xs[i
   simpa using list_index_mem ht
 
 theorem reachFrame_fromW (r R cells A) (v : WVal) :
-    ReachFrame r R cells A (SafeVal A) (fromW v : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A) (fromW v : M W Val) := by
   apply ReachFrame.of_frames (frames_fromW r R v)
   intro s hs hr
   cases v with
@@ -211,7 +225,7 @@ theorem reachFrame_fromW (r R cells A) (v : WVal) :
   | host => exact ⟨by simp [SafeVal, Val.nodes], hs⟩
 
 theorem reachFrame_toW (r R cells A) (v : Val) (hv : SafeVal A v) :
-    ReachFrame r R cells A (fun _ => True) (toW v : M W WVal) := by
+    ReachFrame G r R cells A (fun _ => True) (toW v : M W WVal) := by
   apply ReachFrame.of_frames (frames_toW r R v)
   intro s hs hr
   cases v <;>
@@ -231,17 +245,17 @@ theorem reachFrame_toW (r R cells A) (v : Val) (hv : SafeVal A v) :
       · subst b; exact safeVal_obj.1 hv
 
 theorem reachFrame_opaqueCell (r R cells A) (i : Nat) :
-    ReachFrame r R cells A (fun a => A (.cell a)) (opaqueCell cells i : M W Addr) := by
+    ReachFrame G r R cells A (fun a => A (.cell a)) (opaqueCell cells i : M W Addr) := by
   cases hc : cells[i]? with
   | none =>
     simpa only [opaqueCell, hc] using
-      (reachFrame_unknown (W := W) r R cells A (fun a => A (.cell a))
+      (reachFrame_unknown (W := W) (G := G) r R cells A (fun a => A (.cell a))
         "the world names a binding the code was not handed")
   | some entry =>
     cases entry with
     | none =>
       simpa only [opaqueCell, hc] using
-        (reachFrame_unknown (W := W) r R cells A (fun a => A (.cell a))
+        (reachFrame_unknown (W := W) (G := G) r R cells A (fun a => A (.cell a))
           "the world asks for the binding of a name the program does not declare")
     | some a =>
       constructor
@@ -252,7 +266,7 @@ theorem reachFrame_opaqueCell (r R cells A) (i : Nat) :
         exact ⟨hs.supplied a (list_index_mem hc), hs⟩
 
 theorem reachFrame_readCell {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.cell a)) :
-    ReachFrame r R cells A (SafeVal A) (readCell a : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A) (readCell a : M W Val) := by
   apply ReachFrame.of_frames (frames_readCell r R a (away.region _ ha))
   intro s hs hr
   simp only [readCell, M.bind_apply, getState]
@@ -265,7 +279,7 @@ theorem reachFrame_readCell {r R cells A} (away : Away r R A) (a : Addr) (ha : A
     | some v => exact ⟨hs.value ha hb rfl, hs⟩
 
 theorem reachFrame_setCell {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.cell a)) (v : Val)
-    (hv : SafeVal A v) : ReachFrame r R cells A (fun _ => True) (setCell a v : M W Unit) := by
+    (hv : SafeVal A v) : ReachFrame G r R cells A (fun _ => True) (setCell a v : M W Unit) := by
   constructor
   · intro s H C hs hr
     exact congrArg (Res.ok ()) (State.assign_put s a v (away.region _ ha) H C)
@@ -276,8 +290,8 @@ theorem reachFrame_setCell {r R cells A} (away : Away r R A) (a : Addr) (ha : A 
 
 theorem reachFrame_writeCell {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.cell a))
     (v : Val) (hv : SafeVal A v) :
-    ReachFrame r R cells A (fun _ => True) (writeCell a v : M W Unit) := by
-  have hset := reachFrame_setCell (W := W) (cells := cells) away a ha v hv
+    ReachFrame G r R cells A (fun _ => True) (writeCell a v : M W Unit) := by
+  have hset := reachFrame_setCell (W := W) (G := G) (cells := cells) away a ha v hv
   constructor
   · intro s H C hs hr
     have hc : (s.put r H C).cellAt a = s.cellAt a := by
@@ -321,7 +335,7 @@ theorem reachFrame_writeCell {r R cells A} (away : Away r R A) (a : Addr) (ha : 
         · exact hset.accessible s hs hr
 
 theorem reachFrame_getObj {r R cells A} (away : Away r R A) {a : Addr} (ha : A (.obj a)) :
-    ReachFrame r R cells A (fun o => ∀ n ∈ o.nodes, A n) (getObj a : M W Obj) := by
+    ReachFrame G r R cells A (fun o => ∀ n ∈ o.nodes, A n) (getObj a : M W Obj) := by
   constructor
   · intro s H C _ _
     have har : a.region ≠ r := away.region _ ha
@@ -351,7 +365,7 @@ theorem frames_modifyObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj
 are safe even when the update completes a cycle. -/
 theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
     (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
-    ReachFrame r R cells A (fun _ => True) (modifyObj a f : M W Unit) := by
+    ReachFrame G r R cells A (fun _ => True) (modifyObj a f : M W Unit) := by
   apply ReachFrame.of_frames (frames_modifyObj a (away.region _ ha) f)
   intro s hs hr
   refine ⟨trivial, hs.handed, hs.supplied, ?_⟩
@@ -377,7 +391,7 @@ theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : 
       exact hs.closed _ _ hn (.obj ho hm)
 
 theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :
-    ReachFrame r R cells A (fun _ => True) (ownKeys v : M W (List PropertyKey)) := by
+    ReachFrame G r R cells A (fun _ => True) (ownKeys v : M W (List PropertyKey)) := by
   cases v <;> try exact reachFrame_unknown r R cells A _ _
   case obj a =>
     exact
@@ -393,7 +407,7 @@ def Request.bindingOrKeys : Request → Bool
 theorem perform_bindingOrKeys {r R cells A} (away : Away r R A) (call : Call W)
     (construct : Val → List Val → M W Val) (code : Nat) (req : Request)
     (hreq : req.bindingOrKeys = true) :
-    ReachFrame r R cells A (fun _ => True) (perform call construct code cells req) := by
+    ReachFrame G r R cells A (fun _ => True) (perform call construct code cells req) := by
   cases req <;> simp only [Request.bindingOrKeys, Bool.false_eq_true] at hreq
   case readVar i =>
     exact
@@ -426,7 +440,7 @@ theorem perform_bindingOrKeys {r R cells A} (away : Away r R A) (call : Call W)
 can publish the alias again. The same capability envelope covers the whole sequence, including failed requests. -/
 theorem publish_alias_frame {r R cells A} (away : Away r R A) (call : Call W)
     (construct : Val → List Val → M W Val) (code src dst handle : Nat) :
-    ReachFrame r R cells A (fun _ => True)
+    ReachFrame G r R cells A (fun _ => True)
       (do
         let _ ← perform call construct code cells (.readVar src)
         let _ ← perform call construct code cells (.initVar dst (.handle handle))
@@ -436,7 +450,7 @@ theorem publish_alias_frame {r R cells A} (away : Away r R A) (call : Call W)
       fun _ _ => perform_bindingOrKeys away call construct code (.readVar dst) rfl
 
 private theorem reachFrame_talk (r R cells A) (told : Told) :
-    ReachFrame r R cells A (fun req => ∃ state, (W.talk told state).1 = req)
+    ReachFrame G r R cells A (fun req => ∃ state, (W.talk told state).1 = req)
       (talk told : M W Request) := by
   apply ReachFrame.of_frames (frames_talk r R told)
   intro s hs hr
@@ -447,7 +461,7 @@ private theorem reachFrame_toldOf (r R cells A) (result : Except Val Told)
       match result with
       | .ok _ => True
       | .error v => SafeVal A v) :
-    ReachFrame r R cells A (fun _ => True) (toldOf result : M W Told) := by
+    ReachFrame G r R cells A (fun _ => True) (toldOf result : M W Told) := by
   cases result with
   | ok t => exact reachFrame_pure r R cells A t trivial
   | error v =>
@@ -463,9 +477,9 @@ theorem converse_reachFrame (r R cells A) (code n : Nat)
       ∀ k < n,
         ∀ req,
           (∃ msg state, (W.talk msg state).1 = req) →
-            ReachFrame r R cells A (fun _ => True)
+            ReachFrame G r R cells A (fun _ => True)
               (perform (callFn k) (construct k) code cells req : M W Told))
-    (told : Told) : ReachFrame r R cells A (SafeVal A) (converse n code cells told : M W Val) := by
+    (told : Told) : ReachFrame G r R cells A (SafeVal A) (converse n code cells told : M W Val) := by
   induction n generalizing told with
   | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
   | succ n ih =>
@@ -495,10 +509,10 @@ theorem opaque_world_reachFrame (r R A) (n : Nat) (env : Env) (code : Nat)
       ∀ k < n,
         ∀ req,
           (∃ msg state, (W.talk msg state).1 = req) →
-            ReachFrame r R (opaqueCells env decls funs free) A (fun _ => True)
+            ReachFrame G r R (opaqueCells env decls funs free) A (fun _ => True)
               (perform (callFn k) (construct k) code (opaqueCells env decls funs free) req :
                 M W Told)) :
-    ReachFrame r R (opaqueCells env decls funs free) A (fun _ => True)
+    ReachFrame G r R (opaqueCells env decls funs free) A (fun _ => True)
       (execStmt n env (.opaque code decls funs free .world) : M W Flow) := by
   cases n with
   | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial

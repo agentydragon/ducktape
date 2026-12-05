@@ -25,12 +25,18 @@ type gitBranch struct {
 	ref, tip string
 }
 
+type gitSnapshot struct {
+	path, remote, defaultRef, mainTip string
+}
+
 type gitRepository struct {
-	path, defaultRef, mainTip string
+	gitSnapshot
+	proofs *gitProofCache
+	events chan<- any
 }
 
 func (r gitRepository) name() string {
-	return strings.TrimPrefix(r.defaultRef, "refs/remotes/origin/")
+	return strings.TrimPrefix(r.defaultRef, "refs/remotes/"+r.remote+"/")
 }
 
 func gitCommand(ctx context.Context, path string, args ...string) *exec.Cmd {
@@ -78,10 +84,15 @@ func (r gitRepository) change(ctx context.Context, args ...string) error {
 }
 
 func openGitRepository(ctx context.Context, path string) (gitRepository, error) {
-	repo := gitRepository{path: path}
-	ref, err := repo.read(ctx, "symbolic-ref", "refs/remotes/origin/HEAD")
-	if err != nil || !strings.HasPrefix(ref, "refs/remotes/origin/") {
-		return repo, errors.New("cannot determine the default branch from origin/HEAD")
+	return openGitRepositoryWithRemote(ctx, path, "origin")
+}
+
+func openGitRepositoryWithRemote(ctx context.Context, path, remote string) (gitRepository, error) {
+	repo := gitRepository{gitSnapshot: gitSnapshot{path: path, remote: remote}}
+	prefix := "refs/remotes/" + remote + "/"
+	ref, err := repo.read(ctx, "symbolic-ref", prefix+"HEAD")
+	if err != nil || !strings.HasPrefix(ref, prefix) {
+		return repo, fmt.Errorf("cannot determine the default branch from %s/HEAD", remote)
 	}
 	repo.defaultRef = strings.TrimSpace(ref)
 	tip, err := repo.read(ctx, "rev-parse", "--verify", repo.defaultRef+"^{commit}")
@@ -89,6 +100,7 @@ func openGitRepository(ctx context.Context, path string) (gitRepository, error) 
 		return repo, err
 	}
 	repo.mainTip = strings.TrimSpace(tip)
+	repo.proofs = &gitProofCache{patches: make(map[string]*patchBatch)}
 	return repo, nil
 }
 
@@ -126,7 +138,11 @@ func (r gitRepository) worktrees(ctx context.Context) ([]gitWorktree, error) {
 }
 
 func (r gitRepository) branches(ctx context.Context) ([]gitBranch, error) {
-	raw, err := r.read(ctx, "for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads/")
+	return r.refs(ctx, "refs/heads/")
+}
+
+func (r gitRepository) refs(ctx context.Context, prefix ...string) ([]gitBranch, error) {
+	raw, err := r.read(ctx, append([]string{"for-each-ref", "--sort=refname", "--format=%(refname)%00%(objectname)"}, prefix...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -148,11 +164,15 @@ func (r gitRepository) isAncestor(ctx context.Context, tip, ancestorOf string) b
 }
 
 func (r gitRepository) landed(ctx context.Context, tip string, prs []pullRequest) string {
-	if tip == "" {
-		return ""
-	}
 	if r.isAncestor(ctx, tip, r.mainTip) {
 		return "commit is in the default branch"
+	}
+	return r.landedAfterAncestry(ctx, tip, prs)
+}
+
+func (r gitRepository) landedAfterAncestry(ctx context.Context, tip string, prs []pullRequest) string {
+	if tip == "" {
+		return ""
 	}
 	for _, pr := range prs {
 		if pr.State == "MERGED" && pr.Base == r.name() && r.isAncestor(ctx, tip, pr.Head) {
@@ -162,31 +182,88 @@ func (r gitRepository) landed(ctx context.Context, tip string, prs []pullRequest
 	if r.sameTreeAfterMerge(ctx, tip) {
 		return "merging the tip would leave the default branch tree unchanged"
 	}
-	// git cherry omits merge commits. Require a linear contribution before
-	// using patch equivalence so unique merge resolutions cannot disappear.
-	merges, err := r.read(ctx, "rev-list", "--count", "--merges", r.mainTip+".."+tip)
-	if err == nil && strings.TrimSpace(merges) == "0" {
-		raw, err := r.read(ctx, "cherry", r.mainTip, tip)
-		lines := strings.FieldsFunc(strings.TrimSpace(raw), func(r rune) bool { return r == '\n' })
-		if err == nil && len(lines) > 0 {
-			for _, line := range lines {
-				if !strings.HasPrefix(line, "- ") {
-					return ""
-				}
-			}
-			return "all patches have equivalents on the default branch"
-		}
+	if r.patchesLanded(ctx, tip) {
+		return "all patches have equivalents on the default branch"
 	}
 	return ""
 }
 
-func (r gitRepository) sameTreeAfterMerge(ctx context.Context, tip string) bool {
-	mainTree, err := r.read(ctx, "rev-parse", "--verify", r.mainTip+"^{tree}")
+func (r gitRepository) patchesLanded(ctx context.Context, tip string) bool {
+	branchRange := r.mainTip + ".." + tip
+	history, err := r.read(ctx, "rev-list", "--parents", branchRange)
+	if err != nil || history == "" {
+		return false
+	}
+	var commits []string
+	for _, entry := range strings.Split(strings.TrimSuffix(history, "\n"), "\n") {
+		fields := strings.Fields(entry)
+		// Patch IDs omit merge commits, which can contain unique resolutions.
+		if len(fields) == 0 || len(fields) > 2 {
+			return false
+		}
+		commits = append(commits, fields[0])
+	}
+	if r.events != nil {
+		r.events <- gitComparingPatches{active: true}
+		defer func() { r.events <- gitComparingPatches{} }()
+	}
+	branchIDs, err := r.patchIDs(ctx, commits)
+	if err != nil || len(branchIDs) != len(commits) {
+		return false
+	}
+	upstreamHistory, err := r.read(ctx, "rev-list", "--no-merges", tip+".."+r.mainTip)
 	if err != nil {
 		return false
 	}
-	objects, err := r.read(ctx, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+	upstreamIDs, err := r.patchIDs(ctx, strings.Fields(upstreamHistory))
 	if err != nil {
+		return false
+	}
+	upstream := make(map[string][]string, len(branchIDs))
+	for _, id := range branchIDs {
+		upstream[id] = nil
+	}
+	for commit, id := range upstreamIDs {
+		if _, wanted := upstream[id]; wanted {
+			upstream[id] = append(upstream[id], commit)
+		}
+	}
+	for _, commit := range commits {
+		matches := upstream[branchIDs[commit]]
+		if len(matches) == 0 {
+			return false
+		}
+		want, err := r.patchPaths(ctx, commit)
+		if err != nil {
+			return false
+		}
+		matched := false
+		for _, upstreamCommit := range matches {
+			if got, err := r.patchPaths(ctx, upstreamCommit); err == nil && got == want {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
+func (r gitRepository) sameTreeAfterMerge(ctx context.Context, tip string) bool {
+	r.proofs.loadMergeInputs.Do(func() {
+		mainTree, err := r.read(ctx, "rev-parse", "--verify", r.mainTip+"^{tree}")
+		if err != nil {
+			return
+		}
+		objects, err := r.read(ctx, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+		if err == nil {
+			r.proofs.mainTree = strings.TrimSpace(mainTree)
+			r.proofs.alternates = strconv.Quote(strings.TrimSuffix(objects, "\n"))
+		}
+	})
+	if r.proofs.mainTree == "" {
 		return false
 	}
 	// merge-tree may write Git objects. Use disposable storage for its
@@ -196,11 +273,10 @@ func (r gitRepository) sameTreeAfterMerge(ctx context.Context, tip string) bool 
 		return false
 	}
 	defer os.RemoveAll(scratch)
-	alternates := strconv.Quote(strings.TrimSuffix(objects, "\n"))
 	cmd := gitCommand(ctx, r.path, "merge-tree", "--write-tree", "--no-messages", r.mainTip, tip)
-	cmd.Env = append(cmd.Env, "GIT_OBJECT_DIRECTORY="+scratch, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+alternates)
+	cmd.Env = append(cmd.Env, "GIT_OBJECT_DIRECTORY="+scratch, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+r.proofs.alternates)
 	out, err := gitOutput(cmd)
-	return err == nil && strings.TrimSpace(out) == strings.TrimSpace(mainTree)
+	return err == nil && strings.TrimSpace(out) == r.proofs.mainTree
 }
 
 type worktreeUse struct {
@@ -267,23 +343,44 @@ func (u worktreeUse) blocks(tree gitWorktree) string {
 }
 
 func (r gitRepository) defaultUnchanged(ctx context.Context) bool {
-	fresh, err := openGitRepository(ctx, r.path)
+	fresh, err := openGitRepositoryWithRemote(ctx, r.path, r.remote)
 	return err == nil && fresh.defaultRef == r.defaultRef && fresh.mainTip == r.mainTip
 }
 
-func checkWorktreePath(path string) error {
+func checkWorktreePath(path string) (exists bool, err error) {
 	stat, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil // Git can remove the stale registration.
+		return false, nil // Git can remove the stale registration.
 	}
 	if err != nil || !stat.IsDir() {
-		return errors.New("worktree path is not an accessible directory")
+		return false, errors.New("worktree path is not an accessible directory")
 	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil || resolved != path {
-		return errors.New("worktree path changed or uses a symlink")
+		return false, errors.New("worktree path changed or uses a symlink")
 	}
-	return nil
+	return true, nil
+}
+
+const worktreeIndexFlagsReason = "worktree has assume-unchanged or skip-worktree index entries"
+
+func hasWorktreeIndexFlags(ctx context.Context, path string) (bool, error) {
+	entries, err := gitOutput(gitCommand(ctx, path, "ls-files", "-v", "-z"))
+	if err != nil {
+		return false, fmt.Errorf("cannot inspect worktree index flags: %w", err)
+	}
+	// TODO: If these flags occur in worktrees we want to prune, consider
+	// checking the flagged paths directly for edits hidden from git status.
+	for entry := range strings.SplitSeq(entries, "\x00") {
+		if entry == "" {
+			continue
+		}
+		tag := entry[0]
+		if tag == 'S' || ('a' <= tag && tag <= 'z') {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (r gitRepository) removeWorktree(ctx context.Context, tree gitWorktree) error {
@@ -303,8 +400,18 @@ func (r gitRepository) removeWorktree(ctx context.Context, tree gitWorktree) err
 			if reason := use.blocks(fresh); reason != "" {
 				return gitSkip(reason)
 			}
-			if err := checkWorktreePath(tree.path); err != nil {
+			exists, err := checkWorktreePath(tree.path)
+			if err != nil {
 				return gitSkip(err.Error())
+			}
+			if exists {
+				flagged, err := hasWorktreeIndexFlags(ctx, tree.path)
+				if err != nil {
+					return err
+				}
+				if flagged {
+					return gitSkip(worktreeIndexFlagsReason)
+				}
 			}
 			return r.change(ctx, "worktree", "remove", "--", tree.path)
 		}

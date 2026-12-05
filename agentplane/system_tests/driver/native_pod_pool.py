@@ -8,7 +8,7 @@ from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.native_platform import NativePlatformClients
+from agentplane.system_tests.driver.native_platform import NativeSandboxClients
 from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 
@@ -50,7 +50,7 @@ def _require_healthy_pod(
 
 
 @asynccontextmanager
-async def shared_pod(cluster: Cluster, platform: NativePlatformClients) -> AsyncIterator[Borrow]:
+async def shared_pod(cluster: Cluster, platform: NativeSandboxClients) -> AsyncIterator[Borrow]:
     owned: environment_service_pb2.EnvironmentDescriptor | None = None
     async with AsyncExitStack() as resources:
 

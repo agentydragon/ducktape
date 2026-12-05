@@ -48,14 +48,13 @@ logical_modules:
     values:
       members:
         - {name: '', selector: {binding: {name: value, kind: variable_declarator}}}
-        - {selector: {reads_member: {member: field, object: value}}}
-        - {selector: {makes_decorate_call: {class: Value, member: field}}}
       source_matches:
         - match: const value = 1;
           bindings: [value, {local: value, name: ''}]
           note: selector audit
-      anonymous_statements:
         - match: register(value);
+          claim_statement: true
+          exact: true
           no_reentry_call: {callback_arguments: [0, 2]}
           comment: emitted statement
           note: statement audit

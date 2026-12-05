@@ -8,8 +8,10 @@ logical_modules:
         - selector:
             binding:
               name: "setLogger"
-      anonymous_statements:
-        - match: "setLogger(new Backend());"
+      source_matches:
+        - match: setLogger(new Backend());
+          claim_statement: true
+          exact: true
 import_order:
   main: ["mod_logger"]
 unassigned_mode:

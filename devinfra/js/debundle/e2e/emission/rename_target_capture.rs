@@ -5,8 +5,8 @@
 //! completeness: the pipeline rejects such a spec with a diagnostic
 //! instead of emitting a miscompiled body.
 
-use artifact::paths::path_from_module_path;
 use debundle_e2e_support::*;
+use paths::path_from_module_path;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const UNDEFINED_CAPTURE_SOURCE: &str = r#"const source_value = "A";

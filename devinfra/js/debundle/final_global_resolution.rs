@@ -16,9 +16,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use artifact::{ChunkBundle, FileRole, JsFileBody};
+use artifact::ChunkBundle;
 use graph_provenance::sha256;
 use js_ast::{GlobalUseElisions, ParsedGlobalUses};
+use js_chunk::{FileRole, JsFileBody};
 use serde::Serialize;
 use source_identity::{ChunkId, ChunkTable};
 use swc_common::{BytePos, GLOBALS, Globals, Mark, Span, SyntaxContext};

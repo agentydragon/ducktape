@@ -1,0 +1,305 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func fixtureClone(t *testing.T, source, remote string) string {
+	t.Helper()
+	clone := filepath.Join(canonicalTemp(t), "clone")
+	fixtureCloneAt(t, source, remote, clone)
+	return clone
+}
+
+func fixtureCloneAt(t *testing.T, source, remote, clone string) {
+	t.Helper()
+	fixtureGit(t, source, "clone", "--no-local", "--", source, clone)
+	fixtureGit(t, clone, "remote", "set-url", "origin", remote)
+	fixtureGit(t, clone, "config", "user.name", "workspace-gc Test")
+	fixtureGit(t, clone, "config", "user.email", "workspace-gc-test@example.invalid")
+}
+
+func assertClonePath(t *testing.T, path string, present bool) {
+	t.Helper()
+	_, err := os.Lstat(path)
+	if (present && err != nil) || (!present && !errors.Is(err, os.ErrNotExist)) {
+		t.Errorf("%q: expected present=%t, stat returned %v", path, present, err)
+	}
+}
+
+func TestForeignCloneCleanupCLI(t *testing.T) {
+	source := createGitRepository(t)
+	fixtureGit(t, source, "remote", "add", "origin", "https://github.example/acme/widgets")
+	remote := "git@github.example:acme/widgets.git"
+	safe := fixtureClone(t, source, remote)
+	fixtureGit(t, safe, "remote", "rename", "origin", "upstream")
+	linked := fixtureWorktree(t, safe, "landed")
+	nestedWorkspace := filepath.Join(linked, "vendor", "workspace")
+	if err := os.MkdirAll(nestedWorkspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dirty := fixtureClone(t, source, remote)
+	writeFixture(t, filepath.Join(dirty, "untracked"), []byte("uncommitted"))
+	unique := fixtureClone(t, source, remote)
+	fixtureGit(t, unique, "switch", "-c", "private")
+	writeFixture(t, filepath.Join(unique, "unique"), []byte("unlanded"))
+	fixtureGit(t, unique, "add", "unique")
+	fixtureGit(t, unique, "commit", "-m", "private work")
+	fixtureGit(t, unique, "switch", "devel")
+	stashed := fixtureClone(t, source, remote)
+	writeFixture(t, filepath.Join(stashed, "scratch"), []byte("local stash"))
+	fixtureGit(t, stashed, "stash", "--include-untracked")
+	unrelated := fixtureClone(t, source, "https://github.example/acme/unrelated")
+	outer := fixtureClone(t, source, remote)
+	writeFixture(t, filepath.Join(outer, ".git", "info", "exclude"), []byte("ignored/\n"))
+	inner := filepath.Join(outer, "ignored", "inner")
+	if err := os.Mkdir(filepath.Dir(inner), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fixtureCloneAt(t, source, "https://github.example/acme/nested-independent", inner)
+	writeFixture(t, filepath.Join(inner, "scratch"), []byte("do not delete through the enclosing clone"))
+
+	run := func(args ...string) (string, string) {
+		t.Helper()
+		plan := newCacheFixture(t)
+		t.Setenv("HOME", plan.outputRoot)
+		t.Setenv("XDG_STATE_HOME", filepath.Join(plan.outputRoot, "state"))
+		for _, workspace := range []string{nestedWorkspace, dirty, unique, stashed, unrelated, outer, inner, source} {
+			createBase(t, plan.outputRoot, workspace)
+		}
+		// A base under the opt-in clone may also be eligible under the
+		// normal /tmp rule. In either case its cache ref is releasable.
+		safeBase := createBase(t, plan.outputRoot, nestedWorkspace)
+		cacheEntry := createCacheEntry(t, plan, 1)
+		linkCacheEntry(t, safeBase.path, "cache", cacheEntry)
+		var output bytes.Buffer
+		cmd := newCommand()
+		cmd.SetOut(&output)
+		cmd.SetErr(&output)
+		cmd.SetArgs(append(args, "--repo", source, "--no-prs", "--bazel-output-user-root", plan.outputRoot))
+		if err := cmd.ExecuteContext(t.Context()); err != nil {
+			t.Fatalf("workspace-gc %v: %v\n%s", args, err, &output)
+		}
+		if !strings.Contains(output.String(), "Foreign clones 5/5 inspected · 1 eligible · 2 kept · 2 review") {
+			t.Fatalf("unexpected clone report: %s", &output)
+		}
+		return output.String(), cacheEntry
+	}
+
+	output, _ := run("all", "--delete-foreign-clones")
+	if !strings.Contains(output, "Use --prune --delete-foreign-clones") {
+		t.Fatalf("expected the preview to explain the opt-in: %s", output)
+	}
+	assertClonePath(t, safe, true)
+
+	output, _ = run("--prune")
+	if !strings.Contains(output, "Use --prune --delete-foreign-clones") {
+		t.Fatalf("expected ordinary prune to preserve clones: %s", output)
+	}
+	assertClonePath(t, safe, true)
+	assertClonePath(t, linked, true)
+
+	output, cacheEntry := run("all", "--prune", "--delete-foreign-clones")
+	if !strings.Contains(output, "Foreign clones 5/5 inspected · 1 eligible · 2 kept · 2 review · 1 removed · 0 skipped · 0 failed") {
+		t.Fatalf("expected one clone removal: %s", output)
+	}
+	assertClonePath(t, safe, false)
+	assertClonePath(t, linked, false)
+	for _, path := range []string{source, dirty, unique, stashed, unrelated, outer, inner} {
+		assertClonePath(t, path, true)
+	}
+	assertCacheEntry(t, cacheEntry, false)
+}
+
+func TestForeignCloneDeletionWaitsOnlyForItsOwnPRs(t *testing.T) {
+	source := createGitRepository(t)
+	remote := "https://github.example/acme/widgets"
+	fixtureGit(t, source, "remote", "add", "origin", remote)
+	parent := canonicalTemp(t)
+	slow := filepath.Join(parent, "slow")
+	ready := filepath.Join(parent, "ready")
+	fixtureCloneAt(t, source, remote, slow)
+	fixtureCloneAt(t, source, remote, ready)
+	fixtureGit(t, slow, "branch", "slow")
+	fixtureGit(t, ready, "branch", "ready")
+
+	bazel := newCacheFixture(t)
+	bases := make(chan baseFinding, 2)
+	for _, clone := range []string{slow, ready} {
+		base := createBase(t, bazel.outputRoot, clone)
+		bases <- inspectBase(base, hostState{})
+	}
+	close(bases)
+
+	const defaultRef = "refs/heads/devel"
+	var defaultQueries atomic.Int64
+	slowStarted, releaseSlow := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	events := startGitCleanup(ctx, gitPlan{
+		path: source, cloneBases: bases, deleteForeignClones: true,
+		lookup: func(ctx context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
+			if slices.Contains(refs, defaultRef) {
+				defaultQueries.Add(1)
+				batches <- pullRequestBatch{refs: []string{defaultRef}}
+			}
+			if slices.Contains(refs, "refs/heads/slow") {
+				close(slowStarted)
+				select {
+				case <-releaseSlow:
+				case <-ctx.Done():
+					return
+				}
+				batches <- pullRequestBatch{refs: []string{"refs/heads/slow"}, prs: map[string][]pullRequest{
+					"refs/heads/slow": {{Number: 17, State: "OPEN"}},
+				}}
+			}
+			if slices.Contains(refs, "refs/heads/ready") {
+				select {
+				case <-slowStarted:
+				case <-ctx.Done():
+					return
+				}
+				batches <- pullRequestBatch{refs: []string{"refs/heads/ready"}}
+			}
+		},
+	})
+	defer func() {
+		cancel()
+		close(releaseSlow)
+		for range events {
+		}
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatal("clone deletion stalled behind an unrelated PR")
+		case event, ok := <-events:
+			if !ok {
+				t.Fatal("cleanup finished without deleting the ready clone")
+			}
+			if result, ok := event.(gitOutcome); ok && result.item == ready {
+				if result.status != removed {
+					t.Fatalf("expected ready clone to be removed, got %+v", result)
+				}
+				assertClonePath(t, slow, true)
+				assertClonePath(t, ready, false)
+				if queries := defaultQueries.Load(); queries != 1 {
+					t.Fatalf("expected both clones to share one PR lookup for %s, got %d", defaultRef, queries)
+				}
+				return
+			}
+		}
+	}
+}
+
+func TestForeignCloneRevalidatesBeforeRemovingIt(t *testing.T) {
+	path := createGitRepository(t)
+	remote := "https://github.example/acme/widgets"
+	fixtureGit(t, path, "remote", "add", "origin", remote)
+	root := fixtureClone(t, path, remote)
+	source, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trees, err := source.worktrees(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
+	item, err := clone.snapshot(t.Context(), trees)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict, reason := inspectForeignClone(t.Context(), source, item, nil, nil); verdict != candidate {
+		t.Fatalf("expected a clean landed clone, got %s: %s", verdict, reason)
+	}
+
+	untracked := filepath.Join(root, "new-work")
+	writeFixture(t, untracked, []byte("keep"))
+	var skip gitSkip
+	if err := clone.remove(t.Context(), source, item, nil); !errors.As(err, &skip) || !strings.Contains(skip.Error(), "uncommitted changes") {
+		t.Fatalf("expected the newly dirty clone to be skipped, got %v", err)
+	}
+	assertClonePath(t, untracked, true)
+}
+
+func TestForeignCloneKeepsDetachedTipInMissingWorktree(t *testing.T) {
+	path := createGitRepository(t)
+	remote := "https://github.example/acme/widgets"
+	fixtureGit(t, path, "remote", "add", "origin", remote)
+	root := fixtureClone(t, path, remote)
+	linked := fixtureWorktree(t, root, "landed")
+	fixtureGit(t, linked, "switch", "--detach")
+	writeFixture(t, filepath.Join(linked, "unique"), []byte("detached work"))
+	fixtureGit(t, linked, "add", "unique")
+	fixtureGit(t, linked, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "detached work")
+	if err := os.Rename(linked, linked+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	source, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trees, err := source.worktrees(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
+	item, err := clone.snapshot(t.Context(), trees)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict, reason := inspectForeignClone(t.Context(), source, item, nil, nil); verdict != review || !strings.Contains(reason, linked) {
+		t.Fatalf("missing checkout with detached work should require review, got %s: %s", verdict, reason)
+	}
+}
+
+func TestForeignCloneRemovalReleasesWaitingBaseAndCache(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	plan := newCacheFixture(t)
+	workspace := filepath.Join(plan.outputRoot, "removed-clone")
+	base := createBase(t, plan.outputRoot, workspace)
+	entry := createCacheEntry(t, plan, 1)
+	linkCacheEntry(t, base.path, "cache", entry)
+
+	provenance := make(chan baseFinding, 1)
+	events := make(chan any)
+	go func() {
+		defer close(events)
+		select {
+		case finding := <-provenance:
+			events <- gitRemovedCloneWorkspace(finding.workspace)
+		case <-ctx.Done():
+		}
+	}()
+	operations := baseOperations{
+		inspect: func(location baseLocation) baseFinding {
+			finding := inspectBase(location, hostState{})
+			finding.verdict, finding.waitsForWorkspace = keep, true
+			return finding
+		},
+		remove: func(ctx context.Context, finding baseFinding) removalResult {
+			return removeBase(ctx, finding, absentHost)
+		},
+	}
+	report := newReport(io.Discard, io.Discard, true, false, false, []baseLocation{base})
+	if err := runCleanup(ctx, []baseLocation{base}, 1, true, operations, report, events, &plan, provenance); err != nil {
+		t.Fatal(err)
+	}
+	if report.removals[removed] != 1 || report.rows[repoCacheEntries].removals[removed] != 1 {
+		t.Fatalf("expected the clone event to release the base and cache, got %v and %v", report.removals, report.rows[repoCacheEntries])
+	}
+	assertCacheEntry(t, entry, false)
+}

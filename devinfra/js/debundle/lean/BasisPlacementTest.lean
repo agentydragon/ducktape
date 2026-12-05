@@ -65,7 +65,7 @@ private def draw (basis : Addr) (fails : Bool) : M World.probe Json := do
 
 private def observe (p : Program) (basis : Addr) : List Json :=
   [false, true].map fun fails =>
-    match runProgram World.probe 256 p with
+    match runProgram World.probe [] 256 p with
     | .ok () ready =>
       match draw basis fails ready with
       | .ok report _ => report

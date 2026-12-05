@@ -384,11 +384,24 @@ unchanged, including any opaque compaction, and preserves the full transcript. T
 omit incompatible reasoning, as documented in
 [OpenAI's Responses reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests).
 
+The top-level `context_compatibility_groups` map names lists of route IDs from `models`.
+Each route can appear at most once across the lists. Membership declares that each
+model can consume the context windows produced by every other member, including retained
+reasoning, tool calls and results, and compaction. All members must use one API shape.
+Responses Lite and Standard count as distinct shapes. The sampler rejects a mixed group at startup.
+
+Chat Completions, Responses and Anthropic Messages support switching between group members in a settled Session.
+Both routes must share their connection, exec encoding and dialect or chat compaction settings.
+For Responses and Anthropic Messages, each recorded sampling and compaction request must also match the endpoint and
+history projection and come from a compatible provider model. The ChatGPT subscription policy
+above also recognizes historical subscription models. The switch requires no active or queued work.
+A subsequent input uses the replacement model and the existing conversation window.
+
 A removed Chat Completions route can still be replaced by another Chat Completions route in an idle,
 settled Session. The sampler replays the retained messages and tool calls. Other route changes
 require the original continuation contract. The sampler declines incompatible switches with
 `FAILED_PRECONDITION`.
-Anthropic also requires the same request options to preserve signed continuation. Route contracts must remain fixed
+Anthropic requires matching Messages options and replays signed thinking and compaction blocks with the original system prompt and tools. The provider can omit unreadable thinking for the current turn. See [preserved thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking). Route contracts must remain fixed
 for retained Sessions; changing a contract requires a new route ID. Model changes require the
 target to allow the current effort; effort changes must be allowed by the current model.
 Admission validates the projected model and effort after earlier queued commands under the

@@ -11,11 +11,11 @@ use crate::imports::{
 };
 use analysis::ImportedSourceTarget;
 use anyhow::{Context, Result, bail};
-use artifact::paths::{
+use js_ast::{import_decl_module_item, is_dotted_import_meta_property, set_str_value, str_value};
+use paths::{
     is_path_specifier, join_module_path, module_path_dirname, normalize_relative_module_specifier,
     relative_module_specifier,
 };
-use js_ast::{import_decl_module_item, is_dotted_import_meta_property, set_str_value, str_value};
 use selector_ownership::source_ast::{RuntimeImportFacts, RuntimeImportInfo, RuntimeImportKind};
 use std::collections::BTreeMap;
 use swc_ecma_ast::*;

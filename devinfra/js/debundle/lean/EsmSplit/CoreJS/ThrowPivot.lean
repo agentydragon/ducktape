@@ -18,7 +18,7 @@ theorem isolated_rows {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit} (safe : Isolat
     t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
   obtain ⟨_, frame⟩ := isolatedFrame (w := W) hq n safe
   obtain ⟨v, hv, rfl⟩ := runUnit_ok run
-  have keeps := frame.preserves { s with region := u.id + 1 } (CoreJS.LinkedBehavior.Access.withRegion access _) safe.1
+  have keeps := frame.preserves { s with region := u.id + 1 } (CoreJS.LinkedBehavior.Access.withRegion access _) ⟨safe.1, trivial⟩
   rw [hv] at keeps
   exact ⟨keeps.heap, keeps.cells⟩
 
@@ -70,7 +70,7 @@ theorem isolated_throw {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit} (safe : Isola
     {s t : State W} {v : Val} (access : Access [] (Outside q) s)
     (run : unitStep n u s = .throw v t) : Access [] (Outside q) t ∧ SafeVal (Outside q) v := by
   obtain ⟨_, frame⟩ := isolatedFrame (w := W) hq n safe
-  have hp := frame.accessible _ (Access.withRegion access (u.id + 1)) safe.1
+  have hp := frame.accessible _ (Access.withRegion access (u.id + 1)) ⟨safe.1, trivial⟩
   unfold unitStep runUnit at run
   rw [inRegion_result] at run
   cases h : execStmt n u.env u.stmt { s with region := u.id + 1 } with
@@ -250,15 +250,15 @@ def completionChecked (intrinsics : List StableIntrinsic) (ready : State World.p
 theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : State World.probe}
     {reads : List Addr} {pivot : LinkedUnit}
     (h : completionChecked intrinsics ready reads pivot = true) :
-    ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n, bound ≤ n →
-      ∀ t : State w, PivotReady (linkState w ready) pivot reads t →
+    ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n, bound ≤ n →
+      ∀ t : State w, PivotReady (linkState w display ready) pivot reads t →
         ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u := by
   unfold completionChecked at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨heapRow, cellRow⟩, h⟩ := h
-  have sized : ∀ {w} (t : State w), PivotReady (linkState w ready) pivot reads t →
+  have sized : ∀ {w display} (t : State w), PivotReady (linkState w display ready) pivot reads t →
       Sized { t with region := pivot.id + 1 } := by
-    intro w t ht
+    intro w display t ht
     obtain ⟨_, heap, cells, _⟩ := ht
     exact ⟨by simpa [heap, linkState] using heapRow, by simpa [cells, linkState] using cellRow⟩
   split at h
@@ -266,7 +266,7 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
     simp only [Bool.and_eq_true, Bool.or_eq_true] at h
     obtain ⟨decl, total | found⟩ := h
     · obtain ⟨⟨⟨hr, ha⟩, readsOk⟩, keysOk⟩ := total
-      refine ⟨e.need + 1, fun w hw n hn t ht => ?_⟩
+      refine ⟨e.need + 1, fun w hw display n hn t ht => ?_⟩
       have initialized : Initialized { t with region := pivot.id + 1 } pivot.env e.readsNow := by
         intro z hz
         have found := List.all_eq_true.mp readsOk z hz
@@ -285,9 +285,9 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
               simp only [hc, Option.any_some] at init
               obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp init
               refine ⟨c, b, v, rfl, ?_, hv⟩
-              have rows : t.cells[c.region]? = (linkState w ready).cells[c.region]? := by
+              have rows : t.cells[c.region]? = (linkState w display ready).cells[c.region]? := by
                 rw [own]; exact ht.2.2.1
-              exact (cellAt_of_rows (s := linkState w ready) rows).trans hc
+              exact (cellAt_of_rows (s := linkState w display ready) rows).trans hc
       have keyed : Keyed { t with region := pivot.id + 1 } pivot.env e.keyReads := by
         intro z hz
         have found := List.all_eq_true.mp keysOk z hz
@@ -309,9 +309,9 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
               | some v =>
                 simp only [hv, Option.any_some] at key
                 refine ⟨c, b, v, rfl, ?_, hv, key⟩
-                have rows : t.cells[c.region]? = (linkState w ready).cells[c.region]? := by
+                have rows : t.cells[c.region]? = (linkState w display ready).cells[c.region]? := by
                   rw [own]; exact ht.2.2.1
-                exact (cellAt_of_rows (s := linkState w ready) rows).trans hc
+                exact (cellAt_of_rows (s := linkState w display ready) rows).trans hc
       obtain ⟨f, u, run, _⟩ := decl_completes (kind := kind) (x := x) hr ha hn pivot.env _
         (sized t ht) initialized keyed
         (declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1)
@@ -319,7 +319,7 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
       exact ⟨f, u, run⟩
     · obtain ⟨⟨evaluate⟩⟩ := Option.isSome_iff_exists.mp found
       obtain ⟨bound, eventually⟩ := evaluate.2
-      refine ⟨bound + 1, fun w hw n hn t ht => ?_⟩
+      refine ⟨bound + 1, fun w hw display n hn t ht => ?_⟩
       obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
       obtain ⟨a, hl, writable⟩ :=
         declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1
@@ -345,7 +345,7 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
   · rename_i code decls funs free fns hs
     simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
     obtain ⟨lengths, declsOk⟩ := h
-    refine ⟨1, fun w hw n hn t ht => ?_⟩
+    refine ⟨1, fun w hw display n hn t ht => ?_⟩
     obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
     obtain ⟨u, run, _⟩ := initClosures_completes code (opaqueCells pivot.env decls funs free)
       pivot.env decls fns (funs.length + 1) { t with region := pivot.id + 1 } lengths (sized t ht)
@@ -359,12 +359,12 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
       M.bind_apply, run]
     rfl
   · rename_i hs
-    refine ⟨1, fun w hw n hn t ht => ?_⟩
+    refine ⟨1, fun w hw display n hn t ht => ?_⟩
     obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
     rw [hs]
     exact ⟨.normal, _, rfl⟩
   · rename_i hs
-    refine ⟨1, fun w hw n hn t ht => ?_⟩
+    refine ⟨1, fun w hw display n hn t ht => ?_⟩
     obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
     rw [hs]
     exact ⟨.normal, _, rfl⟩
@@ -455,41 +455,41 @@ theorem throwsAt_put_isolated {q n : Nat} (hq : q ≠ 0) {us : List LinkedUnit}
 above some bound with the same uncaught exceptions. -/
 def RunsAgree (intrinsics : List StableIntrinsic) (ready : State World.probe)
     (a b : List LinkedUnit) : Prop :=
-  (∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n (final : State w),
-    runUnits n a (linkState w ready) = .ok () final ↔ runUnits n b (linkState w ready) = .ok () final) ∧
-  ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n, bound ≤ n →
+  (∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n (final : State w),
+    runUnits n a (linkState w display ready) = .ok () final ↔ runUnits n b (linkState w display ready) = .ok () final) ∧
+  ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n, bound ≤ n →
     ∀ v out (world : Host w) view,
-    ThrowsAt n a (linkState w ready) v out world view ↔
-      ThrowsAt n b (linkState w ready) v out world view
+    ThrowsAt n a (linkState w display ready) v out world view ↔
+      ThrowsAt n b (linkState w display ready) v out world view
 
 theorem RunsAgree.refl (intrinsics : List StableIntrinsic) (ready : State World.probe)
     (a : List LinkedUnit) : RunsAgree intrinsics ready a a :=
-  ⟨fun _ _ _ _ => Iff.rfl, 0, fun _ _ _ _ _ _ _ _ => Iff.rfl⟩
+  ⟨fun _ _ _ _ _ => Iff.rfl, 0, fun _ _ _ _ _ _ _ _ _ => Iff.rfl⟩
 
 theorem RunsAgree.trans {intrinsics : List StableIntrinsic} {ready : State World.probe}
     {a b c : List LinkedUnit} (ab : RunsAgree intrinsics ready a b)
     (bc : RunsAgree intrinsics ready b c) : RunsAgree intrinsics ready a c := by
   obtain ⟨okAB, boundAB, throwAB⟩ := ab
   obtain ⟨okBC, boundBC, throwBC⟩ := bc
-  refine ⟨fun w hw n final => (okAB w hw n final).trans (okBC w hw n final), max boundAB boundBC,
-    fun w hw n hn v out world view => ?_⟩
-  exact (throwAB w hw n (by omega) v out world view).trans
-    (throwBC w hw n (by omega) v out world view)
+  refine ⟨fun w hw display n final => (okAB w hw display n final).trans (okBC w hw display n final), max boundAB boundBC,
+    fun w hw display n hn v out world view => ?_⟩
+  exact (throwAB w hw display n (by omega) v out world view).trans
+    (throwBC w hw display n (by omega) v out world view)
 
 theorem RunsAgree.symm {intrinsics : List StableIntrinsic} {ready : State World.probe}
     {a b : List LinkedUnit} (ab : RunsAgree intrinsics ready a b) : RunsAgree intrinsics ready b a := by
   obtain ⟨ok, bound, thrown⟩ := ab
-  exact ⟨fun w hw n final => (ok w hw n final).symm,
-    bound, fun w hw n hn v out world view => (thrown w hw n hn v out world view).symm⟩
+  exact ⟨fun w hw display n final => (ok w hw display n final).symm,
+    bound, fun w hw display n hn v out world view => (thrown w hw display n hn v out world view).symm⟩
 
 /-- Equal runs at every bound agree on every outcome. -/
 theorem RunsAgree.of_runs {intrinsics : List StableIntrinsic} {ready : State World.probe}
     {a b : List LinkedUnit}
-    (runs : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
-      runUnits n a (linkState w ready) = runUnits n b (linkState w ready)) :
+    (runs : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ display n,
+      runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)) :
     RunsAgree intrinsics ready a b :=
-  ⟨fun w hw n final => by rw [runs w hw n], 0, fun w hw n _ v out world view => by
-    simp only [ThrowsAt, runs w hw n]⟩
+  ⟨fun w hw display n final => by rw [runs w hw display n], 0, fun w hw display n _ v out world view => by
+    simp only [ThrowsAt, runs w hw display n]⟩
 
 /-- Two segments with the same normal completions, neither of which throws
 after `pre`, end the same runs with the same uncaught exceptions. -/

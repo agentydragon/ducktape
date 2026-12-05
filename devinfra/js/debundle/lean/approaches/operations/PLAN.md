@@ -229,13 +229,9 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
       units), as a batch or one at a time; the batch is refused at the same
       roots, so the gap is not an artifact of sequential checking. These
       counts predate `--host-profile` (#21986):
-  - `constants`: unit 2027 may throw ahead of units it follows. With the
-    pre-filter (`throwingAdvance?`) removed, the linked pivot check refuses
-    it too (`not a local allocating declaration`). The owner holds
-    `SHIFT_LOCKING_ANGLE = Math.PI / 12`, which the replay accepted under the
-    `Math.PI@1` stable-intrinsic premise, which `--host-profile browser-page`
-    now passes to this route too. Unit 2027's source is not yet confirmed to
-    be that declaration.
+  - `constants`: with `--host-profile browser-page` and #22059, the linked
+    pivot check refuses it at a region exposure of unit 2097
+    ([stable member reads](plans/stable_member_reads.md)).
   - `utils` and the math owners: unit 2211 has access to the moved region
     of unit 2216. Recording pivots as `pivotHints` does for ordered plans
     did not change it.

@@ -19,14 +19,14 @@ namespace CoreJS.LinkedBehavior
 
 variable {w : World}
 
-/-- A state with the CoreJS data from `s` and the initial world state of `target`. -/
-def replaceWorld (target : World) {source : World} (s : State source) : State target where
+/-- A state with the CoreJS data from `s`, the initial world state of `target`, and presentation `display`. -/
+def replaceWorld (target : World) (display : Display) {source : World} (s : State source) : State target where
   heap := s.heap
   cells := s.cells
   region := s.region
   out := s.out
   world := { state := target.init, handed := s.world.handed }
-  display := s.display
+  display
 
 /-- Statements that are installed by linking and do no work when their unit
 is reached in the evaluation schedule. Their function bodies may contain
@@ -391,8 +391,8 @@ private def finishHoistedState (units : List LinkedUnit) (s : State w) : State w
 
 private theorem replaceWorld_finishHoisted (target : World) (units : List LinkedUnit)
     (s : State w) :
-    replaceWorld target (finishHoistedState units s) =
-      finishHoistedState units (replaceWorld target s) := by
+    replaceWorld target display (finishHoistedState units s) =
+      finishHoistedState units (replaceWorld target display s) := by
   cases units <;> rfl
 
 private theorem runUnits_hoisted (fuel : Nat) (units : List LinkedUnit)
@@ -416,29 +416,31 @@ private theorem runUnits_hoisted (fuel : Nat) (units : List LinkedUnit)
       simp only [runUnits, M.bind_apply, step]
       simp [ih restHoisted, finishHoistedState] <;> rfl
 
-private def transportResult {source : World} {α : Type} (target : World) :
+private def transportResult {source : World} {α : Type} (target : World) (display : Display) :
     Res source α → Res target α
-  | .ok a s => .ok a (replaceWorld target s)
-  | .throw v s => .throw v (replaceWorld target s)
-  | .unknown why s => .unknown why (replaceWorld target s)
+  | .ok a s => .ok a (replaceWorld target display s)
+  | .throw v s => .throw v (replaceWorld target display s)
+  | .unknown why s => .unknown why (replaceWorld target display s)
   | .fuel => .fuel
 
+/-- `n` in `target` under any presentation does what `m` did in `source`. The replayed operations never read
+the presentation. -/
 private def ReplayEquivalent {source target : World} {α : Type} (m : M source α) (n : M target α) :
     Prop :=
-  ∀ s, n (replaceWorld target s) = transportResult target (m s)
+  ∀ display s, n (replaceWorld target display s) = transportResult target display (m s)
 
 private theorem replay_pure {source target : World} {α : Type} (a : α) :
     ReplayEquivalent (pure a : M source α) (pure a : M target α) := by
-  intro s
+  intro display s
   rfl
 
 private theorem replay_bind {source target : World} {α β : Type} {m : M source α} {n : M target α}
     {f : α → M source β} {g : α → M target β} (hm : ReplayEquivalent m n)
     (hf : ∀ a, ReplayEquivalent (f a) (g a)) : ReplayEquivalent (m >>= f) (n >>= g) := by
-  intro s
-  simp only [M.bind_apply, hm s]
+  intro display s
+  simp only [M.bind_apply, hm display s]
   cases m s with
-  | ok a next => exact hf a next
+  | ok a next => exact hf a display next
   | throw value next => rfl
   | unknown why next => rfl
   | fuel => rfl
@@ -452,20 +454,20 @@ private theorem replay_map {source target : World} {α β : Type} (f : α → β
 
 private theorem replay_modify {source target : World} {f : State source → State source}
     {g : State target → State target}
-    (commutes : ∀ s, g (replaceWorld target s) = replaceWorld target (f s)) :
+    (commutes : ∀ display s, g (replaceWorld target display s) = replaceWorld target display (f s)) :
     ReplayEquivalent (modifyState f) (modifyState g) := by
-  intro s
+  intro display s
   simp [modifyState, transportResult, commutes]
 
 private theorem replay_region {source : World} (target : World) (id : Nat) (s : State source) :
-    { replaceWorld target s with region := id + 1 } =
-      replaceWorld target { s with region := id + 1 } :=
+    { replaceWorld target display s with region := id + 1 } =
+      replaceWorld target display { s with region := id + 1 } :=
   rfl
 
 private theorem replay_inRegion {source target : World} {α : Type} {m : M source α} {n : M target α}
     (id : Nat) (h : ReplayEquivalent m n) : ReplayEquivalent (inRegion id m) (inRegion id n) := by
   unfold inRegion
-  apply replay_bind (replay_modify (fun s => replay_region target id s))
+  apply replay_bind (replay_modify (fun _ s => replay_region target id s))
   intro _
   apply replay_bind h
   intro a
@@ -473,29 +475,29 @@ private theorem replay_inRegion {source target : World} {α : Type} {m : M sourc
     replay_bind
       (replay_modify
         (by
-          intro s; rfl))
+          intro display s; rfl))
   intro _
   exact replay_pure a
 
 private theorem replay_outOfFuel {source target : World} {α : Type} :
     ReplayEquivalent (outOfFuel : M source α) (outOfFuel : M target α) := by
-  intro _
+  intro _ _
   rfl
 
 private theorem replay_setCell {source target : World} (addr : Addr) (value : Val) :
     ReplayEquivalent (setCell addr value : M source Unit) (setCell addr value : M target Unit) := by
-  intro s
+  intro display s
   simp [setCell, transportResult, replaceWorld]
 
 private theorem replay_unknown {source target : World} {α : Type} (why : String) :
     ReplayEquivalent (unknown why : M source α) (unknown why : M target α) := by
-  intro _
+  intro _ _
   rfl
 
 private theorem replay_throwErr {source target : World} {α : Type} (kind : ErrorKind)
     (msg : String) :
     ReplayEquivalent (throwErr kind msg : M source α) (throwErr kind msg : M target α) := by
-  intro _
+  intro _ _
   rfl
 
 private theorem replay_lift {source target : World} {α : Type} (result : Except Abort α) :
@@ -509,7 +511,7 @@ private theorem replay_lift {source target : World} {α : Type} (result : Except
 
 private theorem replay_alloc {source target : World} (obj : Obj) :
     ReplayEquivalent (alloc obj : M source Addr) (alloc obj : M target Addr) := by
-  intro s
+  intro display s
   simp only [alloc]
   cases h : s.heap[s.region]? with
   | none => simp [h, transportResult, replaceWorld]
@@ -517,12 +519,12 @@ private theorem replay_alloc {source target : World} (obj : Obj) :
 
 private theorem replay_modifyObj {source target : World} (addr : Addr) (f : Obj → Obj) :
     ReplayEquivalent (modifyObj addr f : M source Unit) (modifyObj addr f : M target Unit) := by
-  intro s
+  intro display s
   simp [modifyObj, transportResult, replaceWorld]
 
 private theorem replay_newCell {source target : World} (binding : Binding) :
     ReplayEquivalent (newCell binding : M source Addr) (newCell binding : M target Addr) := by
-  intro s
+  intro display s
   simp only [newCell]
   cases h : s.cells[s.region]? with
   | none => simp [h, transportResult, replaceWorld]
@@ -530,9 +532,9 @@ private theorem replay_newCell {source target : World} (binding : Binding) :
 
 private theorem replay_getObj {source target : World} (addr : Addr) :
     ReplayEquivalent (getObj addr : M source Obj) (getObj addr : M target Obj) := by
-  intro s
+  intro display s
   unfold getObj
-  have sameObj : (replaceWorld target s).objAt addr = s.objAt addr := rfl
+  have sameObj : (replaceWorld target display s).objAt addr = s.objAt addr := rfl
   rw [sameObj]
   cases s.objAt addr <;> simp [transportResult, replaceWorld]
 
@@ -568,8 +570,8 @@ private theorem replay_selfScope {source target : World} (env : Env) (self : Boo
 private theorem replay_readVar_bound {source target : World} (env : Env) (name : Name) (addr : Addr)
     (bound : env.vars.lookup name = some addr) :
     ReplayEquivalent (readVar env name : M source Val) (readVar env name : M target Val) := by
-  intro s
-  have sameCell : (replaceWorld target s).cellAt addr = s.cellAt addr := rfl
+  intro display s
+  have sameCell : (replaceWorld target display s).cellAt addr = s.cellAt addr := rfl
   simp only [readVar, bound, getState, M.bind_apply]
   rw [sameCell]
   cases s.cellAt addr with
@@ -592,14 +594,14 @@ private theorem replay_initVar {source target : World} (env : Env) (name : Name)
 private theorem replay_writeVar {source target : World} (env : Env) (name : Name) (value : Val) :
     ReplayEquivalent (writeVar env name value : M source Unit)
       (writeVar env name value : M target Unit) := by
-  intro s
+  intro display s
   change
-    writeVar env name value (replaceWorld target s) =
-      transportResult target (writeVar env name value s)
+    writeVar env name value (replaceWorld target display s) =
+      transportResult target display (writeVar env name value s)
   cases h : env.vars.lookup name with
   | none => simp [writeVar, h, throwErr, throwVal, transportResult]
   | some addr =>
-    have mappedCell : (replaceWorld target s).cellAt addr = s.cellAt addr := rfl
+    have mappedCell : (replaceWorld target display s).cellAt addr = s.cellAt addr := rfl
     simp only [writeVar, h, getState, M.bind_apply]
     cases hc : s.cellAt addr with
     | none =>
@@ -619,7 +621,7 @@ private theorem replay_writeVar {source target : World} (env : Env) (name : Name
             rfl
           | true =>
             rw [mappedCell, hc]
-            exact replay_setCell addr value s
+            exact replay_setCell addr value display s
 
 private theorem replay_addPrototype {source target : World} (addr : Addr) (kind : FuncKind) :
     ReplayEquivalent (addPrototype addr kind : M source Unit)
@@ -764,7 +766,7 @@ private theorem replay_createData {source target : World} (addr : Addr) (key : P
 private theorem replay_toKey_string {source target : World} (name : JSString) :
     ReplayEquivalent (toKey (.str name) : M source PropertyKey)
       (toKey (.str name) : M target PropertyKey) := by
-  intro _
+  intro _ _
   cases name <;> rfl
 
 private theorem NamesResolved.get {env : Env} {names : List Name} {name : Name}
@@ -817,6 +819,18 @@ private theorem replay_literalArithmetic {source target : World} :
       intro rightValue
       exact replay_lift (binop op leftValue rightValue)
     | _ => simp only [Expr.literalArithmetic, Bool.false_eq_true] at literal
+
+/-- `undefined` costs one step; the literal is replayed at the remaining fuel. -/
+private theorem replay_padded {source target : World} (fuel : Nat) (env : Env) (e : Expr)
+    (h : e.padded = true)
+    (literal : ∀ b, b.isLiteral = true →
+      ReplayEquivalent (evalExpr fuel env b : M source Val) (evalExpr fuel env b : M target Val)) :
+    ReplayEquivalent (evalExpr (fuel + 1) env e : M source Val)
+      (evalExpr (fuel + 1) env e : M target Val) := by
+  obtain ⟨b, rfl, isLiteral⟩ := Expr.padded_iff h
+  cases fuel with
+  | zero => exact replay_outOfFuel
+  | succ => exact literal b isLiteral
 
 private theorem replay_allocOnly {source target : World} :
     ∀ (fuel : Nat),
@@ -879,6 +893,10 @@ private theorem replay_allocOnly {source target : World} :
         have literal : (Expr.binary op left right).literalArithmetic = true := by
           simpa [Expr.allocOnly] using allocOnly
         exact replay_literalArithmetic (fuel + 1) env (.binary op left right) literal
+      | seq first second =>
+        refine replay_padded fuel env _ (by simpa [Expr.allocOnly] using allocOnly) fun b literal => ?_
+        cases b <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
+        all_goals exact ihExpr env _ rfl trivial trivial
       | unary op operand =>
         simp only [Expr.allocOnly, Bool.and_eq_true] at allocOnly
         have noClassOperand : noClassExpr operand := by simpa [noClassExpr] using noClass
@@ -889,7 +907,7 @@ private theorem replay_allocOnly {source target : World} :
         apply replay_bind (ihExpr env operand allocOnly.2 noClassOperand resolvedOperand)
         intro value
         have same :
-          unop (initialState source 0) op value = unop (initialState target 0) op value := by
+          unop (initialState source 0 []) op value = unop (initialState target 0 []) op value := by
           rcases localUnaryOperand_ops allocOnly.1 with h | h | h <;> cases h <;> simp [unop]
         rw [same]
         exact replay_lift _
@@ -1017,12 +1035,13 @@ private structure ReplaySuccess {source : World} {α : Type} (m : (w : World) �
   value : α
   next : State source
   run : m source s = .ok value next
-  replay : ∀ target, m target (replaceWorld target s) = .ok value (replaceWorld target next)
+  replay :
+    ∀ target display, m target (replaceWorld target display s) = .ok value (replaceWorld target display next)
 
 private def replaySuccessOfPure {source : World} {α : Type} (value : α) (s : State source) :
     ReplaySuccess (fun w => (pure value : M w α)) s :=
   ⟨value, s, rfl, by
-    intro target; rfl⟩
+    intro _ _; rfl⟩
 
 private def replaySuccessBind {source : World} {α β : Type} {m : (w : World) → M w α}
     {f : (w : World) → α → M w β} {s : State source} (first : ReplaySuccess m s)
@@ -1033,8 +1052,8 @@ private def replaySuccessBind {source : World} {α β : Type} {m : (w : World) �
   next := second.next
   run := by simp only [M.bind_apply, first.run, second.run]
   replay := by
-    intro target
-    simp only [M.bind_apply, first.replay target, second.replay target]
+    intro target display
+    simp only [M.bind_apply, first.replay target display, second.replay target display]
 
 private def replaySuccessOfEquivalent {source : World} {α : Type} (m : (w : World) → M w α)
     (s : State source) (same : ∀ target, ReplayEquivalent (m source) (m target)) :
@@ -1046,8 +1065,8 @@ private def replaySuccessOfEquivalent {source : World} {α : Type} (m : (w : Wor
         next := next
         run := h
         replay := by
-          intro target
-          rw [same target s, h]
+          intro target display
+          rw [same target display s, h]
           rfl }
   | .throw .. | .unknown .. | .fuel => none
 
@@ -1141,9 +1160,9 @@ private theorem replay_instanceClass {source target : World} (fuel : Nat) (env :
 
 /-- A singleton schedule can prove that the actual class declaration completes
 without entering any stored initializer, in every world at the chosen fuel. -/
-def checkInstanceClassCreation {p : Program} (linked : CheckedLink p World.probe) (fuel : Nat) :
+def checkInstanceClassCreation {p : Program} (linked : CheckedLink p World.probe []) (fuel : Nat) :
     Option ((final : State World.probe) ×
-      PLift (∀ w, runProgram w fuel p = .ok () (replaceWorld w final))) := do
+      PLift (∀ w display, runProgram w display fuel p = .ok () (replaceWorld w display final))) := do
   match schedule : unitsOf linked.linked with
   | [(id, .decl .let_ name (.cls className self ctor ms), env)] =>
     if plain : instanceMembers ms = true then
@@ -1164,11 +1183,11 @@ def checkInstanceClassCreation {p : Program} (linked : CheckedLink p World.probe
               exact replay_pure Flow.normal
           intro _
           exact replay_pure ())
-      return ⟨normal.next, ⟨fun w => by
-        rw [run_after_link fuel (linked.forWorld w)]
-        change runUnits fuel (unitsOf linked.linked) (replaceWorld w linked.ready) = _
+      return ⟨normal.next, ⟨fun w display => by
+        rw [run_after_link fuel (linked.forWorld w display)]
+        change runUnits fuel (unitsOf linked.linked) (replaceWorld w display linked.ready) = _
         rw [schedule]
-        exact normal.replay w⟩⟩
+        exact normal.replay w display⟩⟩
     else none
   | _ => none
 
@@ -1197,10 +1216,10 @@ private def replaySuccessOwnData {source : World} (fuel : Nat) (base key : Val) 
             next := s
             run := getProp_ownData (callFn fuel) object property
             replay := by
-              intro target
+              intro target display
               exact
                 getProp_ownData (callFn fuel)
-                  (show (replaceWorld target s).objAt addr = some obj from object) property }
+                  (show (replaceWorld target display s).objAt addr = some obj from object) property }
       | _ => none
   | _, _ => none
 
@@ -1560,7 +1579,7 @@ private def checkReplayUnit {source : World} (allowLogical : Bool) (fuel : Nat) 
         (fun _ =>
           replay_modify
             (by
-              intro state; rfl))
+              intro _ state; rfl))
   let executed ← checkReplayStmt allowLogical fuel env stmt entered.next
   let exited ←
     replaySuccessOfEquivalent
@@ -1568,7 +1587,7 @@ private def checkReplayUnit {source : World} (allowLogical : Bool) (fuel : Nat) 
         (fun _ =>
           replay_modify
             (by
-              intro state; rfl))
+              intro _ state; rfl))
   let exitStep :=
     replaySuccessBind (f := fun w _ => (pure executed.value : M w Flow)) exited
       (replaySuccessOfPure executed.value exited.next)
@@ -1642,20 +1661,20 @@ does not inspect the world, and writing the already-linked cell preserves the
 world component. -/
 private theorem runUnit_literalDeclaration {source target : World} (fuel : Nat) (env : Env)
     (id : Nat) (stmt : Stmt) (literal : literalDeclaration stmt) (s : State source) :
-    runUnit (W := target) fuel env id stmt (replaceWorld target s) =
-      transportResult target (runUnit (W := source) fuel env id stmt s) := by
-  exact (replay_inRegion id (replay_execLiteralDeclaration fuel env stmt literal)) s
+    runUnit (W := target) fuel env id stmt (replaceWorld target display s) =
+      transportResult target display (runUnit (W := source) fuel env id stmt s) := by
+  exact (replay_inRegion id (replay_execLiteralDeclaration fuel env stmt literal)) display s
 
 private theorem runUnit_replayable {source target : World} (fuel : Nat) (env : Env) (id : Nat)
     (stmt : Stmt) (supported : replayableStmt env stmt) (s : State source) :
-    runUnit (W := target) fuel env id stmt (replaceWorld target s) =
-      transportResult target (runUnit (W := source) fuel env id stmt s) := by
-  exact (replay_inRegion id (replay_execReplayable fuel env stmt supported)) s
+    runUnit (W := target) fuel env id stmt (replaceWorld target display s) =
+      transportResult target display (runUnit (W := source) fuel env id stmt s) := by
+  exact (replay_inRegion id (replay_execReplayable fuel env stmt supported)) display s
 
 private theorem runUnits_replayable {source target : World} (fuel : Nat) (units : List LinkedUnit)
     (supported : ReplayableSchedule units) (s : State source) :
-    runUnits (W := target) fuel units (replaceWorld target s) =
-      transportResult target (runUnits (W := source) fuel units s) := by
+    runUnits (W := target) fuel units (replaceWorld target display s) =
+      transportResult target display (runUnits (W := source) fuel units s) := by
   induction units generalizing s with
   | nil => rfl
   | cons unit rest ih =>
@@ -1678,51 +1697,51 @@ private theorem runUnits_replayable {source target : World} (fuel : Nat) (units 
 /-- Check the operations reached by the concrete probe. Own data reads are
 checked against the current heap; unsupported reads retain the fallback. -/
 def replayPremisedDynamicWitness {premises : HostPremises} {p : Program} (fuel : Nat)
-    (allowLogical : Bool) (checked : CheckedLink p World.probe) :
+    (allowLogical : Bool) (checked : CheckedLink p World.probe []) :
     Option
       (PLift
         (∀ probeState,
-          runProgram (premises.specialize World.probe) fuel p = .ok () probeState →
-            ∀ w,
-              runProgram (premises.specialize w) fuel p =
-                .ok () (replaceWorld (premises.specialize w) probeState))) :=
+          runProgram (premises.specialize World.probe) [] fuel p = .ok () probeState →
+            ∀ w display,
+              runProgram (premises.specialize w) display fuel p =
+                .ok () (replaceWorld (premises.specialize w) display probeState))) :=
   do
   let source := premises.specialize World.probe
-  let sourceChecked : CheckedLink p source :=
-    ⟨checked.linked, linkState source checked.ready, link_from_probe checked source⟩
+  let sourceChecked : CheckedLink p source [] :=
+    ⟨checked.linked, linkState source [] checked.ready, link_from_probe checked source []⟩
   let units := unitsOf checked.linked
   let safeLogical := allowLogical && units.all (fun unit => primitiveLogicalStmt unit.stmt)
   let run ← checkReplayUnits safeLogical fuel units sourceChecked.ready
   return ⟨by
-      intro probeState probeRun w
+      intro probeState probeRun w display
       let target := premises.specialize w
-      let targetChecked : CheckedLink p target :=
-        ⟨checked.linked, linkState target checked.ready, link_from_probe checked target⟩
+      let targetChecked : CheckedLink p target display :=
+        ⟨checked.linked, linkState target display checked.ready, link_from_probe checked target display⟩
       rw [run_after_link fuel sourceChecked] at probeRun
       have finalState : run.next = probeState := by
         have same := run.run.symm.trans probeRun
         cases same
         rfl
-      have ready : replaceWorld target sourceChecked.ready = targetChecked.ready := rfl
+      have ready : replaceWorld target display sourceChecked.ready = targetChecked.ready := rfl
       rw [run_after_link fuel targetChecked, ← ready, ← finalState]
-      simpa using run.replay target⟩
+      simpa using run.replay target display⟩
 
 /-- A successful probe link transports to each world without executing any
 host operation. -/
 theorem replayPremised_hoisted {premises : HostPremises} {p : Program} {fuel : Nat}
     {probeState : State (HostPremises.specialize premises World.probe)}
-    (checked : CheckedLink p World.probe) (hoisted : HoistedSchedule (unitsOf checked.linked))
+    (checked : CheckedLink p World.probe []) (hoisted : HoistedSchedule (unitsOf checked.linked))
     (probeRun :
-      runProgram (HostPremises.specialize premises World.probe) fuel p = .ok () probeState)
-    (w : World) :
-    runProgram (HostPremises.specialize premises w) fuel p =
-      .ok () (replaceWorld (HostPremises.specialize premises w) probeState) := by
-  let probeChecked : CheckedLink p (HostPremises.specialize premises World.probe) :=
-    ⟨checked.linked, linkState (HostPremises.specialize premises World.probe) checked.ready,
-      link_from_probe checked (HostPremises.specialize premises World.probe)⟩
-  let worldChecked : CheckedLink p (HostPremises.specialize premises w) :=
-    ⟨checked.linked, linkState (HostPremises.specialize premises w) checked.ready,
-      link_from_probe checked (HostPremises.specialize premises w)⟩
+      runProgram (HostPremises.specialize premises World.probe) [] fuel p = .ok () probeState)
+    (w : World) (display : Display) :
+    runProgram (HostPremises.specialize premises w) display fuel p =
+      .ok () (replaceWorld (HostPremises.specialize premises w) display probeState) := by
+  let probeChecked : CheckedLink p (HostPremises.specialize premises World.probe) [] :=
+    ⟨checked.linked, linkState (HostPremises.specialize premises World.probe) [] checked.ready,
+      link_from_probe checked (HostPremises.specialize premises World.probe) []⟩
+  let worldChecked : CheckedLink p (HostPremises.specialize premises w) display :=
+    ⟨checked.linked, linkState (HostPremises.specialize premises w) display checked.ready,
+      link_from_probe checked (HostPremises.specialize premises w) display⟩
   have probeAfterLink := run_after_link fuel probeChecked
   have worldAfterLink := run_after_link fuel worldChecked
   have probeUnitsEq : unitsOf probeChecked.linked = unitsOf checked.linked := rfl
@@ -1763,7 +1782,7 @@ theorem replayPremised_hoisted {premises : HostPremises} {p : Program} {fuel : N
     have worldNotExhausted : ¬(fuel = 0 ∧ unitsOf worldChecked.linked ≠ []) := by
       simpa [worldUnitsEq] using exhausted
     have mapReady :
-      replaceWorld (HostPremises.specialize premises w) probeChecked.ready = worldChecked.ready :=
+      replaceWorld (HostPremises.specialize premises w) display probeChecked.ready = worldChecked.ready :=
       rfl
     rw [worldAfterLink, worldUnits]
     simp only [ite_eq_right worldNotExhausted]
@@ -1774,24 +1793,24 @@ the world's state replaced by that world's initial state. The supported
 schedule includes hoisted declarations and primitive-literal initializers. -/
 theorem replayPremised {premises : HostPremises} {p : Program} {fuel : Nat}
     {probeState : State (HostPremises.specialize premises World.probe)}
-    (checked : CheckedLink p World.probe) (supported : ReplayableSchedule (unitsOf checked.linked))
+    (checked : CheckedLink p World.probe []) (supported : ReplayableSchedule (unitsOf checked.linked))
     (probeRun :
-      runProgram (HostPremises.specialize premises World.probe) fuel p = .ok () probeState)
-    (w : World) :
-    runProgram (HostPremises.specialize premises w) fuel p =
-      .ok () (replaceWorld (HostPremises.specialize premises w) probeState) := by
+      runProgram (HostPremises.specialize premises World.probe) [] fuel p = .ok () probeState)
+    (w : World) (display : Display) :
+    runProgram (HostPremises.specialize premises w) display fuel p =
+      .ok () (replaceWorld (HostPremises.specialize premises w) display probeState) := by
   let source := HostPremises.specialize premises World.probe
   let target := HostPremises.specialize premises w
-  let sourceChecked : CheckedLink p source :=
-    ⟨checked.linked, linkState source checked.ready, link_from_probe checked source⟩
-  let targetChecked : CheckedLink p target :=
-    ⟨checked.linked, linkState target checked.ready, link_from_probe checked target⟩
+  let sourceChecked : CheckedLink p source [] :=
+    ⟨checked.linked, linkState source [] checked.ready, link_from_probe checked source []⟩
+  let targetChecked : CheckedLink p target display :=
+    ⟨checked.linked, linkState target display checked.ready, link_from_probe checked target display⟩
   have sourceRun := probeRun
   rw [run_after_link fuel sourceChecked] at sourceRun
   have targetUnits :=
-    runUnits_replayable (source := source) (target := target) fuel (unitsOf targetChecked.linked)
+    runUnits_replayable (source := source) (target := target) (display := display) fuel (unitsOf targetChecked.linked)
       supported sourceChecked.ready
-  have readyEq : replaceWorld target sourceChecked.ready = targetChecked.ready := rfl
+  have readyEq : replaceWorld target display sourceChecked.ready = targetChecked.ready := rfl
   rw [run_after_link fuel targetChecked, ← readyEq, targetUnits, sourceRun]
   rfl
 
@@ -1799,20 +1818,20 @@ theorem replayPremised {premises : HostPremises} {p : Program} {fuel : Nat}
 every specialized world. -/
 theorem replayPremised_pair {premises : HostPremises} {source candidate : Program} {fuel : Nat}
     {sourceState candidateState : State (premises.specialize World.probe)}
-    (sourceChecked : CheckedLink source World.probe)
-    (candidateChecked : CheckedLink candidate World.probe)
+    (sourceChecked : CheckedLink source World.probe [])
+    (candidateChecked : CheckedLink candidate World.probe [])
     (sourceSupported : ReplayableSchedule (unitsOf sourceChecked.linked))
     (candidateSupported : ReplayableSchedule (unitsOf candidateChecked.linked))
-    (sourceProbeRun : runProgram (premises.specialize World.probe) fuel source = .ok () sourceState)
+    (sourceProbeRun : runProgram (premises.specialize World.probe) [] fuel source = .ok () sourceState)
     (candidateProbeRun :
-      runProgram (premises.specialize World.probe) fuel candidate = .ok () candidateState)
-    (statesAgree : sourceState = candidateState) (w : World) :
-    runProgram (premises.specialize w) fuel source =
-        .ok () (replaceWorld (premises.specialize w) sourceState) ∧
-      runProgram (premises.specialize w) fuel candidate =
-        .ok () (replaceWorld (premises.specialize w) sourceState) := by
-  have sourceReplay := replayPremised sourceChecked sourceSupported sourceProbeRun w
-  have candidateReplay := replayPremised candidateChecked candidateSupported candidateProbeRun w
+      runProgram (premises.specialize World.probe) [] fuel candidate = .ok () candidateState)
+    (statesAgree : sourceState = candidateState) (w : World) (display : Display) :
+    runProgram (premises.specialize w) display fuel source =
+        .ok () (replaceWorld (premises.specialize w) display sourceState) ∧
+      runProgram (premises.specialize w) display fuel candidate =
+        .ok () (replaceWorld (premises.specialize w) display sourceState) := by
+  have sourceReplay := replayPremised sourceChecked sourceSupported sourceProbeRun w display
+  have candidateReplay := replayPremised candidateChecked candidateSupported candidateProbeRun w display
   constructor
   · exact sourceReplay
   · rw [statesAgree]

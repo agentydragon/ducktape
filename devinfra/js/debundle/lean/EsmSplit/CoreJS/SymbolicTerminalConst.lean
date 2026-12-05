@@ -48,17 +48,17 @@ def planned (name : String) (value : Float) : Program :=
 private def scope (name : String) : Env :=
   ⟨[(name, ⟨1, 0⟩)], .undef, none⟩
 
-private def ready (w : World) : State w :=
-  { initialState w 1 with cells := #[#[], #[⟨none, false⟩]] }
+private def ready (w : World) (display : Display) : State w :=
+  { initialState w 1 display with cells := #[#[], #[⟨none, false⟩]] }
 
 /-- Build-time link witness for the one-module source, for every modeled name. -/
-def sourceLink (name : String) (value : Float) (w : World) : CheckedLink (source name value) w :=
-  ⟨[(sourceModule name value, scope name)], ready w, by cbv⟩
+def sourceLink (name : String) (value : Float) (w : World) (display : Display) : CheckedLink (source name value) w display :=
+  ⟨[(sourceModule name value, scope name)], ready w display, by cbv⟩
 
 /-- Build-time link witness for the requested entry-first two-module graph. -/
-def constructedLink (name : String) (value : Float) (w : World) :
-    CheckedLink (construct name value) w :=
-  ⟨[(provider name value, scope name), (entry name, scope name)], ready w, by cbv⟩
+def constructedLink (name : String) (value : Float) (w : World) (display : Display) :
+    CheckedLink (construct name value) w display :=
+  ⟨[(provider name value, scope name), (entry name, scope name)], ready w display, by cbv⟩
 
 -- Decide a symbolic self-key before `cbv` expands the tree map's byte-wise comparison.
 @[local cbv_eval] private theorem compare_string_self (name : String) :
@@ -98,9 +98,9 @@ theorem exports (name : String) (value : Float) :
       List.Perm.refl _⟩
 
 /-- Entry-first construction preserves every bounded modeled outcome. -/
-theorem runs (name : String) (value : Float) (w : World) (fuel : Nat) :
-    runProgram w fuel (source name value) = runProgram w fuel (construct name value) := by
-  apply run_eq_of_ordered_links fuel (sourceLink name value w) (constructedLink name value w)
+theorem runs (name : String) (value : Float) (w : World) (display : Display) (fuel : Nat) :
+    runProgram w display fuel (source name value) = runProgram w display fuel (construct name value) := by
+  apply run_eq_of_ordered_links fuel (sourceLink name value w display) (constructedLink name value w display)
   · rfl
   · rfl
 
@@ -109,7 +109,7 @@ bounded outcome, and the requested entry-first module schedule. -/
 theorem planned_sound (name : String) (value : Float) :
     Places [(0, "provider.mjs")] (source name value) (planned name value) ∧
       SameExports (source name value) (planned name value) ∧
-      (∀ w fuel, runProgram w fuel (source name value) = runProgram w fuel (planned name value)) ∧
+      (∀ w display fuel, runProgram w display fuel (source name value) = runProgram w display fuel (planned name value)) ∧
       (planned name value).evalOrder = request.order ++ [request.entry] := by
   rw [planned_eq_construct]
   exact ⟨placement name value, exports name value, runs name value, by cbv⟩

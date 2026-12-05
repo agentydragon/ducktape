@@ -172,6 +172,13 @@ enum SpecNsCommand {
     /// them unchanged.
     #[command(name = "project-analysis")]
     ProjectAnalysis(ProjectAnalysisArgs),
+    /// Rewrite legacy `anonymous_statements:` lists as `source_matches[]`
+    /// entries with `claim_statement: true` (bare `match:` also gets
+    /// `exact: true`), in place. Other lines are kept; a file is written only
+    /// when it reads as the same spec before and after. `--check` writes
+    /// nothing and fails if a file would change.
+    #[command(name = "migrate-selectors")]
+    MigrateSelectors(crate::migrate_selectors::MigrateSelectorsArgs),
     /// Resolve canonical ownership selectors and export one chunk's source-unit assignment.
     ResolvePlacement(ResolvePlacementArgs),
     /// Resolve canonical ownership selectors once and export several chunks' source-unit assignments.
@@ -540,6 +547,7 @@ pub(super) fn run(
         SpecNsCommand::AuditContracts(a) => run_audit_contracts(stderr, a, output),
         SpecNsCommand::Lint(args) => crate::spec_lint::run(stderr, args, output),
         SpecNsCommand::ProjectAnalysis(args) => args.run(stderr),
+        SpecNsCommand::MigrateSelectors(args) => crate::migrate_selectors::run(args, output),
         SpecNsCommand::ResolvePlacement(args) => args.run(stderr),
         SpecNsCommand::ResolvePlacements(args) => args.run(stderr),
         SpecNsCommand::ProjectApply(args) => args.run(),

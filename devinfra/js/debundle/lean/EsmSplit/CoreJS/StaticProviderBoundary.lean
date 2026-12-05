@@ -44,9 +44,9 @@ def providerEnv : Env :=
 def importerEnv : Env :=
   ⟨[("copy", ⟨3, 0⟩), ("input", ⟨1, 0⟩)], .undef, none⟩
 
-def ready (w : World) : State w :=
+def ready (w : World) (display : Display) : State w :=
   let frame : Array Binding := #[⟨some .undef, true⟩]
-  { initialState w 4 with cells := #[#[], frame, frame, frame, #[]] }
+  { initialState w 4 display with cells := #[#[], frame, frame, frame, #[]] }
 
 private def sourceLinked (initializer : Expr) : List (Module × Env) :=
   [(provider initializer, providerEnv),
@@ -63,12 +63,12 @@ private def splitLinked (initializer : Expr) : List (Module × Env) :=
         [("public", "copy"), ("source", "input")]⟩,
       importerEnv)]
 
-def sourceLink (w : World) (initializer : Expr) :
-    LinkedBehavior.CheckedLink (original initializer) w :=
-  ⟨sourceLinked initializer, ready w, by cbv⟩
+def sourceLink (w : World) (display : Display) (initializer : Expr) :
+    LinkedBehavior.CheckedLink (original initializer) w display :=
+  ⟨sourceLinked initializer, ready w display, by cbv⟩
 
-def splitLink (w : World) (initializer : Expr) : LinkedBehavior.CheckedLink (split initializer) w :=
-  ⟨splitLinked initializer, ready w, by cbv⟩
+def splitLink (w : World) (display : Display) (initializer : Expr) : LinkedBehavior.CheckedLink (split initializer) w display :=
+  ⟨splitLinked initializer, ready w display, by cbv⟩
 
 private def providerTops (initializer : Expr) : List (Nat × Stmt) :=
   (provider initializer).body
@@ -85,17 +85,17 @@ private def extensionFrames : List (Nat × List (Name × Addr)) :=
 private def splitFrames :=
   providerFrames ++ extensionFrames
 
-private def providerReady (w : World) : State w :=
+private def providerReady (w : World) (display : Display) : State w :=
   let frame : Array Binding := #[⟨some .undef, true⟩]
-  { initialState w 4 with cells := #[#[], frame, frame, #[], #[]] }
+  { initialState w 4 display with cells := #[#[], frame, frame, #[], #[]] }
 
-private theorem providerAllocation (w : World) (initializer : Expr) :
-    declareTops (providerTops initializer) (initialState w 4) =
-      .ok providerFrames (providerReady w) := by
+private theorem providerAllocation (w : World) (display : Display) (initializer : Expr) :
+    declareTops (providerTops initializer) (initialState w 4 display) =
+      .ok providerFrames (providerReady w display) := by
   rfl
 
-private theorem extensionAllocation (w : World) :
-    declareTops extensionTops (providerReady w) = .ok extensionFrames (ready w) := by rfl
+private theorem extensionAllocation (w : World) (display : Display) :
+    declareTops extensionTops (providerReady w display) = .ok extensionFrames (ready w display) := by rfl
 
 /-- The nested candidate extends the original provider with `part`, which
 re-exports its imported `input` as `upstream`, then `main` imports and publicly
@@ -106,15 +106,15 @@ theorem nestedDependencyExtension (initializer : Expr) :
       (∀ frame ∈ providerFrames,
         ∀ cell ∈ frame.2,
           ∃ binding,
-            (providerReady World.probe).cellAt cell.2 = some binding ∧
-              (ready World.probe).cellAt cell.2 = some binding) ∧
+            (providerReady World.probe []).cellAt cell.2 = some binding ∧
+              (ready World.probe []).cellAt cell.2 = some binding) ∧
       (split initializer).importCell splitFrames "part" "upstream" = .ok ⟨1, 0⟩ ∧
       (split initializer).importCell splitFrames "main" "source" = .ok ⟨1, 0⟩ ∧
-      (ready World.probe).cellAt ⟨1, 0⟩ = some ⟨some .undef, true⟩ := by
+      (ready World.probe []).cellAt ⟨1, 0⟩ = some ⟨some .undef, true⟩ := by
   let P := split initializer
   let path : NestedModuleExtension.ReachablePath P "provider" "part" "main" :=
     ⟨[], [], by rfl, by decide, by decide, by decide⟩
-  have providerAllocated : (providerReady World.probe).cellAt ⟨1, 0⟩ = some ⟨some .undef, true⟩ :=
+  have providerAllocated : (providerReady World.probe []).cellAt ⟨1, 0⟩ = some ⟨some .undef, true⟩ :=
     rfl
   let providerModule := provider initializer
   let dependencyModule : Module :=
@@ -130,10 +130,10 @@ theorem nestedDependencyExtension (initializer : Expr) :
   have linked :=
     NestedModuleExtension.nestedModuleExtension (P := P) (frames := splitFrames) (oldTops :=
       providerTops initializer) (extensionTops := extensionTops) (start :=
-      initialState World.probe 4) (prior := providerReady World.probe) (final := ready World.probe)
+      initialState World.probe 4 []) (prior := providerReady World.probe []) (final := ready World.probe [])
       (oldFrames := providerFrames) (extensionFrames := extensionFrames) (oldAllocation :=
-      providerAllocation World.probe initializer) (extensionAllocation :=
-      extensionAllocation World.probe) (topsExtension := by
+      providerAllocation World.probe [] initializer) (extensionAllocation :=
+      extensionAllocation World.probe []) (topsExtension := by
       simp [Program.tops, Program.loaded, Program.evalOrder, Program.visit, EsmSplit.visitImports,
         Program.find, P, split, provider, providerTops, extensionTops, first, second]
       exact List.mergeSort_of_pairwise (by simp)) (framesExtension := by rfl) (provider :=
@@ -158,48 +158,48 @@ theorem liveCells (w : World) (initializer : Expr) :
       importerEnv.vars.lookup "input" = some ⟨1, 0⟩ := by
   constructor
   · unfold LinkedBehavior.exports
-    rw [(sourceLink w initializer).equation]
+    rw [(sourceLink w [] initializer).equation]
     rfl
   · constructor
     · unfold LinkedBehavior.exports
-      rw [(splitLink w initializer).equation]
+      rw [(splitLink w [] initializer).equation]
       rfl
     · rfl
 
 /-- Both real links put the same two provider units before the importer, exactly once. -/
-theorem providerPrefix (w : World) (initializer : Expr) :
-    unitsOf (sourceLink w initializer).linked =
+theorem providerPrefix (w : World) (display : Display) (initializer : Expr) :
+    unitsOf (sourceLink w display initializer).linked =
         [(0, .decl .var "external" initializer, providerEnv),
           (1, .decl .var "other" (.bool false), providerEnv), (2, first.2, importerEnv),
           (3, second.2, importerEnv)] ∧
-      unitsOf (splitLink w initializer).linked =
+      unitsOf (splitLink w display initializer).linked =
         [(0, .decl .var "external" initializer, providerEnv),
           (1, .decl .var "other" (.bool false), providerEnv), (2, first.2, importerEnv),
           (3, second.2, importerEnv)] :=
   ⟨rfl, rfl⟩
 
 /-- After the shared provider prefix, the actual linked importer continuations agree for every state. -/
-theorem importerContinuation (w : World) (fuel : Nat) (initializer : Expr) (state : State w) :
-    runUnits fuel ((unitsOf (sourceLink w initializer).linked).drop 2) state =
-      runUnits fuel ((unitsOf (splitLink w initializer).linked).drop 2) state :=
+theorem importerContinuation (w : World) (display : Display) (fuel : Nat) (initializer : Expr) (state : State w) :
+    runUnits fuel ((unitsOf (sourceLink w display initializer).linked).drop 2) state =
+      runUnits fuel ((unitsOf (splitLink w display initializer).linked).drop 2) state :=
   rfl
 
 /-- Both actual programs enter the same provider-prefix and importer-continuation schedule. -/
-theorem linkedBoundary (w : World) (fuel : Nat) (initializer : Expr) :
-    runProgram w fuel (original initializer) =
-        runUnits fuel (unitsOf (sourceLink w initializer).linked) (ready w) ∧
-      runProgram w fuel (split initializer) =
-        runUnits fuel (unitsOf (sourceLink w initializer).linked) (ready w) := by
+theorem linkedBoundary (w : World) (display : Display) (fuel : Nat) (initializer : Expr) :
+    runProgram w display fuel (original initializer) =
+        runUnits fuel (unitsOf (sourceLink w display initializer).linked) (ready w display) ∧
+      runProgram w display fuel (split initializer) =
+        runUnits fuel (unitsOf (sourceLink w display initializer).linked) (ready w display) := by
   constructor
-  · exact LinkedBehavior.run_after_link fuel (sourceLink w initializer)
-  · rw [LinkedBehavior.run_after_link fuel (splitLink w initializer)]
+  · exact LinkedBehavior.run_after_link fuel (sourceLink w display initializer)
+  · rw [LinkedBehavior.run_after_link fuel (splitLink w display initializer)]
     rfl
 
 /-- No provider evaluation is used in this proof. Its initializer may call the world,
 mutate state, throw, return unknown, or exhaust fuel. All bounded outcomes agree. -/
-theorem allOutcomes (w : World) (fuel : Nat) (initializer : Expr) :
-    runProgram w fuel (original initializer) = runProgram w fuel (split initializer) :=
-  (linkedBoundary w fuel initializer).1.trans (linkedBoundary w fuel initializer).2.symm
+theorem allOutcomes (w : World) (display : Display) (fuel : Nat) (initializer : Expr) :
+    runProgram w display fuel (original initializer) = runProgram w display fuel (split initializer) :=
+  (linkedBoundary w display fuel initializer).1.trans (linkedBoundary w display fuel initializer).2.symm
 
 /-- The public entry exports refer to the same live binding, independently of its value. -/
 theorem sameExports (initializer : Expr) :
@@ -217,22 +217,22 @@ private def output (result : Res World.probe Unit) : Array String :=
 
 /-- The provider's effect happens once; an import retargeted to the other live cell changes the trace. -/
 theorem wrongAlias :
-    output (runProgram World.probe 32 (original effectful)) = #["provider", "true true"] ∧
-      output (runProgram World.probe 32 (split effectful true)) = #["provider", "false false"] := by
+    output (runProgram World.probe [] 32 (original effectful)) = #["provider", "true true"] ∧
+      output (runProgram World.probe [] 32 (split effectful true)) = #["provider", "false false"] := by
   constructor <;> cbv
 
 /-- The effectful provider runs once in each of the correctly linked graphs. -/
 theorem effectfulOnce :
-    output (runProgram World.probe 32 (original effectful)) = #["provider", "true true"] ∧
-      output (runProgram World.probe 32 (split effectful)) = #["provider", "true true"] := by
+    output (runProgram World.probe [] 32 (original effectful)) = #["provider", "true true"] ∧
+      output (runProgram World.probe [] 32 (split effectful)) = #["provider", "true true"] := by
   refine ⟨wrongAlias.1, ?_⟩
-  rw [← allOutcomes World.probe 32 effectful]
+  rw [← allOutcomes World.probe [] 32 effectful]
   exact wrongAlias.1
 
 /-- The changed trace witnesses unequal CoreJS results, not merely different alias metadata. -/
 theorem wrongAlias_changes_run :
-    runProgram World.probe 32 (original effectful) ≠
-      runProgram World.probe 32 (split effectful true) := by
+    runProgram World.probe [] 32 (original effectful) ≠
+      runProgram World.probe [] 32 (split effectful true) := by
   intro eq
   have h := congrArg output eq
   rw [wrongAlias.1, wrongAlias.2] at h
@@ -243,8 +243,8 @@ private def equalValued : Expr :=
 
 /-- Equal initial values and equal traces do not make two exported bindings aliases. -/
 theorem equalValueWrongAlias :
-    output (runProgram World.probe 32 (original equalValued)) = #["provider", "false false"] ∧
-      output (runProgram World.probe 32 (split equalValued true)) = #["provider", "false false"] ∧
+    output (runProgram World.probe [] 32 (original equalValued)) = #["provider", "false false"] ∧
+      output (runProgram World.probe [] 32 (split equalValued true)) = #["provider", "false false"] ∧
       LinkedBehavior.exportsMatch World.probe (original equalValued) (split equalValued true) =
         false := by
   refine ⟨?_, ?_, ?_⟩ <;> cbv
@@ -254,11 +254,11 @@ private def throwingInitializer : Expr :=
 
 /-- An effect before a provider throw survives, and the consumer's log never runs. -/
 theorem throwingProviderStopsConsumer :
-    (match runProgram World.probe 32 (split throwingInitializer) with
+    (match runProgram World.probe [] 32 (split throwingInitializer) with
         | .throw _ state => some state.out
         | _ => none) =
         some #["provider"] ∧
-      runProgram World.probe 0 (split throwingInitializer) = .fuel := by
+      runProgram World.probe [] 0 (split throwingInitializer) = .fuel := by
   constructor <;> cbv
 
 end CoreJS.StaticProviderBoundary

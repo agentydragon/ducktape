@@ -5,6 +5,7 @@
 use super::*;
 use crate::ts_enum_iife::is_ts_enum_iife_init_for_binding;
 use analysis_vocabulary::value::{Kind, Value};
+use js_ast::TopLevelItemView;
 
 /// Chunk-top initializers per binding name. `var` may repeat.
 pub(crate) type InitGroups<'a> = BTreeMap<String, Vec<(&'a Expr, VarDeclKind)>>;

@@ -127,6 +127,10 @@ func (f fixture) inventory() *Inventory {
 	if err != nil {
 		panic(err) // Both are given.
 	}
+	return f.inventoryWith(credentials)
+}
+
+func (f fixture) inventoryWith(credentials requester.Requester) *Inventory {
 	return NewInventory(f.binding, server.Clientset, f.exec.Exec, credentials, objects)
 }
 

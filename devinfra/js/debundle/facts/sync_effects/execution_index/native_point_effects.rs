@@ -14,12 +14,12 @@ use super::native_write_census::{
 };
 use super::property_keys::{PropertyKeyDomain, property_key_evidence};
 use super::receiver_flow::{CallableReturnInputs, close_receiver_flow};
-use analysis_domain::item_views::TopLevelItemView;
 use analysis_vocabulary::inputs::{AnalysisInputs, HostBehaviorKey, NativeIntrinsic};
 use analysis_vocabulary::report_schema::{
     NativeMutationOperation, NativeMutationWitness, NativePropertyKey, NativePrototypeMutationKind,
     NativeReceiverPath, NativeWriteSlot,
 };
+use js_ast::TopLevelItemView;
 use purity::semantic_inference::{NativePremise, native_premise};
 use source_identity::SourceUnitOrdinal;
 use std::collections::{BTreeMap, BTreeSet};

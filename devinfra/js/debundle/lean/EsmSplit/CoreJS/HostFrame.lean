@@ -12,7 +12,7 @@ namespace CoreJS
 variable {W : World}
 
 theorem reachFrame_fromWorld (r R cells A) (result : HostResult) :
-    ReachFrame r R cells A (SafeVal A) (fun s : State W => fromWorld s result) := by
+    ReachFrame G r R cells A (SafeVal A) (fun s : State W => fromWorld s result) := by
   constructor
   · intro s H C _ _
     cases result <;> rfl
@@ -29,7 +29,7 @@ theorem reachFrame_fromWorld (r R cells A) (result : HostResult) :
 decoder runs on the actual state returned by that observation. -/
 private theorem reachFrame_hostObservation (r R cells A) {γ : Type}
     (observe : W.σ → Option (γ × W.σ)) (decode : γ → M W Val)
-    (hdecode : ∀ value, ReachFrame r R cells A (SafeVal A) (decode value)) (missing : String)
+    (hdecode : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value)) (missing : String)
     (m : M W Val)
     (evaluates :
       ∀ s,
@@ -37,7 +37,7 @@ private theorem reachFrame_hostObservation (r R cells A) {γ : Type}
           match observe s.world.state with
           | some (value, state) => decode value { s with world := { s.world with state } }
           | none => .unknown missing s) :
-    ReachFrame r R cells A (SafeVal A) m := by
+    ReachFrame G r R cells A (SafeVal A) m := by
   constructor
   · intro s H C hs hr
     rw [evaluates, evaluates]
@@ -71,7 +71,7 @@ private theorem reachFrame_hostObservation (r R cells A) {γ : Type}
     · exact hs
 
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val) :
-    ReachFrame r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
   unfold hostCall
   split
   · exact
@@ -85,7 +85,7 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
         (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A) "" _ (fun _ => rfl)
 
 theorem reachFrame_requestImport (r R cells A) (target : String) :
-    ReachFrame r R cells A (SafeVal A) (requestImport target : M W Val) :=
+    ReachFrame G r R cells A (SafeVal A) (requestImport target : M W Val) :=
   reachFrame_hostObservation r R cells A
     (fun state => some (W.step "import()" .undef [.str target] state)) importAccepted
     (fun result => by
@@ -95,7 +95,7 @@ theorem reachFrame_requestImport (r R cells A) (target : String) :
     "" _ (fun _ => rfl)
 
 theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
-    ReachFrame r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) := by
   apply
     reachFrame_hostObservation r R cells A (W.globalTypeof name)
       (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
@@ -108,7 +108,7 @@ theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
     cases result; rfl
 
 theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
-    ReachFrame r R cells A (SafeVal A) (readHostRef ref : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A) (readHostRef ref : M W Val) := by
   let name :=
     match ref with
     | .binding name => name

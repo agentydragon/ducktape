@@ -30,7 +30,7 @@ exchange against the actual linked prefix. -/
 private def checkExactMove {source candidate : Program} (pair : CheckedProbePair source candidate)
     (allowInitializerSwap : Bool) :
     Except ExactProjectedSwap.ExchangeRefusal (PLift (SameExports source candidate ∧
-      ∀ w fuel, runProgram w fuel source = runProgram w fuel candidate)) := do
+      ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel candidate)) := do
   let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready |
     throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
   let a := unitsOf pair.before.linked
@@ -42,17 +42,17 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
     else
       let some ⟨same⟩ := sameUnits? first second |
         throw ({ reason := "move changes executable source order or captures" } : ExactProjectedSwap.ExchangeRefusal)
-      pure ⟨fun w n => congrFun (runUnits_same n same) (linkState w pair.before.ready)⟩
+      pure ⟨fun w display n => congrFun (runUnits_same n same) (linkState w display pair.before.ready)⟩
   let .isTrue empty := (inferInstance : Decidable (a.isEmpty = b.isEmpty)) |
     throw ({ reason := "one linked schedule is empty" } : ExactProjectedSwap.ExchangeRefusal)
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
     throw ({ reason := "hoisted linker did not leave the root allocation region" } : ExactProjectedSwap.ExchangeRefusal)
   if exports : exportsMatchFrom pair.before pair.after = true then
     return ⟨pair.sameExports exports, by
-      intro w fuel
-      let before := pair.before.forWorld w
-      let after := pair.after.forWorld w
-      have readyFor : before.ready = after.ready := congrArg (linkState w) ready
+      intro w display fuel
+      let before := pair.before.forWorld w display
+      let after := pair.after.forWorld w display
+      have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
       have rootFor : before.ready.region = 0 := root
       rw [run_after_link fuel before, run_after_link fuel after, ← readyFor]
       change runUnits fuel a before.ready = runUnits fuel b before.ready
@@ -61,7 +61,7 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
       | succ fuel =>
         rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
           HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
-        exact runs w (fuel + 1)⟩
+        exact runs w display (fuel + 1)⟩
   else
     throw ({ reason := "entry exports do not resolve to the same live cells" } : ExactProjectedSwap.ExchangeRefusal)
 
@@ -81,10 +81,21 @@ private def describeUnits (source candidate : Program) (before after : List Link
   let order (p : Program) := ", ".intercalate (p.evalOrder.map moduleName)
   s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
 
+/-- The shape `PrefixProjection.numeric?` can project: Number literals and
+bindings combined by Number arithmetic. Anything else (`Math.PI / 2`) is left
+to `pureInitializer?`. -/
+private def numericShape : Expr → Bool
+  | .num _ | .var _ => true
+  | .binary op left right => op.numberArithmetic && numericShape left && numericShape right
+  | _ => false
+
 /-- The first executable unit that runs ahead of a unit it followed in the
 source and is neither an allocation-only declaration or statement, a
 declaration whose initializer `intrinsics` prove pure (`pureInitializer?`), nor
-a declaration whose initializer is a member read `o.k`.
+a declaration whose initializer is a member read `o.k`, Number arithmetic, or
+a literal holding such reads among allocation-only values
+(`PrefixProjection.nestedReads`), which `PrefixProjection` may replace by a pure
+stand-in.
 The pivot proof relates normal completions only, so a unit run ahead must not
 throw: that would suppress output the source produces before an uncaught
 exception. This is only a fast pre-filter. Every unit run ahead is proven not to throw there by the linked
@@ -101,9 +112,12 @@ private def throwingAdvance? (intrinsics : List StableIntrinsic) (source candida
     let i := position.getD u.id 0
     let pure := match u.stmt with
       -- `PrefixProjection` replaces a read of a record literal's own data
-      -- property by a pure stand-in; the linked check refuses any other read.
+      -- property, and arithmetic over known Number bindings, by pure
+      -- stand-ins; the linked check refuses any other such initializer.
       | .decl _ _ (.get (.var _) (.str (.text _))) => true
-      | .decl _ _ e => (pureInitializer? intrinsics e).isSome
+      | .decl _ _ e =>
+        (e matches .binary ..) && numericShape e || PrefixProjection.nestedReads e ||
+          (pureInitializer? intrinsics e).isSome
       | _ => false
     if done < i && !u.stmt.quietAhead && u.stmt.allocs.isNone && !pure then
       return some u.id

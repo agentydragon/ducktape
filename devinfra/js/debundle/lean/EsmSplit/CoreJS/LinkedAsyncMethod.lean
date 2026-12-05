@@ -105,8 +105,8 @@ private def runUnit (methods : List Method) (fuel : Nat) (unit : LinkedUnit) : T
     let _ ← TurnM.lift (CoreJS.runUnit fuel unit.env unit.id unit.stmt)
     pure ()
 
-def runImmediate (w : World) (fuel : Nat) (input : Input) : TurnResult w Env :=
-  withLinkedTurn w input.program fun linked turn =>
+def runImmediate (w : World) (display : Display) (fuel : Nat) (input : Input) : TurnResult w Env :=
+  withLinkedTurn w display input.program fun linked turn =>
     match entryEnv input.program.entry linked with
     | none => .unknown "expected the linked entry module" turn
     | some env =>

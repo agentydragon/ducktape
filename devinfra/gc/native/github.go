@@ -11,9 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -29,67 +27,65 @@ type pullRequest struct {
 	} `json:"headRepository"`
 }
 
-type pullRequests func(context.Context, gitRepository, []string) (map[string][]pullRequest, error)
+type pullRequestBatch struct {
+	refs []string
+	prs  map[string][]pullRequest
+	err  error
+}
+
+type pullRequests func(context.Context, gitRepository, []string, chan<- pullRequestBatch)
 
 var githubRemote = regexp.MustCompile(`(?:^https?://github\.com/|^ssh://(?:git@)?github\.com/|^(?:git@)?github\.com:)([^/]+/[^/]+?)(?:\.git)?/?$`)
 
-func lookupPullRequests(ctx context.Context, repo gitRepository, refs []string) (map[string][]pullRequest, error) {
+func lookupPullRequests(ctx context.Context, repo gitRepository, refs []string, results chan<- pullRequestBatch) {
 	origin, err := repo.read(ctx, "remote", "get-url", "origin")
 	if err != nil || len(refs) == 0 {
-		return nil, nil
+		return
 	}
 	match := githubRemote.FindStringSubmatch(strings.TrimSpace(origin))
 	if len(match) == 0 {
-		return nil, nil
+		return
 	}
 	token := os.Getenv("GITHUB_TOKEN")
 	if token == "" {
 		// Explicit host prevents reading credentials for another GH_HOST.
 		out, err := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", "github.com").Output()
 		if err != nil {
-			return nil, errors.New("GitHub PR lookup unavailable: no token")
+			results <- pullRequestBatch{err: errors.New("GitHub PR lookup unavailable: no token")}
+			return
 		}
 		token = strings.TrimSpace(string(out))
 	}
-	return fetchPullRequests(ctx, &http.Client{Timeout: 15 * time.Second}, "https://api.github.com/graphql", token, match[1], refs)
+	fetchPullRequests(ctx, &http.Client{Timeout: 15 * time.Second}, "https://api.github.com/graphql", token, match[1], refs, results)
 }
 
-func fetchPullRequests(ctx context.Context, client *http.Client, endpoint, token, slug string, refs []string) (map[string][]pullRequest, error) {
-	names := map[string]bool{}
+func fetchPullRequests(ctx context.Context, client *http.Client, endpoint, token, slug string, refs []string, results chan<- pullRequestBatch) {
+	seen := map[string]bool{}
+	branches := make([]string, 0, len(refs))
 	for _, ref := range refs {
-		names[strings.TrimPrefix(ref, "refs/heads/")] = true
+		name := strings.TrimPrefix(ref, "refs/heads/")
+		if !seen[name] {
+			seen[name] = true
+			branches = append(branches, name)
+		}
 	}
-	branches := make([]string, 0, len(names))
-	for name := range names {
-		branches = append(branches, name)
-	}
-	sort.Strings(branches)
 
 	const batchSize = 50
 	var group errgroup.Group
 	group.SetLimit(4)
-	var mutex sync.Mutex
-	var problems error
-	result := map[string][]pullRequest{}
 	for first := 0; first < len(branches) && ctx.Err() == nil; first += batchSize {
 		batch := branches[first:min(first+batchSize, len(branches))]
 		group.Go(func() error {
 			pulls, err := fetchPRBatch(ctx, client, endpoint, token, slug, batch)
-			mutex.Lock()
-			defer mutex.Unlock()
-			if err != nil {
-				problems = errors.Join(problems, err)
+			checked := make([]string, 0, len(batch))
+			for _, name := range batch {
+				checked = append(checked, "refs/heads/"+name)
 			}
-			for ref, prs := range pulls {
-				result[ref] = prs
-			}
-			// An unavailable batch does not discard evidence gathered for
-			// other branches.
+			results <- pullRequestBatch{checked, pulls, err}
 			return nil
 		})
 	}
 	_ = group.Wait()
-	return result, problems
 }
 
 func fetchPRBatch(ctx context.Context, client *http.Client, endpoint, token, slug string, names []string) (map[string][]pullRequest, error) {

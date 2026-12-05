@@ -53,7 +53,7 @@ readback checks the retained syntax and glue before this modeled proof. -/
 private def useProof (before after : CoreJS.Program) :
     Except String
       (PLift
-        ((∀ w fuel, CoreJS.runProgram w fuel before = CoreJS.runProgram w fuel after) ∧
+        ((∀ w display fuel, CoreJS.runProgram w display fuel before = CoreJS.runProgram w display fuel after) ∧
           CoreJS.LinkedBehavior.SameExports before after)) :=
   do
   let some ⟨original⟩ :=
@@ -72,10 +72,10 @@ private def checkTail (before after : CoreJS.Program) : Except String Unit := do
   let w := CoreJS.World.probe
   let .ok left _ :=
     CoreJS.link before
-      (CoreJS.initialState w before.regions) | throw "cannot link the original readback input"
+      (CoreJS.initialState w before.regions []) | throw "cannot link the original readback input"
   let .ok right _ :=
     CoreJS.link after
-      (CoreJS.initialState w after.regions) | throw "cannot link the emitted readback input"
+      (CoreJS.initialState w after.regions []) | throw "cannot link the emitted readback input"
   let beforeUnits := CoreJS.unitsOf left
   let afterUnits := CoreJS.unitsOf right
   let cut := 4

@@ -6,8 +6,10 @@ logical_modules:
           selector:
             binding:
               name: "a"
-      anonymous_statements:
-        - match: 'export { a as foo, a as "x-y" };'
+      source_matches:
+        - match: export { a as foo, a as "x-y" };
+          claim_statement: true
+          exact: true
 unassigned_mode:
   main:
     kind: "catchall_file"

@@ -415,16 +415,9 @@ fn validate_modules_against_source(
         let mut members = Vec::new();
         for member in module.members {
             match member.selector.validate() {
-                // A member without an export name was reported above.
                 Ok(selector) => {
-                    let export_name = match (&member.name, &selector) {
-                        (Some(name), _) => name.clone(),
-                        (None, MemberSelectorSpec::Binding(binding)) => binding.name.clone(),
-                        (None, _) => {
-                            validation.record(false);
-                            continue;
-                        }
-                    };
+                    let MemberSelectorSpec::Binding(binding) = &selector;
+                    let export_name = member.name.clone().unwrap_or_else(|| binding.name.clone());
                     members.push(member_from_spec(export_name, selector));
                 }
                 Err(error) => {
@@ -557,7 +550,7 @@ fn report_chunk_id(root: &Path, report_path: &Path) -> Result<String> {
     let parent = relative
         .parent()
         .context("selector report path has no chunk directory")?;
-    let chunk = artifact::paths::module_path_from_path(parent);
+    let chunk = paths::module_path_from_path(parent);
     if chunk.is_empty() {
         bail!("selector report is not nested under a chunk directory");
     }

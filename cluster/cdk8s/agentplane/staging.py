@@ -131,7 +131,12 @@ from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant
-from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS, chat_completions_id, model_configs
+from cluster.cdk8s.agentplane.model_selections import (
+    STAGING_APP_MODELS,
+    TABBY_FLASH_NEXT_CHAT_ROUTES,
+    chat_completions_id,
+    model_configs,
+)
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.sandbox_pod import (
     SECRET_NAME as SANDBOX_SECRET_NAME,
@@ -158,7 +163,16 @@ from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSec
 from cluster.cdk8s.public_coder import egress as public_coder_egress
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.ssh_mcp import config as ssh_mcp
-from model_catalog.catalog import TABBYAPI_QWEN_STOCK, Provider, Route, TokenLimits
+from model_catalog.catalog import (
+    ANTHROPIC_API_ROUTES,
+    ANTIGRAVITY_GEMINI_FLASH,
+    ANTIGRAVITY_GEMINI_FLASH_LITE,
+    GPT6_RESPONSES_ROUTES,
+    TABBYAPI_QWEN_STOCK,
+    Provider,
+    Route,
+    TokenLimits,
+)
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
@@ -590,6 +604,20 @@ def environment(*, identity_catalog: bool) -> Environment:
                     ),
                 )
                 for route in STAGING_APP_MODELS.central_sampler_chat
+            },
+            context_compatibility_groups={
+                # Anthropic documents cross-model replay of signed thinking and compaction blocks.
+                # The direct account lacked credits for a live check (agentplane/sampler/x/context_compatibility).
+                "anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES],
+                # Flash and Flash Lite recalled the assistant's call sign in both directions on the Responses bridge.
+                "antigravity-gemini-flash": [ANTIGRAVITY_GEMINI_FLASH.id, ANTIGRAVITY_GEMINI_FLASH_LITE.id],
+                # Sol recalled a marker from Terra's opaque Responses Lite compaction item on the subscription endpoint.
+                "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES],
+                # The three Flash Next variants share the Qwen chat template and the sampler's text-summary format.
+                "tabby-qwen3.8-flash-next": [
+                    chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
+                    for route in TABBY_FLASH_NEXT_CHAT_ROUTES
+                ],
             },
             connections={
                 "llm-ingress": ConnectionConfig(

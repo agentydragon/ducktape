@@ -55,13 +55,13 @@ for (const [name, source, units, reason] of [
     "a module with a direct `eval` in a `switch`",
     'const a = 2; switch (1) { default: console.log(eval("a")); }',
     [0],
-    /statement 1: a direct `eval`/,
+    /direct `eval`/,
   ],
   [
     "a module with a direct `eval` in a retained declaration",
     'const a = 2; const b = [eval("a")]; console.log(b[0]);',
     [0],
-    /statement 1: a direct `eval`/,
+    /direct `eval`/,
   ],
 ]) {
   test("refuse " + name, () => {
@@ -83,6 +83,6 @@ test("refuse a graph module with a direct `eval` in a retained declaration", () 
   const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.match(JSON.parse(run.stdout).reason, /provider\.js: statement 1: a direct `eval`/);
+  assert.match(JSON.parse(run.stdout).reason, /provider\.js: [^\n]*direct `eval`/);
   assert.equal(existsSync(out), false);
 });

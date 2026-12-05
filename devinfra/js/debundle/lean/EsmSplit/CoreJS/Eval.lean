@@ -1340,13 +1340,14 @@ bookkeeping (`[[DFSAncestorIndex]]`, `[[CycleRoot]]`) only records which modules
 asynchronous one. A throw ends the run here, and the frontends refuse a top-level `await`.
 -/
 
-def initialState (W : World) (regions : Nat) : State W where
+/-- `display`: the presentation, how binding-derived names read. -/
+def initialState (W : World) (regions : Nat) (display : Display) : State W where
   heap := #[builtins] ++ Array.replicate regions #[]
   cells := Array.replicate (regions + 1) #[]
   region := 0
   out := #[]
   world := { state := W.init, handed := #[] }
-  display := []
+  display
 
 def Program.find (P : Program) (name : String) : Option Module :=
   P.modules.find? (·.name == name)
@@ -1711,10 +1712,11 @@ def runUnits (fuel : Nat) : List LinkedUnit → M W Unit
     let _ ← runUnit fuel env id s
     runUnits fuel rest
 
-def runProgram (W : World) (fuel : Nat) (P : Program) : Res W Unit :=
+/-- Run `P` in world `W` under presentation `display`. -/
+def runProgram (W : World) (display : Display) (fuel : Nat) (P : Program) : Res W Unit :=
   (do
       runUnits fuel (unitsOf (← link P)))
-    (initialState W P.regions)
+    (initialState W P.regions display)
 
 end CoreJS
 

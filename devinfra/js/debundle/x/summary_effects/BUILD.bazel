@@ -25,7 +25,7 @@ rust_library(
     crate_root = "lib.rs",
     edition = "2024",
     deps = [
-        "//devinfra/js/debundle:js_ast",
+        "//devinfra/js/debundle/source:js_ast",
         "@crates//:anyhow",
         "@crates//:clap",
         "@crates//:rustc-hash",
@@ -46,7 +46,7 @@ rust_binary(
     edition = "2024",
     deps = [
         ":summary_effects",
-        "//devinfra/js/debundle:js_ast",
+        "//devinfra/js/debundle/source:js_ast",
         "@crates//:anyhow",
         "@crates//:clap",
         "@crates//:serde",
@@ -71,7 +71,7 @@ rust_test(
     edition = "2024",
     deps = [
         ":summary_effects",
-        "//devinfra/js/debundle:js_ast",
+        "//devinfra/js/debundle/source:js_ast",
         "@crates//:serde_json",
         "@crates//:swc_common",
     ],

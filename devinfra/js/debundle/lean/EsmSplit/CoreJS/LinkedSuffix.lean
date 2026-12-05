@@ -18,12 +18,12 @@ def check (cut : Nat) (before after : List LinkedUnit) :
 /-- Take the prefix proof at the full graphs' post-link states. A proof about
 separately linked prefixes is insufficient: the suffix might affect allocation. -/
 theorem run_eq {source candidate : Program} {w : World} (fuel cut : Nat)
-    (before : CheckedLink source w) (after : CheckedLink candidate w)
+    (before : CheckedLink source w display) (after : CheckedLink candidate w display)
     (prefixRuns :
       runUnits fuel ((unitsOf before.linked).take cut) before.ready =
         runUnits fuel ((unitsOf after.linked).take cut) after.ready)
     (suffix : SameUnits ((unitsOf before.linked).drop cut) ((unitsOf after.linked).drop cut)) :
-    runProgram w fuel source = runProgram w fuel candidate := by
+    runProgram w display fuel source = runProgram w display fuel candidate := by
   rw [run_after_link fuel before, run_after_link fuel after]
   have splitRun (us : List LinkedUnit) (ready : State w) :
     runUnits fuel us ready =

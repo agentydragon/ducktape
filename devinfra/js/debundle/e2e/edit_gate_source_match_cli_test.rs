@@ -45,7 +45,7 @@ fn missing_sources_are_a_hard_error_without_writes() {
 }
 
 #[test]
-fn relational_member_still_counts_when_editing_an_anchor_module() {
+fn anchored_template_still_counts_when_editing_an_anchor_module() {
     let fixture = GraphFixture::new(
         "class Anchor { value() { return 1; } }\nconst helper = Anchor.prototype;\nconsole.log(helper.value());\nexport { Anchor, helper };\n",
         &[
@@ -55,13 +55,13 @@ fn relational_member_still_counts_when_editing_an_anchor_module() {
             ),
             (
                 "helper.yaml",
-                "members: [{name: Helper, selector: {reads_member: {member: prototype, object: AnchorClass, kind: variable_declarator}}}]\n",
+                "source_matches: [{match: 'const helper = AST_CONTAINS_BINDING(AnchorClass);', bindings: [{local: helper, name: Helper}]}]\n",
             ),
         ],
     );
     fixture.assert_rejected_unchanged(
         &["modules", "delete", "anchor.yaml", "--force"],
-        &["selector anchor `@AnchorClass` does not name a lowered member"],
+        &["AST_CONTAINS_BINDING", "AnchorClass"],
     );
 }
 
@@ -87,7 +87,7 @@ fn malformed_manual_claim_edits_are_refused_before_unassigning() {
         ),
         (
             "const alpha = {}; const gamma = 3; alpha.x = 1; alpha.x = 1;",
-            "anonymous_statements: [{match: 'alpha.x = 1;'}]",
+            "source_matches: [{claim_statement: true, exact: true, match: 'alpha.x = 1;'}]",
             "is ambiguous -- matched 2 top-level statements",
         ),
     ] {

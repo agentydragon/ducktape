@@ -18,7 +18,7 @@ private def isUnknown {α : Type} : Res World.probe α → Bool
   | _ => false
 
 def main : IO Unit := do
-  let s := initialState World.probe 1
+  let s := initialState World.probe 1 []
   let ctor := s.objAt errorConstructor
   let proto := s.objAt errorProto
   let results :=

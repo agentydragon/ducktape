@@ -146,7 +146,6 @@ impl MemberSelector {
             Self::SourceMatch(parsed) => {
                 source_match::source_match_preview(&parsed.selector().match_source)
             }
-            Self::Authored(relational) => format!("{relational:?}"),
         }
     }
 }
@@ -425,11 +424,11 @@ pub fn solve(
     let facts = chunks
         .iter()
         .enumerate()
-        .map(|(index, (chunk, _, projection, _))| {
+        .map(|(index, (chunk, _, _, _))| {
             requests
                 .iter()
                 .any(|(request, _)| *request == index)
-                .then(|| selector_fact_store(&projection.program, chunk))
+                .then(|| selector_fact_store(chunk))
         })
         .collect::<Vec<_>>();
     let programs = chunks

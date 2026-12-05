@@ -43,7 +43,7 @@ private def probe (input : Json) : Except String Json := do
   let fuel := (input.getObjValAs? Nat "fuel").toOption.getD 100
   let statusOnly := (input.getObjValAs? Bool "statusOnly").toOption.getD false
   let input ← LinkedPrimitiveAwait.decode source "fixture.mjs"
-  let result := LinkedPrimitiveAwait.runImmediate World.probe fuel input
+  let result := LinkedPrimitiveAwait.runImmediate World.probe [] fuel input
   match result with
   | .unknown why turn =>
     return Json.mkObj [("unknown", toJson why), ("jobs", toJson turn.jobs.length)]

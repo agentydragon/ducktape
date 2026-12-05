@@ -84,8 +84,8 @@ reader is insufficient. -/
 private def reader : Program :=
   Program.single [.opaque 0 [] [("read", 0, .ordinary false)] [slot] .world]
 
-theorem missing_linked_root (W : World) :
-    (match link reader (initialState W reader.regions) with
+theorem missing_linked_root (W : World) (display : Display) :
+    (match link reader (initialState W reader.regions display) with
       | .ok [(_, env)] s => (some ((root? env s).map (·.1)) : Option (Option (Addr × Addr)))
       | _ => none) =
       some none := by
@@ -105,8 +105,7 @@ private def fixture : State World.probe :=
   let obj := fun ps => ({ proto := none, props := ps } : Obj)
   let body := Func.mk (.fixed "env") .method false [] [.ret (.var "current")]
   let refused := Func.opaque (.fixed "env") .method false 0 1 0 [] (some "outside model")
-  { initialState World.probe
-      1 with
+  { initialState World.probe 1 [] with
     heap :=
       #[builtins,
         #[obj [("env", getter 2)], obj [("env", getter 3)],

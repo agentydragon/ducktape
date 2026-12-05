@@ -3,8 +3,8 @@
 use super::{BundleGlobals, ExecutionIndex, GlobalNames};
 use analysis::facts::global_object::{unshadowed_global_names, unshadowed_global_object_aliases};
 use analysis::facts::local_effect_targets::metadata_decorate_call;
-use analysis_domain::item_views::TopLevelItemView;
 use analysis_vocabulary::inputs::AnalysisInputs;
+use js_ast::TopLevelItemView;
 use js_ast::item_var_decl;
 use purity::LocalClassConstructionShapes;
 use spec::ReentryFreeOperation;

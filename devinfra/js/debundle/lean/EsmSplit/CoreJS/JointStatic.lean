@@ -28,8 +28,8 @@ private def checkPublicCells (a b : List (Module × Env)) :
       throw s!"could not resolve public interface of {path}"
 
 def SamePublicCells (paths : List String) (before after : Program) : Prop :=
-  ∀ w,
-    ∃ (a : CheckedLink before w) (b : CheckedLink after w),
+  ∀ w display,
+    ∃ (a : CheckedLink before w display) (b : CheckedLink after w display),
       ∀ path ∈ paths, CellsMatch path a.linked b.linked
 
 /-- The resolved assignment covers the decoded executable units in the
@@ -89,7 +89,7 @@ def certifyDeployment (entry : String) (parts : List LinkedInput.StaticSplit) (s
       let ⟨level, method, ⟨equivalent, exports, _⟩⟩ ← checkLinkedSchedules used a b recordPivots
       return ⟨used, level, method,
           ⟨usedIntrinsics_subset offered before, hints, deployment, paths, decoded, publicPaths,
-            placed, equivalent, exports, fun w => ⟨a.forWorld w, b.forWorld w, cells⟩⟩⟩
+            placed, equivalent, exports, fun w display => ⟨a.forWorld w display, b.forWorld w display, cells⟩⟩⟩
   match check primary with
   | .ok result =>
     return result

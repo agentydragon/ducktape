@@ -1,8 +1,10 @@
 logical_modules:
   static/app:
     bar:
-      anonymous_statements:
-        - { match: 'console.log("claimed");' }
+      source_matches:
+        - match: console.log("claimed");
+          claim_statement: true
+          exact: true
     foo:
       members:
         - { name: a, selector: { binding: { name: a } } }

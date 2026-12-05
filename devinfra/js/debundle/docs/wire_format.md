@@ -27,8 +27,8 @@ For an ownership-subset run, `graph_summary.json` and `modules.json` include
 objects. The two optional include lists are independent: a missing `bindings`
 field retains every named claim and `[]` retains none; a missing
 `anonymous_statements` field retains every authored anonymous claim and `[]`
-retains none. Anonymous selector indices refer to the original module's
-`anonymous_statements` list, before source resolution. An empty
+retains none. Anonymous selector indices count the original module's
+`claim_statement` entries, before source resolution. An empty
 `ownership_subset` array means no explicit module was selected. This records the
 requested ownership selection, while final module contents show any bindings
 co-located by ordinary placement rules.
@@ -88,7 +88,7 @@ shell inspection, use `gzip -dc dependency_graph.json.gz | jq ...`.
 The dependency-graph loader and provenance-header reader accept plain `.json`
 and gzip `.gz` files by extension. The discovery step of `modules propose
 --graphs` looks for `dependency_graph.json` and `dependency_graph.json.gz`.
-[Graph loader](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/graph/input.rs) · [Header reader](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/graph_provenance.rs) ·
+[Graph loader](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/graph/input.rs) · [Header reader](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/source/graph_provenance.rs) ·
 [Graph discovery](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/cli/module_proposals.rs)
 
 Residual placement loads the full program graph as gzip. `explain-integrity`

@@ -37,7 +37,7 @@ structure Construction (decoded : AuthenticatedSource.IndexedSource) (B : EsmSpl
   placement : Places assignment decoded.program program
   authored : ∀ id owner, (id, owner) ∈ assignment → S.claimants B id = [owner]
   sameExports : SameExports decoded.program program
-  allOutcomes : ∀ w fuel, runProgram w fuel decoded.program = runProgram w fuel program
+  allOutcomes : ∀ w display fuel, runProgram w display fuel decoded.program = runProgram w display fuel program
 
 /-- Construct from a supplied plan. The authored request still fixes owners and
 the full evaluation order; the plan supplies the imports and glue exports. -/

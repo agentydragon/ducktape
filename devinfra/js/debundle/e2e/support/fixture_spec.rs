@@ -8,10 +8,7 @@ use spec::InitializerPurity;
 use spec::annotations::{
     AnonymousStatement, BindingAnnotation, SourceMatch, SourceMatchBinding, SourceMatchClaim,
 };
-use spec::member_selectors::{
-    BindingSelector, MakesDecorateCallSelector, Member as SpecMember, RawMemberSelector,
-    ReadsMemberSelector,
-};
+use spec::member_selectors::{BindingSelector, Member as SpecMember, RawMemberSelector};
 use spec::{
     BindingSourceKind, ChunkRenameMember, ChunkRenameSelector, ChunkRenames,
     DependencyGraphOptions, EmitBrowserHarnessConfig, LoadJsChunksArgs, LogicalModule,
@@ -233,7 +230,6 @@ impl Member {
                     name: binding.to_string(),
                     kind: parse_kind(kind),
                 }),
-                ..Default::default()
             },
         )
     }
@@ -268,56 +264,6 @@ impl Member {
             }),
             ..Default::default()
         }
-    }
-
-    /// Pin a member as the entity that **reads member `.member`** off an object,
-    /// re-exported under `name`. `object` optionally constrains the object the
-    /// member is read off (the readable `name:` of another member, the codegen
-    /// context being the canonical object); `kind` optionally narrows to one
-    /// source-declaration kind (`function_declaration`, …) when several source_units
-    /// read the member.
-    pub fn reads_member(
-        name: &'static str,
-        member: &'static str,
-        object: Option<&'static str>,
-        kind: Option<&'static str>,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                reads_member: Some(ReadsMemberSelector {
-                    member: member.to_string(),
-                    object: object.map(str::to_string),
-                    kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Pin a member as the **callee** of an esbuild `__decorate`-style decorator
-    /// application on a pinned class — "the helper that decorates `@class`" —
-    /// re-exported under `name`. Pins the byte-identical decorate-helper copies by
-    /// the class each decorates, not by their own body or minified name. `member`
-    /// optionally narrows to a specific decorated member literal; `kind` optionally
-    /// narrows the helper's own declaration kind (`variable_declarator`).
-    pub fn makes_decorate_call(
-        name: &'static str,
-        class: &'static str,
-        member: Option<&'static str>,
-        kind: Option<&'static str>,
-    ) -> Self {
-        Self::pinned(
-            name,
-            RawMemberSelector {
-                makes_decorate_call: Some(MakesDecorateCallSelector {
-                    class: class.to_string(),
-                    member: member.map(str::to_string),
-                    kind: parse_kind(kind),
-                }),
-                ..Default::default()
-            },
-        )
     }
 
     /// Attach an author comment to be emitted above the binding's source_unit
@@ -604,8 +550,8 @@ pub fn logical_module_with_comment(
     logical_module_entry(path, members, &[], Vec::new(), Some(comment.into()))
 }
 
-/// Like [`logical_module`] but also emits an `anonymous_statements:`
-/// list. Each entry's source is matched (modulo spans) against
+/// Like [`logical_module`] but also emits `claim_statement: true`
+/// `source_matches[]` entries. Each entry's source is matched (modulo spans) against
 /// the chunk's top-level statements; the resolver requires exactly
 /// one match. Use this when the peel needs to co-move side-effect
 /// statements that have no binding name (decorator applications,

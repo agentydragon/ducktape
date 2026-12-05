@@ -264,7 +264,7 @@ pub(crate) fn derive_class(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use analysis_domain::item_views::top_level_item_views;
+    use js_ast::top_level_item_views;
     use swc_ecma_ast::{Decl, Expr, FnDecl, ModuleItem, Stmt};
     use swc_ecma_visit::{Visit, VisitWith};
 

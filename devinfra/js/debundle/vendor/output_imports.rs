@@ -1,6 +1,6 @@
 //! Resolve vendor imports in emitted-output coordinates, including materialized chunk paths.
 use artifact::ArtifactIndexes;
-use artifact::paths::{
+use paths::{
     join_module_path, module_path_dirname, module_path_from_path, normalize_module_path,
     relative_module_specifier,
 };

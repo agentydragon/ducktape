@@ -343,9 +343,8 @@ rows label each identity kind; `unrenamed` means no explicit readable name:
 
 - `direct_binding_identifier` has `name` from `selector.binding.name`.
 - `source_match_capture` has `local` from `source_matches[].bindings[].local`.
-- `structural_member` has `selector` from the typed member selector, such as
-  `reads_member`; it has no direct binding identifier. An invalid
-  selector is reported as `members.selector`.
+- `structural_member` is a member whose selector has no `binding`; its
+  `selector` is `unparsed_member` and it has no direct binding identifier.
 
 Neither a direct identifier's spelling nor a capture's local spelling alone
 implies volatility. A source-match capture can use `Widget` in its template
@@ -555,8 +554,12 @@ The command writes only the requested placement output files.
 `--proposal-fragment OWNER=FILE.yaml` arguments. Each file contains a nonempty
 `source_matches` list using the ordinary module-file syntax. Use a canonical,
 chunk-local owner path. Claims append to an existing module or create a new
-one; new owners without an explicit priority follow the shared tree's import
-priority in argument order. The priority is an input for a consumer to consider.
+one. A new owner the tree's import priority does not name goes after every
+owner it reads from and before every owner that reads from it, among the
+owners each output file retains, otherwise as late as possible (ties in
+argument order); the authored priority keeps its relative order. An owner cycle no order satisfies is broken at its added owner
+and listed under the spec-gap report's `order_cycles`. The priority is an input
+for a consumer to consider.
 
 For several chunks, use `spec resolve-placements --chunk CHUNK` once per
 requested chunk. It prepares the source artifact and resolves the full spec
@@ -668,8 +671,8 @@ selected module, using the module's authored readable member/export names:
 
 Omitting `bindings` retains all named claims in that module; an empty list
 retains none. Add an independent `anonymous_statements` include list to select
-zero-based indices in the module's authored `anonymous_statements` selector
-list:
+anonymous statements by zero-based index: their order among the module's
+`claim_statement` entries:
 
 ```json
 { "modules": [{ "chunk": "app", "module": "features/view", "bindings": [], "anonymous_statements": [1] }] }
@@ -1134,8 +1137,7 @@ Aliases resolve anew on every invocation: after a chain or swap, replaying the
 same readable names can select different bindings or become ambiguous. There is
 no replay-idempotence promise. Names-only validation does not prove selector or
 free-reference identities. Run the separate source-only validation and compare
-its outcomes and templates; use fresh graph-backed validation for relational
-selectors. See [Naming](naming.md).
+its outcomes and templates. See [Naming](naming.md).
 
 ## Batch atomicity (`bindings assign`)
 
@@ -1148,9 +1150,9 @@ refactors whose intermediate states would be invalid can land in one shot:
    resolved identity; contradictory moves for one member are rejected,
    duplicates collapse with a stderr warning.
 2. Compute the post-batch spec in memory — parsed through the same claims
-   model `debundle-run` loads, so `members:`, `source_matches:`,
-   `annotations:`, and `anonymous_statements:` in every module stay
-   claimed. Moving a `source_matches[].bindings[]` entry carries its
+   model `debundle-run` loads, so `members:`, `source_matches:` (binding
+   claims and `claim_statement` entries) and `annotations:` in every module
+   stay claimed. Moving a `source_matches[].bindings[]` entry carries its
    structural template and claim note. Selecting only some bindings from a
    claim splits the claim; move atomic siblings together in one batch when
    the gate reports that a single move would split their source statement.
@@ -1276,16 +1278,15 @@ claims and several destinations in one batch. Both preview and write require
 the current graph, modules tree and source context and perform the same checks. `--assignments -` reads stdin.
 
 Residual declarations receive proven structural `source_matches`; anonymous
-units receive proven `anonymous_statements` selectors. An ambiguous selector is
+units receive proven `claim_statement` entries. An ambiguous selector is
 a realization failure even when the graph assignment passed. Existing selectors
 and binding/statement metadata move intact. Module notes/comments remain with
 their owner, and this mode keeps empty authored owners so its module order agrees
 with the checked assignment. For either a saved plan or a raw batch, use
 `--readable-names FILE` to map new runtime bindings to reviewed readable names.
 Omitted entries retain their source spelling. Use `--selector-overrides FILE`
-to map source-unit IDs to binding names and reviewed selectors. Entries may use
-the `source_matches` claim shape or a relational `members[].selector`. An
-override must claim exactly the selected binding. Binding-name pins are rejected.
+to map source-unit IDs to binding names and reviewed selectors. Entries use the
+`source_matches` claim shape and must claim exactly the selected binding.
 Omitted overrides use selector synthesis. Review with the same options on the
 dry run and the write.
 

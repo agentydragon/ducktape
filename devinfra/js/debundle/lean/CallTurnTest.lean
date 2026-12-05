@@ -28,7 +28,7 @@ private def throughAlias (returns : Bool) : M World.probe Val := do
 private def checkAlias (returns : Bool) : IO Unit := do
   let .ok callee state :=
     throughAlias returns
-      (initialState World.probe 0) | throw (IO.userError "could not install the alias fixture")
+      (initialState World.probe 0 []) | throw (IO.userError "could not install the alias fixture")
   let turn := ⟨state, jobs⟩
   match callFnTurn 48 callee .undef [] turn with
   | .ok (.str "value") final =>
@@ -60,7 +60,7 @@ private def checkReentry (badHandle : Bool) : IO Unit := do
       makeFunc emptyEnv (.mk (.fixed "callback") .normal false [] [log "callback", .ret (.bool true)])
     pure (wrapper, callback)
   let .ok (wrapper, callback) state :=
-    setup (initialState w 0) | throw (IO.userError "could not install the callback fixture")
+    setup (initialState w 0 []) | throw (IO.userError "could not install the callback fixture")
   let .unknown why final :=
     callFnTurn 48 wrapper callback []
       ⟨state, jobs⟩ | throw (IO.userError "the host conversation should refuse")
@@ -121,7 +121,7 @@ private def checkUpdatedBody (ending : Ending) : IO Unit := do
     makeFunc env
         (.mk (.fixed "outer") .normal false []
           [.tryFinally (.ret (.call (.var "alias") [])) (log "finally")])
-  let .ok outer state := setup (initialState World.probe 0) | throw (IO.userError "setup failed")
+  let .ok outer state := setup (initialState World.probe 0 []) | throw (IO.userError "setup failed")
   let fuel := 48
   let run :=
     dispatchCall TurnM.lift
@@ -163,7 +163,7 @@ private def checkUpdatedCallback : IO Unit := do
       makeFunc emptyEnv (.mk (.fixed "callback") .normal false [] [log "callback", .ret (.bool true)])
     pure (wrapper, callback)
   let .ok (wrapper, callback) state :=
-    setup (initialState w 0) | throw (IO.userError "unable to build the callback fixture")
+    setup (initialState w 0 []) | throw (IO.userError "unable to build the callback fixture")
   let fuel := 48
   let run :=
     dispatchCall TurnM.lift
@@ -212,7 +212,7 @@ private def getterSetup (ending : Ending) : M World.probe (Env × Addr × Addr) 
 private def checkGetter (ending : Ending) : IO Unit := do
   let .ok (env, receiver, proto) state :=
     getterSetup ending
-      (initialState World.probe 0) | throw (IO.userError "unable to install inherited getter")
+      (initialState World.probe 0 []) | throw (IO.userError "unable to install inherited getter")
   let .ok handle state :=
     (toW (.obj receiver) : M World.probe WVal)
       state | throw (IO.userError "unable to hand the receiver to the modeled host")
@@ -307,7 +307,7 @@ private def thenFixture (getterThrows : Bool) : M World.probe (Env × Env × Add
 
 private def checkThen (getterThrows : Bool) : IO Unit := do
   let .ok (source, emitted, receiver) state :=
-    thenFixture getterThrows (initialState World.probe 0) |
+    thenFixture getterThrows (initialState World.probe 0 []) |
       throw (IO.userError "could not install the Promise receiver")
   let invoke env := memberCallTurn 64 env (.var "promise") (.str "then")
     [.call (.var "argument") []] (callFnTurn 64) ⟨state, jobs⟩
@@ -340,7 +340,7 @@ def main : IO Unit := do
   checkReentry false
   checkReentry true
   let w := callbackWorld false
-  let turn := ⟨initialState w 0, jobs⟩
+  let turn := ⟨initialState w 0 [], jobs⟩
   let .unknown "host stepped before refusing" supported :=
     callFnTurn 1 (.host "parseInt") .undef [.str "1"]
       turn | throw (IO.userError "supported host call did not run")

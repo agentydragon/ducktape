@@ -8,7 +8,10 @@ import { observeModule } from "../../TestSupport/observe_module.mjs";
 const fixture = path.join(import.meta.dirname, "fixtures", "rename_binding");
 
 function operations(entry, ops, out) {
-  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], {
+    encoding: "utf8",
+    env: { ...process.env, SPLIT_PROOF_OUTPUT_AUDIT: "1" },
+  });
   assert.ifError(run.error);
   return run;
 }
@@ -27,10 +30,33 @@ test("renames follow moves, rewrite callable text and keep public names", () => 
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });
 
+test("renamed functions and classes show the new name", () => {
+  const named = path.join(import.meta.dirname, "fixtures", "rename_named");
+  const out = path.join(process.env.TEST_TMPDIR, "rename-named");
+  const run = operations(path.join(named, "entry.mjs"), path.join(named, "operations.json"), out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(readFileSync(path.join(out, "box.mjs"), "utf8"), /class Box \{/);
+  assert.deepEqual(observeModule(path.join(named, "consumer.mjs")), { output: "a B c d 4 4 6\n", exports: {} });
+  copyFileSync(path.join(named, "consumer.mjs"), path.join(out, "consumer.mjs"));
+  assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), {
+    output: "twice Box makeBox readBox 4 4 6\n",
+    exports: {},
+  });
+});
+
 for (const [name, source, rename, reason] of [
-  ["a function's name", "function f() {} export { f };", { binding: "f", to: "g" }, /names a function or class/],
-  ["an arrow's inferred name", "const f = () => 1; export { f };", { binding: "f", to: "g" }, /names a function/],
-  ["a class", "class C {} export { C };", { binding: "C", to: "D" }, /names a function or class/],
+  [
+    "a function an opaque statement declares",
+    "const on = true; if (on) { var f = function () {}; } export { f };",
+    { binding: "f", to: "g" },
+    /opaque code makes/,
+  ],
+  [
+    "a function a function body assigns",
+    "let f; function init() { f = () => 1; } init(); export { f };",
+    { binding: "f", to: "g" },
+    /function body assigns/,
+  ],
   ["an invalid name", "const a = 1; export { a };", { binding: "a", to: "class" }, /not a valid binding name/],
   ["a module binding", "const a = 1; const b = 2; export { a, b };", { binding: "a", to: "b" }, /already names/],
   ["a global the module reads", "const a = 1; console.log(a);", { binding: "a", to: "console" }, /already names/],

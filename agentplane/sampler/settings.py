@@ -273,7 +273,9 @@ class Settings(BaseModel):
         description="The server-authenticated TLS listener for HarnessHost and SamplerAdmin RPCs."
     )
     connections: dict[str, ConnectionConfig] = Field(min_length=1)
+    # TODO: Rename models to routes. The same weights can be served through different providers or API shapes.
     models: dict[str, ModelConfig] = Field(min_length=1)
+    context_compatibility_groups: dict[str, list[str]] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
     platform_instructions: str | None = Field(default=None, min_length=1)
     service_callers: list[ServiceSPIFFEID] = Field(
@@ -426,6 +428,26 @@ class Settings(BaseModel):
         if not value.strip():
             raise ValueError("platform_instructions must not be empty")
         return value.strip()
+
+    @model_validator(mode="after")
+    def validate_context_compatibility_groups(self) -> Self:
+        membership: dict[str, str] = {}
+        for group, routes in self.context_compatibility_groups.items():
+            if not group or group.strip() != group:
+                raise ValueError("context compatibility group requires a nonblank, trimmed name")
+            shape = None
+            for route in routes:
+                if route not in self.models:
+                    raise ValueError(f"group {group!r} references unknown route {route!r}")
+                if route in membership:
+                    raise ValueError(f"route {route!r} listed twice across groups {membership[route]!r} and {group!r}")
+                membership[route] = group
+                model = self.models[route]
+                api = f"{model.api}/{model.responses.dialect}" if model.responses else model.api
+                if shape is not None and api != shape:
+                    raise ValueError(f"group {group!r} mixes API shapes {shape} and {api}")
+                shape = api
+        return self
 
     @model_validator(mode="after")
     def validate_model_connections(self) -> Self:

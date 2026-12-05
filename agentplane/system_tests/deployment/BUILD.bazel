@@ -101,20 +101,38 @@ pkg_tar(
 # process-lifecycle fixtures, plus curl and git (the `trixie_e2e` package set) for scripted commands;
 # the Nix-built production image supplies the full toolset. As in production, the runner is not in it:
 # the Pod runs it from the volume of the production runner disk image.
-# Both harnesses, for scenarios that run a turn.
+_ENVIRONMENT_TOOLS_TARS = [
+    "//third_party/debian_slim:cacerts",
+    "@trixie_e2e//:flat",
+    ":runner_cli_link",
+]
+
+_CODEX_HARNESS_TARS = [
+    ":runner_codex_harness",
+    ":runner_codex_link",
+]
+
+oci_image(
+    name = "environment_tools_no_harness_image",
+    base = "@debian_trixie_slim_linux_amd64",
+    tars = _ENVIRONMENT_TOOLS_TARS + [":runner_kubectl"],
+    user = "1000:1000",
+)
+
+oci_image(
+    name = "environment_tools_codex_image",
+    base = "@debian_trixie_slim_linux_amd64",
+    tars = _ENVIRONMENT_TOOLS_TARS + _CODEX_HARNESS_TARS + [":runner_kubectl"],
+    user = "1000:1000",
+)
+
 oci_image(
     name = "environment_tools_harnesses_image",
     base = "@debian_trixie_slim_linux_amd64",
-    tars = [
-        "//third_party/debian_slim:cacerts",
-        "@trixie_e2e//:flat",
-        ":runner_cli_link",
+    tars = _ENVIRONMENT_TOOLS_TARS + [
         ":runner_claude_harness",
         ":runner_claude_link",
-        ":runner_codex_harness",
-        ":runner_codex_link",
-        ":runner_kubectl",
-    ],
+    ] + _CODEX_HARNESS_TARS + [":runner_kubectl"],
     user = "1000:1000",
 )
 
@@ -130,6 +148,7 @@ py_test(
         "//agentplane/system_tests/suites:mcp_services_manifests.json",
         "//agentplane/system_tests/suites:pod_manifests.json",
         "//agentplane/system_tests/suites:pod_native_manifests.json",
+        "//agentplane/system_tests/suites:pod_platform_manifests.json",
         "//agentplane/system_tests/suites:probe_manifests.json",
         "//agentplane/system_tests/suites:recovery_manifests.json",
         "//agentplane/system_tests/suites:vm_manifests.json",
@@ -146,6 +165,7 @@ py_test(
         "K3S_FIRECRACKER_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:firecracker_manifests.json)",
         "K3S_POD_NATIVE_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_native_manifests.json)",
         "K3S_MCP_SERVICES_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:mcp_services_manifests.json)",
+        "K3S_POD_PLATFORM_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_platform_manifests.json)",
         "K3S_POD_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_manifests.json)",
         "K3S_VM_NATIVE_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_native_manifests.json)",
         "K3S_VM_NATIVE_HOST_ROOT_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_native_host_root_manifests.json)",

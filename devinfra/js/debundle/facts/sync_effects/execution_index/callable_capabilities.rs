@@ -4,7 +4,6 @@ use super::native_write_census::{ArraySpreadProtocolIntegrity, NativeWriteCensus
 use super::{CallKind, ExecutionIndex, SemanticShapeInputs};
 use crate::strict_provider;
 use analysis_domain::integrity::{IntegrityFlags, IntrinsicSlot, PrototypeWrites};
-use analysis_domain::item_views::TopLevelItemView;
 use analysis_vocabulary::execution_evidence::SourceLocator;
 use analysis_vocabulary::inputs::{
     AnalysisInputs, BundleGlobalNames, HostBehaviorKey, InferredSetConstruction, NativeInputKind,
@@ -14,6 +13,7 @@ use analysis_vocabulary::inputs::{
 };
 use analysis_vocabulary::report_schema::NativeMutationWitness;
 use analysis_vocabulary::value::{Kind, Value};
+use js_ast::TopLevelItemView;
 use purity::callable_inference::{
     CallableInferenceInputs, FunctionBindingFacts, NamespaceWrapperCandidateFacts,
 };
@@ -931,7 +931,7 @@ mod preflow_set_protocol_tests {
         families: &BTreeSet<NativeIntrinsic>,
     ) -> BTreeMap<u32, InferredSetConstruction> {
         let module = parse(source);
-        let views = analysis_domain::item_views::top_level_item_views(&module.body);
+        let views = js_ast::top_level_item_views(&module.body);
         let prepared = prepare_callable_capabilities(
             &views,
             BTreeSet::new(),

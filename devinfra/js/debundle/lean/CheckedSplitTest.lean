@@ -33,7 +33,7 @@ private def checkValue (p : Program) : IO Unit := do
   unless address = ⟨3, 0⟩ do
     throw (IO.userError "result resolves to the wrong live cell")
   let .ok () state :=
-    runProgram World.probe 16 p | throw (IO.userError "expected normal initialization")
+    runProgram World.probe [] 16 p | throw (IO.userError "expected normal initialization")
   let .ok (.num value) _ :=
     readCell address state | throw (IO.userError "expected the function's numeric result")
   unless value == 42 do
@@ -131,16 +131,16 @@ def build (initial : Expr) (input : Program) (request : EsmSplit.Spec) :
     sameUnits? (unitsOf links.before.linked)
       (unitsOf links.after.linked) | throw "linked schedules differ"
   if exported : exportsMatchFrom links.before links.after = true then
-    have runs (w : World) (fuel : Nat) : runProgram w fuel input = runProgram w fuel output := by
-      rw [run_after_link fuel (links.before.forWorld w),
-        run_after_link fuel (links.after.forWorld w)]
-      have sameReady := congrArg (linkState w) ready
+    have runs (w : World) (display : Display) (fuel : Nat) : runProgram w display fuel input = runProgram w display fuel output := by
+      rw [run_after_link fuel (links.before.forWorld w display),
+        run_after_link fuel (links.after.forWorld w display)]
+      have sameReady := congrArg (linkState w display) ready
       change
-        runUnits fuel (unitsOf links.before.linked) (linkState w links.before.ready) =
-          runUnits fuel (unitsOf links.after.linked) (linkState w links.after.ready)
+        runUnits fuel (unitsOf links.before.linked) (linkState w display links.before.ready) =
+          runUnits fuel (unitsOf links.after.linked) (linkState w display links.after.ready)
       rw [← sameReady]
       exact congrFun (runUnits_same fuel schedule) _
-    return ⟨output, placed, links.sameExports exported, fun w _ fuel => runs w fuel⟩
+    return ⟨output, placed, links.sameExports exported, fun w _ display fuel => runs w display fuel⟩
   else
     throw "entry live cells differ"
 
@@ -207,16 +207,16 @@ def test : IO Unit := do
   let throwing := source (.var "missing")
   let throwingBuilt ← IO.ofExcept (build (.var "missing") throwing spec)
   let .throw (.error .reference message) state :=
-    runProgram World.probe 16
+    runProgram World.probe [] 16
       throwing | throw (IO.userError "expected the original unbound read to throw")
   let .throw (.error .reference message') state' :=
-    runProgram World.probe 16
+    runProgram World.probe [] 16
       throwingBuilt.val | throw (IO.userError "expected the split unbound read to throw")
   letI : DecidableEq World.probe.σ := by
       change DecidableEq Unit; infer_instance
     unless message == message' && (StateMatch.state state state').isSome do
       throw (IO.userError "the split changed the abrupt result or state")
-  match runProgram World.probe 0 original, runProgram World.probe 0 built.val with
+  match runProgram World.probe [] 0 original, runProgram World.probe [] 0 built.val with
   | .fuel, .fuel =>
     pure ()
   | _, _ =>

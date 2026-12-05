@@ -499,7 +499,7 @@ pub struct PostEditModule {
 
 /// Simulated post-edit spec state — one entry per surviving module,
 /// each listing the source unit claims declared by its `members:` and
-/// `anonymous_statements:` arrays.
+/// `claim_statement` entries.
 /// `modules` is keyed by absolute YAML path so the gate's
 /// module-id assignment is deterministic across runs.
 #[derive(Debug, Clone)]
@@ -703,28 +703,19 @@ fn project_source_unit_claims(
         for (member_index, (claim_name, selector)) in
             module.claims.member_selectors.iter().enumerate()
         {
-            let binding_name = match selector {
-                MemberSelectorSpec::Binding(binding) => {
-                    record_direct_binding_source_check(
-                        &mut projection,
-                        &module.path,
-                        claim_name,
-                        binding,
-                        resolved.direct_binding_checks.get(member_index),
-                    );
-                    if binding.kind == Some(BindingSourceKind::ImportSpecifier) {
-                        module_projection.local_name_by_member.push(None);
-                        continue;
-                    }
-                    &binding.name
-                }
-                _ => resolved.member_bindings.get(claim_name).with_context(|| {
-                    format!(
-                        "member {claim_name:?} in {} has no resolved binding",
-                        module.path.display()
-                    )
-                })?,
-            };
+            let MemberSelectorSpec::Binding(binding) = selector;
+            record_direct_binding_source_check(
+                &mut projection,
+                &module.path,
+                claim_name,
+                binding,
+                resolved.direct_binding_checks.get(member_index),
+            );
+            if binding.kind == Some(BindingSourceKind::ImportSpecifier) {
+                module_projection.local_name_by_member.push(None);
+                continue;
+            }
+            let binding_name = &binding.name;
             record_local_binding_claim(
                 &mut projection,
                 &mut module_projection,
@@ -926,7 +917,7 @@ pub fn post_delete_spec(modules_root: &Path, deleted_abs: &[PathBuf]) -> Result<
 /// will write. Each typed doc uses the same `ModuleFile` →
 /// `module_claims` path `debundle-run`'s spec loading uses, so plain
 /// binding members, canonical `source_matches:` claims, and
-/// `anonymous_statements:` all contribute the same claims to the gate
+/// `claim_statement` entries all contribute the same claims to the gate
 /// that they would contribute to a run over the written spec.
 ///
 /// `deleted_module_paths` lists the module paths (keys of `docs`) the

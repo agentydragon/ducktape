@@ -91,8 +91,6 @@ pub enum SelectorKind {
     SourceMatches,
     AnonymousStatement,
     Binding,
-    ReadsMember,
-    MakesDecorateCall,
     /// A member whose selector did not parse, so its kind is unknown.
     UnparsedMember,
     Annotations,
@@ -560,8 +558,6 @@ impl From<&MemberSelectorSpec> for SelectorKind {
     fn from(selector: &MemberSelectorSpec) -> Self {
         match selector {
             MemberSelectorSpec::Binding(_) => Self::Binding,
-            MemberSelectorSpec::ReadsMember(_) => Self::ReadsMember,
-            MemberSelectorSpec::MakesDecorateCall(_) => Self::MakesDecorateCall,
         }
     }
 }
@@ -574,8 +570,6 @@ impl SelectorKind {
             (Self::SourceMatches, None) => "source_matches[]".to_string(),
             (Self::AnonymousStatement, _) => "anonymous_statements[]".to_string(),
             (Self::Binding, _) => "members[].selector.binding".to_string(),
-            (Self::ReadsMember, _) => "members[].selector.reads_member".to_string(),
-            (Self::MakesDecorateCall, _) => "members[].selector.makes_decorate_call".to_string(),
             (Self::UnparsedMember, _) => "members[].selector".to_string(),
             (Self::Annotations, _) => "annotations".to_string(),
         }

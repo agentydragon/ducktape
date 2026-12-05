@@ -217,8 +217,8 @@ func renderVM(sandbox *sandboxapi.Sandbox, template *sandboxapi.SandboxTemplate,
 	if blocked := invalidVirtiofsTag(template.Name, instance.Domain.Devices.Filesystems); blocked != nil {
 		return nil, blocked
 	}
-	// The VMI and its virt-launcher Pod carry the Sandbox label too.
-	spec.Template.ObjectMeta.Labels = withSandboxLabel(spec.Template.ObjectMeta.Labels, sandbox)
+	// The VMI and its virt-launcher Pod carry the Sandbox labels too.
+	spec.Template.ObjectMeta.Labels = withSandboxLabels(spec.Template.ObjectMeta.Labels, sandbox)
 	spec.Template.ObjectMeta.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] = credential.ID
 	always := kubevirtv1.RunStrategyAlways
 	spec.Running, spec.RunStrategy = nil, &always

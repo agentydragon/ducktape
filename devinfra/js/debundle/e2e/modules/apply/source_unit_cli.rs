@@ -214,7 +214,7 @@ fn moves_member_source_match_group_and_anonymous_claim_with_metadata() {
         "const alpha = 1;\nconst beta = 2, gamma = 3;\nconsole.log(alpha, beta, gamma);\n",
         &[(
             "home.yaml",
-            "comment: Keep this module shell\nnote: source provenance\nmembers:\n  - name: Alpha\n    selector: {binding: {name: alpha}}\nsource_matches:\n  - match: 'const patternBeta = 2, patternGamma = 3;'\n    bindings:\n      - {local: patternBeta, name: Beta}\n      - {local: patternGamma, name: Gamma}\n    note: shared declaration selector\nannotations:\n  Alpha: {note: alpha annotation}\n  Beta: {note: beta annotation}\n  Gamma: {note: gamma annotation}\nanonymous_statements:\n  - match: 'console.log(alpha, beta, gamma);'\n    note: log provenance\n    comment: Log all values\n",
+            "comment: Keep this module shell\nnote: source provenance\nmembers:\n  - name: Alpha\n    selector: {binding: {name: alpha}}\nsource_matches:\n  - match: 'const patternBeta = 2, patternGamma = 3;'\n    bindings:\n      - {local: patternBeta, name: Beta}\n      - {local: patternGamma, name: Gamma}\n    note: shared declaration selector\n  - match: 'console.log(alpha, beta, gamma);'\n    claim_statement: true\n    exact: true\n    note: log provenance\n    comment: Log all values\nannotations:\n  Alpha: {note: alpha annotation}\n  Beta: {note: beta annotation}\n  Gamma: {note: gamma annotation}\n",
         )],
     );
     let graph = fixture.dependency_graph();
@@ -246,7 +246,6 @@ fn moves_member_source_match_group_and_anonymous_claim_with_metadata() {
             .is_none_or(|claims| claims.as_sequence().is_some_and(Vec::is_empty)),
         "source-match claims remained in the original module: {home:#?}"
     );
-    assert!(home.get("anonymous_statements").is_none());
 
     let alpha_doc: serde_yaml::Value =
         serde_yaml::from_slice(&fs::read(fixture.modules.join("values/alpha.yaml")).unwrap())
@@ -297,11 +296,9 @@ fn moves_member_source_match_group_and_anonymous_claim_with_metadata() {
     let log_doc: serde_yaml::Value =
         serde_yaml::from_slice(&fs::read(fixture.modules.join("effects/log.yaml")).unwrap())
             .unwrap();
-    assert_eq!(log_doc["anonymous_statements"][0]["note"], "log provenance");
-    assert_eq!(
-        log_doc["anonymous_statements"][0]["comment"],
-        "Log all values"
-    );
+    assert_eq!(log_doc["source_matches"][0]["claim_statement"], true);
+    assert_eq!(log_doc["source_matches"][0]["note"], "log provenance");
+    assert_eq!(log_doc["source_matches"][0]["comment"], "Log all values");
     fixture.assert_runs("1 2 3\n");
 }
 

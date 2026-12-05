@@ -381,8 +381,10 @@ console.log("same");"#],
 // x_module:
 //   members:
 //     - selector: { binding: { name: X } }
-//   anonymous_statements:
+//   source_matches:
 //     - match: 'console.log("a");'
+//       claim_statement: true
+//       exact: true
 // ```
 //
 // `match` carries the JS source of the target statement verbatim;
@@ -673,7 +675,7 @@ export { X, Existing };
 // Pin the body-index → statement-ordinal conversion when an
 // earlier comma-list var-decl in the chunk shifts the count.
 //
-// `item_views::top_level_item_views` splits a top-level
+// `js_ast::top_level_item_views` splits a top-level
 // `var a = …, b = …;` into two post-split source units with
 // consecutive `SourceUnitOrdinal` values. A subsequent anonymous
 // statement at pre-split body index N therefore lives at

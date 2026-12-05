@@ -409,8 +409,8 @@ func TestModelChangeExplainsRejectedResponsesSession(t *testing.T) {
 	}
 }
 
-func TestChatGPTResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
-	for _, scenario := range []string{"configured", "removed", "compacted", "foreign-history", "foreign-compaction"} {
+func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
+	for _, scenario := range []string{"configured", "removed", "compacted", "foreign-history", "foreign-compaction", "group-standard", "group-lite-compacted", "group-foreign-history"} {
 		t.Run(scenario, func(t *testing.T) {
 			h, _ := newHostFixture(t)
 			settings, store := &h.Sampler.Settings, h.Sampler.Store
@@ -425,6 +425,17 @@ func TestChatGPTResponsesModelChangeContinuesRetainedConversation(t *testing.T) 
 			old.Connection, old.ProviderModel = "fixture-ingress", oldModel
 			replacement := old
 			replacement.ProviderModel = newModel
+			grouped := strings.HasPrefix(scenario, "group-")
+			if grouped {
+				// Route IDs and provider model names deliberately differ. Neither wire model
+				// matches the subscription naming convention.
+				old.ProviderModel, replacement.ProviderModel = "provider-a", "provider-b"
+				settings.ContextCompatibilityGroups = map[string][]string{"fixture": {oldModel, newModel}}
+				if scenario == "group-standard" {
+					old.Responses.Dialect, replacement.Responses.Dialect = responses.DialectStandard, responses.DialectStandard
+					old.ExecEncoding, replacement.ExecEncoding = protocol.ExecEncodingJSON, protocol.ExecEncodingJSON
+				}
+			}
 			settings.Connections[old.Connection] = connection
 			settings.Models[oldModel], settings.Models[newModel] = old, replacement
 			chat := samplersettings.ModelConfig{Connection: old.Connection, ProviderModel: "fixture-chat", API: protocol.APIStyleChatCompletions, ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{""}}
@@ -479,7 +490,7 @@ func TestChatGPTResponsesModelChangeContinuesRetainedConversation(t *testing.T) 
 				t.Fatalf("change during an active turn: %v", err)
 			}
 			source := old
-			if scenario == "foreign-history" {
+			if scenario == "foreign-history" || scenario == "group-foreign-history" {
 				source.ProviderModel = otherProvider.ProviderModel
 			}
 			prep := providerrequest.Preparation{ModelConfig: source, SessionConfiguration: session.Configuration}
@@ -499,7 +510,8 @@ func TestChatGPTResponsesModelChangeContinuesRetainedConversation(t *testing.T) 
 			}
 
 			compactionItem := json.RawMessage(`{"type":"compaction","id":"cmp_fixture","encrypted_content":"fixture-summary","created_by":"fixture-provider"}`)
-			if scenario == "compacted" || scenario == "foreign-compaction" {
+			compactedWindow := scenario == "compacted" || scenario == "group-lite-compacted"
+			if compactedWindow || scenario == "foreign-compaction" {
 				conversation, err := store.Read(ctx, owner)
 				if err != nil {
 					t.Fatal(err)
@@ -521,7 +533,7 @@ func TestChatGPTResponsesModelChangeContinuesRetainedConversation(t *testing.T) 
 					t.Fatal(err)
 				}
 			}
-			if scenario != "configured" {
+			if scenario != "configured" && !grouped {
 				delete(settings.Models, oldModel)
 				if err := submit("before-switch", "Cannot submit on the retired model."); status.Code(err) != codes.FailedPrecondition {
 					t.Fatalf("input on missing model: %v", err)
@@ -532,7 +544,12 @@ func TestChatGPTResponsesModelChangeContinuesRetainedConversation(t *testing.T) 
 					t.Fatalf("change to %q: %v", model, err)
 				}
 			}
-			if err := switchTo("switch", newModel); scenario == "foreign-history" || scenario == "foreign-compaction" {
+			if err := switchTo("switch", newModel); scenario == "group-foreign-history" {
+				if status.Code(err) != codes.FailedPrecondition {
+					t.Fatalf("accepted foreign provider history in a group: %v", err)
+				}
+				return
+			} else if scenario == "foreign-history" || scenario == "foreign-compaction" {
 				if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "current model configuration is no longer available") {
 					t.Fatalf("change with a different retained provider account: %v", err)
 				}
@@ -562,15 +579,15 @@ func TestChatGPTResponsesModelChangeContinuesRetainedConversation(t *testing.T) 
 			if err := json.Unmarshal(body, &continued); err != nil {
 				t.Fatal(err)
 			}
-			if continued.Model != newModel {
-				t.Fatalf("continued provider model = %q, want %q", continued.Model, newModel)
+			if continued.Model != replacement.ProviderModel {
+				t.Fatalf("continued provider model = %q, want %q", continued.Model, replacement.ProviderModel)
 			}
 			var input strings.Builder
 			for _, item := range continued.Input {
 				input.Write(item)
 			}
 			fragments := []string{"Remember the fixture's earlier request.", "fixture-opaque-reasoning", "Earlier answer", "Continue on the replacement."}
-			if scenario == "compacted" {
+			if compactedWindow {
 				sameItem := func(actual, expected json.RawMessage) bool {
 					var actualFields, expectedFields map[string]any
 					if err := json.Unmarshal(actual, &actualFields); err != nil {

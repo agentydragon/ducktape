@@ -129,6 +129,31 @@ fn default_json_omits_name_only_module_groups() {
 }
 
 #[test]
+fn exact_statements_are_listed_as_name_pins() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "decorators.yaml",
+        "source_matches:\n\
+         \x20 - match: 'register(Widget);'\n\
+         \x20   claim_statement: true\n\
+         \x20 - match: 'qf(Z, tk.prototype, \"top\", 2);'\n\
+         \x20   claim_statement: true\n\
+         \x20   exact: true\n",
+    );
+    let report = compute_selector_debt(root).unwrap();
+    assert_eq!(report.summary.exact_statement_total, 1);
+    let [statement] = report.exact_statements.as_slice() else {
+        panic!("{:#?}", report.exact_statements);
+    };
+    assert_eq!(
+        (statement.module.as_str(), statement.index),
+        ("decorators", 1)
+    );
+}
+
+#[test]
 fn repeated_source_match_bodies_grouped_across_sites() {
     let dir = TempDir::new().unwrap();
     let root = dir.path();
@@ -142,13 +167,13 @@ fn repeated_source_match_bodies_grouped_across_sites() {
     write(
         root,
         "b.yaml",
-        "anonymous_statements:\n  - match: |\n      var   x =   decorate(y);\n",
+        "source_matches:\n  - match: |\n      var   x =   decorate(y);\n    claim_statement: true\n    exact: true\n",
     );
     // A body that appears only once must not be reported.
     write(
         root,
         "c.yaml",
-        "anonymous_statements:\n  - match: 'register(z);'\n",
+        "source_matches:\n  - match: 'register(z);'\n    claim_statement: true\n    exact: true\n",
     );
     let report = compute_selector_debt(root).unwrap();
     assert_eq!(report.summary.source_match_total, 3);

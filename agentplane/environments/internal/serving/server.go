@@ -103,9 +103,13 @@ func New(
 	if err != nil {
 		return nil, err
 	}
+	var rows *recordstore.Store
+	if serveRecords {
+		rows = records
+	}
 	var proxy *runtimeProxy
 	if c.RuntimeProxy != nil {
-		proxy, err = newRuntimeProxy(*c.RuntimeProxy, namespace, apiConfig, scheme, identities)
+		proxy, err = newRuntimeProxy(*c.RuntimeProxy, namespace, apiConfig, scheme, identities, rows)
 		if err != nil {
 			return nil, fmt.Errorf("Runtime proxy: %w", err)
 		}
@@ -152,11 +156,9 @@ func New(
 	rpcHealth := health.NewServer()
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	healthpb.RegisterHealthServer(server, rpcHealth)
-	result := &Server{config: c, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy}
-	if serveRecords {
-		result.rows = records
-	}
-	return result, nil
+	return &Server{
+		config: c, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy, rows: rows,
+	}, nil
 }
 
 // NeedLeaderElection keeps RPCs and their independent policy watches running on standbys.

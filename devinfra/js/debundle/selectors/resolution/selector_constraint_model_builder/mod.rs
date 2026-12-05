@@ -27,8 +27,6 @@ pub fn compile_selector_problem(
         .map_err(CompiledSelectorProblemBuildError::InvalidProgram)?;
 
     let mut domains = FactDomains::from_program_and_facts(program, facts);
-
-    domains.discard_unneeded_raw_relations();
     let target_binding_projections = TargetBindingProjections::from_program(program)?;
 
     let mut model = CompiledSelectorProblemBuilder::default();
@@ -87,8 +85,6 @@ pub enum CompiledSelectorProblemBuildError {
     InvalidModel(#[source] CompiledSelectorProblemError),
     #[error("selector variable {variable:?} has no model variable")]
     UnknownSelectorVariable { variable: SelectorVariableId },
-    #[error("selector atom is not supported by the compiled selector problem builder: {atom}")]
-    UnsupportedAtom { atom: String },
     #[error("constant-only selector atom has no matching fact: {atom}")]
     ConstantOnlyAtomUnsatisfied { atom: String },
     #[error(

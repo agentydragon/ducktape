@@ -252,8 +252,8 @@ claims, not minified `binding_names` or names adopted only by the emitted
 report. An omitted list keeps every claim; `"bindings": []` keeps anonymous
 statement claims, including the bindings those statements declare. Identify
 source units by `(chunk_id, unit:N)` when combining chunk reports. To retain only
-some anonymous claims, use their zero-based positions in the authored
-`anonymous_statements` list; an empty list retains none. The
+some anonymous claims, use their zero-based positions among the module's
+`claim_statement` entries; an empty list retains none. The
 [CLI contract](../../docs/cli.md#ownership-subsets-with-full-selector-context)
 and [spec contract](../../SPEC.md#ownership-subsets) describe the input and
 limits. Keep full selectors, assertions, anchors and matching analysis in
@@ -408,7 +408,7 @@ semantic prerequisites for a narrow failed or near-complete-owner cohort. Includ
 fully unselected and partially selected owners: owner- or function-level filters
 can hide eligible binding-level progress. Keep physical implicit placement
 separate from explicit canonical claims; unrestricted `bindings` can still leave
-explicit `anonymous_statements` excluded, so it is not full owner extraction.
+explicit `claim_statement` entries excluded, so it is not full owner extraction.
 Treat template initializer shape as a lead only. Source and provenance, native
 guards and author premises determine eligibility; retain the combined ordinary
 gate and retention checks on the actual candidate.

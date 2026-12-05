@@ -3,8 +3,10 @@ logical_modules:
     mod_a:
       members:
         - { name: reader, selector: { binding: { name: reader } } }
-      anonymous_statements:
-        - match: 'try { var impl = "primary"; } catch (e) { var impl = "fallback"; }'
+      source_matches:
+        - match: try { var impl = "primary"; } catch (e) { var impl = "fallback"; }
+          claim_statement: true
+          exact: true
 import_order:
   static/app: [mod_a]
 unassigned_mode:

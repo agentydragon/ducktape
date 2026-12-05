@@ -10,14 +10,14 @@ const source = path.join(import.meta.dirname, "fixtures/resolved/source/main.js"
 const placement = JSON.parse(readFileSync(process.env.PLACEMENT, "utf8"));
 const tmp = process.env.TEST_TMPDIR;
 
-function split(name, edit = (p) => p, extra = [], flags = []) {
+function split(name, edit = (p) => p, extra = [], flags = [], frontend) {
   const file = path.join(tmp, `${name}.json`);
   writeFileSync(file, JSON.stringify(edit(structuredClone(placement))));
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
     [...flags, "--placements", file, "--chunk", "main=main.js", ...extra, source, out],
-    { encoding: "utf8" }
+    { encoding: "utf8", env: frontend ? { ...process.env, SPLIT_PROOF_JS_FRONTEND: frontend } : process.env }
   );
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
@@ -93,22 +93,21 @@ test("--keep-going renames moved members after the moves and refuses the rest pe
     ["geometry/size", "geometry/area", "text/describe"]
   );
   // Renames follow the three moves, in move order.
-  assert.deepEqual(verdict.accepted, [1, 2, 3, 4, 7]);
+  assert.deepEqual(verdict.accepted, [1, 2, 3, 4, 6, 7, 8]);
   assert.deepEqual(renamed(verdict), [
     ["main/geometry/size.mjs", "width", "boardWidth"],
+    ["main/geometry/area.mjs", "area", "scaledArea"],
     ["main/text/describe.mjs", "label", "areaLabel"],
+    ["main/text/describe.mjs", "describe", "describeArea"],
   ]);
-  assert.deepEqual(refusedRenames(verdict), [
-    [5, "height", "label", "collision"],
-    [6, "area", "scaledArea", "function-or-class-name"],
-    [8, "describe", "describeArea", "function-or-class-name"],
-  ]);
+  assert.deepEqual(refusedRenames(verdict), [[5, "height", "label", "collision"]]);
 
   const files = tree(out);
   assert.match(files["main/geometry/size.mjs"], /\bboardWidth\b/);
   assert.doesNotMatch(files["main/geometry/size.mjs"], /\bwidth = /);
   assert.match(files["main/text/describe.mjs"], /\bareaLabel\b/);
-  assert.match(files["main/geometry/area.mjs"], /\barea = /);
+  assert.match(files["main/geometry/area.mjs"], /\bscaledArea = /);
+  assert.doesNotMatch(files["main/geometry/area.mjs"], /\barea = /);
   // The original module's public names are unchanged.
   assert.match(files["main.js"], /\bwidth\b/);
 
@@ -120,6 +119,9 @@ test("--keep-going renames moved members after the moves and refuses the rest pe
   assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
   assert.equal(after.describe(), before.describe());
   assert.equal(after.width, before.width);
+  // The export keeps its public name; the function shows its new one.
+  assert.equal(before.describe.name, "describe");
+  assert.equal(after.describe.name, "describeArea");
 });
 
 test("two members claiming one readable name are both refused", () => {
@@ -133,7 +135,10 @@ test("two members claiming one readable name are both refused", () => {
     ["--keep-going"]
   );
   assert.equal(status, 2, JSON.stringify(verdict));
-  assert.equal(verdict.renames, undefined);
+  assert.deepEqual(renamed(verdict), [
+    ["main/geometry/area.mjs", "area", "scaledArea"],
+    ["main/text/describe.mjs", "describe", "describeArea"],
+  ]);
   assert.deepEqual(
     refusedRenames(verdict).filter(([, , to]) => to === "areaLabel"),
     [
@@ -276,4 +281,17 @@ test("refuse an export that does not identify the input", () => {
     assert.match(verdict.reason, reason, name);
     assert.equal(existsSync(out), false, name);
   }
+});
+
+test("authenticate a resolved placement on the native path", () => {
+  const acorn = split("digest-acorn", undefined, [], [], "acorn");
+  const native = split("digest-native", undefined, [], [], "native");
+  assert.equal(acorn.status, 0, JSON.stringify(acorn.verdict));
+  assert.equal(native.status, 0, JSON.stringify(native.verdict));
+  assert.deepEqual(tree(native.out), tree(acorn.out));
+
+  const changed = split("digest-native-mismatch", (p) => ({ ...p, source_sha256: "0".repeat(64) }), [], [], "native");
+  assert.equal(changed.status, 1);
+  assert.match(changed.verdict.reason, /source_sha256 differs from source bytes/);
+  assert.equal(existsSync(changed.out), false);
 });

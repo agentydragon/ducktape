@@ -1,7 +1,7 @@
 syntax = "proto3";
 package debundle.saved_purity;
 
-import "devinfra/js/debundle/spec_wire.proto";
+import "devinfra/js/debundle/spec/spec_wire.proto";
 
 // Nodes precede every verdict that refers to them. References are table indices.
 message PurityGraph {

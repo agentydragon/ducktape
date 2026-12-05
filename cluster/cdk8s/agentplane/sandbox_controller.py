@@ -139,7 +139,7 @@ def action_delegation_actor(env: Environment) -> ServiceAccountRef | None:
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(64)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(256)
-# Per replica; only the leader's record mirror and sweep use the pool.
+# Per replica: the leader's record mirror and sweep, and with serve_reads every replica's Sandbox reads.
 _DATABASE_CONNECTIONS = 4
 _RECORD_SWEEP_INTERVAL_SECONDS = 300
 _STARTUP_PERIOD_SECONDS = 5
@@ -297,7 +297,9 @@ class SandboxController(Construct):
             health_probe_bind_address=f":{_HEALTH_PORT}",
             runner_gateway_target=environments.authority,
             record_store=RecordStore(
-                database_max_connections=_DATABASE_CONNECTIONS, sweep_interval_s=_RECORD_SWEEP_INTERVAL_SECONDS
+                database_max_connections=_DATABASE_CONNECTIONS,
+                sweep_interval_s=_RECORD_SWEEP_INTERVAL_SECONDS,
+                serve_reads=True,
             ),
         )
         SettingsFile(
@@ -394,10 +396,11 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
                 verbs=["get", "list", "watch", "create", "update", "delete"],
             ),
             # Update adds and removes the Sandbox owner reference; patch backfills the durable
-            # state-volume layout record on an older controller-owned claim.
+            # state-volume layout record on an older controller-owned claim; delete tears a
+            # deleted Sandbox's claims down.
             RolePolicyRule(
                 resources=[custom_resource("", "persistentvolumeclaims")],
-                verbs=["get", "list", "watch", "create", "update", "patch"],
+                verbs=["get", "list", "watch", "create", "update", "patch", "delete"],
             ),
             # A VM Sandbox's VM, kept halted while it is stopped, and the VMI it reads status from.
             RolePolicyRule(
@@ -409,7 +412,8 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             ),
             # Each Sandbox's launch ConfigMap (its identity and bootstrap), kept current while it lives.
             RolePolicyRule(
-                resources=[custom_resource("", "configmaps")], verbs=["get", "list", "watch", "create", "patch"]
+                resources=[custom_resource("", "configmaps")],
+                verbs=["get", "list", "watch", "create", "patch", "delete"],
             ),
             # Resolve the caller's ServiceAccount for SVID revocation.
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"]),

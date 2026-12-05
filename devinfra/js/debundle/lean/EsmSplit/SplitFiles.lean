@@ -1,7 +1,9 @@
 import EsmSplit.ESTree.Decode
 import EsmSplit.ESTree.Encode
+import EsmSplit.ESTree.OutputCheck
 import EsmSplit.ESTreeUnits
 import EsmSplit.ModulePath
+import NativeJs.Input
 
 namespace EsmSplit.SplitFiles
 
@@ -69,70 +71,117 @@ def readJson (path : System.FilePath) : IO Json := do
 def readProgram (path : System.FilePath) : IO ESTree.Program := do
   IO.ofExcept ((ESTree.Decode.program (← readJson path)).mapError fun why => s!"{path}: {why}")
 
-def loadProgram (path work : System.FilePath) (validateSnapshot : Bool)
-    (sourceHash : Option String := none) : IO ESTree.Program := do
+private def useNativeFrontend : IO Bool := do
+  match ← IO.getEnv "SPLIT_PROOF_JS_FRONTEND" with
+  | none | some "native" => return true
+  | some "acorn" => return false
+  | some value => throw (IO.userError s!"unknown SPLIT_PROOF_JS_FRONTEND '{value}' (expected acorn or native)")
+
+/-- A parsed module and, when available, the import writes resolved from the same source. -/
+structure ParsedModule where
+  program : ESTree.Program
+  writtenImports : Option (List String) := none
+
+private def readNativeModule (path : System.FilePath) (sourceHash : Option String) : IO ParsedModule := do
+  let resolved ← NativeJs.readModule path sourceHash
+  return { program := resolved.program, writtenImports := some resolved.writtenImports.toList }
+
+def loadModule (path work : System.FilePath) (validateSnapshot : Bool)
+    (sourceHash : Option String := none) : IO ParsedModule := do
   if path.extension == some "js" || path.extension == some "mjs" then
+    if ← useNativeFrontend then
+      return ← readNativeModule path sourceHash
     let parsed := work / "source.json"
     let flags := sourceHash.elim #["--parse"] fun digest => #["--parse-sha256", digest]
     javascript flags #[path, parsed]
-    return ← readProgram parsed
+    return { program := ← readProgram parsed }
   if sourceHash.isSome then
     throw (IO.userError "resolved placements require JavaScript source bytes")
   if validateSnapshot then
     let parsed := work / "source.json"
     javascript #["--load-input"] #[path, parsed]
-    return ← readProgram parsed
+    return { program := ← readProgram parsed }
   let program ← readProgram path
   match program.annotationVersion with
-  | some 2 => return program
+  | some 2 => return { program }
   | some v => throw (IO.userError s!"unsupported annotationVersion: {v}")
   | none =>
     let upgraded := work / "upgraded.json"
     javascript #["--load-input"] #[path, upgraded]
-    readProgram upgraded
+    return { program := ← readProgram upgraded }
+
+def loadProgram (path work : System.FilePath) (validateSnapshot : Bool)
+    (sourceHash : Option String := none) : IO ESTree.Program := do
+  return (← loadModule path work validateSnapshot sourceHash).program
 
 def writeProgramManifest (programs : ESTree.Files) (work : System.FilePath) : IO System.FilePath := do
   let manifest := work / "output-programs.json"
   IO.FS.writeFile manifest (ESTree.Encode.files programs).compress
   return manifest
 
-/-- Parsing of requested modules, in flight. -/
-structure ModuleRead where
+/-- A Node frontend request that produces a JSON file. -/
+structure FrontendRead where
   run : FrontendRun
   output : System.FilePath
 
-/-- Start parsing `requests` under `root`. The work files are reused by the next
-read, so finish one read before starting another. The frontend refuses a module
-whose bytes differ from its SHA-256 in `digests`. -/
+/-- Parsing of requested modules, in flight. -/
+inductive ModuleRead where
+  | acorn (read : FrontendRead)
+  | native (task : Task (Except IO.Error (Std.TreeMap String ParsedModule)))
+
+def ModuleRead.finish : ModuleRead → IO (Std.TreeMap String ParsedModule)
+  | .acorn read => do
+    read.run.finish
+    let files ← IO.ofExcept (ESTree.Decode.files (← readJson read.output))
+    return files.map fun _ program => { program }
+  | .native task => IO.ofExcept task.get
+
+def ModuleRead.cancel : ModuleRead → IO Unit
+  | .acorn read => read.run.cancel
+  | .native task => IO.cancel task
+
+private def readNativeModules (root : System.FilePath) (requests : Array String)
+    (digests : List (String × String)) : IO (Std.TreeMap String ParsedModule) := do
+  IO.ofExcept (EsmSplit.validateModulePaths requests.toList)
+  let root ← IO.FS.realPath root
+  let mut files : Std.TreeMap String ParsedModule := {}
+  for name in requests do
+    if ← IO.checkCanceled then throw (IO.userError "module read canceled")
+    let path := root / name
+    unless (← IO.FS.realPath path) == path do
+      throw (IO.userError s!"unsupported module alias: {name}")
+    unless (← path.metadata).type == .file do
+      throw (IO.userError s!"expected a regular module file: {name}")
+    files := files.insert name (← readNativeModule path (digests.lookup name))
+  return files
+
+/-- Start parsing requests. Check any supplied digest against the bytes being parsed. -/
 def startReadModules (root work : System.FilePath) (requests : Array String)
     (digests : List (String × String)) : IO ModuleRead := do
+  if ← useNativeFrontend then
+    return .native (← IO.asTask (readNativeModules root requests digests) Task.Priority.dedicated)
   let names := work / "requests.json"
   let output := work / "providers.json"
   let expected := work / "digests.json"
   IO.FS.writeFile names (toJson requests).compress
   IO.FS.writeFile expected (Json.mkObj (digests.map fun (name, digest) => (name, .str digest))).compress
-  return { run := ← startJavascript #["--read-modules"] #[root, names, output, expected], output }
+  return .acorn { run := ← startJavascript #["--read-modules"] #[root, names, output, expected], output }
 
-/-- Start summarizing `requests` under `root` for opaque stand-ins
-(`module_io.mjs --summarize-modules`). It uses its own work files, so it can
-run beside a `startReadModules` read. -/
-def startSummarizeModules (root work : System.FilePath) (requests : Array String) : IO ModuleRead := do
+/-- Summarize requests for opaque stand-ins alongside any full module reads. -/
+def startSummarizeModules (root work : System.FilePath) (requests : Array String) : IO FrontendRead := do
   let names := work / "stand-in-requests.json"
   let output := work / "stand-ins.json"
   IO.FS.writeFile names (toJson requests).compress
   return { run := ← startJavascript #["--summarize-modules"] #[root, names, output], output }
 
 /-- The summaries by module path. -/
-def ModuleRead.finishSummaries (read : ModuleRead) : IO (Std.TreeMap.Raw String Json) := do
+def FrontendRead.finishSummaries (read : FrontendRead) : IO (Std.TreeMap.Raw String Json) := do
   read.run.finish
   IO.ofExcept ((← readJson read.output).getObj?)
 
-def ModuleRead.finish (read : ModuleRead) : IO ESTree.Files := do
-  read.run.finish
-  IO.ofExcept (ESTree.Decode.files (← readJson read.output))
-
 def readModules (root work : System.FilePath) (requests : Array String) : IO ESTree.Files := do
-  (← startReadModules root work requests []).finish
+  let files ← (← startReadModules root work requests []).finish
+  return files.map fun _ parsed => parsed.program
 
 /-- Preserve module headers and use the same ordered declaration units as the linker. -/
 private def unitProgram (program : ESTree.Program) : Except String ESTree.Program := do
@@ -156,6 +205,8 @@ structure OutputPart where
 `programs` entry is the annotated ESTree parsed from `source`, which stands for
 the reread file: the frontend parses equal bytes to equal trees. -/
   verbatim : Bool := false
+  /-- Import writes from native resolution, reusable after verifying the verbatim bytes. -/
+  writtenImports : Option (List String) := none
   /-- A verbatim module the checker modeled as an opaque stand-in from a
   summary of the same bytes; the frontend only compares its bytes. -/
   standIn : Bool := false
@@ -186,6 +237,7 @@ private def compareDirectory (parts : List (OutputPart × Option System.FilePath
         | some file => [("programsFile", toJson file.toString)]
         | none => [("programs", Json.mkObj (part.programs.keys.map (·, Json.null)))]
       Json.mkObj (programs ++ [("source", toJson part.source), ("verbatim", toJson part.verbatim),
+        ("reuseInputFacts", toJson (part.verbatim && part.writtenImports.isSome)),
         ("standIn", toJson part.standIn), ("renames", renamesJson part.renames)])
   IO.FS.writeFile manifest (Json.mkObj [("parts", toJson descriptors)]).compress
   let checked := work / "checked-output.json"
@@ -193,21 +245,83 @@ private def compareDirectory (parts : List (OutputPart × Option System.FilePath
   let observed ← readJson checked
   let files ← IO.ofExcept (observed.getObjVal? "files" >>= Json.getObj?)
   -- The frontend returns only the reread facts a verbatim input's tree lacks.
-  let verbatim : ESTree.Files :=
+  let verbatim : Std.TreeMap String ParsedModule :=
     parts.foldl (init := {}) fun acc (part, _) =>
-      if part.verbatim then part.programs.foldl (init := acc) fun acc name p => acc.insert name p else acc
+      if part.verbatim then
+        part.programs.foldl (init := acc) fun acc name program =>
+          acc.insert name { program, writtenImports := part.writtenImports }
+      else acc
   IO.ofExcept <| files.foldlM (init := { files := {}, writtenImports := {} }) fun acc name ast => do
-    let read : Except String ESTree.Program := do
+    let read : Except String (ESTree.Program × List String) := do
       match verbatim.get? name with
-      | some p => return { p with hashbang := ← (ast.getObjVal? "hashbang").toOption.mapM (·.getStr?) }
-      | none => ESTree.Decode.program ast
-    let program ← (read >>= unitProgram).mapError fun why => s!"{name}: {why}"
-    let written ← ast.getObjValAs? (List String) "writtenImports"
+      | some { program, writtenImports := some written } => return (program, written)
+      | some { program, writtenImports := none } =>
+        let hashbang ← (ast.getObjVal? "hashbang").toOption.mapM (·.getStr?)
+        return ({ program with hashbang }, ← ast.getObjValAs? (List String) "writtenImports")
+      | none => return (← ESTree.Decode.program ast, ← ast.getObjValAs? (List String) "writtenImports")
+    let (program, written) ← read.mapError fun why => s!"{name}: {why}"
+    let program ← (unitProgram program).mapError fun why => s!"{name}: {why}"
     return { files := acc.files.insert name program, writtenImports := acc.writtenImports.insert name written }
+
+private partial def modulePaths (dir : System.FilePath) (parentPath : String) : IO (List String) := do
+  let mut names := []
+  for entry in ← dir.readDir do
+    let name := parentPath ++ entry.fileName
+    match (← entry.path.symlinkMetadata).type with
+    | .dir => names := (← modulePaths entry.path (name ++ "/")) ++ names
+    | .file => names := name :: names
+    | _ => throw (IO.userError s!"expected a regular module file at {entry.path}")
+  return names
+
+private def compareNativeDirectory (parts : List OutputPart) (dir : System.FilePath) : IO Readback := do
+  unless (← dir.symlinkMetadata).type == .dir do
+    throw (IO.userError s!"expected a module directory at {dir}")
+  let wanted := parts.flatMap (·.programs.keys)
+  let actual ← modulePaths dir ""
+  unless wanted.mergeSort (· ≤ ·) == actual.mergeSort (· ≤ ·) do
+    throw (IO.userError "output module set differs")
+  let mut readback : Readback := { files := {}, writtenImports := {} }
+  for part in parts do
+    let original ← if part.verbatim then pure none
+      else some <$> IO.ofExcept (ESTree.OutputCheck.original part.source part.renames)
+    for (name, planned) in part.programs.toList do
+      let path := dir / name
+      if part.verbatim then
+        unless (← IO.FS.readBinFile path) == part.source.toUTF8 do
+          throw (IO.userError s!"unchanged module {name} differs from its input")
+      let parsed : NativeJs.ResolvedProgram ←
+        match part.verbatim, part.standIn, part.writtenImports with
+        | true, true, _ => pure { program := planned, writtenImports := #[] }
+        | true, false, some written => pure { program := planned, writtenImports := written.toArray }
+        | true, false, none => IO.ofExcept (NativeJs.resolveSource part.source)
+        | false, _, _ => NativeJs.readModule path
+      if let some original := original then
+        IO.ofExcept <| (ESTree.OutputCheck.compare original planned parsed.program).mapError fun why =>
+          s!"{name} differs from its generated ESTree: {why}"
+      let program ← IO.ofExcept (unitProgram parsed.program)
+      readback := { files := readback.files.insert name program
+                    writtenImports := readback.writtenImports.insert name parsed.writtenImports.toList }
+  return readback
+
+/-- The audit compares final verdicts before publication, including certificate and import-write checks. -/
+private def auditOutput {α : Type} (reference candidate : IO (Except CertificationRefusal α)) :
+    IO (Except CertificationRefusal α) := do
+  let actual ← candidate.toBaseIO
+  let expected ← reference.toBaseIO
+  let refusal : Except IO.Error (Except CertificationRefusal α) → Option String
+    | .error error => some (toString error)
+    | .ok (.error error) => some error.reason
+    | .ok (.ok _) => none
+  let expectedRefusal := refusal expected
+  let actualRefusal := refusal actual
+  unless expectedRefusal.isSome == actualRefusal.isSome do
+    throw (IO.userError s!"output verifier disagrees: Acorn {expectedRefusal.getD "accepted"}; Lean {actualRefusal.getD "accepted"}")
+  IO.ofExcept expected
 
 /-- Verify every staged module before publishing the directory by rename. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
-    (checkOnly timings : Bool) (check : Readback → IO (Except CertificationRefusal α)) :
+    (checkOnly timings : Bool) (check : Readback → IO (Except CertificationRefusal α))
+    (checkPhase : Option String := none) :
     IO (Except CertificationRefusal α) := do
   let names := parts.flatMap (·.programs.keys)
   IO.ofExcept (EsmSplit.validateModulePaths names)
@@ -226,11 +340,17 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
     let file := part.work / s!"output-programs-{i}.json"
     IO.FS.writeFile file (ESTree.Encode.files part.programs).compress
     return (part, some file)
-  let verify dir := do
+  let reference dir := do
     let observed ←
       timePhase timings "output_comparison" fun _ =>
           compareDirectory manifests dir work
-    check observed
+    match checkPhase with
+    | some phase => timePhase timings phase fun _ => check observed
+    | none => check observed
+  let audit := (← IO.getEnv "SPLIT_PROOF_OUTPUT_AUDIT") == some "1"
+  let verify dir :=
+    if audit then auditOutput (reference dir) (compareNativeDirectory parts dir >>= check)
+    else reference dir
   let some outputName := out.fileName | throw (IO.userError "expected an output directory name")
   let parent := out.parent.getD "."
   unless checkOnly do

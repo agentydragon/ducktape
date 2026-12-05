@@ -8,8 +8,10 @@ logical_modules:
     values/later:
       members:
         - { "selector": { "binding": { "name": "later" } } }
-      anonymous_statements:
-        - { "match": "later = 42;" }
+      source_matches:
+        - match: later = 42;
+          claim_statement: true
+          exact: true
 unassigned_mode:
   main:
     kind: "catchall_file"

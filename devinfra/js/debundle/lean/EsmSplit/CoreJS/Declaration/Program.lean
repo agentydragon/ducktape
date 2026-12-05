@@ -38,11 +38,11 @@ private def scope (groups : List DeclarationGroup) (frames : List (Nat × List (
 
 /-- Evaluate the original groups. Linking allocates the cells for the entire module before
 evaluation steps through the groups in source order. -/
-def run (W : World) (fuel : Nat) (groups : List DeclarationGroup) : Res W Unit :=
+def run (W : World) (display : Display) (fuel : Nat) (groups : List DeclarationGroup) : Res W Unit :=
   (do
       let frames ← declareGroups 0 groups
       runGroups fuel (scope groups frames) 0 groups)
-    (initialState W (declaratorCount groups))
+    (initialState W (declaratorCount groups) display)
 
 private theorem statements_length (groups : List DeclarationGroup) :
     (statements groups).length = declaratorCount groups := by
@@ -79,8 +79,8 @@ private theorem scope_eq (groups : List DeclarationGroup)
 
 /-- The unsplit declaration module and its extracted single-module program have the same
 result at each fuel bound. The linkage comparison is for a closed module. -/
-theorem run_eq_single (W : World) (fuel : Nat) (groups : List DeclarationGroup) :
-    run W fuel groups = runProgram W fuel (Program.single (statements groups)) := by
+theorem run_eq_single (W : World) (display : Display) (fuel : Nat) (groups : List DeclarationGroup) :
+    run W display fuel groups = runProgram W display fuel (Program.single (statements groups)) := by
   unfold run runProgram
   rw [single_regions, statements_length]
   refine congrFun (?_ : _ = _) _

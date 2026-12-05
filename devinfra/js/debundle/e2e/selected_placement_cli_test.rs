@@ -19,7 +19,7 @@ fn options() -> FixtureOpts<'static> {
         ),
         (
             "fixed",
-            "members: [{name: FixedA, selector: {reads_member: {member: length, object: Anchor}}}]",
+            "source_matches: [{match: 'const fixedA = Anchor.length;', bindings: [{local: fixedA, name: FixedA}]}]",
         ),
         (
             "kept",
@@ -137,7 +137,7 @@ fn fresh_anonymous_placement_moves_the_complete_statement() {
     let view = selected_view(serde_json::json!({
         "modules": [{"chunk":"static/app", "module":"kept"}],
         "placements": {"static/app": {"placed": {
-            "anonymous_statements": [{"source_match": {"match": "console.log(value);"}}]
+            "source_matches": [{"match": "console.log(value);", "claim_statement": true}]
         }}}
     }));
     let fixture = run_fixture_with_args(

@@ -1,7 +1,7 @@
 # Authoring portable selectors
 
-How to write `source_matches[]` and `anonymous_statements[].source_match`
-selectors that stay valid across minified rebuilds. Operational base:
+How to write `source_matches[]` selectors that stay valid across minified
+rebuilds. Operational base:
 `cli.md`.
 
 ## The contract and the ladder
@@ -28,9 +28,9 @@ anchors or route the shape back to Ducktape tooling before scaling the pattern.
 
 Default to this ladder when writing or repairing selectors:
 
-1. Use `source_matches[]` for binding ownership, or
-   `anonymous_statements[].source_match` for anonymous side-effect statements,
-   with the declaration, statement, class, or small surrounding AST shape that is
+1. Use a `source_matches[]` entry, with `bindings[]` for binding ownership
+   or `claim_statement: true` for an anonymous side-effect statement, with the
+   declaration, statement, class, or small surrounding AST shape that is
    semantically stable.
 2. Add anonymous `ANYTHING` holes where the hole name would not carry useful
    signal. Use typed holes (`EXPR`, `STMT`, `ARGS`, `STMT_LIST`,
@@ -58,45 +58,24 @@ to survive a future minified rebuild. Use `match-selector` to test a candidate
 and inspect over-pin slack, and use `synthesize-selectors --candidates N` as a
 ranked menu rather than an automatic accept list.
 
-## Relational selectors
+## Pinning by relation
 
-`source_matches[]` pins an entity by its own AST shape. When that shape is not
-distinctive — and for empty subclasses and bundler-helper copies it never is —
-pin the entity by an invariant **relation** instead. A shapeless delegator is a
-template with `AST_CONTAINS_BINDING(Anchor)` (§ Syntactic holes). These live under `members[].selector` and are one-of with
-`binding`; each names another spec member by its readable `name:`, written
-`@Name` in prose. They match through facts derived from the chunk, not through
-templates (<../SPEC.md> § Matching), in the same joint program as every other
-selector. An anchor names a member anywhere in the chunk.
+When an entity's own shape is not distinctive, a template pins it through
+another entity or an invariant it uses:
 
-| Selector              | Pins the entity that…                      | Required fields |
-| --------------------- | ------------------------------------------ | --------------- |
-| `reads_member`        | reads `.member` (optionally off `@object`) | `member`        |
-| `makes_decorate_call` | is the callee decorating `@class`          | `class`         |
+- A shapeless delegator: `AST_CONTAINS_BINDING(Anchor)` (§ Syntactic holes).
+- A bundler-helper copy: the statement that uses it (§ Pinning by use site).
+- An empty subclass: its superclass member,
+  `class DocumentAccessor extends ANYTHING.DocumentBase {}`.
+- A helper reading a pinned object: a reference to it,
+  `function readContextId() { return CodegenContext.id; }` (§ Naming other
+  entities).
 
-Each takes an optional `kind:` (`function_declaration`, `class_declaration`,
-`variable_declarator`, …) to disambiguate when several source units stand in the
-relation.
+Property names are things a bundler does not rewrite, while adjacency to an
+unrelated declaration is exactly what a rebuild destroys.
 
-```yaml
-members:
-  # An empty subclass whose only identity is its superclass read.
-  - name: DocumentAccessor
-    selector:
-      reads_member:
-        member: DocumentBase
-        kind: class_declaration
-```
-
-Why these and not a neighbour-borrowed `source_match`: the fields are things a
-bundler does not rewrite — property names, intrinsic method names — while
-adjacency to an unrelated declaration is exactly what a rebuild destroys.
-
-What the relational language cannot express yet: negation, counting/uniqueness,
-transitive reachability, a relational selector kind combined with a shape in
-one member, and nested targets within one source unit. A template can already name a relationally
-pinned entity (§ Naming other entities), which covers "has this shape and
-references @Anchor".
+Templates cannot express yet: negation, counting/uniqueness and transitive
+reachability.
 Selectors resolve to post-split source units (one declaration or residual statement), so a property
 inside one declaration's object literal — a getter of a returned accessor
 object — is not a place of its own; pin the whole declaration. Those are open
@@ -149,8 +128,8 @@ not a body photograph:
    are exact anchors, so they help only when the build keeps them.
 4. **Another pinned entity** — a template reference by its readable name
    (`new Widget(ANYTHING)`, § Naming other entities), a statement that uses an
-   entity with no distinctive body (§ Pinning by use site), or a relational
-   selector (§ Relational selectors). For boilerplate with no self-identity
+   entity with no distinctive body (§ Pinning by use site), or
+   `AST_CONTAINS_BINDING` (§ Pinning by relation). For boilerplate with no self-identity
    (esbuild decorate-helper trios, empty subclasses, registry targets) this is
    the strongest anchor available.
 5. **Adjacent-class / sibling-declaration anchor** — a `source_matches[]` entry
@@ -197,7 +176,7 @@ annotations:
 ```
 
 Before writing one, check that the selector language of this document — holes,
-references, pinning by use site, relational selectors — cannot already express
+references, pinning by use site, `AST_CONTAINS_BINDING` — cannot already express
 the anchor; a note for a pattern it covers is stale.
 
 ## Review one selector
@@ -298,7 +277,7 @@ from the feature index; the resulting selector may retain incidental syntax. For
 matcher-supported own-declaration hole family, an exact target declaration is
 the most specific witness: if a holed variant uniquely matches, the exact form
 does too, so the fallback can always return a proven selector. This guarantee
-does not cover use-site or relational selectors. The report
+does not cover use-site selectors. The report
 includes the matched top-level statement index,
 candidate count, group id, rewritten holes, files scanned, members scanned, and
 a structured skip reason for any item it cannot prove. Automated forms:
@@ -357,9 +336,9 @@ claims the instance of that class, not of any class. An entity unique only
 this way is `resolved_by: own_references`; one whose matches all construct
 another class is `conflict` with `Widget`.
 
-References work in every template: `source_match` members, `source_matches[]`
-and anonymous statements, and name any entity, whether pinned by name, shape
-or relation.
+References work in every `source_matches[]` template, binding claims and
+`claim_statement` entries alike, and name any entity, whether pinned by name,
+shape or relation.
 
 ### Pinning by use site
 
@@ -523,9 +502,10 @@ that no top-level declaration range matched; common causes are
 non-contiguous source statements, `export` syntax present on only one side, or
 an exact literal/object/function body mismatch outside a deliberate hole.
 
-`source_matches[]` entries claim exported bindings only. Model adjacent anonymous
-side-effect statements as separate `anonymous_statements` entries with their
-own selectors rather than as source-order indices into neighboring context.
+An entry claims either its `bindings[]` or, with `claim_statement: true`, its
+final statement (§ Anonymous side-effect statements), never both. Model an
+adjacent anonymous side-effect statement as its own entry rather than as a
+source-order index into neighboring context.
 
 When a few useful bindings sit inside a larger `var`/`let`/`const` declaration
 list, use declarator-list holes instead of spelling unrelated siblings:
@@ -558,23 +538,45 @@ and list only the pinned selector-local names in `bindings[]`.
 
 ## Anonymous side-effect statements
 
-For anonymous side-effect statements, use `source_match` when
-minified helper or class names drift, but keep selectors unique. If two
-statements are structurally identical, debundle must reject the spec as
-ambiguous rather than picking by source order. Refine the selector with an exact
-statement, a stable literal/property difference, or a deliberately small
-surrounding context.
+A statement that declares nothing (a decorator application, an IIFE prelude, a
+runtime init call) is claimed by a `source_matches[]` entry with
+`claim_statement: true`. It claims exactly one top-level statement, the last of
+its `match`:
 
-An anonymous `source_match` selector claims exactly one pinned top-level
-statement. Prefer a small selector whose distinguished target is the anonymous
-statement itself, using stable literals/properties or relation atoms to make
-that target unique.
+```yaml
+source_matches:
+  - match: |
+      if (ready) {
+        STMT_LIST;
+        register(Service);
+      }
+    claim_statement: true
+    comment: Registers the service once the host is ready.
+```
 
-When identical anonymous statements need surrounding context, put the preceding
-statements and the target together in `source_match.match`. They must be adjacent
-in the source; only the final anonymous statement is claimed. Context
-declarations can be claimed by other selectors. Repeating the same context and
-target window is ambiguous. Bare `match:` still accepts one statement only.
+Keep the selector unique: if two statements are structurally identical, debundle
+rejects the spec as ambiguous rather than picking by source order. Refine it with
+a stable literal/property difference, a template reference, or a deliberately
+small surrounding context. Prefer a small selector whose distinguished target is
+the statement itself.
+
+When identical statements need surrounding context, put the preceding statements
+and the target together in `match`. They must be adjacent in the source; only
+the final statement is claimed. Context declarations can be claimed by other
+selectors. Repeating the same context and target window is ambiguous.
+
+Such an entry also takes `comment:` (emitted above the statement), `note:`, and
+`no_reentry_call:` (<../SPEC.md>). The module's anonymous statements are
+numbered by their order among its `claim_statement` entries; ownership subsets
+and diagnostics (`anonymous_statements[i]`) use that index.
+
+`exact: true` turns alpha-renaming off: the statement's identifiers must equal
+the chunk's, one statement only. That pins minified names, so it is selector
+debt that `debundle spec selector-debt` lists; rewrite it structurally.
+
+The legacy `anonymous_statements:` list (`match:` for exact, `source_match:` for
+a template) still loads until gaffer-private is migrated;
+`debundle spec migrate-selectors` rewrites it as these entries.
 
 Do not solve ambiguity with opaque hashes. A selector should be readable
 enough for a reviewer to audit and edit. When an anonymous statement needs
@@ -589,20 +591,18 @@ of falling back to a name-only selector. They work well for small volatile
 subtrees that are not stable enough to spell exactly:
 
 ```yaml
-members:
-  - selector:
-      source_match:
-        match: |
-          var x = foo(EXPR_LEFT, EXPR_RIGHT, x);
-    name: resolvedValue
-
-anonymous_statements:
-  - source_match:
-      match: |
-        if (ready) {
-          STMT_REGISTER_PRELUDE;
-          register(Service);
-        }
+source_matches:
+  - match: |
+      var x = foo(EXPR_LEFT, EXPR_RIGHT, x);
+    bindings:
+      - local: x
+        name: resolvedValue
+  - match: |
+      if (ready) {
+        STMT_REGISTER_PRELUDE;
+        register(Service);
+      }
+    claim_statement: true
 ```
 
 Single-node holes may be bare (`EXPR`) or suffixed with a readability label
@@ -614,8 +614,7 @@ arbitrary statement. For example, `foo(EXPR)` matches both `foo(123)` and
 `bar(1, 2)` because the two holes are independent. These are still structural
 selectors: surrounding syntax is exact after the identifier policy is applied,
 and ambiguous matches are rejected rather than resolved by source order. Unknown
-`source_match` fields fail before matching with an explicit `unsupported
-selector capability` diagnostic.
+`source_matches[]` fields fail when the spec loads.
 
 `ANYTHING` is universal anonymous sugar for positions where raw JavaScript can
 parse a plain identifier and the matcher already has a typed hole for that AST

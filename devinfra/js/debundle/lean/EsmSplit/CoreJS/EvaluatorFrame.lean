@@ -10,92 +10,96 @@ namespace CoreJS
 
 variable {W : World}
 
-structure EvaluatorFrames (W : World) (n r : Nat) (R : Addr → Prop) (A : HeapNode → Prop) :
+structure EvaluatorFrames (W : World) (G : Nat → Prop) (n r : Nat) (R : Addr → Prop)
+    (A : HeapNode → Prop) :
     Prop where
   expr :
     ∀ cells env e,
       (∀ node ∈ Env.nodes env, A node) →
-        ReachFrame r R cells A (SafeVal A) (evalExpr n env e : M W Val)
+        ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val)
   args :
     ∀ cells env es,
       (∀ node ∈ Env.nodes env, A node) →
-        ReachFrame r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (evalArgs n env es : M W _)
+        ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (evalArgs n env es : M W _)
   target :
     ∀ cells env t,
       (∀ node ∈ Env.nodes env, A node) →
-        ReachFrame r R cells A (RefSafe A) (evalTarget n env t : M W Ref)
+        ReachFrame G r R cells A (RefSafe A) (evalTarget n env t : M W Ref)
   props :
     ∀ cells env a ps,
       (∀ node ∈ Env.nodes env, A node) →
-        A (.obj a) → ReachFrame r R cells A (fun _ => True) (evalProps n env a ps : M W Unit)
+        A (.obj a) → ReachFrame G r R cells A (fun _ => True) (evalProps n env a ps : M W Unit)
   members :
     ∀ cells env p c ms,
       (∀ node ∈ Env.nodes env, A node) →
         A (.obj p) →
-        A (.obj c) → ReachFrame r R cells A (fun _ => True) (evalMembers n env p c ms : M W _)
+        A (.obj c) → ReachFrame G r R cells A (fun _ => True) (evalMembers n env p c ms : M W _)
   fields :
     ∀ cells env a fs,
       (∀ node ∈ Env.nodes env, A node) →
-        A (.obj a) → ReachFrame r R cells A (fun _ => True) (evalFields n env a fs : M W Unit)
-  call : ∀ cells, CallFramed r R cells A (callFn n : Call W)
+        A (.obj a) → ReachFrame G r R cells A (fun _ => True) (evalFields n env a fs : M W Unit)
+  call : ∀ cells, CallFramed G r R cells A (callFn n : Call W)
   construct :
     ∀ cells t f args,
       SafeVal A t →
         SafeVal A f →
         (∀ v ∈ args, SafeVal A v) →
-        ReachFrame r R cells A (SafeVal A) (constructTarget n t f args : M W Val)
+        ReachFrame G r R cells A (SafeVal A) (constructTarget n t f args : M W Val)
   binding :
     ∀ cells env kind p v,
       (∀ node ∈ Env.nodes env, A node) →
-        SafeVal A v → ReachFrame r R cells A (fun _ => True) (bindPattern n env kind p v : M W Unit)
+        SafeVal A v → ReachFrame G r R cells A (fun _ => True) (bindPattern n env kind p v : M W Unit)
   stmt :
     ∀ cells env st,
       (∀ node ∈ Env.nodes env, A node) →
-        ReachFrame r R cells A (FlowSafe A) (execStmt n env st : M W Flow)
+        ReachFrame G r R cells A (FlowSafe A) (execStmt n env st : M W Flow)
   stmts :
     ∀ cells env ss,
       (∀ node ∈ Env.nodes env, A node) →
-        ReachFrame r R cells A (FlowSafe A) (execStmts n env ss : M W Flow)
+        ReachFrame G r R cells A (FlowSafe A) (execStmts n env ss : M W Flow)
   loop :
     ∀ cells env fresh test update body postTest,
       (∀ node ∈ Env.nodes env, A node) →
-        ReachFrame r R cells A (FlowSafe A) (loop n env fresh test update body postTest : M W Flow)
+        ReachFrame G r R cells A (FlowSafe A) (loop n env fresh test update body postTest : M W Flow)
   converse :
-    ∀ code cells told, ReachFrame r R cells A (SafeVal A) (converse n code cells told : M W Val)
+    ∀ code cells told, ReachFrame G r R cells A (SafeVal A) (converse n code cells told : M W Val)
 
-theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
-    (notRead : ∀ a, a.region ≠ r → ¬R a) (n : Nat) : EvaluatorFrames W n r R (Unprotected r R) := by
-  let A := Unprotected r R
-  have away : Away r R A := unprotected_away r R
-  have cell (a : Addr) (h : a.region ≠ r) : A (.cell a) := ⟨h, notRead a h⟩
-  have object (a : Addr) (h : a.region ≠ r) : A (.obj a) := h
-  have objectRoot : A (.obj objectProto) := Ne.symm hr
-  have functionRoot : A (.obj functionProto) := Ne.symm hr
+/-- The frame for any envelope that excludes the protected region and read
+bindings, admits the fresh records of every region `G` lets a unit run in, and
+contains the intrinsic objects. Smaller envelopes leave out unreachable rows. -/
+theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
+    {A : HeapNode → Prop} (away : Away r R A)
+    (fresh : ∀ a : Addr, Runs G r a.region → A (.obj a) ∧ A (.cell a))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (n : Nat) : EvaluatorFrames W G n r R A := by
+  have cell (a : Addr) (h : Runs G r a.region) : A (.cell a) := (fresh a h).2
+  have object (a : Addr) (h : Runs G r a.region) : A (.obj a) := (fresh a h).1
+  have objectRoot : A (.obj objectProto) := intrinsic _
+  have functionRoot : A (.obj functionProto) := intrinsic _
   have prototypeRoot (kind : FuncKind) : A (.obj kind.instanceProto) := by
-    cases kind <;> exact Ne.symm hr
+    cases kind <;> exact intrinsic _
   have intrinsicRoot (f : Func) : A (.obj f.intrinsicProto) := by
     unfold Func.intrinsicProto
-    cases f.kind <;> exact Ne.symm hr
-  have arrayRoot : A (.obj arrayProto) := Ne.symm hr
-  have arrayIteratorRoot : A (.obj arrayIteratorProto) := Ne.symm hr
-  have regexpRoot : A (.obj regexpProto) := Ne.symm hr
+    cases f.kind <;> exact intrinsic _
+  have arrayRoot : A (.obj arrayProto) := intrinsic _
+  have arrayIteratorRoot : A (.obj arrayIteratorProto) := intrinsic _
+  have regexpRoot : A (.obj regexpProto) := intrinsic _
   have allocate (cells : List (Option Addr)) (o : Obj) (ho : ∀ node ∈ o.nodes, A node) :
-    ReachFrame r R cells A (fun a => A (.obj a)) (alloc o : M W Addr) :=
+    ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr) :=
     reachFrame_alloc o ho object
   have make (cells : List (Option Addr)) (env : Env) (safe : ∀ node ∈ env.nodes, A node) (f : Func)
     (displayName : DisplayName := f.display) :
-    ReachFrame r R cells A (SafeVal A) (makeFunc env f displayName : M W Val) :=
+    ReachFrame G r R cells A (SafeVal A) (makeFunc env f displayName : M W Val) :=
     reachFrame_makeFunc away cell prototypeRoot intrinsicRoot (allocate cells) env safe f
       displayName
   have enter (cells : List (Option Addr)) (env : Env) (ss : List Stmt)
     (safe : ∀ node ∈ env.nodes, A node) :
-    ReachFrame r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
+    ReachFrame G r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
       (enterBlock env ss : M W Env) :=
     reachFrame_enterBlock away cell prototypeRoot intrinsicRoot (allocate cells) env safe ss
   have enterCall (cells : List (Option Addr)) (f : Func) (env : Env) (this : Val) (args : List Val)
     (target : Val) (safe : ∀ node ∈ env.nodes, A node) (ht : SafeVal A this)
     (ha : ∀ arg ∈ args, SafeVal A arg) (hn : SafeVal A target) :
-    ReachFrame r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
+    ReachFrame G r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
       (enterFunction f env this args target : M W Env) :=
     reachFrame_enterFunction away cell prototypeRoot intrinsicRoot arrayRoot (allocate cells) f env
       safe this ht args ha target hn
@@ -123,7 +127,7 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
         prev.converse code cells told
       have createObject (cells : List (Option Addr)) (env : Env) (safe : ∀ node ∈ env.nodes, A node)
         (ps : List PropDef) :
-        ReachFrame r R cells A (SafeVal A) (evalExpr (n + 1) env (.obj ps) : M W Val) := by
+        ReachFrame G r R cells A (SafeVal A) (evalExpr (n + 1) env (.obj ps) : M W Val) := by
         simp only [evalExpr]
         apply
           (allocate cells { proto := some objectProto, props := [] }
@@ -135,7 +139,7 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
       have runBody (cells : List (Option Addr)) (f : Func) (closed : Env) (this : Val)
         (args : List Val) (safe : ∀ node ∈ closed.nodes, A node) (ht : SafeVal A this)
         (ha : ∀ a ∈ args, SafeVal A a) :
-        ReachFrame r R cells A (SafeVal A)
+        ReachFrame G r R cells A (SafeVal A)
           (do
             let env ← enterFunction f closed this args
             Flow.functionResult (← execStmts n env f.body) : M W Val) := by
@@ -151,7 +155,7 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
         apply
           evalExpr_reachFrame_step away env safe objectRoot
             (reachFrame_prim away (callFn n) (prev.call cells) object objectRoot arrayRoot
-              (Ne.symm hr))
+              (intrinsic _))
             (fun e => prev.expr cells env e safe) (fun es => prev.args cells env es safe)
             (fun t => prev.target cells env t safe) (prev.call cells)
             (fun f es sf sa => prev.construct cells f f es sf sf sa)
@@ -170,14 +174,14 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
         exact
           evalArgs_reachFrame_step (fun e => prev.expr cells env e safe)
             (fun es => prev.args cells env es safe)
-            (iteratorValues_reachFrame away (callFn n) (prev.call cells) objectRoot (Ne.symm hr) n)
+            (iteratorValues_reachFrame away (callFn n) (prev.call cells) objectRoot (intrinsic _) n)
             es
       · intro cells env t safe
         exact evalTarget_reachFrame_step away safe (fun e => prev.expr cells env e safe) t
       · intro cells env a ps safe ha
         have makeMethod (home : Addr) (h : A (.obj home)) (key : PropertyKey) (affix : String)
           (f : Func) :
-          ReachFrame r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
+          ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
           have available := Env.nodes_setHome safe (some home) (by simpa using h)
           cases key with
           | str name => exact make cells _ available f (.fixed (affix ++ name))
@@ -190,7 +194,7 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
       · intro cells env p c ms safe hp hc
         have makeMethod (home : Addr) (h : A (.obj home)) (key : PropertyKey) (affix : String)
           (f : Func) :
-          ReachFrame r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
+          ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
           have available := Env.nodes_setHome safe (some home) (by simpa using h)
           cases key with
           | str name => exact make cells _ available f (.fixed (affix ++ name))
@@ -204,10 +208,10 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
           evalFields_reachFrame_step away env ha (fun e => prev.expr cells env e safe)
             (fun fs => prev.fields cells env a fs safe ha) fs
       · intro cells
-        exact callFn_reachFrame_of_steps away (Ne.symm hr) object convo (runBody cells)
+        exact callFn_reachFrame_of_steps away (intrinsic _) object convo (runBody cells)
       · intro cells
         exact
-          constructTarget_reachFrame_of_steps away (Ne.symm hr) objectRoot (allocate cells)
+          constructTarget_reachFrame_of_steps away (intrinsic _) objectRoot (allocate cells)
             (prev.call cells).getter convo (prev.fields cells) (enterCall cells) (prev.stmts cells)
             (prev.args cells) (prev.construct cells)
       · intro cells env kind p v safe hv
@@ -241,7 +245,14 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
         intro k hk req _
         have lower := ih k hk
         exact
-          perform_reachFrame hr (callFn k) (construct k) code (lower.call cells)
+          perform_reachFrame away object intrinsic (callFn k) (construct k) code (lower.call cells)
             (fun f vs hf ha => lower.construct cells f f vs hf hf ha) req
+
+/-- The maximal envelope: everything outside the protected region and the read bindings. -/
+theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
+    (notRead : ∀ a, a.region ≠ r → ¬R a) (n : Nat) :
+    EvaluatorFrames W (fun _ => True) n r R (Unprotected r R) :=
+  evaluatorFramesIn W (unprotected_away r R) (fun a h => ⟨h.1, h.1, notRead a h.1⟩)
+    (fun _ => Ne.symm hr) n
 
 end CoreJS
