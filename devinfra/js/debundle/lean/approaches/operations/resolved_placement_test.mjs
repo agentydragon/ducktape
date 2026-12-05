@@ -295,6 +295,35 @@ test("an authored import list that conflicts with the layout is refused, never r
   assert.match(unbound.verdict.reason, /imports: chunk `vendor` has no --chunk binding/);
 });
 
+test("a refused import-cycle step is a note, and each of its owners has one final status", () => {
+  // `size` (with `describe`) and `area` (with `label`) read each other: one step. An authored
+  // list without `size` refuses it, and then each owner on its own.
+  const owners = ["geometry/size", "geometry/size", "geometry/area", "geometry/size", "geometry/area", "geometry/size"];
+  const { status, verdict } = split(
+    "cycle-step",
+    (p) => ({
+      ...p,
+      import_order: ["geometry/size", "geometry/area"],
+      units: p.units.map((unit, i) => ({ ordinal: i, owner: owners[i] ?? null })),
+      module_imports: { "geometry/area": [{ chunk: "main" }] },
+    }),
+    [],
+    ["--keep-going", "--renames=off"]
+  );
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.ok(verdict.cycleStepRefusals, JSON.stringify(verdict));
+  const [step] = verdict.cycleStepRefusals;
+  assert.deepEqual(step.owners, ["main::geometry/size", "main::geometry/area"]);
+  assert.match(step.reason, /main\/geometry\/area\.mjs: imports: missing main\/geometry\/size\.mjs/);
+  assert.deepEqual(
+    verdict.refused.map(({ request, cycleStepRefusal }) => [request.owner, cycleStepRefusal]),
+    [
+      ["geometry/size", step.reason],
+      ["geometry/area", step.reason],
+    ]
+  );
+});
+
 test("refuse an export that does not identify the input", () => {
   for (const [name, edit, reason] of [
     ["digest", (p) => ({ ...p, source_sha256: "0".repeat(64) }), /source_sha256 differs/],
