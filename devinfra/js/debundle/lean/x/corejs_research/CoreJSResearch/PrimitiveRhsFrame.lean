@@ -169,7 +169,7 @@ example :
 /-- Object-to-number coercion is unknown in CoreJS and preserves the state. -/
 example :
     evalExpr 2 exampleEnv (.unary .pos (.var "x")) objectState =
-      .unknown "an object is converted to a primitive" objectState := by
+      .unknown (.model "an object is converted to a primitive") objectState := by
   rfl
 
 example (s : State W) : evalExpr 0 exampleEnv (.var "x") s = .fuel := by rfl

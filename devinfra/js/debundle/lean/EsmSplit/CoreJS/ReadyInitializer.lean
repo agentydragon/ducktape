@@ -394,7 +394,7 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
       · rw [hq]; exact Or.inl pconf
     · cases hs'; rfl
     · cases hs'; exact objAt_modify s a _ b hb
-  · have run : (defineOwn a k d : M W Unit) s = .unknown why s := by
+  · have run : (defineOwn a k d : M W Unit) s = .unknown (.model why) s := by
       simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, unknown]
     rw [run]
     exact ⟨trivial, fun s' hs' => by cases hs'⟩

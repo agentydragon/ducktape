@@ -68,6 +68,10 @@ theorem frames_unknown (r : Nat) (R : Addr → Prop) (why : String) :
     Frames r R (unknown why : M W α) :=
   ⟨fun _ _ _ _ => rfl, fun s _ => Preserves.refl r R s⟩
 
+theorem frames_worldUnknown (r : Nat) (R : Addr → Prop) (why : String) :
+    Frames r R (worldUnknown why : M W α) :=
+  ⟨fun _ _ _ _ => rfl, fun s _ => Preserves.refl r R s⟩
+
 theorem frames_outOfFuel (r : Nat) (R : Addr → Prop) : Frames r R (outOfFuel : M W α) :=
   ⟨fun _ _ _ _ => rfl, fun _ _ => trivial⟩
 
@@ -203,7 +207,7 @@ theorem converse_frames (r : Nat) (R : Addr → Prop) (code : Nat) (cells : List
     cases req with
     | done v => exact frames_fromW r R v
     | throw v => exact (frames_fromW r R v).bind' fun v => frames_throwVal r R v
-    | unknown why => exact frames_unknown r R why
+    | unknown why => exact frames_worldUnknown r R why
     | _ =>
       exact
         (hrequests n (by omega) _ possible).attempt.bind' fun result =>

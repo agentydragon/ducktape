@@ -148,7 +148,7 @@ private def read (env : Env) :=
 
 #guard
   match read (envAt 1) fixture with
-  | .unknown why _ => why == "deferred function env: outside model"
+  | .unknown why _ => why == .model "deferred function env: outside model"
   | _ => false
 
 end CoreJS.MetadataCell

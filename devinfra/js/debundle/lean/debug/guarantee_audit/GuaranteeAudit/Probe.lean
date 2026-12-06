@@ -95,7 +95,7 @@ def describe {W : World} (state : GraphState) (r : Res W Unit) : Json :=
   match r with
   | .ok () s => Json.mkObj ([("end", .str "normal")] ++ common s)
   | .throw v s => Json.mkObj ([("end", .str "throw"), ("value", .str (showVal v))] ++ common s)
-  | .unknown why s => Json.mkObj ([("end", .str "unknown"), ("why", .str why)] ++ common s)
+  | .unknown why s => Json.mkObj ([("end", .str "unknown"), ("why", .str why.message)] ++ common s)
   | .fuel => Json.mkObj [("end", .str "fuel")]
   | .violated promise => Json.mkObj [("end", .str "violated"), ("promise", .str promise)]
 

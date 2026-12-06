@@ -8,7 +8,7 @@ open CoreJS.PrimitiveAwait
 private def expectOk {α : Type} (result : Result World.probe α) : IO (α × Turn World.probe) :=
   match result with
   | .ok value turn => pure (value, turn)
-  | .unknown why _ => throw (IO.userError why)
+  | .unknown why _ => throw (IO.userError why.message)
   | .fuel => throw (IO.userError "unexpected fuel exhaustion")
   | .violated promise => throw (IO.userError s!"violated {promise}")
 
@@ -16,7 +16,7 @@ private def onState {α : Type} (m : M World.probe α) (turn : Turn World.probe)
     IO (α × Turn World.probe) :=
   match m turn.state with
   | .ok value next => pure (value, { turn with state := next })
-  | .unknown why _ => throw (IO.userError why)
+  | .unknown why _ => throw (IO.userError why.message)
   | .throw _ _ => throw (IO.userError "unexpected synchronous throw")
   | .fuel => throw (IO.userError "unexpected fuel exhaustion")
   | .violated promise => throw (IO.userError s!"violated {promise}")
@@ -133,7 +133,7 @@ private def refusalKeepsTail : IO Unit := do
     expectOk
         (launchFrom env "b" (.num 0) [addTrace "B"]
           turn) | throw (IO.userError "expected second pending Promise")
-  let .unknown "async object resolution requires thenable semantics" refused :=
+  let .unknown (.model "async object resolution requires thenable semantics") refused :=
     drain 60 2 turn | throw (IO.userError "unsupported settlement must stop the drain")
   let [tail] := refused.jobs | throw (IO.userError "refusal lost or ran the remaining job")
   unless
@@ -143,7 +143,7 @@ private def refusalKeepsTail : IO Unit := do
 
 private def unsupported : IO Unit := do
   let (env, turn) ← withTrace
-  let .unknown "await operand requires thenable semantics" next :=
+  let .unknown (.model "await operand requires thenable semantics") next :=
     launchFrom env "s" (.obj []) [addTrace "a"]
       turn | throw (IO.userError "the model tried to assimilate an object")
   unless (← traceAt env next) == "s" && next.jobs.isEmpty do

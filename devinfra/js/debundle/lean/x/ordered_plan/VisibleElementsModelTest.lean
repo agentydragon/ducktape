@@ -26,7 +26,7 @@ private def valTag : Val → String
 
 private def resultTag {w : World} : Res w Val → String
   | .ok value _ => valTag value
-  | .unknown why _ => "unknown: " ++ why
+  | .unknown why _ => "unknown: " ++ why.message
   | .throw (.error .type why) _ => "TypeError: " ++ why
   | .throw _ _ => "throw"
   | .fuel => "fuel"
@@ -149,7 +149,7 @@ private def audit (p : Program) : Except String Json := do
     invoke consumer [.obj receiver]
   let .unknown reason atBoundary :=
     ordinaryArray state | throw "expected a filter coverage boundary"
-  ensure (reason == "host function Array.prototype.filter is called") reason
+  ensure (reason == .world "host function Array.prototype.filter is called") reason.message
   let overridden : M World.probe Val := do
     let receiver ←
       alloc
@@ -168,7 +168,7 @@ private def audit (p : Program) : Except String Json := do
     [false, true].mapM fun fails =>
         match filterReceiver consumer fails state with
         | .ok report _ => pure report
-        | .unknown why _ => throw why
+        | .unknown why _ => throw why.message
         | _ => throw "supplied filter failed unexpectedly"
   let linkedRead := resultTag (readCell freeDraw checked.ready)
   let evaluatedRead := resultTag (readCell freeDraw state)

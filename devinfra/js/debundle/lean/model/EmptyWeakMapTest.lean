@@ -21,7 +21,7 @@ def main : IO Unit := do
   let state := { initialState World.probe 1 [] with region := 1 }
   match scenario state with
   | .ok values _ => IO.println (String.intercalate "\n" (values.map toString))
-  | .unknown why _ => throw (IO.userError why)
+  | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "WeakMap scenario did not complete")
   let populated : M World.probe Val := do
     let key ← alloc { proto := some objectProto, props := [] }
@@ -37,7 +37,7 @@ def main : IO Unit := do
     setProp (callFn 30) input (.wellKnownSymbol .iterator) .undef
     constructWeakMap [input]
   match populated state, replacedAdder state, replacedIterator state with
-  | .unknown "WeakMap requires an empty Array iterable" _,
-    .unknown "WeakMap constructor requires the intrinsic WeakMap.prototype.set" _,
-    .unknown "expected the intrinsic Array iterator" _ => pure ()
+  | .unknown (.model "WeakMap requires an empty Array iterable") _,
+    .unknown (.model "WeakMap constructor requires the intrinsic WeakMap.prototype.set") _,
+    .unknown (.model "expected the intrinsic Array iterator") _ => pure ()
   | _, _, _ => throw (IO.userError "unsupported WeakMap inputs must stop the constructor")
