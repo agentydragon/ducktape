@@ -206,6 +206,40 @@ const apply = run(
 );
 assertNormalObservations(apply, ["L01:AB"]);
 
+const maps = run(
+  "primitive-maps",
+  `
+  const original = [["z", "KeyZ"], ["y", "KeyY"], ["z", "last"], [NaN, null], [-0, "zero"]];
+  const shortcut = new Map(original);
+  original[2][1] = "changed";
+  const empty = new Map();
+  const proto = Object.getPrototypeOf(empty);
+  if (shortcut !== empty && Object.getPrototypeOf(shortcut) === proto && proto.constructor === Map &&
+      shortcut.get("z") === "last" && shortcut.get("y") === "KeyY" && shortcut.get("x") === undefined &&
+      shortcut.get(NaN) === null && shortcut.get(+0) === "zero" && empty.get("z") === undefined) {
+    window.addEventListener("primitive map", () => {});
+  }
+  try { Object.create(proto).get("z"); }
+  catch { window.addEventListener("map brand", () => {}); }
+`
+);
+assertNormalObservations(maps, ["primitive map", "map brand"]);
+
+const customMap = run(
+  "custom-map-set",
+  `
+  let calls = "";
+  const proto = Object.getPrototypeOf(new Map());
+  delete proto.set;
+  proto.set = function (key, value) { calls += key + value; };
+  const map = new Map([["z", "KeyZ"], ["y", "KeyY"]]);
+  window.addEventListener(calls + ":" + map.get("z"), () => {});
+`
+);
+assert.deepEqual(customMap.native, [{ target: "window", type: "zKeyZyKeyY:undefined" }]);
+assert.equal(customMap.modeled.end, "unknown", JSON.stringify(customMap.modeled));
+assert.match(customMap.modeled.reason, /intrinsic Map\.prototype\.set/);
+
 const sets = run(
   "primitive-sets",
   `

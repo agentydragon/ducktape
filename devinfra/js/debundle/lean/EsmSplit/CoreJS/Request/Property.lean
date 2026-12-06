@@ -201,7 +201,7 @@ private theorem findProp_eq_findOnPrototype (s : State W) (n : Nat) (a : Addr) (
       cases h : o.props.lookup key <;> simp only [findProp, findOnPrototype, ho, h]
       cases o.proto <;> simp [ih]
 
-private theorem ownProperty_nodes {o : Obj} {key p node}
+theorem ownProperty_nodes {o : Obj} {key p node}
     (found : o.props.lookup key = some p) (edge : node ∈ p.nodes) : node ∈ o.nodes := by
   apply List.mem_append_left
   apply List.mem_append_left

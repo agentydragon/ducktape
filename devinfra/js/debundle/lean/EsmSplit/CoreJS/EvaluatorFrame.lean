@@ -155,7 +155,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
         apply
           evalExpr_reachFrame_step away env safe objectRoot
             (reachFrame_prim away (callFn n) (prev.call cells) object objectRoot arrayRoot
-              (intrinsic _) (intrinsic _) (intrinsic _))
+              (intrinsic _) (fun _ => intrinsic _) (intrinsic _))
             (fun e => prev.expr cells env e safe) (fun es => prev.args cells env es safe)
             (fun t => prev.target cells env t safe) (prev.call cells)
             (fun f es sf sa => prev.construct cells f f es sf sf sa)

@@ -37,20 +37,52 @@ private theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R
     | exact reachFrame_pure r R cells A () trivial
     | exact reachFrame_unknown r R cells A _ _
 
-theorem reachFrame_readDenseArray {r R cells A α} (away : Away r R A)
-    (root : A (.obj arrayIteratorProto)) (convert : Val → Option α) (bound : Nat)
-    (why : String) (v : Val) (safe : SafeVal A v) :
-    ReachFrame G r R cells A (fun _ => True) (readDenseArray convert bound why v : M W (List α)) := by
-  cases v <;> simp only [readDenseArray] <;>
+theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
+    (root : A (.obj arrayIteratorProto)) (read : Val → M W α) (bound : Nat) (why : String)
+    (framed : ∀ item, SafeVal A item → ReachFrame G r R cells A (fun _ => True) (read item))
+    (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (fun _ => True) (readDenseArrayWith read bound why v) := by
+  cases v <;> simp only [readDenseArrayWith] <;>
     try exact reachFrame_unknown r R cells A _ _
   case obj address =>
     have ha := safeVal_obj.1 safe
     apply (reachFrame_lookupProp away ha (.wellKnownSymbol .iterator)).bind
     intro iterator _
-    split <;> first
-    | exact reachFrame_unknown r R cells A _ _
-    | exact (reachFrame_checkArrayIteratorNext away root).bind fun _ _ =>
-        (reachFrame_getObj away ha).bind fun _ _ => reachFrame_lift _ (fun _ _ => trivial)
+    split
+    · apply (reachFrame_checkArrayIteratorNext away root).bind
+      intro _ _
+      apply (reachFrame_getObj away ha).bind
+      intro obj ownSafe
+      apply (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind
+      intro indices _
+      let readAt (index : Nat) :=
+        match obj.props.lookup (.str (toString index)) with
+        | some (.data value ..) => read value
+        | _ => unknown why
+      have frame := ReachFrame.mapM (f := readAt) (P := fun _ => True) indices (by
+        intro index _
+        unfold readAt
+        cases found : obj.props.lookup (.str (toString index)) with
+        | none => exact reachFrame_unknown r R cells A _ _
+        | some property =>
+          cases property <;> try exact reachFrame_unknown r R cells A _ _
+          case data value writable enumerable configurable =>
+            apply framed
+            intro node edge
+            exact ownSafe node (ownProperty_nodes found (by simpa [Property.nodes] using edge)))
+      simpa only [readAt, implies_true, forall_const] using frame
+    · exact reachFrame_unknown r R cells A _ _
+
+theorem reachFrame_readDenseArray {r R cells A α} (away : Away r R A)
+    (root : A (.obj arrayIteratorProto)) (convert : Val → Option α) (bound : Nat)
+    (why : String) (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (fun _ => True) (readDenseArray convert bound why v : M W (List α)) := by
+  unfold readDenseArray
+  apply reachFrame_readDenseArrayWith away root _ bound why _ v safe
+  intro item _
+  split
+  · exact reachFrame_pure r R cells A _ trivial
+  · exact reachFrame_unknown r R cells A _ _
 
 theorem reachFrame_readNumericArray {r R cells A} (away : Away r R A)
     (root : A (.obj arrayIteratorProto)) (v : Val) (safe : SafeVal A v) :
