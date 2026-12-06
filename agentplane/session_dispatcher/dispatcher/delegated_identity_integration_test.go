@@ -168,8 +168,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		}
 		if _, err := client.SubmitInput(actingFor(ownerIdentity), &dispatcherpb.SubmitInputRequest{
 			CommandId: uuid.NewString(), SessionId: foreign, ExpectedSandboxUid: ownerSandbox.UID, Text: "foreign",
-		}); status.Code(err) != codes.NotFound {
-			t.Fatalf("delegated Identity wrote to a Session it does not own: %v", err)
+		}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "target Session or Sandbox is missing or inaccessible; to reply to another Identity's Session inbox, use agentplane notifications send" {
+			t.Fatalf("delegated input to another Identity's Session should be refused with an inbox hint: %v", err)
 		}
 	}
 	if _, err := client.CancelDispatch(actingFor(otherIdentity), &dispatcherpb.CancelDispatchRequest{CommandId: command}); status.Code(err) != codes.NotFound {
