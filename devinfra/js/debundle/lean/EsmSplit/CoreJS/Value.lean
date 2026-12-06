@@ -2009,6 +2009,15 @@ def readHostApply (owner : String) : M W Val := do
     else unknown s!"cannot verify {owner}.apply after Function.prototype.apply changed"
   else pure observed
 
+/-- Resolve a constructor's observed prototype to its heap object, which
+participates in ordinary prototype reads and writes. -/
+def readIntrinsicPrototype (constructor : String) (prototype : Addr) : M W Val := do
+  let owner := s!"intrinsic.{constructor}"
+  if (← readHostRef (.property owner "prototype")) == .host s!"{owner}.prototype" then
+    pure (.obj prototype)
+  else
+    unknown s!"ambient {constructor}.prototype has an unsupported identity"
+
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
@@ -2021,11 +2030,10 @@ def hostMember (name k : String) : M W Val :=
         match intrinsicConstant? name k with
         | some value => pure value.val
         | none =>
-          if name == "intrinsic.Array" && k == "prototype" then do
-            if (← readHostRef (.property "intrinsic.Array" "prototype")) == .host "intrinsic.Array.prototype" then
-              pure (.obj arrayProto)
-            else
-              unknown "ambient Array.prototype has an unsupported identity"
+          if name == "intrinsic.Object" && k == "prototype" then
+            readIntrinsicPrototype "Object" objectProto
+          else if name == "intrinsic.Array" && k == "prototype" then
+            readIntrinsicPrototype "Array" arrayProto
           else if k == "apply" && (name == "intrinsic.Object.assign" || name == "String.fromCharCode") then
             readHostApply name
           else readObservedRef (.property name k)
