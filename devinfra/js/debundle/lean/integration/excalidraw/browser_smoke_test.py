@@ -117,7 +117,27 @@ async def smoke(
                 const registrations = globalThis.__debundleStartupRegistrations = [];
                 const removals = globalThis.__debundleStartupRemovals = [];
                 let recording = true;
-                globalThis.__stopDebundleStartupListeners = () => { recording = false; };
+                globalThis.__finishDebundleStartup = () => {
+                    recording = false;
+                    const root = document.getElementById('root');
+                    const keys = (owner, prefix) => Object.getOwnPropertyNames(owner)
+                        .filter(key => key.startsWith(prefix));
+                    const marker = (owner, key) => {
+                        const d = Object.getOwnPropertyDescriptor(owner, key);
+                        return d?.enumerable && d.configurable && d.writable ? d.value : undefined;
+                    };
+                    const containers = keys(root, '__reactContainer$');
+                    const rootKeys = keys(root, '_reactListening');
+                    const documentKeys = keys(document, '_reactListening');
+                    const container = containers.length === 1 ? marker(root, containers[0]) : undefined;
+                    globalThis.__debundleStartupRoot = {
+                        childElements: root.childElementCount,
+                        containerObject: container !== null && typeof container === 'object',
+                        rootListening: rootKeys.length === 1 && marker(root, rootKeys[0]) === true,
+                        documentListening: documentKeys.length === 1 && documentKeys[0] === rootKeys[0]
+                            && marker(document, documentKeys[0]) === true,
+                    };
+                };
                 const observe = (method, rows) => {
                     const native = EventTarget.prototype[method];
                     EventTarget.prototype[method] = function(type, listener, options) {
@@ -166,6 +186,7 @@ async def smoke(
         await expect(page.locator(".App-toolbar")).to_be_visible()
         startup = await page.evaluate(
             """async () => ({
+                reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 removals: globalThis.__debundleStartupRemovals ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
@@ -353,8 +374,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
     wrapper = tmp_path / "index.html"
     wrapper.write_text(
         html.replace(
-            original_script,
-            '<script type="module">import "./main.js"; globalThis.__stopDebundleStartupListeners();</script>',
+            original_script, '<script type="module">import "./main.js"; globalThis.__finishDebundleStartup();</script>'
         )
     )
     app.router.routes[0] = serve_file("", wrapper, headers={"Permissions-Policy": "unload=(self)"})
@@ -383,6 +403,12 @@ async def test_operations_split_editor(
     save_startup_observations(original["startup"], split["startup"])
     startup = original["startup"]
     assert isinstance(startup, dict)
+    assert startup["reactRootAtReturn"] == {
+        "childElements": 0,
+        "containerObject": True,
+        "rootListening": True,
+        "documentListening": True,
+    }
     # The pinned editor probes event options twice on window before installing root listeners.
     assert [(row["target"], row["type"], row["registrationsBefore"]) for row in startup["removals"]] == [
         ("window", "test", 1),
