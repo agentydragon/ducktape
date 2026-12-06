@@ -603,6 +603,37 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
     assert html.count(original_script) == 1
     # Classic script runs after the template has inserted the root and before ESM evaluation.
     deployment_check = """<script>(() => {
+        const ownProperties = (object, rows) => {
+            const keys = Reflect.ownKeys(object);
+            return keys.length === rows.length && rows.every(([key, value, writable, enumerable, configurable], i) => {
+                if (keys[i] !== key) return false;
+                const d = Object.getOwnPropertyDescriptor(object, key);
+                return d.enumerable === enumerable && d.configurable === configurable &&
+                    (value === getter ? typeof d.get === "function" && d.set === undefined :
+                        (value === method ? typeof d.value === "function" : d.value === value) && d.writable === writable);
+            });
+        };
+        const method = Symbol(), getter = Symbol();
+        const domExceptionCodes = ["INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR",
+            "WRONG_DOCUMENT_ERR", "INVALID_CHARACTER_ERR", "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR",
+            "NOT_FOUND_ERR", "NOT_SUPPORTED_ERR", "INUSE_ATTRIBUTE_ERR", "INVALID_STATE_ERR", "SYNTAX_ERR",
+            "INVALID_MODIFICATION_ERR", "NAMESPACE_ERR", "INVALID_ACCESS_ERR", "VALIDATION_ERR", "TYPE_MISMATCH_ERR",
+            "SECURITY_ERR", "NETWORK_ERR", "ABORT_ERR", "URL_MISMATCH_ERR", "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR",
+            "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR"].map((name, i) => [name, i + 1, false, true, false]);
+        const constructor = (value, length, name) => [["length", length, false, false, true],
+            ["name", name, false, false, true], ["prototype", value.prototype, false, false, false]];
+        if (Object.getPrototypeOf(Error) !== Function.prototype || Object.getPrototypeOf(Error.prototype) !== Object.prototype
+            || Object.getPrototypeOf(DOMException) !== Function.prototype || Object.getPrototypeOf(DOMException.prototype) !== Error.prototype
+            || !ownProperties(Error, [...constructor(Error, 1, "Error"), ["captureStackTrace", method, true, false, true],
+                ["isError", method, true, false, true], ["stackTraceLimit", 10, true, true, true]])
+            || !ownProperties(Error.prototype, [["constructor", Error, true, false, true], ["name", "Error", true, false, true],
+                ["message", "", true, false, true], ["toString", method, true, false, true]])
+            || !ownProperties(DOMException, [...constructor(DOMException, 0, "DOMException"), ...domExceptionCodes])
+            || !ownProperties(DOMException.prototype, [...["code", "name", "message"].map(key => [key, getter, false, true, true]),
+                ...domExceptionCodes, ["constructor", DOMException, true, false, true],
+                [Symbol.toStringTag, "DOMException", false, false, true]])) {
+            throw new Error("CoreJS Error and DOMException intrinsic descriptors differ before editor initialization");
+        }
         const root = document.getElementById("root");
         if (document.querySelectorAll("#root").length !== 1 || root.childNodes.length !== 0
             || root.ownerDocument !== document || root.nodeType !== 1

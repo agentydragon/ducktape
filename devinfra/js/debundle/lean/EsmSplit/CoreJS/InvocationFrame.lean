@@ -257,7 +257,9 @@ theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv
         simp only []
         split
         · exact no
-        · exact reachFrame_unknown r R cells A _ _
+        · split
+          · exact yes
+          · exact reachFrame_unknown r R cells A _ _
       | «opaque» code part cells ctor => exact reachFrame_pure r R _ A ctor trivial
 
 private theorem objectProto_safe {A : HeapNode → Prop} {o : Obj} (safe : ∀ n ∈ o.nodes, A n)

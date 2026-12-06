@@ -31,6 +31,8 @@ def pageBinding : String → Option String
   | "Object" => some "intrinsic.Object"
   | "Array" => some "intrinsic.Array"
   | "RegExp" => some "intrinsic.RegExp"
+  | "Error" => some "%Error%"
+  | "DOMException" => some "%DOMException%"
   | name => if ["String", "Number", "Proxy", "reportError", "parseInt", "encodeURIComponent", "setTimeout", "clearTimeout", "MessageChannel"].contains name ||
       (TypedArrays.Kind.ofName? name).isSome then some name
     else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
@@ -279,7 +281,7 @@ def page (origin : String) (deployment : Deployment) : World where
     if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
     else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global", "setImmediate"].contains n then
       some (.ret (.str "undefined"), s)
-    else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "MessageChannel"].contains n ||
+    else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "MessageChannel", "Error", "DOMException"].contains n ||
         (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
     else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
   hostObject := fun name =>
@@ -289,7 +291,8 @@ def page (origin : String) (deployment : Deployment) : World where
     else (Channels.identity? name).orElse fun _ => Dom.hostObject name
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "MessageChannel",
-        "Performance.prototype.now"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
+        "Performance.prototype.now", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
+        "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
         (Channels.identity? n).isSome then some "object"
     else Dom.hostTypeof n

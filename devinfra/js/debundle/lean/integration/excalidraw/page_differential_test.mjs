@@ -182,6 +182,43 @@ const uppercase = run(
 );
 assertNormalObservations(uppercase, ["ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:CD-AZ09? CD"]);
 
+const errorHeritage = run(
+  "error-heritage",
+  `
+  var G7=class extends Error{constructor(e="Couldn't export canvas.",t="CANVAS_ERROR"){super(),this.name=t,this.message=e}};
+  var V7=class extends DOMException{constructor(e="Request Aborted"){super(e,"AbortError")}};
+  const objectParent = Object.getPrototypeOf;
+  const errorProp = Object.getOwnPropertyDescriptor(Error, "prototype");
+  const domProp = Object.getOwnPropertyDescriptor(DOMException, "prototype");
+  const error = typeof Error === "function" && objectParent(G7) === Error &&
+    objectParent(G7.prototype) === Error.prototype && Error.prototype.constructor === Error &&
+    Error.prototype.name === "Error" && Error.prototype.message === "";
+  const dom = typeof DOMException === "function" && objectParent(V7) === DOMException &&
+    objectParent(V7.prototype) === DOMException.prototype && DOMException.prototype.constructor === DOMException &&
+    objectParent(DOMException.prototype) === Error.prototype && objectParent(DOMException) === objectParent(Error);
+  const descriptors = errorProp.value === Error.prototype && !errorProp.writable && !errorProp.enumerable &&
+    !errorProp.configurable && domProp.value === DOMException.prototype && !domProp.writable &&
+    !domProp.enumerable && !domProp.configurable;
+  const name = Object.getOwnPropertyDescriptor(DOMException.prototype, "name");
+  const abort = Object.getOwnPropertyDescriptor(DOMException, "ABORT_ERR");
+  const brand = typeof name.get === "function" && name.set === undefined && name.enumerable && name.configurable &&
+    DOMException.prototype.ABORT_ERR === 20 && abort.value === 20 && !abort.writable && abort.enumerable &&
+    !abort.configurable && DOMException.prototype[Symbol.toStringTag] === "DOMException";
+  window.addEventListener("error heritage:" + error + ":" + dom + ":" + descriptors + ":" + brand, () => {});
+`
+);
+assertNormalObservations(errorHeritage, ["error heritage:true:true:true:true"]);
+
+for (const [name, source] of [
+  ["error-construction", 'class E extends Error {} new E("opaque");'],
+  ["domexception-construction", 'class E extends DOMException {} new E("opaque", "AbortError");'],
+  ["domexception-brand-accessor", "DOMException.prototype.name;"],
+]) {
+  const { modeled } = runModel(name, source);
+  assert.equal(modeled.end, "unknown", JSON.stringify(modeled));
+  assert.equal(modeled.ordinal, name === "domexception-brand-accessor" ? 0 : 1, JSON.stringify(modeled));
+}
+
 const prototype = run(
   "object-prototype",
   `
