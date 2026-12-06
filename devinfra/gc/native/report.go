@@ -38,15 +38,11 @@ type baseReport struct {
 	progressOut         io.Writer
 	log                 *slog.Logger
 	logPath             string
-	total               int
-	verdicts            map[verdict]int
-	removals            map[removalStatus]int
 	filesystems         []filesystemUsage
 	showAll             bool
 	sizes               bool
 	prune               bool
 	live                *terminalProgress
-	showBases           bool
 	rows                map[itemKind]reportRow
 	checkingPRs         int
 	cacheActivity       string
@@ -59,10 +55,9 @@ type baseReport struct {
 func newReport(out, progress io.Writer, prune, showAll, sizes bool, locations []baseLocation) *baseReport {
 	report := &baseReport{
 		out: out, progressOut: progress, prune: prune, showAll: showAll, sizes: sizes,
-		total: len(locations), verdicts: map[verdict]int{}, removals: map[removalStatus]int{},
-		log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
-		showBases: true, rows: map[itemKind]reportRow{},
+		log: slog.New(slog.NewTextHandler(io.Discard, nil)), rows: map[itemKind]reportRow{},
 	}
+	report.addInventory(bazelBases, len(locations), nil)
 	if prune {
 		paths := make([]string, 0, len(locations))
 		for _, location := range locations {
@@ -157,7 +152,7 @@ func (r *baseReport) warn(message string) {
 }
 
 func (r *baseReport) inspected(ctx context.Context, finding baseFinding) {
-	r.verdicts[finding.verdict]++
+	r.rows[bazelBases].verdicts[finding.verdict]++
 	r.log.Info("inspected output base", "path", finding.location.path, "workspace", finding.workspace,
 		"verdict", finding.verdict, "reason", finding.reason)
 	if finding.verdict == review {
@@ -182,7 +177,7 @@ func (r *baseReport) printSize(ctx context.Context, path string) {
 }
 
 func (r *baseReport) finished(result removalResult) {
-	r.removals[result.status]++
+	r.rows[bazelBases].removals[result.status]++
 	r.log.Info("output base cleanup", "path", result.path, "status", result.status, "reason", result.reason, "quarantine", result.trash)
 	if result.status != removed {
 		message := fmt.Sprintf("%s %q: %s", result.status, result.path, result.reason)
@@ -197,14 +192,15 @@ func (r *baseReport) finished(result removalResult) {
 }
 
 func (r *baseReport) summary() string {
-	scanned := r.verdicts[candidate] + r.verdicts[keep] + r.verdicts[review]
+	row := r.rows[bazelBases]
 	return fmt.Sprintf("Bazel bases %d/%d inspected · %d eligible · %d kept · %d review",
-		scanned, r.total, r.verdicts[candidate], r.verdicts[keep], r.verdicts[review])
+		row.scanned(), row.total, row.verdicts[candidate], row.verdicts[keep], row.verdicts[review])
 }
 
 func (r *baseReport) cleanupSummary() string {
+	row := r.rows[bazelBases]
 	return fmt.Sprintf("%d removed · %d skipped · %d awaiting recovery · %d failed",
-		r.removals[removed], r.removals[skipped], r.removals[pending], r.removals[failed])
+		row.removals[removed], row.removals[skipped], row.removals[pending], row.removals[failed])
 }
 
 func (r *baseReport) addGitInventory(inventory gitInventory) {
@@ -288,7 +284,7 @@ func (r *baseReport) cacheFinished(result repoCacheOutcome) {
 }
 
 func (r *baseReport) failures() int {
-	count := r.removals[failed] + r.removals[pending]
+	count := 0
 	for _, row := range r.rows {
 		count += row.removals[failed] + row.removals[pending]
 	}
@@ -299,7 +295,8 @@ func (r *baseReport) tracksSpace() bool {
 	_, worktrees := r.rows[gitWorktrees]
 	_, cache := r.rows[repoCacheEntries]
 	_, clones := r.rows[gitForeignClones]
-	return r.showBases || worktrees || cache || clones
+	_, bases := r.rows[bazelBases]
+	return bases || worktrees || cache || clones
 }
 
 func (r *baseReport) finish(interrupted bool) {
@@ -311,7 +308,7 @@ func (r *baseReport) finish(interrupted bool) {
 				title = "Workspace cleanup interrupted"
 			}
 			lipgloss.Fprintln(output, r.progressFrame(title).render(width-1))
-			skippedCount, pendingCount, failedCount := r.removals[skipped], r.removals[pending], r.removals[failed]
+			skippedCount, pendingCount, failedCount := 0, 0, 0
 			for _, row := range r.rows {
 				skippedCount += row.removals[skipped]
 				pendingCount += row.removals[pending]
@@ -327,7 +324,7 @@ func (r *baseReport) finish(interrupted bool) {
 	if interrupted {
 		fmt.Fprintln(r.out, "Interrupted.")
 	}
-	if r.showBases {
+	if _, ok := r.rows[bazelBases]; ok {
 		fmt.Fprintln(r.out, r.summary())
 		if r.prune {
 			fmt.Fprintln(r.out, r.cleanupSummary())

@@ -484,9 +484,9 @@ func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 	if err != nil || ctx.Err() != nil {
 		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
 	}
-	if report.removals[removed] != 2 || report.rows[gitWorktrees].removals[removed] != 1 ||
+	if report.rows[bazelBases].removals[removed] != 2 || report.rows[gitWorktrees].removals[removed] != 1 ||
 		report.rows[gitBranches].removals[removed] != 1 {
-		t.Fatalf("expected two bases, one branch and one worktree removed: %+v %+v", report.removals, report.rows)
+		t.Fatalf("expected two bases, one branch and one worktree removed: %+v %+v", report.rows[bazelBases].removals, report.rows)
 	}
 	if branches := fixtureGit(t, root, "branch", "--format=%(refname:short)"); branches != "devel" {
 		t.Fatalf("unexpected remaining branches: %q", branches)
@@ -910,7 +910,7 @@ func TestInlineProgressViewResizesAndClearsWithBubbleTea(t *testing.T) {
 
 func TestProgressReportsActivePhaseBeforeInventory(t *testing.T) {
 	report := newReport(io.Discard, io.Discard, true, false, false, nil)
-	report.showBases = false
+	delete(report.rows, bazelBases)
 	report.cacheActivity = "Checking Bazel references"
 	frame := report.liveFrame(false).render(60)
 	if !strings.Contains(frame, "Checking Bazel references") || strings.Contains(frame, "\n") {

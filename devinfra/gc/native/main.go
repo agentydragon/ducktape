@@ -99,7 +99,9 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 		cache = &repoCachePlan{outputRoot: opts.outputRoot, sessionRoot: sessionRoot}
 	}
 	report := newReport(command.OutOrStdout(), command.ErrOrStderr(), prune, opts.showAll, opts.sizes, nil)
-	report.showBases = scope.bases
+	if !scope.bases {
+		delete(report.rows, bazelBases)
+	}
 	report.deleteForeignClones = deleteForeignClones
 	if log, err := report.openLog(home); err == nil {
 		defer log.Close()

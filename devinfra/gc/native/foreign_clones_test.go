@@ -458,8 +458,8 @@ func TestForeignCloneRemovalReleasesWaitingBaseAndCache(t *testing.T) {
 	}, 1, true, report, events, &plan, provenance); err != nil {
 		t.Fatal(err)
 	}
-	if report.removals[removed] != 1 || report.rows[repoCacheEntries].removals[removed] != 1 {
-		t.Fatalf("expected the clone event to release the base and cache, got %v and %v", report.removals, report.rows[repoCacheEntries])
+	if report.rows[bazelBases].removals[removed] != 1 || report.rows[repoCacheEntries].removals[removed] != 1 {
+		t.Fatalf("expected the clone event to release the base and cache, got %v and %v", report.rows[bazelBases].removals, report.rows[repoCacheEntries])
 	}
 	assertCacheEntry(t, entry, false)
 }
