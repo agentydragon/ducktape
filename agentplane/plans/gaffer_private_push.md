@@ -116,9 +116,9 @@ placeholder. The pilot write credential must be usable only through the typed ha
 ### Proposed configuration
 
 Add two typed rules to `PolicySet`: `gitSmartHttp` for Git's smart HTTP protocol over HTTPS and
-`githubPullRequests` for the GitHub REST API. The Git rule covers smart service discovery,
+`githubApi` for the GitHub REST API. The Git rule covers smart service discovery,
 `git-upload-pack` for clone and fetch, and `git-receive-pack` for push. It does not cover SSH,
-`git://`, or dumb HTTP. A Git rule can be granted on its own for a non-GitHub host; a PR rule can
+`git://`, or dumb HTTP. A Git rule can be granted on its own for a non-GitHub host; a GitHub API rule can
 be granted without Git access. Each rule specifies its upstream directly and references an
 `EgressCredential`. Reuse `PolicyBinding` to grant sets to Identities. These examples illustrate
 the proposed schema; they are not deployable manifests.
@@ -136,11 +136,12 @@ spec:
         repositoryUrl: https://github.com/agentydragon/gaffer-private.git
         credentialRef: gaffer-private-reader
         fetch: true
-      - type: githubPullRequests
+      - type: githubApi
         apiBaseUrl: https://api.github.com
         repository: agentydragon/gaffer-private
         credentialRef: gaffer-private-reader
-        read: true
+        pullRequests:
+          read: true
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -157,17 +158,18 @@ spec:
         push:
           - refs: "refs/heads/agent/*"
             operations: [create, fastForward]
-      - type: githubPullRequests
+      - type: githubApi
         apiBaseUrl: https://api.github.com
         repository: agentydragon/gaffer-private
         credentialRef: gaffer-private-bot
-        read: true
-        create:
-          headRefs: ["refs/heads/agent/*"]
-        edit:
-          author: credentialPrincipal
-        close:
-          author: credentialPrincipal
+        pullRequests:
+          read: true
+          create:
+            headRefs: ["refs/heads/agent/*"]
+          edit:
+            author: credentialPrincipal
+          close:
+            author: credentialPrincipal
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
@@ -182,14 +184,17 @@ spec:
     policySets: [gaffer-private-contribute]
 ```
 
-Omitted operations are denied. The reader references a separate read-only credential. The
+The pilot supports only the `pullRequests` section of `githubApi`. Future versions can add
+separate sections for features such as issues or stacks, with explicit permissions for each.
+Reject unsupported sections and operations in policy configuration. Omitted permissions do
+not grant API access. The reader references a separate read-only credential. The
 contributor set grants no force-push, branch deletion, tag writes, or merges. Keep merge
 authorization separate pending the [merge policy decision](#main-branch-merge-policy).
 
 ### Upstream URLs
 
 `repositoryUrl` is the HTTPS clone URL. `apiBaseUrl` is the HTTPS root of the GitHub REST API;
-the PR rule's `repository` identifies the repo at that endpoint. There is no named upstream
+the API rule's `repository` identifies the repo at that endpoint. There is no named upstream
 registry. Clients send requests to the configured URLs and the proxy matches them against the
 rules.
 
