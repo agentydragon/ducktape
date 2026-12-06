@@ -112,6 +112,7 @@ need the Array and Promise methods to honor it. -/
 inductive WellKnownSymbol where
   | iterator
   | asyncIterator
+  | replace
   | toStringTag
   | hasInstance
   | toPrimitive
@@ -120,12 +121,13 @@ inductive WellKnownSymbol where
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .toStringTag, .hasInstance, .toPrimitive, .dispose, .asyncDispose]
+  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
   | .hasInstance => "hasInstance"
   | .iterator => "iterator"
   | .asyncIterator => "asyncIterator"
+  | .replace => "replace"
   | .toStringTag => "toStringTag"
   | .toPrimitive => "toPrimitive"
   | .dispose => "dispose"

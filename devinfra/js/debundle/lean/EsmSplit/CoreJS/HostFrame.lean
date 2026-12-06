@@ -199,64 +199,66 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
   unfold hostCall
-  split
-  · exact
+  by_cases isThrowTypeError : name == "%ThrowTypeError%"
+  · rw [ite_eq_left isThrowTypeError]
+    exact
       ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ =>
         ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
-  split
-  · unfold symbolCreate
+  · rw [ite_eq_right isThrowTypeError]
     split
-    · exact reachFrame_allocSymbol outside
-    · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
-        reachFrame_allocSymbol outside
-  split
-  · exact reachFrame_symbolFor r R cells A _
-  split
-  · exact reachFrame_symbolKeyFor r R cells A _
-  split
-  · exact reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) args safe
-  split
-  · apply reachFrame_arrayIsArray away
-    cases args with
-    | nil => simp [SafeVal, Val.nodes]
-    | cons a rest => exact safe a (by simp)
-  split
-  · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
-  split
-  · apply (reachFrame_readPrimitiveSet away this safeThis).bind
-    intro entries _
-    split
-    · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-    · exact reachFrame_unknown r R cells A _ _
-  split
-  · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
-      reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-  split
-  · unfold mapGet
-    apply (reachFrame_readPrimitiveMap away this safeThis).bind
-    intro entries _
-    split
-    · apply reachFrame_pure
+    · unfold symbolCreate
       split
-      · rename_i key value _
-        cases value <;> simp [SafeVal, Primitive.val, Val.nodes]
-      · simp [SafeVal, Val.nodes]
-    · exact reachFrame_unknown r R cells A _ _
-  split
-  · unfold regexpWordReplaceCall at *
-    cases args with
-    | cons search rest =>
-      cases rest with
-      | cons replacement _ =>
-        exact reachFrame_regexpWordReplace away regexpRoot this search replacement (safe_arg safe 0)
+      · exact reachFrame_allocSymbol outside
+      · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
+          reachFrame_allocSymbol outside
+    split
+    · exact reachFrame_symbolFor r R cells A _
+    split
+    · exact reachFrame_symbolKeyFor r R cells A _
+    split
+    · exact reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) args safe
+    split
+    · apply reachFrame_arrayIsArray away
+      cases args with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons a rest => exact safe a (by simp)
+    split
+    · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
+    split
+    · apply (reachFrame_readPrimitiveSet away this safeThis).bind
+      intro entries _
+      split
+      · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+      · exact reachFrame_unknown r R cells A _ _
+    split
+    · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
+        reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+    split
+    · unfold mapGet
+      apply (reachFrame_readPrimitiveMap away this safeThis).bind
+      intro entries _
+      split
+      · apply reachFrame_pure
+        split
+        · rename_i key value _
+          cases value <;> simp [SafeVal, Primitive.val, Val.nodes]
+        · simp [SafeVal, Val.nodes]
+      · exact reachFrame_unknown r R cells A _ _
+    split
+    · unfold regexpWordReplaceCall at *
+      cases args with
+      | cons search rest =>
+        cases rest with
+        | cons replacement _ =>
+          exact reachFrame_regexpWordReplace away regexpRoot this search replacement (safe search (by simp))
+        | nil => exact reachFrame_unknown r R cells A _ _
       | nil => exact reachFrame_unknown r R cells A _ _
-    | nil => exact reachFrame_unknown r R cells A _ _
-  split
-  · exact reachFrame_unknown r R cells A _ _
-  · rename_i this args _
-    exact
-      reachFrame_hostObservation r R cells A (fun state => some (W.step name this args state))
-        (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A) (.model "") _ (fun _ => rfl)
+    split
+    · exact reachFrame_unknown r R cells A _ _
+    · rename_i this args _
+      exact
+        reachFrame_hostObservation r R cells A (fun state => some (W.step name this args state))
+          (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A) (.model "") _ (fun _ => rfl)
 
 theorem reachFrame_requestImport (r R cells A) (target : String) :
     ReachFrame G r R cells A (SafeVal A) (requestImport target : M W Val) :=

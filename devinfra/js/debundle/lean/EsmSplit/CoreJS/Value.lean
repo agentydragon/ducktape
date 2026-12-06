@@ -1177,7 +1177,7 @@ def mapGet (receiver key : Val) : M W Val := do
     | some (_, value) => value.val
     | none => .undef
 
-private def guardedWordReplacement (obj proto : Obj) (text literal : JSString) :
+def guardedWordReplacement (obj proto : Obj) (text literal : JSString) :
     Option (Bool × JSString) := do
   let rx ← obj.regexp
   let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props | none
@@ -1199,13 +1199,13 @@ def regexpWordReplace (receiver search replacement : Val) : M W Val :=
     | none => unknown "unsupported RegExp replacement pattern, descriptor or substitution"
   | _, _, _ => unknown "RegExp replacement needs primitive strings and a modeled RegExp"
 
-private def regexpWordReplaceCall (name : String) (this : Val) (args : List Val) : Bool :=
+def regexpWordReplaceCall (name : String) (this : Val) (args : List Val) : Bool :=
   name == "String.prototype.replace" &&
     (match this, args with
     | .str _, .obj _ :: .str _ :: _ => true
     | _, _ => false)
 
-private def regexpWordReplaceEligible (state : State W) (name : String) (this : Val)
+def regexpWordReplaceEligible (state : State W) (name : String) (this : Val)
     (args : List Val) : Bool :=
   match this, args with
   | .str text, .obj a :: .str literal :: _ =>
