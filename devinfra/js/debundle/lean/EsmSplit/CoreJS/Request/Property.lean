@@ -709,6 +709,60 @@ theorem reachFrame_setOnReceiver {r R cells A} (away : Away r R A) (receiver : V
       | exact reachFrame_throwErr r R cells A _ _ _
       | exact reachFrame_defineOwn away ht k _ ⟨opt, empty, empty⟩
 
+private theorem reachFrame_arraySortKey {r R cells A} (away : Away r R A) (snapshot : Obj)
+    (safe : ∀ node ∈ snapshot.nodes, A node) (property : String) (index : Nat) :
+    ReachFrame G r R cells A (fun _ => True) (arraySortKey snapshot property index : M W JSString) := by
+  unfold arraySortKey
+  split
+  · rename_i address writable enumerable configurable found
+    have access : A (.obj address) := safe _ (ownProperty_nodes found (by simp [Property.nodes, Val.nodes]))
+    apply (reachFrame_getObj away access).bind
+    intro item _
+    split
+    · exact reachFrame_pure r R cells A _ trivial
+    · exact reachFrame_unknown r R cells A _ _
+  · exact reachFrame_unknown r R cells A _ _
+
+private theorem reachFrame_writeArraySortItem {r R cells A} (away : Away r R A) (receiver : Val)
+    (receiverSafe : SafeVal A receiver) (snapshot : Obj) (safe : ∀ node ∈ snapshot.nodes, A node)
+    (source destination : Nat) :
+    ReachFrame G r R cells A (fun _ => True)
+      (writeArraySortItem receiver snapshot source destination : M W Unit) := by
+  unfold writeArraySortItem
+  split
+  · rename_i value writable enumerable configurable found
+    exact reachFrame_setOnReceiver away receiver receiverSafe _ value fun node edge =>
+      safe node (ownProperty_nodes found edge)
+  · exact reachFrame_unknown r R cells A _ _
+
+theorem reachFrame_replayArraySort {r R cells A} (away : Away r R A) (property : String)
+    (keys : List (List Nat)) (order : List Nat) (receiver comparator : Val)
+    (receiverSafe : SafeVal A receiver) (comparatorSafe : SafeVal A comparator) :
+    ReachFrame G r R cells A (SafeVal A)
+      (replayArraySort property keys order receiver comparator : M W Val) := by
+  cases receiver <;> simp only [replayArraySort] <;> try exact reachFrame_unknown r R cells A _ _
+  case obj target =>
+    cases comparator <;> simp only <;> try exact reachFrame_unknown r R cells A _ _
+    case obj address =>
+      apply (reachFrame_getObj away (safeVal_obj.1 comparatorSafe)).bind
+      intro fn _
+      apply (reachFrame_lift (P := fun _ => True) (sortComparatorKey fn) (fun _ _ => trivial)).bind
+      intro key _
+      split
+      · exact reachFrame_unknown r R cells A _ _
+      · apply (reachFrame_getObj away (safeVal_obj.1 receiverSafe)).bind
+        intro snapshot guarded
+        apply (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind
+        intro indices _
+        apply (ReachFrame.mapM indices fun i _ => reachFrame_arraySortKey away snapshot guarded key i).bind
+        intro input _
+        apply (reachFrame_lift (P := fun _ => True) (checkArraySortOrder keys order input) (fun _ _ => trivial)).bind
+        intro _ _
+        apply (ReachFrame.mapM order.zipIdx fun (source, destination) _ =>
+          reachFrame_writeArraySortItem away (.obj target) receiverSafe snapshot guarded source destination).bind
+        intro _ _
+        exact reachFrame_pure r R cells A _ receiverSafe
+
 theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
       ∀ f base v,

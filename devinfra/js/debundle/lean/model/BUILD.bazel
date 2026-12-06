@@ -75,6 +75,19 @@ js_test(
 )
 
 test_runner(
+    name = "array_sort_test_runner",
+    src = "ArraySortTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "array_sort_differential_test",
+    data = [":array_sort_test_runner"],
+    entry_point = "array_sort_differential_test.mjs",
+    env = {"ARRAY_SORT_TEST": "$(rootpath :array_sort_test_runner)"},
+)
+
+test_runner(
     name = "regexp_constructor_test_runner",
     src = "RegExpConstructorTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
