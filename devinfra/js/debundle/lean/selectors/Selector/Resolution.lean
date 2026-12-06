@@ -1,4 +1,5 @@
 import Std
+import Selector.Source
 
 /-!
 # Selector candidate decisions
@@ -12,7 +13,7 @@ other's candidates. See `docs/selector_resolution.md`.
 namespace Selector.Resolution
 
 structure Place where
-  unit : Nat
+  unit : Selector.Source.SourceUnitOrdinal
   binding : Option String := none
   deriving Repr, BEq, Hashable, Inhabited
 

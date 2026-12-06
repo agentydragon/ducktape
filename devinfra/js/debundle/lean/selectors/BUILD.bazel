@@ -6,6 +6,7 @@ package(default_visibility = ["//devinfra/js/debundle/lean:__subpackages__"])
 lean_library(
     name = "resolution",
     srcs = ["Selector/Resolution.lean"],
+    deps = [":source"],
 )
 
 lean_library(

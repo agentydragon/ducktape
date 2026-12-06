@@ -3,7 +3,7 @@ import Selector.Resolution
 
 open Selector.Resolution
 
-private def row (unit : Nat) (binding : String) (free : List (String × String) := []) : Row :=
+private def row (unit : Selector.Source.SourceUnitOrdinal) (binding : String) (free : List (String × String) := []) : Row :=
   { places := #[{ unit, binding := some binding }], free }
 
 private def check (condition : Bool) (message : String) : IO Unit := do
@@ -59,7 +59,7 @@ def main : IO Unit := do
   match narrow global with
   | .error .noMatch => pure ()
   | _ => throw (IO.userError "global spelling was not enforced")
-  let broad := { base with rows := (List.range 101).toArray.map (fun n => row n s!"v{n}") }
+  let broad := { base with rows := (List.range 101).toArray.map (fun n => row ⟨n⟩ s!"v{n}") }
   match narrow broad with
   | .error (.tooBroad 101) => pure ()
   | _ => throw (IO.userError "candidate cap was not enforced")

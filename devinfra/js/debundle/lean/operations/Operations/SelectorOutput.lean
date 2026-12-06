@@ -271,10 +271,10 @@ private def declarationForBinding (program : ESTree.Program) (source : Selector.
     let ordinal ← match ordinals[0]? with
       | some ordinal => pure ordinal
       | none => throw s!"source declaration index for `{binding}` is empty"
-    let sourceUnit ← match source.units[ordinal]? with
+    let sourceUnit ← match source.units[Selector.Source.SourceUnitOrdinal.toNat ordinal]? with
       | some sourceUnit => pure sourceUnit
-      | none => throw s!"source declaration index for `{binding}` refers to missing unit {ordinal}"
-    let statement := sourceUnit.statement
+      | none => throw s!"source declaration index for `{binding}` refers to missing unit {Selector.Source.SourceUnitOrdinal.toNat ordinal}"
+    let statement := Selector.Source.StatementIndex.toNat sourceUnit.statement
     let item ← match program.body[statement]? with
       | some item => pure item
       | none => throw s!"source declaration index for `{binding}` refers to missing body item {statement}"
