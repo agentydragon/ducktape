@@ -38,28 +38,6 @@ theorem ReachFrame.withCells {r R inside outside A P} {m : M W α} (hf : ReachFr
     · exact trivial
     · exact trivial
 
-theorem ReachFrame.mapM {r R cells A} {P : β → Prop} {f : α → M W β} (xs : List α)
-    (frame : ∀ x ∈ xs, ReachFrame G r R cells A P (f x)) :
-    ReachFrame G r R cells A (fun ys => ∀ y ∈ ys, P y) (xs.mapM f) := by
-  suffices loop :
-    ∀ acc : List β,
-      (∀ y ∈ acc, P y) → ReachFrame G r R cells A (fun ys => ∀ y ∈ ys, P y) (List.mapM.loop f xs acc)
-    from loop [] (by simp)
-  induction xs with
-  | nil =>
-    intro acc hacc
-    simp only [List.mapM.loop]
-    exact reachFrame_pure r R cells A acc.reverse (fun b hb => hacc b (List.mem_reverse.mp hb))
-  | cons x xs ih =>
-    intro acc hacc
-    simp only [List.mapM.loop]
-    exact
-      (frame x List.mem_cons_self).bind fun y hy =>
-        ih (fun a ha => frame a (List.mem_cons_of_mem _ ha)) (y :: acc) fun b hb => by
-          rcases List.mem_cons.mp hb with rfl | hb
-          · exact hy
-          · exact hacc b hb
-
 def CallFramed (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : List (Option Addr)) (A : HeapNode → Prop)
     (call : Call W) : Prop :=
   ∀ f this args,
@@ -319,6 +297,38 @@ private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R 
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
+private theorem reachFrame_readPrimitiveMapPair {r R cells A} (away : Away r R A)
+    (root : A (.obj arrayIteratorProto)) (entry : Val) (safe : SafeVal A entry) :
+    ReachFrame G r R cells A (fun _ => True) (readPrimitiveMapPair entry : M W (Primitive × Primitive)) := by
+  unfold readPrimitiveMapPair
+  apply (reachFrame_readDenseArray away root _ _ _ entry safe).bind
+  intro values _
+  split <;> first
+  | exact reachFrame_pure r R cells A _ trivial
+  | exact reachFrame_unknown r R cells A _ _
+
+private theorem reachFrame_constructPrimitiveMap {r R cells A} (away : Away r R A)
+    (mapRoot : A (.obj (collectionProto .map))) (iteratorRoot : A (.obj arrayIteratorProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    (iterable : Val) (safe : SafeVal A iterable) :
+    ReachFrame G r R cells A (SafeVal A) (constructPrimitiveMap iterable : M W Val) := by
+  unfold constructPrimitiveMap
+  refine ReachFrame.bind (P := fun _ => True) ?_ fun entries _ => ?_
+  · unfold primitiveMapEntries
+    split
+    · exact reachFrame_pure r R cells A _ trivial
+    · apply (reachFrame_getObj away mapRoot).bind
+      intro prototype _
+      split
+      · exact (reachFrame_readDenseArrayWith away iteratorRoot _ _ _
+          (reachFrame_readPrimitiveMapPair away iteratorRoot) iterable safe).bind fun _ _ =>
+            reachFrame_pure r R cells A _ trivial
+      · exact reachFrame_unknown r R cells A _ _
+  · refine (allocate _ (by simpa [collectionObject, Obj.nodes] using mapRoot)).bind ?_
+    intro address found
+    exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
+
 /-- A modeled host construct preserves the intrinsic prototype and any Set contents. -/
 theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
     (collectionRoot : ∀ k, A (.obj (collectionProto k))) (iteratorRoot : A (.obj arrayIteratorProto))
@@ -345,6 +355,10 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
     · exact hother
   · split
     · exact reachFrame_constructPrimitiveSet away (collectionRoot .set) iteratorRoot allocate _
+        (safeArgs _ (by simp))
+    · exact hother
+  · split
+    · exact reachFrame_constructPrimitiveMap away (collectionRoot .map) iteratorRoot allocate _
         (safeArgs _ (by simp))
     · exact hother
   · exact hother

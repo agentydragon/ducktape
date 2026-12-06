@@ -141,6 +141,21 @@ private theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
       | exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
+private theorem reachFrame_readPrimitiveMap {r R cells A} (away : Away r R A)
+    (receiver : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (fun _ => True) (readPrimitiveMap receiver : M W (List (Primitive × Primitive))) := by
+  cases receiver <;> simp only [readPrimitiveMap]
+  case host =>
+    exact reachFrame_unknown r R cells A _ _
+  case obj address =>
+    apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+    intro obj _
+    split <;>
+      first
+      | exact reachFrame_pure r R cells A _ trivial
+      | exact reachFrame_typeError _
+  all_goals exact reachFrame_typeError _
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (arrayRoot : A (.obj arrayProto)) (away : Away r R A) (safeThis : SafeVal A this)
@@ -172,6 +187,17 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
   split
   · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
       reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  split
+  · unfold mapGet
+    apply (reachFrame_readPrimitiveMap away this safeThis).bind
+    intro entries _
+    split
+    · apply reachFrame_pure
+      split
+      · rename_i key value _
+        cases value <;> simp [SafeVal, Primitive.val, Val.nodes]
+      · simp [SafeVal, Val.nodes]
+    · exact reachFrame_unknown r R cells A _ _
   split
   · exact reachFrame_unknown r R cells A _ _
   · rename_i this args _
