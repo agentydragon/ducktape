@@ -1,3 +1,4 @@
+import EditorInit.Deployment
 import EditorInit.Listeners
 import EditorInit.Text
 import EsmSplit.CoreJS.TypedArrays
@@ -19,6 +20,7 @@ def pageBinding : String → Option String
   | "document" => some "document"
   | "location" => some "location"
   | "top" => some "window"
+  | "navigator" => some "navigator"
   | "Math" => some "Math"
   | "Symbol" => some "intrinsic.Symbol"
   | "Object" => some "intrinsic.Object"
@@ -26,7 +28,7 @@ def pageBinding : String → Option String
   | name => if ["String", "Number", "Proxy", "reportError", "parseInt"].contains name || (TypedArrays.Kind.ofName? name).isSome then some name
     else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
 
-def pageRead (origin : String) (r : HostRef) : Option HostValue := do
+def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option HostValue := do
     match r with
     | .importMeta "env" => return .undef
     | .property "intrinsic.Symbol" "for" => return .identity "intrinsic.Symbol.for"
@@ -38,11 +40,13 @@ def pageRead (origin : String) (r : HostRef) : Option HostValue := do
     | .property "window" "EXCALIDRAW_EXPORT_SOURCE" => return .undef
     | .property "window" "EXCALIDRAW_ASSET_PATH" => return .string "/"
     | .property "location" "origin" => return .string origin
+    | .property "navigator" "platform" => return .string (← deployment.navigator).platform
+    | .property "navigator" "userAgent" => return .string (← deployment.navigator).userAgent
     | .property "window" "top" => return .identity "window"
     | .property "root" "ownerDocument" => return .identity "document"
     | .binding n => return .identity (← pageBinding n)
     | .property owner key =>
-      if owner == "window" && ["window","self","globalThis","document","location","Object"].contains key then
+      if owner == "window" && ["window","self","globalThis","document","location","navigator","Object"].contains key then
         return .identity (← pageBinding key)
       if ["window","root","document"].contains owner && ["addEventListener","removeEventListener"].contains key then
         return .identity s!"EventTarget.prototype.{key}"
@@ -97,6 +101,7 @@ inductive Continuation where
 structure PageState where
   events : Events := {}
   memory : TypedArrays.Memory := { littleEndian := true }
+  randomConsumed : Nat := 0
   /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
   proxies : Array (WVal × WVal) := #[]
   /-- Outstanding primitive requests, including reentry through getters. -/
@@ -149,29 +154,65 @@ private def primitiveCall (fn : String) (args : List Primitive) : HostResult :=
     | .error (.error kind msg) => .error kind msg
     | .error (.unknown why) => .unknown why
 
-def page (origin : String) : World where
+private def sliceBound (length : Nat) (arg : Primitive) : Except Abort Nat := do
+  let n ← toNumber arg.val
+  if n.isInf then return if n < 0 then 0 else length
+  let index := Num.truncInt n
+  return if index < 0 then (Int.ofNat length + index).toNat else min length index.toNat
+
+/-- Slice the original code units, including boundaries inside surrogate pairs. -/
+private def stringSlice (text : JSString) (args : List Primitive) : Except Abort JSString := do
+  let units := text.units
+  let length := units.length
+  let first ← sliceBound length (args.headD .undef)
+  let last ← match args[1]?.getD .undef with
+    | .undef => pure length
+    | arg => sliceBound length arg
+  return JSString.ofUnits ((units.drop first).take (last - first))
+
+private def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
+    (args : List Primitive) (s : PageState) : HostResult × PageState :=
+  match fn, self, args with
+  | "Math.random", _, [] =>
+    match deployment.random[s.randomConsumed]? with
+    | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1})
+    | none => (.unknown "Math.random exhausted the deployment input", s)
+  | "Number.prototype.toString", .num n, [.num radix] =>
+    if radix == 36 then
+      match deployment.random.find? (fun draw => draw.bits == n.toBits) with
+      | some draw => (.ret (.str draw.radix36), s)
+      | none => (.unknown "no radix-36 observation for these Number bits", s)
+    else (.unknown "unsupported Number.toString radix", s)
+  | "String.prototype.slice", .str text, args =>
+    match stringSlice text args with
+    | .ok value => (.ret (.str value), s)
+    | .error (.error kind msg) => (.error kind msg, s)
+    | .error (.unknown why) => (.unknown why, s)
+  | _, _, _ => ((stringSearch fn self args).getD (primitiveCall fn args), s)
+
+def page (origin : String) (deployment : Deployment) : World where
   σ := PageState
   init := {}
   hostRef := fun r s =>
-    ((pageRead origin r).orElse fun _ => do
+    ((pageRead origin deployment r).orElse fun _ => do
       let .property owner key := r | none
       TypedArrays.read s.memory owner key).map (·, s)
   hostSet := fun owner key value s =>
     (TypedArrays.write owner key value s.memory).map fun (result, memory) => (result, {s with memory})
   globalTypeof := fun n s =>
-    if ["window","self","globalThis","document"].contains n then some (.ret (.str "object"), s)
+    if ["window","self","globalThis","document","navigator"].contains n then some (.ret (.str "object"), s)
     else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global"].contains n then some (.ret (.str "undefined"), s)
     else if ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
     else none
   hostObject := fun name =>
-    if ["window", "document", "root", "location", "intrinsic.Object"].contains name then some { identity := name } else none
+    if ["window", "document", "root", "location", "navigator", "intrinsic.Object"].contains name then some { identity := name } else none
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
-    else if ["window","document","root"].contains n || n.startsWith "object proxy " then some "object" else none
+    else if ["window","document","root","navigator"].contains n || n.startsWith "object proxy " then some "object" else none
   hostInObjects := ["window"]
   hostIn := fun owner key s =>
     if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s) else none
-  step := fun fn recv args s => ((stringSearch fn recv args).getD (primitiveCall fn args), s)
+  step := deploymentCall deployment
   talk := fun msg s =>
     if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
     match msg with
@@ -281,15 +322,16 @@ def page (origin : String) : World where
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
     | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
 
-private theorem stable {origin ref value} (read : pageRead origin ref = some value) : (page origin).StableRead ref value := by
+private theorem stable {origin deployment ref value} (read : pageRead origin deployment ref = some value) :
+    (page origin deployment).StableRead ref value := by
   intro s
-  change ((pageRead origin ref).orElse _).map (·, s) = _
+  change ((pageRead origin deployment ref).orElse _).map (·, s) = _
   rw [read]
   rfl
 
 /-- The evaluated page is among the worlds admitted by the two CLI promises.
 In particular these host reads stay stable across every host continuation. -/
-theorem page_satisfies (origin : String) : HostPromise.Worlds promises (page origin) := by
+theorem page_satisfies (origin : String) (deployment : Deployment) : HostPromise.Worlds promises (page origin deployment) := by
   intro p hp
   simp only [promises, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl

@@ -3,10 +3,22 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 
-function run(name, source) {
+function runModel(name, source, deployment) {
   const input = path.join(process.env.TEST_TMPDIR, `${name}.mjs`);
   writeFileSync(input, source);
-  const modeled = JSON.parse(execFileSync(process.env.EDITOR_INIT_RUNNER, [input], { encoding: "utf8" }));
+  const args = [input];
+  let deploymentPath = "";
+  if (deployment) {
+    deploymentPath = path.join(process.env.TEST_TMPDIR, `${name}-deployment.json`);
+    writeFileSync(deploymentPath, JSON.stringify(deployment));
+    args.push("http://127.0.0.1", deploymentPath);
+  }
+  const modeled = JSON.parse(execFileSync(process.env.EDITOR_INIT_RUNNER, args, { encoding: "utf8" }));
+  return { input, deploymentPath, modeled };
+}
+
+function run(name, source, deployment) {
+  const { input, deploymentPath, modeled } = runModel(name, source, deployment);
   const native = JSON.parse(
     execFileSync(
       process.execPath,
@@ -14,11 +26,24 @@ function run(name, source) {
         "--input-type=module",
         "-e",
         `import {pathToFileURL} from 'node:url';
+        import {readFileSync} from 'node:fs';
         const registrations = [];
         globalThis.window = {addEventListener: (type) => registrations.push({target: 'window', type})};
+        if (process.argv[2]) {
+          const {random, platform, userAgent} = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          Object.defineProperty(globalThis, 'navigator', {value: {platform, userAgent}, configurable: true});
+          const bytes = new DataView(new ArrayBuffer(8));
+          let index = 0;
+          Math.random = () => {
+            const {bits} = random[index++];
+            bytes.setBigUint64(0, BigInt('0x' + bits));
+            return bytes.getFloat64(0);
+          };
+        }
         await import(pathToFileURL(process.argv[1]));
         console.log(JSON.stringify(registrations));`,
         input,
+        deploymentPath,
       ],
       { encoding: "utf8" }
     )
@@ -146,3 +171,51 @@ const custom = run(
 assert.deepEqual(custom.native, [{ target: "window", type: "custom:0" }]);
 assert.equal(custom.modeled.end, "unknown", JSON.stringify(custom.modeled));
 assert.match(custom.modeled.reason, /intrinsic Array iterator/);
+
+const deployment = {
+  platform: "Linux x86_64",
+  userAgent: "Pinned browser for the fixture",
+  random: [
+    { bits: "3fe0000000000000", radix36: "0.i" },
+    { bits: "3fd0000000000000", radix36: "0.9" },
+  ],
+};
+const random = run(
+  "random-input",
+  `
+  const reactSuffix = Math.random().toString(36).slice(2);
+  const marker = Math.random().toString(36).slice(2);
+  window.addEventListener("random:" + reactSuffix + ":" + marker, () => {});
+  window.addEventListener(navigator.platform + ":" + navigator.userAgent, () => {});
+`,
+  deployment
+);
+assertNormalObservations(random, ["random:i:9", "Linux x86_64:Pinned browser for the fixture"]);
+assert.equal(random.modeled.randomConsumed, 2);
+
+const utf16 = run(
+  "utf16-slice",
+  `
+  const text = "a😀z";
+  const first = text.slice(1, 2);
+  const second = text.slice(2, 3);
+  window.addEventListener(first.length + ":" + second.length + ":" + (first + second) + ":" + text.slice(-1), () => {});
+  window.addEventListener(text.slice(-Infinity, 1) + ":" + text.slice(Infinity) + ":" + text.slice(3, 1), () => {});
+`
+);
+assertNormalObservations(utf16, ["1:1:😀:z", "a::"]);
+
+const extra = runModel("extra-random", "Math.random(); Math.random(); Math.random();", deployment).modeled;
+assert.equal(extra.end, "unknown", JSON.stringify(extra));
+assert.equal(extra.randomConsumed, 2);
+assert.match(extra.reason, /Math.random exhausted/);
+
+const missing = runModel("missing-random", "Math.random();", deployment).modeled;
+assert.equal(missing.end, "unknown", JSON.stringify(missing));
+assert.equal(missing.randomConsumed, 1);
+assert.match(missing.reason, /unused Math.random/);
+
+const differentBits = runModel("different-bits", "const n = 0.5000000000000001; n.toString(36);", deployment).modeled;
+assert.equal(differentBits.end, "unknown", JSON.stringify(differentBits));
+assert.equal(differentBits.randomConsumed, 0);
+assert.match(differentBits.reason, /no radix-36 observation for these Number bits/);

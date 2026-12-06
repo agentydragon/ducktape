@@ -13,7 +13,7 @@ open EsmSplit.ModuleFiles EsmSplit.Approaches.Operations CoreJS
 
 namespace EditorInit
 
-def run (origin : String) (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do
+def run (origin : String) (deployment : Deployment) (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do
   let some name := path.fileName | throw (IO.userError "expected an entry module path")
   let parsed ← loadModule path work true
   let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
@@ -21,14 +21,18 @@ def run (origin : String) (path : System.FilePath) : IO Json := IO.FS.withTempDi
     (HostPromise.importMetaAbsentKeys promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
   let original ← IO.ofExcept state.originalLink
-  let link := original.link.forWorld (page origin) []
+  let link := original.link.forWorld (page origin deployment) []
   let units := unitsOf link.linked
   let location := fun (unit : LinkedUnit) => do
     let some part := state.parts.toList.find? (fun p => p.base ≤ unit.id && unit.id < p.base + p.file.nodes.size)
       | throw (IO.userError s!"no source for scheduled unit {unit.id}")
     return (part.file.name, unit.id - part.base)
   let (count, s, ending) ← match traceUnits referenceFuel 0 units link.ready with
-    | .normal count s => pure (count, s, [("end", Json.str "normal")])
+    | .normal count s =>
+      if s.world.state.randomConsumed == deployment.random.size then
+        pure (count, s, [("end", Json.str "normal")])
+      else
+        pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")])
     | .stopped count s unit stop => do
       let (name, ordinal) ← location unit
       let fields := match stop with
@@ -43,14 +47,19 @@ def run (origin : String) (path : System.FilePath) : IO Json := IO.FS.withTempDi
     evaluated := evaluated.insert name ((evaluated.getD name #[]).push ordinal)
   return Json.mkObj (ending ++ [("units", Lean.toJson count), ("output", Lean.toJson s.out),
     ("registrations", Lean.toJson s.world.state.events.calls),
+    ("randomConsumed", Lean.toJson s.world.state.randomConsumed),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
 
 end EditorInit
 
 def main (args : List String) : IO UInt32 := do
-  let (path, origin) ← match args with
-    | [path, origin] => pure (path, origin)
-    | [path] => pure (path, "http://127.0.0.1")
-    | _ => throw (IO.userError "usage: editor_init_runner ENTRY.js [ORIGIN]")
-  IO.println (← EditorInit.run origin path).compress
+  let (path, origin, inputs) ← match args with
+    | [path, origin, inputs] => pure (path, origin, some inputs)
+    | [path, origin] => pure (path, origin, none)
+    | [path] => pure (path, "http://127.0.0.1", none)
+    | _ => throw (IO.userError "usage: editor_init_runner ENTRY.js [ORIGIN [DEPLOYMENT.json]]")
+  let deployment ← match inputs with
+    | some file => IO.ofExcept (EditorInit.Deployment.parse (← IO.FS.readFile file))
+    | none => pure {}
+  IO.println (← EditorInit.run origin deployment path).compress
   return 0

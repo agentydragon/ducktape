@@ -37,6 +37,17 @@ class ResolvedMove(TypedDict):
     target: str
 
 
+class RandomDraw(TypedDict):
+    bits: str
+    radix36: str
+
+
+class BrowserDeployment(TypedDict):
+    random: list[RandomDraw]
+    platform: str
+    userAgent: str
+
+
 class CoreJSRun(TypedDict):
     end: str
     module: NotRequired[str]
@@ -45,6 +56,7 @@ class CoreJSRun(TypedDict):
     evaluated: dict[str, list[int]]
     output: list[str]
     registrations: list[dict[str, str]]
+    randomConsumed: int
 
 
 def resolve(runfiles: Runfiles, path: str) -> Path:
@@ -125,6 +137,7 @@ async def smoke(
     *,
     served_files: dict[str, Path] | None = None,
     trace_startup: bool = False,
+    replay_random: list[RandomDraw] | None = None,
 ) -> dict[str, object]:
     editor = source.name
     async with deterministic_browser_context(
@@ -133,11 +146,47 @@ async def smoke(
         page = await context.new_page()
         if trace_startup:
             await page.add_init_script(
-                """(() => {
+                """(replay => {
+                if (globalThis !== globalThis.top) return;
                 const rows = globalThis.__debundleStartupRegistrations = [];
+                const random = [];
+                const deployment = {random, platform: navigator.platform, userAgent: navigator.userAgent};
                 const original = EventTarget.prototype.addEventListener;
+                const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
+                const nativeRandom = randomDescriptor.value;
+                const numberToString = Number.prototype.toString;
+                const apply = Reflect.apply;
+                const bytes = new DataView(new ArrayBuffer(8));
+                const replayValues = replay?.map(({bits}) => {
+                    bytes.setBigUint64(0, BigInt('0x' + bits));
+                    return bytes.getFloat64(0);
+                });
                 let recording = true;
-                globalThis.__stopDebundleStartupRegistrations = () => { recording = false; };
+                let overran = false;
+                const observedRandom = { random() {
+                    if (!recording) return apply(nativeRandom, this, arguments);
+                    if (replayValues && random.length >= replayValues.length) {
+                        overran = true;
+                        throw new Error('Math.random exhausted the startup input');
+                    }
+                    const value = replayValues ? replayValues[random.length] : apply(nativeRandom, this, arguments);
+                    bytes.setFloat64(0, value);
+                    random.push({bits: bytes.getBigUint64(0).toString(16).padStart(16, '0'),
+                        radix36: apply(numberToString, value, [36])});
+                    return value;
+                } }.random;
+                Object.defineProperty(Math, 'random', {...randomDescriptor, value: observedRandom});
+                globalThis.__stopDebundleStartupTrace = () => {
+                    recording = false;
+                    if (Object.getOwnPropertyDescriptor(Math, 'random')?.value !== observedRandom) {
+                        throw new Error('The startup graph replaced Math.random');
+                    }
+                    Object.defineProperty(Math, 'random', randomDescriptor);
+                    globalThis.__debundleStartupDeployment = deployment;
+                    if (overran || (replayValues && random.length !== replayValues.length)) {
+                        throw new Error('Math.random did not consume the exact startup input');
+                    }
+                };
                 EventTarget.prototype.addEventListener = function(type, listener, options) {
                     if (recording) {
                         const root = document.getElementById('root');
@@ -150,9 +199,11 @@ async def smoke(
                         rows.push({target, type: typeof type === 'string' ? type : '<non-string>',
                             listenerKind: typeof listener, option});
                     }
-                    return Reflect.apply(original, this, arguments);
+                    return apply(original, this, arguments);
                 };
-            })();"""
+            })("""
+                + json.dumps(replay_random)
+                + ");"
             )
         errors: list[str] = []
         responses: dict[str, Response] = {}
@@ -180,6 +231,7 @@ async def smoke(
         startup = await page.evaluate(
             """async () => ({
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
+                deployment: globalThis.__debundleStartupDeployment ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
                 rootChildren: document.querySelector('#root').childElementCount,
                 toolbarControls: [...document.querySelectorAll('.App-toolbar [data-testid]')]
@@ -369,8 +421,12 @@ def save_startup_observations(original: object, split: object) -> None:
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
 
 
-def run_corejs_startup(runner: Path, entry: Path, origin: str, label: str) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run([runner, entry, origin], capture_output=True, text=True, timeout=90, check=False)
+def run_corejs_startup(
+    runner: Path, entry: Path, origin: str, deployment: Path, label: str
+) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        [runner, entry, origin, deployment], capture_output=True, text=True, timeout=90, check=False
+    )
     outputs = undeclared_outputs_dir()
     (outputs / f"corejs-{label}.json").write_text(result.stdout)
     if result.stderr:
@@ -390,6 +446,7 @@ def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: obje
     assert isinstance(registrations, list)
     assert registrations
     assert model["registrations"] == [{"target": row["target"], "type": row["type"]} for row in registrations]
+    assert model["randomConsumed"] == len(startup["deployment"]["random"])
     return model
 
 
@@ -417,7 +474,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
         html.replace(
             original_script,
             deployment_check
-            + '<script type="module">import "./main.js"; globalThis.__stopDebundleStartupRegistrations();</script>',
+            + '<script type="module">import "./main.js"; globalThis.__stopDebundleStartupTrace();</script>',
         )
     )
     app.router.routes[0] = serve_file("", wrapper, headers={"Permissions-Policy": "unload=(self)"})
@@ -437,9 +494,21 @@ async def test_operations_split_editor(
 
     async with serve_app_in_loop(editor_app) as origin:
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
+        original_startup = original["startup"]
+        assert isinstance(original_startup, dict)
+        deployment: BrowserDeployment = original_startup["deployment"]
+        assert deployment["random"]
+        inputs = undeclared_outputs_dir() / "deployment.json"
+        inputs.write_text(json.dumps(deployment, indent=2) + "\n")
         install_editor_overlay(editor_app, editor_source, overlay, replacements={"main.js", editor_source.name})
         split = await smoke(
-            playwright_driver, origin, editor_source, editor_providers, served_files=overlay, trace_startup=True
+            playwright_driver,
+            origin,
+            editor_source,
+            editor_providers,
+            served_files=overlay,
+            trace_startup=True,
+            replay_random=deployment["random"],
         )
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
@@ -451,9 +520,9 @@ async def test_operations_split_editor(
     assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
 
     runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
-    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, "original")
-    emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, "emitted")
-    source_model = check_corejs_startup(original_run, original["startup"], "original")
+    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, inputs, "original")
+    emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, inputs, "emitted")
+    source_model = check_corejs_startup(original_run, original_startup, "original")
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
     assert source_model["output"] == emitted_model["output"]
     for move in moves:

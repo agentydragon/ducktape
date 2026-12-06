@@ -524,6 +524,11 @@ js_test(
 )
 
 lean_library(
+    name = "editor_init_deployment",
+    srcs = ["EditorInit/Deployment.lean"],
+)
+
+lean_library(
     name = "editor_init_listeners",
     srcs = ["EditorInit/Listeners.lean"],
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
@@ -539,6 +544,7 @@ lean_library(
     name = "editor_init_page",
     srcs = ["EditorInit/Page.lean"],
     deps = [
+        ":editor_init_deployment",
         ":editor_init_listeners",
         ":editor_init_text",
         "//devinfra/js/debundle/lean:corejs_host_promise",
