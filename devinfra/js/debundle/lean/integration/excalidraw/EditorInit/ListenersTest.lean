@@ -88,8 +88,8 @@ private def checkInvalidInputs : IO Unit := do
 
   let (badOptions, observed) := listenerCall [] false (.host "root")
     [.prim (.str "click"), .handle 9, .host "unsupported-options"] {}
-  check (unknown badOptions && observed.calls.size == 1 && observed.installed.isEmpty)
-    "unsupported options were accepted or left an installed listener"
+  check (unknown badOptions && observed.calls.isEmpty && observed.installed.isEmpty)
+    "unsupported options were accepted or changed listener state"
 
 private def checkAbortSignalRefusal : IO Unit := do
   let (first, initial) := listenerCall [] false (.host "root")
