@@ -87,8 +87,47 @@ theorem reachFrame_symbolKeyFor (r R cells A) (v : Val) :
       ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ =>
         ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
 
+theorem constructedArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto))
+    (length : Nat) (values : List Val) (safe : ∀ v ∈ values, SafeVal A v) :
+    ∀ node ∈ (constructedArrayObject length values).nodes, A node := by
+  intro node hn
+  simp only [constructedArrayObject, Obj.nodes, List.mem_append, List.mem_flatMap,
+    List.mem_map, Option.toList_some, List.mem_singleton, Option.toList_none,
+    List.flatMap_nil, List.mem_nil_iff, or_false] at hn
+  rcases hn with hroot | ⟨p, hmem, hnode⟩
+  · obtain ⟨_, rfl, rfl⟩ := hroot
+    exact root
+  · rcases hmem with ⟨item, hitem, rfl⟩ | hlength
+    · exact safe item.1 (List.fst_mem_of_mem_zipIdx hitem) node hnode
+    · subst p
+      cases hnode
+
+theorem reachFrame_constructArray {r R cells A} (root : A (.obj arrayProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    (args : List Val) (safe : ∀ v ∈ args, SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (constructArray args : M W Val) := by
+  unfold constructArray
+  split
+  · dsimp only
+    split
+    · exact
+        (allocate _ (constructedArray_nodes root _ [] (by simp))).bind fun a ha =>
+          reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+    · exact
+        ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s,
+          fun _ hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
+  · split
+    · exact
+        (allocate _ (constructedArray_nodes root _ args safe)).bind fun a ha =>
+          reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+    · exact
+        ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s,
+          fun _ hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
-    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) :
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (arrayRoot : A (.obj arrayProto)) (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
   unfold hostCall
   split
@@ -105,6 +144,8 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
   · exact reachFrame_symbolFor r R cells A _
   split
   · exact reachFrame_symbolKeyFor r R cells A _
+  split
+  · exact reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) args safe
   split
   · exact reachFrame_unknown r R cells A _ _
   · rename_i this args _

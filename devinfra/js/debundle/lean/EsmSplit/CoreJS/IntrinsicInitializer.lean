@@ -26,6 +26,8 @@ theorem evalNew {w : World} {k : CollectionKind}
   rw [binding, M.pure_bind]
   change constructHost _ k.identity (.host k.identity) [] = _
   unfold constructHost
+  have notArray : (k.identity == "intrinsic.Array") = false := by cases k <;> decide
+  simp only [notArray, Bool.false_and]
   rw [ofIdentity?_identity]
   simp
 

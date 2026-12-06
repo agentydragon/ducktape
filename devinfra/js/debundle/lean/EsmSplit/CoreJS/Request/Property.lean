@@ -611,6 +611,8 @@ theorem reachFrame_defineOwn {r R cells A} (away : Away r R A) {a : Addr} (ha : 
   · exact reachFrame_throwErr r R cells A _ _ _
   split
   · exact reachFrame_unknown r R cells A _ _
+  split
+  · exact reachFrame_unknown r R cells A _ _
   · have ownSafe : ∀ p, p ∈ current.props.lookup key → ∀ node ∈ p.nodes, A node := by
       intro p hp node edge
       exact currentSafe node (ownProperty_nodes (show current.props.lookup key = some p from hp) edge)
