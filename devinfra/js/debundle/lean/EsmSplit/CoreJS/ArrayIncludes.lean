@@ -21,7 +21,7 @@ abbrev Next := Request × Option Pending
 
 def start (receiver : WVal) (args : List WVal) : Option Next := do
   let [search] := args | none
-  let traversal : Traversal := ⟨receiver, search⟩
+  let traversal : Traversal := { receiver, search, length := 0, index := 0 }
   return (.call (.host "intrinsic.Array.isArray") (.prim .undef) [receiver], some (.brand traversal))
 
 private def indexKey (index : Nat) : WVal := .prim (.str (toString index))
