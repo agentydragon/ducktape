@@ -2180,23 +2180,28 @@ def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
       call method separator [receiver, limit]
   | _, _ => unknown "String.prototype.split requires primitive string receiver and separator"
 
-/-- The intrinsic Set constructor for its own new target. With an iterable
-it reads `add` first, then snapshots the ordinary dense Array iterator only
-when each insertion uses the native implementation. -/
-def constructPrimitiveSet (iterable : Val) : M W Val := do
-  let entries ← if isNullish iterable then pure [] else do
+/-- With a non-nullish iterable, the intrinsic Set constructor checks
+`add` before acquiring the iterator. The snapshot is valid only when each
+insertion uses the native implementation. -/
+def primitiveSetEntries (iterable : Val) : M W (List Primitive) :=
+  if isNullish iterable then pure []
+  else do
     let prototype ← getObj (collectionProto .set)
-    unless prototype.props.lookup (.str "add") matches some (.data (.host "Set.prototype.add") ..) do
+    if prototype.props.lookup (.str "add") matches some (.data (.host "Set.prototype.add") ..) then
+      let values ← readDenseArray Val.primitive? 4096 "Set requires a small dense array of primitive data" iterable
+      let reversed := values.foldl (init := []) fun (entries : List Primitive) value =>
+        if entries.any (·.sameValueZero value) then entries
+        else
+          let key := match value with
+            | .num n => .num (if n == 0 then 0 else n)
+            | _ => value
+          key :: entries
+      pure reversed.reverse
+    else
       unknown "Set constructor requires the intrinsic Set.prototype.add"
-    let values ← readDenseArray Val.primitive? 4096 "Set requires a small dense array of primitive data" iterable
-    let reversed := values.foldl (init := []) fun (entries : List Primitive) value =>
-      if entries.any (·.sameValueZero value) then entries
-      else
-        let key := match value with
-          | .num n => .num (if n == 0 then 0 else n)
-          | _ => value
-        key :: entries
-    pure reversed.reverse
+
+def constructPrimitiveSet (iterable : Val) : M W Val := do
+  let entries ← primitiveSetEntries iterable
   .obj <$> alloc { collectionObject .set with setData := some entries }
 
 def readPrimitiveSet : Val → M W (List Primitive)

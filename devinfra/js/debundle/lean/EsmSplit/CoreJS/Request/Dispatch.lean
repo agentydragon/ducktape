@@ -326,8 +326,9 @@ private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R 
     (iterable : Val) (safe : SafeVal A iterable) :
     ReachFrame G r R cells A (SafeVal A) (constructPrimitiveSet iterable : M W Val) := by
   unfold constructPrimitiveSet
-  refine ReachFrame.bind ?_ fun entries _ => ?_
-  · split
+  refine ReachFrame.bind (P := fun _ => True) ?_ fun entries _ => ?_
+  · unfold primitiveSetEntries
+    split
     · exact reachFrame_pure r R cells A _ trivial
     · apply (reachFrame_getObj away setRoot).bind
       intro prototype _
@@ -344,9 +345,8 @@ private theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (fun _ => True) (readPrimitiveSet receiver : M W (List Primitive)) := by
   cases receiver <;> simp only [readPrimitiveSet] <;>
-    first
-    | exact reachFrame_unknown r R cells A _ _
-    | exact reachFrame_errorValue (.error .type _) (by simp [SafeVal, Val.nodes])
+    try exact reachFrame_unknown r R cells A _ _ <;>
+    try exact reachFrame_errorValue (.error .type _) (by simp [SafeVal, Val.nodes])
   case obj address =>
     apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
     intro obj _
