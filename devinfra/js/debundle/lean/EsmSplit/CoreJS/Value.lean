@@ -2434,6 +2434,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .constructPrimitiveMap => constructPrimitiveMap (arg 0)
   | .constructEmptyWeakMap => constructEmptyWeakMap (arg 0)
   | .mapGet => mapGet (arg 0) (arg 1)
+  | .unresolvedImport importer specifier => unknown s!"unresolved dynamic import {specifier} from {importer}"
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
     let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }

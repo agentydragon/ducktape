@@ -32,13 +32,15 @@ def resolve (importer request : String) : Except String String := do
       dir := part :: dir
   return "/".intercalate dir.reverse
 
+/-- The string supplied to a static import expression without import options. -/
+def literalImportSpecifier : ESTree.Expr → Option String
+  | .importCall (.literal l) none => (ESTreeName.stringLiteral l).toOption
+  | _ => none
+
 /-- The module path that a literal `import(request)` without options requests from `importer`, when the request
 resolves. -/
-def literalImportTarget (importer : String) : ESTree.Expr → Option String
-  | .importCall (.literal l) none => do
-    let request ← (ESTreeName.stringLiteral l).toOption
-    (resolve importer request).toOption
-  | _ => none
+def literalImportTarget (importer : String) (e : ESTree.Expr) : Option String := do
+  (resolve importer (← literalImportSpecifier e)).toOption
 
 /-- The specifier `l` of an `import()` at `origin`, rewritten to request the same module path from `importer`. -/
 def rebaseImportSpecifier (origin importer : String) (l : ESTree.Literal) : ESTree.Literal :=

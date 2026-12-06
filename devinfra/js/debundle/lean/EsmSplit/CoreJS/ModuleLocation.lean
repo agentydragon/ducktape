@@ -99,13 +99,14 @@ partial def dependent (absent : List String) (n : ESTree.Node) : Bool :=
 /-- Whether a unit that stays at `importer` uses `import()` or `import.meta` in a way concrete lowering does not
 resolve there. It resolves each `import("<relative path>")` without options to the module path it requests, and
 each non-optional `import.meta.url` read to `importer`'s URL (`FromESTree`'s `location`). -/
-partial def unresolved (absent : List String) (importer : String) (n : ESTree.Node) : Bool :=
+partial def unresolved (absent : List String) (importer : String) (n : ESTree.Node)
+    (stopAtUnresolvedLiterals := false) : Bool :=
   match n with
   | .expr e =>
     if (ModuleInput.literalImportTarget importer e).isSome || ModuleInput.isImportMetaUrl e ||
-        locationFree absent e then false
-    else e matches .importCall .. || importMeta e || n.children.any (unresolved absent importer)
-  | _ => n.children.any (unresolved absent importer)
+        (stopAtUnresolvedLiterals && (ModuleInput.literalImportSpecifier e).isSome) || locationFree absent e then false
+    else e matches .importCall .. || importMeta e || n.children.any (fun c => unresolved absent importer c stopAtUnresolvedLiterals)
+  | _ => n.children.any (fun c => unresolved absent importer c stopAtUnresolvedLiterals)
 
 /-- Whether a parsed node contains `import.meta` other than in a `locationFree` expression, including in
 nested function bodies. -/

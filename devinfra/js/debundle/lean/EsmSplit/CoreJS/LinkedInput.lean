@@ -305,13 +305,13 @@ private def constCallInitializer : ESTree.Stmt → Bool
 
 /-- Evaluating this class creates its constructor and fixed-key methods.
 The location-dependent statements in the methods run only when called. -/
-private def simpleClassDefinition (stmt : ESTree.Stmt) : Bool := Id.run do
+private def simpleClassDefinition (absent : List String) (stmt : ESTree.Stmt) : Bool := Id.run do
   let classDecl := match stmt with
     | .declaration (.class_ c) => some c
     | .declaration (.variable { declarations := #[{ id := .identifier _, init := some (.class_ c), .. }], .. }) => some c
     | _ => none
   let some c := classDecl | return false
-  return c.superClass.isNone && c.body.all fun
+  return !c.superClass.any (fun e => ModuleLocation.dependent absent (.expr e)) && c.body.all fun
     | .method { key := .identifier _, .. } | .method { key := .literal _, .. } => true
     | _ => false
 
@@ -368,7 +368,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
           return concrete
         located := none
     if pinned && located.isNone && ModuleLocation.dependent absent (.stmt j) then
-      if simpleClassDefinition j && !ModuleLocation.unresolved absent path (.stmt j) then
+      if simpleClassDefinition absent j && !ModuleLocation.unresolved absent path (.stmt j) (stopAtUnresolvedLiterals := true) then
         -- Pinning still keeps the class at this path. Only its methods use the location.
         let concrete := do
           checkOperationsDeclarationContext (.stmt j) "class declaration" (some path) absent
