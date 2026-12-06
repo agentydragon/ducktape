@@ -35,6 +35,19 @@ function assertNormalObservations({ modeled, native }, types) {
   assert.deepEqual(modeled.registrations, native);
 }
 
+const control = run(
+  "module-try",
+  `
+  let summary = "";
+  try { summary += "A"; throw "B"; } catch (caught) { summary += caught; } finally { summary += "C"; }
+  for (let i = 0; i < 2; i++) summary += i;
+  if (summary === "ABC01") { window.addEventListener(summary, () => {}); }
+`
+);
+assert.deepEqual(control.native, [{ target: "window", type: "ABC01" }]);
+assert.equal(control.modeled.end, "normal", JSON.stringify(control.modeled));
+assert.deepEqual(control.modeled.registrations, control.native);
+
 const prototype = run(
   "object-prototype",
   `

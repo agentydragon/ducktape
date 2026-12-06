@@ -287,7 +287,9 @@ around retained statements under the same schedule checks. The
 [retained declaration test](retained_declaration_test.mjs) covers each kind.
 
 A top-level `switch`, labeled statement or `throw` lowers concretely when it
-can, and otherwise runs as one opaque unit, such as a `switch` with a lexical
+can. A module-level `if`, `try` or `for` with no module-scoped `var` uses
+the same path. Each falls back to a world request where concrete lowering fails,
+such as a `switch` with a lexical
 case declaration. Empty and `debugger` statements are inert units. Other units
 move around each under the same schedule checks. A unit containing a direct
 `eval` refuses the module: no lowering sees the cells it reaches. The

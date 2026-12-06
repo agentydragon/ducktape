@@ -290,19 +290,17 @@ async def test_original_editor(
         await smoke(playwright_driver, origin, editor_source, editor_providers)
 
 
-def build_operations_split(
-    editor_source: Path, runfiles: Runfiles, tmp_path: Path
+def run_placements(
+    editor_source: Path, runfiles: Runfiles, output: Path, *, lower_all: bool
 ) -> tuple[dict[str, Path], list[ResolvedMove]]:
-    """Run the real CLI and collect only routes that differ from the pinned input."""
     bundle = editor_source.parent
     placements = resolve(runfiles, os.environ["EXCALIDRAW_PLACEMENTS"])
     operations = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS"])
-    output = tmp_path / "split"
     result = subprocess.run(
         [
             str(operations),
             "--keep-going",
-            "--lower-all",
+            *(["--lower-all"] if lower_all else []),
             "--host-promise",
             "standard-globals",
             "--host-promise",
@@ -321,7 +319,7 @@ def build_operations_split(
         timeout=180,
         check=False,
     )
-    (undeclared_outputs_dir() / "placement-verdict.json").write_text(result.stdout)
+    (undeclared_outputs_dir() / f"{output.name}-placement-verdict.json").write_text(result.stdout)
     assert result.returncode in (0, 2), result.stderr
     verdict = json.loads(result.stdout)
     assert (result.returncode, verdict["status"]) in {(0, "accepted"), (2, "partial")}
@@ -335,6 +333,20 @@ def build_operations_split(
         assert not missing, f"CLI skipped previously accepted {owner}: {sorted(missing)}"
 
     emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
+    return emitted, moves
+
+
+def build_operations_split(
+    editor_source: Path, runfiles: Runfiles, tmp_path: Path
+) -> tuple[dict[str, Path], list[ResolvedMove]]:
+    """Replay the default CLI output in both engines and check the full-lowering certificate is for those bytes."""
+    emitted, moves = run_placements(editor_source, runfiles, tmp_path / "default", lower_all=False)
+    full, full_moves = run_placements(editor_source, runfiles, tmp_path / "full", lower_all=True)
+    assert moves == full_moves
+    assert emitted.keys() == full.keys()
+    for name, published in emitted.items():
+        assert published.read_bytes() == full[name].read_bytes(), f"lowering mode changed emitted {name}"
+    bundle = editor_source.parent
     assert {"main.js", editor_source.name} <= emitted.keys()
     assert emitted[editor_source.name].read_bytes() != editor_source.read_bytes()
     # The CLI publishes a complete graph; unchanged original providers can stay

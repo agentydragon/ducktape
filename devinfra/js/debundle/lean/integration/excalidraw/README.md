@@ -316,7 +316,7 @@ bytes, initial UI, drawing, namespace and geometry behavior. An entry wrapper
 stops an `addEventListener` recorder after the `main.js` static import graph
 evaluates. The baseline Chromium replay recorded 145 registrations per graph.
 
-The test reparses each graph from disk in the CoreJS runner. It requires normal
+The test runs both the default CLI and `--lower-all` and requires the same accepted moves and byte-identical published modules. It reparses the default output and original graph from disk in the CoreJS runner. It requires normal
 initialization, execution of all the accepted units and equality with the ordered
 Chromium registration targets and event types. `startup-observations.json`,
 `corejs-original.json` and `corejs-emitted.json` retain the recorded evidence.
@@ -325,7 +325,9 @@ Chromium registration targets and event types. `startup-observations.json`,
 
 The native comparison uses the pinned page with an empty `div#root`, its original assets, and `window.EXCALIDRAW_ASSET_PATH = "/"`. The browser test checks root identity, global aliases, little-endian typed arrays, and the absence of CommonJS, AMD, Buffer and CRC override globals before importing the entry. Each run gets a fresh Chromium context on the same origin. A wrapper imports the entry and ends the registration trace when the static module graph returns. The model records a registration only when the program actually calls the method. It reads option getters through CoreJS, including the getter used by React to detect passive event support. Drawing and rendering exercise later browser work. The checked startup observation consists of the ordered synchronous registration targets and event types, together with the comparison of modeled output between the two graphs.
 
-An unsupported request, reached opaque body, exhausted evaluation budget, throw, or violated promise fails the normal-completion gate. The partial traces identify the source module and declaration ordinal at the first stop. A passing native browser comparison alone establishes the observed behavior of the emitted files in that browser run.
+An unsupported request, reached opaque body, exhausted evaluation budget, throw, or violated promise fails the normal-completion gate. The partial traces identify the source module and declaration ordinal at the first stop. A passing native browser comparison alone establishes the observed behavior of the emitted files in that browser run. The [trace theorem](EditorInit/Trace.lean) connects a normal report to the exact final state of `CoreJS.runProgram` for that linked program, world, presentation and fuel. Each unit receives the CLI reference evaluator’s fuel bound. A finite fuel result is inconclusive about divergence.
+
+In [the first combined regression with Proxy and descriptor support](https://app.buildbuddy.io/invocation/779f17ff-b341-4f1c-9d62-1e51845faec2), Chromium initialized both graphs. CoreJS reached the CRC override check in both graphs. The original had completed 144 units and none of the 25 moved groups, while the emitted graph had completed 348 units including 21 moved groups (204 moved units). These counts reflect their different evaluation orders. Both reports stopped before reaching normal completion. The regression treats that result as a failure.
 
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:{excalidraw_operations_split_browser_smoke,excalidraw_original_editor_browser_smoke,bare_import_browser_test,native_metadata_browser_test}

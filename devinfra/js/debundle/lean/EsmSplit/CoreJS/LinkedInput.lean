@@ -377,7 +377,12 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         if let .ok stmt := FromESTree.linkedUnit imports declaring ast profile none format.absent then
           return (stmt, [], [])
       return ← retain none
-    if !exported && j matches .switch .. | .labeled .. | .throw _ then
+    -- An if, try or for without a module-scoped var uses the module block scope.
+    -- Other compound units retain their module-scoped var declarations.
+    let simpleControl := (match j with | .if_ .. | .try_ .. | .for_ .. => true | _ => false) &&
+      (Lower.topDefs (.statement j)).isEmpty &&
+      (checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent).toBool
+    if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       -- Concrete lowering gives the planner a precise footprint. A statement it
       -- cannot express runs as a world request with every name it can mean.
       checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent
