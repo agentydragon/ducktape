@@ -111,7 +111,7 @@ resolved `argv` and `cwd`, then separately save its actual exit status,
 For native replay of Bazel analysis artifacts, materialize the complete input
 closure with the `native_inputs` output group, then preflight generated source
 and package-root inputs using the
-[Bazel replay procedure](../../docs/bazel_integration.md#preserve-the-pipeline-cli-from-rbe).
+[Bazel replay procedure](../../docs/bazel_integration.md#preserve-the-pipeline-runner-from-rbe).
 
 Public skills must not encode private project names or fixed app taxonomies.
 
