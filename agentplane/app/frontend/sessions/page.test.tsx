@@ -859,7 +859,7 @@ it("allows drafting and offers resume for a fresh suspended Sandbox without wake
   const sealedThread = threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
   const container = await render(sealedThread);
   const field = composer(container);
-  expect(field.disabled).toBe(true);
+  expect(field.disabled).toBe(false);
   expect(field.placeholder).toBe(
     "Sandbox is suspended (on request). Wake on message is off; submitted commands stay queued until you resume it manually."
   );
