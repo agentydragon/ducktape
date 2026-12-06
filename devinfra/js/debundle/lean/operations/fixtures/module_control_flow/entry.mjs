@@ -1,5 +1,5 @@
 let total = 0;
-if (true) {
+if (total === 0) {
   total += 1;
 }
 try {
