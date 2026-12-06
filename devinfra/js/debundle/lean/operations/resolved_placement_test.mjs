@@ -146,6 +146,10 @@ test("two members claiming one readable name are both refused", () => {
       [7, "label", "areaLabel", "duplicate-name"],
     ]
   );
+  const duplicateClaims = verdict.refused.filter(({ category }) => category === "duplicate-name");
+  for (const { reason } of duplicateClaims) {
+    assert.equal(reason, "`areaLabel` is the readable name of 2 bindings of chunk main: `width`, `label`");
+  }
 });
 
 test("a strict run with --renames=on refuses on the first refused rename", () => {
