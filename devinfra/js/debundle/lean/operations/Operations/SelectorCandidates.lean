@@ -213,13 +213,12 @@ private structure SubjectPositionIndex where
   byFeature : Std.HashMap String (Array Nat) := {}
   allPositions : Array Nat := #[]
 
-private def subjectPositionIndex (subjects : Array Selector.Match.Subject) : SubjectPositionIndex := Id.run do
-  let mut byFeature : Std.HashMap String (Array Nat) := {}
-  for (subject, position) in subjects.zipIdx do
-    let features := addSubjectFeatures subject ({} : Std.HashSet String)
-    for feature in features.toList do
-      byFeature := byFeature.insert feature ((byFeature.getD feature #[]).push position)
-  return { byFeature, allPositions := subjects.mapIdx fun position _ => position }
+private def pushPostings (postings : Std.HashMap String (Array Nat))
+    (features : List String) (position : Nat) : Std.HashMap String (Array Nat) := Id.run do
+  let mut postings := postings
+  for feature in features do
+    postings := postings.insert feature ((postings.getD feature #[]).push position)
+  return postings
 
 private def candidatePositions (index : SubjectPositionIndex)
     (pattern : Selector.Match.Pattern) : Array Nat := Id.run do
@@ -265,27 +264,38 @@ private def sourceContext (program : Program) : Except String SourceContext := d
   let mut units := #[]
   let mut unitSubjects := #[]
   let mut unitsByStatement := Array.replicate program.body.size (#[] : Array Nat)
+  let mut statementPostings := {}
+  let mut unitPostings := {}
   for (topLevel, statement) in program.body.zipIdx do
     let projected ← (Selector.Project.subject topLevel).mapError fun why =>
       s!"top-level item {statement}: {why}"
+    let features := (addSubjectFeatures projected {}).toList
     subjects := subjects.push projected
+    statementPostings := pushPostings statementPostings features statement
     let pieces ← ESTreeUnits.nodes { program with body := #[topLevel] }
     for piece in pieces do
       let ordinal := units.size
       units := units.push { statement, kind := kindOf piece }
       unitsByStatement := unitsByStatement.set! statement
         ((unitsByStatement[statement]?.getD #[]).push ordinal)
-      let pieceSubject ← (Selector.Project.subject piece).mapError fun why =>
-        s!"source unit at top-level item {statement}: {why}"
-      unitSubjects := unitSubjects.push pieceSubject
+      -- A singleton from ESTreeUnits.nodes is the unchanged statement.
+      -- Its position in the unit index can still differ from its statement position.
+      if pieces.size == 1 then
+        unitSubjects := unitSubjects.push projected
+        unitPostings := pushPostings unitPostings features ordinal
+      else
+        let pieceSubject ← (Selector.Project.subject piece).mapError fun why =>
+          s!"source unit at top-level item {statement}: {why}"
+        unitSubjects := unitSubjects.push pieceSubject
+        unitPostings := pushPostings unitPostings (addSubjectFeatures pieceSubject {}).toList ordinal
   return {
     index
     units
     subjects
     unitSubjects
     unitsByStatement
-    subjectPositions := subjectPositionIndex subjects
-    unitSubjectPositions := subjectPositionIndex unitSubjects
+    subjectPositions := { byFeature := statementPostings, allPositions := subjects.mapIdx fun i _ => i }
+    unitSubjectPositions := { byFeature := unitPostings, allPositions := unitSubjects.mapIdx fun i _ => i }
   }
 
 private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Selector.Match.IdentifierRole × String) :=
