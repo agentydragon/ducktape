@@ -126,10 +126,15 @@ async def smoke(
                 const apply = Reflect.apply;
                 const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
                 const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
+                const sortDescriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'sort');
+                const localeCompareDescriptor = Object.getOwnPropertyDescriptor(String.prototype, 'localeCompare');
                 const randomBytes = new DataView(new ArrayBuffer(8));
                 const randomValues = [];
                 const nowValues = [];
+                const localeSorts = [];
                 const numberToString = Number.prototype.toString;
+                const functionToString = Function.prototype.toString;
+                const stringCharCodeAt = String.prototype.charCodeAt;
                 const decodeRandom = bits => {
                     randomBytes.setBigUint64(0, BigInt('0x' + bits));
                     return randomBytes.getFloat64(0);
@@ -156,6 +161,41 @@ async def smoke(
                         }
                     });
                     return proxy;
+                };
+                const arrayIsArray = Array.isArray;
+                const snapshotStringArray = array => {
+                    if (!arrayIsArray(array)) return {reason: 'receiver-not-array'};
+                    const lengthDescriptor = Object.getOwnPropertyDescriptor(array, 'length');
+                    if (!lengthDescriptor || !('value' in lengthDescriptor) ||
+                        !Number.isInteger(lengthDescriptor.value) || lengthDescriptor.value < 0 ||
+                        lengthDescriptor.value > 64) return {reason: 'unsupported-length'};
+                    const values = [];
+                    for (let index = 0; index < lengthDescriptor.value; index++) {
+                        const descriptor = Object.getOwnPropertyDescriptor(array, String(index));
+                        if (!descriptor) return {reason: 'sparse-array'};
+                        if (!('value' in descriptor)) return {reason: 'accessor-element'};
+                        if (typeof descriptor.value !== 'string') return {reason: 'non-string-element'};
+                        values.push(descriptor.value);
+                    }
+                    return {values};
+                };
+                const sameValues = (left, right) => left.length === right.length &&
+                    left.every((value, index) => value === right[index]);
+                const utf16 = value => {
+                    const units = [];
+                    for (let index = 0; index < value.length; index++) {
+                        units.push(apply(stringCharCodeAt, value, [index]));
+                    }
+                    return units;
+                };
+                const comparatorShape = comparator => {
+                    const source = apply(functionToString, comparator, []);
+                    const compact = source.replace(/\s+/g, '');
+                    const identifier = '[$A-Z_a-z][$\\w]*';
+                    const arrow = new RegExp('^\\((' + identifier + '),(' + identifier + ')\\)=>\\1\\.localeCompare\\(\\2\\)$');
+                    const functionBody = new RegExp('^function(?:' + identifier + ')?\\((' + identifier + '),(' + identifier + ')\\)\\{return\\1\\.localeCompare\\(\\2\\);?\\}$');
+                    return {source: compact, mentionsLocaleCompare: compact.includes('.localeCompare('),
+                        supported: arrow.test(compact) || functionBody.test(compact)};
                 };
                 const canvases = [];
                 const contexts = [];
@@ -209,6 +249,71 @@ async def smoke(
                     scheduler.push('queueMicrotask');
                     return result;
                 }});
+                wrap(Array.prototype, 'sort', 'value', {apply(target, receiver, args) {
+                    if (!recording || args.length !== 1 || typeof args[0] !== 'function') {
+                        return apply(target, receiver, args);
+                    }
+                    let shape;
+                    try {
+                        shape = comparatorShape(args[0]);
+                    } catch {
+                        return apply(target, receiver, args);
+                    }
+                    if (!shape.mentionsLocaleCompare) return apply(target, receiver, args);
+                    if (!arrayIsArray(receiver)) return apply(target, receiver, args);
+                    const lengthDescriptor = receiver === null || receiver === undefined ? null :
+                        Object.getOwnPropertyDescriptor(receiver, 'length');
+                    if (!lengthDescriptor || !('value' in lengthDescriptor) || lengthDescriptor.value !== 26) {
+                        return apply(target, receiver, args);
+                    }
+                    const before = snapshotStringArray(receiver);
+                    if (!before.values || !shape.supported ||
+                        !localeCompareDescriptor || !('value' in localeCompareDescriptor) ||
+                        Object.getOwnPropertyDescriptor(String.prototype, 'localeCompare')?.value !==
+                            localeCompareDescriptor.value) {
+                        localeSorts.push({supported: false, reason: before.reason ||
+                            (!shape.supported ? 'comparator-shape' : 'locale-compare-replaced'),
+                            comparator: shape.source, before: before.values ?? null});
+                        return apply(target, receiver, args);
+                    }
+                    let comparisonCount = 0;
+                    let mutationDuringCompare = false;
+                    let unsupportedComparatorArguments = false;
+                    const original = before.values;
+                    const comparator = new Proxy(args[0], {apply(compare, thisArg, compareArgs) {
+                        comparisonCount++;
+                        if (compareArgs.length !== 2 || typeof compareArgs[0] !== 'string' ||
+                            typeof compareArgs[1] !== 'string') unsupportedComparatorArguments = true;
+                        const current = snapshotStringArray(receiver);
+                        if (!current.values || !sameValues(current.values, original)) mutationDuringCompare = true;
+                        return apply(compare, thisArg, compareArgs);
+                    }});
+                    const result = apply(target, receiver, [comparator]);
+                    const after = snapshotStringArray(receiver);
+                    const unique = new Map(original.map((value, index) => [value, index]));
+                    const permutation = after.values && unique.size === original.length ?
+                        after.values.map(value => unique.has(value) ? unique.get(value) : -1) : null;
+                    const validPermutation = permutation && permutation.length === original.length &&
+                        permutation.every(index => index >= 0) && new Set(permutation).size === original.length;
+                    const supported = !!after.values && !!validPermutation && comparisonCount > 0 &&
+                        !mutationDuringCompare && !unsupportedComparatorArguments;
+                    localeSorts.push({
+                        supported,
+                        reason: supported ? null : after.reason ||
+                            (unique.size !== original.length ? 'duplicate-input-values' :
+                                (mutationDuringCompare ? 'array-mutated-during-compare' :
+                                    (unsupportedComparatorArguments ? 'non-string-comparator-arguments' :
+                                        'invalid-permutation'))),
+                        comparator: shape.source,
+                        input: original,
+                        inputUtf16: original.map(utf16),
+                        output: after.values ?? null,
+                        outputUtf16: after.values?.map(utf16) ?? null,
+                        indexPermutation: validPermutation ? permutation : null,
+                        comparisonCount,
+                    });
+                    return result;
+                }});
                 const sameDescriptor = (actual, expected) => actual &&
                     actual.value === expected.value && actual.get === expected.get && actual.set === expected.set &&
                     actual.writable === expected.writable && actual.enumerable === expected.enumerable &&
@@ -239,6 +344,7 @@ async def smoke(
                 }});
                 const observedRandomDescriptor = {...randomDescriptor, value: observedRandom};
                 const observedNowDescriptor = {...nowDescriptor, value: observedNow};
+                const observedSortDescriptor = {...sortDescriptor, value: Array.prototype.sort};
                 globalThis.__finishDebundleStartup = () => {
                     recording = false;
                     globalThis.__debundleStartupScheduler = scheduler.slice();
@@ -247,6 +353,9 @@ async def smoke(
                     );
                     const nowWasIntact = sameDescriptor(
                         Object.getOwnPropertyDescriptor(Date, 'now'), observedNowDescriptor
+                    );
+                    const sortWasIntact = sameDescriptor(
+                        Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), observedSortDescriptor
                     );
                     for (const undo of restore) undo();
                     Object.defineProperty(Math, 'random', randomDescriptor);
@@ -257,8 +366,12 @@ async def smoke(
                     if (!sameDescriptor(Object.getOwnPropertyDescriptor(Date, 'now'), nowDescriptor)) {
                         throw new Error('Date.now descriptor was not restored');
                     }
+                    if (!sameDescriptor(Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), sortDescriptor)) {
+                        throw new Error('Array.prototype.sort descriptor was not restored');
+                    }
                     if (!randomWasIntact) throw new Error('The startup graph replaced Math.random');
                     if (!nowWasIntact) throw new Error('The startup graph replaced Date.now');
+                    if (!sortWasIntact) throw new Error('The startup graph replaced Array.prototype.sort');
                     if (randomOverran || (replayRandom && randomValues.length !== replayRandom.length)) {
                         throw new Error('Math.random did not consume the exact startup input');
                     }
@@ -268,6 +381,7 @@ async def smoke(
                     globalThis.__debundleStartupContexts = contexts;
                     globalThis.__debundleStartupImageSources = images.map(image => apply(getAttribute, image, ['src']));
                     globalThis.__debundleStartupInputs = {random: randomValues, now: nowValues};
+                    globalThis.__debundleStartupLocaleSorts = localeSorts;
                     const root = document.getElementById('root');
                     // React DOM derives these two property names from its first two random draws.
                     if (randomValues.length < 2) throw new Error('Missing random inputs for the React root markers');
@@ -345,6 +459,7 @@ async def smoke(
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 removals: globalThis.__debundleStartupRemovals ?? null,
+                localeSorts: globalThis.__debundleStartupLocaleSorts ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
                 rootChildren: document.querySelector('#root').childElementCount,
                 toolbarControls: [...document.querySelectorAll('.App-toolbar [data-testid]')]
@@ -561,6 +676,31 @@ async def test_operations_split_editor(
     assert split["probe"] == original["probe"]
     save_startup_observations(original["startup"], split["startup"])
     startup = original_startup
+    print("LOCALE_SORT_DEBUG", json.dumps(startup["localeSorts"]))
+    locale_sorts = startup["localeSorts"]
+    assert isinstance(locale_sorts, list)
+    covered_sorts = [
+        row
+        for row in locale_sorts
+        if isinstance(row, dict)
+        and row.get("supported") is True
+        and isinstance(row.get("input"), list)
+        and len(row["input"]) == 26
+    ]
+    assert covered_sorts, f"Chromium did not cover the 26-key locale selector sort: {locale_sorts!r}"
+    for row in covered_sorts:
+        inputs = row["input"]
+        inputs_utf16 = row["inputUtf16"]
+        outputs = row["output"]
+        outputs_utf16 = row["outputUtf16"]
+        permutation = row["indexPermutation"]
+        assert len(set(inputs)) == 26
+        assert len(inputs_utf16) == len(outputs_utf16) == len(outputs) == len(permutation) == 26
+        assert all(all(type(unit) is int and 0 <= unit <= 0xFFFF for unit in key) for key in inputs_utf16)
+        assert sorted(permutation) == list(range(26))
+        assert [inputs[index] for index in permutation] == outputs
+        assert [inputs_utf16[index] for index in permutation] == outputs_utf16
+        assert row["comparisonCount"] > 0
     split_startup = split["startup"]
     assert isinstance(split_startup, dict)
     assert split_startup["inputs"] == startup_inputs
