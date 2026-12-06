@@ -341,3 +341,40 @@ const includes = run(
     xs.includes({}), () => {});`
 );
 assertNormalObservations(includes, ["truetruetruetruefalse"]);
+
+const channel = runModel(
+  "message-channel",
+  `
+  const features = typeof performance.now + ":" + typeof setTimeout + ":" + typeof clearTimeout + ":" + typeof setImmediate;
+  const channel = new MessageChannel();
+  const left = channel.port1;
+  const right = channel.port2;
+  const callback = () => { window.addEventListener("delivered", () => {}); };
+  window.addEventListener("features:" + features, () => {});
+  window.addEventListener("ports:" + (left === channel.port1) + ":" + (left !== right), () => {});
+  window.addEventListener("initial:" + (left.onmessage === null), () => {});
+  left.onmessage = callback;
+  window.addEventListener("retained:" + (left.onmessage === callback), () => {});
+  left.onmessage = null;
+  window.addEventListener("cleared:" + (left.onmessage === null), () => {});
+`
+).modeled;
+assert.equal(channel.end, "normal", JSON.stringify(channel));
+assert.deepEqual(channel.messageChannels, { created: 1, startedPorts: 1 });
+assert.deepEqual(
+  channel.registrations,
+  [
+    "features:function:function:function:undefined",
+    "ports:true:true",
+    "initial:true",
+    "retained:true",
+    "cleared:true",
+  ].map((type) => ({ target: "window", type }))
+);
+
+const nonCallable = runModel(
+  "not-callable",
+  "const channel = new MessageChannel(); channel.port1.onmessage = {};"
+).modeled;
+assert.equal(nonCallable.end, "unknown", JSON.stringify(nonCallable));
+assert.match(nonCallable.reason, /MessagePort.onmessage needs a callable/);

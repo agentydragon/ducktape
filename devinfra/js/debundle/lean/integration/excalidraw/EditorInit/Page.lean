@@ -1,4 +1,5 @@
 import EditorInit.ArrayMethods
+import EditorInit.Channels
 import EditorInit.Deployment
 import EditorInit.Listeners
 import EditorInit.Text
@@ -22,11 +23,13 @@ def pageBinding : String → Option String
   | "location" => some "location"
   | "top" => some "window"
   | "navigator" => some "navigator"
+  | "performance" => some "performance"
   | "Math" => some "Math"
   | "Symbol" => some "intrinsic.Symbol"
   | "Object" => some "intrinsic.Object"
   | "Array" => some "intrinsic.Array"
-  | name => if ["String", "Number", "Proxy", "reportError", "parseInt"].contains name || (TypedArrays.Kind.ofName? name).isSome then some name
+  | name => if ["String", "Number", "Proxy", "reportError", "parseInt", "setTimeout", "clearTimeout", "MessageChannel"].contains name ||
+      (TypedArrays.Kind.ofName? name).isSome then some name
     else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
 
 def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option HostValue := do
@@ -45,6 +48,7 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
     | .property "location" "origin" => return .string origin
     | .property "navigator" "platform" => return .string (← deployment.navigator).platform
     | .property "navigator" "userAgent" => return .string (← deployment.navigator).userAgent
+    | .property "performance" "now" => return .identity "Performance.prototype.now"
     | .property "window" "top" => return .identity "window"
     | .property "root" "ownerDocument" => return .identity "document"
     | .binding n => return .identity (← pageBinding n)
@@ -117,6 +121,7 @@ inductive Continuation where
 structure PageState where
   events : Events := {}
   memory : TypedArrays.Memory := { littleEndian := true }
+  channels : Channels.State := {}
   randomConsumed : Nat := 0
   imports : Array String := #[]
   /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
@@ -229,20 +234,34 @@ def page (origin : String) (deployment : Deployment) : World where
   hostRef := fun r s =>
     ((pageRead origin deployment r).orElse fun _ => do
       let .property owner key := r | none
-      TypedArrays.read s.memory owner key).map (·, s)
+      (TypedArrays.read s.memory owner key).orElse fun _ => Channels.portRef s.channels owner key).map (·, s)
   hostSet := fun owner key value s =>
-    (TypedArrays.write owner key value s.memory).map fun (result, memory) => (result, {s with memory})
+    match TypedArrays.write owner key value s.memory with
+    | some (result, memory) => some (result, {s with memory})
+    | none => (Channels.setHandler s.channels owner key none).map fun (result, channels) => (result, {s with channels})
+  hostSetHandle := fun owner key handle callable s => do
+    let (result, channels) ← Channels.setHandler s.channels owner key (some handle)
+    if callable then return (result, {s with channels})
+    return (.unknown "MessagePort.onmessage needs a callable object", s)
+  hostGetValue := fun owner key s => (Channels.getHandler s.channels owner key).map (·, s)
   globalTypeof := fun n s =>
-    if ["window","self","globalThis","document","navigator"].contains n then some (.ret (.str "object"), s)
-    else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global"].contains n then some (.ret (.str "undefined"), s)
-    else if ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
+    if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
+    else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global", "setImmediate"].contains n then
+      some (.ret (.str "undefined"), s)
+    else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "MessageChannel"].contains n ||
+        (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
     else none
   hostObject := fun name =>
-    if ["window", "document", "root", "location", "navigator", "intrinsic.Object",
-        CollectionKind.set.identity].contains name then some { identity := name } else none
+    if ["window", "document", "root", "location", "navigator", "performance", "intrinsic.Object",
+        CollectionKind.set.identity].contains name then
+      some { identity := name }
+    else Channels.identity? name
   hostTypeof := fun n =>
-    if n.startsWith "callable proxy " || ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
-    else if ["window","document","root","navigator"].contains n || n.startsWith "object proxy " then some "object" else none
+    if n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "MessageChannel",
+        "Performance.prototype.now"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
+    else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
+        (Channels.identity? n).isSome then some "object"
+    else none
   hostInObjects := ["window"]
   hostIn := fun owner key s =>
     if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s)
@@ -253,6 +272,9 @@ def page (origin : String) (deployment : Deployment) : World where
     if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
     match msg with
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
+    | .host "MessageChannel" (.host "MessageChannel") [] true =>
+      let (request, channels) := Channels.create s.channels
+      (request, {s with channels})
     | .host "RegExp.prototype.test" self@(.handle _) [.prim (.str text)] false =>
       match text.toString? with
       | some input =>

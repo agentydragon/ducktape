@@ -190,6 +190,18 @@ theorem reachFrame_writeHostProperty (r R cells A) (owner key : String) (value :
   | none => rfl
   | some result => cases result; rfl
 
+theorem reachFrame_writeHostHandle (r R cells A) (owner key : String) (handle : Nat) (callable : Bool) :
+    ReachFrame G r R cells A (SafeVal A) (writeHostHandle owner key handle callable : M W Val) := by
+  apply
+    reachFrame_hostObservation r R cells A (W.hostSetHandle owner key handle callable)
+      (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
+      s!"an object is written to a property of host value {owner}"
+  intro s
+  unfold writeHostHandle
+  cases W.hostSetHandle owner key handle callable s.world.state with
+  | none => rfl
+  | some result => cases result; rfl
+
 theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
     ReachFrame G r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) := by
   apply
@@ -210,18 +222,22 @@ theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
     | .binding name => name
     | .property receiver key => s!"{receiver}.{key}"
     | .importMeta key => s!"import.meta.{key}"
-  apply
-    reachFrame_hostObservation r R cells A (W.hostRef ref) (fun value => pure value.val)
-      (fun value =>
-        reachFrame_pure r R cells A value.val
-          (by cases value <;> simp [SafeVal, HostValue.val, Val.nodes]))
-      s!"unsupported host reference {name}"
+  let decode : HostValue ⊕ WVal → M W Val
+    | .inl value => pure value.val
+    | .inr value => fromW value
+  have frame : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value) := by
+    intro value
+    cases value with
+    | inl v => exact reachFrame_pure r R cells A v.val (by cases v <;> simp [SafeVal, HostValue.val, Val.nodes])
+    | inr v => exact reachFrame_fromW r R cells A v
+  apply reachFrame_hostObservation r R cells A (W.observeRef ref) decode frame s!"unsupported host reference {name}"
   intro s
   unfold readHostRef
-  cases W.hostRef ref s.world.state with
+  cases W.observeRef ref s.world.state with
   | none => rfl
   | some result =>
-    cases result; rfl
+    rcases result with ⟨value, state⟩
+    cases value <;> rfl
 
 /-- A classified host object's `in` observation has no CoreJS heap handle or edge. -/
 theorem reachFrame_observeHostIn (r R cells A) (name key : String) :

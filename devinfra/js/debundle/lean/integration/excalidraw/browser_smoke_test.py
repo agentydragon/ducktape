@@ -60,6 +60,7 @@ class CoreJSRun(TypedDict):
     registrations: list[dict[str, str]]
     imports: list[str]
     randomConsumed: int
+    messageChannels: dict[str, int]
 
 
 def resolve(runfiles: Runfiles, path: str) -> Path:
@@ -165,6 +166,50 @@ async def smoke(
                     return bytes.getFloat64(0);
                 });
                 let recording = true;
+                const channelTrace = {created: 0, portReads: [], startedPorts: 0, handlers: [], posts: 0};
+                const knownChannels = new WeakSet();
+                const knownPorts = new WeakSet();
+                const startedPorts = new WeakSet();
+                const channelDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'MessageChannel');
+                const channelPrototype = MessageChannel.prototype;
+                const portPrototype = MessagePort.prototype;
+                const portDescriptors = ['port1', 'port2'].map(key => [key,
+                    Object.getOwnPropertyDescriptor(channelPrototype, key)]);
+                const handlerDescriptor = Object.getOwnPropertyDescriptor(portPrototype, 'onmessage');
+                const postDescriptor = Object.getOwnPropertyDescriptor(portPrototype, 'postMessage');
+                Object.defineProperty(globalThis, 'MessageChannel', {...channelDescriptor,
+                    value: new Proxy(channelDescriptor.value, {construct(target, args, newTarget) {
+                        const channel = Reflect.construct(target, args, newTarget);
+                        if (recording) {
+                            knownChannels.add(channel);
+                            channelTrace.created++;
+                        }
+                        return channel;
+                    }})});
+                for (const [key, descriptor] of portDescriptors) {
+                    Object.defineProperty(channelPrototype, key, {...descriptor, get() {
+                        const port = apply(descriptor.get, this, []);
+                        if (recording && knownChannels.has(this)) {
+                            knownPorts.add(port);
+                            channelTrace.portReads.push(key);
+                        }
+                        return port;
+                    }});
+                }
+                Object.defineProperty(portPrototype, 'onmessage', {...handlerDescriptor, set(handler) {
+                    apply(handlerDescriptor.set, this, arguments);
+                    if (recording && knownPorts.has(this)) {
+                        channelTrace.handlers.push(typeof handler);
+                        if (!startedPorts.has(this)) {
+                            startedPorts.add(this);
+                            channelTrace.startedPorts++;
+                        }
+                    }
+                }});
+                Object.defineProperty(portPrototype, 'postMessage', {...postDescriptor, value: function() {
+                    if (recording && knownPorts.has(this)) channelTrace.posts++;
+                    return apply(postDescriptor.value, this, arguments);
+                }});
                 let overran = false;
                 const observedRandom = { random() {
                     if (!recording) return apply(nativeRandom, this, arguments);
@@ -185,7 +230,14 @@ async def smoke(
                         throw new Error('The startup graph replaced Math.random');
                     }
                     Object.defineProperty(Math, 'random', randomDescriptor);
+                    Object.defineProperty(globalThis, 'MessageChannel', channelDescriptor);
+                    for (const [key, descriptor] of portDescriptors) {
+                        Object.defineProperty(channelPrototype, key, descriptor);
+                    }
+                    Object.defineProperty(portPrototype, 'onmessage', handlerDescriptor);
+                    Object.defineProperty(portPrototype, 'postMessage', postDescriptor);
                     globalThis.__debundleStartupDeployment = deployment;
+                    globalThis.__debundleStartupChannels = channelTrace;
                     if (overran || (replayValues && random.length !== replayValues.length)) {
                         throw new Error('Math.random did not consume the exact startup input');
                     }
@@ -235,6 +287,7 @@ async def smoke(
             """async () => ({
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 deployment: globalThis.__debundleStartupDeployment ?? null,
+                messageChannels: globalThis.__debundleStartupChannels ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
                 rootChildren: document.querySelector('#root').childElementCount,
                 toolbarControls: [...document.querySelectorAll('.App-toolbar [data-testid]')]
@@ -450,6 +503,7 @@ def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: obje
     assert registrations
     assert model["registrations"] == [{"target": row["target"], "type": row["type"]} for row in registrations]
     assert model["randomConsumed"] == len(startup["deployment"]["random"])
+    assert model["messageChannels"] == {key: startup["messageChannels"][key] for key in ("created", "startedPorts")}
     return model
 
 
@@ -473,6 +527,9 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             || Set.prototype.constructor !== Set || typeof Object.getOwnPropertyDescriptor(Set.prototype, "add").value !== "function"
             || new Set(["a", "a"]).size !== 1
             || Array.prototype.constructor !== Array || Array[Symbol.species] !== Array
+            || typeof setImmediate !== "undefined" || typeof MessageChannel !== "function"
+            || typeof setTimeout !== "function" || typeof clearTimeout !== "function"
+            || typeof performance !== "object" || typeof performance.now !== "function"
             || Object.getOwnPropertyDescriptor(String.prototype, Symbol.split) !== undefined
             || new Uint8Array(new Uint32Array([1]).buffer)[0] !== 1) {
             throw new Error("CoreJS deployment assumptions differ before editor initialization");
@@ -505,6 +562,13 @@ async def test_operations_split_editor(
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
         original_startup = original["startup"]
         assert isinstance(original_startup, dict)
+        assert original_startup["messageChannels"] == {
+            "created": 1,
+            "portReads": ["port2", "port1"],
+            "startedPorts": 1,
+            "handlers": ["function"],
+            "posts": 0,
+        }
         deployment: BrowserDeployment = original_startup["deployment"]
         # React DOM samples once for its internal property keys and once for the root listener marker.
         assert len(deployment["random"]) == 2
