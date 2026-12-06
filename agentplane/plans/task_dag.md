@@ -695,10 +695,10 @@ require a new service and does not block current reliability or delegation work.
 **Direction agreed, 2026-11-14 01:10 UTC.** To the proposal "Make the Dispatcher, EnvironmentService
 and History APIs the one model, authorized as the caller's Identity, with the CLI and MCP tools as
 thin adapters, and retire orchestration_v1", the operator answered "sounds good to me to show the
-actual internal interfaces (assuming the interfaces are sane)". What remains of this decision: the
-check that those interfaces are sane (gaps are fixed in the owning API, not an adapter), and how
-agents create environments and child Identities once `orchestration_v1`'s direct Kubernetes writes
-of Identities and launcher PolicySets go. The Go plan tracks the deletion as
+actual internal interfaces (assuming the interfaces are sane)". Review the owning API interfaces
+and decide who may create environments and child Identities or grant access to them. The broker now
+writes those records through EnvironmentService and PolicyService. It still exercises its own
+service authority on an Action Decision. The Go plan tracks the deletion as
 `orchestration-v1-retirement` ([section 17](#17-two-binaries-and-the-go-layout)); it is not released.
 
 **Original request, operator, 2026-11-01 UTC.** As capabilities are implemented, compare the
@@ -4322,10 +4322,11 @@ The remaining opportunities have specific gates.
   omitted defaults, invalid nested delegation and credential-safe errors. This is a usable
   input to the settings decision. The [protocol-shapes audit](https://agentydragon.github.io/ducktape/agentplane-protocol-shapes/)
   compares 15 corresponding top-level key names. Strict YAML loading already exists.
-- For `orchestration_v1`, trace the approved launch and its rollback. It still writes Identity and
-  launcher grants directly. Review who may create the child Identity and grant lifecycle rights
-  before migrating callers and removing the adapter. The Notification split, History journals,
-  settings ownership and protobuf wire-name migration each retain their own decision.
+- For `orchestration_v1`, review the [brokered launch](../action_service/orchestration_v1/README.md#the-contract)
+  and its rollback. PolicyService owns Identity and launcher grant writes. Review who may create
+  the child Identity and grant lifecycle rights before migrating callers and removing the adapter.
+  The Notification split, History journals, settings ownership and protobuf wire-name migration each
+  retain their own decision.
 - In the [test architecture report](https://agentydragon.github.io/ducktape/agentplane-test-architecture/),
   the required KubeVirt suite still included App at the evidence revision.
   [#19148](https://github.com/agentydragon/ducktape/pull/19148) has since removed that dependency.
