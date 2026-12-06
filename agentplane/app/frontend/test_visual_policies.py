@@ -1281,9 +1281,9 @@ async def test_launch_with_existing_identity(view: VisualPage, app: AgentplaneFi
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_policy_grant_pick_updates_options(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox?tab=policy&rules=ready-sandbox-github-public")
-    await expect(view.page.get_by_text(re.compile("GitHub API access"))).to_be_visible()
-    await view.capture("credential", target=view.page.locator("#app"))
+    await app.mount_app("/sandboxes/ready-sandbox?tab=policy")
+    await expect(view.page.get_by_role("link", name="View full bindings")).to_be_visible()
+    await view.capture("sandbox_policy_link", target=view.page.locator("#app"))
     await view.check(context="fixture ready")
     page = view.page
     await page.get_by_role("button", name="Grant policy sets", exact=True).click()
@@ -1296,6 +1296,9 @@ async def test_sandbox_policy_grant_pick_updates_options(view: VisualPage, app: 
     await expect(page.get_by_role("tooltip")).to_have_count(0)
     await wait_for_stable(page)
     await view.capture(target=view.page.locator("#app"))
+    await page.get_by_role("link", name="View full bindings").click()
+    await expect(page.get_by_role("tab", name="Bindings")).to_have_attribute("aria-selected", "true")
+    await expect(page.get_by_role("region", name="Bindings for sandbox-policy-identity")).to_be_visible()
 
 
 @DESKTOP_AND_MOBILE

@@ -132,12 +132,24 @@ export function PolicyBindingsSection({
     }
   }
 
+  const sandboxGrants = resources?.bindings.filter(
+    (binding) =>
+      !("kustomize.toolkit.fluxcd.io/name" in binding.labels) &&
+      binding.ownerReferences.some(
+        (owner) =>
+          owner.apiVersion === "agentplane.allegedly.works/v1alpha1" &&
+          owner.kind === "Sandbox" &&
+          !owner.controller &&
+          owner.name === target.name &&
+          owner.uid === target.uid
+      )
+  );
   return (
     <Stack gap="xs">
       <Group justify="space-between">
         <Group gap={4}>
-          <Title order={5}>Bindings</Title>
-          <HelpTooltip topic="Bindings" description={BINDING_GRANT_HELP} />
+          <Title order={5}>{subjectKind === "identity" ? "Grants from this Sandbox" : "Bindings"}</Title>
+          {subjectKind === "ServiceAccount" && <HelpTooltip topic="Bindings" description={BINDING_GRANT_HELP} />}
         </Group>
         <Button
           size="compact-sm"
@@ -159,7 +171,32 @@ export function PolicyBindingsSection({
           onGrant={() => void grant()}
         />
       )}
-      {resources && (
+      {subjectKind === "identity" && sandboxGrants?.length === 0 && (
+        <Text size="sm" c="dimmed">
+          No grants from this Sandbox.
+        </Text>
+      )}
+      {subjectKind === "identity" &&
+        sandboxGrants?.map((binding) => (
+          <Group key={binding.identity?.uid} justify="space-between">
+            <Stack gap={0}>
+              <Text size="sm">{binding.spec?.policySets.join(", ")}</Text>
+              <Text size="xs" c="dimmed">
+                {binding.identity?.name}
+              </Text>
+            </Stack>
+            <Button
+              size="compact-xs"
+              color="red"
+              variant="light"
+              aria-label={`Revoke ${binding.identity?.name}`}
+              onClick={() => void revoke(binding)}
+            >
+              Revoke
+            </Button>
+          </Group>
+        ))}
+      {subjectKind === "ServiceAccount" && resources && (
         <BindingsTable
           bindings={resources.bindings}
           policySets={resources.sets}
