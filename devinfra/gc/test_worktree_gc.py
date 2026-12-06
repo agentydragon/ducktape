@@ -11,7 +11,7 @@ import pytest_bazel
 from devinfra.gc import git_repo, worktree_gc as wg
 from devinfra.gc.conftest import GitRepo
 from devinfra.gc.git_repo import Worktree
-from devinfra.gc.pull_request import PrInfo, PrState
+from devinfra.gc.pull_request import PrInfo, PrLookupUnavailable, PrState
 from devinfra.gc.removal import Failed, Removed
 
 
@@ -253,6 +253,16 @@ def test_closed_pr_can_prune_worktree_when_git_proves_content_landed(repo: GitRe
 
     assert isinstance(result, wg.PrunableWorktree)
     assert result.reason is wg.PrunableWorktreeReason.CONTENT_IN_MAIN
+
+
+def test_unknown_github_pr_status_requires_worktree_review(repo: GitRepo, proc: Path) -> None:
+    wt = repo.worktree("wt", "feature")
+
+    result = _classify(repo, wt.path, proc, pr_states={"feature": PrLookupUnavailable("GitHub API request failed")})
+
+    assert isinstance(result, wg.ReviewWorktree)
+    assert result.reason is wg.ReviewWorktreeReason.PR_STATUS_UNAVAILABLE
+    assert "GitHub API request failed" in wg.describe_reason(result)
 
 
 def test_live_process_is_kept(repo: GitRepo, proc: Path) -> None:

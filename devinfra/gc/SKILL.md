@@ -106,9 +106,11 @@ default is the only root.
   unique commits, or an undeterminable default branch. Judge these yourself — inspect the
   commits/PR and decide; removal must not make any commit unreachable.
 
-The PR cross-check uses `GITHUB_TOKEN` or `gh auth token`; pass `--no-prs` to classify on
-git signals only (offline). After pruning, re-run `git worktree prune --dry-run --verbose`
-and run `git worktree prune --verbose` only if every listed record is confirmed stale.
+The PR cross-check uses `GITHUB_TOKEN` or `gh auth token`. On GitHub, missing credentials,
+API errors, incomplete pages, or fork ambiguity put affected refs in `REVIEW`; missing PR data
+is never treated as a confirmed no-PR result. Non-GitHub remotes and `--no-prs` use local Git
+signals only. After pruning, re-run `git worktree prune --dry-run --verbose` and run
+`git worktree prune --verbose` only if every listed record is confirmed stale.
 
 ### Inspect KEEP worktrees, don't just trust the label
 
@@ -144,10 +146,9 @@ branch; interpret it literally:
   branch-only commit in a linear series having a patch-equivalent on the default branch) **or** by
   a merged PR to the default branch whose head contains the scanned branch tip. A closed PR or
   a merge into another branch is not landing proof. A branch checked out in a _prunable_
-  worktree is eligible too; `all --prune` removes that worktree first, then the branch.
-  Deletion uses `git branch -D` (git's safe `-d` rejects squash-merges); Git removes the
-  branch ref and its branch reflog, so recovery depends on other refs or reflogs and object
-  retention.
+  worktree is eligible too; `all --prune` removes it first, then the branch. Deletion compares
+  the ref with the exact SHA seen during the scan and skips it if changed. It also removes
+  `branch.<name>` config as `git branch -D` does.
 - `KEEP`: the default branch, a branch with an open PR, or a branch checked out in a retained
   worktree (git won't delete a checked-out branch anyway).
 - `REVIEW`: commits not in the default branch and no qualifying merged PR, or a merged PR whose
@@ -157,9 +158,7 @@ branch; interpret it literally:
 Patch IDs preserve whitespace and ignore line numbers. This recognizes ordinary rebases and
 cherry-picks when lines shift. Identical edits in repeated sections can match.
 
-Branch deletion requires an explicit `--prune` and is never implied by the dry scan. The PR
-cross-check uses `GITHUB_TOKEN` or `gh auth token`; `--no-prs` classifies on git signals
-alone (so squash-merges the API would have confirmed fall to REVIEW).
+Branch deletion requires an explicit `--prune` and is never implied by the dry scan.
 
 ## Independent clones
 
