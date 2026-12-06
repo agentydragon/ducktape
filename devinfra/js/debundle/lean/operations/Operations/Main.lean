@@ -415,6 +415,7 @@ private structure ResolvedArgs where
   placements : Array String := #[]
   specConfig : Option String := none
   modulesRoot : Option String := none
+  ownershipSubset : Option String := none
   chunks : Array String := #[]
   excluded : Array (String × String) := #[]
   sequential : Bool := false
@@ -569,6 +570,7 @@ private def runResolved (promises : List CoreJS.HostPromise) (path out work : Sy
 The resulting placements stay in memory throughout the matching and move path. -/
 private def runAuthored (promises : List CoreJS.HostPromise) (path out work : System.FilePath)
     (tree : AuthoredSpec.Tree) (chunkModules : List (String × String)) (options : ResolvedArgs)
+    (ownershipSubset : Option SelectorOutput.OwnershipSubset)
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
@@ -607,8 +609,10 @@ private def runAuthored (promises : List CoreJS.HostPromise) (path out work : Sy
       else none
     let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.source.toUTF8)
     let priority := (tree.config.importOrder.find? fun (id, _) => id == chunk).map (·.2) |>.getD #[]
-    let resolved ← IO.ofExcept (SelectorOutput.resolveChunk {
-      chunk, program := source.ast, modules, sourceSha256 := some digest, importOrder := priority })
+    let input := { chunk, program := source.ast, modules, sourceSha256 := some digest, importOrder := priority }
+    let resolved ← IO.ofExcept (match ownershipSubset with
+      | some subset => SelectorOutput.resolveChunkSubset input subset
+      | none => SelectorOutput.resolveChunk input)
     chunks := chunks ++ [(chunk, file, resolved)]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
@@ -618,6 +622,9 @@ private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except S
   | "--placements" :: file :: rest => resolvedArgs { acc with placements := acc.placements.push file } rest
   | "--spec-config" :: file :: rest => resolvedArgs { acc with specConfig := some file } rest
   | "--modules-root" :: dir :: rest => resolvedArgs { acc with modulesRoot := some dir } rest
+  | "--ownership-subset" :: file :: rest =>
+    if acc.ownershipSubset.isSome then throw "--ownership-subset may be given only once"
+    else resolvedArgs { acc with ownershipSubset := some file } rest
   | "--chunk" :: id :: rest => resolvedArgs { acc with chunks := acc.chunks.push id } rest
   | "--exclude" :: pair :: rest =>
     match pair.splitOn "::" with
@@ -629,7 +636,7 @@ private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
     "operations [--host-promise ID]* AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "((--placements RESOLVED.json)+ | --spec-config CONFIG.yaml --modules-root DIR) " ++
-    "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
+    "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--ownership-subset JSON] [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --lower-all, --keep-going, --host-promise ID (repeatable), --max-import-depth N " ++
       "and --reference-budget-ms N"
 
@@ -724,6 +731,8 @@ def main (args : List String) : IO UInt32 := do
     if args.head? == some "--placements" || args.head? == some "--spec-config" then
       let (options, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)
+      if options.ownershipSubset.isSome && options.specConfig.isNone then
+        throw (IO.userError "--ownership-subset requires --spec-config")
       let mut bound : Std.HashMap String String := {}
       for pair in options.chunks do
         let [id, file] := pair.splitOn "=" | throw (IO.userError s!"expected --chunk ID=MODULE, got {pair}")
@@ -749,7 +758,17 @@ def main (args : List String) : IO UInt32 := do
         | some config =>
           let some modules := options.modulesRoot | throw (IO.userError "--spec-config requires --modules-root")
           let tree ← AuthoredSpec.loadTree config modules
-          runAuthored promises entry outDir work tree bound.toList options standIns keepGoing
+          let ownershipSubset ← match options.ownershipSubset with
+            | none => pure none
+            | some file => do
+              let json ← IO.ofExcept ((Lean.Json.parse (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
+              let subset ← IO.ofExcept (SelectorOutput.OwnershipSubset.parse json)
+              for selection in subset.modules do
+                unless tree.modules.any (fun module => module.chunk == selection.chunk &&
+                    module.canonicalPath == selection.module) do
+                  throw (IO.userError s!"ownership subset names unknown module {selection.chunk}::{selection.module}")
+              pure (some subset)
+          runAuthored promises entry outDir work tree bound.toList options ownershipSubset standIns keepGoing
             flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
         | none =>
           if options.modulesRoot.isSome then throw (IO.userError "--modules-root requires --spec-config")

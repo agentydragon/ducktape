@@ -39,7 +39,7 @@ js_test(
     },
 )
 
-# Resolved spec ownership through `operations --placements`; refusals are reported, not failures.
+# Resolve the authored spec in Operations itself; refusals are reported, not failures.
 js_test(
     name = "operations_resolved",
     size = "large",
@@ -55,15 +55,16 @@ js_test(
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
-        "//devinfra/js/debundle/excalidraw:spec_placements",
+        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
         "//devinfra/js/debundle/lean:operations",
+        "//:node_modules/yaml",
     ],
     entry_point = "operations_resolved.mjs",
     env = {
         "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "PLACEMENTS": "$(rootpath //devinfra/js/debundle/excalidraw:spec_placements)",
+        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
     },
     tags = ["manual"],
 )
@@ -85,15 +86,16 @@ js_test(
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
-        "//devinfra/js/debundle/excalidraw:spec_placements",
+        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
         "//devinfra/js/debundle/lean:operations",
+        "//:node_modules/yaml",
     ],
     entry_point = "operations_resolved.mjs",
     env = {
         "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "PLACEMENTS": "$(rootpath //devinfra/js/debundle/excalidraw:spec_placements)",
+        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
     },
     tags = [
         "bench",
@@ -101,8 +103,8 @@ js_test(
     ],
 )
 
-# The deployment smoke subset that the ordered-plan route accepts whole
-# (`excalidraw_authored_placements`); the operations route's parity target.
+# The deployment smoke subset selected from the same authored spec by excluding
+# owners outside the checked-in subset.
 js_test(
     name = "operations_resolved_selected",
     size = "large",
@@ -118,15 +120,17 @@ js_test(
     data = [
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
-        "//devinfra/js/debundle/excalidraw:selected_deployment_placements",
+        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
         "//devinfra/js/debundle/lean:operations",
+        "//:node_modules/yaml",
     ],
     entry_point = "operations_resolved.mjs",
     env = {
         "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "PLACEMENTS": "$(rootpaths //devinfra/js/debundle/excalidraw:selected_deployment_placements)",
+        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+        "SELECT_DEPLOYMENT_SMOKE_SUBSET": "1",
     },
     tags = ["manual"],
 )
