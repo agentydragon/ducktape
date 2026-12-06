@@ -66,6 +66,12 @@ class CentralSamplerProps:
     executor_initialize_timeout_seconds: int = settings.DEFAULT_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
     # None keeps the sampler's own reconnect budget default.
     executor_reconnect_timeout_seconds: int | None = None
+    provider_response_header_timeout_seconds: int | None = None
+    provider_idle_timeout_seconds: int | None = None
+    provider_retry_initial_backoff_seconds: int | None = None
+    provider_retry_max_backoff_seconds: int | None = None
+    provider_capacity_retry_window_seconds: int | None = None
+    provider_attempt_budget: int | None = None
     turn_timeout_seconds: int | None = None
     actions: settings.ActionsConfig | None = None
     context_source_writes: bool = False

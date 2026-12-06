@@ -537,6 +537,12 @@ def environment(*, identity_catalog: bool) -> Environment:
         central_sampler=CentralSamplerProps(
             context_source_writes=True,
             event_block_v2_writes=True,
+            provider_response_header_timeout_seconds=120,
+            provider_idle_timeout_seconds=600,
+            provider_retry_initial_backoff_seconds=1,
+            provider_retry_max_backoff_seconds=30,
+            provider_capacity_retry_window_seconds=600,
+            provider_attempt_budget=3,
             history_export_page_entries=64,
             history_export_pages_per_turn=4,
             actions=ActionsConfig(
