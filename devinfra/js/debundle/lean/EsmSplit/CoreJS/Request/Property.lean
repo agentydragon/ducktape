@@ -415,7 +415,8 @@ private theorem reachFrame_inheritedApplyIntact {r R cells A} (away : Away r R A
     ReachFrame G r R cells A (fun _ => True) (inheritedApplyIntact : M W Bool) := by
   constructor
   · intro s H C _ _
-    have ha : functionProto.region ≠ r := by simpa [functionProto, objectProto] using away.region _ root
+    have ha : functionProto.region ≠ r := by
+      simpa [HeapNode.addr, functionProto, objectProto] using away.region _ root
     simp only [inheritedApplyIntact, M.bind_apply, getState, State.objAt_put, ite_eq_right ha] <;> rfl
   · intro s _ _
     exact Preserves.refl r R s
