@@ -2,11 +2,52 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestNonTerminalSummaryUsesInventoryOrderAndPreservesCleanupCounts(t *testing.T) {
+	var output bytes.Buffer
+	report := newReport(&output, &output, true, false, false, nil)
+	report.addInventory(bazelBases, 4, nil)
+	for _, verdict := range []verdict{candidate, keep} {
+		report.inspected(context.Background(), baseFinding{verdict: verdict})
+	}
+	for _, status := range []removalStatus{removed, skipped, pending, failed} {
+		report.finished(removalResult{path: string(status), status: status})
+	}
+
+	for _, kind := range []itemKind{gitWorktrees, gitBranches, gitForeignClones} {
+		report.addGitInventory(gitInventory{kind: kind, total: 2})
+		report.gitInspected(gitFinding{kind: kind, item: "kept", verdict: keep})
+		report.gitFinished(gitOutcome{kind: kind, item: "removed", status: removed})
+	}
+	report.addInventory(repoCacheEntries, 2, nil)
+	report.cacheInspected(context.Background(), repoCacheFinding{path: "/repo-cache/kept", verdict: keep})
+	report.cacheFinished(repoCacheOutcome{removalResult: removalResult{path: "/repo-cache/removed", status: removed}})
+
+	report.finish(false)
+
+	wantRows := []string{
+		"Bazel bases 2/4 inspected · 1 eligible · 1 kept · 0 review · 1 removed · 1 skipped · 1 awaiting recovery · 1 failed",
+		"Worktrees 1/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
+		"Branches 1/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
+		"Foreign clones 1/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
+		"Repo cache 1/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
+	}
+	got := output.String()
+	previous := -1
+	for _, want := range wantRows {
+		at := strings.Index(got, want)
+		if at <= previous {
+			t.Fatalf("summary row missing or out of order: %q\n%s", want, got)
+		}
+		previous = at
+	}
+}
 
 func TestCleanupDetailsSurviveUnavailableDetailLog(t *testing.T) {
 	var output bytes.Buffer
