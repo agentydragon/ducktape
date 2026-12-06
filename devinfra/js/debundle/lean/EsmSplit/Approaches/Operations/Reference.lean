@@ -40,7 +40,10 @@ def referenceWorld : World where
     | .property receiver key, st =>
       if receiver.startsWith "intrinsic." then some (.identity s!"{receiver}.{key}", st) else none
     | .importMeta _, _ => none
-  talk := fun _ st => (.unknown s!"{referencePrefix}opaque code", st)
+  talk := fun
+    | .host fn _ _ false, st => (.unknown s!"{referencePrefix}host function {fn}", st)
+    | .host fn _ _ true, st => (.unknown s!"{referencePrefix}host constructor {fn}", st)
+    | _, st => (.unknown s!"{referencePrefix}opaque code", st)
 
 /-- The evaluator's text for a host reference the world does not answer
 (`readHostRef`): the reference world declined it. -/

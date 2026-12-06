@@ -262,7 +262,7 @@ solver subtree described below does not optimize the surrounding Rust pipeline;
 optimized executable when running the CLI outside a Bazel pipeline action.
 
 Stage the project's generated source/vendor targets and package-root mappings
-through its [adapter](../../skills/shared/workflow.md#adapter-contract). Source-only
+through its [adapter](../skills/shared/workflow.md#adapter-contract). Source-only
 validation checks selectors; full runs and audit baselines also resolve vendor
 and package inputs. For finer baseline phase markers, set
 `DUCKTAPE_DEBUNDLE_PROGRESS=1` on the standalone invocation.

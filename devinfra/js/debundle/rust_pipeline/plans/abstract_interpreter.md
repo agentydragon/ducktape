@@ -11,7 +11,7 @@ Ownership and dispatch: <../TODO.md#active-work-queue>.
 
 Choose between general interpretation, a sound sufficient-condition recognizer
 and an audited annotation by downstream payoff and total cost, following the
-[orchestration workflow](../../skills/shared/workflow.md#choose-the-solution-depth).
+[orchestration workflow](../skills/shared/workflow.md#choose-the-solution-depth).
 Narrow recognition and annotations can remain the right solutions; broad
 interpretation is not a prerequisite for every new bundle shape. All routes
 retain common semantics and the distinction between inferred facts and author

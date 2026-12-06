@@ -10,12 +10,19 @@ namespace CoreJS
 
 variable {W : World}
 
+private theorem hostInvoke_lift (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (name : String)
+    (this : Val) (args : List Val) :
+    hostInvoke TurnM.lift (fun code cells told => TurnM.lift (opaqueBody code cells told)) name this args =
+      TurnM.lift (hostInvoke (fun run => run) opaqueBody name this args) := by
+  unfold hostInvoke
+  split <;> simp only [TurnM.lift_bind]
+
 private theorem dispatchCall_lift (localBody : Func → Env → Val → List Val → M W Val)
     (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (callee this : Val) (args : List Val) :
     dispatchCall TurnM.lift (fun f closed r argv => TurnM.lift (localBody f closed r argv))
         (fun code cells told => TurnM.lift (opaqueBody code cells told)) callee this args =
       TurnM.lift (dispatchCall (fun run => run) localBody opaqueBody callee this args) := by
-  cases callee <;> simp only [dispatchCall, dispatchCallWithDeferred, TurnM.lift_bind]
+  cases callee <;> simp only [dispatchCall, dispatchCallWithDeferred, TurnM.lift_bind, hostInvoke_lift]
   congr
   funext obj
   cases obj.code with

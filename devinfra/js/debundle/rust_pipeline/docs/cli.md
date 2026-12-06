@@ -55,7 +55,7 @@ authoring CLI in `engine` and these global options from the create/verify result
 | `--graph-ownership-subset-root` | `graph_ownership_subset_root`, when present                     |
 | `--graph-package-root NAME=DIR` | Each `graph_package_roots` entry, including `__packages_root__` |
 
-The shipped [graph command helper](../../skills/shared/examples/isolated_edit.py)
+The shipped [graph command helper](../skills/shared/examples/isolated_edit.py)
 assembles these options. Use the returned `graph`, `source_root`, `modules`
 and `tree_config` for the selected command. After editing, run
 `regeneration_argv` directly (its executable is the copied `runner`) and use the new graph for further graph-backed
@@ -67,7 +67,7 @@ jq -r '.regeneration_argv | @sh' "$scratch/worker-one.json"
 
 `snapshot verify` checks the **starting** inputs. See the
 [snapshot contract](../SPEC.md#delegated-input-snapshots) for input and
-relocation guarantees, the [adapter contract](../../skills/shared/workflow.md#adapter-contract)
+relocation guarantees, the [adapter contract](../skills/shared/workflow.md#adapter-contract)
 for the worker handoff and the [integration procedure](../../docs/integration.md) for
 checking the combined edits.
 
@@ -1301,7 +1301,7 @@ chunk's tree.
 
 Start with the reported source and constraint. If the investigation establishes
 an author assertion's premises, use the [initialization contract
-chooser](../../skills/shared/initialization_contracts.md#choose-the-contract-for-the-established-fact)
+chooser](../skills/shared/initialization_contracts.md#choose-the-contract-for-the-established-fact)
 to select its scope and audit obligations. A rejection alone does not establish
 purity, callback timing, or a host/runtime premise.
 
@@ -1334,7 +1334,7 @@ are never in the cut ([SPEC](../SPEC.md#commuting-statements)).
 Unknown calls and constructors direct authors to synchronous precision losses
 and the callee's source before choosing an audited initialization contract.
 Purity assertions supply no missing call result, instance shape or heap
-identity. Use the [contract chooser](../../skills/shared/initialization_contracts.md#choose-the-contract-for-the-established-fact)
+identity. Use the [contract chooser](../skills/shared/initialization_contracts.md#choose-the-contract-for-the-established-fact)
 after establishing the required source fact.
 The diagnostic does **not** auto-compute a minimal extra-moves completion —
 it names the source units, destinations and one connecting witness so the author
@@ -1611,7 +1611,7 @@ debundled tree covers it.
 Explain the observed control/data flow and cite the generated paths/functions
 that demonstrate it. Report spec additions, actual gate/runtime results, and
 remaining uncertainty. Keep a focused question scoped to the code needed for its
-answer; [specialist roles](../../skills/shared/workflow.md#roles) handle substantial
+answer; [specialist roles](../skills/shared/workflow.md#roles) handle substantial
 source discovery, architecture, naming, or multi-lane extraction.
 
 ## Evidence files

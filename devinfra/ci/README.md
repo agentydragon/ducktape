@@ -52,7 +52,8 @@ which is an external buildbuddy-io binary). Consumed by:
 - <../../.github/workflows/nix-wheel-check.yml> — the PR-time nix
   imports-check gate. Rebuilds artifacts from PR source and feeds them into
   `nix build .#packages.x86_64-linux.<pin>` via `DUCKTAPE_ARTIFACT_OVERRIDES`
-  (see `flake.nix`).
+  (see `flake.nix`). Also builds the pinned public bootstrap closures from
+  `atticPushTargets.x86_64-linux.public`, which the Attic publisher shares.
 
 ### Schema
 

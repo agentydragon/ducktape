@@ -88,7 +88,7 @@ logical-module ownership claims.
 
 ## Workflow: executing a delegated assignment
 
-Use the [snapshot-backed adapter contract](../skills/shared/workflow.md#adapter-contract)
+Use the [snapshot-backed adapter contract](../rust_pipeline/skills/shared/workflow.md#adapter-contract)
 for required inputs and [the task chooser](../README.md#choose-a-task) for the
 operation-specific recipe.
 
@@ -96,7 +96,7 @@ operation-specific recipe.
    Use the copied engine, roots, and package map from the adapter contract for all
    graph-backed commands. Keep the baseline verification's actual result.
 2. Check the assignment against source, callers, dependencies, and atomic coverage.
-   Apply project conventions and [module-shape guidance](../skills/shared/module_shape.md). Expand
+   Apply project conventions and [module-shape guidance](../rust_pipeline/skills/shared/module_shape.md). Expand
    within the assigned scope when needed to keep groups whole; skip or return
    work whose destination or required scope remains unresolved.
 3. Follow the task chooser's recipe for the selected operation. It owns the
@@ -113,7 +113,7 @@ operation-specific recipe.
    bundle or generated output.
 5. Regenerate through the worker's adapter command, then run its uniqueness,
    runtime, and applicable CI checks. Record the results separately using
-   [execution evidence](../skills/shared/workflow.md#execution-evidence).
+   [execution evidence](../rust_pipeline/skills/shared/workflow.md#execution-evidence).
 6. Export the exact relative YAML additions, modifications, and deletions from the
    snapshot into one reviewable branch. The commit transports the patch; the
    snapshot run and its execution records prove what was validated.
@@ -136,7 +136,7 @@ is expected to fail after edits; it is not a post-edit gate.
 For broad residual discovery, run `modules propose` without seed units or a
 preselected owner and inspect its complete accepted assignment. If the
 destination is architecturally unclear, return it to the architect. Use
-[failure routing](../skills/shared/workflow.md#failure-routing) for graph and
+[failure routing](../rust_pipeline/skills/shared/workflow.md#failure-routing) for graph and
 gate failures.
 
 ## Inspect ownership before editing
@@ -205,7 +205,7 @@ debundle inspect-source --id atomic:1
 ```
 
 Use `atoms` for broader inventory and `coverage` for authored coverage.
-Follow the shared [assignment diagnosis](../skills/shared/workflow.md#diagnose-a-rejected-assignment)
+Follow the shared [assignment diagnosis](../rust_pipeline/skills/shared/workflow.md#diagnose-a-rejected-assignment)
 before changing the boundary. If the complete atom forms a coherent module,
 include its missing members in the same move batch. Otherwise revise the
 boundary or investigate the blocking proof. Run the normal gate on the candidate.

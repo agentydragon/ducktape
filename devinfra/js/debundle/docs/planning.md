@@ -1,11 +1,11 @@
 # Plan assignments and seed worker tasks
 
-Use the project's [adapter inputs](../skills/shared/workflow.md#adapter-contract)
+Use the project's [adapter inputs](../rust_pipeline/skills/shared/workflow.md#adapter-contract)
 and the [task chooser](../README.md#choose-a-task). Planning and intake are
 read-only; workers apply reviewed plans and validate the emitted result.
 
 For a broadly rejecting spec, use a reproducible
-[passing residual baseline and focused probes](../skills/shared/workflow.md#start-from-passing-residual-output-and-isolate-failing-assignments).
+[passing residual baseline and focused probes](../rust_pipeline/skills/shared/workflow.md#start-from-passing-residual-output-and-isolate-failing-assignments).
 Retain useful passing claims and isolate conflicting additions. A failed normal
 residual-only baseline needs a tool/input investigation.
 

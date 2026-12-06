@@ -613,12 +613,20 @@ reuse before removing raw YAML from graph export inputs.
   No → reject them and use the shared helper. Yes → add `rebase_relative_specifier`
   to `artifacts/paths.rs` and call it here. Results differ only above the root.
 
+## Debundle skills
+
+- **Decide the fate of the `debundle_*` skills: adapt them to the Lean pipeline
+  once it's stabler, or delete them.** The nine role skills and `skills/shared/`
+  (recipes, examples, archive references) drive the Rust `debundle` CLI. Nix no
+  longer installs them (`"nix": false` in `skills/skills_registry.json`); they
+  are still built and released.
+
 ## Retained spec capabilities
 
 The 2026-11-14 census of gaffer-private authored specs, Tana canonical,
 baselines and fixtures found no configured uses of the audited opt-ins. Public `partial_swap` and `no_reentry_callback_exports` callers are in
 <../excalidraw/spec/vendor_marks.yaml> and
-[the persistent registry example](../skills/shared/examples/contract_examples/persistent_registry/spec_config.yaml).
+[the persistent registry example](skills/shared/examples/contract_examples/persistent_registry/spec_config.yaml).
 [The audit retained each capability](https://github.com/agentydragon/ducktape/pull/16739/files)
 for a distinct contract or caller. Recheck current consumers and identify the
 contract change or equivalent replacement before proposing a retirement.

@@ -12,7 +12,7 @@ or when working around it would take roughly ten tool calls or start requiring
 Debundle implementation debugging. A scoped lane worker returns the blocker
 to the orchestrator instead of silently expanding its assignment. The
 orchestrator keeps the spec objective active and chooses among
-[general semantics, sound specific recognition and an audited annotation](../skills/shared/workflow.md#choose-the-solution-depth),
+[general semantics, sound specific recognition and an audited annotation](../rust_pipeline/skills/shared/workflow.md#choose-the-solution-depth),
 then routes authorized work. Do not quietly replace Debundle with a custom
 extractor, graph parser, or source rewrite that belongs in the toolkit. Do not
 treat output from a failed or bypassed gate as verified.

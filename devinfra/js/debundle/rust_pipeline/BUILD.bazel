@@ -18,9 +18,6 @@ exports_files(
         "SPEC.md",
         "perf_wrapper.sh",
     ],
-    # CLEANUP(added 2026-12-05): Delete together with `rust_pipeline/`; the
-    #   debundle skill archives (skills/shared/defs.bzl) ship these references.
-    visibility = ["//devinfra/js/debundle/skills:__subpackages__"],
 )
 
 exports_files(

@@ -27,6 +27,7 @@ eslint_test(
 _DIFFERENTIAL_DATA = [
     "cases.mjs",
     "generate.mjs",
+    "host_request_cases.mjs",
     "module_cases.mjs",
     "opaque_cases.mjs",
     ":to_core",
