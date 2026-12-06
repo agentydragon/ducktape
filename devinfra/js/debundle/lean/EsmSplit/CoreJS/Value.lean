@@ -1154,13 +1154,17 @@ def needsPrimitive {α : Type} : Except Abort α :=
 def inspectsHost {α : Type} (name : String) : Except Abort α :=
   .error (.unknown s!"host value {name} is inspected")
 
-def toBoolean : Val → Except Abort Bool
+def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) : Except Abort Bool :=
+  match v with
   | .undef | .null => pure false
   | .bool b => pure b
   | .num n => pure (!(n == 0.0 || n.isNaN))
   | .str s => pure (!s.isEmpty)
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. => pure true
-  | .host name => inspectsHost name
+  | .host name =>
+    match hostObject name with
+    | some object => pure (!object.htmlDda)
+    | none => inspectsHost name
 
 def toNumber : Val → Except Abort Float
   | .undef => pure Num.nan
@@ -1513,20 +1517,22 @@ def unop (s : State W) (op : UnOp) (v : Val) : Except Abort Val :=
   match op with
   | .neg => (fun x => .num (-x)) <$> toNumber v
   | .pos => .num <$> toNumber v
-  | .not => (fun b => .bool !b) <$> toBoolean v
+  | .not => (fun b => .bool !b) <$> toBoolean v W.hostObject
   | .bitNot => (fun x => ofInt32 (-(Num.toInt32 x) - 1)) <$> toNumber v
   | .typeof => (fun name => .str name) <$> typeOf s v
   | .void => pure .undef
   | .toString => .str <$> toStr v
 
 /-- Does `&&`, `||` or `??` stop at its left operand? -/
-def shortCircuits (op : LogOp) (v : Val) : Except Abort Bool :=
+def shortCircuits (op : LogOp) (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
+    Except Abort Bool :=
   match op, v with
   | .nullish, .undef | .nullish, .null => pure false
-  | .nullish, .host name => inspectsHost name
+  | .nullish, .host name =>
+    if (hostObject name).isSome then pure true else inspectsHost name
   | .nullish, _ => pure true
-  | .and, _ => (!·) <$> toBoolean v
-  | .or, _ => toBoolean v
+  | .and, _ => (!·) <$> toBoolean v hostObject
+  | .or, _ => toBoolean v hostObject
 
 /-! ## Properties -/
 
@@ -2226,7 +2232,7 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
   let flag (k : String) : M W (Option Bool) := do
     match ← field k with
     | some x =>
-      some <$> lift (toBoolean x)
+      some <$> lift (toBoolean x W.hostObject)
     | none =>
       pure none
   let callable (k : String) : M W (Option Val) := do
@@ -2312,7 +2318,7 @@ def instanceOf (call : Call W) (value ctor : Val) : M W Val := do
       throwErr .type "right-hand side of instanceof is not callable"
   else
     let result ← call method ctor [value]
-    return .bool (← lift (toBoolean result))
+    return .bool (← lift (toBoolean result W.hostObject))
 
 def observeGlobalTypeof (name : String) : M W Val := fun s =>
   match W.globalTypeof name s.world.state with
@@ -2327,7 +2333,7 @@ def regexpFlagOrder : List (String × String) :=
 def regexpFlags (call : Call W) (receiver : Val) : List (String × String) → M W JSString
   | [] => pure ""
   | (key, letter) :: rest => do
-    let enabled ← lift (toBoolean (← getProp call receiver (.str key)))
+    let enabled ← lift (toBoolean (← getProp call receiver (.str key)) W.hostObject)
     let tail ← regexpFlags call receiver rest
     return if enabled then (letter : JSString) ++ tail else tail
 

@@ -73,7 +73,7 @@ def iteratorStep (call : Call W) (cursor : IteratorCursor) (readValue : Bool := 
   | .object receiver next =>
     let result ←
       requireIteratorObject "iterator result is not an object" (← call next (.obj receiver) [])
-    if ← lift (toBoolean (← getProp call (.obj result) (.str "done"))) then
+    if ← lift (toBoolean (← getProp call (.obj result) (.str "done")) W.hostObject) then
       return none
     let v ←
       if readValue then

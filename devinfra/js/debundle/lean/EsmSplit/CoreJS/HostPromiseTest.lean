@@ -107,6 +107,29 @@ private def checkStringSplit : IO Unit := do
     | .unknown reason _ => throw (IO.userError reason.message)
     | _ => throw (IO.userError "string split did not complete")
 
+private def checkHostTruthiness : IO Unit := do
+  let window := Expr.host "window"
+  let all := Expr.host "document.all"
+  let examples : List (String × Expr) := [
+    ("window && true", .logical .and window (.bool true)),
+    ("window || false", .binary .strictEq (.logical .or window (.bool false)) window),
+    ("document.all && true", .binary .strictEq (.logical .and all (.bool true)) all),
+    ("document.all || true", .logical .or all (.bool true)),
+    ("document.all ?? true", .binary .strictEq (.logical .nullish all (.bool true)) all),
+    ("!document.all", .unary .not all),
+    ("window ? true : false", .cond window (.bool true) (.bool false)),
+    ("window?.self", .binary .strictEq (.getOptional window (.str "self")) window)]
+  for (name, expr) in examples do
+    match runProgram comparisonWorld [] 1000 (.single [.ite expr (.block []) (.throw (.str name))]) with
+    | .ok .. => pure ()
+    | .unknown reason _ => throw (IO.userError s!"{name}: {reason}")
+    | _ => throw (IO.userError name)
+  let handle := Expr.host "unclassified"
+  for expr in [Expr.unary .not handle, .logical .nullish handle .null, .cond handle .null .undef] do
+    match runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
+    | .unknown (.model "host value unclassified is inspected") _ => pure ()
+    | _ => throw (IO.userError "truthiness accepted an unclassified handle")
+
 private def checkDescriptorComparisons : IO Unit := do
   let original := Val.host "original"
   let replacement := Val.str "replacement"
@@ -135,6 +158,7 @@ def main : IO Unit := do
   checkStringSplit
   checkDescriptorComparisons
   checkHostComparisons
+  checkHostTruthiness
   match readHostRef (.binding "console") (initialState World.probe 0 []) with
   | .unknown (.unansweredHostRef (.binding "console")) _ => pure ()
   | _ => throw (IO.userError "an unanswered global read lost its host reference")

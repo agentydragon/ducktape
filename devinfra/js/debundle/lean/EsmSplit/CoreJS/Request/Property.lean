@@ -919,7 +919,7 @@ private theorem reachFrame_descFlag {r R cells A} {m : M W (Option Val)}
       (do
         match ← m with
         | some x =>
-          some <$> lift (toBoolean x)
+          some <$> lift (toBoolean x W.hostObject)
         | none =>
           pure none) := by
   apply frame.bind
@@ -928,9 +928,9 @@ private theorem reachFrame_descFlag {r R cells A} {m : M W (Option Val)}
   | none => exact reachFrame_pure r R cells A none trivial
   | some
     x =>
-    change ReachFrame G r R cells A _ ((lift (toBoolean x)) >>= fun flag => pure (some flag))
+    change ReachFrame G r R cells A _ ((lift (toBoolean x W.hostObject)) >>= fun flag => pure (some flag))
     exact
-      (reachFrame_lift (P := fun _ => True) (toBoolean x) (fun _ _ => trivial)).bind fun b _ =>
+      (reachFrame_lift (P := fun _ => True) (toBoolean x W.hostObject) (fun _ _ => trivial)).bind fun b _ =>
         reachFrame_pure r R cells A (some b) trivial
 
 private theorem reachFrame_descCallable {r R cells A} (away : Away r R A) {m : M W (Option Val)}

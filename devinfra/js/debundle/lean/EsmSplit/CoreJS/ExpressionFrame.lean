@@ -166,7 +166,7 @@ theorem evalTarget_reachFrame_step {r R cells A n} (away : Away r R A) {env : En
     · exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_shortCircuits {r R cells A} (op : LogOp) (v : Val) :
-    ReachFrame G r R cells A (fun _ => True) (lift (shortCircuits op v) : M W Bool) :=
+    ReachFrame G r R cells A (fun _ => True) (lift (shortCircuits op v W.hostObject) : M W Bool) :=
   reachFrame_lift _ (fun _ _ => trivial)
 
 private theorem reachFrame_toNumber {r R cells A} (v : Val) :
@@ -396,7 +396,7 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
     simp only [evalExpr]
     apply (eval c).bind
     intro v _
-    apply (reachFrame_lift (toBoolean v) (P := fun _ => True) fun _ _ => trivial).bind
+    apply (reachFrame_lift (toBoolean v W.hostObject) (P := fun _ => True) fun _ _ => trivial).bind
     intro test _
     cases test
     · exact eval e
