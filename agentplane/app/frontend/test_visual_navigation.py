@@ -249,7 +249,7 @@ async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixtur
     await _open_phone_navigation(page)
     current = page.locator('.agentplane-thread-list-group-link[aria-current="page"]')
     await expect(current.locator(".agentplane-thread-list-group-name")).to_have_text("ready-sandbox")
-    await expect(current).to_have_class(re.compile(r"\bcurrent\b"))
+    await expect(current.locator("..")).to_have_class(re.compile(r"\bcurrent\b"))
     await view.capture(target=page.locator("#app"))
 
 
