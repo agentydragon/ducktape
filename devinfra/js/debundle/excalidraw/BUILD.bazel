@@ -150,12 +150,22 @@ debundle_resolve_placements(
         "main",
         "editor",
     ],
+    outcomes_out = "spec_placements.outcomes.json",
     spec_gaps_out = "spec_placements.spec_gaps.json",
     spec_tree_inputs = [":spec"],
     tree_config = "config.yaml",
     tree_modules = "spec/modules",
     tree_source_root = ":source",
     tree_vendor_marks = "spec/vendor_marks.yaml",
+    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
+)
+
+filegroup(
+    name = "spec_placements_oracle",
+    srcs = [
+        ":spec_placements",
+        "spec_placements.outcomes.json",
+    ],
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )
 
