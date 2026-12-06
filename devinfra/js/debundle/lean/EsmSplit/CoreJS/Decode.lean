@@ -145,6 +145,7 @@ def logOp : String → D LogOp
 
 def primOf : String → D Prim
   | "log" => pure .log
+  | "valueTypeof" => pure .valueTypeof
   | "defineProperty" => pure .defineProperty
   | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
   | "create" => pure .create

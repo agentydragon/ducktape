@@ -162,6 +162,7 @@ inductive PrivateOp where
 inductive Prim where
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
+  | valueTypeof
   | globalRef (binding : String)
   /-- `import.meta.<key>`, the same host read in every module (`HostRef.importMeta`). -/
   | importMeta (key : String)

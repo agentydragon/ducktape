@@ -1,3 +1,4 @@
+import EsmSplit.CoreJS.ExpressionFrame
 import EsmSplit.CoreJS.InvocationFrame
 import EsmSplit.CoreJS.IteratorFrame
 import EsmSplit.CoreJS.Request.Allocation
@@ -294,6 +295,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     (safe : ∀ x ∈ args, SafeVal A x) : ReachFrame G r R cells A (SafeVal A) (prim call p args) := by
   cases p with
   | regExpGet getter => exact reachFrame_readRegExp away call hf root arrayRoot getter _ (safe_arg safe 0)
+  | valueTypeof => exact reachFrame_unop away .typeof _ (safe_arg safe 0)
   | globalTypeof name => exact reachFrame_observeGlobalTypeof r R cells A name
   | globalRef name => exact reachFrame_readHostRef r R cells A (.binding name)
   | importMeta key => exact reachFrame_readHostRef r R cells A (.importMeta key)
@@ -430,6 +432,10 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
     exact (reachFrame_fromW r R cells A o).bind fun v safe =>
       (reachFrame_readNumericArray away (intrinsic _) v safe).bind fun numbers _ =>
         reachFrame_pure r R cells A (P := fun _ => True) (Told.numbers numbers) trivial
+  | setEntry receiver index =>
+    exact (reachFrame_fromW r R cells A receiver).bind fun value safe =>
+      (reachFrame_readPrimitiveSet away value safe).bind fun entries _ =>
+        reachFrame_pure r R cells A (P := fun _ => True) (Told.setEntry entries[index]?) trivial
   | set o k v => exact perform_set away call construct code hf.setter o k v
   | delete o k => exact perform_delete away call construct code o k
   | has k o => exact perform_has away call construct code k o
