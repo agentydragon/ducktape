@@ -35,6 +35,10 @@ private partial def hasReference (subject : Subject) (name : String) : Bool :=
   | _ => false
 
 def main : IO Unit := do
+  let some _ ← projectMatch "EXPR;" "call(value);" |
+    throw (IO.userError "expression-statement EXPR did not match an expression")
+  let mismatch ← projectMatch "EXPR;" "if (true) call();"
+  check mismatch.isNone "expression-statement EXPR matched a non-expression statement"
   let some _ ← projectMatch
       "const selected = fn(ARGS);"
       "const target = fn(first, second);" |

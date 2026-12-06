@@ -430,7 +430,7 @@ private partial def stmtTree (mode : Mode) (statement : Stmt) : Except String Tr
   | .expression (.identifier id) directive =>
     if mode == .pattern && (isKeyword id.name "ANYTHING" || isKeyword id.name "STMT") then
       return .any .statement
-    if mode == .pattern && isReservedHole id.name then
+    if mode == .pattern && isReservedHole id.name && !isKeyword id.name "EXPR" then
       return ← invalidHole id.name "expression statement position"
     return node .statement "ExpressionStatement" #[item (← exprTree mode (.identifier id))]
       (directive.toList.map fun value => "directive:" ++ value)
