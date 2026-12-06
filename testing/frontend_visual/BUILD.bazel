@@ -10,6 +10,7 @@ py_library(
         "assets/chromium_font_preferences.json",
         "assets/disable_animations.css",
         ":frozen_clock_js",
+        "@visual_fallback_fonts//:ttf/DejaVuSans.ttf",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -29,8 +30,10 @@ py_test(
     srcs = ["test_context.py"],
     data = ["//util:playwright"],
     deps = [
+        ":capture",
         ":context",
         "//:conftest",
+        "//devinfra/testing:output_writer",
         "//util:playwright",
         "@pypi//playwright",
         "@pypi//pytest",
