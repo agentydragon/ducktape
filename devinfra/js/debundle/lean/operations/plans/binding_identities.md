@@ -22,9 +22,9 @@ Paths are relative to `devinfra/js/debundle/lean/`.
 
 ## Local and parameter bindings
 
-Local and parameter renames are not an emission-only extension of
-`RenameOperation`. The current frontend already annotates nested identifiers
-with an eslint-scope binding number (`Identifier.binder`), but
+Local and parameter renames require changes to both evaluation and emission.
+The frontend annotates nested identifiers with a scope binding number
+(`Identifier.binder`).
 `FromESTree.localBinding` lowers them to their source spelling. The Operations
 identity table and `restoreProgram` cover only module bindings. A local rename
 therefore has no identity-bearing CoreJS environment or output check today.
@@ -46,8 +46,7 @@ show concrete failures a new operation must prevent:
   callable's source includes the nested body. The test executes these modules;
   it also shows that renaming a local that names an arrow changes its
   inferred `.name`, and that renaming a binding read in its TDZ changes the
-  caught engine error message. It does not assert the current CLI's
-  refusal/no-op behavior.
+  caught engine error message.
 
 Before adding a local rename operation, land these proof and emitter contracts:
 
@@ -60,10 +59,9 @@ Before adding a local rename operation, land these proof and emitter contracts:
    destructuring, block and catch bindings, and class self-bindings. Reparse
    the output and verify every reference resolves to its original binding
    identity. Reject a requested name if it captures another binding or a
-   global at any edited reference site; do not infer safety from a whole-file
-   name collision check.
+   global at any edited reference site.
 3. Preserve exposed observations explicitly. In particular, track
-   `Function.prototype.name` for anonymous definitions named by the binding,
+   the inferred `.name` of anonymous definitions named by the binding,
    and render caught TDZ diagnostics from binding identity. Preserve callable
    source identity, or prove that every affected callable is unobservable.
    Source visibility applies recursively: changing a nested binding changes
@@ -75,13 +73,11 @@ Before adding a local rename operation, land these proof and emitter contracts:
    not escape or expose source, contain no direct eval or opaque step, infer
    no changed name, and cannot read an uninitialized binding. A parameter
    with a simple identifier pattern is a plausible starting shape. The
-   current broad direct-eval gate, string-keyed local environment, and lack
-   of source-visibility evidence do not establish these premises.
+   current direct-eval gate, string-keyed local environment, and source
+   model need the same proof before admitting this subset.
 
-Add the first operation only after those premises are represented as
-checkable facts and the Lean checker proves its output correspondence. A
-display-only source rewrite or a blanket assumption that callers cannot
-reflect is not a behavior-preserving rename.
+Gate the first operation on checkable facts for each premise and a Lean
+proof that the output preserves those observations.
 
 ## Risks
 
