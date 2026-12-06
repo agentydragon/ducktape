@@ -91,16 +91,49 @@ def distinct (claims : RenameClaims) (r : Rename) : Except RenameRefusal Unit :=
             reason := s!"`{r.operation.to}` is the readable name of {names.length} bindings of chunk {r.chunk}: " ++
               ", ".intercalate (names.reverse.map (s!"`{·}`")) }
 
-/-- The chunk exports in a resolver output: one object, or `{"placements": [...]}` from a batch. -/
-def exports (json : Json) : Except String (List Json) := do
-  match json.getObjVal? "placements" with
-  | .ok rows => return (← rows.getArr?).toList
-  | .error _ => return [json]
+/-- An authored import refers to one owner in this chunk or another chunk. -/
+inductive ImportEntry where
+  | module (owner : String)
+  | chunk (id : String)
+
+structure Placement where
+  ownership : EsmSplit.ResolvedOwnership
+  sourceSha256 : String
+  members : Array (List (String × String))
+  imports : List (String × List ImportEntry)
+
+private def importEntry (entry : Json) : Except String ImportEntry := do
+  unless (← entry.getObj?).size == 1 do
+    throw s!"imports: expected one string `module` or `chunk` key, got {entry.compress}"
+  match entry.getObjVal? "module", entry.getObjVal? "chunk" with
+  | .ok (.str owner), .error _ => pure (.module owner)
+  | .error _, .ok (.str id) => pure (.chunk id)
+  | _, _ => throw s!"imports: expected one string `module` or `chunk` key, got {entry.compress}"
 
 private def memberNames (unit : Json) : Except String (List (String × String)) := do
   match unit.getObjVal? "members" with
   | .error _ => return []
   | .ok members => (← members.getObj?).toList.mapM fun (source, readable) => return (source, ← readable.getStr?)
+
+/-- Decode a placement once, before it is used by conversion and diagnostics. -/
+def Placement.decode (json : Json) : Except String Placement := do
+  let ownership := Json.mkObj ((← json.getObj?).toList.filter (·.1 != "module_imports"))
+  let imports ← match json.getObjVal? "module_imports" with
+    | .error _ => pure []
+    | .ok lists => (← lists.getObj?).toList.mapM fun (owner, entries) => do
+        return (owner, ← (← entries.getArr?).toList.mapM importEntry)
+  return {
+    ownership := ← EsmSplit.decodeResolvedOwnership ownership
+    sourceSha256 := ← json.getObjValAs? String "source_sha256"
+    members := ← (← json.getObjValAs? (Array Json) "units").mapM memberNames
+    imports }
+
+/-- The chunk exports in a resolver output: one object, or `{"placements": [...]}` from a batch. -/
+def exports (json : Json) : Except String (List Placement) := do
+  let rows ← match json.getObjVal? "placements" with
+    | .ok rows => pure (← rows.getArr?).toList
+    | .error _ => pure [json]
+  rows.mapM Placement.decode
 
 private def directory (file : String) : String :=
   String.join ((file.splitOn "/").dropLast.map (· ++ "/"))
@@ -114,15 +147,14 @@ def stepOrder (n : Nat) (reads : Nat → List Nat) : List (List Nat) :=
   (Lean.SCC.scc (List.range n) fun k => adjacency[k]!).map List.mergeSort
 
 /-- An authored `imports:` entry as a graph module path. -/
-private def importPath (chunk file : String) (chunkModules : List (String × String)) (entry : Json) :
+private def importPath (chunk file : String) (chunkModules : List (String × String)) (entry : ImportEntry) :
     Except String String := do
-  match entry.getObjValAs? String "module", entry.getObjValAs? String "chunk" with
-  | .ok owner, .error _ => return directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
-  | .error _, .ok id =>
+  match entry with
+  | .module owner => return directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
+  | .chunk id =>
     let some module := chunkModules.lookup id
       | throw s!"chunk {chunk}: imports: chunk `{id}` has no --chunk binding"
     return module
-  | _, _ => throw s!"chunk {chunk}: imports: expected one `module` or `chunk` key, got {entry.compress}"
 
 /-- Convert each `(chunk ID, graph module path, export)` in order and pass
 each step to `accept`, which returns its refusal, or `none` once applied. The
@@ -141,13 +173,13 @@ Each target declares an import list (README § Import order): the spec's
   it reads in `import_order`, and the chunk itself last for a binding left there;
 - the chunk imports its original providers, then the steps in order, each as
   its last owner first, so each step's owners evaluate in `import_order`. -/
-def convert {σ : Type} (input : GraphInput) (chunks : List (String × String × Json))
+def convert {σ : Type} (input : GraphInput) (chunks : List (String × String × Placement))
     (chunkModules : List (String × String)) (excluded : List (String × String))
     (accept : Step → Option Refusal → StateT σ (Except String) (Option Refusal)) :
     StateT σ (Except String) Unit := do
   for (chunk, owner) in excluded do
     unless chunks.any fun (id, _, placement) =>
-        id == chunk && ((placement.getObjValAs? (List String) "import_order").toOption.getD []).contains owner do
+        id == chunk && placement.ownership.owners.contains owner do
       throw s!"excluded owner {chunk}::{owner} is not in any resolved import order"
   for (chunk, file, placement) in chunks do
     let some index := input.files.findIdx? (·.1.name == file)
@@ -157,24 +189,18 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
     let base := (input.files.extract 0 index).foldl (· + ·.1.nodes.size) 0
     -- Fingerprint: the frontend checked `source_sha256` against the bytes it parsed.
     -- Census: the export must number units exactly as `ESTreeUnits.nodes` does.
-    -- `module_imports` is read below; the shared parser refuses fields its other callers would ignore.
-    let ownership := Json.mkObj ((← placement.getObj?).toList.filter (·.1 != "module_imports"))
-    let spec ← (parseResolvedSpec ownership chunk file module.nodes.size).mapError fun why => s!"chunk {chunk}: {why}"
+    let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError fun why => s!"chunk {chunk}: {why}"
     let rows := Std.HashMap.ofList (original.body.map fun (id, stmt) => (id - base, stmt))
     let summaries := module.nodes.mapIdx fun i node =>
       (rows[i]?.map (summarizeUnit [] node)).getD default
     let declared := EsmSplit.Bundle.declIdx summaries.toList
-    let units ← placement.getObjValAs? (Array Json) "units"
-    let members ← units.mapIdxM fun i unit => do
-      let names ← memberNames unit
+    let members ← placement.members.mapIdxM fun i names => do
       for (source, _) in names do
         unless summaries[i]!.defs.contains source do
           throw s!"chunk {chunk}: the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`"
       return names
-    let authored : List (String × List Json) ← match placement.getObjVal? "module_imports" with
-      | .error _ => pure []
-      | .ok lists => (← lists.getObj?).toList.mapM fun (owner, entries) => return (owner, (← entries.getArr?).toList)
-    let order := (← placement.getObjValAs? (List String) "import_order").filter fun owner => !excluded.contains (chunk, owner)
+    let authored := placement.imports
+    let order := placement.ownership.owners.filter fun owner => !excluded.contains (chunk, owner)
     let selectedOf (owner : String) : List Nat :=
       ((spec.modules.lookup (owner ++ ".mjs")).getD []).filterMap fun
         | .stmt i => some i
@@ -286,25 +312,23 @@ structure Progress where
 ownership: for each reading module, its owner, the binding's readable name,
 the declaring unit and where its owner stands. Returns the structured form
 and a sentence per reading owner. Diagnostics only: nothing here is checked. -/
-def explain (chunks : List (String × String × Json)) (moves : List Move) (progress : Progress)
+def explain (chunks : List (String × String × Placement)) (moves : List Move) (progress : Progress)
     (edges : List BackEdge) : Except String (List Json × List String) := do
   let mut rows := #[]
   let mut sentences : Array (String × Array String) := #[]
   for edge in edges do
     let some (chunk, _, placement) := chunks.find? (·.2.1 == edge.module) | continue
-    let units ← placement.getObjValAs? (Array Json) "units"
     let some declaring := edge.declaring.head? | continue
-    let some unit := units[declaring]? | throw s!"chunk {chunk}: no unit {declaring}"
-    let readable := (unit.getObjVal? "members").toOption.bind fun m => (m.getObjValAs? String edge.binding).toOption
-    let standing : Standing ← match unit.getObjVal? "owner" with
-      | .ok (.str owner) =>
-        pure <| if progress.excluded.contains (chunk, owner) then .excluded owner
-          else match progress.refused.lookup (chunk, owner) with
-            | some reason => .refused owner reason
-            -- An owner that reads a later one moves in the same step, so every other owner has moved.
-            | none => .owned owner
-      | .ok .null | .error _ => pure .unclaimed
-      | .ok other => throw s!"chunk {chunk}: unit {declaring} has owner {other.compress}"
+    let some unit := placement.ownership.units[declaring]? | throw s!"chunk {chunk}: no unit {declaring}"
+    let readable := placement.members[declaring]?.bind (·.lookup edge.binding)
+    let standing : Standing := match unit.owner with
+      | some owner =>
+        if progress.excluded.contains (chunk, owner) then .excluded owner
+        else match progress.refused.lookup (chunk, owner) with
+          | some reason => .refused owner reason
+          -- An owner that reads a later one moves in the same step, so every other owner has moved.
+          | none => .owned owner
+      | none => .unclaimed
     for (reader, readers) in edge.readers do
       let move := moves.find? (·.operation.target == reader)
       let label := (move.map fun m => s!"{m.chunk}::{m.owner}").getD reader
@@ -332,7 +356,7 @@ def explain (chunks : List (String × String × Json)) (moves : List Move) (prog
 
 /-- `refusal` with its back edges explained (`explain`): the sentences lead
 its reason, which keeps the checker's own wording after them. -/
-def Progress.explainRefusal (progress : Progress) (chunks : List (String × String × Json)) (moves : List Move)
+def Progress.explainRefusal (progress : Progress) (chunks : List (String × String × Placement)) (moves : List Move)
     (refusal : Refusal) : Except String Refusal := do
   if refusal.backEdges.isEmpty then return refusal
   let (rows, sentences) ← explain chunks moves progress refusal.backEdges
@@ -352,7 +376,7 @@ def Step.hint (step : Step) (refusal : Refusal) : Refusal :=
     s!" ({refusal.reason})" }
 
 /-- Every converted step, each as if all earlier ones were applied. -/
-def steps (input : GraphInput) (chunks : List (String × String × Json)) (chunkModules : List (String × String))
+def steps (input : GraphInput) (chunks : List (String × String × Placement)) (chunkModules : List (String × String))
     (excluded : List (String × String)) : Except String (List Step) := do
   let ((), result) ← (convert input chunks chunkModules excluded fun step _ => do
     modify (·.push step)

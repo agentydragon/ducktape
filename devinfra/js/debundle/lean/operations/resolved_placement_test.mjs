@@ -274,6 +274,32 @@ test("an authored import list replaces the derived one", () => {
   assert.deepEqual(verdict.moves[2].importOrder, ["main/geometry/area.mjs", "main/geometry/size.mjs"]);
 });
 
+test("authored imports must identify exactly one module or chunk with a string", () => {
+  const bad = [
+    { module: "geometry/area", chunk: 7 },
+    { module: 7, chunk: "main" },
+    { module: "geometry/area", chunk: "main" },
+    { module: "geometry/area", extra: true },
+    { module: 7 },
+    {},
+  ];
+  for (const [i, entry] of bad.entries()) {
+    const { out, status, verdict } = split(`bad-import-${i}`, authored({ "text/describe": [entry] }));
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.match(verdict.reason, /imports: expected one string `module` or `chunk` key/);
+    assert.equal(existsSync(out), false);
+  }
+
+  const excluded = split(
+    "bad-excluded-import",
+    authored({ "geometry/area": [{ module: "geometry/size", extra: true }] }),
+    ["--exclude", "main::geometry/area"]
+  );
+  assert.equal(excluded.status, 1, JSON.stringify(excluded.verdict));
+  assert.match(excluded.verdict.reason, /imports: expected one string `module` or `chunk` key/);
+  assert.equal(existsSync(excluded.out), false);
+});
+
 test("an authored import list that conflicts with the layout is refused, never repaired", () => {
   const missing = split("authored-missing", authored({ "text/describe": [{ module: "geometry/size" }] }));
   assert.equal(missing.status, 1, JSON.stringify(missing.verdict));

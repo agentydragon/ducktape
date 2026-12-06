@@ -6,17 +6,33 @@ open Lean
 
 namespace EsmSplit
 
-/-- Read a selector-only ownership export. Its import priority orders requests;
-the untrusted planner and the linked checker decide the actual evaluation order. -/
-def parseResolvedSpec (j : Json) (chunk entry : String) (unitCount : Nat) : Except String Spec := do
-  unless (← j.getObjValAs? String "chunk_id") == chunk do
-    throw "resolved placement chunk ID differs"
-  -- A caller with a required evaluation order must supply an ordinary sequential spec.
-  unless
-    (← j.getObj?).toList.all
+/-- Fields shared by the resolver's ownership consumers. -/
+structure ResolvedUnit where
+  ordinal : Nat
+  owner : Option String
+
+structure ResolvedOwnership where
+  chunk : String
+  owners : List String
+  units : Array ResolvedUnit
+
+/-- Decode the ownership fields. A caller must remove fields it consumes itself. -/
+def decodeResolvedOwnership (j : Json) : Except String ResolvedOwnership := do
+  unless (← j.getObj?).toList.all
       (fun e => ["chunk_id", "source_sha256", "import_order", "units"].contains e.1) do
     throw "unexpected resolved placement field"
-  let owners ← j.getObjValAs? (List String) "import_order"
+  let units ← (← j.getObjValAs? (Array Json) "units").mapM fun unit => do
+    let ordinal ← unit.getObjValAs? Nat "ordinal"
+    let owner ← unit.getObjVal? "owner"
+    let owner ← if owner == .null then pure none else some <$> owner.getStr?
+    return { ordinal, owner }
+  return { chunk := ← j.getObjValAs? String "chunk_id", owners := ← j.getObjValAs? (List String) "import_order", units }
+
+/-- Check ownership against the actual entry and source-unit census. -/
+def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String) (unitCount : Nat) : Except String Spec := do
+  unless placement.chunk == chunk do
+    throw "resolved placement chunk ID differs"
+  let owners := placement.owners
   validateModulePaths owners
   let order := owners.map (· ++ ".mjs")
   let names := entry :: order
@@ -24,26 +40,25 @@ def parseResolvedSpec (j : Json) (chunk entry : String) (unitCount : Nat) : Exce
   unless names.Nodup do
     throw "duplicate module in resolved placement"
   let mut groups : Std.HashMap String (List Selector) := {}
-  let units ← j.getObjValAs? (Array Json) "units"
-  unless units.size == unitCount do
+  unless placement.units.size == unitCount do
     throw "resolved placement unit count differs from source"
   let allowed := Std.HashSet.ofList owners
-  for (unit, i) in units.zipIdx do
-    unless (← unit.getObjValAs? Nat "ordinal") == i do
+  for (unit, i) in placement.units.zipIdx do
+    unless unit.ordinal == i do
       throw "expected consecutive source-unit ordinals"
-    let value ← unit.getObjVal? "owner"
-    let dest ←
-      if value == .null then
-        pure entry
-      else
-        do
-          let owner ← value.getStr?
-          unless allowed.contains owner do
-            throw s!"resolved owner {owner} absent from import priority"
-          pure (owner ++ ".mjs")
+    let dest ← match unit.owner with
+      | none => pure entry
+      | some owner => do
+        unless allowed.contains owner do
+          throw s!"resolved owner {owner} absent from import priority"
+        pure (owner ++ ".mjs")
     groups := groups.insert dest (.stmt i :: groups.getD dest [])
   unless order.all groups.contains do
     throw "resolved import priority includes an owner with no units"
   return { entry, modules := names.map fun name => (name, (groups.getD name []).reverse), order }
+
+/-- Read a selector-only ownership export. The linked checker decides actual evaluation order. -/
+def parseResolvedSpec (j : Json) (chunk entry : String) (unitCount : Nat) : Except String Spec := do
+  resolvedOwnershipSpec (← decodeResolvedOwnership j) chunk entry unitCount
 
 end EsmSplit
