@@ -1823,35 +1823,51 @@ private partial def linkedDeclarator (lower : DisplayName → ESTree.Expr → Ex
   let pattern ← linkedBindingPattern lower binder named d.id
   let some init := d.init | throw "binding pattern declaration needs an initializer"
   return (pattern.names, .bind (← parseDeclKind kind) pattern (← lower (.fixed "") init))
-/-- Split off a trailing object rest binding only when the excluded property names are static.
-The saved RHS is outside the source identifier namespace. All user bindings keep their original
-declaration kind and share the constructor scope with the statements after super. -/
+/-- A declaration with trailing object rest saves its source once, binds the
+selected properties in order, then copies the remaining enumerable own properties.
+Only statically known string exclusions can use the object-spread evaluator. -/
+private partial def linkedRestDeclarator (lower : DisplayName → ESTree.Expr → Except String Expr)
+    (binder : ESTree.Identifier → Except String Name) (named : ESTree.Identifier → Name → DisplayName)
+    (kind : ESTree.VariableKind) (d : ESTree.VariableDeclarator) (saved : Name) :
+    Except String (Array Stmt) := do
+  let .object props := d.id | throw "expected an object rest declarator"
+  let some (.rest tail) := props.back? | throw "expected a trailing object rest binding"
+  let rest ← linkedPatternIdentifier binder tail
+  let bindings ← props.pop.toList.mapM (linkedBindingProperty lower binder named)
+  let excluded ← bindings.mapM fun (key, _) => do
+    let .str key := key | throw "unsupported computed object rest exclusion"
+    let some key := key.toString? | throw "object rest exclusion contains an isolated UTF-16 surrogate"
+    return key
+  let some init := d.init | throw "binding pattern declaration needs an initializer"
+  let kind ← parseDeclKind kind
+  return #[.decl .const saved (← lower (.fixed "") init), .bind kind (.object bindings) (.var saved),
+      .decl kind rest (.obj [.spread (.var saved) excluded])]
 private partial def linkedPrefixDeclarator (lower : DisplayName → ESTree.Expr → Except String Expr)
     (kind : ESTree.VariableKind) (d : ESTree.VariableDeclarator) (index : Nat) : Except String (Array Stmt) := do
   let .object props := d.id | do
     let (_, stmt) ← declaratorWith localBinding (fun _ x => .fixed x) lower kind d
     return #[stmt]
-  let some (.rest tail) := props.back? | do
+  if objectRestPattern props then
+    linkedRestDeclarator lower localBinding (fun _ x => .fixed x) kind d s!":derived:object:{index}"
+  else do
     let (_, stmt) ← linkedDeclarator lower localBinding (fun _ x => .fixed x) kind d
     return #[stmt]
-  let rest ← patternIdentifier tail >>= localBinding
-  let bindings ← props.pop.toList.mapM (linkedBindingProperty lower localBinding fun _ x => .fixed x)
-  let excluded ←
-    bindings.mapM fun (key, _) => do
-        let .str key := key | throw "unsupported computed object rest exclusion before super"
-        let some key := key.toString? | throw "object rest exclusion contains an isolated UTF-16 surrogate"
-        return key
-  let some init := d.init | throw "binding pattern declaration needs an initializer"
-  let saved := s!":derived:object:{index}"
-  let kind ← parseDeclKind kind
-  return #[.decl .const saved (← lower (.fixed "") init), .bind kind (.object bindings) (.var saved),
-      .decl kind rest (.obj [.spread (.var saved) excluded])]
-  private partial def linkedBlockDeclarations (cx : Lowering) (scope : LinkedScope)
-      (d : ESTree.VariableDeclaration) : Except String (Array Stmt) := do
-    if d.declarations.isEmpty then
-      throw "expected at least one declarator"
-    d.declarations.mapM fun v =>
-        Prod.snd <$> linkedDeclarator (linkedExpr cx true) (scope.varBinder d.kind) cx.bindingName d.kind v
+private partial def linkedBlockDeclarations (cx : Lowering) (scope : LinkedScope)
+    (d : ESTree.VariableDeclaration) (start : Nat := 0) : Except String (Array Stmt) := do
+  if d.declarations.isEmpty then
+    throw "expected at least one declarator"
+  let lower := linkedExpr cx true
+  let binder := scope.varBinder d.kind
+  let mut stmts := #[]
+  for v in d.declarations do
+    if let .object props := v.id then
+      if objectRestPattern props then
+        let saved := s!":object-rest:{start + stmts.size}"
+        stmts := stmts ++ (← linkedRestDeclarator lower binder cx.bindingName d.kind v saved)
+        continue
+    let (_, stmt) ← linkedDeclarator lower binder cx.bindingName d.kind v
+    stmts := stmts.push stmt
+  return stmts
 /-- Keep every declarator in its enclosing statement list. Linking or function
 instantiation hoists its vars, and block instantiation creates its lexical bindings. -/
 private partial def linkedBlockBody (cx : Lowering) (scope : LinkedScope) (stmts : Array ESTree.Stmt)
@@ -1860,7 +1876,7 @@ private partial def linkedBlockBody (cx : Lowering) (scope : LinkedScope) (stmts
   for stmt in stmts do
     match stmt with
     | .declaration (.variable d) =>
-      result := result ++ (← linkedBlockDeclarations cx scope d)
+      result := result ++ (← linkedBlockDeclarations cx scope d result.size)
     | .declaration (.function_ f) =>
       if allowFunctions then
         let some id := f.id | throw "expected an identifier"
