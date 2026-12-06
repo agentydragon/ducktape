@@ -555,7 +555,7 @@ rec {
   inherit aw-importer;
 }
 // lib.optionalAttrs (artifacts ? workspace-gc) {
-  workspace-gc = mkWheel {
+  workspace-gc-python = mkWheel {
     pname = "workspace-gc";
     description = "Reclaim stale Git worktrees, branches, and Bazel output bases";
     mainProgram = "workspace-gc";
@@ -572,13 +572,29 @@ rec {
     ];
   };
 }
-// lib.optionalAttrs (artifacts ? workspace-gc-native) {
-  workspace-gc-native = mkBinaryArtifact {
-    pname = "workspace-gc-native";
-    src = artifacts.workspace-gc-native;
-    description = "Go workspace scanner and cleanup tool";
-  };
-}
+// lib.optionalAttrs (artifacts ? workspace-gc-native) (
+  let
+    native = mkBinaryArtifact {
+      pname = "workspace-gc-native";
+      src = artifacts.workspace-gc-native;
+      description = "Reclaim stale Git worktrees, branches, Bazel output bases, and repository cache entries";
+    };
+  in
+  {
+    workspace-gc-native = native;
+    workspace-gc =
+      pkgs.runCommand "workspace-gc"
+        {
+          meta = native.meta // {
+            mainProgram = "workspace-gc";
+          };
+        }
+        ''
+          mkdir -p "$out/bin"
+          ln -s "${native}/bin/workspace-gc-native" "$out/bin/workspace-gc"
+        '';
+  }
+)
 // lib.optionalAttrs (artifacts ? difftree) {
   difftree = mkWheel {
     pname = "difftree";
