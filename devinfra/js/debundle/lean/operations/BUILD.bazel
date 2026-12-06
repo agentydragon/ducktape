@@ -778,6 +778,19 @@ js_test(
 )
 
 js_test(
+    name = "module_control_flow_lowering_test",
+    data = [
+        "fixtures/module_control_flow/consumer.mjs",
+        "fixtures/module_control_flow/entry.mjs",
+        "fixtures/module_control_flow/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "module_control_flow_lowering_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "retained_statement_test",
     data = [
         "//devinfra/js/debundle/lean:observe_module",

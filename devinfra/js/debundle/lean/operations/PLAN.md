@@ -175,12 +175,14 @@ Handling ideas below are untested sketches, not decisions.
       declarations that read their own binding are refused when they would
       cross a unit (`may not complete ahead of crossed units`). Sketch for static
       reads: carry `Initialized` into the class's scope frame.
-- [ ] **Top-level control flow never runs ahead of a unit it follows.** An
-      `if`, block, `try` or loop lowers as one world request, which may
-      throw, so it moves only where its order is kept
-      ([control-flow move test](control_flow_move_test.mjs)). Sketch: lower
-      it concretely first, as `switch` does, so that one proven quiet can
-      cross.
+- [ ] **Top-level control flow never runs ahead of a unit it follows.** A
+      module-level `if`, `try` or classic `for` without a module-scoped `var`
+      now lowers concretely when its context and syntax are supported, as
+      `switch` does. Blocks, other loops and control statements with
+      module-scoped `var` remain opaque world requests. All forms still move
+      only where the checked schedule keeps their order
+      ([control-flow move test](control_flow_move_test.mjs)); extend the
+      concrete path where it proves a quiet unit can cross safely.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`,
       unverified against this CLI:
   - 55 + 20: async functions and other units containing `import()`. The

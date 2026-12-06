@@ -387,10 +387,18 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         if let .ok stmt := FromESTree.linkedUnit imports declaring ast profile none format.absent then
           return (stmt, [], [])
       return ← retain none
-    if !exported && j matches .switch .. | .labeled .. | .throw _ then
+    -- An if, try or for without a module-scoped var uses the module block scope.
+    -- Other compound units retain their module-scoped var declarations.
+    let simpleControl := located.isNone &&
+      (match j with | .if_ .. | .try_ .. | .for_ .. => true | _ => false) &&
+      (Lower.topDefs (.statement j)).isEmpty
+    if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
+      let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent
+      if let .error refusal := contextCheck then
+        if simpleControl then return ← retain none
+        else throw refusal
       -- Concrete lowering gives the planner a precise footprint. A statement it
       -- cannot express runs as a world request with every name it can mean.
-      checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent
       let (ast, sites) := numberSites origin format.scripts j
       let concrete :=
         if sites.templates.isEmpty then FromESTree.linkedUnit imports declaring ast profile located format.absent
@@ -398,6 +406,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       match concrete with
       | .ok stmt => return (stmt, [], [])
       | .error concreteWhy =>
+        if simpleControl then return ← retain none
         return ← (retain none).mapError
           (StructuralRefusal.mapReason fun why => s!"{concreteWhy}; as an opaque unit: {why}")
     let compound :=
