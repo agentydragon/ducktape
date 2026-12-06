@@ -557,6 +557,13 @@ async def test_operations_split_editor(
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
         original_startup = original["startup"]
         assert isinstance(original_startup, dict)
+        assert original_startup["messageChannels"] == {
+            "created": 1,
+            "portReads": ["port2", "port1"],
+            "startedPorts": 1,
+            "handlers": ["function"],
+            "posts": 0,
+        }
         deployment: BrowserDeployment = original_startup["deployment"]
         # React DOM samples once for its internal property keys and once for the root listener marker.
         assert len(deployment["random"]) == 2
