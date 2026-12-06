@@ -19,6 +19,20 @@ structure Traversal where
   values : List WVal := []
   holes : List Nat := []
 
+structure Concat where
+  remaining : List WVal
+  count : Nat := 0
+  values : List WVal := []
+  holes : List Nat := []
+
+inductive ConcatStage where
+  | brand (receiver : WVal)
+  | constructor
+  | spreadable (source : WVal)
+  | length (source : WVal)
+  | present (source : WVal) (length index : Nat)
+  | item (source : WVal) (length index : Nat)
+
 inductive Pending where
   | brand (t : Traversal)
   | length (t : Traversal)
@@ -27,11 +41,15 @@ inductive Pending where
   | present (t : Traversal)
   | item (t : Traversal)
   | returned (t : Traversal)
+  | concat (c : Concat) (stage : ConcatStage)
   | result
 
 abbrev Next := Request × Option Pending
 
 def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
+  if fn == "Array.prototype.concat" then
+    return (.call (.host "intrinsic.Array.isArray") (.prim .undef) [array],
+      some (.concat { remaining := array :: args } (.brand array)))
   let argument :: rest := args | none
   let op : Operation ← match fn with
     | "Array.prototype.includes" => if rest.isEmpty then some .includes else none
@@ -63,6 +81,49 @@ private def sameValueZero : WVal → WVal → Option Bool
   | .handle a, .handle b => some (a == b)
   | .prim _, .handle _ | .handle _, .prim _ => some false
   | _, _ => none
+
+private def concatNext (c : Concat) : Next :=
+  match c.remaining with
+  | [] => (.prim (.sparseArray c.holes) c.values.reverse, some .result)
+  | source :: remaining =>
+    (.prim .isConcatSpreadable [source], some (.concat {c with remaining} (.spreadable source)))
+
+private def concatIndex (c : Concat) (source : WVal) (length index : Nat) : Next :=
+  if index < length then
+    (.has (.prim (.str (toString index))) source, some (.concat c (.present source length index)))
+  else concatNext c
+
+private def concatAdd (c : Concat) (value : WVal) : Concat :=
+  {c with count := c.count + 1, values := value :: c.values}
+
+/-- The result has the intrinsic array species and remains private through all
+source reads. Missing indices advance its length without defining a property. -/
+private def concatResume (c : Concat) (stage : ConcatStage) (value : WVal) : Next :=
+  match stage, value with
+  | .brand receiver, .prim (.bool true) =>
+    (.get receiver (.prim (.str "constructor")), some (.concat c .constructor))
+  | .brand _, _ => (.unknown "Array.concat requires an ordinary array receiver", none)
+  | .constructor, .host "Array.prototype.constructor" | .constructor, .host "intrinsic.Array"
+  | .constructor, .prim .undef => concatNext c
+  | .constructor, _ => (.unknown "Array.concat requires the intrinsic array species", none)
+  | .spreadable source, .prim (.bool true) =>
+    (.get source (.prim (.str "length")), some (.concat c (.length source)))
+  | .spreadable source, .prim (.bool false) =>
+    if c.count < 4294967295 then concatNext (concatAdd c source)
+    else (.unknown "Array.concat result length exceeds an ordinary array's limit", none)
+  | .length source, .prim (.num n) =>
+    let length := n.toUInt64.toNat
+    if n >= 0 && n == Float.ofNat length && c.count + length <= 4294967295 then
+      concatIndex c source length 0
+    else (.unknown "unsupported length of spreadable Array.concat source", none)
+  | .length _, _ => (.unknown "unsupported length of spreadable Array.concat source", none)
+  | .present source length index, .prim (.bool true) =>
+    (.get source (.prim (.str (toString index))), some (.concat c (.item source length index)))
+  | .present source length index, .prim (.bool false) =>
+    let next := {(concatAdd c (.prim .undef)) with holes := c.count :: c.holes}
+    concatIndex next source length (index + 1)
+  | .item source length index, item => concatIndex (concatAdd c item) source length (index + 1)
+  | _, _ => (.unknown "unexpected Array.concat observation", none)
 
 def resume (pending : Pending) (value : WVal) : Next :=
   match pending, value with
@@ -104,6 +165,7 @@ def resume (pending : Pending) (value : WVal) : Next :=
     | .map _ => next {t with values := v :: t.values}
     | .forEach _ => next t
     | .includes => (.unknown "unexpected callback during Array.includes", none)
+  | .concat c stage, v => concatResume c stage v
   | .result, v => (.done v, none)
   | _, _ => (.unknown "unsupported array receiver, callback or species constructor", none)
 

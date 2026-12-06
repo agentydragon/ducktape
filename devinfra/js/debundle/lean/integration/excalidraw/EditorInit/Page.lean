@@ -42,6 +42,7 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
     | .importMeta "env" => return .undef
     | .binding "devicePixelRatio" | .property "window" "devicePixelRatio" => return .number 0x3ff0000000000000
     | .property "Symbol" "split" => return .identity "Symbol.split"
+    | .property "Symbol" "isConcatSpreadable" => return .identity "Symbol.isConcatSpreadable"
     | .property "intrinsic.Symbol" "for" => return .identity "intrinsic.Symbol.for"
     | .property "Date" "now" => return .identity "Date.now"
     | .property "Math" "LN2" => return .number 0x3fe62e42fefa39ef

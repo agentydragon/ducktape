@@ -72,6 +72,27 @@ private theorem safe_arg {A : HeapNode → Prop} {args : List Val} (safe : ∀ x
   | none => exact fun _ hn => by cases hn
   | some x => exact safe x (list_index_mem h)
 
+private theorem reachFrame_concatSpreadable {r R cells A} (away : Away r R A) (call : Call W)
+    (hf : CallFramed G r R cells A call) (root : A (.obj objectProto)) (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (concatSpreadable call v) := by
+  have boolean (b : Bool) : ReachFrame G r R cells A (SafeVal A) (pure (.bool b) : M W Val) :=
+    reachFrame_pure r R cells A _ (fun _ hn => by cases hn)
+  cases v <;> simp only [concatSpreadable] <;>
+    first
+    | exact boolean false
+    | exact reachFrame_unknown r R cells A _ _
+    | skip
+  case obj a =>
+    apply (reachFrame_getProp away call hf.getter root _ _ safe).bind
+    intro hook _
+    split
+    · apply (reachFrame_getObj away (safe _ (by simp [Val.nodes]))).bind
+      intro object _
+      exact boolean object.array
+    · exact
+        (reachFrame_lift (P := fun _ => True) (toBoolean hook W.hostObject) (fun _ _ => trivial)).bind
+          fun flag _ => boolean flag
+
 private theorem reachFrame_readRegExp {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (root : A (.obj objectProto)) (getter : RegExpGetter)
     (v : Val) (safe : SafeVal A v) :
@@ -411,6 +432,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     (safe : ∀ x ∈ args, SafeVal A x) : ReachFrame G r R cells A (SafeVal A) (prim call p args) := by
   cases p with
   | valueTypeof => exact reachFrame_unop away .typeof _ (safe_arg safe 0)
+  | isConcatSpreadable => exact reachFrame_concatSpreadable away call hf root _ (safe_arg safe 0)
   | regExpGet getter => exact reachFrame_readRegExp away call hf root getter _ (safe_arg safe 0)
   | globalTypeof name => exact reachFrame_observeGlobalTypeof r R cells A name
   | globalRef name => exact reachFrame_readGlobalRef intrinsic name

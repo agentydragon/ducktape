@@ -2352,10 +2352,21 @@ def constructEmptyWeakMap (iterable : Val) : M W Val := do
   checkEmptyWeakMapInput iterable
   .obj <$> alloc (collectionObject .weakMap)
 
+/-- IsConcatSpreadable reads the hook before falling back to the array brand.
+The heap models ordinary objects. Opaque objects may be Proxies or have unmodeled prototypes. -/
+def concatSpreadable (call : Call W) : Val → M W Val
+  | .obj a => do
+    let hook ← getProp call (.obj a) (.wellKnownSymbol .isConcatSpreadable)
+    if hook == .undef then arrayIsArray (.obj a)
+    else return .bool (← lift (toBoolean hook W.hostObject))
+  | .host _ | .error .. => unknown "unrepresented object in Array.concat spreadability"
+  | _ => pure (.bool false)
+
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
   | .valueTypeof => lift (unop (← getState) .typeof (arg 0))
+  | .isConcatSpreadable => concatSpreadable call (arg 0)
   | .regExpGet getter =>
     readRegExp call getter (arg 0)
   | .globalTypeof name =>

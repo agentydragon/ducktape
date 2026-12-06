@@ -105,6 +105,51 @@ const split = run(
 );
 assertNormalObservations(split, ["string split pieces", "inherited hook", "noncallable hook throws"]);
 
+// Registering an editor action appends the action object to a fresh array.
+const concat = run(
+  "array-concat",
+  `
+  let actions = [];
+  const app = {name: "editor"};
+  const next = action => (actions = actions.concat(action), action);
+  const stored = next(app);
+  if (stored === app && actions.length === 1 && actions[0] === app) {
+    window.addEventListener("registered action", () => {});
+  }
+  let trace = "";
+  const receiver = [, "kept", ,];
+  const atom = ["not spread"];
+  atom[Symbol.isConcatSpreadable] = false;
+  const proto = {get 1() { trace += "C"; return "inherited"; }};
+  Object.defineProperty(proto, Symbol.isConcatSpreadable, {get() { trace += "A"; return 1; }});
+  const source = {__proto__: proto, get length() { trace += "B"; return 3; }, 0: undefined};
+  const result = receiver.concat(atom, source, null);
+  if (result.length === 8 && !(0 in result) && result[1] === "kept" && !(2 in result) &&
+      result[3] === atom && (4 in result) && result[4] === undefined && result[5] === "inherited" &&
+      !(6 in result) && result[7] === null && trace === "ABC") {
+    window.addEventListener("holes and spreadability", () => {});
+  }
+  const same = receiver.concat();
+  if (same !== receiver && same.length === 3 && !(0 in same) && same[1] === "kept" && !(2 in same)) {
+    window.addEventListener("fresh receiver copy", () => {});
+  }
+  const abrupt = Object.defineProperty({}, Symbol.isConcatSpreadable, {get() { throw "concat hook"; }});
+  try { [].concat(abrupt); } catch (caught) { window.addEventListener(caught, () => {}); }
+`
+);
+assertNormalObservations(concat, [
+  "registered action",
+  "holes and spreadability",
+  "fresh receiver copy",
+  "concat hook",
+]);
+const { modeled: unsupportedConcatSpecies } = runModel(
+  "concat-custom-constructor",
+  `const source = []; source.constructor = {}; const result = source.concat("x");`
+);
+assert.equal(unsupportedConcatSpecies.end, "unknown", JSON.stringify(unsupportedConcatSpecies));
+assert.match(unsupportedConcatSpecies.reason, /requires the intrinsic array species/);
+
 const { modeled: unsupportedSplit } = runModel("split-number-separator", `const parts = "a0b".split(0);`);
 assert.equal(unsupportedSplit.end, "unknown", JSON.stringify(unsupportedSplit));
 assert.match(unsupportedSplit.reason, /requires primitive string receiver and separator/);

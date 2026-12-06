@@ -116,12 +116,13 @@ inductive WellKnownSymbol where
   | hasInstance
   | toPrimitive
   | split
+  | isConcatSpreadable
   | dispose
   | asyncDispose
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .toStringTag, .hasInstance, .toPrimitive, .split, .dispose, .asyncDispose]
+  [.iterator, .asyncIterator, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable, .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
   | .hasInstance => "hasInstance"
@@ -130,6 +131,7 @@ def WellKnownSymbol.member : WellKnownSymbol → String
   | .toStringTag => "toStringTag"
   | .toPrimitive => "toPrimitive"
   | .split => "split"
+  | .isConcatSpreadable => "isConcatSpreadable"
   | .dispose => "dispose"
   | .asyncDispose => "asyncDispose"
 
@@ -162,6 +164,8 @@ inductive PrivateOp where
 inductive Prim where
   /-- The typeof of a value already passed to the host. A proxy inherits callability from its target. -/
   | valueTypeof
+  /-- The array concat query, including an inherited spreadability hook. -/
+  | isConcatSpreadable
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
   | globalRef (binding : String)

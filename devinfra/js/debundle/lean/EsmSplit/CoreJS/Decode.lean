@@ -149,6 +149,7 @@ def primOf : String → D Prim
   | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
   | "create" => pure .create
   | "valueTypeof" => pure .valueTypeof
+  | "isConcatSpreadable" => pure .isConcatSpreadable
   | "getPrototypeOf" => pure .getPrototypeOf
   | "setPrototypeOf" => pure .setPrototypeOf
   | "instanceof" => pure .instanceOf
