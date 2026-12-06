@@ -81,6 +81,24 @@ Residuals to resolve or accept:
   receive workflow credentials and secrets. Audit gaffer-private workflows and move sensitive
   secrets to Environments restricted to `main` before binding; the workflows are private.
 
+## Shared PR-ownership gate
+
+If we enforce bot-authored-only PR edits and closures, we will probably need to build an
+ownership-aware gate regardless of the Git push or repository ownership option. GitHub's branch
+rules can restrict pushes and merges, including on a Team organization, but do not provide that PR
+ownership restriction. A Git-only proxy does not enforce it on GitHub API calls.
+
+The gate could be an API-aware proxy, preserving the standard GitHub API for agents, or gated
+Actions/service operations. Check the PR's immutable GitHub author ID against the shared bot
+identity before allowed updates; decide which other PR operations need the same boundary. This
+remains a design direction, not a chosen implementation or commitment to enforce it now. If broad
+PR management is acceptable, the gate is unnecessary.
+
+The gate is effective only if agents cannot reach an unrestricted PR-write credential through
+another API, GitHub Action, or other route. In particular, the existing shared bot egress policy
+would need to be accounted for. Audit alternate REST and GraphQL operations and test both bot- and
+human-authored PRs. The check does not stop edits to a human PR via its writable source branch.
+
 ## Other access models
 
 These are alternatives or layers, not approved implementation decisions. All preserve repo privacy.
@@ -113,13 +131,13 @@ collaborator without changing that path would bypass a separate author-checking 
 ## Agent interface preference
 
 Prefer standard Git and GitHub APIs for ordinary operations, so agents can use familiar clients.
-Use an Agentplane Action or service for an operation only when we need an additional gate. For
-example, agents could clone and push over Git and read and create PRs using GitHub's API; an
-ownership-checking operation could handle PR edits and closures if that gate is chosen. This is an
-interface preference, not a decision to gate those writes or a complete API allowlist.
+An API-aware proxy could preserve the standard API while enforcing the shared PR-ownership gate;
+alternatively, use gated Actions or service operations for writes needing that check. Agents could
+clone and push over Git and read and create PRs using GitHub's API. This is an interface preference,
+not a complete API allowlist.
 
-The GitHub ruleset remains responsible for Git ref restrictions. An Action's PR ownership check
-only works if no other credential or route lets that Sandbox perform the same update directly. The
+GitHub rulesets can enforce Git ref restrictions independently. A PR ownership check only works if
+no other credential or route lets that Sandbox perform the same update directly. The
 current shared bot policy has unpathed API access, and egress grants compose: a narrow allow rule
 does not override a wider one. Any change to the shared policy must preserve the bot's existing
 workflows in other repos and account for alternate REST, GraphQL, Git and Action paths. Test the
@@ -205,7 +223,8 @@ Independent PRs; 1 and 2 don't wait on each other.
 
 - Branch prefix: `agent/` proposed.
 - Whether to use the existing shared bot or a separate App, given all agents may have access.
-- Whether to enforce bot-authored-only PR updates now, and through which Action or service.
+- When to enforce bot-authored-only PR updates, and whether to use an API-aware proxy or gated
+  Actions/service operations.
 - Whether the private repo should remain personally owned or move to an organization.
 - Which accepted `main` merge policy to use and which automation requires bypass.
 
