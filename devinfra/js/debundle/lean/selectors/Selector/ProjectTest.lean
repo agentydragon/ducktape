@@ -55,6 +55,15 @@ def main : IO Unit := do
       "const target = wrap({value: 'needle'});" |
     throw (IO.userError "AST_CONTAINS_STRING did not find a nested string literal")
 
+  let some _ ← projectMatch
+      "const selected = AST_CONTAINS_STRING('needle');"
+      "const target = wrap(`needle`);" |
+    throw (IO.userError "AST_CONTAINS_STRING did not search cooked template text")
+
+  let mismatch ← projectMatch "const selected = STR_LITERAL_MATCHING_RE('needle');"
+      "const target = `needle`;"
+  check mismatch.isNone "STR_LITERAL_MATCHING_RE incorrectly matched template text"
+
   let mismatch ← projectMatch
       "const selected = AST_CONTAINS_STRING('needle');"
       "const target = {'needle': 0};"
@@ -67,6 +76,12 @@ def main : IO Unit := do
 
   let mismatch ← projectMatch "const selected = 1;" "const target = 1.0;"
   check mismatch.isNone "numeric literal raw forms were not kept distinct"
+
+  let some _ ← projectMatch "const selected = /asset-[0-9]+/i;"
+      "const target = /asset-[0-9]+/i;" |
+    throw (IO.userError "regular-expression literal tags were not projected")
+  let bigintMismatch ← projectMatch "const selected = 1n;" "const target = 0x1n;"
+  check bigintMismatch.isNone "bigint literal raw forms were not kept distinct"
 
   let some _ ← projectMatch "function selected() { return selected; }"
       "function target() { return target; }" |
@@ -85,6 +100,18 @@ def main : IO Unit := do
   let declarators ← projectMatch "let first = 1, DECLARATORS;" "let a = 1, b, c = 3;"
   check declarators.isSome "DECLARATORS did not match a run without initializers"
 
+  let some _ ← projectMatch
+      "class Selected extends Base { ANYTHING; method(arg) { return arg; } }"
+      "class Target extends Base { field; method(value) { return value; } }" |
+    throw (IO.userError "class run or superclass projection failed")
+
+  let selectedWindow ← parseProgram "const first = 1; STMT_LIST; const last = 2;"
+  let subjectWindow ← parseProgram "const a = 1; log(); const b = 2;"
+  let windowPattern ← IO.ofExcept (Selector.Project.patternWindow selectedWindow.body)
+  let windowSubject ← IO.ofExcept (Selector.Project.subjectWindow subjectWindow.body)
+  let some _ ← IO.ofExcept (Selector.Match.matchTree windowPattern windowSubject .alpha {}) |
+    throw (IO.userError "top-level STMT_LIST window did not align")
+
   let arrayHole ← parseProgram "const [ARRAY_ELEMENTS] = value;"
   check (failed (Selector.Project.pattern (← firstTop arrayHole)))
     "ARRAY_ELEMENTS was accepted in an array binding pattern position"
@@ -97,8 +124,16 @@ def main : IO Unit := do
   let unsupportedResult := Selector.Project.pattern (← firstTop unsupportedPredicate)
   check (failed unsupportedResult) "unsupported AST_CONTAINS_BINDING was accepted"
 
-  let candidatesProgram ← parseProgram "import { value } from './dependency.mjs'; function usable() {}"
+  let candidatesProgram ← parseProgram "import { value } from './dependency.mjs'; export { value }; function usable() {}"
   let candidates := Selector.Project.subjectCandidates candidatesProgram
-  check (candidates.size == 2) "subject projection did not preserve each top-level candidate"
-  check (failed (candidates[0]?.getD default |>.result)) "unsupported import did not retain its candidate error"
-  check (!failed (candidates[1]?.getD default |>.result)) "unsupported import hid a projectable sibling"
+  check (candidates.size == 3) "subject projection did not preserve each top-level candidate"
+  check (candidates.all (fun candidate => !failed candidate.result))
+    "import/export candidate projection failed"
+
+  let unsupportedTop : TopLevel := ⟨none, .statement (.unknown "UnsupportedStatement" none #[])⟩
+  let withUnsupported := { candidatesProgram with body := #[unsupportedTop, candidatesProgram.body[2]!] }
+  let partialCandidates := Selector.Project.subjectCandidates withUnsupported
+  check (failed (partialCandidates[0]?.getD default |>.result))
+    "unsupported candidate did not retain its local error"
+  check (!failed (partialCandidates[1]?.getD default |>.result))
+    "unsupported candidate hid its projectable sibling"

@@ -130,6 +130,7 @@ private def literalTree (literal : ESTree.Literal) : Except String Tree := do
 private def propertyLiteralTree (literal : ESTree.Literal) : Except String Tree := do
   match ← literalValue literal with
   | .string value => return .identifier .literal value
+  | .templateQuasi _ => throw "unsupported template quasi property name"
   | .number _ =>
     match literal.value with
     | some (.number number) => return .identifier .literal s!"{number}"
@@ -310,7 +311,14 @@ private partial def classTree (mode : Mode) (category : Category) (kind : String
   let id ← match class_.id with
     | some identifier => some <$> bindingIdentifier mode identifier "class name"
     | none => pure none
-  if class_.superClass.isSome then throw "unsupported class superclass projection"
+  let classValue ← classBodyTree mode class_
+  let frame := if kind == "ClassExpr" then some .lexical else none
+  return node category kind #[item (optionNode "id" id), item classValue] [] frame none frame.isSome
+
+private partial def classBodyTree (mode : Mode) (class_ : ESTree.Class) : Except String Tree := do
+  let superClass ← match class_.superClass with
+    | some expression => some <$> exprTree mode expression
+    | none => pure none
   let mut members := #[]
   for member in class_.body do
     match member with
@@ -318,9 +326,7 @@ private partial def classTree (mode : Mode) (category : Category) (kind : String
       if mode == .pattern && isKeyword id.name "ANYTHING" then members := members.push .gap
       else members := members.push (item (← classMemberTree mode member))
     | _ => members := members.push (item (← classMemberTree mode member))
-  let classNode := node .other "Class" #[item (listNode "body" members)]
-  let frame := if kind == "ClassExpr" then some .lexical else none
-  return node category kind #[item (optionNode "id" id), item classNode] [] frame none frame.isSome
+  return node .other "Class" #[item (optionNode "superClass" superClass), item (listNode "body" members)]
 
 private partial def classMemberTree (mode : Mode) (member : ClassMember) : Except String Tree := do
   match member with
@@ -488,10 +494,29 @@ private partial def forLeftTree (mode : Mode) : ForLeft → Except String Tree
 private partial def topLevelTree (mode : Mode) (topLevel : TopLevel) : Except String Tree := do
   match topLevel.item with
   | .statement statement => stmtTree mode statement
-  | .import_ _ => throw "unsupported ESTree module item: ImportDeclaration"
-  | .exportNamed _ => throw "unsupported ESTree module item: ExportNamedDeclaration"
-  | .exportDefault _ => throw "unsupported ESTree module item: ExportDefaultDeclaration"
-  | .exportAll _ => throw "unsupported ESTree module item: ExportAllDeclaration"
+  | .import_ declaration => do
+    let mut children := #[item (← literalTree declaration.source)]
+    for specifier in declaration.specifiers do
+      let name := match specifier with
+        | .default local_ | .namespace local_ | .named _ local_ => local_.name
+      children := children.push (item (node .other "ImportSpecifier"
+        #[item (.identifier .reference name)]))
+    return node .other "Import" children
+  | .exportNamed declaration => do
+    let mut children := #[]
+    if let some source := declaration.source then
+      children := children.push (item (← literalTree source))
+    if let some inner := declaration.declaration then
+      children := children.push (item (← declarationTree mode inner))
+      return node .other "ExportDecl" children
+    return node .other "ExportNamed" children
+  | .exportDefault declaration =>
+    match declaration with
+    | .expression expression => return node .other "ExportDefault" #[item (← exprTree mode expression)]
+    | .function_ function => return node .other "ExportDefaultDecl" #[item (← functionBodyTree mode function)]
+    | .class_ class_ => return node .other "ExportDefaultDecl" #[item (← classBodyTree mode class_)]
+  | .exportAll declaration =>
+    return node .other "ExportAll" #[item (← literalTree declaration.source)]
 
 private partial def optionalExprNode (mode : Mode) (field : String) (expression : Option Expr) :
     Except String Tree := optionalExpr mode field expression
@@ -591,8 +616,7 @@ private partial def templateTree (mode : Mode) (kind : String) (tag : Option Exp
   if let some tag := tag then children := children.push (item (← exprTree mode tag))
   let mut quasis := #[]
   for quasi in template.quasis do
-    quasis := quasis.push (item (node .other "TemplateElement" #[]
-      [quasi.raw, quasi.cooked.getD "<uncooked>", boolLabel quasi.tail]))
+    quasis := quasis.push (item (.literal (.templateQuasi (quasi.cooked.getD quasi.raw))))
   let mut expressions := #[]
   for expression in template.expressions do expressions := expressions.push (item (← exprTree mode expression))
   children := children.push (item (listNode "quasis" quasis))
@@ -646,6 +670,36 @@ def subjectCandidates (program : ESTree.Program) : Array SubjectCandidate := Id.
     let projected := (subject topLevel).mapError fun error => s!"top-level item {index}: {error}"
     result := result.push { index, span := topLevel.span, result := projected }
   return result
+
+/-- Project an ordered statement window. Top-level module declarations are
+allowed, and unsupported items fail with their local window index. -/
+def subjectWindow (topLevels : Array TopLevel) : Except String Subject := do
+  let mut children := #[]
+  for (topLevel, index) in topLevels.zipIdx do
+    let tree ← (topLevelTree .subject topLevel).mapError fun error =>
+      s!"window item {index}: {error}"
+    children := children.push (item tree)
+  treeToSubject (node .other "StatementWindow" #[item (listNode "body" children)])
+
+/-- Project an ordered source-match window. A top-level `STMT_LIST` is a gap
+over the remaining statements in this window. -/
+def patternWindow (topLevels : Array TopLevel) : Except String Selector.Match.Pattern := do
+  let mut children := #[]
+  for (topLevel, index) in topLevels.zipIdx do
+    match topLevel.item with
+    | .statement statement =>
+      if (stmtListHole .pattern statement).isSome then
+        children := children.push TreePart.gap
+      else
+        let tree ← (stmtTree .pattern statement).mapError fun error =>
+          s!"window item {index}: {error}"
+        children := children.push (item tree)
+    | _ =>
+      let tree ← (topLevelTree .pattern topLevel).mapError fun error =>
+        s!"window item {index}: {error}"
+      children := children.push (item tree)
+  let tree := node .other "StatementWindow" #[item (listNode "body" children)]
+  treeToPattern tree
 
 /-- Project one source-match template statement, interpreting supported holes. -/
 def pattern (topLevel : TopLevel) : Except String Selector.Match.Pattern := do
