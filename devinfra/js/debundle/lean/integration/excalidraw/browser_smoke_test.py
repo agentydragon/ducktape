@@ -133,51 +133,102 @@ async def smoke(
                     randomBytes.setBigUint64(0, BigInt('0x' + bits));
                     return randomBytes.getFloat64(0);
                 });
-                let randomCalls = 0;
-                let nowCalls = 0;
                 let randomOverran = false;
                 let nowOverran = false;
                 let recording = true;
+                const scheduler = [];
+                const ports = new WeakMap();
+                const restore = [];
+                // Observe the native operations without probing ports or running a queued callback early.
+                const wrap = (owner, key, member, handler) => {
+                    const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+                    const proxy = new Proxy(descriptor[member], handler);
+                    Object.defineProperty(owner, key, {...descriptor, [member]: proxy});
+                    restore.push(() => {
+                        // Cached method references must resume native dispatch too.
+                        delete handler.apply;
+                        delete handler.construct;
+                        const current = Object.getOwnPropertyDescriptor(owner, key);
+                        if (current?.[member] === proxy) {
+                            Object.defineProperty(owner, key, {...current, [member]: descriptor[member]});
+                        }
+                    });
+                    return proxy;
+                };
+                wrap(globalThis, 'MessageChannel', 'value', {construct(target, args, newTarget) {
+                    const channel = Reflect.construct(target, args, newTarget);
+                    scheduler.push('MessageChannel');
+                    return channel;
+                }});
+                for (const key of ['port1', 'port2']) {
+                    wrap(MessageChannel.prototype, key, 'get', {apply(target, receiver, args) {
+                        const port = Reflect.apply(target, receiver, args);
+                        ports.set(port, key);
+                        scheduler.push(key);
+                        return port;
+                    }});
+                }
+                wrap(MessagePort.prototype, 'onmessage', 'set', {apply(target, port, args) {
+                    const result = Reflect.apply(target, port, args);
+                    scheduler.push([ports.get(port), 'onmessage', typeof args[0]]);
+                    return result;
+                }});
+                wrap(MessagePort.prototype, 'postMessage', 'value', {apply(target, port, args) {
+                    const result = Reflect.apply(target, port, args);
+                    scheduler.push([ports.get(port), 'postMessage']);
+                    return result;
+                }});
+                wrap(globalThis, 'queueMicrotask', 'value', {apply(target, receiver, args) {
+                    if (typeof args[0] === 'function') {
+                        args[0] = new Proxy(args[0], {apply(callback, thisArg, values) {
+                            if (recording) scheduler.push('deliverMicrotask');
+                            return Reflect.apply(callback, thisArg, values);
+                        }});
+                    }
+                    const result = Reflect.apply(target, receiver, args);
+                    scheduler.push('queueMicrotask');
+                    return result;
+                }});
                 const sameDescriptor = (actual, expected) => actual &&
                     actual.value === expected.value && actual.get === expected.get && actual.set === expected.set &&
                     actual.writable === expected.writable && actual.enumerable === expected.enumerable &&
                     actual.configurable === expected.configurable;
-                const observedRandom = function() {
-                    if (!recording) return apply(randomDescriptor.value, this, arguments);
-                    if (replayRandom && randomCalls >= replayRandom.length) {
+                const observedRandom = wrap(Math, 'random', 'value', {apply(target, receiver, args) {
+                    if (!recording) return apply(target, receiver, args);
+                    const sample = randomValues.length;
+                    if (replayRandom && sample >= replayRandom.length) {
                         randomOverran = true;
                         throw new Error('Math.random exhausted the startup input');
                     }
-                    const value = replayRandom ? replayRandom[randomCalls] : apply(randomDescriptor.value, this, arguments);
-                    randomCalls++;
+                    const value = replayRandom ? replayRandom[sample] : apply(target, receiver, args);
                     randomBytes.setFloat64(0, value);
                     randomValues.push(randomBytes.getBigUint64(0).toString(16).padStart(16, '0'));
                     return value;
-                };
-                const observedNow = function() {
-                    if (!recording) return apply(nowDescriptor.value, this, arguments);
-                    if (replay && nowCalls >= replay.now.length) {
+                }});
+                const observedNow = wrap(Date, 'now', 'value', {apply(target, receiver, args) {
+                    if (!recording) return apply(target, receiver, args);
+                    const sample = nowValues.length;
+                    if (replay && sample >= replay.now.length) {
                         nowOverran = true;
                         throw new Error('Date.now exhausted the startup input');
                     }
-                    const value = replay ? replay.now[nowCalls] : apply(nowDescriptor.value, this, arguments);
+                    const value = replay ? replay.now[sample] : apply(target, receiver, args);
                     if (!Number.isSafeInteger(value)) throw new Error('Date.now returned a non-integer startup input');
-                    nowCalls++;
                     nowValues.push(value);
                     return value;
-                };
+                }});
                 const observedRandomDescriptor = {...randomDescriptor, value: observedRandom};
                 const observedNowDescriptor = {...nowDescriptor, value: observedNow};
-                Object.defineProperty(Math, 'random', observedRandomDescriptor);
-                Object.defineProperty(Date, 'now', observedNowDescriptor);
                 globalThis.__finishDebundleStartup = () => {
                     recording = false;
+                    globalThis.__debundleStartupScheduler = scheduler.slice();
                     const randomWasIntact = sameDescriptor(
                         Object.getOwnPropertyDescriptor(Math, 'random'), observedRandomDescriptor
                     );
                     const nowWasIntact = sameDescriptor(
                         Object.getOwnPropertyDescriptor(Date, 'now'), observedNowDescriptor
                     );
+                    for (const undo of restore) undo();
                     Object.defineProperty(Math, 'random', randomDescriptor);
                     Object.defineProperty(Date, 'now', nowDescriptor);
                     if (!sameDescriptor(Object.getOwnPropertyDescriptor(Math, 'random'), randomDescriptor)) {
@@ -188,10 +239,10 @@ async def smoke(
                     }
                     if (!randomWasIntact) throw new Error('The startup graph replaced Math.random');
                     if (!nowWasIntact) throw new Error('The startup graph replaced Date.now');
-                    if (randomOverran || (replayRandom && randomCalls !== replayRandom.length)) {
+                    if (randomOverran || (replayRandom && randomValues.length !== replayRandom.length)) {
                         throw new Error('Math.random did not consume the exact startup input');
                     }
-                    if (nowOverran || (replay && nowCalls !== replay.now.length)) {
+                    if (nowOverran || (replay && nowValues.length !== replay.now.length)) {
                         throw new Error('Date.now did not consume the exact startup input');
                     }
                     globalThis.__debundleStartupInputs = {random: randomValues, now: nowValues};
@@ -265,6 +316,7 @@ async def smoke(
         startup = await page.evaluate(
             """async () => ({
                 inputs: globalThis.__debundleStartupInputs ?? null,
+                scheduler: globalThis.__debundleStartupScheduler ?? null,
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 removals: globalThis.__debundleStartupRemovals ?? null,
@@ -482,6 +534,8 @@ async def test_operations_split_editor(
         assert isinstance(startup_inputs.get("now"), list)
         assert all(isinstance(value, int) for value in startup_inputs["now"])
         startup_inputs = cast(StartupInputs, startup_inputs)
+        assert startup_inputs["random"], "the pinned input did not call Math.random during startup"
+        assert startup_inputs["now"], "the pinned input did not call Date.now during startup"
         install_editor_overlay(editor_app, editor_source, overlay, replacements={"main.js", editor_source.name})
         split = await smoke(
             playwright_driver,
@@ -499,6 +553,13 @@ async def test_operations_split_editor(
     split_startup = split["startup"]
     assert isinstance(split_startup, dict)
     assert split_startup["inputs"] == startup_inputs
+    assert startup["scheduler"] == [
+        "MessageChannel",
+        "port2",
+        "port1",
+        ["port1", "onmessage", "function"],
+        "queueMicrotask",
+    ]
     assert startup["reactRootAtReturn"] == {
         "childElements": 0,
         "containerObject": True,
