@@ -48,6 +48,16 @@ func statAt(dir *os.File, name string) (unix.Stat_t, error) {
 	return stat, err
 }
 
+// openDirectoryForListing returns an independent file description so directory
+// reads do not share an offset with the caller or with another scan.
+func openDirectoryForListing(dir *os.File) (*os.File, error) {
+	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), dir.Name()), nil
+}
+
 func inspectTrash(dir *os.File, hashed bool) (trashRecord, error) {
 	var record trashRecord
 	var stat unix.Stat_t
@@ -84,11 +94,10 @@ func inspectTrash(dir *os.File, hashed bool) (trashRecord, error) {
 
 	// Refuse directories with files we did not create. Use a separate descriptor
 	// so callers can inspect the record more than once.
-	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	listing, err := openDirectoryForListing(dir)
 	if err != nil {
 		return record, err
 	}
-	listing := os.NewFile(uintptr(fd), dir.Name())
 	defer listing.Close()
 	names, err := listing.Readdirnames(3)
 	if err != nil && !errors.Is(err, io.EOF) {
