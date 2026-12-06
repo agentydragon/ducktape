@@ -55,25 +55,22 @@ theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
       intro obj ownSafe
       apply (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind
       intro indices _
-      let readAt (index : Nat) :=
-        match obj.props.lookup (.str (toString index)) with
-        | some (.data value ..) => read value
-        | _ => unknown why
-      have frame : ReachFrame G r R cells A (fun values => ∀ value ∈ values, True)
-          (indices.mapM readAt) := by
-        apply ReachFrame.mapM
-        intro index _
-        unfold readAt
-        cases found : obj.props.lookup (.str (toString index)) with
-        | none => exact reachFrame_unknown r R cells A _ _
-        | some property =>
-          cases property with
-          | data value writable enumerable configurable =>
-            apply framed
-            intro node edge
-            exact ownSafe node (ownProperty_nodes found (by simpa [Property.nodes] using edge))
-          | accessor | named => exact reachFrame_unknown r R cells A _ _
-      simpa only [readAt, implies_true, forall_const] using frame
+      have weaken {m : M W (List α)}
+          (h : ReachFrame G r R cells A (fun values => ∀ value ∈ values, True) m) :
+          ReachFrame G r R cells A (fun _ => True) m := by
+        simpa only [implies_true, forall_const] using h
+      apply weaken
+      apply ReachFrame.mapM
+      intro index _
+      cases found : obj.props.lookup (.str (toString index)) with
+      | none => exact reachFrame_unknown r R cells A _ _
+      | some property =>
+        cases property with
+        | data value writable enumerable configurable =>
+          apply framed
+          intro node edge
+          exact ownSafe node (ownProperty_nodes found (by simpa [Property.nodes] using edge))
+        | accessor | named => exact reachFrame_unknown r R cells A _ _
     · exact reachFrame_unknown r R cells A _ _
 
 theorem reachFrame_readDenseArray {r R cells A α} (away : Away r R A)

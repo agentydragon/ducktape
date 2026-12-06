@@ -341,7 +341,7 @@ private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call :
       · exact limitSafe
 
 private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R A)
-    (collectionRoot : ∀ k, A (.obj (collectionProto k))) (iteratorRoot : A (.obj arrayIteratorProto))
+    (setRoot : A (.obj (collectionProto .set))) (iteratorRoot : A (.obj arrayIteratorProto))
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (iterable : Val) (safe : SafeVal A iterable) :
     ReachFrame G r R cells A (SafeVal A) (constructPrimitiveSet iterable : M W Val) := by
