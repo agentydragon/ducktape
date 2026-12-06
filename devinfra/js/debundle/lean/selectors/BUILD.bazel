@@ -37,6 +37,18 @@ executable_test(
 )
 
 lean_library(
+    name = "deferred",
+    srcs = ["Selector/Deferred.lean"],
+    deps = [":resolution"],
+)
+
+executable_test(
+    name = "deferred_test",
+    src = "Selector/DeferredTest.lean",
+    deps = [":deferred"],
+)
+
+lean_library(
     name = "alpha",
     srcs = ["Selector/Alpha.lean"],
 )

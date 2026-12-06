@@ -94,6 +94,7 @@ partial def bindingAnchors (pattern : Pattern) : Array String := Id.run do
   let anchors := match pattern with
     | .containsBindingPending _ anchor => #[anchor]
     | .listContainsBindingPending anchor inner => #[anchor] ++ bindingAnchors inner
+    | .listContainsBinding _ _ inner => bindingAnchors inner
     | .node _ _ _ _ _ _ children => children.foldl (fun found part =>
         match part with
         | Align.Part.gap => found
@@ -117,6 +118,8 @@ partial def bindAnchors (pattern : Pattern) (bindings : List (String × String))
     return .containsBinding category anchor (← settledBinding bindings anchor)
   | .listContainsBindingPending anchor inner =>
     return .listContainsBinding anchor (← settledBinding bindings anchor) (← bindAnchors inner bindings)
+  | .listContainsBinding anchor binding inner =>
+    return .listContainsBinding anchor binding (← bindAnchors inner bindings)
   | .node category kind labels frame varDeclaration resetVar children =>
     let children ← children.mapM fun part => do
       match part with
@@ -129,10 +132,8 @@ partial def bindAnchors (pattern : Pattern) (bindings : List (String × String))
 /-- A match returns the identifier correspondence that survived alignment.
 Unsupported constructs and work-budget exhaustion remain distinct from a
 normal non-match. -/
-partial def matchTree (pattern : Pattern) (subject : Subject)
+private partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
-  if let some anchor := (bindingAnchors pattern)[0]? then
-    throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
   match pattern, subject with
   | .any expected, _ => return if subject.category == expected then some state else none
   | .literal expected, .literal actual => return if expected == actual then some state else none
@@ -148,7 +149,7 @@ partial def matchTree (pattern : Pattern) (subject : Subject)
   | .listContainsBinding anchor binding inner, .node .other _ _ subjects =>
     if !subjects.any (containsReference · binding) then return none
     let some state := Alpha.reference state anchor binding .alpha | return none
-    matchTree inner subject mode state
+    matchTreeUnchecked inner subject mode state
   | .stringRegex regex, .literal (.string value) =>
     return if ← Debundle.SelectorRegex.matchesCompiled regex value then some state else none
   | .identifier role name, .identifier actual value =>
@@ -170,11 +171,20 @@ partial def matchTree (pattern : Pattern) (subject : Subject)
       | some kind => Alpha.push state kind
       | none => state
     else state
-    let some result ← Align.alignM (fun child target current => matchTree child target mode current)
+    let some result ← Align.alignM (fun child target current => matchTreeUnchecked child target mode current)
         children subjects state | return none
     let result := if mode == .alpha && frame.isSome then Alpha.pop result.state else result.state
     return some { result with inVar := oldVar }
   | _, _ => return none
+
+/-- Public matcher entry point. Check unresolved deferred guards once before
+the recursive worker enters alignment, where nested failures would otherwise
+be collapsed into a normal non-match. -/
+def matchTree (pattern : Pattern) (subject : Subject)
+    (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
+  if let some anchor := (bindingAnchors pattern)[0]? then
+    throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
+  matchTreeUnchecked pattern subject mode state
 
 /-- Match a fixed contiguous top-level window, keeping free-name and lexical
 correspondence across all statements in the window. -/

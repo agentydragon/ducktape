@@ -173,6 +173,16 @@ def main : IO Unit := do
   check mismatch.isNone "settled binding guard chose an unrelated subject reference"
   check (failed (Selector.Project.bindAnchors bindingPattern [("Anchor", "q"), ("Anchor", "r")]))
     "duplicate settled values let AST_CONTAINS_BINDING choose an arbitrary anchor binding"
+  let mixedPattern := Selector.Match.Pattern.listContainsBinding "AlreadyBound" "existing" bindingPattern
+  check (Selector.Project.bindingAnchors mixedPattern == #["Anchor"])
+    "anchor discovery skipped a deferred guard inside an already-bound list guard"
+  let mixedBound ← IO.ofExcept (Selector.Project.bindAnchors mixedPattern [("Anchor", "q")])
+  let .listContainsBinding outerAnchor outerBinding inner := mixedBound
+    | throw (IO.userError "binding a nested deferred guard dropped its already-bound list wrapper")
+  check (outerAnchor == "AlreadyBound" && outerBinding == "existing")
+    "binding a nested deferred guard failed to preserve its already-bound list wrapper"
+  let some _ ← IO.ofExcept (Selector.Match.matchTree inner referenced .alpha { free := ["Anchor"] })
+    | throw (IO.userError "binding a nested deferred guard did not resolve its inner predicate")
 
   let listSource ← parseProgram "function selected() { setup(); AST_CONTAINS_BINDING(Anchor); }"
   let listPattern ← IO.ofExcept (Selector.Project.pattern (← firstTop listSource))
