@@ -30,6 +30,7 @@ go_library(
         "@land_charm_bubbles_v2//progress",
         "@land_charm_bubbletea_v2//:bubbletea",
         "@land_charm_lipgloss_v2//:lipgloss",
+        "@land_charm_lipgloss_v2//table",
         "@org_golang_x_sync//errgroup",
         "@org_golang_x_sys//unix",
         "@org_golang_x_term//:term",

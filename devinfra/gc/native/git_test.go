@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"io"
 	"os"
 	"path/filepath"
@@ -969,25 +970,67 @@ func TestTerminalProgressFitsAndAligns(t *testing.T) {
 	}
 }
 
+func TestTerminalProgressAlignsLargeCounts(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	frame := progressFrame{title: "Workspace cleanup", rows: []progressRow{
+		{kind: bazelBases, total: 145, eligible: 13, kept: 131, needsReview: 1},
+		{kind: gitWorktrees, total: 178, kept: 45, needsReview: 24},
+		{kind: repoCacheEntries, total: 10154, eligible: 2336, kept: 7818},
+	}}
+	lines := strings.Split(frame.render(80), "\n")
+	// Every right-aligned column should end at the same position as its heading.
+	for _, line := range lines[2:] {
+		fields := strings.Fields(line)
+		if len(fields) < 6 {
+			t.Fatalf("missing progress columns: %q", line)
+		}
+		cursor := strings.Index(line, fields[len(fields)-5])
+		for i, heading := range []string{"Inspected", "Eligible", "Kept", "Review"} {
+			value := fields[len(fields)-5+i]
+			cursor += strings.Index(line[cursor:], value) + len(value)
+			if cursor != strings.Index(lines[1], heading)+len(heading) {
+				t.Errorf("%s column is misaligned in %q\n%s", heading, line, frame.render(80))
+			}
+		}
+	}
+}
+
 func TestProgressBarColorsMatchCleanupFates(t *testing.T) {
 	row := progressRow{total: 12, kept: 4, eligible: 4, needsReview: 2, removed: 2}
 	style := lipgloss.NewStyle()
-	want := strings.Repeat(style.Foreground(lipgloss.BrightBlack).Render("━"), 4) +
+	want := strings.Repeat(style.Foreground(lipgloss.Blue).Render("━"), 4) +
 		strings.Repeat(style.Foreground(lipgloss.Green).Render("━"), 2) +
 		strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 2) +
 		strings.Repeat(style.Foreground(lipgloss.Yellow).Render("━"), 2) +
-		style.Foreground(lipgloss.BrightBlack).Render("──")
+		"──"
 	if got := row.renderBar(12, true); got != want || lipgloss.Width(got) != 12 {
 		t.Fatalf("bar = %q, want %q", got, want)
 	}
 
 	row.removed = 0
-	want = strings.Repeat(style.Foreground(lipgloss.BrightBlack).Render("━"), 4) +
+	want = strings.Repeat(style.Foreground(lipgloss.Blue).Render("━"), 4) +
 		strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 4) +
 		strings.Repeat(style.Foreground(lipgloss.Yellow).Render("━"), 2) +
-		style.Foreground(lipgloss.BrightBlack).Render("──")
+		"──"
 	if got := row.renderBar(12, true); got != want {
 		t.Fatalf("preview bar = %q, want %q", got, want)
+	}
+}
+
+func TestProgressHeadersMatchBarColors(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	frame := progressFrame{title: "Workspace cleanup", prune: true, rows: []progressRow{
+		{kind: gitWorktrees, total: 4, eligible: 1, kept: 1, needsReview: 1, removed: 1},
+	}}
+	lines := strings.Split(frame.render(80), "\n")
+	for heading, color := range map[string]color.Color{
+		"Eligible": lipgloss.Cyan, "Kept": lipgloss.Blue,
+		"Review": lipgloss.Yellow, "Removed": lipgloss.Green,
+	} {
+		want := lipgloss.NewStyle().Foreground(color).Render(heading)
+		if !strings.Contains(lines[1], want) {
+			t.Errorf("header %s does not match its bar color: %q", heading, lines[1])
+		}
 	}
 }
 
@@ -1002,10 +1045,10 @@ func TestProgressBarWithoutColorsHasNoAnsi(t *testing.T) {
 func TestProgressBarColorsPreserveCumulativeRounding(t *testing.T) {
 	row := progressRow{total: 12, kept: 2, eligible: 5, needsReview: 2, removed: 1}
 	style := lipgloss.NewStyle()
-	want := style.Foreground(lipgloss.BrightBlack).Render("━") +
+	want := style.Foreground(lipgloss.Blue).Render("━") +
 		strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 3) +
 		style.Foreground(lipgloss.Yellow).Render("━") +
-		style.Foreground(lipgloss.BrightBlack).Render("──")
+		"──"
 	if got := row.renderBar(7, true); got != want || lipgloss.Width(got) != 7 {
 		t.Fatalf("fractional fate bar = %q, want %q", got, want)
 	}
