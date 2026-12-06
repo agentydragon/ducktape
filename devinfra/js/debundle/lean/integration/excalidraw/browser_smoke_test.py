@@ -48,6 +48,7 @@ class RandomDraw(TypedDict):
 class BrowserDeployment(TypedDict):
     random: list[RandomDraw]
     now: list[int]
+    clipboard: dict[str, bool]
     platform: str
     userAgent: str
 
@@ -161,7 +162,13 @@ async def smoke(
                 const rows = globalThis.__debundleStartupRegistrations = [];
                 const random = [];
                 const now = [];
-                const deployment = {random, now, platform: navigator.platform, userAgent: navigator.userAgent};
+                const api = navigator.clipboard;
+                const clipboard = {
+                    available: 'clipboard' in navigator, readText: !!api && 'readText' in api,
+                    writeText: !!api && 'writeText' in api, write: !!api && 'write' in api,
+                    item: 'ClipboardItem' in window, toBlob: 'toBlob' in HTMLCanvasElement.prototype,
+                };
+                const deployment = {random, now, clipboard, platform: navigator.platform, userAgent: navigator.userAgent};
                 const original = EventTarget.prototype.addEventListener;
                 const images = [];
                 const create = Object.getOwnPropertyDescriptor(Document.prototype, 'createElement');

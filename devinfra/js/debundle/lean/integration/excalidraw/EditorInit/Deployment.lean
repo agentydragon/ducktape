@@ -12,10 +12,30 @@ structure NavigatorData where
   platform : String
   userAgent : String
 
+/-- Feature checks made by the editor before selecting its clipboard implementation. -/
+structure ClipboardFeatures where
+  available : Bool
+  readText : Bool
+  writeText : Bool
+  write : Bool
+  item : Bool
+  toBlob : Bool
+  deriving Lean.FromJson
+
+def ClipboardFeatures.has (f : ClipboardFeatures) : String → String → Option Bool
+  | "navigator", "clipboard" => some f.available
+  | "clipboard", "readText" => some f.readText
+  | "clipboard", "writeText" => some f.writeText
+  | "clipboard", "write" => some f.write
+  | "window", "ClipboardItem" => some f.item
+  | "HTMLCanvasElement.prototype", "toBlob" => some f.toBlob
+  | _, _ => none
+
 /-- Observations of one browser deployment. The two model runs start with the same inputs. -/
 structure Deployment where
   random : Array RandomDraw := #[]
   now : Array Nat := #[]
+  clipboard : Option ClipboardFeatures := none
   navigator : Option NavigatorData := none
 
 private def digit36 (c : Char) : Bool :=
@@ -58,6 +78,9 @@ def Deployment.parse (input : String) : Except String Deployment := do
       unless times.all (· ≤ 8640000000000000) do throw "Date.now outside the supported ECMAScript date range"
       pure times
     | .error _ => pure #[]
-  return { random, now, navigator := some { platform, userAgent } }
+  let clipboard ← match json.getObjVal? "clipboard" with
+    | .ok value => some <$> Lean.fromJson? value
+    | .error _ => pure none
+  return { random, now, clipboard, navigator := some { platform, userAgent } }
 
 end EditorInit

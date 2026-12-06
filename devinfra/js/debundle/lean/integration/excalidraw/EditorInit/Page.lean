@@ -50,6 +50,11 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
     | .property "window" "EXCALIDRAW_EXPORT_SOURCE" => return .undef
     | .property "window" "EXCALIDRAW_ASSET_PATH" => return .string "/"
     | .property "location" "origin" => return .string origin
+    | .property "navigator" "clipboard" =>
+      guard (← deployment.clipboard).available
+      return .identity "clipboard"
+    | .binding "HTMLCanvasElement" => return .identity "HTMLCanvasElement"
+    | .property "HTMLCanvasElement" "prototype" => return .identity "HTMLCanvasElement.prototype"
     | .property "navigator" "platform" => return .string (← deployment.navigator).platform
     | .property "navigator" "userAgent" => return .string (← deployment.navigator).userAgent
     | .property "performance" "now" => return .identity "Performance.prototype.now"
@@ -281,10 +286,10 @@ def page (origin : String) (deployment : Deployment) : World where
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
         (Channels.identity? n).isSome then some "object"
     else Dom.hostTypeof n
-  hostInObject := Dom.canObserveIn
+  hostInObject := fun n => Dom.canObserveIn n || ["navigator", "clipboard", "HTMLCanvasElement.prototype"].contains n
   hostIn := fun owner key s =>
     if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s)
-    else (Dom.inProperty s.dom owner key).map (·, s)
+    else ((deployment.clipboard.bind (·.has owner key)).orElse fun _ => Dom.inProperty s.dom owner key).map (·, s)
   step := deploymentCall deployment
   talk := fun msg s =>
     if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else

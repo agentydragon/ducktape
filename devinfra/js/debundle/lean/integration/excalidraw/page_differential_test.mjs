@@ -30,10 +30,17 @@ function run(name, source, deployment) {
         const registrations = [];
         globalThis.window = {addEventListener: (type) => registrations.push({target: 'window', type})};
         if (process.argv[2]) {
-          const {random, now, platform, userAgent} = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          const {random, now, platform, userAgent, clipboard} = JSON.parse(readFileSync(process.argv[2], 'utf8'));
           Object.defineProperty(globalThis, 'navigator', {value: {platform, userAgent}, configurable: true});
           const bytes = new DataView(new ArrayBuffer(8));
           let index = 0;
+          if (clipboard) {
+            if (clipboard.available) navigator.clipboard = Object.fromEntries(
+              ['readText', 'writeText', 'write'].filter(key => clipboard[key]).map(key => [key, () => {}]));
+            if (clipboard.item) window.ClipboardItem = class {};
+            globalThis.HTMLCanvasElement = class {};
+            if (clipboard.toBlob) HTMLCanvasElement.prototype.toBlob = () => {};
+          }
           let clock = 0;
           if (now) Date.now = () => now[clock++];
           Math.random = () => {
@@ -336,10 +343,30 @@ const deployment = {
     { bits: "3fd0000000000000", radix36: "0.9" },
   ],
 };
+for (const available of [false, true]) {
+  const d = {
+    ...deployment,
+    random: [],
+    clipboard: { available, readText: false, writeText: true, write: true, item: true, toBlob: true },
+  };
+  const caps = run(
+    "clipboard-" + available,
+    `
+    const readable = "clipboard" in navigator && "readText" in navigator.clipboard;
+    const writable = "clipboard" in navigator && "writeText" in navigator.clipboard;
+    const files = "clipboard" in navigator && "write" in navigator.clipboard && "ClipboardItem" in window && "toBlob" in HTMLCanvasElement.prototype;
+    window.addEventListener(readable ? "read" : "noRead", () => {});
+    window.addEventListener(writable ? "write" : "noWrite", () => {});
+    window.addEventListener(files ? "files" : "noFiles", () => {});
+  `,
+    d
+  );
+  assertNormalObservations(caps, ["noRead", available ? "write" : "noWrite", available ? "files" : "noFiles"]);
+}
 const clockDeployment = { ...deployment, random: [], now: [1700000000001, 1700000000007] };
 const clock = run(
   "date-now",
-  `window.addEventListener(Date.now() + 6 === Date.now() ? 'clock' : 'wrong');`,
+  `window.addEventListener(Date.now() + 6 === Date.now() ? 'clock' : 'wrong', () => {});`,
   clockDeployment
 );
 assertNormalObservations(clock, ["clock"]);
