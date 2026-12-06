@@ -49,6 +49,11 @@ inductive Pattern where
   | literal (value : Literal)
   /-- An expression subtree containing this decoded string literal. -/
   | containsString (value : String)
+  /-- A resolved anchor and the source binding it must reference. -/
+  | containsBinding (category : Category) (anchor binding : String)
+  /-- A statement-list hole checks the entire list for its resolved anchor,
+  then aligns `inner` with that same list. -/
+  | listContainsBinding (anchor binding : String) (inner : Pattern)
   /-- A compiled `STR_LITERAL_MATCHING_RE` predicate. -/
   | stringRegex (pattern : Debundle.SelectorRegex.Compiled)
   | identifier (role : IdentifierRole) (name : String)
@@ -65,6 +70,12 @@ private partial def containsString (subject : Subject) (expected : String) : Boo
   | .node _ _ _ children => children.any (containsString · expected)
   | _ => false
 
+private partial def containsReference (subject : Subject) (name : String) : Bool :=
+  match subject with
+  | .identifier .reference value => value == name
+  | .node _ _ _ children => children.any (containsReference · name)
+  | _ => false
+
 /-- A match returns the identifier correspondence that survived alignment.
 Unsupported constructs and work-budget exhaustion remain distinct from a
 normal non-match. -/
@@ -75,6 +86,13 @@ partial def matchTree (pattern : Pattern) (subject : Subject)
   | .literal expected, .literal actual => return if expected == actual then some state else none
   | .containsString expected, _ =>
     return if subject.category == .expression && containsString subject expected then some state else none
+  | .containsBinding category anchor binding, _ =>
+    if subject.category != category || !containsReference subject binding then return none
+    return Alpha.reference state anchor binding .alpha
+  | .listContainsBinding anchor binding inner, .node .other _ _ subjects =>
+    if !subjects.any (containsReference · binding) then return none
+    let some state := Alpha.reference state anchor binding .alpha | return none
+    matchTree inner subject mode state
   | .stringRegex regex, .literal (.string value) =>
     return if ← Debundle.SelectorRegex.matchesCompiled regex value then some state else none
   | .identifier role name, .identifier actual value =>

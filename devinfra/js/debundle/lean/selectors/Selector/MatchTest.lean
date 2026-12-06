@@ -37,3 +37,22 @@ def main : IO Unit := do
     "regex predicate accepted a different string"
   check ((matchTree (.stringRegex regex) (.literal (.number "42")) .alpha {}).toOption == some none)
     "regex predicate accepted a non-string literal"
+  let reference := Subject.node .expression "call" [] #[.identifier .reference "actual"]
+  let .ok (some referenced) := matchTree (.containsBinding .expression "Anchor" "actual") reference
+      .alpha { free := ["Anchor"] } | throw (IO.userError "binding predicate missed the reference")
+  check (referenced.seen.lookup "Anchor" == some (some "actual")) "anchor binding not recorded"
+  let declaration := Subject.node .expression "function" [] #[.identifier .binding "actual"]
+  check ((matchTree (.containsBinding .expression "Anchor" "actual") declaration .alpha {}).toOption == some none)
+    "binding predicate counted a declaration as a reference"
+  let list := Subject.node .other "statements" [] #[
+    .node .statement "call" [] #[.identifier .reference "actual"],
+    .node .statement "empty" [] #[]]
+  let rest := Pattern.node .other "statements" [] none none false #[.gap]
+  check (((matchTree (.listContainsBinding "Anchor" "actual" rest) list .alpha {}).toOption.bind id).isSome)
+    "statement-list binding predicate did not inspect the complete list"
+  check ((matchTree (.listContainsBinding "Anchor" "missing" rest) list .alpha {}).toOption == some none)
+    "statement-list binding predicate accepted a missing reference"
+  let fixed := Pattern.node .statement "call" [] none none false #[.item (.identifier .reference "Anchor")]
+  let guarded := Pattern.node .other "statements" [] none none false #[.item fixed, .gap]
+  check (((matchTree (.listContainsBinding "Anchor" "actual" guarded) list .alpha {}).toOption.bind id).isSome)
+    "statement-list predicate did not inspect the pinned part of the list"
