@@ -87,26 +87,40 @@ private def describeUnits (source candidate : Program) (before after : List Link
 matching `Program.evalOrder` and the linked-unit lists. -/
 private def scheduleFailureJson (source candidate : Program) (before after : List LinkedUnit)
     (ids : List Nat) (obligation exactExchange : String) (obligationCode : Option String) : Lean.Json := Id.run do
-  let location (program : Program) (units : List LinkedUnit) (id : Nat) : Lean.Json :=
-    let moduleName := ((program.modules.find? (·.body.any (·.1 == id))).map (·.name)).getD "no module"
-    let position := (units.findIdx? (·.id == id)).map Lean.toJson |>.getD .null
+  let positions (units : List LinkedUnit) : Std.HashMap Nat Nat :=
+    units.zipIdx.foldl (fun index (unit, position) => index.insert unit.id position) {}
+  let modules (program : Program) : Std.HashMap Nat String :=
+    program.modules.foldl (fun index module =>
+      module.body.foldl (fun index (id, _) => index.insert id module.name) index) {}
+  let sourcePositions := positions before
+  let candidatePositions := positions after
+  let sourceModules := modules source
+  let candidateModules := modules candidate
+  let location (moduleIndex : Std.HashMap Nat String) (positionIndex : Std.HashMap Nat Nat) (id : Nat) : Lean.Json :=
+    let moduleName := (moduleIndex[id]?).getD "no module"
+    let position := (positionIndex[id]?).map Lean.toJson |>.getD .null
     Lean.Json.mkObj [("module", .str moduleName), ("position", position)]
   let named := ids.eraseDups.map fun id =>
     Lean.Json.mkObj [
-      ("id", Lean.toJson id), ("source", location source before id),
-      ("candidate", location candidate after id)]
+      ("id", Lean.toJson id), ("source", location sourceModules sourcePositions id),
+      ("candidate", location candidateModules candidatePositions id)]
   let scheduleIds := before.map (·.id)
   let advances := scheduleIds.filter fun id =>
-    match before.findIdx? (·.id == id), after.findIdx? (·.id == id) with
+    match sourcePositions[id]?, candidatePositions[id]? with
     | some sourcePosition, some candidatePosition => candidatePosition < sourcePosition
     | _, _ => false
-  let crossed := scheduleIds.filter fun other => advances.any fun moved =>
-    if moved == other then false else
-      match before.findIdx? (·.id == moved), before.findIdx? (·.id == other),
-          after.findIdx? (·.id == moved), after.findIdx? (·.id == other) with
-      | some sourceMoved, some sourceOther, some candidateMoved, some candidateOther =>
-        sourceOther < sourceMoved && candidateMoved < candidateOther
-      | _, _, _, _ => false
+  let mut crossed := []
+  let mut minLaterAdvancer : Option Nat := none
+  for id in scheduleIds.reverse do
+    match sourcePositions[id]?, candidatePositions[id]? with
+    | some sourcePosition, some candidatePosition =>
+      if let some minCandidatePosition := minLaterAdvancer then
+        if minCandidatePosition < candidatePosition then crossed := id :: crossed
+      if candidatePosition < sourcePosition then
+        minLaterAdvancer := some <| match minLaterAdvancer with
+          | some position => min position candidatePosition
+          | none => candidatePosition
+    | _, _ => pure ()
   let regionUnit? (reason : String) : Option Nat := do
     let rest ← (reason.splitOn "region of unit ")[1]?
     String.ofList (rest.toList.takeWhile Char.isDigit) |>.toNat?
@@ -127,11 +141,11 @@ private def scheduleFailureJson (source candidate : Program) (before after : Lis
     [("obligation", .str obligation), ("exactExchange", .str exactExchange),
      ("namedUnits", .arr (named.toArray)),
      ("movedUnits", .arr ((advances.map fun id => Lean.Json.mkObj [
-       ("id", Lean.toJson id), ("source", location source before id),
-       ("candidate", location candidate after id)]).toArray)),
+       ("id", Lean.toJson id), ("source", location sourceModules sourcePositions id),
+       ("candidate", location candidateModules candidatePositions id)]).toArray)),
      ("crossedUnits", .arr ((crossed.map fun id => Lean.Json.mkObj [
-       ("id", Lean.toJson id), ("source", location source before id),
-       ("candidate", location candidate after id)]).toArray))] ++
+       ("id", Lean.toJson id), ("source", location sourceModules sourcePositions id),
+       ("candidate", location candidateModules candidatePositions id)]).toArray))] ++
     (regionWitness.map fun witness => [("regionWitness", witness)]).getD [] ++
     (obligationCode.map fun code => [("obligationCode", .str code)]).getD []
 
