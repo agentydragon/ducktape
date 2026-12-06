@@ -11,14 +11,16 @@ private def check (condition : Bool) (message : String) : IO Unit := do
 private def parseProgram (source : String) : IO Program :=
   IO.ofExcept (NativeJs.parse source)
 
-private def mkInput (chunk path js : String) (spec : Module) : IO ModuleProgram := do
-  return { chunk, path, spec, program := ← parseProgram js }
+private def moduleSpec (path : String) (spec : Module) : ModuleSpec := { path, spec }
+
+private def mkInput (chunk js : String) (modules : Array ModuleSpec) : IO ChunkProgram := do
+  return { chunk, modules, program := ← parseProgram js }
 
 private def bindingMatch (source localName : String) : SourceMatch :=
   { matchSource := source, bindings := #[.local localName] }
 
-private def onlyChunk (inputs : Array ModuleProgram) : IO ChunkCandidates := do
-  let chunks ← IO.ofExcept (generate inputs)
+private def onlyChunk (input : ChunkProgram) : IO ChunkCandidates := do
+  let chunks ← IO.ofExcept (generate #[input])
   match chunks.toList with
   | [chunk] => pure chunk
   | _ => throw (IO.userError s!"expected exactly one chunk, got {chunks.size}")
@@ -26,10 +28,10 @@ private def onlyChunk (inputs : Array ModuleProgram) : IO ChunkCandidates := do
 def main : IO Unit := do
   -- A one-declarator selector can match one declarator in a merged source
   -- statement, while its row still names the original source-unit ordinal.
-  let splitInput ← mkInput "main" "module" "const first = 1, second = 2;" {
+  let splitInput ← mkInput "main" "const first = 1, second = 2;" #[moduleSpec "module" {
     sourceMatches := #[bindingMatch "const selected = 2;" "selected"]
-  }
-  let splitChunk ← onlyChunk #[splitInput]
+  }]
+  let splitChunk ← onlyChunk splitInput
   let some splitCandidate := splitChunk.entities[0]? |
     throw (IO.userError "split-declarator selector produced no entity")
   check (splitCandidate.entity.rows.size == 1) "split-declarator selector should have one row"
@@ -44,10 +46,10 @@ def main : IO Unit := do
     matchSource := "const left = 1; const right = left;"
     bindings := #[.local "left", .local "right"]
   }
-  let groupedInput ← mkInput "main" "group" "const first = 1; const second = first;" {
+  let groupedInput ← mkInput "main" "const first = 1; const second = first;" #[moduleSpec "group" {
     sourceMatches := #[grouped]
-  }
-  let groupedChunk ← onlyChunk #[groupedInput]
+  }]
+  let groupedChunk ← onlyChunk groupedInput
   let some groupedCandidate := groupedChunk.entities[0]? |
     throw (IO.userError "grouped selector produced no entity")
   check (groupedCandidate.entity.exports.size == 2) "grouped selector should have two exports"
@@ -64,16 +66,16 @@ def main : IO Unit := do
     bindings := #[.local "selected"]
     exact := true
   }
-  let exactInput ← mkInput "main" "exact" "const selected = 1;" {
+  let exactInput ← mkInput "main" "const selected = 1;" #[moduleSpec "exact" {
     sourceMatches := #[exactMatch]
-  }
-  let exactChunk ← onlyChunk #[exactInput]
+  }]
+  let exactChunk ← onlyChunk exactInput
   check (exactChunk.entities[0]!.entity.rows[0]!.places[0]!.binding == some "selected")
     "exact-mode target should resolve its literal declared name"
-  let exactMissInput ← mkInput "main" "exact" "const renamed = 1;" {
+  let exactMissInput ← mkInput "main" "const renamed = 1;" #[moduleSpec "exact" {
     sourceMatches := #[exactMatch]
-  }
-  let exactMissChunk ← onlyChunk #[exactMissInput]
+  }]
+  let exactMissChunk ← onlyChunk exactMissInput
   check exactMissChunk.entities[0]!.entity.rows.isEmpty
     "exact-mode selector should not alpha-match a renamed declaration"
 
@@ -89,9 +91,11 @@ def main : IO Unit := do
     sourceMatches := #[bindingMatch "const result = wrap(selected);" "result"]
   }
   let program := "const selected = 1; const result = wrap(selected);"
-  let sourceModuleInput ← mkInput "main" "a" program sourceModule
-  let consumerInput ← mkInput "main" "b" program consumerModule
-  let referenceChunk ← onlyChunk #[consumerInput, sourceModuleInput]
+  let referenceInput ← mkInput "main" program #[
+    moduleSpec "b" consumerModule,
+    moduleSpec "a" sourceModule
+  ]
+  let referenceChunk ← onlyChunk referenceInput
   check (referenceChunk.entities.size == 2) "both source-match entities should be retained"
   let some reference := referenceChunk.entities[1]!.entity.references.find? (·.name == "selected") |
     throw (IO.userError "consumer candidate omitted `selected` reference")
@@ -106,10 +110,10 @@ def main : IO Unit := do
   -- Top-level sequence enumeration must retain all claim sites so the later
   -- ambiguity decision sees both units.
   let claim : SourceMatch := { matchSource := "initialize();", claimStatement := true, exact := true }
-  let claimInput ← mkInput "main" "claims" "initialize(); initialize();" {
+  let claimInput ← mkInput "main" "initialize(); initialize();" #[moduleSpec "claims" {
     sourceMatches := #[claim]
-  }
-  let claimChunk ← onlyChunk #[claimInput]
+  }]
+  let claimChunk ← onlyChunk claimInput
   let claimCandidate := claimChunk.entities[0]!
   check (claimCandidate.entity.rows.size == 2) "claim selector should retain both top-level alignments"
   let narrowed := Selector.Resolution.narrow claimCandidate.entity
@@ -119,10 +123,10 @@ def main : IO Unit := do
   | _ => throw (IO.userError "two matching claim sites should remain ambiguous")
 
   -- Guard anchors cannot be guessed from arbitrary subject identifiers.
-  let guardedInput ← mkInput "main" "guarded" "const selected = 1;" {
+  let guardedInput ← mkInput "main" "const selected = 1;" #[moduleSpec "guarded" {
     sourceMatches := #[bindingMatch
       "const result = AST_CONTAINS_BINDING(selected);" "result"]
-  }
+  }]
   match generate #[guardedInput] with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "an unresolved binding guard must fail closed before producing candidate rows")

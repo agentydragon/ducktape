@@ -67,11 +67,18 @@ structure PinnedMember where
   place : Option Selector.Resolution.Place
   deriving Repr, Inhabited
 
-structure ModuleProgram where
-  chunk : String
+structure ModuleSpec where
   path : String
   spec : Module
+  deriving Inhabited
+
+/-- One parsed source program per chunk, shared by every logical module in it.
+Keeping the AST at this level makes it impossible for module inputs to silently
+disagree about the source being matched. -/
+structure ChunkProgram where
+  chunk : String
   program : Program
+  modules : Array ModuleSpec
   sourceSha256 : Option String := none
   importOrder : Array String := #[]
   deriving Inhabited
@@ -327,7 +334,7 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
         alignment.state targetPatternIndex rows
   return rows
 
-private def makeDraft (context : SourceContext) (module : ModuleProgram)
+private def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
     (selectorIndex : Nat) (sourceMatch : SourceMatch) (budget : Nat) : Except String (Option Draft) := do
   if sourceMatch.claimStatement && !sourceMatch.bindings.isEmpty then
     throw s!"{module.path}: source_matches[{selectorIndex}] claim has bindings"
@@ -357,11 +364,11 @@ private def makeDraft (context : SourceContext) (module : ModuleProgram)
   let mode := if sourceMatch.exact then .exact else .alpha
   let rows ← makeRows context template targets freeNames parts mode budget sourceMatch.claimStatement
   let targets := if sourceMatch.claimStatement then
-    #[{ exportName := String.singleton '\u0000' ++ s!"claim:{module.chunk}:{module.path}:{selectorIndex}", binding := none }]
+    #[{ exportName := String.singleton '\u0000' ++ s!"claim:{chunk}:{module.path}:{selectorIndex}", binding := none }]
   else targets
   let kind := if sourceMatch.claimStatement then .claimStatement else .sourceMatch
   let identity : Identity := {
-    chunk := module.chunk
+    chunk
     modulePath := module.path
     kind
     selectorIndex
@@ -409,7 +416,8 @@ private def importPinPlace (context : SourceContext) (program : Program) (name :
     unitOrdinal := unitOrdinal + pieces.size
   none
 
-private def pinCandidates (context : SourceContext) (module : ModuleProgram) : Except String (Array PinnedMember) := do
+private def pinCandidates (chunk : String) (context : SourceContext) (program : Program)
+    (module : ModuleSpec) : Except String (Array PinnedMember) := do
   let mut pins := #[]
   for (member, memberIndex) in module.spec.members.zipIdx do
     let binding := member.binding
@@ -418,10 +426,10 @@ private def pinCandidates (context : SourceContext) (module : ModuleProgram) : E
       | some _ => false
     unless kindOk do throw s!"{module.path}: members[{memberIndex}] has unsupported binding kind {binding.kind.getD ""}"
     let place := if binding.kind == some "import_specifier" then
-      importPinPlace context module.program binding.name
+      importPinPlace context program binding.name
     else pinPlace context binding.name binding.kind
     pins := pins.push {
-      chunk := module.chunk
+      chunk
       modulePath := module.path
       memberIndex
       exportName := member.name.getD binding.name
@@ -449,18 +457,15 @@ private def generatedExports (drafts : Array Draft) (pins : Array PinnedMember) 
     }
   return result
 
-private def classifyReferences (drafts : Array Draft) (pins : Array PinnedMember)
-    (exports : Array Selector.Resolution.Export) (contexts : Array SourceContext)
-    (chunks : Array ModuleProgram) : Array Candidate := Id.run do
+private def classifyReferences (drafts : Array Draft)
+    (exports : Array Selector.Resolution.Export) (context : SourceContext) : Array Candidate := Id.run do
   let mut result := #[]
   for (draft, entityIndex) in drafts.zipIdx do
-    let moduleIndex := chunks.findIdx? fun input => input.path == draft.identity.modulePath
-    let context := moduleIndex.bind (contexts[·]?)
     let mut references := #[]
     let mut globals := #[]
     let mut ambiguous := #[]
     for name in draft.freeNames do
-      let shadowed := context.map (fun c => c.index.shadowed.toArray) |>.getD #[]
+      let shadowed := context.index.shadowed.toArray
       match Selector.Resolution.classify name draft.identity.modulePath exports Selector.Globals.names shadowed with
       | .reference entry =>
         match entry.referent with
@@ -479,55 +484,47 @@ private def classifyReferences (drafts : Array Draft) (pins : Array PinnedMember
     result := result.push { identity := draft.identity, entity, ambiguousReferences := ambiguous }
   return result
 
-private def generateChunk (chunk : String) (inputs : Array ModuleProgram)
-    (budget : Nat) : Except String ChunkCandidates := do
-  let some first := inputs[0]? | throw s!"chunk {chunk} has no modules"
-  for input in inputs do
-    unless input.chunk == chunk do throw "internal candidate chunk mismatch"
-    unless input.program.body == first.program.body do
-      throw s!"chunk {chunk} inputs do not share one source program"
-    unless input.sourceSha256 == first.sourceSha256 do
-      throw s!"chunk {chunk} inputs disagree on sourceSha256"
-    unless input.importOrder == first.importOrder do
-      throw s!"chunk {chunk} inputs disagree on importOrder"
-  let context ← sourceContext first.program
-  let mut contexts := #[]
+private def generateChunk (input : ChunkProgram) (budget : Nat) : Except String ChunkCandidates := do
+  if input.modules.isEmpty then throw s!"chunk {input.chunk} has no modules"
+  for (module, index) in input.modules.zipIdx do
+    if input.modules.take index |>.any (·.path == module.path) then
+      throw s!"chunk {input.chunk} repeats logical module path {module.path}"
+  let context ← sourceContext input.program
   let mut drafts := #[]
   let mut pins := #[]
-  for input in inputs do
-    contexts := contexts.push context
-    pins := pins ++ (← pinCandidates context input)
-    for (sourceMatch, selectorIndex) in input.spec.sourceMatches.zipIdx do
-      match ← makeDraft context input selectorIndex sourceMatch budget with
+  for module in input.modules do
+    pins := pins ++ (← pinCandidates input.chunk context input.program module)
+    for (sourceMatch, selectorIndex) in module.spec.sourceMatches.zipIdx do
+      match ← makeDraft input.chunk context module selectorIndex sourceMatch budget with
       | some draft => drafts := drafts.push draft
       | none => pure ()
   let exports := generatedExports drafts pins
-  let entities := classifyReferences drafts pins exports contexts inputs
-  let modules := inputs.map fun input => {
-    path := input.path
-    imports := input.spec.imports
-    annotations := input.spec.annotations
-    comment := input.spec.comment
-    note := input.spec.note
+  let entities := classifyReferences drafts exports context
+  let modules := input.modules.map fun module => {
+    path := module.path
+    imports := module.spec.imports
+    annotations := module.spec.annotations
+    comment := module.spec.comment
+    note := module.spec.note
   }
   return {
-    chunk
+    chunk := input.chunk
     sourceIndex := context.index
     entities
     pins
-    sourceSha256 := first.sourceSha256
-    importOrder := first.importOrder
+    sourceSha256 := input.sourceSha256
+    importOrder := input.importOrder
     modules
   }
 
-/-- Build candidate rows grouped by source chunk. Callers provide one original
-unsplit program per chunk (repeated in that chunk's module inputs); alignment
-positions and source-unit ordinals therefore share the same AST. -/
-def generate (inputs : Array ModuleProgram) (budget := 100000) : Except String (Array ChunkCandidates) := do
-  let chunks := stableUnique (inputs.map (·.chunk))
-  chunks.mapM fun chunk => do
-    let sameChunk := inputs.filter (·.chunk == chunk)
-    let sorted := sameChunk.toList.mergeSort fun a b => a.path ≤ b.path
-    generateChunk chunk sorted.toArray budget
+/-- Build candidate rows for each chunk. Each input owns one original parsed
+program and all logical module specs that refer to that source. -/
+def generate (inputs : Array ChunkProgram) (budget := 100000) : Except String (Array ChunkCandidates) := do
+  for (input, index) in inputs.zipIdx do
+    if inputs.take index |>.any (·.chunk == input.chunk) then
+      throw s!"duplicate chunk program {input.chunk}"
+  inputs.mapM fun input => do
+    let sorted := input.modules.toList.mergeSort fun a b => a.path ≤ b.path
+    generateChunk { input with modules := sorted.toArray } budget
 
 end EsmSplit.Approaches.Operations.SelectorCandidates
