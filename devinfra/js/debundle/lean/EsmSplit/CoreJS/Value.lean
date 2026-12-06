@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Number
-public import EsmSplit.CoreJS.Syntax
+public import EsmSplit.CoreJS.RegExp
 
 @[expose] public section
 
@@ -1029,6 +1029,29 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
+/-- Validate the source and flags before allocating the instance. This supports the
+flagless anchored classes used by the model and source-safe BMP classes with `g`. -/
+def regexpConstructorData (args : List Val) : Except String RegExpData := do
+  let (input, flags) ← match args with
+    | [.str input] => pure (input, "")
+    | [.str input, .str rawFlags] => do
+      let some flags := rawFlags.toString? | throw "ill-formed RegExp flags"
+      pure (input, flags)
+    | _ => throw "RegExp constructor requires a primitive source string and optional flags string"
+  let some source := input.toString? | throw "ill-formed RegExp source"
+  let supported ← match flags with
+    | "" => pure ((AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source)
+    | "g" => pure (isSourceSafeBMPClass source)
+    | _ => throw "unsupported RegExp constructor flags"
+  unless supported do throw "unsupported or invalid RegExp constructor pattern"
+  return ⟨source, flags⟩
+
+/-- Allocate a RegExp only after its supported constructor arguments pass validation. -/
+def constructRegExp (args : List Val) : M W Val := do
+  match regexpConstructorData args with
+  | .error why => unknown why
+  | .ok data => .obj <$> alloc (regexpObject data)
+
 /-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
 made, a host value, or an engine error. -/
 def hostConstructed (name : String) : Val → M W Val
@@ -1160,6 +1183,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Symbol.for" then symbolFor (args.headD .undef)
   else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
   else if name == "intrinsic.Array" then constructArray args
+  else if name == "intrinsic.RegExp" then constructRegExp args
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
@@ -1176,6 +1200,7 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
   name == "%ThrowTypeError%" || name == "intrinsic.Symbol" ||
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     name == "intrinsic.Array" ||
+    name == "intrinsic.RegExp" ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
       !(this matches .host _)) ||
     (worldArgs name this args).isSome
@@ -1483,6 +1508,8 @@ properties are fixed; a different new target goes to the world. -/
 def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
   if name == "intrinsic.Array" && newTarget == .host "intrinsic.Array" then
     constructArray args
+  else if name == "intrinsic.RegExp" && newTarget == .host "intrinsic.RegExp" then
+    constructRegExp args
   else
     match CollectionKind.ofIdentity? name, newTarget, args with
     | some k, .host target, [] =>

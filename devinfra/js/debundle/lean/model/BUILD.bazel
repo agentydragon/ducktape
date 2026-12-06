@@ -75,6 +75,19 @@ js_test(
 )
 
 test_runner(
+    name = "regexp_constructor_test_runner",
+    src = "RegExpConstructorTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "regexp_constructor_differential_test",
+    data = [":regexp_constructor_test_runner"],
+    entry_point = "regexp_constructor_differential_test.mjs",
+    env = {"REGEXP_CONSTRUCTOR_TEST": "$(rootpath :regexp_constructor_test_runner)"},
+)
+
+test_runner(
     name = "host_in_test_runner",
     src = "HostInTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],

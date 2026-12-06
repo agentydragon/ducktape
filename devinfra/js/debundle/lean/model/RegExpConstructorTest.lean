@@ -1,0 +1,57 @@
+import EsmSplit.CoreJS.Eval
+
+open CoreJS
+
+private def regexpConstructor : Val := .host "intrinsic.RegExp"
+
+private def observe (regexp : Val) : M World.probe (List Val) := do
+  let call := callFn 30
+  let source ← getProp call regexp (.str "source")
+  let flags ← getProp call regexp (.str "flags")
+  let hasIndices ← getProp call regexp (.str "hasIndices")
+  let global ← getProp call regexp (.str "global")
+  let ignoreCase ← getProp call regexp (.str "ignoreCase")
+  let multiline ← getProp call regexp (.str "multiline")
+  let dotAll ← getProp call regexp (.str "dotAll")
+  let unicode ← getProp call regexp (.str "unicode")
+  let unicodeSets ← getProp call regexp (.str "unicodeSets")
+  let sticky ← getProp call regexp (.str "sticky")
+  let lastIndex ← getProp call regexp (.str "lastIndex")
+  pure
+    [source, flags, hasIndices, global, ignoreCase, multiline, dotAll, unicode, unicodeSets, sticky,
+      lastIndex]
+
+private def scenario : M World.probe (List Val) := do
+  let combiningMarks ← callFn 30 regexpConstructor .undef
+    [.str "[\\u0300-\\u036f\\ufe20-\\ufe2f\\u20d0-\\u20ff]", .str "g"]
+  let alternateRange ← construct 30 regexpConstructor [.str "[a-z]", .str "g"]
+  let anchoredSequence ← callFn 30 regexpConstructor .undef [.str "^[A-Z][a-z]*$"]
+  return (← observe combiningMarks) ++ (← observe alternateRange) ++ (← observe anchoredSequence)
+
+private def render : Val → String
+  | .str value => value.toString?.getD "ill-formed string"
+  | .bool value => toString value
+  | .num value => Num.toString value
+  | _ => "unexpected"
+
+private def outcomeKind (computation : M World.probe Val) : String :=
+  match computation (initialState World.probe 1 []) with
+  | .ok _ _ => "ok"
+  | .throw _ _ => "throw"
+  | .unknown _ _ => "unknown"
+  | .fuel => "fuel"
+  | .violated _ => "violated"
+
+def main : IO Unit := do
+  let state := { initialState World.probe 1 [] with region := 1 }
+  match scenario state with
+  | .ok values _ =>
+    let refused :=
+      [outcomeKind (callFn 30 regexpConstructor .undef [.str "[\\u036f-\\u0300]", .str "g"]),
+        outcomeKind (construct 30 regexpConstructor [.str "[\\u0300-\\u036f", .str "g"]),
+        outcomeKind (construct 30 regexpConstructor [.str "[a-z]", .str "gi"])]
+    IO.println (String.intercalate "\n" ((values.map render) ++ refused))
+  | .throw _ _ => throw (IO.userError "RegExp observations unexpectedly threw")
+  | .unknown why _ => throw (IO.userError why.message)
+  | .fuel => throw (IO.userError "RegExp observations exhausted fuel")
+  | .violated _ => throw (IO.userError "RegExp observations violated a promise")

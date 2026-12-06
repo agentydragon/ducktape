@@ -208,11 +208,12 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           evalFields_reachFrame_step away env ha (fun e => prev.expr cells env e safe)
             (fun fs => prev.fields cells env a fs safe ha) fs
       · intro cells
-        exact callFn_reachFrame_of_steps away (intrinsic _) (intrinsic _) object convo (runBody cells)
+        exact callFn_reachFrame_of_steps away (intrinsic _) (intrinsic _) regexpRoot object convo
+          (runBody cells)
       · intro cells
         exact
           constructTarget_reachFrame_of_steps away (intrinsic _) objectRoot (fun _ => intrinsic _)
-            (intrinsic _)
+            (intrinsic _) regexpRoot
             (allocate cells)
             (prev.call cells).getter convo (prev.fields cells) (enterCall cells) (prev.stmts cells)
             (prev.args cells) (prev.construct cells)
