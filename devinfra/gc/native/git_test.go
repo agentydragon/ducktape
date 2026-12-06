@@ -742,33 +742,22 @@ func TestGitCleanupRemovesReadyWorktreeWhileBatchAncestryIsBlocked(t *testing.T)
 	mainTip := fixtureGit(t, root, "rev-parse", "HEAD")
 
 	bin := canonicalTemp(t)
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
 	// Leave the batch blocked until cleanup cancels it. Delay the ready
 	// checkout's status until the batch has started to pin the ordering.
-	wrapper := filepath.Join(bin, "git")
-	writeFixture(t, wrapper, []byte(`#!/bin/sh
+	installGitWrapper(t, bin, `
 if [ "$3" = rev-list ] && [ "$#" = 4 ] && [ "$4" = "$GC_MAIN_TIP" ]; then
     : > "$GC_BATCH_DIR/started"
     read -r line < "$GC_BATCH_DIR/blocked"
 elif [ "$3" = status ] && [ "$2" = "$GC_READY_WORKTREE" ]; then
     while [ ! -f "$GC_BATCH_DIR/started" ]; do sleep 0.02; done
 fi
-exec "$GC_REAL_GIT" "$@"
-`))
-	if err := os.Chmod(wrapper, 0o700); err != nil {
-		t.Fatal(err)
-	}
+`)
 	if err := unix.Mkfifo(filepath.Join(bin, "blocked"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GC_REAL_GIT", git)
 	t.Setenv("GC_MAIN_TIP", mainTip)
 	t.Setenv("GC_BATCH_DIR", bin)
 	t.Setenv("GC_READY_WORKTREE", landed)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	events := startGitCleanup(ctx, gitPlan{
