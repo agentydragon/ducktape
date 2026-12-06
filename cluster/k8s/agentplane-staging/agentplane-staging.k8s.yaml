@@ -14915,51 +14915,30 @@ spec:
     rules:
       - credentialRef:
           name: gaffer-private-contribute
-        hosts:
-          - github.com
-        methods:
-          - GET
-        paths:
-          - /agentydragon/gaffer-private.git/info/refs
-        type: egress
+        gitSmartHttp:
+          fetch: true
+          push:
+            - operations:
+                - create
+                - forcePush
+              refs: refs/heads/agent/*
+          repositoryUrl: https://github.com/agentydragon/gaffer-private.git
+        type: gitSmartHttp
       - credentialRef:
           name: gaffer-private-contribute
-        hosts:
-          - github.com
-        methods:
-          - POST
-        paths:
-          - /agentydragon/gaffer-private.git/git-upload-pack
-          - /agentydragon/gaffer-private.git/git-receive-pack
-        type: egress
-      - credentialRef:
-          name: gaffer-private-contribute
-        hosts:
-          - api.github.com
-        methods:
-          - GET
-        paths:
-          - /repos/agentydragon/gaffer-private/pulls
-          - /repos/agentydragon/gaffer-private/pulls/*
-        type: egress
-      - credentialRef:
-          name: gaffer-private-contribute
-        hosts:
-          - api.github.com
-        methods:
-          - POST
-        paths:
-          - /repos/agentydragon/gaffer-private/pulls
-        type: egress
-      - credentialRef:
-          name: gaffer-private-contribute
-        hosts:
-          - api.github.com
-        methods:
-          - PATCH
-        paths:
-          - /repos/agentydragon/gaffer-private/pulls/*
-        type: egress
+        githubApi:
+          credentialPrincipalId: "281469510"
+          pullRequests:
+            close:
+              author: credentialPrincipal
+            create:
+              headRefs:
+                - refs/heads/agent/*
+            edit:
+              author: credentialPrincipal
+            read: true
+          repository: agentydragon/gaffer-private
+        type: githubApi
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

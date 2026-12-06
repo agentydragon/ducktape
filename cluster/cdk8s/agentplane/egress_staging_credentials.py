@@ -23,7 +23,18 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProvider,
     PolicySetSpecForProviderRules,
     PolicySetSpecForProviderRulesCredentialRef,
+    PolicySetSpecForProviderRulesGithubApi,
+    PolicySetSpecForProviderRulesGithubApiPullRequests,
+    PolicySetSpecForProviderRulesGithubApiPullRequestsClose,
+    PolicySetSpecForProviderRulesGithubApiPullRequestsCloseAuthor,
+    PolicySetSpecForProviderRulesGithubApiPullRequestsCreate,
+    PolicySetSpecForProviderRulesGithubApiPullRequestsEdit,
+    PolicySetSpecForProviderRulesGithubApiPullRequestsEditAuthor,
+    PolicySetSpecForProviderRulesGitSmartHttp,
+    PolicySetSpecForProviderRulesGitSmartHttpPush,
+    PolicySetSpecForProviderRulesGitSmartHttpPushOperations,
     PolicySetSpecForProviderRulesMethods,
+    PolicySetSpecForProviderRulesType,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
@@ -245,12 +256,9 @@ def _present(
 
 
 def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
-    # The deployed proxy scope enforces allowed refs and PR authorship. The ordinary egress paths
-    # below only admit the exact protocol endpoints; they must not be bound before that scope runs.
     name = GAFFER_CONTRIBUTE_POLICY
-    git = "/agentydragon/gaffer-private.git"
-    pulls = "/repos/agentydragon/gaffer-private/pulls"
-    methods = PolicySetSpecForProviderRulesMethods
+    credential = PolicySetSpecForProviderRulesCredentialRef(name=name)
+    agent_refs = "refs/heads/agent/*"
     EgressCredential(
         scope,
         f"egresscredential-{name}",
@@ -268,16 +276,41 @@ def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
                 rules=[
-                    _rule(name, "github.com", method=methods.GET, paths=[f"{git}/info/refs"]),
-                    _rule(
-                        name,
-                        "github.com",
-                        method=methods.POST,
-                        paths=[f"{git}/git-upload-pack", f"{git}/git-receive-pack"],
+                    PolicySetSpecForProviderRules(
+                        type=PolicySetSpecForProviderRulesType.GIT_SMART_HTTP,
+                        credential_ref=credential,
+                        git_smart_http=PolicySetSpecForProviderRulesGitSmartHttp(
+                            repository_url="https://github.com/agentydragon/gaffer-private.git",
+                            fetch=True,
+                            push=[
+                                PolicySetSpecForProviderRulesGitSmartHttpPush(
+                                    refs=agent_refs,
+                                    operations=[
+                                        PolicySetSpecForProviderRulesGitSmartHttpPushOperations.CREATE,
+                                        PolicySetSpecForProviderRulesGitSmartHttpPushOperations.FORCE_PUSH,
+                                    ],
+                                )
+                            ],
+                        ),
                     ),
-                    _rule(name, "api.github.com", method=methods.GET, paths=[pulls, f"{pulls}/*"]),
-                    _rule(name, "api.github.com", method=methods.POST, paths=[pulls]),
-                    _rule(name, "api.github.com", method=methods.PATCH, paths=[f"{pulls}/*"]),
+                    PolicySetSpecForProviderRules(
+                        type=PolicySetSpecForProviderRulesType.GITHUB_API,
+                        credential_ref=credential,
+                        github_api=PolicySetSpecForProviderRulesGithubApi(
+                            repository="agentydragon/gaffer-private",
+                            credential_principal_id="281469510",  # ducktape-automation[bot] user ID, not App ID.
+                            pull_requests=PolicySetSpecForProviderRulesGithubApiPullRequests(
+                                read=True,
+                                create=PolicySetSpecForProviderRulesGithubApiPullRequestsCreate(head_refs=[agent_refs]),
+                                edit=PolicySetSpecForProviderRulesGithubApiPullRequestsEdit(
+                                    author=PolicySetSpecForProviderRulesGithubApiPullRequestsEditAuthor.CREDENTIAL_PRINCIPAL
+                                ),
+                                close=PolicySetSpecForProviderRulesGithubApiPullRequestsClose(
+                                    author=PolicySetSpecForProviderRulesGithubApiPullRequestsCloseAuthor.CREDENTIAL_PRINCIPAL
+                                ),
+                            ),
+                        ),
+                    ),
                 ]
             )
         ),
