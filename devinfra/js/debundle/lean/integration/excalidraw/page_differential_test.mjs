@@ -120,9 +120,11 @@ const concat = run(
   const receiver = [, "kept", ,];
   const atom = ["not spread"];
   atom[Symbol.isConcatSpreadable] = false;
-  const proto = {get 1() { trace += "C"; return "inherited"; }};
-  Object.defineProperty(proto, Symbol.isConcatSpreadable, {get() { trace += "A"; return 1; }});
-  const source = {__proto__: proto, get length() { trace += "B"; return 3; }, 0: undefined};
+  class Spreadable {
+    get [Symbol.isConcatSpreadable]() { trace += "A"; return 1; }
+    get "1"() { trace += "C"; return "inherited"; }
+  }
+  const source = {__proto__: Spreadable.prototype, get length() { trace += "B"; return 3; }, 0: undefined};
   const result = receiver.concat(atom, source, null);
   if (result.length === 8 && !(0 in result) && result[1] === "kept" && !(2 in result) &&
       result[3] === atom && (4 in result) && result[4] === undefined && result[5] === "inherited" &&
@@ -133,7 +135,8 @@ const concat = run(
   if (same !== receiver && same.length === 3 && !(0 in same) && same[1] === "kept" && !(2 in same)) {
     window.addEventListener("fresh receiver copy", () => {});
   }
-  const abrupt = Object.defineProperty({}, Symbol.isConcatSpreadable, {get() { throw "concat hook"; }});
+  class Abrupt { get [Symbol.isConcatSpreadable]() { throw "concat hook"; } }
+  const abrupt = {__proto__: Abrupt.prototype};
   try { [].concat(abrupt); } catch (caught) { window.addEventListener(caught, () => {}); }
 `
 );
