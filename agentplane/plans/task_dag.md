@@ -1243,8 +1243,8 @@ capability constraint of that harness, not a universal Session attachment requir
 Session identity, durable harness stores, running hosts, placement and execution attachments distinct.
 The landed [SessionSpec placement contract](../session_dispatcher/dispatcher/SPEC.md#session-binding)
 makes the owner variant explicit: `environment_hosted` carries the exact native environment and
-harness, and `central_sampler_v1` carries one exact required executor environment. #14314 retains
-the Dispatcher Session row when that required Environment is deleted, but central V1 still has no
+harness, and `central_sampler_v1` carries one exact required executor environment. The Dispatcher
+retains the Session row when that required Environment is deleted, but central V1 still has no
 optional attachments, environment-free admission or alternate executor. The principal and
 harness-store contracts remain unresolved.
 The [Dispatcher outcome contract](../session_dispatcher/dispatcher/SPEC.md#opening-outcomes-and-dependent-commands)
@@ -1830,7 +1830,8 @@ flowchart LR
 
 ### `PC_KUBERNETES_POLICY_SET` — public-coder's Kubernetes access as one role set
 
-**Unscheduled; operator, 2026-10-12 PDT: wants it eventually.** The grant and role-set reconciler landed in #15076. Move
+**Unscheduled; operator, 2026-10-12 PDT: wants it eventually.** The grant and role-set reconciler
+is in place ([Policy Controller accounts](../policy_controller/internal/controller/accounts.go)). Move
 public-coder-agent's whole set of RoleBindings and ClusterRoleBindings (logs, pods, node and
 cluster-metadata reads, VolSync status and the rest, in `cluster/cdk8s/public_coder/app.py` and its
 entries in `cluster/cdk8s/agent_access_profiles.py`) into one `KubernetesRoleSet` with a Flux-owned
@@ -1867,7 +1868,8 @@ Kubernetes access beyond the caller's own account is the identity plan's mechani
 
 ### `MANAGED_SA_RBAC` — grants for accounts without a Sandbox
 
-**Blocked on the caller review** (the grant reconciler landed in #15076). The claude.ai caller's Kubernetes access
+**Blocked on the caller review** (the Policy Controller already reconciles account grants and
+managed ServiceAccounts). The claude.ai caller's Kubernetes access
 becomes a Flux-owned `ServiceAccountGrant` on its ServiceAccount, referencing the
 `KubernetesRoleSet`s `CLAUDE_AI_SA` approves, replacing its remaining static per-namespace grants
 in `agent_access_profiles.py` (`STATIC_GRANTS["claude-ai"]`; the acceptance-testing RBAC already
@@ -3172,7 +3174,7 @@ principal here would undo the completed workload cutover. Whether the named Iden
 read or send to a central Session without an Environment; Dispatcher logical admission and owner materialization when no
 executor exists; whether optional zero-to-many attachments ship in this cutover or later; notification
 subscription, pending inbox and authorized wake behavior without an attachment; and the remaining
-inbox and History behavior when an Environment is deleted. PR #14314 already retains the Dispatcher
+inbox and History behavior when an Environment is deleted. The Dispatcher already retains the
 Session record and exact required-environment placement for current central V1; it does not provide
 an alternate executor or environment-free admission. Coordinate notification semantics with
 `CENTRAL_SESSION_NOTIFICATIONS` and attachment implementation with `SESSION_ENV_ATTACHMENTS`.
@@ -3235,7 +3237,7 @@ work, not a prerequisite for the initial zero-Environment Session path or attach
 
 **Blocked on `SESSION_AND_INBOX_LIFETIME`; an independent-principal implementation also needs
 `SESSION_IDENTITY_CONTRACT`.** Dispatcher Session retention after required-Environment deletion is
-implemented in #14314. Implement the remaining operator access after account disappearance and
+in place ([Deletion admission fence](../session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Implement the remaining operator access after account disappearance and
 coordinated inbox, History and receipt behavior at their authoritative owners. Do not silently delete
 authored or unread data, invent automatic reattachment or equate app archive with Session deletion.
 If explicit deletion disposes of command receipts, implement the reviewed retention and bounded
@@ -3740,9 +3742,8 @@ verify reconciliation finishes.
 
 ### `IDENTITY_DB_CUTOVER` — verify Identity consumers on staging
 
-The database flip landed in [#21106](https://github.com/agentydragon/ducktape/pull/21106).
-[#21211](https://github.com/agentydragon/ducktape/pull/21211) reports the replacement declarations
-Ready and Synced. Use existing evidence where available for the remaining consumer checks:
+Identities serve from the PostgreSQL record store; the replacement GitOps declarations reported
+Ready and Synced after the cutover ([#21211](https://github.com/agentydragon/ducktape/pull/21211)). Use existing evidence where available for the remaining consumer checks:
 
 - Verify that the `claude-ai` Connection is bound to the post-cutover UID.
 - Check that `claude-ai` and `haku-agent` Sandboxes receive working credentials for their new
@@ -4097,8 +4098,8 @@ completed Sandbox workload cutover.
 Without a `bind_session` grant Dispatcher refuses an Identity caller at
 `CreateSession` (`PermissionDenied`); privileged platform components retain their creation path,
 and an Identity can read, steer, interrupt and cancel its own Identity-recorded Sessions. Build on the existing
-[delegated authorization](../docs/delegated_authorization.md) contract and the messaging path that
-landed in #15437 and #15438. The Sandbox launch Identity sequence is settled in the identity plan
+[delegated authorization](../docs/delegated_authorization.md) contract and the
+messaging path for same-Identity sends and sender-attribution wakeups. The Sandbox launch Identity sequence is settled in the identity plan
 and does not determine the child-Session design. The environment rule's `bind_session` operation
 covers the target relation for native and central `CreateSession`;
 parent authorization and environment-free Session creation remain separate designs. Coordinate the
