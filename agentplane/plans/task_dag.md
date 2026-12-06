@@ -4102,7 +4102,9 @@ landed in #15437 and #15438. The Sandbox launch Identity sequence is settled in 
 and does not determine the child-Session design. The environment rule's `bind_session` operation
 covers the target relation for native and central `CreateSession`;
 parent authorization and environment-free Session creation remain separate designs. Coordinate the
-separate environment-free creation design with `CENTRAL_SESSION_CREATION_CONTRACT`. **Exit:** a reviewed child-Session authority and delegation design
+separate environment-free creation design with `CENTRAL_SESSION_CREATION_CONTRACT`. Expose configured
+central model choices to the caller; Environment discovery currently lists only native choices.
+**Exit:** a reviewed child-Session authority and delegation design
 with its implementation slices.
 
 ### `SESSION_IDENTITY_AUTHZ` — finish cross-Identity inbox send targeting
