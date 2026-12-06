@@ -8,6 +8,25 @@ lean_library(
     srcs = ["Selector/Resolution.lean"],
 )
 
+lean_library(
+    name = "export",
+    srcs = ["Selector/Export.lean"],
+    deps = [
+        ":resolution",
+        ":source",
+    ],
+)
+
+executable_test(
+    name = "export_test",
+    src = "Selector/ExportTest.lean",
+    deps = [
+        ":export",
+        ":resolution",
+        ":source",
+    ],
+)
+
 executable_test(
     name = "resolution_test",
     src = "Selector/ResolutionTest.lean",
