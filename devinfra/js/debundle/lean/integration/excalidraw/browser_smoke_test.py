@@ -139,6 +139,11 @@ async def smoke(
                 let nowOverran = false;
                 let recording = true;
                 const scheduler = [];
+                const calls = [];
+                const recordScheduler = event => {
+                    calls.push(Array.isArray(event) ? event[1] : event);
+                    scheduler.push(event);
+                };
                 const ports = new WeakMap();
                 const restore = [];
                 // Observe the native operations without probing ports or running a queued callback early.
@@ -171,42 +176,43 @@ async def smoke(
                 }});
                 wrap(HTMLCanvasElement.prototype, 'getContext', 'value', {apply(target, canvas, args) {
                     const result = apply(target, canvas, args);
+                    calls.push('getContext');
                     contexts.push({canvas: canvases.indexOf(canvas), kind: args[0],
                         filter: result !== null && 'filter' in result});
                     return result;
                 }});
                 wrap(globalThis, 'MessageChannel', 'value', {construct(target, args, newTarget) {
                     const channel = Reflect.construct(target, args, newTarget);
-                    scheduler.push('MessageChannel');
+                    recordScheduler('MessageChannel');
                     return channel;
                 }});
                 for (const key of ['port1', 'port2']) {
                     wrap(MessageChannel.prototype, key, 'get', {apply(target, receiver, args) {
                         const port = Reflect.apply(target, receiver, args);
                         ports.set(port, key);
-                        scheduler.push(key);
+                        recordScheduler(key);
                         return port;
                     }});
                 }
                 wrap(MessagePort.prototype, 'onmessage', 'set', {apply(target, port, args) {
                     const result = Reflect.apply(target, port, args);
-                    scheduler.push([ports.get(port), 'onmessage', typeof args[0]]);
+                    recordScheduler([ports.get(port), 'onmessage', typeof args[0]]);
                     return result;
                 }});
                 wrap(MessagePort.prototype, 'postMessage', 'value', {apply(target, port, args) {
                     const result = Reflect.apply(target, port, args);
-                    scheduler.push([ports.get(port), 'postMessage']);
+                    recordScheduler([ports.get(port), 'postMessage']);
                     return result;
                 }});
                 wrap(globalThis, 'queueMicrotask', 'value', {apply(target, receiver, args) {
                     if (typeof args[0] === 'function') {
                         args[0] = new Proxy(args[0], {apply(callback, thisArg, values) {
-                            if (recording) scheduler.push('deliverMicrotask');
+                            if (recording) recordScheduler('deliverMicrotask');
                             return Reflect.apply(callback, thisArg, values);
                         }});
                     }
                     const result = Reflect.apply(target, receiver, args);
-                    scheduler.push('queueMicrotask');
+                    recordScheduler('queueMicrotask');
                     return result;
                 }});
                 const sameDescriptor = (actual, expected) => actual &&
@@ -222,6 +228,7 @@ async def smoke(
                     }
                     const value = replayRandom ? replayRandom[sample] : apply(target, receiver, args);
                     randomBytes.setFloat64(0, value);
+                    calls.push('Math.random');
                     randomValues.push(randomBytes.getBigUint64(0).toString(16).padStart(16, '0'));
                     return value;
                 }});
@@ -234,6 +241,7 @@ async def smoke(
                     }
                     const value = replay ? replay.now[sample] : apply(target, receiver, args);
                     if (!Number.isSafeInteger(value)) throw new Error('Date.now returned a non-integer startup input');
+                    calls.push('Date.now');
                     nowValues.push(value);
                     return value;
                 }});
@@ -242,6 +250,7 @@ async def smoke(
                 globalThis.__finishDebundleStartup = () => {
                     recording = false;
                     globalThis.__debundleStartupScheduler = scheduler.slice();
+                    globalThis.__debundleStartupCalls = calls.slice();
                     const randomWasIntact = sameDescriptor(
                         Object.getOwnPropertyDescriptor(Math, 'random'), observedRandomDescriptor
                     );
@@ -303,6 +312,7 @@ async def smoke(
                             listenerKind: typeof listener, option};
                         // Position each removal among the registrations without duplicating the trace.
                         if (rows === removals) row.registrationsBefore = registrations.length;
+                        calls.push(method);
                         rows.push(row);
                         return Reflect.apply(native, this, arguments);
                     };
@@ -338,6 +348,7 @@ async def smoke(
         await expect(page.locator(".App-toolbar")).to_be_visible()
         startup = await page.evaluate(
             """async () => ({
+                calls: globalThis.__debundleStartupCalls ?? null,
                 contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
                 inputs: globalThis.__debundleStartupInputs ?? null,
@@ -569,6 +580,24 @@ async def test_operations_split_editor(
     assert len(sources) == 4
     assert all(isinstance(src, str) and src.startswith("data:image/svg+xml,") for src in sources)
     assert len(set(sources)) == len(sources)
+    # In the pinned entry, the two event-option probes surround scheduler setup.
+    # React registers the remaining listeners before it queues the first microtask.
+    assert startup["calls"] == [
+        "Date.now",
+        "addEventListener",
+        "removeEventListener",
+        "getContext",
+        "MessageChannel",
+        "port2",
+        "port1",
+        "onmessage",
+        "Math.random",
+        "addEventListener",
+        "removeEventListener",
+        "Math.random",
+        *(["addEventListener"] * (len(startup["registrations"]) - 2)),
+        "queueMicrotask",
+    ]
     assert startup["scheduler"] == [
         "MessageChannel",
         "port2",

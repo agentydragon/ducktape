@@ -317,7 +317,9 @@ theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv
         simp only []
         split
         · exact no
-        · exact reachFrame_unknown r R cells A _ _
+        · split
+          · exact yes
+          · exact reachFrame_unknown r R cells A _ _
       | «opaque» code part cells ctor => exact reachFrame_pure r R _ A ctor trivial
 
 private theorem objectProto_safe {A : HeapNode → Prop} {o : Obj} (safe : ∀ n ∈ o.nodes, A n)
@@ -486,7 +488,7 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
 theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     (iteratorRoot : A (.obj arrayIteratorProto)) (root : A (.obj objectProto))
     (collectionRoot : ∀ k, A (.obj (collectionProto k)))
-    (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
+    (arrayRoot : A (.obj arrayProto)) (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (regexpRoot : A (.obj regexpProto))
     (allocate :
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
@@ -645,7 +647,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         · exact reachFrame_typeError "not a constructor"
         · simp only []
           apply
-            (reachFrame_getProp away (callFn n) getter root arrayRoot target (.str "prototype")
+            (reachFrame_getProp away (callFn n) getter root arrayRoot intrinsic target (.str "prototype")
                 safeTarget).bind
           intro proto hp
           apply (reachFrame_constructorReceiver root allocate proto hp).bind
@@ -670,7 +672,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         split
         · exact reachFrame_typeError "not a constructor"
         · apply
-            (reachFrame_getProp away (callFn n) getter root arrayRoot target (.str "prototype")
+            (reachFrame_getProp away (callFn n) getter root arrayRoot intrinsic target (.str "prototype")
                 safeTarget).bind
           intro proto hp
           apply (reachFrame_constructorReceiver root allocate proto hp).bind

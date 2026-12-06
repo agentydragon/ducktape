@@ -11,6 +11,38 @@ function dataIs(object, key, value, writable, enumerable, configurable) {
   );
 }
 const method = Object.getOwnPropertyDescriptor(Error.prototype, "toString");
+class EditorError extends Error {}
+class AbortedRequest extends DOMException {}
+const window = globalThis;
+class WindowError extends window.Error {}
+class WindowDOMException extends window.DOMException {}
+function heritage(derived, base) {
+  return (
+    Object.getPrototypeOf(derived) === base &&
+    Object.getPrototypeOf(derived.prototype) === base.prototype &&
+    base.prototype.constructor === base
+  );
+}
+function invalidHeritage(name) {
+  const saved = globalThis[name];
+  try {
+    globalThis[name] = undefined;
+    return class extends globalThis[name] {}.name;
+  } catch (error) {
+    return error.name;
+  } finally {
+    globalThis[name] = saved;
+  }
+}
+function aliasWrite() {
+  const saved = Error.stackTraceLimit;
+  try {
+    window.Error.stackTraceLimit = 17;
+    return Error.stackTraceLimit === 17;
+  } finally {
+    Error.stackTraceLimit = saved;
+  }
+}
 const node = [
   Error !== Error.prototype,
   Object.getPrototypeOf(Error) === Function.prototype,
@@ -22,7 +54,24 @@ const node = [
   dataIs(Error.prototype, "name", "Error", true, false, true),
   dataIs(Error.prototype, "message", "", true, false, true),
   typeof method.value === "function" && method.writable && !method.enumerable && method.configurable,
+  heritage(EditorError, Error),
+  heritage(AbortedRequest, DOMException),
+  Object.getPrototypeOf(DOMException) === Object.getPrototypeOf(Error),
+  Object.getPrototypeOf(DOMException.prototype) === Error.prototype,
+  DOMException.ABORT_ERR === 20,
+  DOMException.prototype.ABORT_ERR === 20,
+  DOMException.prototype[Symbol.toStringTag] === "DOMException",
+  window.Error === Error,
+  window.DOMException === DOMException,
+  heritage(WindowError, window.Error),
+  heritage(WindowDOMException, window.DOMException),
+  Error.stackTraceLimit === 10,
+  typeof Error.captureStackTrace === "function",
+  aliasWrite(),
+  invalidHeritage("Error"),
+  invalidHeritage("DOMException"),
 ].map(String);
 const model = execFileSync(process.env.ERROR_REALM_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model, node);
-assert(node.every((result) => result === "true"));
+assert(node.slice(0, -2).every((result) => result === "true"));
+assert.deepEqual(node.slice(-2), ["TypeError", "TypeError"]);

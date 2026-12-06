@@ -23,6 +23,7 @@ type PushPermission struct {
 	Create      bool
 	FastForward bool
 	ForcePush   bool // Allows any update to an existing branch, but not deletion.
+	Delete      bool
 }
 
 // ConfirmFastForward verifies that an update cannot be applied as a non-fast-forward.
@@ -65,6 +66,15 @@ func AuthorizeReceivePack(ctx context.Context, body io.Reader, permissions []Pus
 		}
 		prefix.Write(packet)
 		line := strings.TrimSuffix(string(packet), "\n")
+		// Git sends the shallow boundary OIDs before the ref commands.
+		if shallow, ok := strings.CutPrefix(line, "shallow "); ok {
+			if len(commands) != 0 || !validOID(shallow) || zeroOID(shallow) ||
+				(oidSize != 0 && oidSize != len(shallow)) {
+				return nil, errors.New("invalid shallow boundary in receive-pack")
+			}
+			oidSize = len(shallow)
+			continue
+		}
 		if command, capabilities, found := strings.Cut(line, "\x00"); found {
 			if len(commands) != 0 || !supportedCapabilities(capabilities) {
 				return nil, errors.New("unsupported receive-pack capabilities")
@@ -83,18 +93,21 @@ func AuthorizeReceivePack(ctx context.Context, body io.Reader, permissions []Pus
 			return nil, errors.New("duplicate ref in receive-pack")
 		}
 		commands[ref] = struct{}{}
-		if zeroOID(newID) {
-			return nil, errors.New("ref deletion is not allowed")
+		create, deleteRef := zeroOID(oldID), zeroOID(newID)
+		if create && deleteRef {
+			return nil, errors.New("receive-pack command has two zero object IDs")
 		}
-		create := zeroOID(oldID)
 		allowed, unrestricted := false, false
 		for _, permission := range permissions {
 			if !gitref.MatchBranch(permission.Refs, ref) {
 				continue
 			}
-			if create {
+			switch {
+			case create:
 				allowed = allowed || permission.Create
-			} else {
+			case deleteRef:
+				allowed = allowed || permission.Delete
+			default:
 				allowed = allowed || permission.FastForward || permission.ForcePush
 				unrestricted = unrestricted || permission.ForcePush
 			}
@@ -102,7 +115,7 @@ func AuthorizeReceivePack(ctx context.Context, body io.Reader, permissions []Pus
 		if !allowed {
 			return nil, errors.New("ref operation is not allowed")
 		}
-		if !create && !unrestricted {
+		if !create && !deleteRef && !unrestricted {
 			updates = append(updates, update{ref, oldID, newID})
 		}
 	}
