@@ -624,9 +624,20 @@ def run_corejs_startup(
     return result
 
 
-def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: object, label: str) -> CoreJSRun:
+def check_corejs_startup(
+    result: subprocess.CompletedProcess[str],
+    startup: object,
+    label: str,
+    *,
+    certificate: dict[str, object] | None = None,
+) -> CoreJSRun:
     assert result.returncode == 0, f"{label} CoreJS runner failed. See corejs-{label}.stderr."
     model: CoreJSRun = json.loads(result.stdout)
+    if certificate is not None:
+        trace = certificate.copy()
+        candidate_certified_normal = trace.pop("candidateCertifiedNormal", None)
+        assert trace == model, "the fully lowered CLI traced a different baseline"
+        assert candidate_certified_normal is (True if model["end"] == "normal" else None)
     assert model["end"] == "normal", (
         f"{label} CoreJS ended with {model['end']} at {model.get('module')}#{model.get('ordinal')}. "
         f"{model.get('reason', '')} See corejs-{label}.json."
@@ -787,11 +798,9 @@ async def test_operations_split_editor(
 
     original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, inputs, "original")
     emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, inputs, "emitted")
-    source_model = check_corejs_startup(original_run, original_startup, "original")
-    emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
     assert isinstance(certificate, dict), "missing the fully lowered CLI's certificate startup"
-    assert certificate.pop("candidateCertifiedNormal", None) is True, certificate.get("reason", certificate)
-    assert certificate == source_model
+    source_model = check_corejs_startup(original_run, original_startup, "original", certificate=certificate)
+    emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
     assert source_model["output"] == emitted_model["output"]
     assert source_model["imports"] == emitted_model["imports"]
     selected = [name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES)]
