@@ -325,6 +325,9 @@ structure World where
   /-- Region-0 objects the bundle promises no code modifies, by index, each with the id of
   the promise a modification breaks (`writeObj`). -/
   sealed : List (Nat × String) := []
+  /-- `typeof` of the host value with this name, if the world says. ECMAScript `typeof` runs no code and an object's
+  type never changes, so the answer depends on the value alone; a value whose type would change is another value. -/
+  hostTypeof : String → Option String := fun _ => none
 
 /-- The promise a modification of the object at `a` breaks. Sealed objects are in region 0. -/
 def World.sealedBy (W : World) (a : Addr) : Option String :=
@@ -1044,7 +1047,10 @@ def typeOf (s : State W) : Val → Except Abort String
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure "symbol"
   | .obj a => pure (if isCallable s (.obj a) then "function" else "object")
   | .error .. => pure "object"
-  | .host name => inspectsHost name
+  | .host name =>
+    match W.hostTypeof name with
+    | some t => pure t
+    | none => inspectsHost name
 
 /-- `===`. Whether two error objects of the engine are one object is not recorded. -/
 def strictEq : Val → Val → Except Abort Bool

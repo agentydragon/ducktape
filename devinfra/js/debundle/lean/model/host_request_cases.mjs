@@ -269,4 +269,20 @@ export const hostRequestCases = [
       { fn: "map#1.has", steps: [["done", ["b", false]]] },
     ],
   },
+  {
+    name: "typeof of a host value is what the world says it is",
+    source: `
+      const assign = Object.assign;
+      console.log(typeof assign, typeof Object.prototype, typeof assign === "function");
+    `,
+    hostMembers: [
+      ["Object", "assign"],
+      ["Object", "prototype"],
+    ],
+    hostTypes: [
+      ["Object.assign", "function"],
+      ["Object.prototype", "object"],
+    ],
+    hostScripts: [],
+  },
 ];
