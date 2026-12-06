@@ -773,9 +773,12 @@ def assertIndexEquivalent (inputs : Array ChunkProgram) (budget := 100000) : Exc
       throw s!"indexed candidate rows differ from exhaustive matching in chunk {indexedChunk.chunk}"
     let indexedSettled ← settleCandidates indexedChunk
     let exhaustiveSettled ← settleCandidates exhaustiveChunk
-    let key := fun results => results.map fun result => result.map fun narrowed =>
-      (narrowed.rows, narrowed.unreferencedRows)
-    if key indexedSettled != key exhaustiveSettled then
+    let sameResult := fun left right => match left, right with
+      | .ok a, .ok b => a == b
+      | .error a, .error b => a == b
+      | _, _ => false
+    if indexedSettled.size != exhaustiveSettled.size ||
+        !(indexedSettled.zip exhaustiveSettled).all (fun (a, b) => sameResult a b) then
       throw s!"indexed settled candidates differ from exhaustive matching in chunk {indexedChunk.chunk}"
 
 end EsmSplit.Approaches.Operations.SelectorCandidates
