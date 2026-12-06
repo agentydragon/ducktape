@@ -1,3 +1,4 @@
+import Selector.Globals
 import Selector.Resolution
 
 open Selector.Resolution
@@ -14,8 +15,8 @@ def main : IO Unit := do
     { name := "X", module := "b", referent := .fixed "b" }]
   check (classify "X" "a" exported #[] #[] == .reference exported[0]!) "local export did not win"
   check (classify "X" "c" exported #[] #[] == .ambiguous #["a", "b"]) "ambiguous export accepted"
-  check (classify "console" "c" exported #["console"] #[] == .global) "global not recognized"
-  check (classify "console" "c" exported #["console"] #["console"] == .wildcard) "shadowing ignored"
+  check (classify "console" "c" exported Selector.Globals.names #[] == .global) "global not recognized"
+  check (classify "console" "c" exported Selector.Globals.names #["console"] == .wildcard) "shadowing ignored"
   let base : Entity := { exports := #["Anchor"], rows := #[row 0 "a"] }
   let dependent : Entity := {
     exports := #["Reader"]
@@ -52,7 +53,7 @@ def main : IO Unit := do
   | _ => throw (IO.userError "global spelling was not enforced")
   let broad := { base with rows := (List.range 101).toArray.map (fun n => row n s!"v{n}") }
   match narrow broad with
-  | .error .tooBroad => pure ()
+  | .error (.tooBroad 101) => pure ()
   | _ => throw (IO.userError "candidate cap was not enforced")
   let group : Entity := {
     exports := #["First", "Second"]
@@ -68,3 +69,7 @@ def main : IO Unit := do
   match narrow duplicates with
   | .ok _ => pure ()
   | _ => throw (IO.userError "identical places counted as too broad")
+  let invalid := { dependent with references := #[{ name := "Anchor", referent := .projected 9 0 }] }
+  match (settle #[invalid])[0]! with
+  | .error (.invalid _) => pure ()
+  | _ => throw (IO.userError "out-of-range reference was not rejected")

@@ -48,7 +48,7 @@ structure Entity where
 
 inductive Rejection where
   | noMatch
-  | tooBroad
+  | tooBroad (count : Nat)
   | conflict (names : Array String)
   | invalid (reason : String)
   deriving Repr, BEq, Inhabited
@@ -115,7 +115,8 @@ def narrow (entity : Entity) : Result := do
       | _ => none
     if !conflicts.isEmpty then throw (.conflict conflicts)
     throw .noMatch
-  if (unique (rows.map (·.places))).size > 100 then throw .tooBroad
+  let count := (unique (rows.map (·.places))).size
+  if count > 100 then throw (.tooBroad count)
   return { rows, unreferencedRows := before }
 
 /-- An export is settled when every remaining row gives it the same binding. -/
@@ -159,7 +160,16 @@ private def sameResult (a b : Result) : Bool :=
 /-- Reference narrowing terminates because each changing round drops a row.
 The finite fuel is a defensive bound even for malformed inputs. -/
 def settle (entities : Array Entity) : Array Result := Id.run do
-  let mut results := entities.map narrow
+  let mut results := entities.map fun entity =>
+    if entity.references.any (fun reference =>
+      match reference.referent with
+      | .projected index position =>
+        match entities[index]? with
+        | none => true
+        | some target => position >= target.exports.size
+      | _ => false) then
+      .error (.invalid "reference points outside the projected targets")
+    else narrow entity
   let fuel := 1 + entities.foldl (fun count entity => count + entity.rows.size) 0
   for _ in [0:fuel] do
     let next := round entities results

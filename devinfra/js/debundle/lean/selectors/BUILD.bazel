@@ -11,7 +11,10 @@ lean_library(
 executable_test(
     name = "resolution_test",
     src = "Selector/ResolutionTest.lean",
-    deps = [":resolution"],
+    deps = [
+        ":globals",
+        ":resolution",
+    ],
 )
 
 lean_library(
@@ -49,4 +52,9 @@ executable_test(
     name = "match_test",
     src = "Selector/MatchTest.lean",
     deps = [":match"],
+)
+
+lean_library(
+    name = "globals",
+    srcs = ["Selector/Globals.lean"],
 )
