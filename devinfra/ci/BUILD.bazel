@@ -492,6 +492,23 @@ py_test(
 )
 
 py_library(
+    name = "rerun_lost_runner",
+    srcs = ["rerun_lost_runner.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [":pr_mergeability"],
+)
+
+py_test(
+    name = "test_rerun_lost_runner",
+    srcs = ["test_rerun_lost_runner.py"],
+    deps = [
+        ":rerun_lost_runner",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
     name = "cancel_obsolete_pr_runs",
     srcs = ["cancel_obsolete_pr_runs.py"],
     visibility = ["//:__subpackages__"],
