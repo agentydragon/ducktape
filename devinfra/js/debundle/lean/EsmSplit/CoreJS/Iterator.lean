@@ -21,14 +21,6 @@ def requireIteratorObject (message : String) : Val → M W Addr
   | .host _ | .error .. => unknown "iterator protocol needs a modeled object"
   | _ => throwErr .type message
 
-def checkArrayIteratorNext : M W Unit := do
-  let proto ← getObj arrayIteratorProto
-  match proto.props.lookup (.str "next") with
-  | some (.data (.host "ArrayIterator.prototype.next") ..) =>
-    pure ()
-  | _ =>
-    unknown "array iterator next differs from the modeled intrinsic"
-
 /-- The fast path for the ordinary-array iterator. Every value is an own numeric data
 property. This excludes holes, inherited values, accessors and objects needing coercion. -/
 def numericArrayElements (o : Obj) : Except Abort (List Float) := do
