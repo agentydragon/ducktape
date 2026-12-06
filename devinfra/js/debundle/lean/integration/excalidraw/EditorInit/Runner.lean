@@ -53,6 +53,10 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
       declarations := declarations.insert name ((toString ordinal, Lean.toJson defs) :: declarations.getD name [])
     evaluated := evaluated.insert name ((evaluated.getD name #[]).push ordinal)
   return Json.mkObj (ending ++ [("units", Lean.toJson count), ("output", Lean.toJson s.out),
+    ("reactRoot", Json.mkObj [
+      ("containerObject", Lean.toJson (s.world.state.dom.rootContainer.any fun (_, callable) => !callable)),
+      ("rootListening", Lean.toJson (s.world.state.dom.rootListening == some (.bool true))),
+      ("documentListening", Lean.toJson (s.world.state.dom.documentListening == some (.bool true)))]),
     ("canvas2d", Lean.toJson s.world.state.dom.contexts),
     ("imageSources", Lean.toJson s.world.state.dom.images),
     ("imports", Lean.toJson s.world.state.imports),

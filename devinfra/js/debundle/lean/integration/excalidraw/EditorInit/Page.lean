@@ -271,7 +271,7 @@ def page (origin : String) (deployment : Deployment) : World where
     | some (result, channels) =>
       if callable then some (result, {s with channels})
       else some (.unknown "MessagePort.onmessage needs a callable object", s)
-    | none => (Dom.setExpandoHandle deployment s.dom owner key handle).map fun (result, dom) =>
+    | none => (Dom.setExpandoHandle deployment s.dom owner key handle callable).map fun (result, dom) =>
         (result, {s with dom})
   hostGetValue := fun owner key s =>
     ((Channels.getHandler s.channels owner key).orElse fun _ => Dom.getExpando deployment s.dom owner key).map (·, s)

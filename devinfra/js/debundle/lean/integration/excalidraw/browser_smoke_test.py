@@ -63,6 +63,7 @@ class CoreJSRun(TypedDict):
     output: list[str]
     registrations: list[dict[str, str]]
     listenerArguments: list[dict[str, str | bool]]
+    reactRoot: dict[str, bool]
     canvas2d: list[int]
     imageSources: list[str | None]
     imports: list[str]
@@ -277,6 +278,19 @@ async def smoke(
                     Object.defineProperty(Document.prototype, 'createElement', create);
                     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', getContext);
                     globalThis.__debundleStartupContexts = contexts;
+                    const root = document.getElementById('root');
+                    const container = '__reactContainer$' + random[0]?.radix36.slice(2);
+                    const listening = '_reactListening' + random[1]?.radix36.slice(2);
+                    const property = (owner, key) => {
+                        const d = Object.getOwnPropertyDescriptor(owner, key);
+                        return d?.writable && d.configurable && d.enumerable ? d.value : undefined;
+                    };
+                    const fiber = property(root, container);
+                    globalThis.__debundleStartupReactRoot = {
+                        containerObject: fiber !== null && typeof fiber === 'object',
+                        rootListening: property(root, listening) === true,
+                        documentListening: property(document, listening) === true,
+                    };
                     globalThis.__debundleStartupImageSources = images.map(img => apply(getAttribute, img, ['src']));
                     Object.defineProperty(globalThis, 'MessageChannel', channelDescriptor);
                     for (const [key, descriptor] of portDescriptors) {
@@ -337,6 +351,7 @@ async def smoke(
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 deployment: globalThis.__debundleStartupDeployment ?? null,
                 messageChannels: globalThis.__debundleStartupChannels ?? null,
+                reactRoot: globalThis.__debundleStartupReactRoot ?? null,
                 contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
@@ -565,6 +580,11 @@ def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: obje
         {"listenerKind": row["listenerKind"], "option": row["option"]} for row in registrations
     ]
     assert startup["contexts"] == [{"canvas": index, "kind": "2d", "filter": True} for index in model["canvas2d"]]
+    assert (
+        model["reactRoot"]
+        == startup["reactRoot"]
+        == dict.fromkeys(("containerObject", "rootListening", "documentListening"), True)
+    )
     assert model["imageSources"] == startup["imageSources"]
     assert model["nowConsumed"] == len(startup["deployment"]["now"])
     assert model["randomConsumed"] == len(startup["deployment"]["random"])
