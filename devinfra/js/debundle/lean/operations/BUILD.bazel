@@ -590,6 +590,17 @@ js_test(
 )
 
 js_test(
+    name = "export_alias_test",
+    data = [
+        "fixtures/export_alias/entry.mjs",
+        "fixtures/export_alias/operations.json",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "export_alias_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "keep_going_test",
     data = [
         "fixtures/keep_going/consumer.mjs",

@@ -1,0 +1,6 @@
+[
+  { "source": "entry.mjs", "target": "counter.mjs", "units": [0, 1] },
+  { "op": "export_alias", "module": "counter.mjs", "from": "count", "as": "currentCount" },
+  { "op": "export_alias", "module": "counter.mjs", "from": "increment", "as": "incrementCount" },
+  { "source": "entry.mjs", "target": "marker.mjs", "units": [2] }
+]
