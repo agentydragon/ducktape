@@ -137,7 +137,6 @@ spec:
         credentialRef: gaffer-private-reader
         fetch: true
       - type: githubApi
-        apiBaseUrl: https://api.github.com
         repository: agentydragon/gaffer-private
         credentialRef: gaffer-private-reader
         pullRequests:
@@ -159,7 +158,6 @@ spec:
           - refs: "refs/heads/agent/*"
             operations: [create, fastForward]
       - type: githubApi
-        apiBaseUrl: https://api.github.com
         repository: agentydragon/gaffer-private
         credentialRef: gaffer-private-bot
         pullRequests:
@@ -193,8 +191,8 @@ authorization separate pending the [merge policy decision](#main-branch-merge-po
 
 ### Upstream URLs
 
-`repositoryUrl` is the HTTPS clone URL. `apiBaseUrl` is the HTTPS root of the GitHub REST API;
-the API rule's `repository` identifies the repo at that endpoint. There is no named upstream
+`repositoryUrl` is the HTTPS clone URL. `apiBaseUrl` defaults to GitHub.com's REST API at
+`https://api.github.com` and can be set to another HTTPS API root. The API rule's `repository` identifies the repo at that endpoint. There is no named upstream
 registry. Clients send requests to the configured URLs and the proxy matches them against the
 rules.
 
@@ -405,6 +403,9 @@ as needed so a bypass of the update restriction does not accidentally bypass unr
 
 ## Open decisions
 
+- TODO: Consider whether the PR author selector should accept a GitHub username or another
+  explicit principal instead of or in addition to `credentialPrincipal`. Preserve numeric account
+  ID comparison at enforcement time.
 - How to enforce fast-forward-only pushes: GitHub rulesets, proxy ancestry checks, or both.
 - Which `main` merge policy to use and which trusted automation needs write access.
 - Which CI credentials and effects to allow when workflows run agent branch code.

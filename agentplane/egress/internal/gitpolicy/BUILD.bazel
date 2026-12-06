@@ -1,0 +1,19 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "gitpolicy",
+    srcs = [
+        "pull_requests.go",
+        "receive_pack.go",
+        "refs.go",
+        "smart_http.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/gitpolicy",
+    visibility = ["//agentplane/egress:__subpackages__"],
+)
+
+go_test(
+    name = "gitpolicy_test",
+    srcs = ["gitpolicy_test.go"],
+    embed = [":gitpolicy"],
+)
