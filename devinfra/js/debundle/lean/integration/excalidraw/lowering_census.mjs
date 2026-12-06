@@ -71,22 +71,32 @@ function census(corpus, name, profile, ast) {
   const retries = {};
   const globals = new Set(
     result.lowering_refusals
-      .filter(({ reason }) => reason.startsWith("unsupported global "))
-      .map(({ reason }) => reason.slice("unsupported global ".length))
+      .map(({ cause }) => (cause?.kind === "unsupported_global" ? cause.name : null))
+      .filter((name) => name !== null)
   );
   const scenarios = [
     ...[...globals].map((globalName) => [
       `host:${globalName}`,
       "host",
       globalName,
-      (reason) => reason === `unsupported global ${globalName}`,
+      (cause) => cause?.kind === "unsupported_global" && cause.name === globalName,
     ]),
-    ["ImportExpression", "ImportExpression", "", (reason) => reason.includes("ImportExpression")],
-    ["MetaProperty", "MetaProperty", "", (reason) => reason.includes("MetaProperty")],
+    [
+      "ImportExpression",
+      "ImportExpression",
+      "",
+      (cause) => cause?.kind === "unsupported_linked_expression" && cause.expression === "ImportExpression",
+    ],
+    [
+      "MetaProperty",
+      "MetaProperty",
+      "",
+      (cause) => cause?.kind === "unsupported_linked_expression" && cause.expression === "MetaProperty",
+    ],
   ];
   const units = topLevelStatements(ast).map(({ node }) => node);
-  for (const [key, kind, stubName, matches] of scenarios) {
-    const affected = result.lowering_refusals.filter(({ reason }) => matches(reason));
+  for (const [key, kind, stubName, matchesCause] of scenarios) {
+    const affected = result.lowering_refusals.filter(({ cause }) => matchesCause(cause));
     if (!affected.length) continue;
     const ordinals = new Set(affected.map(({ unit }) => unit));
     const body = units.map((unit, i) => {
@@ -115,7 +125,7 @@ function source(corpus, name, profile, file) {
   }
   census(corpus, name, profile, ast);
 }
-const corpusRoot = path.join(path.dirname(process.env.CORPUS_MANIFEST), "cases");
+const corpusRoot = path.dirname(process.env.CORPUS_MANIFEST);
 const manifest = JSON.parse(readFileSync(process.env.CORPUS_MANIFEST, "utf8"));
 const caseDirs = manifest.filter(({ path: p }) => p.endsWith("/expect.yaml")).map(({ path: p }) => path.dirname(p));
 for (const dir of caseDirs) {

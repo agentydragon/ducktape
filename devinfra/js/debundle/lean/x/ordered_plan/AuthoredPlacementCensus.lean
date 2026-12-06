@@ -27,7 +27,8 @@ private def audit (original : ESTree.Program) (source : String) (request : Spec)
   let perUnit :=
     units.toList.map fun row =>
       Json.mkObj
-        [("ordinal", toJson row.ordinal), ("concrete_refusal", toJson row.concreteRefusal),
+        [("ordinal", toJson row.ordinal),
+          ("concrete_refusal", toJson (row.concreteRefusal.map CoreJS.LinkedBehavior.StructuralRefusal.reason)),
           ("opaque_refusal", failure row.statement),
           ("retained_world_operation",
             toJson

@@ -33,6 +33,7 @@ import { parse } from "acorn";
 export const WELL_KNOWN_SYMBOLS = [
   "iterator",
   "asyncIterator",
+  "replace",
   "toStringTag",
   "hasInstance",
   "toPrimitive",

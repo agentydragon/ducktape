@@ -820,7 +820,9 @@ def regexpPrototype : Obj :=
   { proto := some objectProto,
     props :=
       hostMembers "RegExp.prototype" ["constructor", "exec"] ++ getters ++
-        hostMembers "RegExp.prototype" ["compile", "toString", "test"] }
+        hostMembers "RegExp.prototype" ["compile", "toString", "test"] ++
+        [(.wellKnownSymbol .replace,
+            .data (.host "RegExp.prototype[Symbol.replace]") true false true)] }
 
 def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
   let label := "get " ++ name
@@ -1204,6 +1206,45 @@ def mapGet (receiver key : Val) : M W Val := do
     | some (_, value) => value.val
     | none => .undef
 
+def guardedWordReplacement (obj proto : Obj) (text literal : JSString) :
+    Option (Bool × JSString) := do
+  let rx ← obj.regexp
+  let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props | none
+  guard (index.toBits == 0 && obj.proto == some regexpProto && proto.props == regexpPrototype.props)
+  return (rx.flags.contains 'g', ← rx.replaceWords text literal)
+
+/-- Handle the intrinsic String replacement path only for an ordinary, untouched RegExp,
+an ASCII literal replacement, and patterns accepted by `RegExpData.replaceWords`. -/
+def regexpWordReplace (receiver search replacement : Val) : M W Val :=
+  match search, receiver, replacement with
+  | .obj a, .str text, .str literal => do
+    let obj ← getObj a
+    let proto ← getObj regexpProto
+    match guardedWordReplacement obj proto text literal with
+    | some (true, result) =>
+      writeObj a id
+      pure (.str result)
+    | some (false, result) => pure (.str result)
+    | none => unknown "unsupported RegExp replacement pattern, descriptor or substitution"
+  | _, _, _ => unknown "RegExp replacement needs primitive strings and a modeled RegExp"
+
+def regexpWordReplaceCall (name : String) (this : Val) (args : List Val) : Bool :=
+  name == "String.prototype.replace" &&
+    (match this, args with
+    | .str _, .obj _ :: .str _ :: _ => true
+    | _, _ => false)
+
+def regexpWordReplaceEligible (state : State W) (name : String) (this : Val)
+    (args : List Val) : Bool :=
+  match this, args with
+  | .str text, .obj a :: .str literal :: _ =>
+    if !regexpWordReplaceCall name this args then false
+    else
+      match state.objAt a, state.objAt regexpProto with
+      | some obj, some proto => (guardedWordReplacement obj proto text literal).isSome
+      | _, _ => false
+  | _, _ => false
+
 /-- IsArray reads the modeled array brand. An opaque object may be a Proxy
 whose target and revocation state belong to the host. -/
 def arrayIsArray : Val → M W Val
@@ -1212,12 +1253,16 @@ def arrayIsArray : Val → M W Val
   | .host name => unknown s!"cannot determine the array brand of host value {name}"
   | _ => pure (.bool false)
 
-/-- Dispatch collection methods and functions answered by a primitive world step. -/
+/-- Dispatch collection methods, RegExp replacement, and calls to a primitive world step. -/
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
   if name == "Set.prototype.add" then setAdd this (args.headD .undef)
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
+  else if regexpWordReplaceCall name this args then
+    match args with
+    | search :: replacement :: _ => regexpWordReplace this search replacement
+    | _ => unknown "RegExp replacement needs a search value and replacement string"
   else
     match worldArgs name this args with
     | none => unknown s!"host function {name} is called"
@@ -1239,7 +1284,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/
-def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
+def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val) : Bool :=
   name == "%ThrowTypeError%" || name == "intrinsic.Symbol" ||
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     name == "intrinsic.Array" ||
@@ -1248,6 +1293,7 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
       !(this matches .host _)) ||
+    regexpWordReplaceEligible state name this args ||
     (worldArgs name this args).isSome
 
 def isCallable (s : State W) : Val → Bool

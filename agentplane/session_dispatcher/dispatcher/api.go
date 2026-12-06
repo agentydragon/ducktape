@@ -389,6 +389,9 @@ func (s *Service) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitI
 		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_SubmitInput{
 			SubmitInput: &commandpb.SubmitInput{Text: request.GetText()},
 		}})
+	if status.Code(err) == codes.NotFound {
+		return nil, status.Error(codes.NotFound, "target Session or Sandbox may not exist, or you may lack permission to submit input; to reply to a Session inbox, use agentplane notifications send")
+	}
 	if err != nil {
 		return nil, err
 	}
