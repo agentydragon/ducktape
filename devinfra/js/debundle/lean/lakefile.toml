@@ -5,6 +5,11 @@ defaultTargets = ["EsmSplit"]
 name = "EsmSplit"
 
 [[lean_lib]]
+name = "Operations"
+srcDir = "operations"
+globs = ["Operations.+"]
+
+[[lean_lib]]
 name = "CoreJSResearch"
 srcDir = "x/corejs_research"
 
@@ -21,6 +26,11 @@ globs = ["NativeJs.+"]
 name = "native_js"
 root = "NativeJs.Main"
 srcDir = "native_js"
+
+[[lean_exe]]
+name = "operations"
+root = "Operations.Main"
+srcDir = "operations"
 
 [[lean_exe]]
 name = "lower"

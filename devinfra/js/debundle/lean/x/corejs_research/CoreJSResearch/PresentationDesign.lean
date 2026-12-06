@@ -1,4 +1,4 @@
-import EsmSplit.Approaches.Operations.Rename
+import Operations.Rename
 import EsmSplit.CoreJS.ThrowEquivalent
 
 /-!
@@ -11,7 +11,7 @@ evaluator is a structure field (an obligation of a landing step), not a
 theorem; `rules_lean` compiles with `--error=hasSorry`, so there are no
 `sorry` stubs. The theorems below are the composition, which already goes
 through against the abstract interface. Sizing and landing order:
-`approaches/operations/plans/binding_identities.md`.
+`operations/plans/binding_identities.md`.
 
 The design:
 

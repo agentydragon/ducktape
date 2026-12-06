@@ -286,7 +286,7 @@ lean_library(
     srcs = ["CoreJSResearch/PresentationDesign.lean"],
     deps = [
         "//devinfra/js/debundle/lean:corejs_throw_equivalent",
-        "//devinfra/js/debundle/lean:operations_rename",
+        "//devinfra/js/debundle/lean/operations:operations_rename",
     ],
 )
 

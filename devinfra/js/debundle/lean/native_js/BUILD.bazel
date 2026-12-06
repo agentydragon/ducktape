@@ -92,15 +92,15 @@ js_test(
         ":native_js",
         ":typed_differential",
         "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean/approaches/operations:native_js_fixtures",
         "//devinfra/js/debundle/lean/integration/library_splits:native_js_fixtures",
+        "//devinfra/js/debundle/lean/operations:native_js_fixtures",
         "//devinfra/js/debundle/lean/translation:native_js_fixtures",
         "//devinfra/js/debundle/lean/translation:parser",
     ] + glob(["testdata/*.mjs.txt"]),
     entry_point = "differential_test.mjs",
     env = {
         "CORPUS_FILES": " ".join([
-            "$(rootpaths //devinfra/js/debundle/lean/approaches/operations:native_js_fixtures)",
+            "$(rootpaths //devinfra/js/debundle/lean/operations:native_js_fixtures)",
             "$(rootpaths //devinfra/js/debundle/lean/integration/library_splits:native_js_fixtures)",
             "$(rootpaths //devinfra/js/debundle/lean/translation:native_js_fixtures)",
         ]),
@@ -109,7 +109,7 @@ js_test(
         "NATIVE_JS_TYPED": "$(rootpath :typed_differential)",
     },
     no_copy_to_bin = [
-        "//devinfra/js/debundle/lean/approaches/operations:native_js_fixtures",
+        "//devinfra/js/debundle/lean/operations:native_js_fixtures",
         "//devinfra/js/debundle/lean/translation:native_js_fixtures",
     ],
 )

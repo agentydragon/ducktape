@@ -1,4 +1,4 @@
-import EsmSplit.Approaches.Operations.Graph
+import Operations.Graph
 import EsmSplit.CoreJS.Run
 import EsmSplit.ModuleFiles
 

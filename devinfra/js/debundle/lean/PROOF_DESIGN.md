@@ -3,7 +3,7 @@
 This document describes the long-term certificate design. The current
 `ordered-plan` certificate is intentionally smaller than this design; it is a
 whole-plan witness checked by one proof mode. See the [current proof
-contract](SPEC.md) and the [operations plan](approaches/operations/PLAN.md) for the
+contract](SPEC.md) and the [operations plan](operations/PLAN.md) for the
 implemented scope.
 
 ## North star
