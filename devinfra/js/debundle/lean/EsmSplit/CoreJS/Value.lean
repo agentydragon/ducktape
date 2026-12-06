@@ -370,6 +370,12 @@ structure World where
   /-- `typeof` of the host value with this name, if the world says. ECMAScript `typeof` runs no code and an object's
   type never changes, so the answer depends on the value alone; a value whose type would change is another value. -/
   hostTypeof : String → Option String := fun _ => none
+  /-- Identities whose host property presence the world models. A predicate also classifies
+  identities allocated during evaluation. -/
+  hostInObject : String → Bool := fun _ => false
+  /-- The actual `in` result and next private host state for a classified object.
+  An absent answer is unknown; it does not mean the property is absent. -/
+  hostIn : String → String → σ → Option (Bool × σ) := fun _ _ _ => none
 
 /-- The promise a modification of the object at `a` breaks. Sealed objects are in region 0. -/
 def World.sealedBy (W : World) (a : Addr) : Option String :=
@@ -1672,6 +1678,16 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
       | .importMeta key => s!"import.meta.{key}"
     .unknown s!"unsupported host reference {name}" s
 
+/-- A world observation for `key in host`, available only for explicitly classified identities.
+`in` tests presence through the prototype chain without reading a property value. -/
+def observeHostIn (name key : String) : M W Val := fun s =>
+  if W.hostInObject name then
+    match W.hostIn name key s.world.state with
+    | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
+    | none => .unknown s!"unsupported host in {key} in {name}" s
+  else
+    .unknown s!"unclassified host in {key} in {name}" s
+
 /-- Receivers whose property lookup can be answered by a host observation.
 The portable Object contract exposes only the saved method reference. -/
 def observedHostProperty (owner key : String) : Bool :=
@@ -1836,7 +1852,9 @@ def hasProp (key base : Val) : M W Val := do
   | .error .. =>
     unknown "a property of an engine error"
   | .host name =>
-    unknown s!"a property of host value {name}"
+    match ← toKey key with
+    | .str k => observeHostIn name k
+    | _ => unknown s!"a symbol property of host value {name}"
   | _ =>
     throwErr .type "cannot use 'in' to search in a primitive"
 
