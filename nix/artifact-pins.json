@@ -293,8 +293,8 @@
       "sha256": "Uvu53kOrcfvNeQZqgBmPPh/5toKKJqHWx0P8vaj/ZzI="
     },
     "workspace-gc-native": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc-native%2Fsha256-e11a710936b2/workspace-gc-native",
-      "sha256": "4RpxCTay9iZaLQHFqlTngKLAGEJ3UPAsDN6mvTi4fFg="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc-native%2Fsha256-3d32563c694d/workspace-gc-native",
+      "sha256": "PTJWPGlNXHJt4vd7QQ9GwrpMIq6pInYuxhNJSFqdAXo="
     }
   }
 }
