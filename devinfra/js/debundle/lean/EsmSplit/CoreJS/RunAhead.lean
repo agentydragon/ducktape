@@ -14,7 +14,7 @@ def PrefixProjection.numericShape : Expr → Bool
   | _ => false
 
 /-- `PrefixProjection` can replace this initializer by a pure stand-in: a
-member read `o.k`, Number arithmetic, or a literal holding member reads among
+member read, Number arithmetic, or a literal holding member reads among
 allocation-only values. -/
 def PrefixProjection.rewritable (e : Expr) : Bool :=
   memberRead e || nestedReads e || numericShape e

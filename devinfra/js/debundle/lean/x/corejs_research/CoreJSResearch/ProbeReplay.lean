@@ -921,17 +921,22 @@ private theorem replay_literalArithmetic {source target : World} :
       exact replay_lift (binop op leftValue rightValue)
     | _ => simp only [Expr.literalArithmetic, Bool.false_eq_true] at literal
 
-/-- `undefined` costs one step; the literal is replayed at the remaining fuel. -/
+/-- Replay the literal after consuming the same padding in either world. -/
 private theorem replay_padded {source target : World} (fuel : Nat) (env : Env) (e : Expr)
-    (h : e.padded = true)
-    (literal : ∀ b, b.isLiteral = true →
-      ReplayIn (evalExpr fuel env b : M source Val) (evalExpr fuel env b : M target Val)) :
-    ReplayIn (evalExpr (fuel + 1) env e : M source Val)
-      (evalExpr (fuel + 1) env e : M target Val) := by
-  obtain ⟨b, rfl, isLiteral⟩ := Expr.padded_iff h
-  cases fuel with
+    (h : e.padded = true) :
+    ReplayIn (evalExpr fuel env e : M source Val) (evalExpr fuel env e : M target Val) := by
+  induction fuel generalizing e with
   | zero => exact replay_outOfFuel.toIn
-  | succ => exact literal b isLiteral
+  | succ fuel ih =>
+    obtain ⟨b, rfl, literal | padded⟩ := Expr.padded_iff h
+    · cases fuel with
+      | zero => exact replay_outOfFuel.toIn
+      | succ =>
+        cases b <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
+        all_goals exact (replay_pure _).toIn
+    · cases fuel with
+      | zero => exact replay_outOfFuel.toIn
+      | succ => exact ih b padded
 
 private theorem keepsRegion_evalExpr {w : World} (fuel : Nat) (env : Env) {expr : Expr}
     (allocOnly : expr.allocOnly = true) : KeepsRegion (evalExpr fuel env expr : M w Val) :=
@@ -1010,9 +1015,7 @@ private theorem replay_allocOnly {source target : World} :
           simpa [Expr.allocOnly] using allocOnly
         exact (replay_literalArithmetic (fuel + 1) env (.binary op left right) literal).toIn
       | seq first second =>
-        refine replay_padded fuel env _ (by simpa [Expr.allocOnly] using allocOnly) fun b literal => ?_
-        cases b <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
-        all_goals exact ihExpr env _ rfl trivial trivial
+        exact replay_padded (fuel + 1) env _ (by simpa [Expr.allocOnly] using allocOnly)
       | unary op operand =>
         simp only [Expr.allocOnly, Bool.and_eq_true] at allocOnly
         have noClassOperand : noClassExpr operand := by simpa [noClassExpr] using noClass

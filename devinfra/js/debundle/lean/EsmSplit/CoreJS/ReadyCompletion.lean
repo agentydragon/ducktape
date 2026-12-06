@@ -471,7 +471,8 @@ mutual
 /-- A fuel bound above which a total expression completes. -/
 def Expr.need : Expr → Nat
   | e@(.binary ..) => e.arithDepth
-  | .unary _ _ | .seq _ _ => 2
+  | .unary _ _ => 2
+  | e@(.seq ..) => max 2 e.paddingDepth
   | .arr elems => needAll elems + 1
   | .obj props => needProps props + 1
   | .cls _ _ _ members => max (members.length + 1) (needStatic members) + 1

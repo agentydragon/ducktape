@@ -817,6 +817,7 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
             (fun u =>
               match u.stmt with
               | .decl _ _ (.get (.var _) (.str _)) => true
+              | .decl _ _ e@(.get ..) => PrefixProjection.memberRead e
               | .decl _ _ e@(.obj fields) =>
                 PrefixProjection.nestedReads e ||
                   fields.any

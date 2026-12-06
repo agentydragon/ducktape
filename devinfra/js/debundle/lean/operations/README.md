@@ -242,26 +242,27 @@ initialization (TDZ)`). The
 [index exchange fixture](fixtures/index_exchange/) moves two tables past an
 effectful prologue, then the index object over both.
 
-A declaration reading `o.k`, or Number arithmetic over bindings, can also run
+A declaration reading `o.k` or `o.k.j`, or Number arithmetic over bindings, can also run
 ahead when Lean knows the value in both schedules
 ([`PrefixProjection.lean`](../EsmSplit/CoreJS/PrefixProjection.lean)):
-`o` holds a record literal with distinct static keys and Number values, `k`
-is one of its own data properties, and every unit between them in each order
-is allocation-only. The read is then replaced by its value, which runs ahead
-like a literal. A write to `o`, a getter or a missing key refuses the move. The
+`o` holds a record literal with distinct static keys. Each lookup must resolve
+to its own data property, and the last lookup must return a primitive literal.
+For a two-hop read, the first property must hold a second record literal with
+distinct static keys. The proof substitutes the same value at the same evaluator
+depth in both schedules. A write or call between the record and the read
+invalidates the recorded facts. A getter or a prototype lookup supplies no
+own data descriptor. A lexical declaration also needs a known linked cell. An
+unrecognized earlier unit can discard that liveness fact before the declaration.
+The
 [stable member read fixture](fixtures/stable_member_read/) moves
 `chosen = sizes.large` past a host call.
 
-An object or array literal can also read `o.k` among allocation-only values,
+An object or array literal can also include these reads among allocation-only values,
 as in `{ fontFamily: FONT_FAMILY.Excalifont, size: 20 }`
-([`PrefixProjection.lean`](../EsmSplit/CoreJS/PrefixProjection.lean)).
-`o` must hold a record literal with distinct static keys and Number values,
-and every unit between the two, in each order, must be allocation-only. Each
-read is replaced by its value, evaluated at the same cost, and the literal
-then runs ahead like any allocation-only one. A write to `o` between them, or
-a read of a read (`o.k.j`), refuses the move. The
-[nested member read fixture](fixtures/nested_member_read/) moves both kinds
-of literal past a host call.
+or `["plain", variants.large.file]`. The
+[nested member read fixture](fixtures/nested_member_read/) moves both kinds of
+literal past a host call. The [two-hop member read fixture](fixtures/two_hop_member_read/)
+moves a const array reading a nested const record ahead of an allocation-only declaration.
 
 A supported `export default <expression>` stays in its original module and
 evaluates once, in the checked statement order. The default import sees the
