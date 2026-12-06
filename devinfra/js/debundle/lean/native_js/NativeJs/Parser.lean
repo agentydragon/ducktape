@@ -27,6 +27,7 @@ private structure ParseState where
   last : Nat := 0
   goal : Goal := {}
   identifierSpans : Bool := false
+  selectorTemplate : Bool := false
 
 private abbrev P := StateT ParseState (Except String)
 
@@ -830,6 +831,14 @@ private partial def atVariable : P Bool := do
     return !next.lineBreak && atToken next "using"
   return false
 
+-- Selector templates use bare declarator holes even in `const` declarations.
+-- Keep that extension out of ordinary JavaScript parsing.
+private partial def uninitializedSelectorHole (state : ParseState) (id : Pattern) : Bool :=
+  state.selectorTemplate && match id with
+    | .identifier name => ["DECLARATORS", "ANYTHING"].any fun keyword =>
+        name.name == keyword || name.name.startsWith (keyword ++ "_")
+    | _ => false
+
 private partial def variableDecl (forHead : Bool) (keepSpans := false) : P VariableDeclaration := do
   let kind ← varKind
   let mut declarations := #[]
@@ -841,7 +850,8 @@ private partial def variableDecl (forHead : Bool) (keepSpans := false) : P Varia
     let hasInit ← eat "="
     let init ← if hasInit then some <$> expr 2 else pure none
     if init.isNone && !forHead then
-      if [VariableKind.const, .using, .awaitUsing].contains kind || !(id matches .identifier _) then
+      if ([VariableKind.const, .using, .awaitUsing].contains kind || !(id matches .identifier _)) &&
+          !uninitializedSelectorHole (← get) id then
         failHere "declaration requires an initializer"
     let span ← if keepSpans then rangeFrom beginning else pure none
     declarations := declarations.push { span, id, init }
@@ -898,7 +908,8 @@ private partial def forStatement : P Stmt := do
   if let some (.variable v) := init then
     for d in v.declarations do
       if d.init.isNone &&
-        ([VariableKind.const, .using, .awaitUsing].contains v.kind || !(d.id matches .identifier _)) then
+        ([VariableKind.const, .using, .awaitUsing].contains v.kind || !(d.id matches .identifier _)) &&
+        !uninitializedSelectorHole (← get) d.id then
         failHere "declaration requires an initializer"
   need ";"
   let test ← if ← atText ";" then pure none else some <$> expr 1
@@ -1162,8 +1173,8 @@ private def parseModule : P (Array TopLevel) := do
   return body
 
 /-- Parse a source module. Use `resolve` before consuming the binding information. -/
-def parse (source : String) (identifierSpans := false) : Except String Program := do
-  let (body, _) ← parseModule.run { cursor := Cursor.start source, identifierSpans }
+def parse (source : String) (identifierSpans := false) (selectorTemplate := false) : Except String Program := do
+  let (body, _) ← parseModule.run { cursor := Cursor.start source, identifierSpans, selectorTemplate }
   let hashbang :=
     if source.startsWith "#!" then
       some (source.takeWhile fun c => !['\n', '\r', '\u2028', '\u2029'].contains c).toString

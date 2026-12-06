@@ -26,6 +26,19 @@ private def onlyChunk (input : ChunkProgram) : IO ChunkCandidates := do
   | _ => throw (IO.userError s!"expected exactly one chunk, got {chunks.size}")
 
 def main : IO Unit := do
+  -- Const declaration run holes are valid in selector templates, but must not
+  -- make an uninitialized const valid in ordinary source modules.
+  check (!(NativeJs.parse "const DECLARATORS;").isOk)
+    "ordinary JavaScript must reject an uninitialized const"
+  let holesInput ← mkInput "main" "const before = 0, actual = 1, after = 2;" #[moduleSpec "holes" {
+    sourceMatches := #[bindingMatch "const DECLARATORS_BEFORE, selected = 1, DECLARATORS_AFTER;" "selected"]
+  }]
+  let holesChunk ← onlyChunk holesInput
+  check (holesChunk.entities[0]!.entity.rows.size == 1)
+    "bare const declarator holes should match the declaration run"
+  check (holesChunk.entities[0]!.entity.rows[0]!.places[0]!.binding == some "actual")
+    "declarator holes should retain the selected binding"
+
   -- A one-declarator selector can match one declarator in a merged source
   -- statement, while its row still names the original source-unit ordinal.
   let splitInput ← mkInput "main" "const first = 1, second = 2;" #[moduleSpec "module" {
