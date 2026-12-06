@@ -363,6 +363,7 @@ async def smoke(
             )
         errors: list[str] = []
         responses: dict[str, Response] = {}
+        requested_files: list[str] = []
 
         def on_console(message: ConsoleMessage) -> None:
             if message.type == "error":
@@ -374,11 +375,17 @@ async def smoke(
         def on_response(response: Response) -> None:
             responses[response.url] = response
 
+        def on_request(request: BrowserRequest) -> None:
+            if request.url.startswith(f"{origin}/"):
+                requested_files.append(request.url.removeprefix(f"{origin}/"))
+
         def on_request_failed(request: BrowserRequest) -> None:
             errors.append(f"{request.url}: {request.failure}")
 
         page.on("console", on_console)
         page.on("pageerror", on_page_error)
+        if trace_startup:
+            page.on("request", on_request)
         page.on("response", on_response)
         page.on("requestfailed", on_request_failed)
         await page.goto(origin)
@@ -440,7 +447,7 @@ async def smoke(
                 assert len(candidates) == 2
                 (selected,) = (path for path in candidates if f"{origin}/{path.name}" in responses)
                 imported_files[selected.name] = selected
-            startup["fileSystemImports"] = sorted(imported_files)
+            startup["fileSystemImports"] = [name for name in requested_files if name in imported_files]
         expected_files = required_files | imported_files | (served_files or {})
         for name in required_files:
             assert f"{origin}/{name}" in responses, name
@@ -774,7 +781,7 @@ async def test_operations_split_editor(
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
     assert source_model["output"] == emitted_model["output"]
     assert source_model["imports"] == emitted_model["imports"]
-    selected = sorted(name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES))
+    selected = [name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES)]
     assert selected == original_startup["fileSystemImports"]
     for move in moves:
         source = move["source"]
