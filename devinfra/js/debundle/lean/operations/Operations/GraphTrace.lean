@@ -103,39 +103,34 @@ private def GraphState.traceUnitReport (state : GraphState) (unit : LinkedUnit) 
   }
 
 /-- The completed source prefix and, when evaluation stops, the actionable
-source node that failed. `startingCount` preserves the trace's existing count
-semantics when a caller begins after an earlier prefix. -/
+source node that failed. -/
 structure GraphTraceReport where
-  startingCount : Nat
   completed : Array TraceUnitReport
   failed : Option TraceUnitReport
 
 def GraphTraceReport.count (report : GraphTraceReport) : Nat :=
-  report.startingCount + report.completed.size
+  report.completed.size
 
 /-- Resolve the successful prefix and the first failing unit of a trace. -/
-def GraphState.reportTrace (state : GraphState) (units : List LinkedUnit) (startingCount : Nat)
-    (trace : GraphTrace w) : Except String GraphTraceReport := do
+def GraphState.reportTrace (state : GraphState) (units : List LinkedUnit) (trace : GraphTrace w) :
+    Except String GraphTraceReport := do
   let (count, failedUnit) := match trace with
     | .normal count _ => (count, none)
     | .stopped count _ unit _ => (count, some unit)
-  if count < startingCount then
-    throw "trace completed count precedes its starting count"
-  let completedCount := count - startingCount
-  if completedCount > units.length then
+  if count > units.length then
     throw "trace completed count exceeds the schedule"
   let failed ← match failedUnit with
     | none =>
-      if completedCount != units.length then
+      if count != units.length then
         throw "normal trace did not complete the schedule"
       pure none
     | some unit => do
-      let some expected := units[completedCount]? |
+      let some expected := units[count]? |
         throw "trace stopped without a failing scheduled unit"
       unless expected.id == unit.id do
         throw "trace stopped at a unit outside the completed prefix"
       some <$> state.traceUnitReport unit
-  let completed ← (units.take completedCount).mapM state.traceUnitReport
-  return { startingCount, completed := completed.toArray, failed }
+  let completed ← (units.take count).mapM state.traceUnitReport
+  return { completed := completed.toArray, failed }
 
 end EsmSplit.Approaches.Operations

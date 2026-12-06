@@ -1,6 +1,8 @@
 import Operations.Graph
 import Operations.GraphTrace
 import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.Run
+import EsmSplit.ESTree.Node
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.ESTree
 
@@ -46,7 +48,7 @@ private def testStoppedPrefix : IO Unit := do
   let link := original.link
   let units := unitsOf link.linked
   let traced := traceUnits 1000 0 units link.ready
-  let report ← IO.ofExcept (graph.reportTrace units 0 traced)
+  let report ← IO.ofExcept (graph.reportTrace units traced)
   match traced with
   | .normal .. => throw (IO.userError "trace unexpectedly completed past its failing source unit")
   | .stopped count _ failed _ =>
