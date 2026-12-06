@@ -29,7 +29,7 @@ Session Identity on delegated service calls.
 **Still require design:** admission of central Sessions with no required environment, setup
 ownership, optional attachment semantics and authorization, notification and wake behavior
 without an environment, native harness-store mapping, and explicit Session deletion across stores. The
-explicit [central Session environment-independence task](task_dag.md#central-session-environment-independence)
+explicit [central Session environment-independence task](task_dag.md#central_session_without_environment--central-session-without-an-environment)
 tracks these prerequisites and the later data-preserving migration.
 
 The remaining authority decisions include who can name or use an Identity, exact-incarnation
@@ -51,7 +51,7 @@ still used by current notification and wake paths. On Environment deletion, Disp
 the Session row with `required_environment=DELETED`; this does not add an alternate executor, allow
 environment-free admission or make the central Session independent of that required Environment.
 The executor is not an optional attachment. The later task is linked from the
-[task DAG](task_dag.md#central-session-environment-independence).
+[task DAG](task_dag.md#central_session_without_environment--central-session-without-an-environment).
 
 Before removing this requirement, settle who can create, read or send to a central Session
 independently of an attached environment; define Dispatcher and sampler admission when

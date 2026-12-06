@@ -168,7 +168,7 @@ leaving the current boundary in place.
    target. Start the design with that zero-Environment case. It forces precise answers for Identity,
    inbox delivery and tool availability without first designing a catalog of executor or harness
    objects. A native Session can still require the Environment hosting its harness.
-   [Session model and prerequisites](session_environment_model.md#central-session-environment-independence)
+   [Session model and prerequisites](session_environment_model.md#a-central-session-can-use-zero-one-or-many-environments)
 3. **Retire duplicate Session tools one operation at a time.** Both `sessions/submit_input` and
    `orchestration_v1/submit_input` reach Dispatcher's command admission. The former delegates the
    caller's Identity. The latter uses the broker's authority after an Action decision. Start by

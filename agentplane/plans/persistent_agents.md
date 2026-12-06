@@ -86,7 +86,7 @@ The proposed reconciler owns desired-state application and records stable Sessio
 subscription creation keys. Dispatcher remains authoritative for Session existence, execution
 Identity and placement; Notifications owns subscription records, inbox entries and notice delivery;
 History and the Session host retain their current execution/history responsibilities. Identity stays
-a security principal: its [PolicyService record](../policy_controller/SPEC.md#identity-record-store)
+a security principal: its [PolicyService record](../policy_controller/SPEC.md)
 carries a description, not harness or environment configuration. Reference it; do not add agent
 lifecycle to it.
 
