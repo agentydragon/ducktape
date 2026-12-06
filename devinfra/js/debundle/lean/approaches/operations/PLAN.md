@@ -14,7 +14,7 @@
 - C/E: [setup-time initializers](plans/setup_time_initializers.md).
 - [Schedule-check scaling](plans/schedule_check_scaling.md).
 - Proven vendor function summaries (React factories): #22315, design only, awaiting review.
-- Rust deletion gate: not yet defined concretely. Remaining Lean/skill consumers of `rust_pipeline/` carry `CLEANUP` tombstones at their edges (`debundle_cases`, `integration/library_splits`, `skills/shared/{defs.bzl,examples}`); the skill examples need porting to Operations or deleting.
+- Rust deletion gate: not yet defined concretely. Remaining Lean/skill consumers of `rust_pipeline/` carry `CLEANUP` tombstones at their edges (`debundle_cases`, `integration/library_splits`, `rust_pipeline/skills/shared/{defs.bzl,examples}`); the skill examples need porting to Operations or deleting.
 - [Code structure](../../plans/code_structure.md): remaining renames and moves from the 2026-12-05 review.
 
 **Open owner decisions.**

@@ -111,6 +111,6 @@ path/name should change, record the evidence in the project's designated notes
 or report it to the user as a follow-up. You may write a structure-notes file
 for those suggestions, but tell the user where you put it. Do not implement
 those changes here.
-For coordinated work across roles, see the [shared Debundle workflow](../skills/shared/workflow.md).
+For coordinated work across roles, see the [shared Debundle workflow](../rust_pipeline/skills/shared/workflow.md).
 If the tool cannot express or validate the requested selector, follow the
 [bug reproduction guide](bug_reproductions.md) before proposing a tooling fix.
