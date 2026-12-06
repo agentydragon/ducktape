@@ -158,12 +158,14 @@ Recommendation: A (cheap, restores the prefix) + B now. D in the order above. C 
 
 ### D: remaining work
 
-In order. Each turns a world-independent stop into a world request (`Told.host` conversation or a world observation) and needs Node differential cases.
+Owner decisions that constrain it: `unknown` must be demonic (anything may follow it, so a claim covers at most the run before it, never past it). Stand-in reading (i): a faithful world runs the stand-in's JavaScript and calls handed callbacks back. D: turn world-independent stops into uninterpreted world requests.
 
-1. Host constructors: [#22358](https://github.com/agentydragon/ducktape/pull/22358) (draft). Make the conversation (`hostNew`) `constructHost`'s fallback in place of `unknown`, below #22343's collection case, and extend `reachFrame_constructHost`.
-2. `typeof` of host values (`World.hostTypeof`, pure in the identity): branch `world-requests/host-typeof`.
+In order. Each turns a world-independent stop into a world request (`Told.host` conversation or a world observation), and needs Node differential cases.
+
+1. Host constructors: [#22358](https://github.com/agentydragon/ducktape/pull/22358) (draft). `constructHost` falls back to the conversation (`hostNew`) below #22343's collection case.
+2. `typeof` of host values (`World.hostTypeof`, pure in the identity): [#22419](https://github.com/agentydragon/ducktape/pull/22419) (draft).
 3. Array `length` writes: the model refuses every one ("a property is defined on an array"), so a world that follows `push`'s spec stops at its final `Set(length)`. Model a write that keeps the length.
-4. First stops with `:excalidraw_probe`: React's factory (`Object.assign`, `hasOwnProperty`, `typeof reportError`) and main #123 `reduce`.
+4. Re-run `:excalidraw_probe` in a world that calls back. Expected: React's factory (editor 5, run at 331) gets past `Object.assign` and `hasOwnProperty`, and stops next at `typeof reportError`, which the world answers. Main 123 (`yO.reduce`) becomes world talk. Then census editor 0–330 and main 0–122 for earlier world-independent stops.
 5. Other world-independent host stops: `isConstructor` of a host value, writes/`in`/`delete` on host values, comparisons of host values.
 
 ## Files
