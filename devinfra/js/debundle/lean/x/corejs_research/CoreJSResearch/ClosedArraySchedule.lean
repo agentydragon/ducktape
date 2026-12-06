@@ -74,7 +74,7 @@ private theorem scopeAddressFrame {module : Module} {frames : List (Nat × List 
 private theorem sourceScopeAddressRegion {W : World} {body : List (Nat × Stmt)}
     {B : EsmSplit.Bundle} {frames : List (Nat × List (Name × Addr))}
     (footprints : IndexedExportCells.Footprints body B) (frameNames : FramesOf body frames)
-    (unique : EsmSplit.UniqueDefs B) {source : Module} (sourceBody : source.body = body) {id : Nat}
+    (unique : EsmSplit.UniqueDefs B) {source : Module} (_sourceBody : source.body = body) {id : Nat}
     {stmt : Stmt} {name : Name} {address : Addr} (row : body.lookup id = some stmt)
     (declared : name ∈ (B.stmt id).defs) {state ready : State W}
     (allocation : declareTops body state = .ok frames ready)

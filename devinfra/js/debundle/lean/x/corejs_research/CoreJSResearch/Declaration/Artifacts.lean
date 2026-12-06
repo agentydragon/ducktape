@@ -206,7 +206,7 @@ def prepare? (source : ESTree.Program) (ss : List Stmt) (B : EsmSplit.Bundle) (S
           let ⟨matched⟩ ← verify source files ss B P
           return ⟨⟨_, matched.decoded, matched.surface, rule matched.covered⟩⟩⟩
       if kept : OrderKept ss P then
-        return finish .allOutcomes fun covered w display n =>
+        return finish .allOutcomes fun covered w _display n =>
             DeclarationCertificate.order_kept (W := w) covered valid fp kept n
       if moved :
           movesOk ss.toArray P.execOrder = true ∨ certifiedMovesOk ss B P.execOrder = true then

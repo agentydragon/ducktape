@@ -143,12 +143,4 @@ theorem indexed_hoist_link {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {S 
         ordered)
       before
 
-#print axioms executable_coverage
-
-#print axioms indexed_tops_regions
-
-#print axioms indexed_sorted_scopes
-
-#print axioms indexed_hoist_link
-
 end CoreJS.IndexedSortedScopes

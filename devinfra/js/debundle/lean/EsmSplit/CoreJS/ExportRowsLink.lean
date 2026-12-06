@@ -264,8 +264,6 @@ theorem rows_same_exports_from_source_link {body : List (Nat × Stmt)} {B : EsmS
     rw [targetLinkedEq, targetTable]
     rfl
 
-#print axioms rows_same_exports_from_source_link
-
 /-- The actual planner's consumed-name check supplies the common no-glue
 premise for terminal and interior rows. Source-row provenance, complete unit
 footprints, and the original order of metadata rows remain explicit premises;

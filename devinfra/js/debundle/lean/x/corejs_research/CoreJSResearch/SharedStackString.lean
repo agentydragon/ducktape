@@ -96,9 +96,9 @@ theorem mutantLookup (stack : String) :
         .ok (.num 2) (final W stack (.num 2)) ∧
       (Val.num 1 : Val) ≠ .num 2 := by
   refine ⟨?_, ?_, ?_⟩
-  · simp [getProp, getPropWith, getFrom, getFromWith, stringKey, lookupProp, getState,
+  · simp [getProp, getPropWith, getFromWith, stringKey, lookupProp, getState,
       State.objectCount, findProp, State.objAt, registry, bind, pure, final]
-  · simp [getProp, getPropWith, getFrom, getFromWith, stringKey, lookupProp, getState,
+  · simp [getProp, getPropWith, getFromWith, stringKey, lookupProp, getState,
       State.objectCount, findProp, State.objAt, registry, bind, pure, final]
   · decide
 

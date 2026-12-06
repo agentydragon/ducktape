@@ -160,7 +160,7 @@ private def checkRun? (promises : List HostPromise) (ready : State World.probe)
     let ⟨first⟩ ← (checkMove promises ready incoming pre crossed (rest ++ suffix) a).toOption
     let ⟨tail⟩ ← checkRun? promises ready incoming (pre ++ [a]) crossed suffix rest
     return ⟨by
-        simp only [original, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
+        simp only [original, List.map_append, List.map_cons, List.append_assoc,
           List.cons_append, List.nil_append] at first tail ⊢
         exact first.trans tail⟩
 
@@ -219,7 +219,7 @@ private theorem runUnits_noThrow_own {ready : State World.probe} {w : World} {n 
       have other : c.region ≠ u.id + 1 := by omega
       rw [← own v (List.mem_cons_of_mem _ hv) nq c hc]
       change ({ s with region := u.id + 1 }.put (u.id + 1) H C).cellAt c = s.cellAt c
-      rw [State.cellAt_put, if_neg other]
+      rw [State.cellAt_put, ite_eq_right other]
       rfl
     | throw => rw [h] at hu; exact hu.elim
     | unknown | fuel | violated => trivial
@@ -395,9 +395,9 @@ private def checkOwnRows? (u : LinkedUnit) (before : List PreparedUnit) :
         (linkState w display masked) t (Access.linkState access) H C).mp (by simpa using run)
       obtain ⟨t', run', last⟩ := split
       cases last
-      rw [State.cellAt_put, if_neg away, inner pre hpre w display n t' run' c hc]
+      rw [State.cellAt_put, ite_eq_right away, inner pre hpre w display n t' run' c hc]
       change (s.put o #[] #[]).cellAt c = s.cellAt c
-      rw [State.cellAt_put, if_neg away]⟩
+      rw [State.cellAt_put, ite_eq_right away]⟩
 
 /-- The units before a rotation, and every prefix of them, keep the binding
 rows of each rotated `var` declaration. Observer rows into such a region are
@@ -630,7 +630,7 @@ private def checkSchedule (promises : List HostPromise) (ready : State World.pro
                 have after := next.equivalent
                 simp only [split, group, crossed', List.reverse_cons, List.reverse_append,
                   List.reverse_reverse, List.append_assoc, List.cons_append, List.nil_append,
-                  original, List.map_append, List.map_cons, List.map_nil] at gathered before after ⊢
+                  original, List.map_append, List.map_cons] at gathered before after ⊢
                 exact gathered.trans (before.trans after)⟩
       if hc : crossed = [] then
         let next ← checkSchedule promises ready incoming (pivot :: prefixRev) suffix rest
