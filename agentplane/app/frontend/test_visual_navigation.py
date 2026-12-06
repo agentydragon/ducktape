@@ -276,7 +276,7 @@ async def test_pod_sandbox_hides_vm_console(view: VisualPage, app: AgentplaneFix
     """A Pod Sandbox has no Console tab, including when a link requests the VM-only tab."""
     await app.mount_app("/sandboxes/ready-sandbox?tab=console")
     page = view.page
-    await expect(page.get_by_label("Sandbox status: Ready")).to_be_visible()
+    await expect(page.get_by_role("button", name="Sandbox status: Ready")).to_be_visible()
     await expect(page.get_by_role("tab", name="Threads")).to_have_attribute("aria-selected", "true")
     await expect(page.get_by_role("tab", name="Console")).to_have_count(0)
     await expect(page.get_by_label("Console output")).to_have_count(0)
