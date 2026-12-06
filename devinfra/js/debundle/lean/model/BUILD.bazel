@@ -101,6 +101,25 @@ js_test(
 )
 
 test_runner(
+    name = "detached_canvas_image_startup_test_runner",
+    src = "DetachedCanvasImageStartupTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "detached_canvas_image_startup_test",
+    data = [
+        "detached_canvas_image_browser_observation.json",
+        ":detached_canvas_image_startup_test_runner",
+    ],
+    entry_point = "detached_canvas_image_startup_test.mjs",
+    env = {
+        "CANVAS_IMAGE_BROWSER_OBSERVATION": "$(rootpath detached_canvas_image_browser_observation.json)",
+        "CANVAS_IMAGE_STARTUP_TEST": "$(rootpath :detached_canvas_image_startup_test_runner)",
+    },
+)
+
+test_runner(
     name = "host_in_test_runner",
     src = "HostInTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],

@@ -1,0 +1,15 @@
+{
+  "contexts": [
+    {
+      "canvas": 0,
+      "kind": "2d",
+      "filter": true
+    }
+  ],
+  "imageSources": [
+    "data:image/svg+xml,%3Csvg%20id%3D%22smoke-0%22%3E%3C/svg%3E",
+    "data:image/svg+xml,%3Csvg%20id%3D%22smoke-1%22%3E%3C/svg%3E",
+    "data:image/svg+xml,%3Csvg%20id%3D%22smoke-2%22%3E%3C/svg%3E",
+    "data:image/svg+xml,%3Csvg%20id%3D%22smoke-3%22%3E%3C/svg%3E"
+  ]
+}
