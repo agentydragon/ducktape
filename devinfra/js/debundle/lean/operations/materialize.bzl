@@ -42,6 +42,8 @@ def _lean_debundle_impl(ctx):
     ctx.actions.run(
         executable = ctx.attr._driver[DefaultInfo].files_to_run,
         arguments = [args],
+        # Match the CLI launcher and avoid stalls in transparent huge page compaction.
+        env = {"MIMALLOC_ALLOW_THP": "0"},
         inputs = depset(ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.source_aliases + ctx.files.modules + [ctx.file.spec_config]),
         tools = [operations],
         outputs = [tree, ctx.outputs.report],
@@ -77,6 +79,6 @@ The `report` output group contains the verdict JSON.
         "spec_config": attr.label(allow_single_file = [".yaml", ".yml"], mandatory = True),
         "srcs": attr.label_list(allow_files = True, doc = "Source graph files alongside an ordinary entry."),
         "_driver": attr.label(default = ":materialize_bin", executable = True, cfg = "exec"),
-        "_operations": attr.label(default = "//devinfra/js/debundle/lean:operations", executable = True, cfg = "exec"),
+        "_operations": attr.label(default = "//devinfra/js/debundle/lean:operations_core", executable = True, cfg = "exec"),
     },
 )
