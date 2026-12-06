@@ -27,6 +27,7 @@ import {
   formatMultiplier,
   formatPeakInterval,
   formatResetCreditSummary,
+  formatKnownResetExpiries,
   roundHalfToEven,
 } from "./presentation.js";
 
@@ -352,8 +353,24 @@ const QuotaIndicator = GObject.registerClass(
             window: p.windowRows[0].get_transformed_position()[1],
           });
         },
-        GetResetText: (provider) =>
-          this._providers.find(({ id }) => id === provider)?.resetRow?._summaryLabel.get_text() ?? "",
+        GetResetText: (provider) => {
+          const p = this._providers.find(({ id }) => id === provider);
+          return p?.resetDetailsItem.visible
+            ? p.resetDetailsItem.label.get_text()
+            : (p?.resetRow._summaryLabel.get_text() ?? "");
+        },
+        SetResetDetailsOpen: (provider, open) => {
+          const item = this._providers.find(({ id }) => id === provider)?.resetDetailsItem;
+          if (!item?.visible) return false;
+          if (open) item.menu.open(false);
+          else item.menu.close(false);
+          return item.menu.isOpen;
+        },
+        GetResetDetailsText: (provider) =>
+          this._providers
+            .find(({ id }) => id === provider)
+            ?.resetDetailsItem?._detailRows.map((row) => row.label.get_text())
+            .join("\n") ?? "",
         GetPanelText: (provider) => this._providers.find(({ id }) => id === provider)?.paceLabel?.get_text() ?? "",
         GetPanelProviders: () =>
           JSON.stringify(this._providers.filter((provider) => provider.icon).map(({ id }) => id)),
@@ -669,6 +686,10 @@ const QuotaIndicator = GObject.registerClass(
           grantRow: this._makeTextRow(),
         }));
         p.resetRow = this._makeTextRow();
+        p.resetDetailsItem = this._makeDetailsSubmenu("Banked resets");
+        p.resetDetailsItem.label.clutter_text.line_wrap = true;
+        p.resetDetailsItem.label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        p.resetDetailsItem.label.clutter_text.ellipsize = 0;
         p.statusRow = this._makeTextRow();
         p.burnRow = this._makeTextRow();
         p.spendRow = this._makeTextRow();
@@ -695,6 +716,7 @@ const QuotaIndicator = GObject.registerClass(
           this.menu.addMenuItem(section.grantRow);
         }
         this.menu.addMenuItem(p.resetRow);
+        this.menu.addMenuItem(p.resetDetailsItem);
         this.menu.addMenuItem(p.burnRow);
         this.menu.addMenuItem(p.spendRow);
         this.menu.addMenuItem(p.detailsItem);
@@ -1027,7 +1049,7 @@ const QuotaIndicator = GObject.registerClass(
           this._renderBalanceRow(section.balanceRow, group, inlineBalance && (single || section.header !== null));
           this._renderGrantRow(section.grantRow, group);
         });
-        this._renderResetRow(p.resetRow, p.state);
+        this._renderResetRow(p.resetRow, p.resetDetailsItem, p.state);
         this._renderStatusRow(p.statusRow, p.state);
         this._renderBurnRow(p.burnRow, p.state);
         this._renderSpendRow(p.spendRow, p.state);
@@ -1071,7 +1093,7 @@ const QuotaIndicator = GObject.registerClass(
       item._summaryLabel.set_text(lines.join("\n"));
     }
 
-    _renderResetRow(item, state) {
+    _renderResetRow(item, detailItem, state) {
       const count = state.availableResetCredits;
       const summary = showResetCredits(
         count,
@@ -1084,8 +1106,15 @@ const QuotaIndicator = GObject.registerClass(
             new Date(nowMs())
           )
         : null;
-      item.visible = summary != null;
-      item._summaryLabel.set_text(summary == null ? "" : `Banked resets: ${summary}`);
+      const label = summary == null ? "" : `Banked resets: ${summary}`;
+      const knownExpiries =
+        count > 0 ? formatKnownResetExpiries(state.availableResetCreditExpiries, new Date(nowMs())) : null;
+      const details = knownExpiries ? [knownExpiries] : [];
+      detailItem.label.set_text(label);
+      this._renderDetails(detailItem, details);
+      detailItem.visible = summary != null && details.length > 0;
+      item.visible = summary != null && details.length === 0;
+      item._summaryLabel.set_text(item.visible ? label : "");
     }
 
     _renderStatusRow(item, state) {
@@ -1169,14 +1198,16 @@ const QuotaIndicator = GObject.registerClass(
         details.push("Forecasts use average usage since the window started.");
         details.push("Meter fill is quota used; tick is time elapsed.");
       }
-      const resetDetails = formatBankedResets(
-        state.availableResetCredits,
-        state.availableResetCreditExpiries,
-        state.resetCreditExpiryLookupFailed,
-        new Date(nowMs()),
-        true
-      );
-      if (resetDetails !== null) details.push(`Banked resets: ${resetDetails}`);
+      // A known zero is hidden by default unless a window is exhausted. Keep it
+      // available in quota details only when the separate reset row is hidden.
+      if (
+        state.availableResetCredits === 0 &&
+        !showResetCredits(
+          state.availableResetCredits,
+          state.windows.map((window) => withLiveReset(window))
+        )
+      )
+        details.push("Banked resets: 0");
       const schedule = formatPeakSchedule(state.burn);
       if (schedule && (state.windows.length || state.balances.length || state.grants.length)) details.push(schedule);
       this._renderDetails(item, details);

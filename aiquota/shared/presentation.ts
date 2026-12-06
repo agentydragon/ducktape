@@ -98,6 +98,15 @@ export function formatResetCreditSummary(
   return parts.join(" · ");
 }
 
+/** Exact known expiries for the reset row's disclosure; count and unknowns stay in its summary. */
+export function formatKnownResetExpiries(expiries: (string | Date)[], now: Date): string | null {
+  const known = expiries
+    .map((expiry) => new Date(expiry))
+    .filter((date) => !Number.isNaN(date.getTime()))
+    .sort((a, b) => a.getTime() - b.getTime());
+  return known.length ? `Known expiries: ${known.map((date) => formatDeadline(date, now, true)).join(", ")}` : null;
+}
+
 export function formatMultiplier(value: number): string {
   return `${value}x`;
 }

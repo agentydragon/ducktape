@@ -48,6 +48,15 @@
       <arg name="provider" type="s" direction="in"/>
       <arg name="text" type="s" direction="out"/>
     </method>
+    <method name="SetResetDetailsOpen">
+      <arg name="provider" type="s" direction="in"/>
+      <arg name="open" type="b" direction="in"/>
+      <arg name="opened" type="b" direction="out"/>
+    </method>
+    <method name="GetResetDetailsText">
+      <arg name="provider" type="s" direction="in"/>
+      <arg name="text" type="s" direction="out"/>
+    </method>
     <method name="GetPanelText">
       <arg name="provider" type="s" direction="in"/>
       <arg name="text" type="s" direction="out"/>
