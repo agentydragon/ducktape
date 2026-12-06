@@ -33,6 +33,19 @@ inductive ConcatStage where
   | present (source : WVal) (length index : Nat)
   | item (source : WVal) (length index : Nat)
 
+structure Push where
+  array : WVal
+  remaining : List WVal
+  index : Nat := 0
+
+inductive PushStage where
+  | brand
+  | length
+  | written
+  | descriptor
+  | writable
+  | updatedLength
+
 inductive Pending where
   | brand (t : Traversal)
   | length (t : Traversal)
@@ -42,6 +55,7 @@ inductive Pending where
   | item (t : Traversal)
   | returned (t : Traversal)
   | concat (c : Concat) (stage : ConcatStage)
+  | push (p : Push) (stage : PushStage)
   | result
 
 abbrev Next := Request × Option Pending
@@ -50,6 +64,9 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
   if fn == "Array.prototype.concat" then
     return (.call (.host "intrinsic.Array.isArray") (.prim .undef) [array],
       some (.concat { remaining := array :: args } (.brand array)))
+  if fn == "Array.prototype.push" then
+    return (.call (.host "intrinsic.Array.isArray") (.prim .undef) [array],
+      some (.push { array, remaining := args } .brand))
   let argument :: rest := args | none
   let op : Operation ← match fn with
     | "Array.prototype.includes" => if rest.isEmpty then some .includes else none
@@ -125,6 +142,36 @@ private def concatResume (c : Concat) (stage : ConcatStage) (value : WVal) : Nex
   | .item source length index, item => concatIndex (concatAdd c item) source length (index + 1)
   | _, _ => (.unknown "unexpected Array.concat observation", none)
 
+private def pushNext (p : Push) : Next :=
+  match p.remaining with
+  | value :: remaining =>
+    if p.index < 4294967295 then
+      (.set p.array (.prim (.str (toString p.index))) value,
+        some (.push {p with remaining, index := p.index + 1} .written))
+    else (.unknown "Array.push exceeds the largest array length", none)
+  | [] =>
+    (.prim .getOwnPropertyDescriptor [p.array, .prim (.str "length")], some (.push p .descriptor))
+
+/-- Indexed Set grows the ordinary array in place. The final Set of `length`
+is represented only when that writable data property already has the same value. -/
+private def pushResume (p : Push) (stage : PushStage) (value : WVal) : Next :=
+  match stage, value with
+  | .brand, .prim (.bool true) => (.get p.array (.prim (.str "length")), some (.push p .length))
+  | .brand, _ => (.unknown "Array.push requires an ordinary array receiver", none)
+  | .length, .prim (.num n) =>
+    let index := n.toUInt64.toNat
+    if n >= 0 && n == Float.ofNat index && index <= 4294967295 then pushNext {p with index}
+    else (.unknown "unsupported Array.push length", none)
+  | .written, .prim .undef => pushNext p
+  | .descriptor, desc@(.handle _) => (.get desc (.prim (.str "writable")), some (.push p .writable))
+  | .writable, .prim (.bool true) =>
+    (.get p.array (.prim (.str "length")), some (.push p .updatedLength))
+  | .updatedLength, .prim (.num n) =>
+    if n == Float.ofNat p.index then (.done value, none)
+    else (.unknown "Array.push requires an additional array length change", none)
+  | .writable, .prim (.bool false) => (.unknown "Array.push requires a writable array length", none)
+  | _, _ => (.unknown "unexpected Array.push observation", none)
+
 def resume (pending : Pending) (value : WVal) : Next :=
   match pending, value with
   | .brand t, .prim (.bool true) => (.get t.array (.prim (.str "length")), some (.length t))
@@ -166,6 +213,7 @@ def resume (pending : Pending) (value : WVal) : Next :=
     | .forEach _ => next t
     | .includes => (.unknown "unexpected callback during Array.includes", none)
   | .concat c stage, v => concatResume c stage v
+  | .push p stage, v => pushResume p stage v
   | .result, v => (.done v, none)
   | _, _ => (.unknown "unsupported array receiver, callback or species constructor", none)
 

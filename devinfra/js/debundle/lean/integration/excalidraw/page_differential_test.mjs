@@ -238,6 +238,41 @@ const { modeled: unsupportedConcatSpecies } = runModel(
 assert.equal(unsupportedConcatSpecies.end, "unknown", JSON.stringify(unsupportedConcatSpecies));
 assert.match(unsupportedConcatSpecies.reason, /requires the intrinsic array species/);
 
+const push = run(
+  "array-push-sidecar",
+  `
+  const callbacks = [];
+  const alias = callbacks;
+  const run = () => "actual callback";
+  const useMedium = callback => callbacks.push(callback);
+  const first = useMedium(run);
+  const last = callbacks.push(undefined, 42);
+  if (first === 1 && last === 3 && alias.length === 3 && alias[0] === run &&
+      (1 in alias) && alias[1] === undefined && alias[2] === 42 && callbacks.push() === 3) {
+    window.addEventListener("sidecar callback", () => {});
+  }
+  const parent = Object.getPrototypeOf(Object.getPrototypeOf([]));
+  let seen;
+  Object.defineProperty(parent, "0", {set(value) { seen = value; }, configurable: true});
+  const sparse = [];
+  const length = sparse.push("inherited setter", "own value");
+  delete parent[0];
+  if (length === 2 && sparse.length === 2 && !(0 in sparse) && sparse[1] === "own value" &&
+      seen === "inherited setter") {
+    window.addEventListener("ordinary indexed Set", () => {});
+  }
+`
+);
+assertNormalObservations(push, ["sidecar callback", "ordinary indexed Set"]);
+const { modeled: changedPushLength } = runModel(
+  "push-needs-length-write",
+  `const parent = Object.getPrototypeOf(Object.getPrototypeOf([]));
+  Object.defineProperty(parent, "0", {set(value) {}, configurable: true});
+  const length = [].push("written by inherited setter");`
+);
+assert.equal(changedPushLength.end, "unknown", JSON.stringify(changedPushLength));
+assert.match(changedPushLength.reason, /requires an additional array length change/);
+
 const objectAssign = run(
   "object-assign-fallback",
   `
