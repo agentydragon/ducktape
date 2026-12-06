@@ -424,7 +424,7 @@ The external-placement adapter authenticates source bytes before this point. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (root out work : System.FilePath) (files : GraphInput) (chunks : List (String × String × Resolved.Placement))
     (chunkModules : List (String × String)) (excluded : List (String × String))
-    (sequential keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
+    (sequentialMode keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option (String × Task (Except String NativeJs.ResolvedProgram)))
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
@@ -447,7 +447,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       Except RenameRefusal GraphState := do
     Resolved.distinct claims rename
     state.rename facts rename.operation
-  let operations := if sequential then steps.map (·.operation)
+  let operations := if sequentialMode then steps.map (·.operation)
     else if steps.isEmpty then [] else [Resolved.Step.batch steps]
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List ((String × String) × String)) (why : Refusal) :=
@@ -457,7 +457,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     match result with
     | .ok state => pure (.ok state)
     | .error r => do
-      let refused := if sequential then (steps[r.operation - 1]?.map (·.moves)).getD [] else resolved
+      let refused := if sequentialMode then (steps[r.operation - 1]?.map (·.moves)).getD [] else resolved
       let why ← explain [] r.refusal
       return .error { r with refusal := ({ moves := refused, imports := [] } : Resolved.Step).hint why }
   unless keepGoing do
@@ -507,7 +507,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let ((), (state, accepted, checked, _)) ←
       IO.ofExcept ((Resolved.convert files chunks chunkModules excluded step).run (init, #[], {}, #[]))
     pure (state, accepted, checked)
-  let (state, accepted, checked) ← if sequential then sequential else
+  let (state, accepted, checked) ← if sequentialMode then sequential else
     match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
     | .ok state =>
       let accepted := (List.range resolved.length).map (· + 1)
