@@ -24,6 +24,13 @@ _SOURCE_AST_DATA = [
 
 _LOWERSPLIT_ENV = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/lean/x/ordered_plan:lowersplit)"}
 
+lean_library(
+    name = "editor_init_canvas_image",
+    srcs = ["EditorInit/CanvasImage.lean"],
+    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
 js_test(
     name = "operations_browser_entry_test",
     size = "medium",

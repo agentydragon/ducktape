@@ -113,6 +113,15 @@ js_test(
     env = {"REGEXP_WORD_REPLACE_TEST": "$(rootpath :regexp_word_replace_test_runner)"},
 )
 
+executable_test(
+    name = "detached_canvas_image_startup_test",
+    src = "DetachedCanvasImageStartupTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean/integration/excalidraw:editor_init_canvas_image",
+    ],
+)
+
 test_runner(
     name = "host_in_test_runner",
     src = "HostInTest.lean",
