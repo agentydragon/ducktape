@@ -58,12 +58,90 @@ def BackEdge.toJson (edge : BackEdge) : Lean.Json :=
     ("readers", .arr (edge.readers.map fun (m, units) =>
       Lean.Json.mkObj [("module", .str m), ("units", Lean.toJson units)]).toArray)]
 
+/-- Where an owner of a unit left in its chunk stands when a check finds a
+back edge to it. -/
+inductive Standing where
+  /-- No owner claims the unit: a spec gap. -/
+  | unclaimed
+  /-- Left in the chunk by `--exclude`. -/
+  | excluded (owner : String)
+  /-- The owner's own move was refused earlier, so this refusal cascades from it. -/
+  | refused (owner reason : String)
+  /-- The owner's move is in the checked layout. -/
+  | owned (owner : String)
+  deriving Repr, BEq
+
+def Standing.status : Standing → String
+  | .unclaimed => "unclaimed"
+  | .excluded _ => "excluded"
+  | .refused .. => "refused"
+  | .owned _ => "owned"
+
+def Standing.describe : Standing → String
+  | .unclaimed => "unclaimed"
+  | .excluded owner => s!"owned by {owner}, excluded"
+  | .refused owner reason =>
+    let reason := if reason.length ≤ 160 then reason else (reason.take 160).toString ++ "…"
+    s!"owned by {owner}, whose move was refused: {reason}"
+  | .owned owner => s!"owned by {owner}"
+
+/-- One resolved dependency behind a back edge. This remains structured until
+the refusal JSON boundary so status and owner evidence cannot drift apart. -/
+structure ReaderOwner where
+  chunk : String
+  owner : String
+  deriving Repr, BEq
+
+structure DependencyRow where
+  readerModule : String
+  readerOwner : Option ReaderOwner := none
+  readerUnits : List Nat
+  binding : String
+  readable : Option String := none
+  chunk : String
+  module : String
+  declaringUnit : Nat
+  standing : Standing
+  deriving Repr, BEq
+
+def DependencyRow.toJson (row : DependencyRow) : Lean.Json :=
+  Lean.Json.mkObj <|
+    [("readerModule", .str row.readerModule)] ++
+    (row.readerOwner.map fun owner =>
+      [("readerChunk", .str owner.chunk), ("readerOwner", .str owner.owner)]).getD [] ++
+    [("readerUnits", Lean.toJson row.readerUnits), ("binding", .str row.binding)] ++
+    (row.readable.map fun readable => [("readable", .str readable)]).getD [] ++
+    [("chunk", .str row.chunk), ("module", .str row.module),
+     ("declaringUnit", Lean.toJson row.declaringUnit), ("status", .str row.standing.status)] ++
+    (match row.standing with
+      | .unclaimed => []
+      | .excluded owner | .refused owner _ | .owned owner => [("owner", .str owner)]) ++
+    (match row.standing with
+      | .refused _ reason => [("ownerRefusal", .str reason)]
+      | _ => [])
+
+/-- Stable machine-readable summary of a refusal's primary cause. -/
+inductive PrimaryCause where
+  | unclaimed
+  | dependencyRefused
+  | excludedDependency
+  | ownedDependency
+  | direct
+  deriving Repr, BEq
+
+def PrimaryCause.label : PrimaryCause → String
+  | .unclaimed => "unclaimed"
+  | .dependencyRefused => "dependency-refused"
+  | .excludedDependency => "excluded-dependency"
+  | .ownedDependency => "owned-dependency"
+  | .direct => "direct"
+
 /-- Why an operation was refused. `implicated` lists the positions (from 1) of
 the batch moves that select a unit the refusal names; `none` when the
 operation is not a batch or the refusal names no such unit. `backEdges`
 explains an export mismatch that bindings left behind caused;
-`missingDependencies`, when set, replaces their JSON with a caller's richer
-form (`Resolved.explain`). Neither affects whether the operation is refused. -/
+`missingDependencies`, when set, carries the caller's richer typed rows
+(`Resolved.explain`). Neither affects whether the operation is refused. -/
 structure Refusal where
   reason : String
   implicated : Option (List Nat) := none
@@ -71,37 +149,31 @@ structure Refusal where
   checked, from the state before the batch and that move's predecessors. -/
   planned : Bool := false
   backEdges : List BackEdge := []
-  missingDependencies : Option (List Lean.Json) := none
+  missingDependencies : Option (List DependencyRow) := none
   /-- Additional evidence from a failed linked-schedule obligation. Diagnostics only. -/
-  scheduleFailure : Option Lean.Json := none
-
-private def dependencyStatus? (row : Lean.Json) : Option String :=
-  match row.getObjVal? "status" with
-  | .ok (.str status) => some status
-  | _ => none
+  scheduleFailure : Option ScheduleFailure := none
 
 /-- Stable, machine-readable summary of the refusal's primary cause. When
 back-edge evidence exists, use the most upstream standing among dependencies;
 otherwise report a direct checker refusal. Schedule evidence remains available
 separately in `scheduleFailure`. -/
-def Refusal.primaryCause (refusal : Refusal) : String :=
-  let rows := refusal.missingDependencies.getD (refusal.backEdges.map (·.toJson))
-  let statuses := rows.filterMap dependencyStatus?
-  if statuses.contains "unclaimed" then "unclaimed"
-  else if statuses.contains "refused" then "dependency-refused"
-  else if statuses.contains "excluded" then "excluded-dependency"
-  else if statuses.contains "owned" then "owned-dependency"
-  else "direct"
+def Refusal.primaryCause (refusal : Refusal) : PrimaryCause :=
+  let rows := refusal.missingDependencies.getD []
+  if rows.any (fun row => match row.standing with | .unclaimed => true | _ => false) then .unclaimed
+  else if rows.any (fun row => match row.standing with | .refused .. => true | _ => false) then .dependencyRefused
+  else if rows.any (fun row => match row.standing with | .excluded .. => true | _ => false) then .excludedDependency
+  else if rows.any (fun row => match row.standing with | .owned .. => true | _ => false) then .ownedDependency
+  else .direct
 
 def Refusal.ofReason (reason : String) : Refusal := { reason }
 
 def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
-  let dependencies := r.missingDependencies.getD (r.backEdges.map (·.toJson))
+  let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))
   ("reason", .str r.reason) ::
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
-    [("primaryCause", .str r.primaryCause)] ++
+    [("primaryCause", .str r.primaryCause.label)] ++
     (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++
-    (r.scheduleFailure.map fun detail => [("scheduleFailure", detail)]).getD []
+    (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
 
 /-- A refused operation and its number (from 1) in the log. -/
 structure LogRefusal where
@@ -492,7 +564,7 @@ private structure Refused where
   reason : String
   units : List Nat := []
   backEdges : List BackEdge := []
-  scheduleFailure : Option Lean.Json := none
+  scheduleFailure : Option ScheduleFailure := none
 
 /-- The units an export mismatch of `original` implicates: those declaring a
 public binding whose cell differs, and, for a public name only `after` has

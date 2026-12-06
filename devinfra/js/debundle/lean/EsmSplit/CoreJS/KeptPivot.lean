@@ -338,11 +338,13 @@ def checkWindow {w} (ready : State w) (incoming : Thunk (Option (IncomingRegions
       return checks
   match checkPivot ready incoming pre crossed pivot with
   | .ok ⟨checks⟩ => return ⟨⟨_, checks.kept⟩⟩
-  | .error (.coded code message) => throw (.coded code message)
   | .error why =>
+    if why.reasonCode.isSome then throw why
     let (K, N) ← (keptEnvelope ready (pre ++ crossed) (pivot.id + 1)).mapError fun node =>
-      .unclassified
+      .withRegionWitness
+        none
         s!"the linked state already exposes the region of unit {pivot.id}: the moved window reaches {node.describe}, which points into it"
+        { unit := pivot.id }
     let some ⟨checks⟩ := checkKept? ready pre crossed pivot K N | throw why
     return ⟨⟨_, checks⟩⟩
 
