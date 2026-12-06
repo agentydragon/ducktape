@@ -389,14 +389,14 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       return ← retain none
     -- An if, try or for without a module-scoped var uses the module block scope.
     -- Other compound units retain their module-scoped var declarations.
-    let simpleControl := (match j with | .if_ .. | .try_ .. | .for_ .. => true | _ => false) &&
+    let simpleControl := located.isNone &&
+      (match j with | .if_ .. | .try_ .. | .for_ .. => true | _ => false) &&
       (Lower.topDefs (.statement j)).isEmpty
     if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent
       if let .error refusal := contextCheck then
-        if simpleControl && located.isNone then return ← retain none
+        if simpleControl then return ← retain none
         else throw refusal
-      if simpleControl && located.isSome then return ← lowerConcrete' located
       -- Concrete lowering gives the planner a precise footprint. A statement it
       -- cannot express runs as a world request with every name it can mean.
       let (ast, sites) := numberSites origin format.scripts j
