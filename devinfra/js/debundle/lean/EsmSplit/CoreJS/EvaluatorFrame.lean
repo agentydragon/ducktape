@@ -153,7 +153,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
       constructor
       · intro cells env e safe
         apply
-          evalExpr_reachFrame_step away env safe objectRoot
+          evalExpr_reachFrame_step away env safe objectRoot arrayRoot
             (reachFrame_prim away (callFn n) (prev.call cells) object objectRoot arrayRoot
               (intrinsic _))
             (fun e => prev.expr cells env e safe) (fun es => prev.args cells env es safe)
@@ -168,13 +168,13 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
             evalClass_reachFrame_step away object cell objectRoot functionRoot env safe
               (prev.members cells) (prev.expr cells)
         · exact
-            evalDerived_reachFrame_step away object cell objectRoot functionRoot env safe
+            evalDerived_reachFrame_step away object cell objectRoot arrayRoot functionRoot env safe
               (prev.call cells) (prev.expr cells) (prev.members cells)
       · intro cells env es safe
         exact
           evalArgs_reachFrame_step (fun e => prev.expr cells env e safe)
             (fun es => prev.args cells env es safe)
-            (iteratorValues_reachFrame away (callFn n) (prev.call cells) objectRoot (intrinsic _) n)
+            (iteratorValues_reachFrame away (callFn n) (prev.call cells) objectRoot arrayRoot arrayIteratorRoot n)
             es
       · intro cells env t safe
         exact evalTarget_reachFrame_step away safe (fun e => prev.expr cells env e safe) t
@@ -219,7 +219,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
       · intro cells env kind p v safe hv
         exact
           bindPattern_reachFrame_step away env safe (fun e => prev.expr cells env e safe)
-            (reachFrame_getProp away (callFn n) (prev.call cells).getter objectRoot)
+            (reachFrame_getProp away (callFn n) (prev.call cells).getter objectRoot arrayRoot)
             (fun kind p v hv => prev.binding cells env kind p v safe hv)
             (fun kind items rest value hv =>
               bindArrayPattern_reachFrame away (callFn n) (prev.call cells) objectRoot
@@ -232,7 +232,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
             (prev.stmt cells) (prev.binding cells) (prev.stmts cells) (prev.loop cells)
             (enter cells)
             (fun e kind pattern source body he =>
-              forOf_reachFrame_step away (prev.call cells) objectRoot arrayIteratorRoot
+              forOf_reachFrame_step away (prev.call cells) objectRoot arrayRoot arrayIteratorRoot
                 (fun exp env h => prev.expr cells env exp h) (prev.binding cells) (prev.stmt cells)
                 (enter cells) e he kind pattern source body)
             (execOpaque_reachFrame_step away object objectRoot functionRoot convo) env safe st
