@@ -68,7 +68,9 @@ for (const [name, setup, init] of cases) {
     });
     assert.ifError(result.error);
     assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.equal(JSON.parse(result.stdout).status, "rejected");
+    const verdict = JSON.parse(result.stdout);
+    assert.equal(verdict.status, "rejected");
+    assert.match(verdict.reason, /cannot exchange units 0 and 1/);
     assert.equal(existsSync(out), false);
   });
 }
