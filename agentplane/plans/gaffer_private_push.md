@@ -63,6 +63,33 @@ The `github-agentydragon-agent` Secret also has approved readers in `haku-consol
 Before binding a new gate, enumerate actual effective Sandbox bindings, Actions, alternate
 credentials and direct Secret access; verify the PAT's actual repository reach without exposing it.
 
+### Private repository workflow audit
+
+Read-only inspection of `gaffer-private` GitHub `main` at `46ee3aaac72e` on 2026-12-05; no
+untrusted workflow was run and no Secret value was read. The repo is private and Actions are enabled.
+
+- `bazel-ci.yml` runs on same-repo PRs, checks out PR code, and passes `BUILDBUDDY_API_KEY` and
+  `REPO_TOKEN` to a local composite action from that checkout. A PR can change that action even if
+  its credential cannot edit `.github/workflows/`; it could access those secrets before review.
+  Recent same-repo PR workflow runs exist. The workflow sets `GITHUB_TOKEN` to `contents: read`;
+  that limit does not constrain the separately supplied secrets.
+- `pre-commit.yml` also runs on PRs and executes repo-controlled pre-commit configuration. It does
+  not explicitly supply repository secrets; repo workflow-token default is `read`, as observed via
+  GitHub API. Check checkout-persisted credentials and caches when designing isolation.
+- `nix-attic-push.yml` runs on pushes to `main` **and** `workflow_dispatch`, checks out the selected
+  ref, runs a repo-local action, and later uses the `ducktape-automation` App private key and other
+  credentials. If the agent can dispatch it on an agent branch, branch-controlled code could
+  interfere with that privileged job. Dispatch ability of the shared PAT is unverified; the proposed
+  App omits Actions write permission. `push-images.yml` also supports dispatch but its job checks
+  `github.ref_name == 'main'`.
+
+These are source-based attack paths, not observed credential disclosure. Resolve and test the PR CI
+boundary and the dispatch path before giving agents branch-write access. Repository-secret
+availability is not a branch restriction; use a trusted execution/credential boundary and preserve
+the operator's normal CI and publish flows. GitHub documents
+[fork secret restrictions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)
+and [dispatch refs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch).
+
 ## Candidate: dedicated App with four limits
 
 A separate App remains an option, but per-Sandbox credential isolation is not a requirement.
