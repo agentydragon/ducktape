@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -9,28 +9,48 @@ const text =
   "const glyph = '🙂';\nconst base = 3, value = base + 1;\nconst existing = 7;\nexport { value, existing };\n";
 const expectedDigest = createHash("sha256").update(text).digest("hex");
 
-function discover(overrides = {}) {
+function discover(overrides = {}, authored = false) {
   const work = mkdtempSync(path.join(process.env.TEST_TMPDIR, "extraction-discovery-"));
   const entry = path.join(work, "main.mjs");
   const placement = path.join(work, "placement.json");
   const request = path.join(work, "request.json");
   writeFileSync(entry, text);
-  writeFileSync(
-    placement,
-    JSON.stringify({
-      chunk_id: "main",
-      source_sha256: expectedDigest,
-      import_order: ["existing"],
-      units: Array.from({ length: 5 }, (_, ordinal) => ({ ordinal, owner: ordinal === 3 ? "existing" : null })),
-    })
-  );
+  let flags;
+  if (authored) {
+    const config = path.join(work, "config.yaml");
+    const modules = path.join(work, "modules");
+    const owners = path.join(modules, "main");
+    mkdirSync(owners, { recursive: true });
+    writeFileSync(
+      config,
+      "main_chunk_id: main\nmodule_roots: {main: main}\nimport_order: {main: [existing]}\n" +
+        "inputs: {root: '.', js_list_path: chunks.txt}\nunassigned_mode: {main: {kind: inline_in_entry}}\n"
+    );
+    writeFileSync(path.join(work, "chunks.txt"), "main.mjs\n");
+    writeFileSync(
+      path.join(owners, "existing.yaml"),
+      "members:\n  - name: existing\n    selector:\n      binding: {name: existing, kind: variable_declarator}\n"
+    );
+    flags = ["--spec-config", config, "--modules-root", modules];
+  } else {
+    writeFileSync(
+      placement,
+      JSON.stringify({
+        chunk_id: "main",
+        source_sha256: expectedDigest,
+        import_order: ["existing"],
+        units: Array.from({ length: 5 }, (_, ordinal) => ({ ordinal, owner: ordinal === 3 ? "existing" : null })),
+      })
+    );
+    flags = ["--placements", placement];
+  }
   writeFileSync(
     request,
     JSON.stringify({ chunk: "main", start: 1, stop: 4, seed: 2, target: "extra.mjs", limit: 8, ...overrides })
   );
   const result = spawnSync(
     process.env.OPERATIONS,
-    ["--placements", placement, "--chunk", "main=main.mjs", "--discover", request, entry],
+    [...flags, "--chunk", "main=main.mjs", "--discover", request, entry],
     { encoding: "utf8" }
   );
   assert.ifError(result.error);
@@ -71,4 +91,12 @@ test("report a truncated search and reject an already claimed seed", () => {
   const claimed = discover({ seed: 3 });
   assert.equal(claimed.status, 1, JSON.stringify(claimed.verdict));
   assert.match(claimed.verdict.reason, /unclaimed executable unit/);
+});
+
+test("resolve the authored baseline in the discovery process", () => {
+  const fromPlacement = discover();
+  const authored = discover({}, true);
+  assert.equal(authored.status, 0, JSON.stringify(authored.verdict));
+  assert.deepEqual(authored.verdict.discovery, fromPlacement.verdict.discovery);
+  assert.deepEqual(authored.files, ["chunks.txt", "config.yaml", "main.mjs", "modules", "request.json"]);
 });
