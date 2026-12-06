@@ -1,10 +1,11 @@
 # Agent pushes and PRs to `agentydragon/gaffer-private`
 
-Goal: selected Sandboxes `git push` branches to private `agentydragon/gaffer-private` and open PRs,
-limited to an agent branch namespace, never `main`, tags or other repos.
+Goal: all operator agents can read private `agentydragon/gaffer-private`, `git push` branches in an
+agent namespace, and open PRs from those branches. They cannot write `main` or tags.
 
-`gaffer-private` must remain private. The operator would like agents to edit and close only PRs
-opened by their shared bot identity; distinguishing sessions using that identity is not required.
+`gaffer-private` must remain private. The operator accepts granting access equally to all Sandboxes
+holding the shared bot credential; per-Sandbox or per-session separation is not required. The
+operator would like agents to edit and close only PRs opened by their shared bot identity.
 
 ## Today
 
@@ -16,13 +17,15 @@ opened by their shared bot identity; distinguishing sessions using that identity
   PRs are authored by the operator.
 - Egress `gaffer-private-archive` (`cluster/cdk8s/agentplane/gaffer_archive.py`) already mints a
   repo-scoped `contents: read` App token and presents it only on tarball GETs. Pattern to extend.
-- `github-agentydragon-agent` egress PAT: unpathed write across the bot's repos. Not used here:
-  making the bot a gaffer-private collaborator would hand gaffer-private write to every Sandbox
-  holding that policy.
+- `github-agentydragon-agent` egress PAT: unpathed write across the bot's repos. Adding that bot as
+  a gaffer-private collaborator would grant repo access to every Sandbox holding the policy; the
+  operator accepts that sharing. Inventory other policies to reach the goal for all agents.
 - gaffer-private has no branch protection: GitHub Free refused rulesets on private repos
   (`tf/gitops/github-branch-protection/README.md`). Operator is now on a paid plan.
 
 ## Candidate: dedicated App with four limits
+
+A separate App remains an option, but per-Sandbox credential isolation is not a requirement.
 
 1. **App permissions.** New GitHub App (working name `agentplane-gaffer`), installed on
    gaffer-private only: `contents: write`, `pull_requests: write`, `metadata: read`. No
@@ -40,7 +43,8 @@ opened by their shared bot identity; distinguishing sessions using that identity
    - `github.com` GET/POST `/agentydragon/gaffer-private{,.git}/{info/refs,git-upload-pack,git-receive-pack}`
    - `api.github.com` GET/POST `/repos/agentydragon/gaffer-private/pulls`, GET/PATCH `.../pulls/*`
    - nothing else: no `/merge`, contents API, refs API, other repos.
-4. **Binding.** Only named presets; not `claude-ai` by default.
+4. **Binding.** Bind the credential to the agents that need it. This is a possible mechanism, not
+   a requirement to distinguish agents.
 
 ## Finding: App PR write permission is not limited to the App's PRs
 
@@ -67,8 +71,8 @@ operations, the proposed new App, or the egress proxy.
 
 Residuals to resolve or accept:
 
-- One App identity for all agents: any holder can rewrite another agent's branch under `agent/`.
-  Per-preset Apps with separately enforced branch namespaces could separate them.
+- One shared identity lets any holder rewrite another agent's branch under `agent/`. Per-session
+  separation is not required.
 - The proposed PR `PATCH` route allows edits and closures of other authors' PRs. An ownership-aware
   Action or service, with no alternate unrestricted PR-write credential, could enforce the
   operator's preference; see the finding above.
@@ -81,10 +85,10 @@ Residuals to resolve or accept:
 These are alternatives or layers, not approved implementation decisions. All preserve repo privacy.
 
 - **Shared bot collaborator:** grant `agentydragon-agent` access and protect refs with rulesets.
-  This reuses the existing credential and proxy policy, but grants access to every Sandbox holding
-  that policy, and the bot can manage other people's PRs. Rules for `main` alone leave other
+  This reuses the existing credential and proxy policy; the operator accepts access for every
+  Sandbox holding it. The bot can manage other people's PRs. Rules for `main` alone leave other
   branches and tags writable. A private collaborator's fine-grained PAT support needs verification.
-- **Dedicated App:** the candidate above scopes a separate token to this repo and selected Sandboxes.
+- **Dedicated App:** the candidate above scopes a separate token to this repo and its bindings.
   GitHub protects branches and tags; the direct PR `PATCH` route is still broad unless replaced
   with an ownership-aware operation.
 - **Brokered writes:** keep the write credential in a trusted service and expose specific operations
@@ -102,8 +106,10 @@ These are alternatives or layers, not approved implementation decisions. All pre
 For every model, inventory all credentials and Action policies bound to the same Sandbox: a wider
 credential can bypass a narrower path. Branch protection does not constrain PR metadata, and neither
 one prevents a workflow from exercising its own credentials when it runs agent-controlled code.
+In particular, the existing bot policy allows unpathed GitHub API writes; adding the bot as a
+collaborator without changing that path would bypass a separate author-checking Action.
 
-## Steps
+## Steps for the dedicated-App candidate
 
 Independent PRs; 1 and 2 don't wait on each other.
 
@@ -125,15 +131,14 @@ Independent PRs; 1 and 2 don't wait on each other.
 ## Open decisions
 
 - Branch prefix: `agent/` proposed.
-- Presets bound: `finance-agent` proposed (already holds the gaffer Action set).
-- One App for all presets vs per-preset Apps (see residuals).
-- Whether to enforce App-authored-only PR updates now, and through which Action or service.
+- Whether to use the existing shared bot or a separate App, given all agents may have access.
+- Whether to enforce bot-authored-only PR updates now, and through which Action or service.
 
-## Acceptance
+## Acceptance for the dedicated-App candidate
 
 From a bound Sandbox, observed end to end:
 
 - clone, push `agent/<x>`, open PR via API: succeed; PR author is the App bot.
 - push to `main`, push a non-`agent/` branch, push a tag, change `.github/workflows/`: rejected by GitHub.
 - `PUT .../pulls/<n>/merge`, push to any other repo: refused by egress.
-- Sandbox without the binding: clone of gaffer-private fails.
+- All intended agents can read the private repo and create PRs using the chosen path.
