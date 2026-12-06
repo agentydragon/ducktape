@@ -55,6 +55,7 @@ go_test(
         "//agentplane/policy/identitycache",
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/proto:kubernetes_go_proto",
         "//agentplane/testing/eventually",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/kubeapiserver",

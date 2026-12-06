@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -313,14 +312,18 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 		if bound.Identity == nil || bound.Identity.Name != subject.Name || !i.knowsIdentity(subject) {
 			return false
 		}
-		// Identity ownerReferences are retired. Refuse one rather than treating it as unowned, which
-		// would let a same-named successor inherit its grant. Current ownership is carried by the UID label.
+		// An Identity ownerReference is only the old app's wire projection of the UID label. Accept it
+		// only when it exactly corroborates that label; an old or malformed reference must not turn a
+		// stale binding into an unowned, name-following grant.
+		ownerUID := binding.Labels[policyapi.IdentityUIDLabel]
 		for _, owner := range binding.OwnerReferences {
-			if owner.Kind == "Identity" && strings.HasPrefix(owner.APIVersion, policyapi.SchemeGroupVersion.Group+"/") {
-				return false
+			if owner.Kind == "Identity" {
+				if owner.APIVersion != policyapi.SchemeGroupVersion.String() || owner.Name != bound.Identity.Name ||
+					owner.UID == "" || string(owner.UID) != ownerUID {
+					return false
+				}
 			}
 		}
-		ownerUID := binding.Labels[policyapi.IdentityUIDLabel]
 		return ownerUID == "" || ownerUID == string(subject.UID)
 	default:
 		panic(fmt.Sprintf("unknown subject %T", subject))

@@ -503,7 +503,8 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 		}, bindingUID: "uid-operator-grant"},
 		{name: "another Sandbox incarnation", binding: func() *policyapi.PolicyBinding { return operatorBinding("sandbox-old") }, bindingUID: "uid-operator-grant"},
 		{name: "Identity owned, no Sandbox owner", binding: func() *policyapi.PolicyBinding {
-			item := operatorBinding("sandbox-uid")
+			item := binding("operator-grant", "worker", "base")
+			item.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent-worker"}}
 			item.Labels = map[string]string{policyapi.IdentityUIDLabel: "uid-agent-worker"}
 			return item
 		}, bindingUID: "uid-operator-grant"},
