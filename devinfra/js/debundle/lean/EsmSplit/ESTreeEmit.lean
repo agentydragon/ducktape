@@ -164,11 +164,13 @@ private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (i
 /-- Spell the module-scope bindings of a unit through `display`, with a class declaration's references to
 itself (`ESTree.ClassSelf`). -/
 private def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :=
-  let classSelf := ESTree.ClassSelf.reference item
+  let classSelf := ClassSelf.ofItem item
   Id.run <| ESTree.Map.moduleItem {
     function := pure, taggedQuasi := pure
     identifier := fun id =>
-      if id.binding == some .module || classSelf id then { id with name := display id.name } else id } item
+      if id.binding == some .module || ClassSelf.references classSelf id then
+        { id with name := display id.name }
+      else id } item
 
 /-- `display` spells the bindings of the original module's lexical scope. A
 `worker` module was split from that module, so the names it exports to the

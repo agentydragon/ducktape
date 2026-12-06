@@ -51,16 +51,26 @@ private def declaredClass : ModuleItem → Option Class
   | .exportDefault (.class_ c) => some c
   | _ => none
 
-/-- Whether `id`, below the top-level unit `item`, refers to the inner binding of the class that `item`
-declares. Apply it once per unit: it walks the class on application to `item`. -/
-def reference (item : ModuleItem) : Identifier → Bool :=
+/-- References to the inner binding of the class a top-level unit declares. -/
+structure Binding where
+  private name : String
+  private refs : Std.HashSet Nat
+  private decls : Std.HashSet Nat
+
+/-- Materialize the binder sets once per unit. Returning an identifier predicate here would let
+Lean defer the class walk until each predicate application. -/
+def ofItem (item : ModuleItem) : Option Binding :=
   match declaredClass item with
   | some { id := some self, superClass, body, .. } =>
     let nodes := #[Node.classBody body] ++ superClass.toArray.map Node.ofExpr
     let (refs, decls) := nodes.foldl (init := ({}, {})) fun found node => binders self.name node found
-    fun id =>
-      id.name == self.name && id.binding == some .nested &&
-        id.binder.any fun b => refs.contains b && !decls.contains b
-  | _ => fun _ => false
+    some ⟨self.name, refs, decls⟩
+  | _ => none
+
+/-- Whether `id` refers to that class's inner binding. -/
+def references (binding : Option Binding) (id : Identifier) : Bool :=
+  binding.any fun self =>
+    id.name == self.name && id.binding == some .nested &&
+      id.binder.any fun b => self.refs.contains b && !self.decls.contains b
 
 end ESTree.ClassSelf

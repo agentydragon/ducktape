@@ -255,12 +255,12 @@ def restoreItem (restore : String → String) (worker : String → Bool) (import
       { local_ := restoreName restore s.local_
         exported := if ownExports then restoreName restore s.exported else s.exported } }
   | _ =>
-    let classSelf := ClassSelf.reference item
+    let classSelf := ClassSelf.ofItem item
     Id.run <| ESTree.Map.moduleItem {
       function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map restore) }
       taggedQuasi := pure
       identifier := fun id =>
-        if id.binding == some .module || id.binding == some .imported || classSelf id then
+        if id.binding == some .module || id.binding == some .imported || ClassSelf.references classSelf id then
           { id with name := restore id.name }
         else id } item
 
