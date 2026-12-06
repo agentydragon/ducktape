@@ -25,11 +25,13 @@ again: `send_message` to its Session inboxes, and any of this group's Actions th
 The executor requests the grants from PolicyService, which persists a PolicySet and a PolicyBinding
 named `<sandbox>.launcher` in its database with the Sandbox as owner. An Identity launcher's binding
 also carries the `identity-uid` label, pinning its UID. A same-named replacement inherits neither that
-grant nor the launch receipt. The binding's subject is
-`ExecutionRequest.caller`, the authenticated ServiceAccount or Identity incarnation that submitted
-the launch; no argument names it. Deleting the Sandbox makes the exact-target grant inert; deleting
-the launcher Identity makes its UID-pinned binding inert. Garbage collection removes a binding after
-all its owners disappear. Approving a launch approves its grants, and a launch that names none gets none.
+grant nor the launch receipt. The binding's subject is `ExecutionRequest.caller`, the authenticated
+ServiceAccount or Identity incarnation that submitted the launch. Approving a launch also approves
+its requested grants.
+
+After EnvironmentService reports that the exact Sandbox is gone, the Policy Controller removes its
+launcher PolicySet and PolicyBinding from the database. Deleting the launcher Identity removes its
+owned binding in the same transaction.
 
 **One incarnation.** Every Action on a Sandbox names it by name and UID, and a grant matches only
 that UID. Before each command and Session read, the executor rereads the Sandbox through
