@@ -1,4 +1,5 @@
 import EditorInit.Listeners
+import EsmSplit.CoreJS.TypedArrays
 import EsmSplit.CoreJS.HostPromise
 
 open CoreJS
@@ -19,7 +20,7 @@ def pageBinding : String → Option String
   | "Symbol" => some "intrinsic.Symbol"
   | "Object" => some "intrinsic.Object"
   | "Array" => some "intrinsic.Array"
-  | name => if ["String", "Number", "Proxy", "reportError"].contains name then some name
+  | name => if ["String", "Number", "Proxy", "reportError", "parseInt"].contains name || (TypedArrays.Kind.ofName? name).isSome then some name
     else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
 
 def pageRead (r : HostRef) : Option HostValue := do
@@ -33,7 +34,7 @@ def pageRead (r : HostRef) : Option HostValue := do
     | .property "root" "ownerDocument" => return .identity "document"
     | .binding n => return .identity (← pageBinding n)
     | .property owner key =>
-      if owner == "window" && ["window","self","globalThis","document"].contains key then
+      if owner == "window" && ["window","self","globalThis","document","Object"].contains key then
         return .identity (← pageBinding key)
       if ["window","root","document"].contains owner && ["addEventListener","removeEventListener"].contains key then
         return .identity s!"EventTarget.prototype.{key}"
@@ -67,6 +68,7 @@ inductive Continuation where
 
 structure PageState where
   events : Events := {}
+  memory : TypedArrays.Memory := { littleEndian := true }
   /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
   proxies : Array (WVal × WVal) := #[]
   /-- Outstanding primitive requests, including reentry through getters. -/
@@ -100,18 +102,25 @@ private def eventRequest (s : PageState) (result : EventStep × Events) : Reques
 def page : World where
   σ := PageState
   init := {}
-  hostRef := fun r s => (pageRead r).map (·, s)
+  hostRef := fun r s =>
+    ((pageRead r).orElse fun _ => do
+      let .property owner key := r | none
+      TypedArrays.read s.memory owner key).map (·, s)
+  hostSet := fun owner key value s =>
+    (TypedArrays.write owner key value s.memory).map fun (result, memory) => (result, {s with memory})
   globalTypeof := fun n s =>
     if ["window","self","globalThis","document"].contains n then some (.ret (.str "object"), s)
-    else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module"].contains n then some (.ret (.str "undefined"), s)
-    else if ["Proxy", "reportError"].contains n then some (.ret (.str "function"), s)
+    else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global"].contains n then some (.ret (.str "undefined"), s)
+    else if ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
     else none
   hostTypeof := fun n =>
-    if n.startsWith "callable proxy " || ["Proxy", "reportError"].contains n then some "function"
+    if n.startsWith "callable proxy " || ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root"].contains n || n.startsWith "object proxy " then some "object" else none
   step := fun fn _ _ s => (.unknown s!"unimplemented host function {fn}", s)
   talk := fun msg s =>
+    if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
     match msg with
+    | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
     -- The pinned HTML installs this unique root before importing the module graph.
     -- DOM operations that could remove or rename it require a world transition.
     | .host "Document.prototype.getElementById" (.host "document") [.prim (.str key)] false =>
@@ -178,7 +187,7 @@ def page : World where
 
 private theorem stable {ref value} (read : pageRead ref = some value) : page.StableRead ref value := by
   intro s
-  change (pageRead ref).map (·, s) = _
+  change ((pageRead ref).orElse _).map (·, s) = _
   rw [read]
   rfl
 

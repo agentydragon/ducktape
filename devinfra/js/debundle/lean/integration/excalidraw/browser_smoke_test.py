@@ -322,15 +322,17 @@ def build_operations_split(
         check=False,
     )
     (undeclared_outputs_dir() / "placement-verdict.json").write_text(result.stdout)
-    assert result.returncode == 2, result.stderr
+    assert result.returncode in (0, 2), result.stderr
     verdict = json.loads(result.stdout)
-    assert verdict["status"] == "partial"
+    assert (result.returncode, verdict["status"]) in {(0, "accepted"), (2, "partial")}
     moves: list[ResolvedMove] = verdict["moves"]
     fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
     expected = {(row["chunk"], row["owner"]): sorted(row["units"]) for row in json.loads(fixture.read_text())}
-    actual = {(move["chunk"], move["owner"]): sorted(move["units"]) for move in moves}
-    assert len(moves) == len(expected)
-    assert actual == expected
+    actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
+    assert len(moves) == len(actual), "duplicate accepted owner"
+    for owner, units in expected.items():
+        missing = set(units) - actual.get(owner, set())
+        assert not missing, f"CLI skipped previously accepted {owner}: {sorted(missing)}"
 
     emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
     assert {"main.js", editor_source.name} <= emitted.keys()
@@ -392,7 +394,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             || root.ownerDocument !== document || root.nodeType !== 1
             || globalThis !== self || self !== window || window.EXCALIDRAW_ASSET_PATH !== "/"
             || [typeof require, typeof DO_NOT_EXPORT_CRC, typeof Buffer, typeof define, typeof exports,
-                typeof module].some(t => t !== "undefined")
+                typeof module, typeof global].some(t => t !== "undefined")
             || new Uint8Array(new Uint32Array([1]).buffer)[0] !== 1) {
             throw new Error("CoreJS deployment assumptions differ before editor initialization");
         }
