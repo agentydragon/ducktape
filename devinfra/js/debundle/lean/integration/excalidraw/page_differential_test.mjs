@@ -48,6 +48,20 @@ assert.deepEqual(control.native, [{ target: "window", type: "ABC01" }]);
 assert.equal(control.modeled.end, "normal", JSON.stringify(control.modeled));
 assert.deepEqual(control.modeled.registrations, control.native);
 
+const text = run(
+  "browser-detection",
+  String.raw`
+  const result = [/Mac|iPod|iPhone|iPad/.test("Linux x86_64"), /^Win/.test("Windows"),
+    /^Win/.test("DarWin"), /\b(android)\b/i.test("x Android!"), /\b(android)\b/i.test("androids"),
+    "Device Mac".includes("Mac"), "v rv:".indexOf("rv:"), "🧪X".indexOf("X"), "Alpha".startsWith("al")];
+  window.addEventListener("" + result[0] + result[1] + result[2] + result[3] + result[4]
+    + result[5] + result[6] + result[7] + result[8], () => {});
+`
+);
+assert.deepEqual(text.native, [{ target: "window", type: "falsetruefalsetruefalsetrue22false" }]);
+assert.equal(text.modeled.end, "normal", JSON.stringify(text.modeled));
+assert.deepEqual(text.modeled.registrations, text.native);
+
 const prototype = run(
   "object-prototype",
   `

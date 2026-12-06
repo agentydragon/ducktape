@@ -1,4 +1,5 @@
 import EditorInit.Listeners
+import EditorInit.Text
 import EsmSplit.CoreJS.TypedArrays
 import EsmSplit.CoreJS.HostPromise
 
@@ -17,6 +18,7 @@ def pageBinding : String → Option String
   | "window" | "self" | "globalThis" => some "window"
   | "document" => some "document"
   | "location" => some "location"
+  | "top" => some "window"
   | "Math" => some "Math"
   | "Symbol" => some "intrinsic.Symbol"
   | "Object" => some "intrinsic.Object"
@@ -58,6 +60,12 @@ structure CopyProperties extends Copy where
   source : WVal
   keys : List String
 
+structure RegexRead where
+  receiver : WVal
+  input : String
+  source : String := ""
+  flags : String := ""
+
 structure ApplyRead where
   fn : WVal
   thisArg : WVal
@@ -69,6 +77,10 @@ structure ApplyItems extends ApplyRead where
   reversed : List WVal
 
 inductive Continuation where
+  | regexExec (read : RegexRead)
+  | regexIndex (read : RegexRead)
+  | regexSource (read : RegexRead)
+  | regexFlag (read : RegexRead) (flag : Char) (rest : List Char)
   | applyLength (read : ApplyRead)
   | applyItem (items : ApplyItems)
   | forward
@@ -122,6 +134,14 @@ private def applyItems (items : ApplyItems) (s : PageState) : Request × PageSta
   else
     (.get items.arrayLike (propertyName (toString items.index)), {s with pending := .applyItem items :: s.pending})
 
+private def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
+  | flag :: rest =>
+    (.prim (.regExpGet (.flag flag)) [read.receiver], {s with pending := .regexFlag read flag rest :: s.pending})
+  | [] =>
+    match regexpSearch read.source read.flags read.input with
+    | some result => (.done (.prim (.bool result)), s)
+    | none => (.unknown "unsupported regular expression or input to RegExp.test", s)
+
 private def primitiveCall (fn : String) (args : List Primitive) : HostResult :=
   if fn != "String.fromCharCode" then .unknown s!"unimplemented host function {fn}" else
     match args.mapM (fun p => toNumber p.val) with
@@ -148,13 +168,21 @@ def page (origin : String) : World where
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root"].contains n || n.startsWith "object proxy " then some "object" else none
-  step := fun fn _ args s => (primitiveCall fn args, s)
+  hostInObjects := ["window"]
+  hostIn := fun owner key s =>
+    if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s) else none
+  step := fun fn recv args s => ((stringSearch fn recv args).getD (primitiveCall fn args), s)
   talk := fun msg s =>
     if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
     match msg with
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
     -- The pinned HTML installs this unique root before importing the module graph.
     -- DOM operations that could remove or rename it require a world transition.
+    | .host "RegExp.prototype.test" self@(.handle _) [.prim (.str text)] false =>
+      match text.toString? with
+      | some input =>
+        (.get self (propertyName "exec"), {s with pending := .regexExec ⟨self, input, "", ""⟩ :: s.pending})
+      | none => (.unknown "unpaired surrogate in RegExp.test input", s)
     | .host "Document.prototype.getElementById" (.host "document") [.prim (.str key)] false =>
       if key == "root" then (.done (.host "root"), s)
       else (.unknown "document.getElementById queries another element", s)
@@ -186,6 +214,26 @@ def page (origin : String) : World where
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
       match s.pending with
+      | .regexExec r :: rest =>
+        if v matches .host "RegExp.prototype.exec" then
+          (.get r.receiver (propertyName "lastIndex"), {s with pending := .regexIndex r :: rest})
+        else (.unknown "RegExp.test with a replaced exec", s)
+      | .regexIndex r :: rest =>
+        if v matches .prim (.num 0) then
+          (.prim (.regExpGet .source) [r.receiver], {s with pending := .regexSource r :: rest})
+        else (.unknown "RegExp.test with a nonzero or nonnumeric lastIndex", s)
+      | .regexSource r :: rest =>
+        match v with
+        | .prim (.str source) =>
+          match source.toString? with
+          | some source => regexFlags {r with source} {s with pending := rest} "dgimsuvy".toList
+          | none => (.unknown "unpaired surrogate in RegExp source", s)
+        | _ => (.unknown "missing RegExp source", s)
+      | .regexFlag r flag flags :: rest =>
+        match v with
+        | .prim (.bool enabled) =>
+          regexFlags {r with flags := if enabled then r.flags.push flag else r.flags} {s with pending := rest} flags
+        | _ => (.unknown "invalid RegExp flag slot", s)
       | .applyLength r :: rest =>
         match v with
         | .prim (.num n) =>

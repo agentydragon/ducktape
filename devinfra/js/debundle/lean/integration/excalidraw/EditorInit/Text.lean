@@ -1,0 +1,54 @@
+import EsmSplit.CoreJS.Value
+
+open CoreJS
+
+namespace EditorInit
+
+/-- The one-string-argument forms used in browser feature detection. String
+indices are UTF-16 code unit indices, including for isolated surrogates. -/
+def stringSearch (fn : String) (receiver : Primitive) (args : List Primitive) : Option HostResult := do
+  let .str input := receiver | none
+  let [.str query] := args | none
+  let source := input.units
+  let needle := query.units
+  let atIndex := fun (i : Nat) => needle.isPrefixOf (source.drop i)
+  match fn with
+  | "String.prototype.startsWith" => return .ret (.bool (atIndex 0))
+  | "String.prototype.includes" => return .ret (.bool ((List.range (source.length + 1)).any atIndex))
+  | "String.prototype.indexOf" =>
+    match (List.range (source.length + 1)).find? atIndex with
+    | some i => return .ret (.num (Float.ofNat i))
+    | none => return .ret (.num (-1))
+  | _ => none
+
+private def word (c : Char) : Bool := c.isAlphanum || c == '_'
+
+/-- Literal-only alternatives on ASCII input. Each alternative can be anchored
+at the start or enclosed in word boundaries. A single capture around a word
+does not affect the boolean result. Other regexp syntax needs full RegExpExec. -/
+private def literalAlternative (input : List Char) (pattern : String) : Option Bool := do
+  let start := pattern.startsWith "^"
+  let boundary := pattern.startsWith "\\b" && pattern.endsWith "\\b"
+  let body := if start then (pattern.drop 1).toString
+    else if boundary then ((pattern.drop 2).dropEnd 2).toString else pattern
+  let text := if body.startsWith "(" && body.endsWith ")" then ((body.drop 1).dropEnd 1).toString else body
+  let needle := text.toList
+  guard (!needle.isEmpty && needle.all word)
+  let matchesAt := fun i =>
+    needle.isPrefixOf (input.drop i) &&
+      (!boundary || ((i == 0 || !(input[i-1]?).any word) && !(input[i+needle.length]?).any word))
+  return if start then matchesAt 0 else (List.range (input.length + 1)).any matchesAt
+
+def regexpSearch (source flags input : String) : Option Bool := do
+  guard (flags == "" || flags == "i")
+  guard ((source.toList ++ input.toList).all (fun c => c.toNat < 128))
+  let insensitive := flags == "i"
+  let input := (if insensitive then input.toLower else input).toList
+  -- Parse escapes before folding case, so `\\B` remains distinct from `\\b`.
+  let parts := source.splitOn "|"
+  let found ← parts.mapM fun p => do
+    if insensitive && p.contains "\\B" then none
+    else literalAlternative input (if insensitive then p.toLower else p)
+  return found.any id
+
+end EditorInit
