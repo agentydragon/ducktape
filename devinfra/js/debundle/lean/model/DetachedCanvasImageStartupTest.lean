@@ -11,7 +11,8 @@ private def startupWorld : World where
     if ref == .binding "document" then some (.identity "document", state)
     else (EditorInit.CanvasImage.read state ref).map (·, state)
   hostObject := EditorInit.CanvasImage.hostObject
-  hostSet := EditorInit.CanvasImage.write
+  hostSet := fun owner key value state =>
+    EditorInit.CanvasImage.write state owner key value
   hostTypeof := EditorInit.CanvasImage.hostTypeof
   hostInObject := EditorInit.CanvasImage.canObserveIn
   hostIn := fun owner key state =>
