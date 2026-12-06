@@ -126,6 +126,11 @@ def main : IO Unit := do
 
   let wildcardDeclarator ← projectMatch "let first = 1, ANYTHING;" "let a = 1, b = 2, c;"
   check wildcardDeclarator.isSome "ANYTHING without an initializer did not match declarators"
+  let some _ ← projectMatch "let ANYTHING = ANYTHING.value;"
+      "let before = 0, actual = object.value, after = 1;" |
+    throw (IO.userError "informative ANYTHING declarator did not float among declarations")
+  let some _ ← projectMatch "let first = 1, ANYTHING = EXPR;" "let a = 1, b = 2, c;" |
+    throw (IO.userError "ANYTHING initialized by EXPR did not match a declarator run")
 
   let some _ ← projectMatch "const selected = { ANYTHING };" "const target = {a: 1, b: 2};" |
     throw (IO.userError "ANYTHING did not match object property runs")

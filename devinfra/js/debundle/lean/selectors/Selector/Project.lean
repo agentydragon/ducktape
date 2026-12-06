@@ -189,9 +189,11 @@ private partial def declarationList (mode : Mode) (declarations : Array Variable
             children := children.push TreePart.gap
             continue
           if let some (.identifier init) := declaration.init then
-            if isKeyword init.name "ANYTHING" then
+            if isKeyword init.name "ANYTHING" || isKeyword init.name "EXPR" then
               children := children.push TreePart.gap
               continue
+          children := children.push (.floating (← declaratorTree mode declaration))
+          continue
     children := children.push (item (← declaratorTree mode declaration))
   return listNode "declarations" children
 
