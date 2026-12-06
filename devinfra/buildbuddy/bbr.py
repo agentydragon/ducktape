@@ -37,6 +37,7 @@ _BAZEL_COMMANDS = {
     "info",
     "license",
     "mobile-install",
+    "mod",
     "print_action",
     "query",
     "run",
