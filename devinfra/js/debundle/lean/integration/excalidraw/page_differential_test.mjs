@@ -299,6 +299,24 @@ const { modeled: eagerClassLocation } = runModel(
 assert.equal(eagerClassLocation.end, "unknown", JSON.stringify(eagerClassLocation));
 assert.match(eagerClassLocation.reason, /opaque unit/);
 
+const editorClass = `
+  class Component { constructor(value) { this.value = value; } }
+  const Editor = class XI extends Component {
+    constructor(value) {
+      super(value);
+      this.paste = async text => (await import("@excalidraw/mermaid-to-excalidraw")).parse(text);
+    }
+    importPlugin() { return import("@excalidraw/mermaid-to-excalidraw"); }
+  };
+  const editor = new Editor(42);
+  window.addEventListener(Editor.name + "," + Editor.length + "," + (Object.getPrototypeOf(Editor) === Component) +
+    "," + editor.value + "," + typeof editor.paste, () => {});
+`;
+assertNormalObservations(run("deferred-bare-import", editorClass), ["XI,1,true,42,function"]);
+const reachedImport = runModel("called-bare-import", editorClass + "editor.importPlugin();").modeled;
+assert.equal(reachedImport.end, "unknown", JSON.stringify(reachedImport));
+assert.match(reachedImport.reason, /unresolved dynamic import @excalidraw\/mermaid-to-excalidraw from/);
+
 for (const [workerType, available] of [
   ["function", true],
   ["undefined", false],
