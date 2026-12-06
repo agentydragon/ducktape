@@ -1,6 +1,7 @@
 import EsmSplit.ESTree.ClassSelf
 import EsmSplit.ESTree.Map
 import EsmSplit.ESTree.Node
+import EsmSplit.ESTreeSource
 import EsmSplit.ESTreeUnits
 import NativeJs.Input
 
@@ -8,6 +9,8 @@ import NativeJs.Input
 Binding resolution is checked separately when the reread tree is lowered. -/
 
 namespace ESTree.OutputCheck
+
+open ESTreeSource (Text)
 
 private def comparableLiteral (literal : Literal) : Literal :=
   let key := match literal.key, literal.value with
@@ -27,39 +30,13 @@ private def comparableItem (item : ModuleItem) : ModuleItem :=
     taggedQuasi := fun t => pure { t with templateBinding := none }
   } item
 
-private structure Source where
-  text : String
-  /-- Byte positions indexed by UTF-16 offset. ASCII uses the identity map. -/
-  bytePositions : Option (Array (Option Nat))
-
-private def Source.ofText (text : String) : Source := Id.run do
-  if text.utf8ByteSize == text.length then return ⟨text, none⟩
-  let mut positions := #[some 0]
-  let mut bytes := 0
-  for c in text do
-    if c.toNat > 0xffff then positions := positions.push none
-    bytes := bytes + c.utf8Size
-    positions := positions.push (some bytes)
-  return ⟨text, some positions⟩
-
-private def Source.bytePosition (source : Source) (offset : Nat) : Except String String.Pos.Raw := do
-  let byte := match source.bytePositions with
-    | some positions => positions[offset]?.join
-    | none => if offset ≤ source.text.utf8ByteSize then some offset else none
-  let some byte := byte | throw s!"invalid UTF-16 source offset {offset}"
-  return ⟨byte⟩
-
-private def Source.slice (source : Source) (start stop : Nat) : Except String String := do
-  if start > stop then throw "inverted source span"
-  return (← source.bytePosition start).extract source.text (← source.bytePosition stop)
-
 private structure Edit where
   span : Span
   text : String
 
 /-- Original text and the binding-resolved edits shared by all modules emitted from it. -/
 structure Original where
-  private source : Source
+  private source : Text
   private renames : Array Edit
 
 /-- `classSelf` is the inner class binding of the unit holding `node`, if any. -/
@@ -79,7 +56,7 @@ def parseOriginal (source : String) : Except String NativeJs.ResolvedProgram :=
 /-- `original`, with `parsed` giving `parseOriginal source` when renames need it. -/
 def originalOf (source : String) (renames : List (String × String))
     (parsed : Unit → Except String NativeJs.ResolvedProgram) : Except String Original := do
-  let index := Source.ofText source
+  let index := Text.ofText source
   if renames.isEmpty then return ⟨index, #[]⟩
   let resolved ← parsed ()
   let edits ← resolved.program.body.foldlM (init := {}) fun edits unit =>
@@ -96,14 +73,14 @@ private def callableRange : Node → Option (Option Span)
   | .classMember (.method m) => some m.span
   | _ => none
 
-private partial def specifierEdits (source : Source) (node : Node) (edits : Array Edit) :
+private partial def specifierEdits (source : Text) (node : Node) (edits : Array Edit) :
     Except String (Array Edit) := do
   if let .literal { span := some span, raw := some raw, .. } := node then
     if (← source.slice span.start span.stop) != raw then
       return edits.push ⟨span, raw⟩
   node.children.foldlM (init := edits) fun edits child => specifierEdits source child edits
 
-private def editedText (source : Source) (span : Span) (edits : Array Edit) : Except String String := do
+private def editedText (source : Text) (span : Span) (edits : Array Edit) : Except String String := do
   let mut text := ""
   let mut cursor := span.start
   for edit in edits.qsort (fun a b => a.span.start < b.span.start) do
@@ -142,7 +119,7 @@ def compare (source : Original) (planned observed : Program) : Except String Uni
       let first := (List.range (min expected.size actual.size)).find? fun i => expected[i]? != actual[i]?
       throw s!"module syntax differs at statement {first.getD (min expected.size actual.size)}"
   let some text := observed.sourceText | throw "missing reread source text"
-  let observedSource : Original := ⟨Source.ofText text, #[]⟩
+  let observedSource : Original := ⟨Text.ofText text, #[]⟩
   let texts (source : Original) (planned : Bool) (program : Program) :=
     program.body.foldlM (init := #[]) fun texts unit =>
       callableTexts source planned (Node.ofModuleItem unit.item) texts

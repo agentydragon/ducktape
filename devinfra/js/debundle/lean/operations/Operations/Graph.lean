@@ -705,6 +705,29 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       if order false == order true then throw refusal
       else (attempt true).mapError fun _ => refusal
 
+/-- Derive one tentative import order for a probe. Retain the relative order and
+side effects of current imports, then add any new dependencies. The caller must
+submit the result to `apply`, which checks the actual linked schedule. -/
+def GraphState.propose (state : GraphState) (request : MoveOperation) (existing : List String) :
+    Except Refusal (MoveOperation × List (String × List String)) := do
+  let draft := { request with importOrder := .declared [] }
+  let (parts, _) ← (state.plan state.parts existing draft false).mapError Refusal.ofReason
+  let before := state.together state.parts
+  let after := state.together parts
+  let some target := after.find request.target | throw (Refusal.ofReason "planned module is missing")
+  let priority := before.evalOrder
+  let targetOrder := EsmSplit.sortBy (fun name => priority.idxOf name) (target.imports.map (·.source))
+  let orders := after.modules.filterMap fun m => do
+    let old ← before.find m.name
+    let oldOrder := old.imports.map (·.source)
+    let dependencies := m.imports.map (·.source)
+    let added := dependencies.filter (!oldOrder.contains ·)
+    if m.name == request.source then
+      return (m.name, (oldOrder ++ added ++ [request.target]).eraseDups)
+    else if added.isEmpty then none
+    else some (m.name, (oldOrder ++ added).eraseDups)
+  return ({ draft with importOrder := .declared targetOrder }, orders)
+
 def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
 

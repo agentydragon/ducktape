@@ -1,4 +1,5 @@
 import Operations.Discover
+import Operations.ExtractionDiscovery
 import Operations.Graph
 import Operations.Move
 import Operations.Reference
@@ -357,38 +358,34 @@ private structure ResolvedArgs where
   specConfig : Option String := none
   modulesRoot : Option String := none
   ownershipSubset : Option String := none
+  discovery : Option String := none
   chunks : Array String := #[]
   excluded : Array (String × String) := #[]
   sequential : Bool := false
 
+private inductive ResolvedDestination where
+  | publish (out : System.FilePath)
+  | discover (request : ExtractionDiscovery.Request)
+
+private inductive ResolvedResult where
+  | published (program : CoreJS.Program)
+  | discovered (result : Json)
+
 /-- Apply placements derived from the exact `GraphInput` the caller supplies.
 The external-placement adapter authenticates source bytes before this point. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
-    (root out work : System.FilePath) (files : GraphInput) (chunks : List (String × String × Resolved.Placement))
+    (root work : System.FilePath) (destination : ResolvedDestination) (files : GraphInput) (chunks : List (String × String × Resolved.Placement))
     (chunkModules : List (String × String)) (excluded : List (String × String))
     (sequentialMode keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option (String × Task (Except String NativeJs.ResolvedProgram)))
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO CoreJS.Program := do
+    (guarantees : ReportSink) : IO ResolvedResult := do
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
-  -- Every rename names a chunk's binding, so scan each chunk once.
-  let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
-    fun (file, _, _) => if chunks.any (·.2.1 == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
-      else none
-  let facts (file : GraphModule) : RenameFacts :=
-    match chunkFacts[file.name]? with
-    | some facts => facts
-    | none => RenameFacts.ofNodes file.nodes
-  let renamesOf (accepted : List Resolved.Move) := if renameMembers then Resolved.renames accepted else []
-  let rename (claims : Resolved.RenameClaims) (state : GraphState) (rename : Resolved.Rename) :
-      Except RenameRefusal GraphState := do
-    Resolved.distinct claims rename
-    state.rename facts rename.operation
   let operations := if sequentialMode then steps.map (·.operation)
     else if steps.isEmpty then [] else [Resolved.Step.batch steps]
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
@@ -402,6 +399,26 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       let refused := if sequentialMode then (steps[r.operation - 1]?.map (·.moves)).getD [] else resolved
       let why ← explain [] r.refusal
       return .error { r with refusal := ({ moves := refused, imports := [] } : Resolved.Step).hint why }
+  if let .discover request := destination then
+    IO.ofExcept (validateModulePaths [request.target])
+    let state ← ofLog refusal (← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)))
+    let pathTaken ← (root / request.target).pathExists
+    let occupied := if pathTaken then request.target :: existing else existing
+    return .discovered (← IO.ofExcept (ExtractionDiscovery.run state chunks occupied excluded request))
+  let .publish out := destination | throw (IO.userError "missing output directory")
+  -- Every rename names a chunk's binding, so scan each chunk once.
+  let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
+    fun (file, _, _) => if chunks.any (·.2.1 == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
+      else none
+  let facts (file : GraphModule) : RenameFacts :=
+    match chunkFacts[file.name]? with
+    | some facts => facts
+    | none => RenameFacts.ofNodes file.nodes
+  let renamesOf (accepted : List Resolved.Move) := if renameMembers then Resolved.renames accepted else []
+  let rename (claims : Resolved.RenameClaims) (state : GraphState) (rename : Resolved.Rename) :
+      Except RenameRefusal GraphState := do
+    Resolved.distinct claims rename
+    state.rename facts rename.operation
   unless keepGoing do
     moves.set resolved
     let renames := renamesOf resolved
@@ -414,8 +431,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
       (rename claims state next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
-    return ← publishGraph state.checked out work maxImportDepth
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse
+    return .published (← publishGraph state.checked out work maxImportDepth
+      (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse)
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) (known : Option Refusal) :
       StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array ((String × String) × String))
@@ -478,16 +495,16 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   renamed.set kept.toList
   report.set checked
   state.report guarantees checked.levels
-  publishGraph state.checked out work maxImportDepth
-    (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse
+  return .published (← publishGraph state.checked out work maxImportDepth
+    (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse)
 
 /-- Decode and authenticate external placements, then apply the typed values. -/
-private def runResolved (promises : List CoreJS.HostPromise) (path out work : System.FilePath)
+private def runResolved (promises : List CoreJS.HostPromise) (path work : System.FilePath) (destination : ResolvedDestination)
     (chunks : List (String × Resolved.Placement)) (chunkModules : List (String × String)) (options : ResolvedArgs)
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO CoreJS.Program := do
+    (guarantees : ReportSink) : IO ResolvedResult := do
   let chunks := chunks.map fun (file, placement) => (placement.ownership.chunk, file, placement)
   let digests := chunks.map fun (_, file, placement) => (file, placement.sourceSha256)
   let some name := path.fileName | throw (IO.userError "expected an input filename")
@@ -504,18 +521,18 @@ private def runResolved (promises : List CoreJS.HostPromise) (path out work : Sy
   let root := path.parent.getD "."
   let files ← discover entry deps root work standIns (chunks.map (·.2.1)) digests
     (CoreJS.HostPromise.importMetaAbsentKeys promises)
-  applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
+  applyResolved promises name root work destination files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
-private def runAuthored (promises : List CoreJS.HostPromise) (path out work : System.FilePath)
+private def runAuthored (promises : List CoreJS.HostPromise) (path work : System.FilePath) (destination : ResolvedDestination)
     (tree : AuthoredSpec.Tree) (chunkModules : List (String × String)) (options : ResolvedArgs)
     (ownershipSubset : Option SelectorOutput.OwnershipSubset)
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO CoreJS.Program := do
+    (guarantees : ReportSink) : IO ResolvedResult := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let input := work / "input.mjs"
   let text ← IO.FS.readFile path
@@ -555,7 +572,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (path out work : Sy
       | some subset => SelectorOutput.resolveChunkSubset input subset
       | none => SelectorOutput.resolveChunk input)
     chunks := chunks ++ [(chunk, file, resolved)]
-  applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
+  applyResolved promises name root work destination files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
 
 private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except String (ResolvedArgs × List String)
@@ -563,6 +580,9 @@ private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except S
   | "--placements" :: file :: rest => resolvedArgs { acc with placements := acc.placements.push file } rest
   | "--spec-config" :: file :: rest => resolvedArgs { acc with specConfig := some file } rest
   | "--modules-root" :: dir :: rest => resolvedArgs { acc with modulesRoot := some dir } rest
+  | "--discover" :: file :: rest =>
+    if acc.discovery.isSome then throw "--discover may be given only once"
+    else resolvedArgs { acc with discovery := some file } rest
   | "--ownership-subset" :: file :: rest =>
     if acc.ownershipSubset.isSome then throw "--ownership-subset may be given only once"
     else resolvedArgs { acc with ownershipSubset := some file } rest
@@ -577,7 +597,7 @@ private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
     "operations [--host-promise ID]* AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
     "((--placements RESOLVED.json)+ | --spec-config CONFIG.yaml --modules-root DIR) " ++
-    "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--ownership-subset JSON] [--sequential] ENTRY.js OUT; " ++
+    "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--ownership-subset JSON] [--sequential] (ENTRY.js OUT | --discover REQUEST.json ENTRY.js); " ++
     "FLAGS are --lower-all, --keep-going, --host-promise ID (repeatable), --max-import-depth N " ++
       "and --reference-budget-ms N"
 
@@ -671,7 +691,14 @@ def main (args : List String) : IO UInt32 := do
   try
     if args.head? == some "--placements" || args.head? == some "--spec-config" then
       let (options, rest) ← IO.ofExcept (resolvedArgs {} args)
-      let [entry, out] := rest | throw (IO.userError usage)
+      let (entry, destination) ← match options.discovery, rest with
+        | none, [entry, out] => pure (entry, .publish (← IO.ofExcept (outputDirectory out)))
+        | some request, [entry] => do
+          if keepGoing || flagged.renames.isSome || flagged.maxImportDepth.isSome then
+            throw (IO.userError "--discover requires a strict placement without output options")
+          let query ← IO.ofExcept (ExtractionDiscovery.Request.parse (← readJson request))
+          pure (entry, .discover query)
+        | _, _ => throw (IO.userError usage)
       if options.ownershipSubset.isSome && options.specConfig.isNone then
         throw (IO.userError "--ownership-subset requires --spec-config")
       let mut bound : Std.HashMap String String := {}
@@ -690,11 +717,10 @@ def main (args : List String) : IO UInt32 := do
           if chunks.any (·.1 == module) then throw (IO.userError s!"chunk {id} is resolved twice")
           chunks := chunks.push (module, placement)
       -- A binding without a placement only names its chunk's module for `chunk:` import entries.
-      let outDir ← IO.ofExcept (outputDirectory out)
       -- Strict runs rename only on request: `RenameOperation.check` refuses
       -- function and class names, which resolver members routinely include.
       let renameMembers := flagged.renames.getD keepGoing
-      let program ← IO.FS.withTempDir fun work => do
+      let result ← IO.FS.withTempDir fun work => do
         match options.specConfig with
         | some config =>
           let some modules := options.modulesRoot | throw (IO.userError "--spec-config requires --modules-root")
@@ -709,13 +735,18 @@ def main (args : List String) : IO UInt32 := do
                     module.canonicalPath == selection.module) do
                   throw (IO.userError s!"ownership subset names unknown module {selection.chunk}::{selection.module}")
               pure (some subset)
-          runAuthored promises entry outDir work tree bound.toList options ownershipSubset standIns keepGoing
+          runAuthored promises entry work destination tree bound.toList options ownershipSubset standIns keepGoing
             flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
         | none =>
           if options.modulesRoot.isSome then throw (IO.userError "--modules-root requires --spec-config")
-          runResolved promises entry outDir work chunks.toList bound.toList options standIns keepGoing
+          runResolved promises entry work destination chunks.toList bound.toList options standIns keepGoing
             flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
-      return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
+      match result with
+      | .published program =>
+        return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
+      | .discovered result =>
+        IO.println (verdict "discovered" (← report [("discovery", result)])).compress
+        return 0
     if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
     let (sourcePath, operationPath, output) ←
       match args with
