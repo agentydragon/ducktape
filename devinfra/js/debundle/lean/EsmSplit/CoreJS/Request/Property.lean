@@ -287,6 +287,31 @@ theorem reachFrame_hasProp {r R cells A} (away : Away r R A) (key base : Val)
           reachFrame_pure r R cells A (P := SafeVal A) (Val.bool found.isSome)
             (by simp [SafeVal, Val.nodes])
 
+theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R A)
+    (root : A (.obj arrayIteratorProto)) :
+    ReachFrame G r R cells A (fun _ => True) (checkArrayIteratorNext : M W Unit) := by
+  unfold checkArrayIteratorNext
+  refine (reachFrame_getObj away root).bind fun obj _ => ?_
+  split <;>
+    first
+    | exact reachFrame_pure r R cells A () trivial
+    | exact reachFrame_unknown r R cells A _ _
+
+theorem reachFrame_readDenseArray {r R cells A α} (away : Away r R A)
+    (root : A (.obj arrayIteratorProto)) (convert : Val → Option α) (bound : Nat)
+    (why : String) (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (fun _ => True) (readDenseArray convert bound why v : M W (List α)) := by
+  cases v <;> simp only [readDenseArray] <;>
+    try exact reachFrame_unknown r R cells A _ _
+  case obj address =>
+    have ha := safeVal_obj.1 safe
+    apply (reachFrame_lookupProp away ha (.wellKnownSymbol .iterator)).bind
+    intro iterator _
+    split <;> first
+    | exact reachFrame_unknown r R cells A _ _
+    | exact (reachFrame_checkArrayIteratorNext away root).bind fun _ _ =>
+        (reachFrame_getObj away ha).bind fun _ _ => reachFrame_lift _ (fun _ _ => trivial)
+
 /-- Test an inherited or own property without exposing the protected region. -/
 theorem perform_has {r R cells A} (away : Away r R A) (call : Call W)
     (construct : Val → List Val → M W Val) (code : Nat) (key base : WVal) :

@@ -809,7 +809,10 @@ lean_library(
 lean_library(
     name = "corejs_host_frame",
     srcs = ["EsmSplit/CoreJS/HostFrame.lean"],
-    deps = [":corejs_request_allocation"],
+    deps = [
+        ":corejs_binding_frame",
+        ":corejs_request_allocation",
+    ],
 )
 
 lean_library(

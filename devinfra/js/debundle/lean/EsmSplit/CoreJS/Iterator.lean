@@ -21,14 +21,6 @@ def requireIteratorObject (message : String) : Val → M W Addr
   | .host _ | .error .. => unknown "iterator protocol needs a modeled object"
   | _ => throwErr .type message
 
-def checkArrayIteratorNext : M W Unit := do
-  let proto ← getObj arrayIteratorProto
-  match proto.props.lookup (.str "next") with
-  | some (.data (.host "ArrayIterator.prototype.next") ..) =>
-    pure ()
-  | _ =>
-    unknown "array iterator next differs from the modeled intrinsic"
-
 def getIterator (call : Call W) (value : Val) : M W IteratorCursor := do
   let method ← getProp call value (.wellKnownSymbol .iterator)
   if let .host "Array.prototype.values" := method then

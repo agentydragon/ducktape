@@ -27,16 +27,6 @@ private theorem reachFrame_requireIteratorObject {r R cells A} (message : String
     | exact reachFrame_errorValue (.error .type _) (by simp [SafeVal, Val.nodes])
     | exact reachFrame_unknown r R cells A _ _
 
-private theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R A)
-    (root : A (.obj arrayIteratorProto)) :
-    ReachFrame G r R cells A (fun _ => True) (checkArrayIteratorNext : M W Unit) := by
-  unfold checkArrayIteratorNext
-  refine (reachFrame_getObj away root).bind fun obj _ => ?_
-  split <;>
-    first
-    | exact reachFrame_pure r R cells A () trivial
-    | exact reachFrame_unknown r R cells A _ _
-
 theorem getIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))
     (arrayIteratorRoot : A (.obj arrayIteratorProto)) (value : Val) (safe : SafeVal A value) :
