@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../translation/parser.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "nested_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
@@ -33,12 +32,32 @@ test("move object and array literals reading record properties ahead of a host c
 
 function checkMove(source, units, expectedExit) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-"));
-  const ast = path.join(tmp, "input.json");
+  const entry = path.join(tmp, "entry.mjs");
   const operation = path.join(tmp, "move.json");
-  writeFileSync(ast, JSON.stringify(dump(source)));
+  const out = path.join(tmp, "out");
+  writeFileSync(entry, source);
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  return run([ast, operation], expectedExit);
+  const verdict = run([entry, operation, out], expectedExit);
+  if (expectedExit === 1) {
+    assert.equal(verdict.refusal.operation, 1);
+    assert.equal(existsSync(out), false);
+  }
+  return verdict;
 }
+
+test("move a const array reading two own data properties from a const record", () => {
+  const fixture = path.join(import.meta.dirname, "fixtures", "two_hop_member_read");
+  const input = path.join(fixture, "entry.mjs");
+  const out = path.join(process.env.TEST_TMPDIR, "two-hop-member-read");
+  const verdict = run([input, path.join(fixture, "operations.json"), out], 0);
+  assert.equal(verdict.status, "accepted");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
+  const labels = ["plain", "loud"];
+  const original = observeModule(input);
+  assert.deepEqual(original, { output: "", exports: { labels, setup: [1] } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  assert.deepEqual(observeModule(path.join(out, "early.mjs")), { output: "", exports: { labels } });
+});
 
 const record = "var sizes = { small: 1, large: 2 };";
 
@@ -64,8 +83,29 @@ test("refuse a nested read after a write to the record", () => {
   assert.match(checkMove(source, [1, 3], 1).reason, /unit 3 is not a local allocating declaration/);
 });
 
-// `sizes.large.value` reads a property of a Number, whose prototype the host may change.
-test("refuse a nested read of a read", () => {
+test("refuse a second hop on a Number, whose prototype the host may change", () => {
   const source = `report(0); ${record} var chosen = { pick: sizes.large.value }; export { chosen };`;
-  assert.match(checkMove(source, [1, 2], 1).reason, /unit 2 may throw ahead/);
+  assert.equal(checkMove(source, [1, 2], 1).status, "rejected");
+});
+
+const variants = "const variants = { large: { file: 'loud' } };";
+const labels = "const labels = ['plain', variants.large.file]; export { labels };";
+
+for (const [name, declaration, between] of [
+  ["a write to the parent", variants, "variants.large = { file: 'other' };"],
+  ["a write to the child", variants, "variants.large.file = 'other';"],
+  ["a call that receives the child", variants, "report(variants.large);"],
+  ["a getter on the parent", "const variants = { get large() { report('get'); return { file: 'loud' }; } };", ""],
+  ["a getter on the child", "const variants = { large: { get file() { report('get'); return 'loud'; } } };", ""],
+  ["a missing own property", "const variants = { large: { other: 'loud' } };", ""],
+]) {
+  test(`refuse a two-hop read with ${name}`, () => {
+    const source = `const setup = [1]; ${declaration} ${between} ${labels}`;
+    assert.equal(checkMove(source, [1, between ? 3 : 2], 1).status, "rejected");
+  });
+}
+
+test("refuse an inherited property on the child", () => {
+  const source = `const setup = [1]; ${variants} const labels = ['plain', variants.large.toString]; export { labels };`;
+  assert.equal(checkMove(source, [1, 2], 1).status, "rejected");
 });

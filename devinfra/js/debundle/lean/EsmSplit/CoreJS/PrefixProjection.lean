@@ -9,12 +9,13 @@ Unrecognized operations forget the whole table, including aliased receivers. -/
 
 namespace CoreJS.PrefixProjection
 
-/-- A member read `o.k` that the projection may replace by its value. -/
+/-- A fixed one- or two-hop member read that may have a primitive value. -/
 def memberRead : Expr → Bool
-  | .get (.var _) (.str (.text _)) => true
+  | .get (.var _) (.str (.text _))
+  | .get (.get (.var _) (.str (.text _))) (.str (.text _)) => true
   | _ => false
 
-/-- An object or array literal reading `o.k` among values that otherwise
+/-- An object or array literal with member reads among values that otherwise
 only allocate: the projection may replace each read. -/
 def nestedReads : Expr → Bool
   | .obj ps =>
@@ -28,18 +29,22 @@ def nestedReads : Expr → Bool
 private inductive Shape where
   | number (value : Float)
   | text (value : String)
-  /-- Primitive-literal fields of a record literal, keyed by name. -/
+  /-- Primitive fields and nested records of a record literal, keyed by name. -/
   | fields (fields : List (String × Expr))
+
+private def OwnLiterals (fs : List (String × Expr)) (o : Obj) : Prop :=
+  ∀ k e x, fs.lookup k = some e → e.literalValue? = some x →
+    o.props.lookup (.str k) = some (.data x true true true)
 
 private def Shape.Holds (s : State w) : Shape → Val → Prop
   | .number x, v => v = .num x
   | .text str, v => v = .str str
   | .fields fs, v =>
-    ∃ a o,
-      v = .obj a ∧
-        s.objAt a = some o ∧
-        ∀ k e x, fs.lookup k = some e → e.literalValue? = some x →
-          o.props.lookup (.str k) = some (.data x true true true)
+    ∃ a o, v = .obj a ∧ s.objAt a = some o ∧ OwnLiterals fs o ∧
+      ∀ k inner, fs.lookup k = some (.obj (inner.map RecordOrigin.property)) →
+        (inner.map Prod.fst).Nodup →
+        ∃ b child, o.props.lookup (.str k) = some (.data (.obj b) true true true) ∧
+          s.objAt b = some child ∧ OwnLiterals inner child
 
 private theorem Shape.transport {s t : State w} {shape : Shape} (h : shape.Holds s v)
     (objects : ∀ a o, s.objAt a = some o → t.objAt a = some o) : shape.Holds t v := by
@@ -47,8 +52,11 @@ private theorem Shape.transport {s t : State w} {shape : Shape} (h : shape.Holds
   | number
   | text => exact h
   | fields =>
-    obtain ⟨a, o, value, atObj, fields⟩ := h
-    exact ⟨a, o, value, objects _ _ atObj, fields⟩
+    obtain ⟨a, o, value, atObj, fields, nested⟩ := h
+    refine ⟨a, o, value, objects _ _ atObj, fields, ?_⟩
+    intro k inner field unique
+    obtain ⟨b, child, parentField, atChild, literals⟩ := nested k inner field unique
+    exact ⟨b, child, parentField, objects _ _ atChild, literals⟩
 
 private structure Facts where
   live : Addr → Bool
@@ -86,25 +94,52 @@ private theorem Holds.extend {s t : State w} (h : Holds p s) (ext : Extends s t)
       obtain ⟨v, m, cell, value⟩ := h.entry c sh mem
       exact ⟨v, m, ext.cells _ _ cell, sh.transport value ext.objs⟩⟩
 
-/-- An own primitive data property of a record literal. The read and its
-stand-in run out of fuel alike below two evaluator steps. -/
+private theorem read_own {s : State w} (receiver : evalExpr (n + 1) env e s = .ok (.obj a) s)
+    (atObj : s.objAt a = some o)
+    (descriptor : o.props.lookup (.str key) = some (.data value true true true)) :
+    evalExpr (n + 2) env (.get e (.str (.text key))) s = .ok value s := by
+  have prop := getProp_ownData (callFn (W := w) (n + 1)) atObj descriptor
+  have keyResult : evalExpr (n + 1) env (.str (.text key)) s = .ok (.str key) s := rfl
+  rw [evalExpr]
+  simp only [M.bind_apply, receiver, keyResult, prop]
+
+/-- An own primitive data property and its stand-in cost two evaluator steps. -/
 private theorem read_padded {s : State w} (h : Holds p s) (lk : env.vars.lookup x = some c)
     (fact : p.entries.lookup c = some (.fields fs)) (field : fs.lookup key = some literal)
     (lit : literal.literalValue? = some value) (n : Nat) :
     evalExpr n env (.get (.var x) (.str (.text key))) s =
       evalExpr n env (.seq .undef literal) s := by
-  obtain ⟨v, read, a, o, rfl, obj, fields⟩ := h.read lk fact
-  cases n with
-  | zero => rfl
-  | succ n =>
-    cases n with
-    | zero => rfl
-    | succ n =>
-      have prop := getProp_ownData (callFn (W := w) (n + 1)) obj (fields _ _ _ field lit)
-      have keyResult : (pure (.str key) : M w Val) s = .ok (.str key) s := rfl
-      rw [evalExpr_paddedLiteral lit]
-      simp only [evalExpr, M.bind_apply, read, keyResult, prop]
-      rfl
+  obtain ⟨v, read, a, o, rfl, obj, fields, _⟩ := h.read lk fact
+  match n with
+  | 0 | 1 => rfl
+  | n + 2 =>
+    have receiver : evalExpr (n + 1) env (.var x) s = .ok (.obj a) s := read
+    rw [read_own receiver obj (fields _ _ _ field lit), evalExpr_paddedLiteral lit]
+    rfl
+
+private theorem evalExpr_doublePadded {e : Expr} (lit : e.literalValue? = some v) :
+    (evalExpr (n + 3) env (.seq .undef (.seq .undef e)) : M w Val) = pure v := by
+  rw [evalExpr, evalExpr, M.pure_bind, evalExpr_paddedLiteral lit]
+
+/-- Both lookups resolve to own data, and the second returns a primitive.
+The original and the doubly padded literal both need three evaluator steps. -/
+private theorem read_nested_padded {s : State w} {inner : List (String × Expr)}
+    (h : Holds p s) (lk : env.vars.lookup x = some c)
+    (fact : p.entries.lookup c = some (.fields fs))
+    (outer : fs.lookup first = some (.obj (inner.map RecordOrigin.property)))
+    (unique : (inner.map Prod.fst).Nodup) (field : inner.lookup key = some literal)
+    (lit : literal.literalValue? = some value) (n : Nat) :
+    evalExpr n env (.get (.get (.var x) (.str (.text first))) (.str (.text key))) s =
+      evalExpr n env (.seq .undef (.seq .undef literal)) s := by
+  obtain ⟨v, read, a, o, rfl, obj, _, nested⟩ := h.read lk fact
+  obtain ⟨b, child, descriptor, atChild, fields⟩ := nested first inner outer unique
+  match n with
+  | 0 | 1 | 2 => rfl
+  | n + 3 =>
+    have receiver : evalExpr (n + 1) env (.var x) s = .ok (.obj a) s := read
+    have childRead := read_own receiver obj descriptor
+    rw [read_own childRead atChild (fields _ _ _ field lit), evalExpr_doublePadded lit]
+    rfl
 
 /-- Only normal paths continue through a prefix. A read replacement has to
 agree even on failure, at the same evaluator fuel. -/
@@ -129,6 +164,37 @@ private def found? (o : Option α) : Option ((v : α) × PLift (o = some v)) :=
   | some v => some ⟨v, ⟨rfl⟩⟩
   | none => none
 
+/-- Records with distinct static string keys and allocation-only values
+yield exact own descriptor facts for their primitive-literal fields. Other
+fields may hold anything; they get no fact. -/
+private def staticRecord? :
+    (ps : List PropDef) →
+      Option ((fs : List (String × Expr)) × PLift (ps = fs.map RecordOrigin.property))
+  | [] => some ⟨[], ⟨rfl⟩⟩
+  | .init (.str (.text k)) e :: ps => do
+    let ⟨fs, ⟨eq⟩⟩ ← staticRecord? ps
+    return ⟨(k, e) :: fs,
+        ⟨by
+          rw [eq]; rfl⟩⟩
+  | _ => none
+
+/-- A child record with distinct static keys and at least one primitive leaf. -/
+private def innerFields? (e : Expr) :
+    Option ((fs : List (String × Expr)) ×
+      PLift (e = .obj (fs.map RecordOrigin.property) ∧ (fs.map Prod.fst).Nodup)) := do
+  match he : e with
+  | .obj ps =>
+    let ⟨fs, ⟨eq⟩⟩ ← staticRecord? ps
+    guard (fs.any (·.2.literalValue?.isSome))
+    if unique : (fs.map Prod.fst).Nodup then
+      return ⟨fs, ⟨he.trans (congrArg Expr.obj eq), unique⟩⟩
+    else
+      none
+  | _ => none
+
+private def knownField (e : Expr) : Bool :=
+  e.literalValue?.isSome || (innerFields? e).isSome
+
 /-- A computed key reads only a string cell. -/
 private structure Key (p : Facts) (env : Env) (e : Expr) where
   text : String
@@ -147,13 +213,13 @@ private def key? (p : Facts) (env : Env) : (e : Expr) → Option (Key p env e)
         simp only [evalExpr, readVar, lk, M.bind_apply, getState, cell]; rfl⟩
   | _ => none
 
-private theorem padded_allocOnly {literal : Expr} (lit : literal.literalValue? = some value) :
-    (Expr.seq .undef literal).allocOnly = true := by
-  cases literal <;> simp_all [Expr.literalValue?, Expr.allocOnly, Expr.padded, Expr.isLiteral]
+private theorem literal_isLiteral {literal : Expr} (lit : literal.literalValue? = some value) :
+    literal.isLiteral = true := by
+  cases literal <;> simp_all [Expr.literalValue?, Expr.isLiteral]
 
 /-- A value admitted during creation of a fresh record or array. The literal
 costs the evaluator steps of the source leaf and leaves the state unchanged:
-primitive literals, string reads, and own primitive reads `o.k` (two steps). -/
+primitive literals, string reads, and one- or two-hop own primitive reads. -/
 private structure Leaf (p : Facts) (env : Env) (e : Expr) where
   literal : Expr
   value : Val
@@ -191,12 +257,29 @@ private def leaf? (p : Facts) (env : Env) : (e : Expr) → Option (Leaf p env e)
     let ⟨.fields fs, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
     let ⟨literal, ⟨field⟩⟩ ← found? (fs.lookup key)
     let ⟨value, ⟨lit⟩⟩ ← found? literal.literalValue?
-    return ⟨.seq .undef literal, value, padded_allocOnly lit, rfl,
+    return ⟨.seq .undef literal, value, by simp [Expr.allocOnly, Expr.padded, literal_isLiteral lit], rfl,
       fun n s => by
         match n with
         | 0 | 1 => exact Or.inl rfl
         | n + 2 => exact Or.inr (by rw [evalExpr_paddedLiteral lit]; rfl),
       fun n _ h => read_padded h lk fact field lit n⟩
+  | .get (.get (.var x) (.str (.text first))) (.str (.text key)) => do
+    let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
+    let ⟨.fields fs, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+    let ⟨child, ⟨outer⟩⟩ ← found? (fs.lookup first)
+    let ⟨inner, ⟨eq, unique⟩⟩ ← innerFields? child
+    let ⟨literal, ⟨field⟩⟩ ← found? (inner.lookup key)
+    let ⟨value, ⟨lit⟩⟩ ← found? literal.literalValue?
+    return ⟨.seq .undef (.seq .undef literal), value,
+      by
+        change (literal.isLiteral || literal.padded) = true
+        simp [literal_isLiteral lit],
+      rfl,
+      fun n s => by
+        match n with
+        | 0 | 1 | 2 => exact Or.inl rfl
+        | n + 3 => exact Or.inr (by rw [evalExpr_doublePadded lit]; rfl),
+      fun n _ h => read_nested_padded h lk fact (eq ▸ outer) unique field lit n⟩
   | .str k => keyLeaf p env (.str k) rfl
   | .var x => keyLeaf p env (.var x) rfl
   | _ => none
@@ -278,20 +361,6 @@ private def cookedArgs? (p : Facts) (env : Env) : (raw : List Expr) → Option (
           · simp only [hf]
           · have done : (pure [value.value] : M w (List Val)) s = .ok [value.value] s := rfl
             simp only [hv, done, tail.same n s hs]⟩
-
-/-- Records with distinct static string keys and allocation-only values
-yield exact own descriptor facts for their primitive-literal fields. Other
-fields may hold anything; they get no fact. -/
-private def staticRecord? :
-    (ps : List PropDef) →
-      Option ((fs : List (String × Expr)) × PLift (ps = fs.map RecordOrigin.property))
-  | [] => some ⟨[], ⟨rfl⟩⟩
-  | .init (.str (.text k)) e :: ps => do
-    let ⟨fs, ⟨eq⟩⟩ ← staticRecord? ps
-    return ⟨(k, e) :: fs,
-        ⟨by
-          rw [eq]; rfl⟩⟩
-  | _ => none
 
 private theorem property_allocs {fs : List (String × Expr)}
     (h : allocOnlyProps (fs.map RecordOrigin.property) = true) : ∀ f ∈ fs, f.2.allocOnly = true := by
@@ -432,9 +501,10 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
     let r ← record? p env e ps he
     let basic := keep p env (.obj r.props) r.allocs
     if let some ⟨fs, ⟨eq⟩⟩ := staticRecord? r.props then
-      -- A record without primitive fields gets no fact, so it evicts none (`updated`).
-      if fresh : (fs.map Prod.fst).Nodup ∧ fs.any (·.2.literalValue?.isSome) then
-        return ⟨.obj r.props, some (.fields (fs.filter (·.2.literalValue?.isSome))), r.same, by
+      -- A record without known fields gets no fact, so it evicts none (`updated`).
+      let known := fs.filter (knownField ·.2)
+      if fresh : (fs.map Prod.fst).Nodup ∧ !known.isEmpty then
+        return ⟨.obj r.props, some (.fields known), r.same, by
             intro w n s t v hs run
             rw [r.same n s hs] at run
             refine ⟨(basic.result n s t v hs run).1, ?_⟩
@@ -442,10 +512,27 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
             cases shapeEq
             have allocs := property_allocs (by rw [← eq]; exact r.allocs)
             rw [eq] at run
-            obtain ⟨a, o, rfl, obj, literals⟩ := RecordOrigin.literalRecord_origin fs fresh.1 allocs run
-            refine ⟨a, o, rfl, obj, ?_⟩
-            intro k e x found literal
-            exact literals k e x (List.mem_filter.mp (lookup_mem found)).1 literal⟩
+            obtain ⟨a, o, rfl, _, obj, fields⟩ := RecordOrigin.literalRecord_origin fs fresh.1 allocs run
+            refine ⟨a, o, rfl, obj, ?_, ?_⟩
+            · intro k e x found literal
+              obtain ⟨value, descriptor, field⟩ := fields k e (List.mem_filter.mp (lookup_mem found)).1
+              simpa only [field.literal literal] using descriptor
+            · intro k inner found unique
+              let e := Expr.obj (inner.map RecordOrigin.property)
+              have member : (k, e) ∈ fs := (List.mem_filter.mp (lookup_mem found)).1
+              obtain ⟨value, descriptor, n, start, mid, parent, parentAt, evaluated, keeps⟩ :=
+                fields k e member
+              have childAllocs := property_allocs (allocs _ member)
+              obtain ⟨b, child, rfl, fresh, atChild, children⟩ :=
+                RecordOrigin.literalRecord_origin inner unique childAllocs evaluated
+              have different : b ≠ a := by
+                intro same
+                rw [same, parentAt] at fresh
+                contradiction
+              refine ⟨b, child, descriptor, keeps b child different atChild, ?_⟩
+              intro key leaf x found literal
+              obtain ⟨value, descriptor, field⟩ := children key leaf (lookup_mem found)
+              simpa only [field.literal literal] using descriptor⟩
     return ⟨.obj r.props, none, r.same, by
         intro w n s t v hs run
         rw [r.same n s hs] at run
@@ -467,7 +554,8 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
         intro w n s t v hs run
         rw [same n s hs] at run
         exact ⟨(basic.result n s t v hs run).1, by simp⟩⟩
-  | .get (.var _) (.str (.text _)) =>
+  | .get (.var _) (.str (.text _))
+  | .get (.get (.var _) (.str (.text _))) (.str (.text _)) =>
     let read ← leaf? p env e
     return ⟨read.literal, none, fun n s h => read.same n s h, by
         intro w n s t v h run

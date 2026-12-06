@@ -74,18 +74,22 @@ def Expr.isLiteral : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ => true
   | _ => false
 
-/-- A primitive literal evaluated after `undefined`. It reads no state and
-costs the two evaluator steps of a member read `o.k`, which `PrefixProjection`
-replaces by it. -/
+/-- A primitive literal padded with `undefined` expressions to match the
+evaluator depth of a member read in `PrefixProjection`. -/
 def Expr.padded : Expr → Bool
-  | .seq .undef b => b.isLiteral
+  | .seq .undef b => b.isLiteral || b.padded
   | _ => false
 
+def Expr.paddingDepth : Expr → Nat
+  | .seq .undef b => b.paddingDepth + 1
+  | _ => 1
+
 theorem Expr.padded_iff {e : Expr} (h : e.padded = true) :
-    ∃ b, e = .seq .undef b ∧ b.isLiteral = true := by
+    ∃ b, e = .seq .undef b ∧ (b.isLiteral = true ∨ b.padded = true) := by
   unfold Expr.padded at h
   split at h
-  · exact ⟨_, rfl, h⟩
+  · simp only [Bool.or_eq_true] at h
+    exact ⟨_, rfl, h⟩
   · contradiction
 
 mutual

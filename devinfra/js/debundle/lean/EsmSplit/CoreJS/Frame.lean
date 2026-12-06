@@ -593,16 +593,32 @@ theorem evalExpr_literalArithmetic (fuel : Nat) (env : Env) (e : Expr)
         | contradiction
         | exact Or.inr ⟨_, rfl⟩
 
-/-- A padded literal runs out of fuel below two steps and otherwise returns
-its literal, whatever the state. -/
+/-- A padded literal runs out of fuel below its depth and otherwise returns
+the literal value without reading or changing state. -/
 theorem evalExpr_padded (fuel : Nat) (env : Env) (e : Expr) (h : e.padded = true) :
-    fuel < 2 ∧ (evalExpr fuel env e : M W Val) = outOfFuel ∨
+    fuel < e.paddingDepth ∧ (evalExpr fuel env e : M W Val) = outOfFuel ∨
       ∃ v, evalExpr (W := W) fuel env e = pure v := by
-  obtain ⟨b, rfl, literal⟩ := Expr.padded_iff h
-  match fuel with
-  | 0 | 1 => exact Or.inl ⟨by omega, rfl⟩
-  | n + 2 =>
-    cases b <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal <;> exact Or.inr ⟨_, rfl⟩
+  induction fuel generalizing e with
+  | zero =>
+    obtain ⟨b, rfl, _⟩ := Expr.padded_iff h
+    exact Or.inl ⟨Nat.zero_lt_succ _, rfl⟩
+  | succ n ih =>
+    obtain ⟨b, rfl, hb⟩ := Expr.padded_iff h
+    cases n with
+    | zero =>
+      have pos : 0 < b.paddingDepth := by
+        unfold Expr.paddingDepth
+        split <;> omega
+      exact Or.inl ⟨Nat.succ_lt_succ pos, rfl⟩
+    | succ n =>
+      rcases hb with lit | padded
+      · cases b <;> simp only [Expr.isLiteral, Bool.false_eq_true] at lit <;> exact Or.inr ⟨_, rfl⟩
+      · have evalPad : (evalExpr (n + 2) env (.seq .undef b) : M W Val) =
+            evalExpr (n + 1) env b := rfl
+        rw [evalPad]
+        rcases ih b padded with ⟨small, run⟩ | done
+        · exact Or.inl ⟨Nat.succ_lt_succ small, run⟩
+        · exact Or.inr done
 
 theorem allocOnly_keeps (n : Nat) :
     (∀ env e (base s : State W),

@@ -1,5 +1,5 @@
 import EsmSplit.CoreJS.LinkedPivot
-import EsmSplit.CoreJS.LiteralValue
+import EsmSplit.CoreJS.Frame
 import EsmSplit.CoreJS.Request.Allocation
 import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.IntrinsicCollection
@@ -77,28 +77,17 @@ def pureInitializer? (promises : List HostPromise) (e : Expr) :
           ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ fuel env, bound ≤ fuel →
             ∃ v, evalExpr (W := w) fuel env e = pure v)) :=
   do
-  -- A checked own primitive read uses this two-level expression to preserve fuel.
-  match h : e with
-  | .seq .undef literal =>
-    match lit : literal.literalValue? with
-    | some value =>
-      return ⟨⟨by
-          intro w _ fuel env
-          rw [h]
-          cases fuel with
-          | zero => exact Or.inl rfl
-          | succ n =>
-            cases n with
-            | zero => exact Or.inl rfl
-            | succ n => exact Or.inr ⟨value, evalExpr_paddedLiteral lit n env⟩,
-        2, by
-          intro w _ fuel env hf
-          rw [h]
-          obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 1 + 1 := ⟨fuel - 2, by omega⟩
-          exact ⟨value, evalExpr_paddedLiteral lit n env⟩⟩⟩
-    | none => pure ()
-  | _ =>
-    pure ()
+  if padded : e.padded = true then
+    return ⟨⟨by
+        intro w _ fuel env
+        rcases evalExpr_padded (W := w) fuel env e padded with ⟨_, run⟩ | done
+        · exact Or.inl run
+        · exact Or.inr done,
+      e.paddingDepth, by
+        intro w _ fuel env enough
+        rcases evalExpr_padded (W := w) fuel env e padded with ⟨small, _⟩ | done
+        · omega
+        · exact done⟩⟩
   if let some a := stringInitializer? (fun _ => none) e then
     return ⟨⟨fun w _ => a.closed w, a.depth, fun w _ fuel env hf => ⟨.str a.text, funext fun s => by
       have run := a.run env s (fun _ _ h => by contradiction) fuel
