@@ -82,11 +82,15 @@ let
 
         # The upstream XML scaling assertion depends on wall-clock build load.
         django = pyprev.django.overridePythonAttrs { doCheck = false; };
-        # Their test suites require IPv6, unavailable in some build containers.
+        # test_ipv6 binds ::1, which fails without IPv6 in the build container.
         pytest-httpserver = pyprev.pytest-httpserver.overridePythonAttrs { doCheck = false; };
+        # The happy-eyeballs and hostname tests require IPv6 in the build container.
         aiohttp = pyprev.aiohttp.overridePythonAttrs { doCheck = false; };
+        # test_udp_ipv6 opens an AF_INET6 socket, failing without IPv6.
         eventlet = pyprev.eventlet.overridePythonAttrs { doCheck = false; };
+        # test_af_inet6 opens an AF_INET6 socket, failing without IPv6.
         websockets = pyprev.websockets.overridePythonAttrs { doCheck = false; };
+        # Test collection opens an AF_INET6 socket, failing without IPv6.
         uvloop = pyprev.uvloop.overridePythonAttrs { doCheck = false; };
         # nixpkgs unstable has the newer aiofile release required by
         # py-key-value-aio 0.5.0; build both upstream recipes against our stable
