@@ -76,3 +76,19 @@ Decide whether Bazel can supply the Galaxy roles and collections needed by the
 [full ansible-lint check](../docs/linting.md#ci-boundaries) and whether moving the
 check is worth maintaining their Bazel inputs. Record the decision in the linting
 guide.
+
+## Validate the combined PR result before merging
+
+The active `default-branch-protection` ruleset sets
+`strict_required_status_checks_policy = false`; independently green PRs based
+on the same old `devel` can therefore merge into a failing combined result.
+Evaluate a merge train that checks each candidate against current `devel` and
+earlier queued PRs before landing it.
+
+GitHub documents native queues for public organization-owned repositories and
+private organization-owned repositories on Enterprise Cloud. `ducktape` is
+public but user-owned, so it falls outside that documented scope; GitHub's
+authenticated user API does not expose the account plan. If ownership changes,
+add `merge_group` triggers to the required workflows before enabling a queue;
+otherwise evaluate a self-managed train. See [GitHub merge queue docs](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
+and the [managed ruleset](../../tf/gitops/github-branch-protection/main.tf).
