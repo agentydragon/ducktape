@@ -61,4 +61,19 @@ def regexpSearch (source flags input : String) : Option Bool := do
     else literalAlternative input (if insensitive then p.toLower else p)
   return found.any id
 
+/-- Encode the UTF-8 octets of a well-formed JavaScript string, preserving the
+ECMAScript uriComponentUnescaped characters. Isolated surrogates raise URIError. -/
+def encodeComponent (input : JSString) : Request := Id.run do
+  let some text := input.toString? | return .throw (.error .uri "URI malformed")
+  let hex := fun n => Char.ofNat (if n < 10 then 48 + n else 55 + n)
+  let mut output := ""
+  for byte in text.toUTF8 do
+    let n := byte.toNat
+    let c := Char.ofNat n
+    if n < 128 && (c.isAlphanum || "-_.!~*'()".contains c) then
+      output := output.push c
+    else
+      output := ((output.push '%').push (hex (n / 16))).push (hex (n % 16))
+  return .done (.prim (.str output))
+
 end EditorInit

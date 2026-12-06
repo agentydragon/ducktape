@@ -61,6 +61,7 @@ class CoreJSRun(TypedDict):
     output: list[str]
     registrations: list[dict[str, str]]
     listenerArguments: list[dict[str, str | bool]]
+    imageSources: list[str | None]
     imports: list[str]
     randomConsumed: int
     messageChannels: dict[str, int]
@@ -159,6 +160,14 @@ async def smoke(
                 const random = [];
                 const deployment = {random, platform: navigator.platform, userAgent: navigator.userAgent};
                 const original = EventTarget.prototype.addEventListener;
+                const images = [];
+                const create = Object.getOwnPropertyDescriptor(Document.prototype, 'createElement');
+                const getAttribute = Element.prototype.getAttribute;
+                Object.defineProperty(Document.prototype, 'createElement', {...create, value: function(...args) {
+                    const element = Reflect.apply(create.value, this, args);
+                    if (this === document && element instanceof HTMLImageElement) images.push(element);
+                    return element;
+                }});
                 const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
                 const nativeRandom = randomDescriptor.value;
                 const numberToString = Number.prototype.toString;
@@ -233,6 +242,8 @@ async def smoke(
                         throw new Error('The startup graph replaced Math.random');
                     }
                     Object.defineProperty(Math, 'random', randomDescriptor);
+                    Object.defineProperty(Document.prototype, 'createElement', create);
+                    globalThis.__debundleStartupImageSources = images.map(img => apply(getAttribute, img, ['src']));
                     Object.defineProperty(globalThis, 'MessageChannel', channelDescriptor);
                     for (const [key, descriptor] of portDescriptors) {
                         Object.defineProperty(channelPrototype, key, descriptor);
@@ -291,6 +302,7 @@ async def smoke(
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 deployment: globalThis.__debundleStartupDeployment ?? null,
                 messageChannels: globalThis.__debundleStartupChannels ?? null,
+                imageSources: globalThis.__debundleStartupImageSources ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
                 rootChildren: document.querySelector('#root').childElementCount,
                 toolbarControls: [...document.querySelectorAll('.App-toolbar [data-testid]')]
@@ -516,6 +528,7 @@ def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: obje
     assert model["listenerArguments"] == [
         {"listenerKind": row["listenerKind"], "option": row["option"]} for row in registrations
     ]
+    assert model["imageSources"] == startup["imageSources"]
     assert model["randomConsumed"] == len(startup["deployment"]["random"])
     assert model["messageChannels"] == {key: startup["messageChannels"][key] for key in ("created", "startedPorts")}
     return model

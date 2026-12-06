@@ -11,12 +11,15 @@ namespace EditorInit.Dom
 structure State where
   /-- IDs of elements allocated by this page world. Their paired styles use the same IDs. -/
   elements : List Nat := []
+  images : Array (Option String) := #[]
+
+def imageName (id : Nat) : String := s!"dom.img.{id}"
 
 def elementName (id : Nat) : String := s!"dom.element.{id}"
 def styleName (id : Nat) : String := s!"dom.style.{id}"
 
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if name.startsWith "dom.element." || name.startsWith "dom.style." then
+  if name.startsWith "dom.img." || name.startsWith "dom.element." || name.startsWith "dom.style." then
     some { identity := name }
   else none
 
@@ -60,15 +63,27 @@ def inProperty (state : State) (owner key : String) : Option Bool :=
 def canObserveIn (owner : String) : Bool :=
   owner == "window" || owner == "document" || owner.startsWith "dom.style."
 
+/-- The pinned detached images receive data URLs before returning from the entry.
+The stored string is the content attribute as observed by getAttribute. -/
+def write (state : State) (owner key : String) (value : Primitive) : Option (HostResult × State) := do
+  guard (key == "src")
+  let id ← (List.range state.images.size).find? (fun i => owner == imageName i)
+  let .str js := value | none
+  let text ← js.toString?
+  guard (text.startsWith "data:image/svg+xml,")
+  return (.ret .undef, {state with images := state.images.set! id (some text)})
+
 def talk (message : Told) (state : State) : Option (Request × State) :=
   match message with
   | .host "Document.prototype.createElement" (.host "document") [.prim (.str tag)] false =>
     if tag == "div" then
       let id := state.elements.length
       some (.done (.host (elementName id)), { state with elements := id :: state.elements })
+    else if tag == "img" then
+      some (.done (.host (imageName state.images.size)), {state with images := state.images.push none})
     else some (.unknown "document.createElement requests another tag", state)
   | .host "Document.prototype.createElement" _ _ _ =>
-    some (.unknown "document.createElement requires a div on the document", state)
+    some (.unknown "document.createElement requires a supported tag on the document", state)
   | _ => none
 
 end EditorInit.Dom

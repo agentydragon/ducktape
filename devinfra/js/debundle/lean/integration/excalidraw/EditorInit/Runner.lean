@@ -51,6 +51,7 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
       declarations := declarations.insert name ((toString ordinal, Lean.toJson defs) :: declarations.getD name [])
     evaluated := evaluated.insert name ((evaluated.getD name #[]).push ordinal)
   return Json.mkObj (ending ++ [("units", Lean.toJson count), ("output", Lean.toJson s.out),
+    ("imageSources", Lean.toJson s.world.state.dom.images),
     ("imports", Lean.toJson s.world.state.imports),
     ("registrations", Lean.toJson s.world.state.events.calls),
     ("listenerArguments", Lean.toJson s.world.state.events.arguments),

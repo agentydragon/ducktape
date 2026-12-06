@@ -29,7 +29,7 @@ def pageBinding : String → Option String
   | "Symbol" => some "intrinsic.Symbol"
   | "Object" => some "intrinsic.Object"
   | "Array" => some "intrinsic.Array"
-  | name => if ["String", "Number", "Proxy", "reportError", "parseInt", "setTimeout", "clearTimeout", "MessageChannel"].contains name ||
+  | name => if ["String", "Number", "Proxy", "reportError", "parseInt", "encodeURIComponent", "setTimeout", "clearTimeout", "MessageChannel"].contains name ||
       (TypedArrays.Kind.ofName? name).isSome then some name
     else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
 
@@ -251,7 +251,9 @@ def page (origin : String) (deployment : Deployment) : World where
   hostSet := fun owner key value s =>
     match TypedArrays.write owner key value s.memory with
     | some (result, memory) => some (result, {s with memory})
-    | none => (Channels.setHandler s.channels owner key none).map fun (result, channels) => (result, {s with channels})
+    | none =>
+      ((Dom.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
+        (Channels.setHandler s.channels owner key none).map fun (result, channels) => (result, {s with channels})
   hostSetHandle := fun owner key handle callable s => do
     let (result, channels) ← Channels.setHandler s.channels owner key (some handle)
     if callable then return (result, {s with channels})
@@ -288,6 +290,7 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "MessageChannel" (.host "MessageChannel") [] true =>
       let (request, channels) := Channels.create s.channels
       (request, {s with channels})
+    | .host "encodeURIComponent" _ [.prim (.str input)] false => (encodeComponent input, s)
     | .host "RegExp.prototype.test" self@(.handle _) [.prim (.str text)] false =>
       match text.toString? with
       | some input =>

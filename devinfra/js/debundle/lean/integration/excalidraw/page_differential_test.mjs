@@ -406,3 +406,6 @@ assert.deepEqual(listenerArguments.modeled.listenerArguments, [
   { listenerKind: "object", option: "object" },
   { listenerKind: "object", option: true },
 ]);
+
+const component = run("uri-component", `window.addEventListener(encodeURIComponent("🖉 %/<A>!*'()~"), () => {});`);
+assertNormalObservations(component, ["%F0%9F%96%89%20%25%2F%3CA%3E!*'()~"]);
