@@ -1,9 +1,7 @@
-# Agent fleet TODOs
+# claude_codex_workers TODOs
 
-## Codex workers driven from Claude Code
-
-The `claude_codex_workers` skill (`skills/claude_codex_workers/`) covers launching, monitoring, prompting,
-resuming and debriefing local Codex workers. Remaining gaps:
+The skill covers launching, monitoring, prompting, resuming and debriefing local Codex workers.
+Remaining gaps:
 
 - [ ] Decide model and effort per task, and how many Codex workers may run at once. `AGENTS.md` names
       GPT-6 Luna/Sol/Astra tiers, but the owner's Codex config defaults to `gpt-6.1-terra` `xhigh`, which

@@ -10,8 +10,9 @@ description: >
 
 Everything here assumes Claude Code as the orchestrator: its background-job notifications,
 `Monitor`, sandbox and permission classifier. The worker is a subprocess: it cannot message you. You regain control when its background
-Bash job exits. Deeper reference (app-server steering, cluster workers):
-the Ducktape runbook `devinfra/debug/agent_fleet/codex_orchestration_runbook.md`.
+Bash job exits. Deeper reference (app-server steering, effort, gotchas): `references/app_server_and_steering.md`,
+with helper scripts in `scripts/` (`codex_appserver.py`, `codex_stream_filter.py`). Cluster-pod
+workers: the Ducktape runbook `devinfra/debug/agent_fleet/codex_orchestration_runbook.md`.
 
 ## Launch
 
