@@ -121,7 +121,7 @@ private theorem localUnary_noError {op : UnOp} {operand : Expr} (h : localUnaryO
     cases hb : toBoolean v W.hostObject with
     | error e =>
       rcases e with ⟨k', msg'⟩ | why
-      · exact (toBoolean_noError v k' msg' hb).elim
+      · exact (toBoolean_noError (W := W) v k' msg' hb).elim
       · simp
     | ok b => simp
   · simp only [localUnaryOperand, beq_iff_eq, Bool.or_eq_true, Bool.and_eq_true] at h

@@ -1554,14 +1554,7 @@ def intrinsicConstant? (owner key : String) : Option HostValue :=
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
-  if name == "intrinsic.Object" && k == "prototype" then do
-    -- The host observation validates the intrinsic property. Its actual
-    -- value participates in modeled prototype traversal and mutation.
-    if (← readHostRef (.property name k)) == .host "intrinsic.Object.prototype" then
-      pure (.obj objectProto)
-    else
-      unknown "ambient Object.prototype has an unsupported identity"
-  else if ((hostNamespaces.lookup name).getD []).contains k then pure (.host s!"{name}.{k}")
+  if ((hostNamespaces.lookup name).getD []).contains k then pure (.host s!"{name}.{k}")
   else
     if observedHostProperty name k then readHostRef (.property name k)
     else
@@ -1569,7 +1562,14 @@ def hostMember (name k : String) : M W Val :=
       else
         match intrinsicConstant? name k with
         | some value => pure value.val
-        | none => readHostRef (.property name k)
+        | none =>
+          if name == "intrinsic.Object" && k == "prototype" then do
+            -- This observed value participates in modeled prototype traversal and mutation.
+            if (← readHostRef (.property name k)) == .host "intrinsic.Object.prototype" then
+              pure (.obj objectProto)
+            else
+              unknown "ambient Object.prototype has an unsupported identity"
+          else readHostRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
 can re-enter the evaluator; its result flows out with that effect intact. -/

@@ -385,7 +385,7 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
     simp only [evalExpr]
     apply (eval a).bind
     intro v hv
-    apply (reachFrame_shortCircuits op v W.hostObject).bind
+    apply (reachFrame_shortCircuits op v).bind
     intro skip _
     cases skip
     · exact eval b

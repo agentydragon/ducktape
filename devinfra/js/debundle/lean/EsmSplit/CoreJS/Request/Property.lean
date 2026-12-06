@@ -352,20 +352,20 @@ private theorem reachFrame_hostMember {r R cells A} (root : A (.obj objectProto)
     ReachFrame G r R cells A (SafeVal A) (hostMember name key : M W Val) := by
   unfold hostMember
   split
-  · apply (reachFrame_readHostRef r R cells A (.property name key)).bind
-    intro value _
-    split
-    · exact reachFrame_pure r R cells A _ (safeVal_obj.2 root)
-    · exact reachFrame_unknown r R cells A _ _
+  · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
   · split
-    · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+    · exact reachFrame_readHostRef r R cells A (.property name key)
     · split
-      · exact reachFrame_readHostRef r R cells A (.property name key)
+      · exact reachFrame_symbolMember key
       · split
-        · exact reachFrame_symbolMember key
+        · rename_i value _
+          cases value <;> exact reachFrame_pure r R cells A _ (by simp [HostValue.val, SafeVal, Val.nodes])
         · split
-          · rename_i value _
-            cases value <;> exact reachFrame_pure r R cells A _ (by simp [HostValue.val, SafeVal, Val.nodes])
+          · apply (reachFrame_readHostRef r R cells A (.property name key)).bind
+            intro value _
+            split
+            · exact reachFrame_pure r R cells A _ (safeVal_obj.2 root)
+            · exact reachFrame_unknown r R cells A _ _
           · exact reachFrame_readHostRef r R cells A (.property name key)
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
