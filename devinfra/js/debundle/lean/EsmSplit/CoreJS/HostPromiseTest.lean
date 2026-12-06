@@ -1,0 +1,45 @@
+import EsmSplit.CoreJS.HostPromise
+
+open CoreJS
+
+private def require (ok : Bool) (why : String) : IO Unit :=
+  unless ok do
+    throw (IO.userError why)
+
+private def refuses (r : Except String HostPromises) (needle : String) (why : String) : IO Unit :=
+  match r with
+  | .ok _ => throw (IO.userError s!"{why}: accepted")
+  | .error msg => require ((msg.splitOn needle).length > 1) s!"{why}: {msg}"
+
+def main : IO Unit := do
+  let some base := (({} : HostPromises).add .standardGlobals).toOption | throw (IO.userError "bundle refused")
+  require (base.entries.map (fun (p, by_) => (p.id, by_)) ==
+      [("standard-globals", none), (StableIntrinsic.standardMathPI.id, some "standard-globals"),
+        (StableIntrinsic.unreplacedSymbol.id, some "standard-globals")])
+    "a bundle brings what it implies"
+  require (base.given == [.standardGlobals]) "only the bundle is given"
+  refuses (base.add .standardGlobals) "is given twice (already given)" "bundle twice"
+  refuses (base.add (.intrinsic .standardMathPI)) "is given twice (already implied by `standard-globals`)"
+    "a promise the bundle implies"
+  -- A test-only descriptor reading the binding `Math` as another host value.
+  let other : StableIntrinsic := ⟨"test-other-Math", "Math", "test.otherMath", "PI", .number 0⟩
+  refuses (base.add (.intrinsic other)) s!"contradicts `{StableIntrinsic.standardMathPI.id}`" "contradiction"
+  let some both := (base.add (.importMetaAbsent "env")).toOption | throw (IO.userError "independent promise refused")
+  require (both.given == [.standardGlobals, .importMetaAbsent "env"]) "independent promises compose"
+  require (HostPromise.importMetaAbsentKeys both.given == ["env"]) "absent keys"
+  require (HostPromise.intrinsics both.given == [.standardMathPI, .unreplacedSymbol]) "implied intrinsics"
+  require ((HostPromise.ofId "Math.E").toOption.isNone) "unknown promise"
+  require ((HostPromise.ofId StableIntrinsic.standardMathPI.id).toOption.isNone) "an implied fact is not a promise"
+  require ((HostPromise.ofId StableIntrinsic.unreplacedSymbol.id).toOption.isNone) "unreplaced-Symbol is not a promise"
+  -- `Math.min` read through the unreplaced `Math` is the method's identity.
+  let d := StableIntrinsic.standardMathPI
+  require (d.evalValue? (d.memberExpr "min")).isSome "a Math method read is pure under unreplaced-Math"
+  require (d.evalValue? (d.memberExpr "tau")).isNone "a non-method Math key is not"
+  -- `Symbol.for` of a string literal through the unreplaced `Symbol` is the registered symbol, without effects.
+  let symbol := StableIntrinsic.unreplacedSymbol
+  require (symbol.evalValue? (symbol.registryExpr "react.element")).isSome
+    "Symbol.for of a string literal is pure under unreplaced-Symbol"
+  require (d.evalValue? (symbol.registryExpr "react.element")).isNone "unreplaced-Math premises no Symbol.for"
+  -- A key that is not a string literal may need user code to convert.
+  require (symbol.evalValue? (.callMethod (.prim (.globalRef "Symbol") []) (.str "for") [.var "key"])).isNone
+    "Symbol.for of a variable key is not pure"

@@ -81,7 +81,7 @@ def absentImportMetaKeys (keys : List String) (nodes : Array ESTree.TopLevel) : 
   if nodes.all (importMetaSealed keys ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then keys else []
 
 /-- The same value from every module of the deployment: `ModuleInput.baseIndependentUrl`, or a read
-`import.meta.<key>` for a key a host premise makes absent there (`absent`). -/
+`import.meta.<key>` for a key a host promise makes absent there (`absent`). -/
 def locationFree (absent : List String) (e : ESTree.Expr) : Bool :=
   ModuleInput.baseIndependentUrl e || absent.any (ModuleInput.isImportMetaKey · e)
 

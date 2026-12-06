@@ -46,7 +46,7 @@ for (const [name, moves] of [
     assert.match(refused.verdict.reason, /may throw ahead of units it follows in the source/);
     assert.equal(existsSync(refused.out), false);
 
-    const { verdict, out } = run(["--host-profile", "standard-globals"], moves, 0);
+    const { verdict, out } = run(["--host-promise", "standard-globals"], moves, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", ...moves.map(([, target]) => target)].toSorted());
     copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
     assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
@@ -54,6 +54,6 @@ for (const [name, moves] of [
 }
 
 test("a key converted by user code does not move ahead", () => {
-  const { verdict } = run(["--host-profile", "standard-globals"], [[3, "converted.mjs"]], 1);
+  const { verdict } = run(["--host-promise", "standard-globals"], [[3, "converted.mjs"]], 1);
   assert.match(verdict.reason, /unit 3 may throw ahead of units it follows in the source/);
 });

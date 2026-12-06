@@ -246,7 +246,7 @@ private inductive BodyFormat where
   so other units using `import()` or `import.meta` may stay in it. Such a unit is an opaque unit, or, when that
   refuses its method context, lowers concretely with its `import.meta.url` reads resolved against `path` too.
   A relocatable unit that does not lower concretely is retained there the same way. `absent`: the `import.meta`
-  keys a host premise makes absent in this module (`ModuleLocation.absentImportMetaKeys`); their reads are no
+  keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`); their reads are no
   location use (`FromESTree`'s `Lowering.absent`). -/
   | operations (path : String) (pinned : Bool) (absent : List String)
   | deferredClass (ordinal : Nat)
