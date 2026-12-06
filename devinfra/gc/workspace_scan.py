@@ -401,7 +401,7 @@ def scan_workspace(
 
     def classify_foreign_clone_one(root: Path) -> ForeignCloneClassification:
         return foreign_clone_gc.classify_foreign_clone(
-            root, pr_states=pr_states, active_path=active_path, proc_root=proc_root
+            root, source=repo, pr_states=pr_states, active_path=active_path, proc_root=proc_root
         )
 
     foreign_clones = parallel_classify(

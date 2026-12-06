@@ -263,7 +263,9 @@ async def apply_foreign_clone_deletions(
     active_path = active_worktree(context.repo)
 
     def classify_one(root: Path) -> foreign_clone_gc.ForeignCloneClassification:
-        return foreign_clone_gc.classify_foreign_clone(root, pr_states=context.prs, active_path=active_path)
+        return foreign_clone_gc.classify_foreign_clone(
+            root, source=context.repo, pr_states=context.prs, active_path=active_path
+        )
 
     classifications = workspace_scan.parallel_classify(
         roots,
@@ -275,7 +277,7 @@ async def apply_foreign_clone_deletions(
         describe=str,
         workers=context.workers,
     )
-    candidates = [item.clone for item in classifications if isinstance(item, PrunableForeignClone)]
+    candidates = [item for item in classifications if isinstance(item, PrunableForeignClone)]
     if not candidates:
         return _nothing_to_remove()
     logger.info("Removing %d foreign clones", len(candidates))
