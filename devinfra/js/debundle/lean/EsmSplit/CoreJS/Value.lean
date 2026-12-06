@@ -857,7 +857,7 @@ def regexpObject (data : RegExpData) : Obj :=
   { proto := some regexpProto, regexp := some data,
     props := [("lastIndex", .data (.num 0) true false false)] }
 
-private def errorPrototypeFor (constructor : Addr) : Obj :=
+def errorPrototypeFor (constructor : Addr) : Obj :=
   { proto := some objectProto,
     props :=
       [("constructor", .data (.obj constructor) true false true),
@@ -865,7 +865,7 @@ private def errorPrototypeFor (constructor : Addr) : Obj :=
         ("message", .data (.str "") true false true),
         ("toString", .data (.host "Error.prototype.toString") true false true)] }
 
-private def errorConstructorFor (prototype : Addr) : Obj :=
+def errorConstructorFor (prototype : Addr) : Obj :=
   { proto := some functionProto, code := some (.host "%Error%"),
     props :=
       [(.str "length", .data (.num 1) false false true), (.str "name", .data (.str "Error") false false true),
@@ -878,7 +878,7 @@ def errorPrototype : Obj := errorPrototypeFor errorConstructor
 def errorConstructorObject : Obj := errorConstructorFor errorProto
 
 /-- Additional own properties in the pinned Chromium realm. -/
-private def chromiumErrorConstructorObject : Obj :=
+def chromiumErrorConstructorObject : Obj :=
   let ctor := errorConstructorFor chromiumErrorProto
   { ctor with props := ctor.props ++ hostMembers "Error" ["captureStackTrace", "isError"] ++
     [(.str "stackTraceLimit", .data (.num 10) true true true)] }
