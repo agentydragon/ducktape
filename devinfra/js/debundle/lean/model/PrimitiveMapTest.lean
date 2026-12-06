@@ -42,6 +42,10 @@ private def scenario : M World.probe (List Bool) := do
   let firstZeroSet ← setMap mutation negativeZero (.str "first zero")
   let duplicateZeroSet ← setMap mutation (.num 0) (.str "last zero")
   let mutationEntries ← readPrimitiveMap mutation
+  let mutationOrderAndCanonicalZero := match mutationEntries with
+    | [(.str "a", .num firstValue), (.num nanKey, .str "last NaN"), (.num zeroKey, .str "last zero")] =>
+      firstValue == 1 && nanKey.isNaN && zeroKey.toBits == 0
+    | _ => false
   pure [shortcut != empty,
     (← prim (callFn 30) .getPrototypeOf [shortcut]) == prototype,
     (← getProp (callFn 30) prototype (.str "constructor")) == .host "%Map%",
@@ -57,7 +61,7 @@ private def scenario : M World.probe (List Bool) := do
     (← lookupMap mutation nan) == .str "last NaN",
     (← lookupMap mutation negativeZero) == .str "last zero",
     (← lookupMap mutation (.num 0)) == .str "last zero",
-    mutationEntries.length == 3]
+    mutationEntries.length == 3, mutationOrderAndCanonicalZero]
 
 private def unrepresentedMapKey : M World.probe Val := do
   let map ← newMap []
