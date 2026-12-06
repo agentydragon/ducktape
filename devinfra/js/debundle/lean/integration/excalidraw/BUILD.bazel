@@ -40,33 +40,59 @@ js_test(
     },
 )
 
+# `constants` uses standard globals in its initializers. The esbuild bundle keeps jotai's and
+# zustand's `import.meta.env` reads, which are `undefined` in a page.
+_RESOLVED_HOST_PROMISES = [
+    "--host-promise",
+    "standard-globals",
+    "--host-promise",
+    "import-meta-absent-env",
+]
+
+_RESOLVED_SPEC = "//devinfra/js/debundle/excalidraw:spec_placements"
+
+_RESOLVED_DATA = [
+    "//devinfra/js/debundle/excalidraw:bundle",
+    "//devinfra/js/debundle/excalidraw:inputs",
+    "//devinfra/js/debundle/lean:operations",
+]
+
+_RESOLVED_ENV = {
+    "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
+    "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+    "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+}
+
 # Resolved spec ownership through `operations --placements`; refusals are reported, not failures.
 js_test(
     name = "operations_resolved",
     size = "large",
-    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
-    # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
-    # reads; a page sees `undefined`.
-    args = [
-        "--host-promise",
-        "standard-globals",
-        "--host-promise",
-        "import-meta-absent-env",
-    ],
-    data = [
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/excalidraw:inputs",
-        "//devinfra/js/debundle/excalidraw:spec_placements",
-        "//devinfra/js/debundle/lean:operations",
+    args = _RESOLVED_HOST_PROMISES,
+    data = _RESOLVED_DATA + [_RESOLVED_SPEC],
+    entry_point = "operations_resolved.mjs",
+    env = dict(
+        _RESOLVED_ENV,
+        PLACEMENTS = "$(rootpath " + _RESOLVED_SPEC + ")",
+    ),
+    tags = ["manual"],
+)
+
+# Run both the original and the CLI's emitted placement through CoreJS initialization.
+js_test(
+    name = "operations_editor_init_test",
+    size = "large",
+    args = _RESOLVED_HOST_PROMISES,
+    data = _RESOLVED_DATA + [
+        "operations_accepted_placements.json",
+        ":editor_init_runner",
+        _RESOLVED_SPEC,
     ],
     entry_point = "operations_resolved.mjs",
-    env = {
-        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
-        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "PLACEMENTS": "$(rootpath //devinfra/js/debundle/excalidraw:spec_placements)",
-    },
-    tags = ["manual"],
+    env = dict(
+        _RESOLVED_ENV,
+        EDITOR_INIT_RUNNER = "$(rootpath :editor_init_runner)",
+        PLACEMENTS = "$(rootpath " + _RESOLVED_SPEC + ")",
+    ),
 )
 
 # The same run, timed: `elapsedMs` in the test log and `report.json`. Run it before and
@@ -74,28 +100,13 @@ js_test(
 js_test(
     name = "operations_resolved_bench",
     size = "large",
-    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
-    # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
-    # reads; a page sees `undefined`.
-    args = [
-        "--host-promise",
-        "standard-globals",
-        "--host-promise",
-        "import-meta-absent-env",
-    ],
-    data = [
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/excalidraw:inputs",
-        "//devinfra/js/debundle/excalidraw:spec_placements",
-        "//devinfra/js/debundle/lean:operations",
-    ],
+    args = _RESOLVED_HOST_PROMISES,
+    data = _RESOLVED_DATA + [_RESOLVED_SPEC],
     entry_point = "operations_resolved.mjs",
-    env = {
-        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
-        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "PLACEMENTS": "$(rootpath //devinfra/js/debundle/excalidraw:spec_placements)",
-    },
+    env = dict(
+        _RESOLVED_ENV,
+        PLACEMENTS = "$(rootpath " + _RESOLVED_SPEC + ")",
+    ),
     tags = [
         "bench",
         "manual",
@@ -107,28 +118,13 @@ js_test(
 js_test(
     name = "operations_resolved_selected",
     size = "large",
-    # `standard-globals`: `constants` initializers such as `Math.PI / 12` complete normally.
-    # `import-meta-absent-env`: the esbuild bundle keeps jotai's and zustand's `import.meta.env`
-    # reads; a page sees `undefined`.
-    args = [
-        "--host-promise",
-        "standard-globals",
-        "--host-promise",
-        "import-meta-absent-env",
-    ],
-    data = [
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/excalidraw:inputs",
-        "//devinfra/js/debundle/excalidraw:selected_deployment_placements",
-        "//devinfra/js/debundle/lean:operations",
-    ],
+    args = _RESOLVED_HOST_PROMISES,
+    data = _RESOLVED_DATA + ["//devinfra/js/debundle/excalidraw:selected_deployment_placements"],
     entry_point = "operations_resolved.mjs",
-    env = {
-        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
-        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "PLACEMENTS": "$(rootpaths //devinfra/js/debundle/excalidraw:selected_deployment_placements)",
-    },
+    env = dict(
+        _RESOLVED_ENV,
+        PLACEMENTS = "$(rootpaths //devinfra/js/debundle/excalidraw:selected_deployment_placements)",
+    ),
     tags = ["manual"],
 )
 
