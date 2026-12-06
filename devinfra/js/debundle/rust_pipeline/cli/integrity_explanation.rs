@@ -199,7 +199,7 @@ struct WitnessExplanation {
 #[strum(serialize_all = "snake_case")]
 enum PossibleDischarge {
     /// `host_behavior.predefined_globals: standard`, under which the value of
-    /// a bundle-owned global property reaches no intrinsic slot (SPEC.md §
+    /// a bundle-owned global property reaches no intrinsic slot (rust_pipeline/SPEC.md §
     /// Bundle-owned globals).
     PredefinedGlobalsBundleOwnership,
     /// `chunk_analysis_options.<chunk>.no_accessor_install_callables`, when a
@@ -207,10 +207,10 @@ enum PossibleDischarge {
     /// bundle-owned.
     NoAccessorInstallCallables,
     /// `chunk_analysis_options.<chunk>.value_inputs`: the receiver is a
-    /// captured ordinary object (SPEC.md § Captured ordinary-object values).
+    /// captured ordinary object (rust_pipeline/SPEC.md § Captured ordinary-object values).
     CapturedValueInput,
     /// `program_premises.intrinsics_never_written` naming the slot's family
-    /// (SPEC.md § Intrinsics never written).
+    /// (rust_pipeline/SPEC.md § Intrinsics never written).
     IntrinsicsNeverWritten,
 }
 

@@ -1,5 +1,5 @@
 //! `debundle spec lint` — every author annotation the engine may already
-//! infer, for one exact source/spec pair (SPEC.md § Spec lint).
+//! infer, for one exact source/spec pair (rust_pipeline/SPEC.md § Spec lint).
 //!
 //! It runs the `spec validate` pass (the ordinary dry-run pipeline, with the
 //! shared resolver and gate) and reads back each chunk's `spec_lint.json`.

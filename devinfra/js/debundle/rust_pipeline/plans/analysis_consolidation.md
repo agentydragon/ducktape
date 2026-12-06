@@ -9,7 +9,7 @@ prerequisites for an individual slice.
 The goal is to consolidate existing inference and operation semantics while
 extending cross-chunk effects. Do not add another general-purpose fixed-point
 framework or parallel semantic implementation. Ownership and dispatch:
-<../../TODO.md#active-work-queue>. The design below is a target, not a completed
+<../TODO.md#active-work-queue>. The design below is a target, not a completed
 correctness proof.
 
 ## Problem and contract

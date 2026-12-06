@@ -7,7 +7,7 @@ duplicating operation execution. The iterative substrate stays: typed facts,
 program points, worklist, proof dependencies and `AnalysisAssumptions` axioms
 (`inference/iterative.rs`, <../docs/inference.md>).
 
-Ownership and dispatch: <../../TODO.md#active-work-queue>.
+Ownership and dispatch: <../TODO.md#active-work-queue>.
 
 Choose between general interpretation, a sound sufficient-condition recognizer
 and an audited annotation by downstream payoff and total cost, following the

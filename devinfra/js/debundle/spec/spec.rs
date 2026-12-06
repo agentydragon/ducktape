@@ -51,13 +51,13 @@ use vendor_marks::VendorMark;
 #[serde(deny_unknown_fields)]
 pub struct TransformSpec {
     pub inputs: LoadJsChunksArgs,
-    /// Declared behaviors of the embedding host (SPEC.md § Host behavior).
+    /// Declared behaviors of the embedding host (rust_pipeline/SPEC.md § Host behavior).
     /// Omitted keys take their conservative value, so an absent block is the
     /// generic host with no audited behavior.
     #[serde(default)]
     pub host_behavior: HostBehavior,
     /// Author premises about the analyzed program the engine cannot derive
-    /// (SPEC.md § Program premises). An absent block asserts nothing.
+    /// (rust_pipeline/SPEC.md § Program premises). An absent block asserts nothing.
     #[serde(default)]
     pub program_premises: ProgramPremises,
 
@@ -232,7 +232,7 @@ pub struct ProgramPremises {
     #[serde(default, skip_serializing_if = "is_unknown_non_literal_loader_calls")]
     pub non_literal_loader_calls: NonLiteralLoaderCalls,
     /// The program writes no slot of these intrinsic families, beyond the
-    /// writes the native census sees on their exact objects (SPEC.md §
+    /// writes the native census sees on their exact objects (rust_pipeline/SPEC.md §
     /// Intrinsics never written).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intrinsics_never_written: Option<IntrinsicsNeverWritten>,
@@ -321,7 +321,7 @@ pub use spec_wire_proto::debundle::spec::SynchronousLoadRunsAppCallbacks;
 pub use spec_wire_proto::debundle::spec::SynchronousLoadDrainsMicrotasks;
 
 /// Exact zero-argument host operations recognized by the synchronous-effect
-/// interpreter (SPEC.md § Host behavior).
+/// interpreter (rust_pipeline/SPEC.md § Host behavior).
 pub use spec_wire_proto::debundle::spec::ReentryFreeOperation;
 
 /// Exact Node builtin module identities admissible in
@@ -683,7 +683,7 @@ pub struct DependencyGraphOptions {
     /// Author-certified pairs of this chunk's source units whose synchronous
     /// initialization effects are order-independent. Each endpoint selects
     /// exactly one source unit; the pair is resolved and validated when the
-    /// chunk's dependency graph is built. See SPEC.md § Commuting statements.
+    /// chunk's dependency graph is built. See rust_pipeline/SPEC.md § Commuting statements.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commuting_statements: Vec<CommutingStatementsContract>,
     /// Author-certified original native callee at one selected direct call in

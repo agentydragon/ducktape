@@ -457,7 +457,7 @@ fn partial_swap_rejects_consumers_that_would_lose_swapped_exports() {
 // ─── analysis of swapped implementations ────────────────────────────────
 //
 // A swap promises the replacement behaves like the bundled implementation
-// (SPEC.md § Vendor swap equivalence), so facts derived from the bundled
+// (rust_pipeline/SPEC.md § Vendor swap equivalence), so facts derived from the bundled
 // body justify splits around calls that run the replacement.
 
 #[test]

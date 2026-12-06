@@ -691,7 +691,7 @@ browser harness assets, are outside the dependency-graph contract.
 Commands combining a saved graph with current spec or source check this
 inventory first; edits are evaluated on the saved graph, which stays the
 **pre-edit** snapshot until regenerated:
-[SPEC § Querying a saved graph](../../SPEC.md#querying-a-saved-graph).
+[SPEC § Querying a saved graph](../SPEC.md#querying-a-saved-graph).
 
 The emitted module graph is a **quotient** of this graph: choose a
 destination function `dest(source_unit)` from spec assignments (defaulting
@@ -928,7 +928,7 @@ globalThis`) marks the bindings it flows into (transitively,
 
   The legacy own-syntax opacity bit can also be omitted for a same-owner
   `CompletedInitialization` receipt; its two issuing routes, admitted forms and
-  retained barriers: [SPEC § Captured ordinary-object values](../../SPEC.md#captured-ordinary-object-values).
+  retained barriers: [SPEC § Captured ordinary-object values](../SPEC.md#captured-ordinary-object-values).
   The non-invoking source proof also requires complete execution without
   unknown calls, precision losses or uninitialized reads; neither a generic
   value nor an empty ledger supplies this proof.
@@ -973,7 +973,7 @@ globalThis`) marks the bindings it flows into (transitively,
   strict chain, shared `var` access, at-init binding timeline, uninitialized
   observation, or the cell-order relation with each endpoint's class and the
   conflicting cells). Cycle reports surface it as the cut edge's
-  `explanation` (<../../SPEC.md> § Realizability cut explanations); it is
+  `explanation` (<../SPEC.md> § Realizability cut explanations); it is
   diagnostic provenance only and feeds no gate decision.
 
 ### Relationship
@@ -1050,7 +1050,7 @@ quotient automatically, so the same promoted dependency graph drives
 hypothetical planner assignments and the validator's actual one.
 
 The retained call index also records the implicit ToPrimitive conversions
-specified in [SPEC § Synchronous analysis limits](../../SPEC.md#synchronous-analysis-limits),
+specified in [SPEC § Synchronous analysis limits](../SPEC.md#synchronous-analysis-limits),
 collected during the existing AST visit without a second source scan.
 
 **Algorithm.** The call-site execution pass records callable identities,
@@ -1146,7 +1146,7 @@ During materialization, a target may omit those synthetic export roots only
 when the original static-import facts prove a closed ordinary-ESM dependency
 closure, with no top-level `await`, vendor rewrite, or pruned chunk, the
 target belongs to a singleton static-import SCC, and, under a synchronous host
-loader, the target is loader-closed (SPEC.md § Loader-closed derivation). Ordinary ESM
+loader, the target is loader-closed (rust_pipeline/SPEC.md § Loader-closed derivation). Ordinary ESM
 importers cannot run their bodies until the dependency finishes evaluation; a
 cycle, including a self-import, is the only static route for an importer to
 call a hoisted export while that evaluation is paused. The proof is per target,
@@ -1541,20 +1541,20 @@ operand evaluation, purity/S-chain classification, throws and source order are
 unchanged, and unsupported shapes keep the conservative fallback. Admitted
 shapes and author audits live in SPEC:
 
-- `no_sync_callback_members` — [§ Callback-storage member hints](../../SPEC.md#callback-storage-member-hints).
+- `no_sync_callback_members` — [§ Callback-storage member hints](../SPEC.md#callback-storage-member-hints).
   The synchronous value-flow summary honors the same argument exemption, and
   both honor it for calls a builtin member row admits with no `invokes`.
 - `no_reentry_exports`, `no_reentry_callback_exports`, anonymous
-  `no_reentry_call` — [§ Calls without synchronous reentry](../../SPEC.md#calls-without-synchronous-reentry)
-  and [§ Callback registration](../../SPEC.md#callback-registration-without-synchronous-reentry).
-- `no_reentry_members`, `no_reentry_record_members` — [§ Namespace and record calls](../../SPEC.md#namespace-and-record-calls-without-synchronous-reentry).
-- `deferred_global_publications` — [§ Deferred browser-global publication](../../SPEC.md#deferred-browser-global-publication).
+  `no_reentry_call` — [§ Calls without synchronous reentry](../SPEC.md#calls-without-synchronous-reentry)
+  and [§ Callback registration](../SPEC.md#callback-registration-without-synchronous-reentry).
+- `no_reentry_members`, `no_reentry_record_members` — [§ Namespace and record calls](../SPEC.md#namespace-and-record-calls-without-synchronous-reentry).
+- `deferred_global_publications` — [§ Deferred browser-global publication](../SPEC.md#deferred-browser-global-publication).
   The certified write's stored capability enters neither the opaque-call
   callback pool nor the possible-setter pool.
-- `non_reentrant_global_membership` — [§ Audited builtin-global membership probes](../../SPEC.md#audited-builtin-global-membership-probes).
+- `non_reentrant_global_membership` — [§ Audited builtin-global membership probes](../SPEC.md#audited-builtin-global-membership-probes).
 - `callback_factory_{exports,members}`, `inline_callback_factory_exports`,
   `descriptor_copy_factory_exports`, `retained_callback_factory_{exports,members}`,
-  `retained_callback_constructor_exports` — [§ Audited callback factories](../../SPEC.md#audited-callback-factories).
+  `retained_callback_constructor_exports` — [§ Audited callback factories](../SPEC.md#audited-callback-factories).
 
 Property writes inside collection callbacks retain the conservative accessor
 fallback when receiver integrity is unproved.
@@ -1664,7 +1664,7 @@ Invoking or publishing the result before its captured lexical cells initialize
 reactivates ordinary callback-read analysis. S-chain ordering still treats
 calls as impure unless a separate purity contract applies.
 
-The [namespace-member contract](../../SPEC.md#namespace-and-record-calls-without-synchronous-reentry)
+The [namespace-member contract](../SPEC.md#namespace-and-record-calls-without-synchronous-reentry)
 defines the provider and runtime audit, admitted lookup and callback-result
 shapes, and the fallback for unknown write receivers. The distinction matters
 for calls: only the argument expressions pass values to the callee, but the
@@ -1948,7 +1948,7 @@ output, the Vite ecosystem, and most React/Vue/Angular SPAs.
   oracle for this reason.
 
   Binding-level `pure_members` (per-chunk, not propagated through exports):
-  [SPEC § Binding-level member purity](../../SPEC.md#binding-level-member-purity).
+  [SPEC § Binding-level member purity](../SPEC.md#binding-level-member-purity).
 
   `chunk_export_purity.<chunk>.fluent_exports` is the **deep** form, for
   builder/fluent APIs whose chain receivers are call _results_ rather
@@ -1999,7 +1999,7 @@ output, the Vite ecosystem, and most React/Vue/Angular SPAs.
   trusted claim is local target mutation, not absence of effects.
 
   `effect: typescript_metadata_decorate_helper` adds the audited callback-timing
-  contract in <../../SPEC.md> § Local-effect decorator annotations. For eligible
+  contract in <../SPEC.md> § Local-effect decorator annotations. For eligible
   whole-statement member decoration, the executor summarizes helper and local
   decorator bodies' static lazy dependency closures without synthesizing target
   method invocations or global callback publication. Eager argument reads and
@@ -3615,7 +3615,7 @@ the residual never allocates them. Synchronous execution is not run here: on a
 ### Swap equivalence is an author promise
 
 A swap mark promises the replacement behaves like the bundled code
-(SPEC.md § Vendor swap equivalence), so analysis derives facts from the bundled
+(rust_pipeline/SPEC.md § Vendor swap equivalence), so analysis derives facts from the bundled
 body. Treating swapped code as unknown (#13058) was the alternative: it is sound
 without the promise, but the bundled body is the only implementation the engine
 indexes, so it denies every swapped callee its summaries, and on Tana the
@@ -3631,7 +3631,7 @@ that is not an ESM leaf, still blocks export reentry.
 
 How the strip pass assigns package ownership (source reads and rebinds, not
 inferred call targets) and what it checks before dropping an item:
-[SPEC § Partial vendor-swap ownership](../../SPEC.md#partial-vendor-swap-ownership).
+[SPEC § Partial vendor-swap ownership](../SPEC.md#partial-vendor-swap-ownership).
 
 The strip pass bails on "split-brain" items — top-level items
 reachable both from the residual chunk's exports and from a swapped
@@ -3947,7 +3947,7 @@ For inferred dependencies, distinguish three kinds of evidence:
 - **Open ordinary-gate defect:** an opaque call can observe a cyclic peer's
   exported `var` before initialization. The [cyclic export-cell investigation](../debug/2026_11_14_cyclic_export_cells.md#partial-source-derived-repair)
   records the direct-call repair and the remaining normal-mode reproduction;
-  the [repair tracker](../../TODO.md#cyclic-export-cell-observation-soundness) tracks the missing proof.
+  the [repair tracker](../TODO.md#cyclic-export-cell-observation-soundness) tracks the missing proof.
 
 These fixtures prove their tested cases, not universal equivalence. A newly
 reproduced ordinary-gate acceptance that changes behavior is an engine defect

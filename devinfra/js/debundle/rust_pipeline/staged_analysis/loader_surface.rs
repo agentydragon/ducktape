@@ -1,5 +1,5 @@
 //! Source facts and report shapes for the loader-closed derivation of the
-//! export-reentry policy (SPEC.md § Host behavior).
+//! export-reentry policy (rust_pipeline/SPEC.md § Host behavior).
 
 use source_identity::ChunkId;
 use spec::NodeBuiltinModuleExt;
@@ -236,7 +236,7 @@ pub struct LoaderSiteWitness {
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(tag = "form", rename_all = "snake_case")]
 pub enum LoaderSite {
-    /// A census site (SPEC.md § Static-import and host-loader queries).
+    /// A census site (rust_pipeline/SPEC.md § Static-import and host-loader queries).
     Interop {
         kind: InteropUseKind,
         item: usize,

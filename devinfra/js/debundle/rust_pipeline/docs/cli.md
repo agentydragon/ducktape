@@ -31,7 +31,7 @@ Add `--include-host-loader-candidates` for conditional direct literal
 `import.meta.require(...)` edges, including calls in deferred functions.
 Use `--interop-census` to see loader forms outside that graph and
 `--max-interop-sites` to bound the detail. See the
-[query contract](../../SPEC.md#static-import-and-host-loader-queries) for what
+[query contract](../SPEC.md#static-import-and-host-loader-queries) for what
 a missing path establishes.
 
 ## Delegating with an input snapshot
@@ -66,7 +66,7 @@ jq -r '.regeneration_argv | @sh' "$scratch/worker-one.json"
 ```
 
 `snapshot verify` checks the **starting** inputs. See the
-[snapshot contract](../../SPEC.md#delegated-input-snapshots) for input and
+[snapshot contract](../SPEC.md#delegated-input-snapshots) for input and
 relocation guarantees, the [adapter contract](../../skills/shared/workflow.md#adapter-contract)
 for the worker handoff and the [integration procedure](../../docs/integration.md) for
 checking the combined edits.
@@ -91,7 +91,7 @@ Graph-backed spec queries and edits compare the saved graph's transform runner d
 captured input bytes and YAML path membership with the installed runner and current roots before
 using the graph. Logical `source_path` versus physical `input_file` identity,
 the `--source-root` lookup boundary and `--graph-source-root` relocation:
-[SPEC § Querying a saved graph](../../SPEC.md#querying-a-saved-graph). Example: a
+[SPEC § Querying a saved graph](../SPEC.md#querying-a-saved-graph). Example: a
 JS-list alias `virtual/chunk.js` backed by `snapshot/provider.js` resolves, an
 unrelated same-byte copy does not.
 
@@ -176,7 +176,7 @@ DEBUNDLE_GRAPH='reports/tree/main/dependency_graph.json.gz' \
 Replay `argv` from the recorded `cwd`, or use `shell_command`, which includes
 the directory change and shell quoting. Preserve the inputs and executable for
 repeatability. Save the actual exit status and output alongside the record
-when reporting a check. See the [invocation contract](../../SPEC.md#resolved-cli-invocations)
+when reporting a check. See the [invocation contract](../SPEC.md#resolved-cli-invocations)
 for argument provenance, requested proof and possible writes.
 
 With minimal remote downloads, request `--remote_download_outputs=all` to bring
@@ -208,14 +208,14 @@ Read-only commands default to `text` on a terminal and `json` when piped.
 Use `--format ndjson` for one value per line on multirow queries, such as
 `debundle scc --format ndjson`. An output failure can occur after an edit
 has been applied. Inspect the files before retrying a mutation. See
-[output and diagnostic failures](../../SPEC.md#diagnostic-ownership).
+[output and diagnostic failures](../SPEC.md#diagnostic-ownership).
 
 ### Runtime failures from top-level queries
 
 Check the exit status before consuming query results. In JSON modes a runtime
 query failure supplies a typed reason and message. A `graph_compatibility`
 rejection includes `mismatch.reason` and the regeneration command. Argument
-parse failures go to stderr. The [query failure contract](../../SPEC.md#read-only-query-failures)
+parse failures go to stderr. The [query failure contract](../SPEC.md#read-only-query-failures)
 lists covered commands, reason codes and stream behavior.
 
 ### Spec edit outcomes
@@ -387,7 +387,7 @@ For a bounded neighborhood, use `describe <id> --direction incoming --limit N`.
 Repeat `--reason KIND` to retain any of several `edge_kind` values from the
 graph. Inspect `limits.sections` for truncation or use `--all` for complete
 results. `cluster <binding>` bounds module neighbors per direction. See the
-[saved graph query contract](../../SPEC.md#querying-a-saved-graph) for selection
+[saved graph query contract](../SPEC.md#querying-a-saved-graph) for selection
 order, default limits, filter semantics and counts.
 
 ## Validate-by-default (mutating commands)
@@ -486,7 +486,7 @@ each rejected chunk's entry opens with a banner comment saying the same. No
 browser harness or vendor assets are written. Exit status 3 means the gate's
 rejection was the only failure and the tree is complete; any other failure
 exits 1. The contract is
-<../../SPEC.md> § Reading-only output on gate rejection; the tree is not runnable.
+<../SPEC.md> § Reading-only output on gate rejection; the tree is not runnable.
 
 `translation_validation.json` keeps exact gate/TV verdicts and category totals,
 with at most twenty deterministic examples per category. Each evidence field
@@ -736,7 +736,7 @@ debundle-run <full tree args> --analysis analysis.dba \
 The full joint selector solve and all analysis assertions remain unchanged.
 Residual routing of omitted claims under each policy, coarse-group merging,
 `complete_partial_atomic_groups_for`, reported `ownership_subset` fields and the
-scope of acceptance are specified in [SPEC § Ownership subsets](../../SPEC.md#ownership-subsets).
+scope of acceptance are specified in [SPEC § Ownership subsets](../SPEC.md#ownership-subsets).
 Invalid full-spec selectors or duplicate/unmatched claims still fail even when
 their modules are omitted. Full graph export is available with `--graphs`.
 For a passing `inline_in_entry` selected baseline, `modules propose/check/apply`
@@ -850,7 +850,7 @@ selector errors, for example when collecting diagnostics across several chunks.
 To list annotations the engine may already infer, run `debundle spec lint`
 with the same inputs as `spec validate`. It costs one validate pass, whatever
 the number of annotations: each finding's signal comes from that pass. JSON
-gives `findings[]` (typed per [SPEC](../../SPEC.md#spec-lint)) and
+gives `findings[]` (typed per [SPEC](../SPEC.md#spec-lint)) and
 `unlinted_chunks`, plus `pass_error` when the pass failed after linting
 (text prints it as a `note:` line); text prints one `warning[inferable_annotation]:` line per
 `inferable` finding and a `note[...]` line per `inconclusive` one, naming the
@@ -859,7 +859,7 @@ module/member or spec location. It exits 0 whenever the pass produced reports.
 at no extra cost (<premise_provenance.md>). `--probe-analysis` additionally
 decides `purity: pure` hints and consumed operation entries by rerunning the
 whole program once per annotation with that annotation withheld
-([SPEC](../../SPEC.md#spec-lint)); `--probe-chunk <chunk>` and `--max-probes <n>`
+([SPEC](../SPEC.md#spec-lint)); `--probe-chunk <chunk>` and `--max-probes <n>`
 bound it, and `probes[]` gives each run's outcome and `millis`. Budget it as one
 `debundle-run --dry-run` per hint.
 
@@ -1326,11 +1326,11 @@ gate treats it as constraining — the at-init read position for `eager_use`, or
 the retained emission rule (`strict_chain`, `cell_order` with both endpoints'
 effect classes and the conflicting cells, …) and the target side's impure
 initializer for `sequenced`; the bail summary prints it under each binding-pair
-row ([SPEC](../../SPEC.md#realizability-cut-explanations)). When a
+row ([SPEC](../SPEC.md#realizability-cut-explanations)). When a
 `commuting_statements` premise made `sequenced` edges between the SCC's members
 inert, the summary adds an `Inert:` count line and up to three of those edges
 with both endpoints, the premise's spec location and the retained cause; they
-are never in the cut ([SPEC](../../SPEC.md#commuting-statements)).
+are never in the cut ([SPEC](../SPEC.md#commuting-statements)).
 Unknown calls and constructors direct authors to synchronous precision losses
 and the callee's source before choosing an audited initialization contract.
 Purity assertions supply no missing call result, instance shape or heap
@@ -1374,7 +1374,7 @@ A preflight error leaves the last completed gate result intact. `debundle-run`
 which is the same sibling-of-`dependency_graph.json.gz` layout.
 
 A `commuting_statements` entry contradicted by a source fact
-([SPEC](../../SPEC.md#commuting-statements)) fails `run` with its diagnostic on
+([SPEC](../SPEC.md#commuting-statements)) fails `run` with its diagnostic on
 stderr; an entry inerting no edge is a `warning:` line instead and the run
 continues unchanged. Whenever a report directory is written (`run`, `run
 --dry-run`, `spec validate`), either lands in the chunk's
@@ -1478,7 +1478,7 @@ wrong promoted callback.
 ## Proposing commutations (`spec propose-commutations`)
 
 For a blocking SCC whose cut is `sequenced` edges with opaque effects, the
-remedy may be a `commuting_statements` entry ([SPEC](../../SPEC.md#commuting-statements))
+remedy may be a `commuting_statements` entry ([SPEC](../SPEC.md#commuting-statements))
 rather than co-location. `spec propose-commutations` drafts those entries
 mechanically from the rejection the pipeline or an edit gate wrote:
 
@@ -1657,7 +1657,7 @@ site. An `unsupported_operation` / `opaque_execution` loss may also carry
 `ordered_call_admission_refusal`, which distinguishes a declined unknown,
 multiple, or non-local target from an unsupported
 receiver. This evidence is separate from purity reasons and does not certify
-author contracts. See [the report contract](../../SPEC.md#synchronous-execution-diagnostics).
+author contracts. See [the report contract](../SPEC.md#synchronous-execution-diagnostics).
 
 For a directly called imported bare callback factory, read the node's
 `synchronous_execution.callback_factory_uses`, then resolve each `summary_ref`
@@ -1667,13 +1667,13 @@ The table preserves asserted and inferred evidence without requiring
 `modules.json`. Use records show where the callback-factory capability was
 applied. Alias and joined-value calls are not attributed; absence does not
 establish an unused annotation. See the
-[report contract](../../SPEC.md#synchronous-execution-diagnostics).
+[report contract](../SPEC.md#synchronous-execution-diagnostics).
 
 ### Native integrity guards
 
 `debundle explain-integrity` reads a saved graph and its `program_graph.json.gz`
 (no reanalysis) and answers why the census leaves an intrinsic slot unknown
-(SPEC.md § Native integrity inputs):
+(rust_pipeline/SPEC.md § Native integrity inputs):
 
 ```bash
 # Losses on this line, the units whose execution recorded them, and their failed guards
@@ -1715,7 +1715,7 @@ input is configured, independently audited, or used as proof.
 `unknown_receiver`, `family_coupling` or `global_object_coupling` witness for a
 named family, as defined by the premise contract. The contract rejects a write
 to a named family's exact object or binding; it overrides other witnesses
-that would reach the family (SPEC.md § Intrinsics never written). Because the
+that would reach the family (rust_pipeline/SPEC.md § Intrinsics never written). Because the
 candidate list is based on reach kind, it may include `intrinsics_never_written`
 for a family-level witness whose exact writer makes that premise invalid. Check
 the witness against the contract before authoring a premise. For
@@ -1723,16 +1723,16 @@ the witness against the contract before authoring a premise. For
 `predefined_globals: standard` when a host-undefined global property is the
 receiver, `no_accessor_install_callables` when a computed-key call keeps that
 property from qualifying as bundle-owned, or `value_inputs` when a local
-binding captures an ordinary object (SPEC.md § Bundle-owned globals and §
+binding captures an ordinary object (rust_pipeline/SPEC.md § Bundle-owned globals and §
 Captured ordinary-object values). `native_operation_inputs` applies separately
 to each selected consuming site; `map_empty` can select every direct `new Map()`
-data field of one checked object initializer. It does not discharge a census witness (SPEC.md §
+data field of one checked object initializer. It does not discharge a census witness (rust_pipeline/SPEC.md §
 Native integrity inputs).
 For `set_from_primitive_array`, a dense array may contain primitive literals
 and earlier direct top-level primitive-literal `var`/`let`/`const` bindings
 whose canonical identities have no other declaration or write. The exact
 constructor site still needs its native protocol input; see
-[the source proof](../../SPEC.md#native-integrity-inputs).
+[the source proof](../SPEC.md#native-integrity-inputs).
 
 `--limit` bounds precision-loss examples **per source unit** and witness rows
 **per slot**. Under `--at`, the line filter is applied before the per-unit

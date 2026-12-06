@@ -118,7 +118,7 @@ The canonical execution index retains a separate key domain for native-write
 facts: a finite set of strings, strings with a constant prefix and suffix,
 definitely Symbol, or unknown. This refines
 which own data properties of the global object and of each census constructor
-or namespace a write can replace (SPEC.md § Native integrity inputs). A write
+or namespace a write can replace (rust_pipeline/SPEC.md § Native integrity inputs). A write
 on `Map`, `Object`, or another intrinsic, under any key, still invalidates that
 family's prototype slots. Key evaluation, callbacks, effects, throws and
 returned values retain their ordinary analysis.
@@ -194,7 +194,7 @@ reads, accessor hazards and callback execution retain their existing analysis.
 
 The contract for `Object.getOwnPropertyNames` and
 `Object.getOwnPropertyDescriptors` on exact ordinary object literals is in
-[SPEC § Ordinary own-property inspection](../../SPEC.md#ordinary-own-property-inspection).
+[SPEC § Ordinary own-property inspection](../SPEC.md#ordinary-own-property-inspection).
 At capture time the executor additionally requires an exact object identity, no
 prior taint, and equality between the literal's own-key set and the current
 identity-store key set. Tracked writes that only replace values keep their
@@ -527,7 +527,7 @@ applies.
 `chunk_analysis_options.<consumer>.imported_primitive_array_spread_inputs` is
 a distinct exact-site premise for a top-level simple array initializer whose
 elements are direct imported identifier spreads; its contract is in
-[SPEC § Native integrity inputs](../../SPEC.md#native-integrity-inputs). Each
+[SPEC § Native integrity inputs](../SPEC.md#native-integrity-inputs). Each
 provider operand is source-selected as a dense array of primitive literals, and
 the provider's ordinary static initialization closure must be complete, acyclic
 and initialized before the consumer.
@@ -598,7 +598,7 @@ Primitive facts only project through artifact imports and re-exports that
 resolve to the target chunk's entry file. Duplicate declarations,
 assignment/update/loop writes, writes in closures, `let`, opaque initializers,
 and namespace properties remain conservative; a vendor-swapped provider's
-bundled body counts (SPEC.md § Vendor swap equivalence). A shadowing local
+bundled body counts (rust_pipeline/SPEC.md § Vendor swap equivalence). A shadowing local
 binding does not inherit an import's fact.
 
 These types are a purity fact under kind-precise operands. A coercion of
@@ -1055,7 +1055,7 @@ declarations without an initializer, and ambiguous multiple initialized sites.
 
 `initializer_binding_effects: "source_only"` is an independent lexical-effect
 contract for one selected direct top-level simple variable initializer; see
-[SPEC § Initializer binding effects](../../SPEC.md#initializer-binding-effects).
+[SPEC § Initializer binding effects](../SPEC.md#initializer-binding-effects).
 
 Unknown heap frontiers stay ordered around that initializer even with no modeled
 local heap cells (SPEC § Initializer binding effects). Ordering them around every
@@ -1065,12 +1065,12 @@ stateless-provider case of `foreign_state_node_differential_sweep_test`.
 `initializer_external_effects` (`isolated`, `private_metadata`) is an author
 promise about one selected simple initializer's external heap, global-property
 and host state; admitted shapes, admission rejections, what the heap-order graph
-may discharge and the separate domains: [SPEC § Initializer external effects](../../SPEC.md#initializer-external-effects).
+may discharge and the separate domains: [SPEC § Initializer external effects](../SPEC.md#initializer-external-effects).
 
 `initializer_call_effect_inputs` is a separate exact author premise for one
 direct imported-call initializer; its shape, digests, contradiction check,
 carrier transfer and the independent premises the normal root still needs:
-[SPEC § Exact initializer call effect inputs](../../SPEC.md#exact-initializer-call-effect-inputs).
+[SPEC § Exact initializer call effect inputs](../SPEC.md#exact-initializer-call-effect-inputs).
 For this exact selected root, creating the fresh function argument has no
 effect from syntax in its deferred body. An opaque callback body therefore
 does not make the creation step opaque. The existing activation and captured
@@ -1111,7 +1111,7 @@ member-call purity.
 `no_reentry_members` suppresses only the opaque synchronous callback fallback
 for a direct, stable static namespace member call. The admitted call shapes, the
 separate `no_reentry_record_members` assertion and the author audit are in
-[SPEC § Namespace and record calls without synchronous reentry](../../SPEC.md#namespace-and-record-calls-without-synchronous-reentry).
+[SPEC § Namespace and record calls without synchronous reentry](../SPEC.md#namespace-and-record-calls-without-synchronous-reentry).
 The record syntax check proves only that evaluating the argument does not itself
 run caller code. A provider that stores the record without inspecting it can
 satisfy the record assertion when its other reachable behavior is audited.
@@ -1233,7 +1233,7 @@ remove possible throws, or relax the author assertions below.
 `callback_factory_exports` and `callback_factory_members` are callback-flow
 assertions, not purity annotations; their admitted shapes, author audit and
 composition-provenance rules are in
-[SPEC § Audited callback factories](../../SPEC.md#audited-callback-factories).
+[SPEC § Audited callback factories](../SPEC.md#audited-callback-factories).
 Provenance changes callback admission only; it cannot establish purity or the
 absence of other effects from a complete synchronous execution outcome.
 
@@ -1265,7 +1265,7 @@ operator. General conditionals remain opaque and keep conservative branch reach.
 The author audit of a namespace-member contract, the checker's namespace
 provenance, write-receiver and call-argument rules, and the rules for namespace
 member reads inside an admitted inline callback are in
-[SPEC § Namespace and record calls without synchronous reentry](../../SPEC.md#namespace-and-record-calls-without-synchronous-reentry).
+[SPEC § Namespace and record calls without synchronous reentry](../SPEC.md#namespace-and-record-calls-without-synchronous-reentry).
 Unsupported destructuring results stay possible namespace values through later
 local aliases. Recognized local class values and allocations are checked
 against their retained aggregate static or instance fields. A member projection
@@ -1289,7 +1289,7 @@ The separate `retained_callback_factory_exports` and
 `retained_callback_factory_members` contracts admit stable named local callbacks
 at listed positions and exact arities without widening either fresh-only
 assertion; their per-provider and per-call-site audit is in
-[SPEC § Retaining existing or multiple callbacks](../../SPEC.md#retaining-existing-or-multiple-callbacks).
+[SPEC § Retaining existing or multiple callbacks](../SPEC.md#retaining-existing-or-multiple-callbacks).
 The analyzer aggregates all admitted callback graphs and retains ordinary
 mutation/publication/invocation checks.
 
@@ -1495,7 +1495,7 @@ Out of scope (not admitted; flagged for follow-up review):
 not a builtin row: it narrows callback reentry only for listed literal-key `in`
 probes, and source checks cannot establish the host or cross-chunk prototype
 surface it assumes. The operator's impurity, operand reads/effects and possible
-throws remain. Contract: [SPEC § Audited builtin-global membership probes](../../SPEC.md#audited-builtin-global-membership-probes).
+throws remain. Contract: [SPEC § Audited builtin-global membership probes](../SPEC.md#audited-builtin-global-membership-probes).
 
 ## Audited local constructor-factory prototype premises
 

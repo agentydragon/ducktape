@@ -96,7 +96,7 @@ pub fn with_swc_globals<R>(body: impl FnOnce() -> R) -> R {
 /// `Mark::fresh(top_level_mark)`) so the new bindings nest correctly
 /// under the same chunk-root context.
 ///
-/// See <devinfra/js/debundle/TODO.md> "Rename pipeline" for why
+/// See <devinfra/js/debundle/rust_pipeline/TODO.md> "Rename pipeline" for why
 /// hygiene contexts matter to the debundler: they make
 /// `ident.to_id() = (sym, ctxt)` the canonical binding identity,
 /// distinguishing two same-named bindings declared in different

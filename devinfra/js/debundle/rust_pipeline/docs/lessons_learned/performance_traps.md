@@ -49,7 +49,7 @@ may add constraints but never drop callback reads or rebinds. Benchmark fixtures
   iteration (64) account for 225. Claude CLI 2.1.292: median 1,241; conservative
   export reentry puts every exported callable in the pool and 87% of events fit
   without them, so the
-  [reentry policy](../../../SPEC.md#reentry-through-imported-names) is the lever,
+  [reentry policy](../../SPEC.md#reentry-through-imported-names) is the lever,
   not havoc reach.
 - **Raising `MAX_SYNCHRONOUS_CALLBACK_POOL`.** From 64 to 512, the Tana main
   chunk's `compute_chunk_analysis` did not finish in 31 min on a `-c opt` build

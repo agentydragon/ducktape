@@ -378,7 +378,7 @@ pub fn export_reentry_reports(
     Ok(reports)
 }
 
-/// Derive the loader premise for each target (SPEC.md § Host behavior).
+/// Derive the loader premise for each target (rust_pipeline/SPEC.md § Host behavior).
 fn loader_derivations(
     artifact: &ChunkBundle,
     indexes: &ArtifactIndexes,
