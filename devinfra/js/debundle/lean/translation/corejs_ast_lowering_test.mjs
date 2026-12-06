@@ -581,6 +581,59 @@ assert.deepEqual(
   ["normal", "", objectRestNode.stdout.trimEnd().split("\n")]
 );
 
+// A declaration keeps its original bindings in the enclosing scope. Named
+// getters and dependent defaults run before rest takes its own-key snapshot.
+const objectRestDeclarationSource = `
+  let trace = "";
+  let evaluations = 0;
+  const source = {
+    __proto__: { inherited: 8 },
+    get width() { trace += "w"; return undefined; },
+    get height() { trace += "h"; return undefined; },
+    get visible() { trace += "v"; delete source.removed; return 4; },
+    removed: 6,
+    [Symbol.iterator]: 7
+  };
+  Object.defineProperty(source, "hidden", { value: 5 });
+  function icon(input) {
+    let { width = (trace += "d", 512), height = width, ...remaining } = input(),
+      { width: outer = 10, ...other } = { text: "second declarator" };
+    const { ...third } = { text: "another statement" };
+    return [width, height, remaining, outer, other.text, third.text];
+  }
+  const out = icon(() => { evaluations++; return source; });
+  const rest = out[2];
+  console.log(trace, evaluations, out[0], out[1], out[3], out[4], out[5], rest.visible,
+    rest[Symbol.iterator], "width" in rest, "height" in rest, "removed" in rest,
+    "hidden" in rest, "inherited" in rest);
+  try { icon(() => null); } catch (err) { console.log("null source throws"); }
+`;
+const [objectRestDeclaration] = run(
+  [{ ...dumpSource(objectRestDeclarationSource), symbolConstructor: true, iteratorSymbol: true }],
+  true
+);
+const objectRestDeclarationNode = spawnSync(
+  process.execPath,
+  ["--input-type=module", "-e", objectRestDeclarationSource],
+  { encoding: "utf8" }
+);
+assert.equal(objectRestDeclarationNode.status, 0, objectRestDeclarationNode.stderr);
+assert.deepEqual(
+  [objectRestDeclaration.end, objectRestDeclaration.detail, objectRestDeclaration.out],
+  ["normal", "", objectRestDeclarationNode.stdout.trimEnd().split("\n")]
+);
+
+const computedRestSource = `
+  function unpack(key) {
+    const { [key]: selected, ...rest } = { selected: 1 };
+    return rest;
+  }
+  unpack("selected");
+`;
+const [computedRest] = run([dumpSource(computedRestSource, { includeOpaqueCaptures: true })], true);
+assert.equal(computedRest.end, "unknown");
+assert.match(computedRest.detail, /unsupported computed object rest exclusion/);
+
 // React's production createElement enumerates a predeclared key, calls a predicate,
 // and copies selected properties. Ordinary reads, writes and calls execute in order.
 const forInSources = [
