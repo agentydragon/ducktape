@@ -27,6 +27,7 @@ pytest_plugins = ("testing.frontend_visual.fixtures",)
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 SCROLL = "packages/excalidraw/scene/scroll.mjs"
+FILE_SYSTEM_FAMILIES = ("file-open-", "directory-open-", "file-save-")
 
 
 class ResolvedMove(TypedDict):
@@ -326,7 +327,15 @@ async def smoke(
         assert errors == []
         assert [url for url, response in responses.items() if response.status >= 400] == []
         required_files = {name: source.parent / name for name in ["main.js", editor, *providers]}
-        expected_files = required_files | (served_files or {})
+        imported_files: dict[str, Path] = {}
+        if trace_startup:
+            for prefix in FILE_SYSTEM_FAMILIES:
+                candidates = list(source.parent.glob(f"{prefix}*.js"))
+                assert len(candidates) == 2
+                (selected,) = (path for path in candidates if f"{origin}/{path.name}" in responses)
+                imported_files[selected.name] = selected
+            startup["fileSystemImports"] = sorted(imported_files)
+        expected_files = required_files | imported_files | (served_files or {})
         for name in required_files:
             assert f"{origin}/{name}" in responses, name
         for name, file in expected_files.items():
@@ -604,17 +613,8 @@ async def test_operations_split_editor(
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
     assert source_model["output"] == emitted_model["output"]
     assert source_model["imports"] == emitted_model["imports"]
-    # The pinned editor selects one sibling module for each file-system operation.
-    # Also verify that Chromium fetched exactly the selected alternatives on each side.
-    families = ("file-open-", "directory-open-", "file-save-")
-    candidates = {path.name for path in editor_source.parent.glob("*.js") if path.name.startswith(families)}
-    assert len(candidates) == 6
-    selected = set(source_model["imports"]) & candidates
-    assert len(selected) == 3
-    for observation in (original, split):
-        fetched_urls = observation["fetched"]
-        assert isinstance(fetched_urls, list)
-        assert selected == {name for name in candidates if f"{origin}/{name}" in fetched_urls}
+    selected = sorted(name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES))
+    assert selected == original_startup["fileSystemImports"]
     for move in moves:
         source = move["source"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
