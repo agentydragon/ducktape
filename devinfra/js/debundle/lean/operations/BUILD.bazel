@@ -1018,7 +1018,8 @@ lean_library(
         ":operations_selector_output",
         ":operations_selector_spec_tree",
         "//devinfra/js/debundle/lean/native_js:parser",
-        "//devinfra/js/debundle/lean/native_js:sha256",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
         "//devinfra/js/debundle/lean/selectors:export",
     ],
 )

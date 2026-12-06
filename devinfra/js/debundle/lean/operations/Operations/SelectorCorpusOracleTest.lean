@@ -1,7 +1,8 @@
 import Operations.SelectorOutput
 import Operations.SelectorSpecTree
 import NativeJs.Parser
-import NativeJs.Sha256
+import Hash.Sha256.Fast
+import Hash.Sha256.Hex
 import Selector.Export
 import Lean.Data.Json
 
@@ -101,7 +102,7 @@ private def chunkInput (tree : Tree) (chunk sourcePath : String) : IO ChunkProgr
     chunk
     program
     modules
-    sourceSha256 := some (NativeJs.Sha256.hexDigest bytes)
+    sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 bytes))
     importOrder
   }
 
