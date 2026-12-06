@@ -305,10 +305,9 @@ bytes, initial UI, drawing, namespace and geometry behavior. An entry wrapper
 stops an `addEventListener` recorder after the `main.js` static import graph
 evaluates. The baseline Chromium replay recorded 145 registrations per graph.
 
-The test resolves the full spec inside the production Lean CLI with `--spec-config`. It runs both the default CLI and `--lower-all` and requires the same accepted moves and byte-identical published modules. It reparses the default output and original graph from disk in the CoreJS runner. It requires normal
-initialization, execution of all the accepted units and equality with the ordered
-Chromium registration targets and event types. `startup-observations.json`,
-`corejs-original.json` and `corejs-emitted.json` retain the recorded evidence.
+The stock CLI produces the deployable split. The separate [EditorInit runner](EditorInit/Runner.lean) uses the same parser, linker, evaluator and Operations certificate. It runs the full-lowering path with a test observer and compares its accepted moves and output bytes to the stock invocation. It also reparses the original and emitted files. [Page](EditorInit/Page.lean) supplies the browser world under which the test asks whether initialization finishes. [Trace](EditorInit/Trace.lean) records what executed. These files are dependencies of the test runner. An application consuming the emitted JavaScript only needs the ordinary deployment inputs.
+
+The regression requires all 238 declarations in all 25 groups to run on both sides, normal completion and matching synchronous observations. It saves CoreJS reports and Chromium startup observations for comparison. A successful Chromium replay exercises the browser implementation. The normal-completion theorem also needs a successful trace in the stated CoreJS world.
 
 **Deployment assumptions.** The entry is the pinned browser `main.js`. Its static imports share one ES-module registry and one ECMAScript realm initialized with the deployment’s standard intrinsics. The Operations check uses `--lower-all` and the `standard-globals` and `import-meta-absent-env` promises. The former covers the Math, Symbol and collection bindings it lists. The latter says that reading `import.meta.env` gives `undefined` throughout initialization. The [page model](EditorInit/Page.lean) specifies each additional host binding and method it answers. Its `page_satisfies` theorem checks the two CLI promises for every state of that world.
 
@@ -326,7 +325,7 @@ The worker-pool class defines fixed-key methods during initialization. Only its 
 
 Chromium enqueues one microtask before static module return. The root still has zero child elements at return. React’s callback runs later and the toolbar becomes visible. The native comparison records the order of listener registrations, clock and random reads, channel operations, canvas context requests, and microtask scheduling across those API boundaries. [Browser microtask capture](https://app.buildbuddy.io/invocation/a460523d-b9fa-468a-91f4-f13e635ee64e)
 
-An unsupported request, exhausted evaluation budget, throw, or violated promise fails the normal-completion gate. The reports give the module and ordinal of the first failing unit. With the observed Worker capability, both graphs reached 1,618 units, including 204 moved declarations and 21 complete groups. Both stopped when the editor appended its first action to the action registry with `Array.prototype.concat`. [Paired runtime traces](https://app.buildbuddy.io/invocation/d3178978-95d4-4386-8f24-f272b95baeb9)
+The paired model run passed the end of the editor chunk and stopped in the main entry at the layout-effect feature check (`window.document != null`). CoreJS reported `host value document is inspected` at original unit 585 and emitted unit 560. The original reached 233 moved declarations in 23 complete owners across 2,488 total units. The split reached 238 in all 25 across 2,493 units. The normal-completion and full-coverage gate remains open. [Paired run](https://app.buildbuddy.io/invocation/021ccf2b-1198-4e8d-b8b6-7787873a0382)
 
 For the certified pair of CoreJS programs, `certified_normal_of_trace` combines a normal baseline trace with the Operations proof. Under its host promises, the certified candidate reaches the same full final state and cannot exit `unknown` at any evaluator bound. The fully lowered CLI invocation traces its own `originalLink` under the
 recorded page deployment. It checks the exact host promises and verifies that

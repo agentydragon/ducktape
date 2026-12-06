@@ -4,14 +4,14 @@
 
 **Where we are.**
 
-- The stock Operations CLI resolves the pinned Excalidraw spec and emits 25 owners containing 238 moved units. The [Chromium regression](../integration/excalidraw/README.md#browser-deployment-replay) checks the emitted files. The CLI reports `up-to-stop` for these moves. Proving that both CoreJS runs finish initialization and reach all 25 owners remains open.
+- The stock Operations CLI resolves the pinned Excalidraw spec and emits 25 owners containing 238 moved units. The [Chromium regression](../integration/excalidraw/README.md#browser-deployment-replay) checks the emitted files. The CLI reports `up-to-stop` for these moves.
 - **Tana web:** the Lean Operations spec in gaffer `tana/re/web/78d928dca7/operations/` runs in ~15–26 s (151 owners / 497 units: 15 s, [scaling plan](plans/schedule_check_scaling.md)).
 
 **Remaining / where we're going.**
 
 - Add a reusable Bazel/Starlark rule or macro that materializes the all-Lean debundle at build time. Give it the stock Operations binary, pinned JS graph, authored spec and deployment promises as declared inputs. Expose the emitted module tree to downstream Bazel targets. Use the same rule for Ducktape's Excalidraw and gaffer-private's Tana web bundle, and run their consumers against the declared outputs.
 - The owner's agent grows the Tana spec toward most of the main chunk (~9.7k units).
-- Reach all 25 accepted owners on both sides of the pinned Excalidraw split, complete static initialization in the documented page world, and check synchronous behavior against the emitted JavaScript. The [paired Chromium and CoreJS gate](../integration/excalidraw/README.md#browser-deployment-replay) retains both execution traces.
+- Reach all 25 accepted owners on both sides of the pinned Excalidraw split, complete static initialization in the documented page world, and check synchronous behavior against the emitted JavaScript. The [paired Chromium and CoreJS gate](../integration/excalidraw/README.md#browser-deployment-replay) records the current stop in the main entry. Reuse shared CoreJS semantics for the next operation. Keep application-specific code limited to deployment inputs and expected observations, and retire the internal test observer once a public execution or certificate interface can supply that evidence.
 - Exercise callbacks from a world that replays stand-ins faithfully. The [guarantee audit](../debug/guarantee_audit/README.md#d-remaining-work) tracks the remaining host operations.
 - Define the end-to-end guarantee. The owner noted on 2026-12-06 that it is still weaker than the original. Plan the target statement, how it is given, the delta from today (stops, stand-in reading, world talk), and how bad that delta is. A planning task for a later agent; not started.
 - C/E: [setup-time initializers](plans/setup_time_initializers.md).
