@@ -2,8 +2,7 @@
 #
 # This module owns the shared defaults (skills, MCP servers from
 # nix/home/mcp-servers.nix) plus a typed `providers` extension point.
-# Host-specific local-LLM wiring belongs in that host's own config (e.g.
-# nix/home/hosts/wyrm2-opencode.nix), which sets
+# Host-specific local-LLM wiring belongs in that host's own config, which sets
 # `ducktape.opencode.providers.<name> = { ... }` — this module never needs to
 # know which host has which GPU.
 {

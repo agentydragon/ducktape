@@ -12,8 +12,6 @@ it starts with a clean non-Nix environment so the host linker can find
 `libcuda.so.1`. Its comments also record why Podman 4.x CDI GPU passthrough can
 silently fall back to CPU.
 
-The optional Codex profile is `gpt-oss-ollama`, enabled through
-`ducktape.codex.localModels.enable`; see the [Nix Codex module](../../../nix/home/codex/default.nix).
 Current backend research lives in the [inference hub](../../../cluster/docs/inference/README.md),
 including its [backend comparison](../../../cluster/docs/inference/backend_comparison.md).
 
