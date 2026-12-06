@@ -575,7 +575,7 @@ func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 		},
 	}
 	err := runCleanup(ctx, func(context.Context) baseStartup {
-		return prepareTestBases(locations, operations)
+		return baseStartup{locations: locations, operations: operations}
 	}, 2, true, report, events, nil, nil)
 	if err != nil || ctx.Err() != nil {
 		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
@@ -1116,7 +1116,7 @@ func TestProgressReportsActivePhaseBeforeInventory(t *testing.T) {
 func TestProgressActivityKeepsTableInPlace(t *testing.T) {
 	report := newReport(io.Discard, io.Discard, false, false, false)
 	report.addGitInventory(gitInventory{kind: gitBranches, total: 6})
-	report.addInventory(repoCacheEntries, 9, nil)
+	report.addInventory(repoCacheEntries, 9)
 	for _, width := range []int{30, 100} {
 		report.checkingPRs = 0
 		report.cacheActivity = ""
@@ -1140,7 +1140,7 @@ func TestProgressActivityKeepsTableInPlace(t *testing.T) {
 
 func TestProgressShowsSkippedCacheWhileOtherWorkContinues(t *testing.T) {
 	report := newReport(io.Discard, io.Discard, true, false, false)
-	report.addInventory(repoCacheEntries, 1, nil)
+	report.addInventory(repoCacheEntries, 1)
 	report.cacheFinished(repoCacheOutcome{removalResult: removalResult{status: skipped}, busy: true})
 	header, _, _ := strings.Cut(report.liveFrame(false).render(70), "\n")
 	if !strings.Contains(header, "Cache skipped (lock busy)") {

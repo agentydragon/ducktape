@@ -550,18 +550,7 @@ func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktr
 	if ctx.Err() != nil {
 		return
 	}
-	inventory := gitInventory{kind: gitForeignClones, total: len(clones) + len(detached)}
-	if plan.deleteForeignClones {
-		paths := make([]string, 0, inventory.total)
-		for _, clone := range clones {
-			paths = append(paths, clone.root)
-		}
-		for _, clone := range detached {
-			paths = append(paths, clone.Quarantine)
-		}
-		inventory.filesystems = measureFilesystems(paths)
-	}
-	events <- inventory
+	events <- gitInventory{kind: gitForeignClones, total: len(clones) + len(detached)}
 	var recovery sync.WaitGroup
 	defer recovery.Wait()
 	recovery.Go(func() {

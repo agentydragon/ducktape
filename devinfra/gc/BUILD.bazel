@@ -353,7 +353,6 @@ py_library(
         ":verdict",
         ":workspace_scan",
         ":worktree_gc",
-        "@pypi//humanize",
     ],
 )
 

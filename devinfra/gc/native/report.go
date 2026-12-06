@@ -13,15 +13,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/dustin/go-humanize"
-	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 )
-
-type filesystemUsage struct {
-	device uint64
-	path   string
-	before uint64
-}
 
 type reportRow struct {
 	total    int
@@ -38,7 +31,6 @@ type baseReport struct {
 	progressOut         io.Writer
 	log                 *slog.Logger
 	logPath             string
-	filesystems         []filesystemUsage
 	showAll             bool
 	sizes               bool
 	prune               bool
@@ -60,7 +52,7 @@ func newReport(out, progress io.Writer, prune, showAll, sizes bool) *baseReport 
 		out: out, progressOut: progress, prune: prune, showAll: showAll, sizes: sizes,
 		log: slog.New(slog.NewTextHandler(io.Discard, nil)), rows: map[itemKind]reportRow{},
 	}
-	report.addInventory(bazelBases, 0, nil)
+	report.addInventory(bazelBases, 0)
 	return report
 }
 
@@ -86,61 +78,6 @@ func (r *baseReport) openLog(home string) (*os.File, error) {
 	r.logPath = file.Name()
 	r.log = slog.New(slog.NewTextHandler(file, nil))
 	return file, nil
-}
-
-func measureFilesystems(paths []string) []filesystemUsage {
-	var filesystems []filesystemUsage
-	seen := map[uint64]bool{}
-	seenParents := map[string]bool{}
-	for _, path := range paths {
-		parent := filepath.Dir(path)
-		if seenParents[parent] {
-			continue
-		}
-		seenParents[parent] = true
-		var stat unix.Stat_t
-		if err := unix.Stat(parent, &stat); err != nil || seen[stat.Dev] {
-			continue
-		}
-		if available, ok := availableBytes(parent); ok {
-			seen[stat.Dev] = true
-			filesystems = append(filesystems, filesystemUsage{device: stat.Dev, path: parent, before: available})
-		}
-	}
-	return filesystems
-}
-
-func availableBytes(path string) (uint64, bool) {
-	var stat unix.Statfs_t
-	if err := unix.Statfs(path, &stat); err != nil {
-		return 0, false
-	}
-	blockSize := stat.Frsize
-	if blockSize <= 0 {
-		blockSize = stat.Bsize
-	}
-	return stat.Bavail * uint64(blockSize), true
-}
-
-func (r *baseReport) spaceChanges() string {
-	if len(r.filesystems) == 0 {
-		return "free-space change unavailable"
-	}
-	var measurements []string
-	for _, fs := range r.filesystems {
-		now, ok := availableBytes(fs.path)
-		change := "unavailable"
-		if ok && now < fs.before {
-			change = "-" + humanize.IBytes(fs.before-now)
-		} else if ok {
-			change = "+" + humanize.IBytes(now-fs.before)
-		}
-		if len(r.filesystems) > 1 {
-			change += " at " + strconv.Quote(fs.path)
-		}
-		measurements = append(measurements, change)
-	}
-	return "observed free-space change " + strings.Join(measurements, ", ")
 }
 
 func (r *baseReport) warn(message string) {
@@ -223,25 +160,12 @@ func (r *baseReport) finished(result removalResult) {
 }
 
 func (r *baseReport) addGitInventory(inventory gitInventory) {
-	r.addInventory(inventory.kind, inventory.total, inventory.filesystems)
+	r.addInventory(inventory.kind, inventory.total)
 }
 
-func (r *baseReport) addInventory(kind itemKind, total int, filesystems []filesystemUsage) {
-	r.addFilesystems(filesystems)
+func (r *baseReport) addInventory(kind itemKind, total int) {
 	r.rows[kind] = reportRow{
 		total: total, verdicts: map[verdict]int{}, removals: map[removalStatus]int{},
-	}
-}
-
-func (r *baseReport) addFilesystems(filesystems []filesystemUsage) {
-	seen := map[uint64]bool{}
-	for _, fs := range r.filesystems {
-		seen[fs.device] = true
-	}
-	for _, fs := range filesystems {
-		if !seen[fs.device] {
-			r.filesystems = append(r.filesystems, fs)
-		}
 	}
 }
 
@@ -306,14 +230,6 @@ func (r *baseReport) failures() int {
 	return count
 }
 
-func (r *baseReport) tracksSpace() bool {
-	_, worktrees := r.rows[gitWorktrees]
-	_, cache := r.rows[repoCacheEntries]
-	_, clones := r.rows[gitForeignClones]
-	_, bases := r.rows[bazelBases]
-	return bases || worktrees || cache || clones
-}
-
 func (r *baseReport) finish(interrupted bool) {
 	r.stopProgress()
 	if output, ok := r.out.(*os.File); ok && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(output.Fd())) {
@@ -352,9 +268,6 @@ func (r *baseReport) finish(interrupted bool) {
 			}
 			fmt.Fprintln(r.out)
 		}
-	}
-	if r.prune && r.tracksSpace() {
-		fmt.Fprintln(r.out, r.spaceChanges())
 	}
 	r.printDetails()
 }

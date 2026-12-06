@@ -293,7 +293,7 @@ func TestStalledSizeMeasurementDoesNotBlockGitLaneAndCancels(t *testing.T) {
 func TestNonTerminalSummaryUsesInventoryOrderAndPreservesCleanupCounts(t *testing.T) {
 	var output bytes.Buffer
 	report := newReport(&output, &output, true, false, false)
-	report.addInventory(bazelBases, 4, nil)
+	report.addInventory(bazelBases, 4)
 	for _, verdict := range []verdict{candidate, keep} {
 		report.inspected(context.Background(), baseFinding{verdict: verdict})
 	}
@@ -306,7 +306,7 @@ func TestNonTerminalSummaryUsesInventoryOrderAndPreservesCleanupCounts(t *testin
 		report.gitInspected(gitFinding{kind: kind, item: "kept", verdict: keep})
 		report.gitFinished(gitOutcome{kind: kind, item: "removed", status: removed})
 	}
-	report.addInventory(repoCacheEntries, 2, nil)
+	report.addInventory(repoCacheEntries, 2)
 	report.cacheInspected(context.Background(), repoCacheFinding{path: "/repo-cache/kept", verdict: keep})
 	report.cacheFinished(repoCacheOutcome{removalResult: removalResult{path: "/repo-cache/removed", status: removed}})
 
@@ -355,7 +355,7 @@ func TestCleanupDetailsSurviveUnavailableDetailLog(t *testing.T) {
 	report.finished(removalResult{
 		path: "/bases/needs-recovery", status: pending, reason: "recovery receipt retained", trash: "/trash/needs-recovery",
 	})
-	report.addInventory(repoCacheEntries, 1, nil)
+	report.addInventory(repoCacheEntries, 1)
 	report.cacheFinished(repoCacheOutcome{removalResult: removalResult{
 		path: "/cache/needs-recovery", status: failed, reason: "quarantine could not be removed", trash: "/trash/cache-entry",
 	}})

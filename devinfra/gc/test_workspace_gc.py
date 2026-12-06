@@ -248,7 +248,7 @@ async def test_a_base_skipped_at_deletion_does_not_fail_the_run(
     assert [item.path for item in candidates] == [base]
     shutil.rmtree(base)  # vanishes between the scan and the deletion: its lock cannot be opened
 
-    deletions = await apply_removals.apply_base_deletions(candidates, output_user_root=root, workers=1)
+    deletions = await apply_removals.apply_base_deletions(candidates, workers=1)
 
     assert deletions.ok
     assert deletions.removed == frozenset()

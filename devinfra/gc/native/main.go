@@ -111,7 +111,7 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 	var prepare func(context.Context) baseStartup
 	if scope.bases && baseErr == nil {
 		prepare = func(ctx context.Context) baseStartup {
-			return prepareBazel(ctx, opts.outputRoot, sessionRoot, prune)
+			return prepareBazel(ctx, opts.outputRoot, sessionRoot)
 		}
 	}
 	var cloneBases chan baseFinding
@@ -141,7 +141,7 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 	return errors.Join(baseErr, err)
 }
 
-func prepareBazel(ctx context.Context, outputRoot, sessionRoot string, prune bool) baseStartup {
+func prepareBazel(ctx context.Context, outputRoot, sessionRoot string) baseStartup {
 	locations, err := discoverBases(outputRoot, sessionRoot)
 	if err != nil || len(locations) == 0 {
 		return baseStartup{err: err}
@@ -150,15 +150,7 @@ func prepareBazel(ctx context.Context, outputRoot, sessionRoot string, prune boo
 	if err != nil {
 		return baseStartup{err: err}
 	}
-	startup := baseStartup{locations: locations, operations: operations}
-	if prune {
-		paths := make([]string, 0, len(locations))
-		for _, location := range locations {
-			paths = append(paths, location.path)
-		}
-		startup.filesystems = measureFilesystems(paths)
-	}
-	return startup
+	return baseStartup{locations: locations, operations: operations}
 }
 
 func bazelOperations(ctx context.Context) (baseOperations, error) {

@@ -54,10 +54,7 @@ type repoCacheFinding struct {
 
 type repoCacheActivity string
 
-type repoCacheInventory struct {
-	total       int
-	filesystems []filesystemUsage
-}
+type repoCacheInventory struct{ total int }
 
 type repoCacheProblem struct{ err error }
 
@@ -389,11 +386,7 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 				return
 			}
 			items = result.items
-			inventory := repoCacheInventory{total: len(items)}
-			if prune {
-				inventory.filesystems = measureFilesystems([]string{filepath.Join(contentsPath, repoCacheLock)})
-			}
-			events <- inventory
+			events <- repoCacheInventory{total: len(items)}
 			// Already-detached entries have left Bazel's lookup namespace.
 			// Their erasure can proceed while references to live entries are scanned.
 			var recoveryItems []repoCacheFinding

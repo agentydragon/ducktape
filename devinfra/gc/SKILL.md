@@ -226,5 +226,5 @@ is never implied — do that only when the user separately requests it and its s
 established.
 
 Finish with a concise ledger: worktrees removed and retained, branches deleted and retained,
-output bases and repo-cache entries deleted, space reclaimed, roots scanned, and every item
+output bases and repo-cache entries deleted, roots scanned, and every item
 still requiring review.
