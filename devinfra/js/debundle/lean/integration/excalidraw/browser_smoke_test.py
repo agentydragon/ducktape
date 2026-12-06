@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 from pathlib import Path, PurePosixPath
-from typing import TypedDict
+from typing import TypedDict, cast
 
 import httpx
 import pytest
@@ -477,6 +477,11 @@ async def test_operations_split_editor(
         assert isinstance(original_startup, dict)
         startup_inputs = original_startup["inputs"]
         assert isinstance(startup_inputs, dict)
+        assert isinstance(startup_inputs.get("random"), list)
+        assert all(isinstance(value, str) for value in startup_inputs["random"])
+        assert isinstance(startup_inputs.get("now"), list)
+        assert all(isinstance(value, int) for value in startup_inputs["now"])
+        startup_inputs = cast(StartupInputs, startup_inputs)
         install_editor_overlay(editor_app, editor_source, overlay, replacements={"main.js", editor_source.name})
         split = await smoke(
             playwright_driver,
@@ -491,7 +496,9 @@ async def test_operations_split_editor(
     assert split["probe"] == original["probe"]
     save_startup_observations(original["startup"], split["startup"])
     startup = original_startup
-    assert split["startup"]["inputs"] == startup_inputs
+    split_startup = split["startup"]
+    assert isinstance(split_startup, dict)
+    assert split_startup["inputs"] == startup_inputs
     assert startup["reactRootAtReturn"] == {
         "childElements": 0,
         "containerObject": True,
