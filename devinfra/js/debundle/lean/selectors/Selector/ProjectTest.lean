@@ -92,6 +92,26 @@ def main : IO Unit := do
       "function target() { { let a = 0; use(a); } { let b = 1; use(b); } }" |
     throw (IO.userError "sibling lexical scopes shared identifier mappings")
 
+  let some _ ← projectMatch
+      "for (let x in first) use(x); for (let x of second) use(x);"
+      "for (let a in first) use(a); for (let b of second) use(b);" |
+    throw (IO.userError "ForIn and ForOf sibling scopes shared identifier mappings")
+
+  let some _ ← projectMatch
+      "switch (tag) { case 0: let x = 0; use(x); } switch (tag) { case 0: let x = 1; use(x); }"
+      "switch (tag) { case 0: let a = 0; use(a); } switch (tag) { case 0: let b = 1; use(b); }" |
+    throw (IO.userError "sibling Switch scopes shared identifier mappings")
+
+  let some _ ← projectMatch
+      "class Selected { method() { return Selected; } }"
+      "class Target { method() { return Target; } }" |
+    throw (IO.userError "class declaration name did not bind in its surrounding scope")
+
+  let some _ ← projectMatch
+      "const selected = class Inner extends Base { method() { return Inner; } };"
+      "const target = class Self extends Base { method() { return Self; } };" |
+    throw (IO.userError "named class expression did not receive its lexical self-name frame")
+
   let assignmentScope ← projectMatch
       "function selected() { { missing = 1; } use(missing); }"
       "function target() { { absent = 1; } use(other); }"
@@ -99,6 +119,16 @@ def main : IO Unit := do
 
   let declarators ← projectMatch "let first = 1, DECLARATORS;" "let a = 1, b, c = 3;"
   check declarators.isSome "DECLARATORS did not match a run without initializers"
+
+  let wildcardDeclarator ← projectMatch "let first = 1, ANYTHING;" "let a = 1, b = 2, c;"
+  check wildcardDeclarator.isSome "ANYTHING without an initializer did not match declarators"
+
+  let some _ ← projectMatch "const selected = { ANYTHING };" "const target = {a: 1, b: 2};" |
+    throw (IO.userError "ANYTHING did not match object property runs")
+
+  let some _ ← projectMatch "const selected = [head, ARRAY_ELEMENTS];"
+      "const target = [first, second, third];" |
+    throw (IO.userError "ARRAY_ELEMENTS did not match array expression runs")
 
   let some _ ← projectMatch
       "class Selected extends Base { ANYTHING; method(arg) { return arg; } }"
