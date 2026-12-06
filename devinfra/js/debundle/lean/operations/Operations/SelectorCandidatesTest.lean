@@ -157,6 +157,16 @@ def main : IO Unit := do
   check (settled[1]!.toOption.get!.rows[0]!.places[0]!.binding == some "result")
     "consumer placement should retain its declared target"
 
+  let sortedReferencesInput ← mkInput "main"
+    "const a = 1; const z = 2; const result = consume(z, a);" #[
+      moduleSpec "a" { sourceMatches := #[bindingMatch "const alpha = 1;" "alpha"] },
+      moduleSpec "b" { sourceMatches := #[bindingMatch "const zeta = 2;" "zeta"] },
+      moduleSpec "c" { sourceMatches := #[bindingMatch "const result = consume(zeta, alpha);" "result"] }
+    ]
+  let sortedReferences ← onlyChunk sortedReferencesInput
+  check (sortedReferences.entities[2]!.entity.references.map (·.name) == #["alpha", "zeta"])
+    "template references should follow Rust's sorted free-name order"
+
   -- Top-level sequence enumeration must retain all claim sites so the later
   -- ambiguity decision sees both units.
   let claim : SourceMatch := { matchSource := "initialize();", claimStatement := true, exact := true }

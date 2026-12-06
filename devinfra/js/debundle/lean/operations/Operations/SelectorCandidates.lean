@@ -516,7 +516,9 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     s!"{module.path}: source_matches[{selectorIndex}] projection: {why}")
   let parts ← patternParts pattern
   if parts.isEmpty then throw s!"{module.path}: source_matches[{selectorIndex}] has an empty match window"
-  let freeNames := patternFreeNames pattern
+  -- Rust collects template free identifiers in a sorted set. Preserve that
+  -- order in diagnostics as well as reference classification.
+  let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray
   let targets ← if sourceMatch.claimStatement then pure #[] else do
     sourceMatch.bindings.mapM fun binding => do
       let (localName, exportName) := match binding with
