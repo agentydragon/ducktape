@@ -28,7 +28,7 @@ func (r *Runtime) admitExecutionCall(ctx context.Context, scope *executorpb.Exec
 	err := r.control.Admit(ctx, func(authorization *runtimecontrol.Authorization) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if r.closing || r.failureErr != nil || r.suspendPrepared || r.executionOwner.recovering() ||
+		if r.closing || r.failureErr != nil || r.suspension.prepared() || r.executionOwner.recovering() ||
 			(r.desired.Mode != lifecycle.Running && r.desired.Mode != lifecycle.Quiescing) ||
 			(r.desired.Mode == lifecycle.Running && !r.admissionOpen) {
 			return status.Error(codes.Unavailable, "execution admission is closed")

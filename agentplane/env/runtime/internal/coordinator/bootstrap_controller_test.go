@@ -54,7 +54,7 @@ func TestCanceledBootstrapWaiterDoesNotCancelWorkAndCloseWaits(t *testing.T) {
 	script := fmt.Sprintf(": > %s\nwhile [ ! -f %s ]; do sleep 0.01; done\nprintf b >> %s", shellQuote(started), shellQuote(release), shellQuote(count))
 	config := lifecycleConfig(t, workspace, &script, "/bin/false")
 	config.StateDir = stateDir
-	r, read := newHeldCloseBootstrapRead(t, config)
+	r, read := newHeldBootstrapStatusRead(t, config)
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
 
 	waitForFile(t, started)
@@ -71,7 +71,7 @@ func TestCanceledBootstrapWaiterDoesNotCancelWorkAndCloseWaits(t *testing.T) {
 		t.Fatalf("canceled bootstrap waiter error = %v, want context.Canceled", err)
 	}
 
-	read.arm(r)
+	read.arm(r.lifecycleContext)
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- r.Close(context.Background()) }()
 	waitRuntime(t, r, r.isClosing, "Runtime close request")
@@ -140,10 +140,10 @@ func TestCloseWaitsForFailedBootstrapOutcome(t *testing.T) {
 	script := fmt.Sprintf(": > %s\nwhile [ ! -f %s ]; do sleep 0.01; done\nexit 7", shellQuote(started), shellQuote(release))
 	config := lifecycleConfig(t, t.TempDir(), &script, "/bin/false")
 	config.StateDir = stateDir
-	r, read := newHeldCloseBootstrapRead(t, config)
+	r, read := newHeldBootstrapStatusRead(t, config)
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
 	waitForFile(t, started)
-	read.arm(r)
+	read.arm(r.lifecycleContext)
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- r.Close(context.Background()) }()
 	waitSignal(t, read.entered, "Close did not read the accepted bootstrap status")
@@ -171,14 +171,14 @@ func TestCloseWithoutBootstrap(t *testing.T) {
 
 type bootstrapStatusReadInterleavingState struct {
 	state.State
-	closeContext context.Context
-	interrupt    atomic.Bool
-	entered      chan struct{}
-	release      chan struct{}
-	releaseOnce  sync.Once
+	readContext context.Context
+	interrupt   atomic.Bool
+	entered     chan struct{}
+	release     chan struct{}
+	releaseOnce sync.Once
 }
 
-func newHeldCloseBootstrapRead(t *testing.T, config runtimeTestConfig) (*Runtime, *bootstrapStatusReadInterleavingState) {
+func newHeldBootstrapStatusRead(t *testing.T, config runtimeTestConfig) (*Runtime, *bootstrapStatusReadInterleavingState) {
 	t.Helper()
 	resources, backing, err := cosistate.Open(config.StateDir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
 	if err != nil {
@@ -192,8 +192,8 @@ func newHeldCloseBootstrapRead(t *testing.T, config runtimeTestConfig) (*Runtime
 	return r, read
 }
 
-func (s *bootstrapStatusReadInterleavingState) arm(r *Runtime) {
-	s.closeContext = r.lifecycleContext
+func (s *bootstrapStatusReadInterleavingState) arm(ctx context.Context) {
+	s.readContext = ctx
 	s.interrupt.Store(true)
 }
 
@@ -202,7 +202,7 @@ func (s *bootstrapStatusReadInterleavingState) unblock() {
 }
 
 func (s *bootstrapStatusReadInterleavingState) Get(ctx context.Context, ptr resource.Pointer, opts ...state.GetOption) (resource.Resource, error) {
-	if ptr.Type() == bootstrap.StatusType && s.interrupt.Load() && ctx == s.closeContext && s.interrupt.CompareAndSwap(true, false) {
+	if ptr.Type() == bootstrap.StatusType && s.interrupt.Load() && ctx == s.readContext && s.interrupt.CompareAndSwap(true, false) {
 		close(s.entered)
 		select {
 		case <-s.release:
@@ -220,10 +220,10 @@ func TestCloseObservesBootstrapCompletionDuringStatusRead(t *testing.T) {
 	script := fmt.Sprintf(": > %s\nwhile [ ! -f %s ]; do sleep 0.01; done", shellQuote(started), shellQuote(releaseScript))
 	config := lifecycleConfig(t, t.TempDir(), &script, "/bin/false")
 	config.StateDir = stateDir
-	r, read := newHeldCloseBootstrapRead(t, config)
+	r, read := newHeldBootstrapStatusRead(t, config)
 	t.Cleanup(func() { _ = os.WriteFile(releaseScript, nil, 0o600) })
 	waitForFile(t, started)
-	read.arm(r)
+	read.arm(r.lifecycleContext)
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- r.Close(context.Background()) }()
 	waitSignal(t, read.entered, "Close did not read pending bootstrap status")
@@ -295,10 +295,10 @@ func TestRuntimeCloseEngineCancelJoinsBootstrapWaitAndRetainsOwner(t *testing.T)
 	config := lifecycleConfig(t, t.TempDir(), &script, "/bin/false")
 	config.StateDir = stateDir
 	config.expectCloseError = true
-	r, read := newHeldCloseBootstrapRead(t, config)
+	r, read := newHeldBootstrapStatusRead(t, config)
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
 	waitForFile(t, started)
-	read.arm(r)
+	read.arm(r.lifecycleContext)
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- r.Close(context.Background()) }()
 	waitSignal(t, read.entered, "Close did not observe the accepted bootstrap")
