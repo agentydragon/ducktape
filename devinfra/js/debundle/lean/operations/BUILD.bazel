@@ -1,5 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("@rules_lean//lean:defs.bzl", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placement")
 load("//devinfra/lint:linters.bzl", "eslint_test")
@@ -1007,6 +1007,27 @@ executable_test(
     name = "operations_selector_spec_tree_test",
     src = "Operations/SelectorSpecTreeTest.lean",
     deps = [":operations_selector_spec_tree"],
+)
+
+lean_library(
+    name = "operations_selector_corpus_oracle_test_lib",
+    testonly = True,
+    srcs = ["Operations/SelectorCorpusOracleTest.lean"],
+    deps = [
+        ":operations_selector_candidates",
+        ":operations_selector_output",
+        ":operations_selector_spec_tree",
+        "//devinfra/js/debundle/lean/native_js:parser",
+        "//devinfra/js/debundle/lean/native_js:sha256",
+        "//devinfra/js/debundle/lean/selectors:export",
+    ],
+)
+
+lean_binary(
+    name = "operations_selector_corpus_oracle_runner",
+    testonly = True,
+    visibility = ["//devinfra/js/debundle/excalidraw:__pkg__"],
+    deps = [":operations_selector_corpus_oracle_test_lib"],
 )
 
 lean_library(
