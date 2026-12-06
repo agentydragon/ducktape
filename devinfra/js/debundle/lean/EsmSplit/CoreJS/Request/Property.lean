@@ -287,11 +287,11 @@ theorem reachFrame_hasProp {r R cells A} (away : Away r R A) (key base : Val)
           reachFrame_pure r R cells A (P := SafeVal A) (Val.bool found.isSome)
             (by simp [SafeVal, Val.nodes])
   case host name =>
-    exact
-      (reachFrame_toKey r R cells A key).bind fun k _ =>
-        match k with
-        | .str text => reachFrame_observeHostIn r R cells A name text
-        | _ => reachFrame_unknown r R cells A _ _
+    apply (reachFrame_toKey r R cells A key).bind
+    intro k _
+    cases k with
+    | str text => exact reachFrame_observeHostIn r R cells A name text
+    | _ => exact reachFrame_unknown r R cells A _ _
 
 theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R A)
     (root : A (.obj arrayIteratorProto)) :
