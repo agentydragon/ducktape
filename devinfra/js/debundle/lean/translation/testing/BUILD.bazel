@@ -24,15 +24,6 @@ js_library(
 )
 
 js_library(
-    name = "check_translation",
-    srcs = ["check_translation.mjs"],
-    deps = [
-        "//devinfra/js/debundle/lean/translation:frontend",
-        "//devinfra/js/debundle/lean/translation:pair",
-    ],
-)
-
-js_library(
     name = "lint_sources",
     srcs = glob(["**/*.mjs"]),
 )
