@@ -145,10 +145,13 @@ async def smoke(
                 };
                 const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
                 const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
+                const sortDescriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'sort');
                 const randomBytes = new DataView(new ArrayBuffer(8));
                 const randomValues = [];
                 const nowValues = [];
+                const arraySorts = [];
                 const numberToString = Number.prototype.toString;
+                const functionSource = Function.prototype.toString;
                 const decodeRandom = bits => {
                     randomBytes.setBigUint64(0, BigInt('0x' + bits));
                     return randomBytes.getFloat64(0);
@@ -234,6 +237,31 @@ async def smoke(
                     recordScheduler('queueMicrotask');
                     return result;
                 }});
+                // Record only the pinned comparator that projects one own data key
+                // from both objects. The browser still receives the original comparator.
+                const stringKeyCompare = /^\s*\(\s*(?<left>[\w$]+)\s*,\s*(?<right>[\w$]+)\s*\)\s*=>\s*\k<left>\s*\.\s*(?<key>[\w$]+)\s*>\s*\k<right>\s*\.\s*\k<key>\s*\?\s*1\s*:\s*-\s*1\s*$/;
+                const ownData = (owner, key) => Object.getOwnPropertyDescriptor(owner, key)?.value;
+                const observedSort = wrap(Array.prototype, 'sort', 'value', {apply(target, array, args) {
+                    const comparator = args[0];
+                    const property = recording && Array.isArray(array) && typeof comparator === 'function'
+                        ? stringKeyCompare.exec(apply(functionSource, comparator, []))?.groups.key : undefined;
+                    if (property === undefined) return apply(target, array, args);
+                    const size = ownData(array, 'length');
+                    const identifiers = new Map();
+                    const keys = [];
+                    for (let index = 0; index < size; index++) {
+                        const item = ownData(array, index);
+                        if (item === null || typeof item !== 'object') return apply(target, array, args);
+                        const key = ownData(item, property);
+                        if (typeof key !== 'string') return apply(target, array, args);
+                        identifiers.set(item, index);
+                        keys.push(Array.from({length: key.length}, (_, i) => key.charCodeAt(i)));
+                    }
+                    const result = apply(target, array, args);
+                    const order = Array.from({length: size}, (_, index) => identifiers.get(ownData(result, index)));
+                    arraySorts.push({property, keys, order});
+                    return result;
+                }});
                 const sameDescriptor = (actual, expected) => actual &&
                     actual.value === expected.value && actual.get === expected.get && actual.set === expected.set &&
                     actual.writable === expected.writable && actual.enumerable === expected.enumerable &&
@@ -269,6 +297,7 @@ async def smoke(
                 }});
                 const observedRandomDescriptor = {...randomDescriptor, value: observedRandom};
                 const observedNowDescriptor = {...nowDescriptor, value: observedNow};
+                const observedSortDescriptor = {...sortDescriptor, value: observedSort};
                 globalThis.__finishDebundleStartup = () => {
                     recording = false;
                     globalThis.__debundleStartupScheduler = scheduler.slice();
@@ -279,6 +308,9 @@ async def smoke(
                     const nowWasIntact = sameDescriptor(
                         Object.getOwnPropertyDescriptor(Date, 'now'), observedNowDescriptor
                     );
+                    const sortWasIntact = sameDescriptor(
+                        Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), observedSortDescriptor
+                    );
                     for (const undo of restore) undo();
                     Object.defineProperty(Math, 'random', randomDescriptor);
                     Object.defineProperty(Date, 'now', nowDescriptor);
@@ -288,8 +320,12 @@ async def smoke(
                     if (!sameDescriptor(Object.getOwnPropertyDescriptor(Date, 'now'), nowDescriptor)) {
                         throw new Error('Date.now descriptor was not restored');
                     }
+                    if (!sameDescriptor(Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), sortDescriptor)) {
+                        throw new Error('Array.prototype.sort descriptor was not restored');
+                    }
                     if (!randomWasIntact) throw new Error('The startup graph replaced Math.random');
                     if (!nowWasIntact) throw new Error('The startup graph replaced Date.now');
+                    if (!sortWasIntact) throw new Error('The startup graph replaced Array.prototype.sort');
                     if (randomOverran || (replayRandom && randomValues.length !== replayRandom.length)) {
                         throw new Error('Math.random did not consume the exact startup input');
                     }
@@ -299,6 +335,7 @@ async def smoke(
                     globalThis.__debundleStartupContexts = contexts;
                     globalThis.__debundleStartupImageSources = images.map(image => apply(getAttribute, image, ['src']));
                     globalThis.__debundleStartupInputs = {random: randomValues, now: nowValues};
+                    globalThis.__debundleStartupArraySorts = arraySorts;
                     const root = document.getElementById('root');
                     // React DOM derives these two property names from its first two random draws.
                     if (randomValues.length < 2) throw new Error('Missing random inputs for the React root markers');
@@ -379,6 +416,7 @@ async def smoke(
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 removals: globalThis.__debundleStartupRemovals ?? null,
+                arraySorts: globalThis.__debundleStartupArraySorts ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
                 rootChildren: document.querySelector('#root').childElementCount,
                 toolbarControls: [...document.querySelectorAll('.App-toolbar [data-testid]')]
@@ -671,6 +709,18 @@ async def test_operations_split_editor(
     assert split["probe"] == original["probe"]
     save_startup_observations(original["startup"], split["startup"])
     startup = original_startup
+    array_sorts = startup["arraySorts"]
+    assert isinstance(array_sorts, list)
+    label_sorts = [
+        row
+        for row in array_sorts
+        if isinstance(row, dict) and row.get("property") == "label" and len(row["keys"]) == 26
+    ]
+    assert label_sorts, f"Chromium did not cover the 26-label selector sort: {array_sorts!r}"
+    for row in label_sorts:
+        assert len(row["order"]) == 26
+        assert sorted(row["order"]) == list(range(26))
+        assert all(type(unit) is int and 0 <= unit <= 0xFFFF for key in row["keys"] for unit in key)
     split_startup = split["startup"]
     assert isinstance(split_startup, dict)
     assert split_startup["inputs"] == startup_inputs
