@@ -15,6 +15,7 @@ private def sortWorld (keys : List (List Nat)) (order : List Nat) : World where
       (.prim (.replayArraySort "rank" keys order) [receiver, comparator], state)
     | .host "Array.prototype.sort" _ _ false, state =>
       (.unknown "Array.sort has no supported observation", state)
+    | .value value, state => (.done value, state)
     | _, state => (.unknown "unexpected opaque call", state)
 
 private def comparator : Expr :=
