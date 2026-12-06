@@ -1530,6 +1530,8 @@ properties are fixed; a different new target goes to the world. -/
 def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
   if name == "intrinsic.Array" && newTarget == .host "intrinsic.Array" then
     constructArray args
+  else if name == "intrinsic.RegExp" && newTarget == .host "intrinsic.RegExp" then
+    constructRegExp args
   else
     match CollectionKind.ofIdentity? name, newTarget, args with
     | some k, .host target, [] =>
