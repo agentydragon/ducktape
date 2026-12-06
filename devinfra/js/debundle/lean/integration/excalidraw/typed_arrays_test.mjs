@@ -39,7 +39,8 @@ const alias = run(
   const signed = new Int32Array(bytes.buffer);
   const unsigned = new Uint32Array(bytes.buffer);
   window.addEventListener(
-    "start:" + signed[0] + ":" + bytes.length + ":" + signed.byteLength + ":" + bytes.buffer.byteLength, () => {});
+    "start:" + signed[0] + ":" + bytes.length + ":" + signed.byteLength + ":" + bytes.buffer.byteLength + ":" +
+    unsigned.byteOffset, () => {});
   bytes[0] = 258.9;
   bytes[3] = -1.2;
   window.addEventListener("bytes:" + bytes[0] + ":" + bytes[3] + ":" + signed[0] + ":" + unsigned[0], () => {});

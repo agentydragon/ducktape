@@ -3,10 +3,10 @@ import EsmSplit.CoreJS.Value
 /-!
 Integer typed arrays in a synchronous host world. Views keep a buffer identity;
 allocating a view over a buffer shares its bytes, while a dense Array initializer
-copies its values. The world supplies its native endianness. Only whole views of
-fixed buffers, primitive indexed writes, and the listed metadata reads are
-defined. Methods, arbitrary keys and other exotic-object observations stay
-with the host boundary.
+copies its values. The world supplies its native endianness. This supports
+whole views of fixed buffers, indexed writes of numbers, strings, booleans or
+nullish values, and the listed metadata reads. Methods, arbitrary keys and
+other exotic-object observations stay with the host boundary.
 -/
 
 namespace CoreJS.TypedArrays
@@ -55,8 +55,9 @@ private def byte (width : Nat) (littleEndian : Bool) (offset : Nat) : Nat :=
   if littleEndian then offset else width - 1 - offset
 
 private def encode (littleEndian : Bool) (kind : Kind) (n : Float) : List UInt8 :=
+  let word := Num.toUint32 n
   (List.range kind.width).map fun i =>
-    (Num.toUint32 n >>> (8 * byte kind.width littleEndian i)).toUInt8
+    (word >>> (8 * byte kind.width littleEndian i)).toUInt8
 
 private def decode (littleEndian : Bool) (kind : Kind) (bytes : Array UInt8) (index : Nat) : Float :=
   let n := (List.range kind.width).foldl (fun word i =>
@@ -138,9 +139,5 @@ def write (receiver key : String) (value : Primitive) (memory : Memory) : Option
     let bytes := ((encode memory.littleEndian view.kind n).zipIdx).foldl
       (fun bytes (byte, i) => bytes.set! (index * view.kind.width + i) byte) bytes
     return (.ret .undef, { memory with buffers := memory.buffers.set! view.buffer bytes })
-
-def owns (memory : Memory) (receiver : String) : Bool :=
-  ((identityIndex viewPrefix receiver).bind fun i => memory.views[i]?).isSome ||
-    ((identityIndex bufferPrefix receiver).bind fun i => memory.buffers[i]?).isSome
 
 end CoreJS.TypedArrays
