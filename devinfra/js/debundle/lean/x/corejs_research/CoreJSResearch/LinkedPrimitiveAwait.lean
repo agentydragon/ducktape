@@ -100,7 +100,7 @@ def runImmediate (W : World) (display : Display) (fuel : Nat) (input : Input) : 
   withLinkedTurn W display input.program fun linked entered =>
     match entryEnv input.program.entry linked with
     | some env => (runLinked fuel input.cuts (unitsOf linked) entered).map fun () => env
-    | none => .unknown "expected the linked entry module" entered
+    | none => .unknown (.model "expected the linked entry module") entered
 
 /-- Successful checked linking ties the ordinary staging observation to
 the fixed turn evaluator. The same schedule consumes the same executable

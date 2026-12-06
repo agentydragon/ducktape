@@ -559,7 +559,7 @@ theorem converse_reachFrame (r R cells A) (code n : Nat)
       exact
         (reachFrame_fromW r R cells A v).bind fun value safe =>
           ReachFrame.of_frames (frames_throwVal r R value) fun _ hs _ => ⟨safe, hs⟩
-    | unknown why => exact reachFrame_unknown r R cells A _ why
+    | unknown why => exact ReachFrame.of_frames (frames_worldUnknown r R why) fun _ hs _ => hs
     | _ =>
       apply (requests n (by omega) _ ⟨told, state, issued⟩).attempt.bind
       intro result safe

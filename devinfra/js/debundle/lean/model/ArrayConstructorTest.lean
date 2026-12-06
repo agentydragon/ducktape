@@ -62,6 +62,6 @@ def main : IO Unit := do
   match scenario s with
   | .ok values _ => IO.println (String.intercalate "\n" (values.map toString))
   | .throw _ _ => throw (IO.userError "scenario unexpectedly threw")
-  | .unknown why _ => throw (IO.userError why)
+  | .unknown why _ => throw (IO.userError why.message)
   | .fuel => throw (IO.userError "scenario exhausted fuel")
   | .violated promise => throw (IO.userError s!"scenario violated {promise}")

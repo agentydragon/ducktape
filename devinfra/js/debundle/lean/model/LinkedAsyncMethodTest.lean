@@ -39,7 +39,7 @@ private def probe (request : Json) : Except String Json := do
   let input ← LinkedAsyncMethod.decode source "fixture.mjs"
   match LinkedAsyncMethod.runImmediate World.probe [] 128 input with
   | .unknown why turn =>
-    return Json.mkObj [("unknown", toJson why), ("jobs", toJson turn.jobs.length),
+    return Json.mkObj [("unknown", toJson why.message), ("jobs", toJson turn.jobs.length),
       ("bodyRefusals", toJson input.bodyRefusals)]
   | .ok env turn => observed env turn
   | .throw _ _ => throw "unexpected top-level throw"

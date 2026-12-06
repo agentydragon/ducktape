@@ -27,7 +27,7 @@ inductive Prefix where
 intermediate state. The separate drain quota can pause with a resumable turn. -/
 inductive Result (W : World) (α : Type) where
   | ok (value : α) (turn : Turn W)
-  | unknown (reason : String) (turn : Turn W)
+  | unknown (reason : UnknownReason) (turn : Turn W)
   | fuel
   | violated (promise : String)
 
@@ -43,15 +43,15 @@ def isPending (s : State W) (promise : Addr) : Bool :=
 private def liftCompletion (jobs : List Job) : Res W Val → Result W Val
   | .ok v state => .ok v ⟨state, jobs⟩
   | .unknown why state => .unknown why ⟨state, jobs⟩
-  | .throw _ state => .unknown "model: promise settlement threw" ⟨state, jobs⟩
+  | .throw _ state => .unknown (.model "model: promise settlement threw") ⟨state, jobs⟩
   | .fuel => .fuel
   | .violated promise => .violated promise
 
 private def suspend (promise : Addr) (operand : Val) (env : Env) (body : List Stmt)
     (turn : Turn W) : Result W Val :=
-  if !isPrimitive operand then .unknown "await operand requires thenable semantics" turn
+  if !isPrimitive operand then .unknown (.model "await operand requires thenable semantics") turn
   else
-    if !isPending turn.state promise then .unknown "model: await requires a pending promise" turn
+    if !isPending turn.state promise then .unknown (.model "model: await requires a pending promise") turn
     else
       let job : Job := ⟨promise, turn.state.region, env, body⟩
       .ok (.obj promise) { turn with jobs := turn.jobs ++ [job.capture] }
@@ -72,7 +72,7 @@ def launch (prototype : Addr) (prefixStep : Nat → M W Prefix) : Nat → Turn W
       | .fuel => .fuel
       | .violated promise => .violated promise
     | .unknown why s => .unknown why ⟨s, turn.jobs⟩
-    | .throw _ s => .unknown "model: promise allocation threw" ⟨s, turn.jobs⟩
+    | .throw _ s => .unknown (.model "model: promise allocation threw") ⟨s, turn.jobs⟩
     | .fuel => .fuel
     | .violated promise => .violated promise
 
@@ -93,7 +93,7 @@ def launchTurn (prototype : Addr) (prefixStep : Nat → TurnM W Prefix) : Nat �
       | .fuel => .fuel
       | .violated promise => .violated promise
     | .unknown why s => .unknown why ⟨s, turn.jobs⟩
-    | .throw _ s => .unknown "model: promise allocation threw" ⟨s, turn.jobs⟩
+    | .throw _ s => .unknown (.model "model: promise allocation threw") ⟨s, turn.jobs⟩
     | .fuel => .fuel
     | .violated promise => .violated promise
 
@@ -135,7 +135,7 @@ def onResume (job : Job) (fuel : Nat) (s : State W) : Res W Val :=
 private def restoreRegion (region : Nat) (jobs : List Job) : Res W Val → Result W Unit
   | .ok _ state => .ok () ⟨{ state with region }, jobs⟩
   | .unknown why state => .unknown why ⟨{ state with region }, jobs⟩
-  | .throw _ state => .unknown "model: promise settlement threw" ⟨{ state with region }, jobs⟩
+  | .throw _ state => .unknown (.model "model: promise settlement threw") ⟨{ state with region }, jobs⟩
   | .fuel => .fuel
   | .violated promise => .violated promise
 
@@ -152,11 +152,11 @@ def runJobWith (job : Job) (body : TurnM W Val) (turn : Turn W) : Result W Unit 
     | .unknown why next =>
       .unknown why { next with state := { next.state with region := turn.state.region } }
     | .throw _ next =>
-      .unknown "model: promise settlement threw"
+      .unknown (.model "model: promise settlement threw")
         { next with state := { next.state with region := turn.state.region } }
     | .fuel => .fuel
     | .violated promise => .violated promise
-  else .unknown "model: queued continuation requires a pending promise" turn
+  else .unknown (.model "model: queued continuation requires a pending promise") turn
 
 private def jobBody (job : Job) (fuel : Nat) : M W Val := do
   let flow ← execStmts fuel job.env job.body
@@ -181,7 +181,7 @@ tail can be arbitrary; its elements are never replayed by the current job. -/
 theorem runJob_sync (job : Job) (fuel : Nat) (s : State W) (rest : List Job) :
     runJob job fuel s rest =
       if isPending s job.promise then restoreRegion s.region rest (onResume job fuel s)
-      else .unknown "model: queued continuation requires a pending promise" ⟨s, rest⟩ := by
+      else .unknown (.model "model: queued continuation requires a pending promise") ⟨s, rest⟩ := by
   unfold runJob runJobWith resumeTurn onResume jobBody
   simp only [TurnM.bind_apply, TurnM.attempt, TurnM.lift]
   split

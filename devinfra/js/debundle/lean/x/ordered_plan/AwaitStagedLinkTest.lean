@@ -53,7 +53,7 @@ private def immediate (input : LinkedPrimitiveAwait.Input) (abrupt : Bool) :
   | .ok () turn => if abrupt then .error "expected a synchronous throw" else .ok turn
   | .throw (.str "stop") turn => if abrupt then .ok turn else .error "unexpected module throw"
   | .throw _ _ => .error "unexpected thrown value"
-  | .unknown why _ => .error why
+  | .unknown why _ => .error why.message
   | .fuel => .error "out of fuel before the checkpoint"
   | .violated promise => .error s!"violated {promise}"
 
@@ -70,7 +70,7 @@ private def checkOldBoundary (input : LinkedPrimitiveAwait.Input) : Except Strin
     let .fuel :=
       LinkedPrimitiveAwait.runImmediate World.probe [] fuel
         input | throw s!"unexpected staged outcome at {fuel}"
-  let .unknown "deferred function left: async invocation requires Promise semantics" old :=
+  let .unknown (.model "deferred function left: async invocation requires Promise semantics") old :=
     runProgramTurn World.probe [] 3
       input.program | throw "expected refusal at the first deferred closure"
   let .fuel :=

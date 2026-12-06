@@ -463,7 +463,7 @@ private def dependencyFreeProbe (m : CoreJS.Module) : Json :=
   | .fuel => Json.mkObj [("status", .str "fuel")]
   | .violated promise => Json.mkObj [("status", .str "violated"), ("promise", .str promise)]
   | .throw _ state => failed "throw" state.region
-  | .unknown reason state => failed reason state.region
+  | .unknown reason state => failed reason.message state.region
 
 private def moduleDiagnostic (input : Json) : Except String Json := do
   let path ← input.getObjValAs? String "path"

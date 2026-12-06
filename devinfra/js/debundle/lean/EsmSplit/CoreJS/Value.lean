@@ -417,13 +417,31 @@ structure State (W : World) where
   /-- How binding-derived names read, fixed when the run starts (`initialState`). Nothing writes it. -/
   display : Display
 
+/-- Which side of the model boundary stopped evaluation. -/
+inductive UnknownReason where
+  | model (message : String)
+  | world (message : String)
+  | unansweredHostRef (ref : HostRef)
+  deriving BEq
+
+def UnknownReason.message : UnknownReason → String
+  | .model message | .world message => message
+  | .unansweredHostRef ref =>
+    let name := match ref with
+      | .binding name => name
+      | .property receiver key => s!"{receiver}.{key}"
+      | .importMeta key => s!"import.meta.{key}"
+    s!"unsupported host reference {name}"
+
+instance : ToString UnknownReason := ⟨UnknownReason.message⟩
+
 /-- How a computation ends. `unknown`: it reached code the model does not define. `fuel`: the bound ran out.
 `violated`: it modified an object the world seals (`World.sealed`), breaking the promise `promise`; like
 `fuel`, such a run is outside what is modeled and constrains nothing. -/
 inductive Res (W : World) (α : Type) where
   | ok (a : α) (s : State W)
   | throw (v : Val) (s : State W)
-  | unknown (why : String) (s : State W)
+  | unknown (why : UnknownReason) (s : State W)
   | fuel
   | violated (promise : String)
 
@@ -451,7 +469,9 @@ def throwVal {α : Type} (v : Val) : M W α := fun s => .throw v s
 def throwErr {α : Type} (kind : ErrorKind) (msg : String) : M W α :=
   throwVal (.error kind msg)
 
-def unknown {α : Type} (why : String) : M W α := fun s => .unknown why s
+def unknown {α : Type} (why : String) : M W α := fun s => .unknown (.model why) s
+
+def worldUnknown {α : Type} (why : String) : M W α := fun s => .unknown (.world why) s
 
 def outOfFuel {α : Type} : M W α := fun _ => .fuel
 
@@ -480,12 +500,12 @@ def State.cellAt (s : State W) (a : Addr) : Option Binding :=
 def getObj (a : Addr) : M W Obj := fun s =>
   match s.objAt a with
   | some o => .ok o s
-  | none => .unknown "model: no object at the address" s
+  | none => .unknown (.model "model: no object at the address") s
 
 def alloc (o : Obj) : M W Addr := fun s =>
   match s.heap[s.region]? with
   | some objs => .ok ⟨s.region, objs.size⟩ { s with heap := s.heap.set! s.region (objs.push o) }
-  | none => .unknown "model: no such region" s
+  | none => .unknown (.model "model: no such region") s
 
 def modifyObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
   .ok () { s with heap := s.heap.modify a.region (·.modify a.index f) }
@@ -514,7 +534,7 @@ theorem writeObj_of_region {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :
 def newCell (b : Binding) : M W Addr := fun s =>
   match s.cells[s.region]? with
   | some bs => .ok ⟨s.region, bs.size⟩ { s with cells := s.cells.set! s.region (bs.push b) }
-  | none => .unknown "model: no such region" s
+  | none => .unknown (.model "model: no such region") s
 
 private theorem modify_push {α : Type} (rows : Array (Array α)) (r : Nat) (h : r < rows.size)
     (x : α) : rows.modify r (·.push x) = rows.set! r (rows[r].push x) := by
@@ -531,7 +551,7 @@ def allocInPlace (o : Obj) : M W Addr := fun s =>
     let index := s.heap[s.region].size
     .ok ⟨s.region, index⟩ { s with heap := s.heap.modify s.region (·.push o) }
   else
-    .unknown "model: no such region" s
+    .unknown (.model "model: no such region") s
 
 @[csimp] theorem alloc_eq_inPlace : @alloc = @allocInPlace := by
   funext W o s
@@ -548,7 +568,7 @@ def newCellInPlace (b : Binding) : M W Addr := fun s =>
     let index := s.cells[s.region].size
     .ok ⟨s.region, index⟩ { s with cells := s.cells.modify s.region (·.push b) }
   else
-    .unknown "model: no such region" s
+    .unknown (.model "model: no such region") s
 
 @[csimp] theorem newCell_eq_inPlace : @newCell = @newCellInPlace := by
   funext W b s
@@ -973,7 +993,7 @@ def fromWorld (s : State W) : HostResult → Res W Val
   | .ret v => .ok v.val s
   | .throw v => .throw v.val s
   | .error kind msg => .throw (.error kind msg) s
-  | .unknown why => .unknown why s
+  | .unknown why => .unknown (.world why) s
 
 /-- An empty intrinsic collection has no own properties. Maps and Sets
 carry their entries in private slots. Weak collection brands remain opaque. -/
@@ -1675,13 +1695,7 @@ def protoProp (call : Call W) (owner : String) (names : List String) (base : Val
 def readHostRef (ref : HostRef) : M W Val := fun s =>
   match W.hostRef ref s.world.state with
   | some (value, state) => .ok value.val { s with world := { s.world with state } }
-  | none =>
-    let name :=
-      match ref with
-      | .binding n => n
-      | .property receiver key => s!"{receiver}.{key}"
-      | .importMeta key => s!"import.meta.{key}"
-    .unknown s!"unsupported host reference {name}" s
+  | none => .unknown (.unansweredHostRef ref) s
 
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
@@ -1689,9 +1703,9 @@ def observeHostIn (name key : String) : M W Val := fun s =>
   if W.hostInObject name then
     match W.hostIn name key s.world.state with
     | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
-    | none => .unknown s!"unsupported host in {key} in {name}" s
+    | none => unknown s!"unsupported host in {key} in {name}" s
   else
-    .unknown s!"unclassified host in {key} in {name}" s
+    unknown s!"unclassified host in {key} in {name}" s
 
 /-- Receivers whose property lookup can be answered by a host observation.
 The portable Object contract exposes only the saved method reference. -/
@@ -1979,7 +1993,7 @@ def instanceOf (call : Call W) (value ctor : Val) : M W Val := do
 def observeGlobalTypeof (name : String) : M W Val := fun s =>
   match W.globalTypeof name s.world.state with
   | some (result, state) => fromWorld { s with world := { s.world with state } } result
-  | none => .unknown s!"unsupported host typeof {name}" s
+  | none => unknown s!"unsupported host typeof {name}" s
 
 /-- The generic flags getter performs observable property reads in ECMAScript order. -/
 def regexpFlagOrder : List (String × String) :=
@@ -2376,7 +2390,7 @@ def fromW : WVal → M W Val
   | .handle k => fun s =>
     match s.world.handed[k]? with
     | some a => .ok (.obj a) s
-    | none => .unknown "the world names an object it was not handed" s
+    | none => .unknown (.model "the world names an object it was not handed") s
   | .error kind msg => pure (.error kind msg)
   | .host name => pure (.host name)
 

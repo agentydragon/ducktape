@@ -42,7 +42,7 @@ def main : IO Unit := do
   let state := { initialState World.probe 1 [] with region := 1 }
   match scenario state with
   | .ok values _ => IO.println (String.intercalate "\n" (values.map toString))
-  | .unknown why _ => throw (IO.userError why)
+  | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "Map scenario did not complete")
   let replacedAdder : M World.probe Val := do
     discard (deleteProp (.obj (collectionProto .map)) (.str "set"))
@@ -50,6 +50,6 @@ def main : IO Unit := do
   let absentValue : M World.probe Val := do
     newMap [← newArray [← newArray [.str "z"]]]
   match replacedAdder state, absentValue state with
-  | .unknown "Map constructor requires the intrinsic Map.prototype.set" _,
-    .unknown "Map entry is not a pair" _ => pure ()
+  | .unknown (.model "Map constructor requires the intrinsic Map.prototype.set") _,
+    .unknown (.model "Map entry is not a pair") _ => pure ()
   | _, _ => throw (IO.userError "out-of-scope Map inputs must stop the constructor")

@@ -143,7 +143,7 @@ theorem KeptPivot.throw {ready : State W} {pre crossed pivot A}
 /-- Window units that stop keep the envelope. -/
 theorem KeptPivot.stop {ready : State W} {pre crossed pivot A}
     (checks : KeptPivot ready pre crossed pivot A) {n : Nat} :
-    ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ (s t : State W) (why : String),
+    ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ (s t : State W) (why : UnknownReason),
       Access [] A s → runUnits n us s = .unknown why t → Access [] A t
   | [], _, _, _, _, _, run => by cases run
   | u :: us, mem, s, t, why, access, run => by

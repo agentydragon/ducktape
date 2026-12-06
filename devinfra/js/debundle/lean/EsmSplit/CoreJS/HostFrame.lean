@@ -30,7 +30,7 @@ theorem reachFrame_fromWorld (r R cells A) (result : HostResult) :
 decoder runs on the actual state returned by that observation. -/
 private theorem reachFrame_hostObservation (r R cells A) {γ : Type}
     (observe : W.σ → Option (γ × W.σ)) (decode : γ → M W Val)
-    (hdecode : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value)) (missing : String)
+    (hdecode : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value)) (missing : UnknownReason)
     (m : M W Val)
     (evaluates :
       ∀ s,
@@ -203,7 +203,7 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
   · rename_i this args _
     exact
       reachFrame_hostObservation r R cells A (fun state => some (W.step name this args state))
-        (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A) "" _ (fun _ => rfl)
+        (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A) (.model "") _ (fun _ => rfl)
 
 theorem reachFrame_requestImport (r R cells A) (target : String) :
     ReachFrame G r R cells A (SafeVal A) (requestImport target : M W Val) :=
@@ -213,7 +213,7 @@ theorem reachFrame_requestImport (r R cells A) (target : String) :
       cases result
       · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
       all_goals exact reachFrame_unknown r R cells A _ _)
-    "" _ (fun _ => rfl)
+    (.model "") _ (fun _ => rfl)
 
 theorem reachFrame_writeHostProperty (r R cells A) (owner key : String) (value : Primitive) :
     ReachFrame G r R cells A (SafeVal A) (writeHostProperty owner key value : M W Val) := by
@@ -232,7 +232,7 @@ theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
   apply
     reachFrame_hostObservation r R cells A (W.globalTypeof name)
       (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
-      s!"unsupported host typeof {name}"
+      (.model s!"unsupported host typeof {name}")
   intro s
   unfold observeGlobalTypeof
   cases W.globalTypeof name s.world.state with
@@ -242,17 +242,12 @@ theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
 
 theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
     ReachFrame G r R cells A (SafeVal A) (readHostRef ref : M W Val) := by
-  let name :=
-    match ref with
-    | .binding name => name
-    | .property receiver key => s!"{receiver}.{key}"
-    | .importMeta key => s!"import.meta.{key}"
   apply
     reachFrame_hostObservation r R cells A (W.hostRef ref) (fun value => pure value.val)
       (fun value =>
         reachFrame_pure r R cells A value.val
           (by cases value <;> simp [SafeVal, HostValue.val, Val.nodes]))
-      s!"unsupported host reference {name}"
+      (.unansweredHostRef ref)
   intro s
   unfold readHostRef
   cases W.hostRef ref s.world.state with
@@ -268,7 +263,7 @@ theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
       reachFrame_hostObservation r R cells A (W.hostIn name key)
         (fun present => pure (Val.bool present))
         (fun present => reachFrame_pure (P := SafeVal A) r R cells A (Val.bool present) (by simp [SafeVal, Val.nodes]))
-        s!"unsupported host in {key} in {name}"
+        (.model s!"unsupported host in {key} in {name}")
     intro s
     simp only [observeHostIn, classified, ↓reduceIte]
     cases W.hostIn name key s.world.state with

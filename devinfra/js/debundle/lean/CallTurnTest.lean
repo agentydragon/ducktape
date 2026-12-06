@@ -66,8 +66,8 @@ private def checkReentry (badHandle : Bool) : IO Unit := do
     callFnTurn 48 wrapper callback []
       ⟨state, jobs⟩ | throw (IO.userError "the host conversation should refuse")
   let expected :=
-    if badHandle then "the world names an object it was not handed"
-    else "opaque stopped after callback"
+    if badHandle then UnknownReason.model "the world names an object it was not handed"
+    else .world "opaque stopped after callback"
   unless
     why == expected && (show Nat from final.state.world.state) == (if badHandle then 10 else 20) &&
       final.state.out == (if badHandle then #[] else #["callback"]) &&
@@ -148,8 +148,8 @@ private def checkUpdatedBody (ending : Ending) : IO Unit := do
     unless ending == .throws && (StateMatch.probe legacy final.state).isSome do
       throw (IO.userError "wrong throw")
     assertExtended final #["inner", "finally"]
-  | .unknown "host function not modeled is called" final,
-    .unknown "host function not modeled is called" legacy =>
+  | .unknown (.world "host function not modeled is called") final,
+    .unknown (.world "host function not modeled is called") legacy =>
     unless ending == .refuses && (StateMatch.probe legacy final.state).isSome do
       throw (IO.userError "wrong refusal")
     assertExtended final #["inner"]
@@ -183,9 +183,9 @@ private def checkUpdatedCallback : IO Unit := do
                   other))
           (fun answer => TurnM.lift (converse (fuel - 2) code cells answer)) told)
       wrapper callback [] ⟨state, jobs⟩
-  let .unknown "opaque stopped after callback" final :=
+  let .unknown (.world "opaque stopped after callback") final :=
     run | throw (IO.userError "the second host step should refuse")
-  let .unknown "opaque stopped after callback" legacy :=
+  let .unknown (.world "opaque stopped after callback") legacy :=
     callFn fuel wrapper callback []
       state | throw (IO.userError "the legacy callback should refuse at the same fuel")
   letI : DecidableEq w.σ := by
@@ -255,7 +255,7 @@ private def checkGetter (ending : Ending) : IO Unit := do
     verify host oldHost
   | .unknown why first, .unknown oldWhy old, .unknown hostWhy host, .unknown oldHostWhy oldHost =>
     unless
-      ending == .refuses && why == "host function not modeled is called" && oldWhy == why &&
+      ending == .refuses && why == .world "host function not modeled is called" && oldWhy == why &&
         hostWhy == why &&
         oldHostWhy == why do
       throw (IO.userError "unexpected refusal")
@@ -277,10 +277,10 @@ private def checkGetter (ending : Ending) : IO Unit := do
   let .throw (.error .reference _) missing :=
     envRead (.var "absent") | throw (IO.userError "key expression must fail before lookup")
   untouched missing
-  let .unknown "an object is converted to a primitive" keyFailure :=
+  let .unknown (.model "an object is converted to a primitive") keyFailure :=
     envRead (.var "base") | throw (IO.userError "object key should still be refused")
   untouched keyFailure
-  let .unknown "the world names an object it was not handed" badHandle :=
+  let .unknown (.model "the world names an object it was not handed") badHandle :=
     requestGet TurnM.lift (getPropWith TurnM.lift (nestedCall fuel)) handle (.handle 50)
       ⟨state, jobs⟩ | throw (IO.userError "bad key handle should fail before lookup")
   untouched badHandle
@@ -342,14 +342,14 @@ def main : IO Unit := do
   checkReentry true
   let w := callbackWorld false
   let turn := ⟨initialState w 0 [], jobs⟩
-  let .unknown "host stepped before refusing" supported :=
+  let .unknown (.world "host stepped before refusing") supported :=
     callFnTurn 1 (.host "parseInt") .undef [.str "1"]
       turn | throw (IO.userError "supported host call did not run")
   unless (show Nat from supported.state.world.state) == 1 do
     throw (IO.userError "host state lost on refusal")
   assertQueue supported
   -- The conversation takes one step of fuel.
-  let .unknown "host function parseInt is called" refused :=
+  let .unknown (.world "host function parseInt is called") refused :=
     callFnTurn 2 (.host "parseInt") .undef [.obj objectProto]
       turn | throw (IO.userError "host call with an object did not reach the world's conversation")
   unless (show Nat from refused.state.world.state) == 0 do

@@ -654,7 +654,7 @@ abbrev conversationStep {m : Type → Type} [Monad m] (sync : {α : Type} → M 
     do
       sync (throwVal (← sync (fromW v)))
   | .unknown why =>
-    sync (unknown why)
+    sync (worldUnknown why)
   | req =>
     let answer ← attemptRequest (request req)
     next (← sync (toldOf answer))

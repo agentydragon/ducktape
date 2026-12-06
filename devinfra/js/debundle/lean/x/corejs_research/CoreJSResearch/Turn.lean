@@ -24,7 +24,7 @@ evaluator fuel makes no claim about intermediate state. -/
 inductive TurnResult (W : World) (α : Type) where
   | ok (value : α) (turn : Turn W)
   | throw (reason : Val) (turn : Turn W)
-  | unknown (reason : String) (turn : Turn W)
+  | unknown (reason : UnknownReason) (turn : Turn W)
   | fuel
   | violated (promise : String)
 

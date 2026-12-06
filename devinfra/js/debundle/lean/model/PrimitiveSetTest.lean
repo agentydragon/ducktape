@@ -49,7 +49,7 @@ def main : IO Unit := do
   let state := { initialState World.probe 1 [] with region := 1 }
   match scenario state with
   | .ok results _ => IO.println (String.intercalate "\n" (results.map toString))
-  | .unknown why _ => throw (IO.userError why)
+  | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "Set scenario did not complete")
   let replacedAdd : M World.probe Val := do
     discard (deleteProp (.obj (collectionProto .set)) (.str "add"))
@@ -60,6 +60,6 @@ def main : IO Unit := do
     setProp (callFn 30) array (.wellKnownSymbol .iterator) .undef
     newSet [array]
   match replacedAdd state, replacedIterator state with
-  | .unknown "Set constructor requires the intrinsic Set.prototype.add" _,
-    .unknown "expected the intrinsic Array iterator" _ => pure ()
+  | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") _,
+    .unknown (.model "expected the intrinsic Array iterator") _ => pure ()
   | _, _ => throw (IO.userError "an overridden add or iterator must stop the constructor")
