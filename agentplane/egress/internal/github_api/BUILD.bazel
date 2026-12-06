@@ -1,0 +1,18 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "github_api",
+    srcs = ["pull_requests.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/github_api",
+    visibility = ["//agentplane/egress:__subpackages__"],
+    deps = [
+        "//agentplane/egress/internal/gitref",
+        "//agentplane/egress/internal/httpsendpoint",
+    ],
+)
+
+go_test(
+    name = "github_api_test",
+    srcs = ["pull_requests_test.go"],
+    embed = [":github_api"],
+)

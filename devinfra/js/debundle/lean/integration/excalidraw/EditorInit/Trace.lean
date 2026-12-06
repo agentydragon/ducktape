@@ -22,7 +22,7 @@ def traceUnits (fuel : Nat) (count : Nat) (units : List LinkedUnit) (s : State w
   | unit :: rest =>
     match runUnit fuel unit.env unit.id unit.stmt s with
     | .ok _ t => traceUnits fuel (count + 1) rest t
-    | .unknown reason t => .stopped count t unit (.unknown reason)
+    | .unknown reason t => .stopped count t unit (.unknown reason.message)
     | .throw value t => .stopped count t unit (.threw value)
     | .fuel => .stopped count s unit .fuel
     | .violated promise => .stopped count s unit (.violated promise)

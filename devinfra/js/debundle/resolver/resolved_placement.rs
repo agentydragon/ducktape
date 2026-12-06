@@ -50,7 +50,7 @@ struct ResolvedUnit {
 
 /// Add source-backed ownership claims to one logical module in the exported chunk.
 #[derive(Clone, Debug)]
-pub struct ProposalFragment {
+struct ProposalFragment {
     owner: ModulePath,
     path: PathBuf,
 }
@@ -75,7 +75,7 @@ impl FromStr for ProposalFragment {
 
 /// Add source-backed ownership claims to a module in a batch export.
 #[derive(Clone, Debug)]
-pub struct ChunkProposalFragment {
+struct ChunkProposalFragment {
     chunk: String,
     fragment: ProposalFragment,
 }

@@ -37,9 +37,9 @@ type Index[R any] struct {
 }
 
 // NewIndex returns an empty Index of the rules whose type is ruleType, each read by parse.
-func NewIndex[R any](ruleType string, parse func(policyapi.Rule) (R, error)) *Index[R] {
+func NewIndex[R any](ruleType string, parse func(policyapi.Rule) (R, error), extraTypes ...string) *Index[R] {
 	return &Index[R]{
-		catalog:    resolution.New(ruleType, parse),
+		catalog:    resolution.New(ruleType, parse, extraTypes...),
 		bindings:   map[string]policyapi.PolicyBinding{},
 		expiries:   map[string]*time.Timer{},
 		identities: map[string]types.UID{},

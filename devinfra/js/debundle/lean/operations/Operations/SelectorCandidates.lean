@@ -87,7 +87,7 @@ structure PinnedMember where
   memberIndex : Nat
   exportName : String
   binding : String
-  requestedKind : Option String
+  requestedKind : Option BindingKind
   place : Option Selector.Resolution.Place
   deriving Repr, Inhabited
 
@@ -139,7 +139,7 @@ private inductive UnitKind where
   deriving Repr, BEq, Inhabited
 
 private structure UnitInfo where
-  statement : Nat
+  statement : Selector.Source.StatementIndex
   kind : UnitKind
   deriving Repr, BEq, Inhabited
 
@@ -234,7 +234,7 @@ private structure SourceContext where
   units : Array UnitInfo
   subjects : Array Selector.Match.Subject
   unitSubjects : Array Selector.Match.Subject
-  unitsByStatement : Array (Array Nat)
+  unitsByStatement : Array (Array Selector.Source.SourceUnitOrdinal)
   subjectPositions : SubjectPositionIndex
   unitSubjectPositions : SubjectPositionIndex
 
@@ -263,10 +263,11 @@ private def sourceContext (program : Program) : Except String SourceContext := d
   let mut subjects := #[]
   let mut units := #[]
   let mut unitSubjects := #[]
-  let mut unitsByStatement := Array.replicate program.body.size (#[] : Array Nat)
+  let mut unitsByStatement := Array.replicate program.body.size (#[] : Array Selector.Source.SourceUnitOrdinal)
   let mut statementPostings := {}
   let mut unitPostings := {}
   for (topLevel, statement) in program.body.zipIdx do
+    let statementIndex : Selector.Source.StatementIndex := ⟨statement⟩
     let projected ← (Selector.Project.subject topLevel).mapError fun why =>
       s!"top-level item {statement}: {why}"
     let features := (addSubjectFeatures projected {}).toList
@@ -275,9 +276,9 @@ private def sourceContext (program : Program) : Except String SourceContext := d
     let pieces ← ESTreeUnits.nodes { program with body := #[topLevel] }
     for piece in pieces do
       let ordinal := units.size
-      units := units.push { statement, kind := kindOf piece }
+      units := units.push { statement := statementIndex, kind := kindOf piece }
       unitsByStatement := unitsByStatement.set! statement
-        ((unitsByStatement[statement]?.getD #[]).push ordinal)
+        ((unitsByStatement[statement]?.getD #[]).push ⟨ordinal⟩)
       -- A singleton from ESTreeUnits.nodes is the unchanged statement.
       -- Its position in the unit index can still differ from its statement position.
       if pieces.size == 1 then
@@ -362,20 +363,18 @@ private def bindingInRoot (state : Selector.Alpha.State) (name : String) : Optio
   let frame ← state.frames.reverse.find? fun frame => frame.kind == .function_
   frame.pairs.lookup name
 
-private def firstDeclaration (index : Selector.Source.Index) (name : String) : Option Nat :=
+private def firstDeclaration (index : Selector.Source.Index) (name : String) : Option Selector.Source.SourceUnitOrdinal :=
   (index.declarations.getD name #[])[0]?
 
 private def freeTargetBinding (state : Selector.Alpha.State) (name : String) : Option String :=
   (Selector.Alpha.freeBindings state).lookup name
 
 private def targetPlaceOptions (context : SourceContext) (state : Selector.Alpha.State)
-    (mode : Selector.Alpha.Mode) (target : Target) : Array Selector.Resolution.Place := Id.run do
+    (target : Target) : Array Selector.Resolution.Place := Id.run do
   let some localName := target.binding | return #[]
-  let binding := if mode == .exact && (context.index.declarations.getD localName #[]).size > 0 then
-      some localName
-    else match bindingInRoot state localName with
-      | some value => some value
-      | none => freeTargetBinding state localName
+  let binding := match bindingInRoot state localName with
+    | some value => some value
+    | none => freeTargetBinding state localName
   let some binding := binding | return #[]
   let some unit := firstDeclaration context.index binding | return #[]
   return #[{ unit, binding := some binding }]
@@ -390,11 +389,11 @@ private def targetCombinations (options : Array (Array Selector.Resolution.Place
     rows := next
   return rows
 
-private def claimUnit (context : SourceContext) (statement : Nat)
-    (replacement : Option (Nat × Nat)) : Option Nat := do
+private def claimUnit (context : SourceContext) (statement : Selector.Source.StatementIndex)
+    (replacement : Option (Selector.Source.StatementIndex × Selector.Source.SourceUnitOrdinal)) : Option Selector.Source.SourceUnitOrdinal := do
   if let some (replacedStatement, unit) := replacement then
     if replacedStatement == statement then return unit
-  let ordinals ← context.unitsByStatement[statement]?
+  let ordinals ← context.unitsByStatement[Selector.Source.StatementIndex.toNat statement]?
   ordinals[0]?
 
 private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.Align.Part Selector.Match.Pattern))
@@ -408,16 +407,17 @@ private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.
   return true
 
 private def appendRowsForState (context : SourceContext) (targets : Array Target)
-    (mode : Selector.Alpha.Mode) (claim : Bool) (positions : Array (Option Nat)) (replacement : Option (Nat × Nat))
+    (claim : Bool) (positions : Array (Option Nat))
+    (replacement : Option (Selector.Source.StatementIndex × Selector.Source.SourceUnitOrdinal))
     (state : Selector.Alpha.State) (targetPatternIndex : Option Nat)
     (rows : Array Selector.Resolution.Row) : Except String (Array Selector.Resolution.Row) := do
   let placeRows ← if claim then do
     let some patternIndex := targetPatternIndex | throw "claim_statement selector has no fixed top-level statement"
     let some (some statement) := positions[patternIndex]? | throw "claim_statement alignment omitted its target statement"
-    let some unit := claimUnit context statement replacement | throw "claim_statement target has no source unit"
+    let some unit := claimUnit context ⟨statement⟩ replacement | throw "claim_statement target has no source unit"
     pure #[#[{ unit, binding := none }]]
   else do
-    let placesByTarget := targets.map (targetPlaceOptions context state mode)
+    let placesByTarget := targets.map (targetPlaceOptions context state)
     pure (targetCombinations placesByTarget)
   let mut result := rows
   for placeRow in placeRows do
@@ -460,40 +460,45 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
       else context.subjects.mapIdx fun position _ => position
     let matchingUnitOrdinals := if useIndex then candidatePositions context.unitSubjectPositions itemPattern
       else context.unitSubjects.mapIdx fun position _ => position
-    let mut matchingUnitsByStatement : Std.HashMap Nat (Array Nat) := {}
+    let matchingStatements := Std.HashSet.ofList <| matchingStatements.toList.map (Selector.Source.StatementIndex.mk ·)
+    let mut matchingUnitsByStatement : Std.HashMap Selector.Source.StatementIndex
+      (Array Selector.Source.SourceUnitOrdinal) := {}
     for ordinal in matchingUnitOrdinals do
-      let some unit := context.units[ordinal]? | continue
-      if (context.unitsByStatement[unit.statement]?.getD #[]).size > 1 then
+      let sourceUnitOrdinal : Selector.Source.SourceUnitOrdinal := ⟨ordinal⟩
+      let some unit := context.units[sourceUnitOrdinal.value]? | continue
+      if (context.unitsByStatement[Selector.Source.StatementIndex.toNat unit.statement]?.getD #[]).size > 1 then
         matchingUnitsByStatement := matchingUnitsByStatement.insert unit.statement
-          ((matchingUnitsByStatement.getD unit.statement #[]).push ordinal)
-    let mut candidateStatements : Std.HashSet Nat := Std.HashSet.ofList matchingStatements.toList
+          ((matchingUnitsByStatement.getD unit.statement #[]).push sourceUnitOrdinal)
+    let mut candidateStatements : Std.HashSet Selector.Source.StatementIndex := matchingStatements
     for statement in matchingUnitsByStatement.toList.map Prod.fst do
       candidateStatements := candidateStatements.insert statement
-    let sortedCandidateStatements := candidateStatements.toArray.toList.mergeSort (· ≤ ·) |>.toArray
+    let sortedCandidateStatements := candidateStatements.toArray.toList.mergeSort
+      (fun left right => Selector.Source.StatementIndex.toNat left ≤ Selector.Source.StatementIndex.toNat right) |>.toArray
     let mut work := 0
     for statement in sortedCandidateStatements do
-      let statementUnits := context.unitsByStatement[statement]?.getD #[]
+      let statementNat := Selector.Source.StatementIndex.toNat statement
+      let statementUnits := context.unitsByStatement[statementNat]?.getD #[]
       let isSplit := statementUnits.size > 1
       if !isSplit then
         unless matchingStatements.contains statement do continue
         if work >= budget then throw "selector single-declarator match budget exhausted"
         work := work + 1
-        match ← Selector.Match.matchTree itemPattern context.subjects[statement]! mode initial with
+        match ← Selector.Match.matchTree itemPattern context.subjects[statementNat]! mode initial with
         | none => pure ()
         | some state =>
           let positions := (Array.replicate normalized.parts.size none).set!
-            normalized.originalOffset (some statement)
-          rows ← appendRowsForState context targets mode false positions none state targetPatternIndex rows
+            normalized.originalOffset (some statementNat)
+          rows ← appendRowsForState context targets false positions none state targetPatternIndex rows
       else
         for ordinal in matchingUnitsByStatement.getD statement #[] do
           if work >= budget then throw "selector single-declarator match budget exhausted"
           work := work + 1
-          match ← Selector.Match.matchTree itemPattern context.unitSubjects[ordinal]! mode initial with
+          match ← Selector.Match.matchTree itemPattern context.unitSubjects[Selector.Source.SourceUnitOrdinal.toNat ordinal]! mode initial with
           | none => pure ()
           | some state =>
             let positions := (Array.replicate normalized.parts.size none).set!
-              normalized.originalOffset (some statement)
-            rows ← appendRowsForState context targets mode false positions (some (statement, ordinal))
+              normalized.originalOffset (some statementNat)
+            rows ← appendRowsForState context targets false positions (some (statement, ordinal))
               state targetPatternIndex rows
   else
     let matchItem := fun pattern subject state => Selector.Match.matchTree pattern subject mode state
@@ -505,21 +510,19 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
       Selector.Align.alignAllM matchItem normalized.parts context.subjects initial budget
         "selector top-level alignment budget exhausted"
     for alignment in alignments do
-      rows ← appendRowsForState context targets mode claim alignment.positions none
+      rows ← appendRowsForState context targets claim alignment.positions none
         alignment.state targetPatternIndex rows
   return rows
 
 private def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
     (selectorIndex : Nat) (sourceMatch : SourceMatch) (budget : Nat) (useIndex : Bool) : Except String (Option Draft) := do
-  if sourceMatch.claimStatement && !sourceMatch.bindings.isEmpty then
-    throw s!"{module.path}: source_matches[{selectorIndex}] claim has bindings"
-  if sourceMatch.claimStatement then pure ()
-  else if sourceMatch.bindings.isEmpty then
-    throw s!"{module.path}: source_matches[{selectorIndex}] has no bindings or claim_statement"
+  let claimStatement := match sourceMatch.kind with
+    | .bindings _ => false
+    | .claimStatement .. => true
   let template ← (NativeJs.parse sourceMatch.matchSource
     (allowUninitializedDeclarator := Selector.Project.allowsUninitializedDeclarator)).mapError (fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] match parse: {why}")
-  if sourceMatch.claimStatement && template.body.size > 1 &&
+  if claimStatement && template.body.size > 1 &&
       !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
     throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
   let pattern ← (Selector.Project.patternWindow template.body).mapError (fun why =>
@@ -529,8 +532,9 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   -- Rust collects template free identifiers in a sorted set. Preserve that
   -- order in diagnostics as well as reference classification.
   let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray
-  let targets ← if sourceMatch.claimStatement then pure #[] else do
-    sourceMatch.bindings.mapM fun binding => do
+  let targets ← match sourceMatch.kind with
+    | .claimStatement .. => pure #[]
+    | .bindings bindings => bindings.toArray.mapM fun binding => do
       let (localName, exportName) := match binding with
         | .local name => (name, name)
         | .detailed localName name => (localName, name.getD localName)
@@ -539,7 +543,10 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     if (targets.filter (·.binding == target.binding)).size > 1 then
       throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding.getD ""}"
   let referenceNames := freeNames.filter fun name => !(targets.any fun target => target.binding == some name)
-  let mode := if sourceMatch.exact then .exact else .alpha
+  let mode := match sourceMatch.kind with
+    | .bindings _ => .alpha
+    | .claimStatement true .. => .exact
+    | .claimStatement false .. => .alpha
   let anchors := Selector.Project.bindingAnchors pattern
   let deferred := if anchors.isEmpty then none else some {
     anchors
@@ -550,18 +557,21 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     mode
     budget
     useIndex
-    claim := sourceMatch.claimStatement
+    claim := claimStatement
   }
   let rows ← if anchors.isEmpty then
-    makeRows context template targets freeNames parts mode budget sourceMatch.claimStatement useIndex
+    makeRows context template targets freeNames parts mode budget claimStatement useIndex
   else pure #[]
-  let targets := if sourceMatch.claimStatement then
+  let targets := if claimStatement then
     #[{ exportName := String.singleton '\u0000' ++ s!"claim:{chunk}:{module.path}:{selectorIndex}", binding := none }]
   else targets
-  let anonymousStatementIndex := if sourceMatch.claimStatement then
-    some ((module.spec.sourceMatches.take selectorIndex).filter (·.claimStatement) |>.size)
+  let anonymousStatementIndex := if claimStatement then
+    some (((module.spec.sourceMatches.take selectorIndex).filter fun sourceMatch =>
+      match sourceMatch.kind with
+      | .bindings .. => false
+      | .claimStatement .. => true).size)
   else none
-  let kind := if sourceMatch.claimStatement then .claimStatement else .sourceMatch
+  let kind := if claimStatement then .claimStatement else .sourceMatch
   let identity : Identity := {
     chunk
     modulePath := module.path
@@ -573,8 +583,12 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     selectorPreview := sourceMatch.matchSource
     targets
     note := sourceMatch.note
-    comment := sourceMatch.comment
-    noReentryCall := sourceMatch.noReentryCall
+    comment := match sourceMatch.kind with
+      | .bindings _ => none
+      | .claimStatement _ _ comment => comment
+    noReentryCall := match sourceMatch.kind with
+      | .bindings _ => none
+      | .claimStatement _ noReentryCall _ => noReentryCall
   }
   let entity : Selector.Resolution.Entity := {
     exports := targets.map (·.exportName)
@@ -582,31 +596,30 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   }
   return some { identity, entity, freeNames := referenceNames, deferred }
 
-private def pinPlace (context : SourceContext) (name : String) (requestedKind : Option String) : Option Selector.Resolution.Place := Id.run do
+private def pinPlace (context : SourceContext) (name : String) (requestedKind : Option BindingKind) : Option Selector.Resolution.Place := Id.run do
   let some declarationUnits := context.index.declarations.get? name | return none
-  let kindMatches := fun unit => match context.units[unit]? with
+  let kindMatches := fun unit => match context.units[Selector.Source.SourceUnitOrdinal.toNat unit]? with
     | none => false
     | some info =>
       match requestedKind with
       | none => info.kind != .import_
-      | some "variable_declarator" => info.kind == .variable
-      | some "function_declaration" => info.kind == .function_
-      | some "class_declaration" => info.kind == .class_
-      | some "import_specifier" => false
-      | some _ => false
+      | some .variable_declarator => info.kind == .variable
+      | some .function_declaration => info.kind == .function_
+      | some .class_declaration => info.kind == .class_
+      | some .import_specifier => false
   let hasMatch := declarationUnits.any kindMatches
   if !hasMatch then return none
   let some unit := declarationUnits[0]? | return none
   return some { unit, binding := some name }
 
-private def importPinPlace (context : SourceContext) (program : Program) (name : String) : Option Selector.Resolution.Place := Id.run do
-  let mut unitOrdinal := 0
-  for (topLevel, statement) in program.body.zipIdx do
+private def importPinPlace (program : Program) (name : String) : Option Selector.Resolution.Place := Id.run do
+  let mut unitOrdinal : Selector.Source.SourceUnitOrdinal := 0
+  for topLevel in program.body do
     let pieces := (ESTreeUnits.nodes { program with body := #[topLevel] }).toOption.getD #[]
     if let .import_ declaration := topLevel.item then
       if declaration.specifiers.any (fun specifier => Selector.Source.importName specifier == name) then
         return some { unit := unitOrdinal, binding := some name }
-    unitOrdinal := unitOrdinal + pieces.size
+    unitOrdinal := ⟨Selector.Source.SourceUnitOrdinal.toNat unitOrdinal + pieces.size⟩
   none
 
 private def pinCandidates (chunk : String) (context : SourceContext) (program : Program)
@@ -614,12 +627,8 @@ private def pinCandidates (chunk : String) (context : SourceContext) (program : 
   let mut pins := #[]
   for (member, memberIndex) in module.spec.members.zipIdx do
     let binding := member.binding
-    let kindOk := match binding.kind with
-      | none | some "variable_declarator" | some "function_declaration" | some "class_declaration" | some "import_specifier" => true
-      | some _ => false
-    unless kindOk do throw s!"{module.path}: members[{memberIndex}] has unsupported binding kind {binding.kind.getD ""}"
-    let place := if binding.kind == some "import_specifier" then
-      importPinPlace context program binding.name
+    let place := if binding.kind == some .import_specifier then
+      importPinPlace program binding.name
     else pinPlace context binding.name binding.kind
     pins := pins.push {
       chunk

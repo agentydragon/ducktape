@@ -220,6 +220,20 @@ observe the binding before initialization, where the source throws a
 ([`LinkedPivotCertificate.lean`](../EsmSplit/CoreJS/LinkedPivotCertificate.lean))
 relates normal completions and uncaught exceptions; see
 [Uncaught exceptions](#uncaught-exceptions).
+
+There is one narrow exception for deferred closures: a pivot may cross a
+nonempty run of `const` or `let` function initializers when every closure
+captures a binding in the pivot's region. The checker also proves that both
+the pivot and crossed initializers are quiet, complete, local allocations,
+that their linked regions are distinct, and that the prefix cannot already
+reach those regions. Because the crossed window contains only closure
+initializers, it cannot call a closure or hand one to a host before the pivot
+initializes the captured binding. Calls, opaque statements and other kinds of
+initializers in that window still refuse. The
+[deferred capture fixture](fixtures/deferred_capture/) checks a post-initialization
+call, the exported live aliases and the function's name and source text; its
+controls refuse an earlier call and a host hand-off.
+
 The [effect exchange fixture](fixtures/effect_exchange/) keeps an IIFE that
 writes a global registry first in the entry, and moves a table, an arrow and a
 class past it one at a time. Its consumer observes the same registry, values
@@ -287,8 +301,10 @@ around retained statements under the same schedule checks. The
 [retained declaration test](retained_declaration_test.mjs) covers each kind.
 
 A top-level `switch`, labeled statement or `throw` lowers concretely when it
-can, and otherwise runs as one opaque unit, such as a `switch` with a lexical
-case declaration. Empty and `debugger` statements are inert units. Other units
+can. A module-level `if`, `try` or classic `for` with no module-scoped `var`
+uses the same path. These statements fall back to a world request where concrete
+lowering fails, such as a `switch` with a lexical case declaration. Empty and
+`debugger` statements are inert units. Other units
 move around each under the same schedule checks. A unit containing a direct
 `eval` refuses the module: no lowering sees the cells it reaches. The
 [retained statement test](retained_statement_test.mjs) covers each kind.
@@ -834,6 +850,20 @@ message in parentheses. Rows without a resolved chunk (request files) carry
 only `module`, `publicName`, `binding`, `declaringUnits` and `readers`. All of
 this is diagnostics: it is computed after the refusal and never changes it.
 
+Every operation refusal also has a machine-readable `primaryCause`: `unclaimed`
+for a spec gap, `dependency-refused` when the declaring owner's move failed,
+`excluded-dependency` or `owned-dependency` for those standings, and `direct`
+when no dependency row explains the refusal. The schedule evidence is reported
+separately when a linked-schedule check also refused.
+
+When the linked schedule checker refuses, `scheduleFailure` retains its
+`obligation`, any named `movedUnits` and `crossedUnits` with source and
+candidate module positions (zero based), and the exact exchange refusal. A
+`regionWitness`, when the checker already identifies one, records the declaring
+unit and its region (`unit + 1`); moved-region-access refusals also include the
+accessing unit. These fields preserve the proof check's evidence and never
+change which operations are accepted.
+
 ### Static spec-gap report
 
 A moved owner may not read a binding that stays in its chunk. The resolver's
@@ -1043,10 +1073,16 @@ before the group cannot reach their regions: the group then never stops, so a
 stop lies before or after it in both orders. Otherwise a rotated unit may stop,
 its local frame says nothing about a run that stops, and the move gets `endings`.
 
-A unit runs ahead of units it followed only when Lean proves it completes
-normally there ([`ReadyCompletion.lean`](../EsmSplit/CoreJS/ReadyCompletion.lean)).
-Otherwise an exception it throws would replace one from a crossed unit. So the
-checker refuses this move of unit 1 (`second`) into `worker.mjs`:
+For an allocating pivot Lean proves normal completion at the new position.
+An adjacent exchange can use either neighbor as that pivot. For example, a
+subclass can run ahead of an independent literal declaration when the checker
+proves the reverse move of the literal. The subclass still evaluates its
+heritage. The same rule covers an enum IIFE even when its assignment calls an
+inherited setter. [Completion proof](../EsmSplit/CoreJS/ReadyCompletion.lean)
+and [adjacent exchange tests](adjacent_exchange_test.mjs).
+
+If each unit can throw, reordering them can change which exception escapes.
+The checker refuses this move of unit 1 (`second`) into `worker.mjs`:
 
 ```js
 const first = first;
@@ -1057,8 +1093,8 @@ export const result = second;
 The original throws a `ReferenceError` naming `first`. Running `second` first
 would throw one naming `second`.
 
-Initializers outside the completion fragment keep their order when they would
-cross a unit, for example `!binding`, an object literal with duplicate keys, or
+Without a completing pivot on either side, initializers keep their order.
+Examples outside the completion fragment include `!binding`, an object literal with duplicate keys, or
 a class whose static field reads a binding.
 
 ## Reference run

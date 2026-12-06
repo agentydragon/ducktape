@@ -46,7 +46,8 @@ def main (args : List String) : IO Unit := do
           -- classifier can retain deferred function bodies and handles export rows.
           guard !(node.item matches .exportNamed _)
           (refusal (match node.item with
-            | .statement s => CoreJS.FromESTree.linkedUnit [] {} s
+            | .statement s =>
+              (CoreJS.FromESTree.linkedUnit [] {} s).mapError CoreJS.LoweringError.reason
             | item => .error s!"unsupported statement {(ESTree.Node.ofModuleItem item).type}")).map fun reason => (ordinal, reason)
       let classification :=
         CoreJS.AuthenticatedSource.decodeSourceClassification ast source spec.entry

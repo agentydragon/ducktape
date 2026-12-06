@@ -53,3 +53,7 @@
       their commands' memory budget. On 2026-11-25 an eight-Session staging sandbox's executor (2 GiB
       limit) was OOM-killed, which fenced the backend and dropped every Session's in-flight commands
       (PR #19996 raised the limit).
+- [ ] Design consistent provider retry behavior and diagnostics across the sampler and operator frontend.
+      Consider exponential backoff with jitter; show in-flight request state such as the attempt, next retry,
+      and last upstream error; and make upstream body/error text consistent across error construction paths
+      (showing the upstream text is acceptable). Design TBD.

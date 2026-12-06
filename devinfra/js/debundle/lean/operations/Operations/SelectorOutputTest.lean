@@ -28,7 +28,12 @@ private def pin (exportName binding : String) : Member := {
 
 private def sourceBinding (template localName : String) : SourceMatch := {
   matchSource := template
-  bindings := #[.local localName]
+  kind := .bindings ⟨.local localName, #[]⟩
+}
+
+private def statementClaim (source : String) : SourceMatch := {
+  matchSource := source
+  kind := .claimStatement true none none
 }
 
 private def expectSubsetFailure (input : ChunkProgram) (subset : OwnershipSubset)
@@ -152,8 +157,8 @@ def main : IO Unit := do
   -- and the selection retains exactly the requested statement.
   let anonymousSubsetInput ← mkInput "initialize(1); initialize(2);" #[moduleSpec "claims" {
     sourceMatches := #[
-      { matchSource := "initialize(1);", claimStatement := true, exact := true },
-      { matchSource := "initialize(2);", claimStatement := true, exact := true }
+      statementClaim "initialize(1);",
+      statementClaim "initialize(2);"
     ]
   }]
   let anonymousSubsetJson ← IO.ofExcept (Json.parse
@@ -170,9 +175,7 @@ def main : IO Unit := do
   -- its selected view. Excluded owners therefore cannot hide an ambiguous or
   -- unresolved authored selector.
   let ambiguousSubsetInput ← mkInput "initialize(); initialize(); const fine = 2;" #[
-    moduleSpec "ambiguous" { sourceMatches := #[{
-      matchSource := "initialize();", claimStatement := true, exact := true
-    }] },
+    moduleSpec "ambiguous" { sourceMatches := #[statementClaim "initialize();"] },
     moduleSpec "good" { members := #[pin "Fine" "fine"] }
   ]
   let ambiguousSelected : OwnershipSubset := { modules := #[{ chunk := "main", module := "ambiguous" }] }

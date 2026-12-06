@@ -93,13 +93,12 @@ private def sourceMatchPreview (source : String) : String := Id.run do
   if chars.length <= 180 then return collapsed
   return String.ofList (chars.take 180) ++ "..."
 
-private def bindingKindPreview : Option String → String
+private def bindingKindPreview : Option BindingKind → String
   | none => "None"
-  | some "import_specifier" => "Some(ImportSpecifier)"
-  | some "variable_declarator" => "Some(VariableDeclarator)"
-  | some "function_declaration" => "Some(FunctionDeclaration)"
-  | some "class_declaration" => "Some(ClassDeclaration)"
-  | some other => s!"Some({other})"
+  | some .import_specifier => "Some(ImportSpecifier)"
+  | some .variable_declarator => "Some(VariableDeclarator)"
+  | some .function_declaration => "Some(FunctionDeclaration)"
+  | some .class_declaration => "Some(ClassDeclaration)"
 
 private def pinPreview (pin : PinnedMember) : String :=
   "BindingSelector { name: " ++ reprStr pin.binding ++ ", kind: " ++
@@ -248,7 +247,7 @@ private def bindingClaims (chunk : ChunkCandidates) (pinEntities : Array Selecto
     let decision := (Selector.Resolution.decisions entity result)[0]!
     if let some binding := resolvedBinding decision then
       claims := claims.push {
-        priority := if pin.requestedKind == some "import_specifier" then 0 else 1
+        priority := if pin.requestedKind == some .import_specifier then 0 else 1
         modulePath := pin.modulePath
         selectorIndex := pin.memberIndex
         targetIndex := 0
@@ -272,10 +271,10 @@ private def declarationForBinding (program : ESTree.Program) (source : Selector.
     let ordinal ← match ordinals[0]? with
       | some ordinal => pure ordinal
       | none => throw s!"source declaration index for `{binding}` is empty"
-    let sourceUnit ← match source.units[ordinal]? with
+    let sourceUnit ← match source.units[Selector.Source.SourceUnitOrdinal.toNat ordinal]? with
       | some sourceUnit => pure sourceUnit
-      | none => throw s!"source declaration index for `{binding}` refers to missing unit {ordinal}"
-    let statement := sourceUnit.statement
+      | none => throw s!"source declaration index for `{binding}` refers to missing unit {Selector.Source.SourceUnitOrdinal.toNat ordinal}"
+    let statement := Selector.Source.StatementIndex.toNat sourceUnit.statement
     let item ← match program.body[statement]? with
       | some item => pure item
       | none => throw s!"source declaration index for `{binding}` refers to missing body item {statement}"

@@ -54,6 +54,13 @@ come from, for a caller to copy. Preset application is caller-side and all-or-no
    preset value. A custom SSD `template` therefore requires copying the reviewed SSD preset, not
    changing only the template on a different launch.
 
+If the worker should report back through the parent Session's inbox, give it
+the exact command in the task input, for example
+`agentplane notifications send PARENT_SESSION_ID --body 'Result and checks'`.
+First verify that the worker can send to the parent's Sandbox. The launcher
+grant controls access in the other direction. Keep the result in the worker's
+final reply too, so the launcher can recover it with `read_turns`.
+
 The public ducktape presets additionally configure their Thread checkout with the dedicated
 `agent-fork` Git remote, `remote.pushDefault`, and `buildbuddy.remote-bazel-remote-name`. A
 standalone launch that does not use one of those preset setup scripts must reproduce that

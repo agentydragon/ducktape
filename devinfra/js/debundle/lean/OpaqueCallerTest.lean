@@ -129,7 +129,7 @@ private def checkWorld (identity : OpaqueCaller.CodeIdentity) (ending : Ending) 
   match ending, run 128 with
   | .returns, .ok (.str "result") final => checkEffects final; pure "normal"
   | .throws, .throw (.str "result") final => checkEffects final; pure "throw"
-  | .refuses, .unknown "world refused after effects" final => checkEffects final; pure "unknown-after-effects"
+  | .refuses, .unknown (.world "world refused after effects") final => checkEffects final; pure "unknown-after-effects"
   | _, _ => throw "expected the scripted outcome after reaching World.talk"
 
 private def test (input : Json) : Except String Json := do

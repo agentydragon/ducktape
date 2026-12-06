@@ -8,24 +8,11 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
-
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
 )
 
 // eventsThrough is the events of an Action request with sequences first through last.
-func eventsThrough(first, last int64) []storagecodec.ActionEvent {
-	var events []storagecodec.ActionEvent
-	for sequence := first; sequence <= last; sequence++ {
-		events = append(events, storagecodec.ActionEvent{
-			Sequence: sequence, State: action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING, At: time.Date(2026, 10, 20, 3, 56, 3, 0, time.UTC),
-		})
-	}
-	return events
-}
-
 // dueOf is the subscription as a read of its source finds it, before anything is recorded.
 func dueOf(subscription Subscription) DueSubscription {
 	return DueSubscription{Subscription: subscription, SourceState: sourceadapter.ActionsDueState{AfterSequence: ptr(int64(0))}}

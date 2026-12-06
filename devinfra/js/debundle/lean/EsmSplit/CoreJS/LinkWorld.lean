@@ -260,7 +260,7 @@ private def checkLinkUsing (p : Program) (run : M World.probe (List (Module × E
     (same : run = link p) : Except String (CheckedLink p World.probe []) :=
   match h : run (initialState World.probe p.regions []) with
   | .ok linked ready => .ok ⟨linked, ready, by rw [← same]; exact h⟩
-  | .unknown reason _ => .error reason
+  | .unknown reason _ => .error reason.message
   | .throw _ _ => .error "the module graph threw during linking"
   | .fuel => .error "linking exhausted fuel"
   | .violated promise => .error s!"linking violated the promise {promise}"

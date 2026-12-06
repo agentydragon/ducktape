@@ -29,6 +29,7 @@ from agentplane.action_service.mcp_settings import McpClientMetadataSettings, Mc
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app.action_federation_settings import ExchangeFederationSettings
+from agentplane.egress.settings import FeatureGates
 from agentplane.env.config import Executor, GuestResources, ResourceLimits, SystemdExecutorOwner
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
@@ -537,6 +538,12 @@ def environment(*, identity_catalog: bool) -> Environment:
         central_sampler=CentralSamplerProps(
             context_source_writes=True,
             event_block_v2_writes=True,
+            provider_response_header_timeout_seconds=120,
+            provider_idle_timeout_seconds=600,
+            provider_retry_initial_backoff_seconds=1,
+            provider_retry_max_backoff_seconds=30,
+            provider_capacity_retry_window_seconds=600,
+            provider_attempt_budget=10,
             history_export_page_entries=64,
             history_export_pages_per_turn=4,
             actions=ActionsConfig(
@@ -664,6 +671,8 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
         ),
         egress=EgressProps(
+            feature_gates=FeatureGates(git_smart_http=True, github_api=True),
+            github_author_timeout_seconds=5,
             ca_secret_name=public_coder_egress.CA_BUNDLE_NAME,
             credentials_namespace=STAGING_CREDENTIALS_NAMESPACE,
             replicas=ReplicaProfile(

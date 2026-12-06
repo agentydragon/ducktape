@@ -23,7 +23,23 @@ partial def agree (j : Json) (n : Node) : Bool :=
   let ns := n.children
   (j.getObjVal? "type").toOption == some (.str n.type) && js.size == ns.size && (js.zip ns).all fun (j, n) => agree j n
 
+private def expectDecodeError (expected : String) (result : Except String α) : IO Unit := do
+  match result with
+  | .error actual => unless actual == expected do
+      throw (IO.userError s!"expected decoder error {expected}, got {actual}")
+  | .ok _ => throw (IO.userError s!"expected decoder error {expected}, got success")
+
 def main (args : List String) : IO Unit := do
+  let identifier := Json.mkObj [("type", .str "Identifier")]
+  let expression := Json.mkObj [("type", .str "ExpressionStatement"), ("expression", identifier)]
+  let malformedProgram := Json.mkObj [
+    ("type", .str "Program"), ("sourceType", .str "module"), ("body", .arr #[expression])]
+  let error := ".body[0].expression: Identifier: missing field \"name\""
+  expectDecodeError error (ESTree.Decode.program malformedProgram)
+  expectDecodeError ("fixture.mjs: " ++ error)
+    (ESTree.Decode.files <| Json.mkObj [("fixture.mjs", malformedProgram)])
+  expectDecodeError "Identifier: not a statement" (ESTree.Decode.topLevel identifier)
+
   for path in args do
     let json ← IO.ofExcept (Json.parse (← IO.FS.readFile path))
     match ESTree.Decode.program json with

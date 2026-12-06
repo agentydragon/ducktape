@@ -3,6 +3,7 @@ load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//devinfra/js/debundle/lean/operations:materialize.bzl", "lean_debundle")
 load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placements")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -133,6 +134,28 @@ run_binary(
         "//devinfra/js/debundle/lean/debug/guarantee_audit:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
     ],
+)
+
+lean_debundle(
+    name = "operations_split",
+    chunk_modules = {
+        "editor": "editor.js",
+        "main": "main.js",
+    },
+    entry_path = "main.js",
+    host_promises = [
+        "standard-globals",
+        "import-meta-absent-env",
+    ],
+    keep_going = True,
+    modules = glob(["spec/modules/**/*.yaml"]),
+    modules_root = "spec/modules",
+    rename_members = True,
+    report = "operations_report.json",
+    source_aliases = "js-files.txt",
+    source_tree = ":bundle",
+    spec_config = "config.yaml",
+    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )
 
 # Chunks and their JS list share bazel-bin, the root the generated config's

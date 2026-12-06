@@ -39,6 +39,8 @@ import (
 // Options is everything the proxy needs to run; none of it has a default.
 type Options struct {
 	TLSPassthroughTargets []string
+	FeatureGates          FeatureGates
+	GitHubAuthorTimeout   time.Duration
 	// IdleTimeout closes client connections and intercepted tunnels idle between requests.
 	IdleTimeout time.Duration
 	// ReadHeaderTimeout bounds header reads and the wait for the first byte inside CONNECT.
@@ -299,7 +301,7 @@ func (p *Proxy) forward(w http.ResponseWriter, req *http.Request, client *connec
 			return
 		}
 		defer stop()
-		p.relay(w, req.WithContext(ctx), v, result.pin, net.JoinHostPort(host, port))
+		p.relay(w, req.WithContext(ctx), v, result.pin, net.JoinHostPort(host, port), result.authorized)
 	}
 }
 
@@ -328,15 +330,7 @@ type replayedBody struct {
 
 // relay forwards an admitted request to the address the gate pinned for target, with the
 // credentials the decision substituted.
-func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.Allowed, pin upstream.Pin, target string) {
-	for _, rewrite := range admitted.Rewrites {
-		rewrite.Apply(req.Header)
-	}
-	if admitted.BodyRewrite != nil {
-		req.Body = io.NopCloser(bytes.NewReader(admitted.BodyRewrite.Content))
-		req.ContentLength = int64(len(admitted.BodyRewrite.Content))
-		req.TransferEncoding = nil
-	}
+func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.Allowed, pin upstream.Pin, target string, authorized func(known bool) bool) {
 	transport := p.upstreams.transport(upstreamKey{
 		target: strings.ToLower(target),
 		dialed: net.JoinHostPort(pin.Address.Unmap().String(), strconv.Itoa(pin.Port)),
@@ -345,9 +339,35 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 		// An upgrade (WebSocket) is HTTP/1.1 only.
 		attemptHTTP2: req.Header.Get("Upgrade") == "",
 	})
+	scoped := admitted.ProtocolRule != nil
+	if scoped {
+		if err := prepareProtocolRequest(req, admitted, transport, p.options.GitHubAuthorTimeout); err != nil {
+			deny(w, decision.ProtocolRuleForbidden)
+			return
+		}
+		if req.Context().Err() != nil || !authorized(false) {
+			deny(w, decision.Unavailable)
+			return
+		}
+	} else {
+		for _, rewrite := range admitted.Rewrites {
+			rewrite.Apply(req.Header)
+		}
+		if admitted.BodyRewrite != nil {
+			req.Body = io.NopCloser(bytes.NewReader(admitted.BodyRewrite.Content))
+			req.ContentLength = int64(len(admitted.BodyRewrite.Content))
+			req.TransferEncoding = nil
+		}
+	}
 	authority := req.URL.Host
 	(&httputil.ReverseProxy{
 		Rewrite: func(out *httputil.ProxyRequest) { out.Out.Host = "" },
+		ModifyResponse: func(resp *http.Response) error {
+			if scoped && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
+				return errors.New("protocol upstream redirects are not supported")
+			}
+			return nil
+		},
 		Transport: roundTripperFunc(func(out *http.Request) (*http.Response, error) {
 			if out.URL.Host != authority {
 				return nil, errors.New("authority changed after admission")

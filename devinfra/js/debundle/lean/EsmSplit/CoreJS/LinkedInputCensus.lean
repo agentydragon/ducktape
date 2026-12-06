@@ -2,6 +2,7 @@ import EsmSplit.CoreJS.FromESTree
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.OpaqueInput
 import EsmSplit.CoreJS.StableIntrinsicDescriptor
+import EsmSplit.CoreJS.StructuralRefusal
 import EsmSplit.ESTree.Decode
 import EsmSplit.ESTreeUnits
 
@@ -16,7 +17,22 @@ first concrete refusal stays available even if retaining the unit succeeds. -/
 structure CensusUnit where
   ordinal : Nat
   statement : Except String Stmt
-  concreteRefusal : Option String
+  concreteRefusal : Option CoreJS.LinkedBehavior.StructuralRefusal
+
+/-- Stable JSON tags for the actionable linked-lowering failures. -/
+def causeJson : CoreJS.LoweringRefusalCause → Json
+  | .unsupportedGlobal name =>
+    Json.mkObj [("kind", .str "unsupported_global"), ("name", .str name)]
+  | .unsupportedLinkedExpressionImport =>
+    Json.mkObj [("kind", .str "unsupported_linked_expression"), ("expression", .str "ImportExpression")]
+  | .unsupportedLinkedExpressionMeta =>
+    Json.mkObj [("kind", .str "unsupported_linked_expression"), ("expression", .str "MetaProperty")]
+
+/-- Serialize both the readable reason and its typed cause when one is known. -/
+def refusalJson (ordinal : Nat) (refusal : CoreJS.LinkedBehavior.StructuralRefusal) : Json :=
+  Json.mkObj
+    [("unit", Lean.toJson ordinal), ("reason", .str refusal.reason),
+      ("cause", refusal.loweringCause?.map causeJson |>.getD Json.null)]
 
 /-- The opaque fallback for a default export expression, which is not a statement. -/
 private def opaqueDefaultExpression (e : ESTree.Expr) : Except String Stmt := do
@@ -58,7 +74,7 @@ def censusUnits (source : ESTree.Program) (profile : HostProfile := .empty) :
       | .error why =>
         match retained with
         | .ok stmt => .ok stmt
-        | .error opaqueWhy => .error s!"{why}; opaque: {opaqueWhy}"
+        | .error opaqueWhy => .error s!"{why.reason}; opaque: {opaqueWhy}"
     let refusal :=
       match lowered with
       | .error why => some why
@@ -73,8 +89,7 @@ def concreteCensus (source : ESTree.Program) (profile : HostProfile) : Except St
   let mut refusals : Array Json := #[]
   for unit in units do
     if let some why := unit.concreteRefusal then
-      refusals :=
-        refusals.push (Json.mkObj [("unit", Lean.toJson unit.ordinal), ("reason", .str why)])
+      refusals := refusals.push (refusalJson unit.ordinal why)
   return Json.mkObj
       [("hostProfile", Lean.toJson profile.label), ("units", Lean.toJson units.size),
         ("lowering_refusals", .arr refusals)]

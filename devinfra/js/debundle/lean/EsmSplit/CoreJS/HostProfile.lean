@@ -231,9 +231,7 @@ theorem specialize_eq (p : HostPremises) (w : World) (h : p.Satisfied w) : p.spe
     cases he : p.refs.lookup ref with
     | none => simp [specialize, he]
     | some identity => simpa [specialize, he] using (h.2 ref identity he s).symm
-  cases w with
-  | mk σ init step observe read talk sealed hostTypeof =>
-    exact congr (congrArg (fun f g => World.mk σ init step f g talk sealed hostTypeof) typeObs) refObs
+  exact congr (congrArg (fun f g => {w with globalTypeof := f, hostRef := g}) typeObs) refObs
 
 end HostPremises
 

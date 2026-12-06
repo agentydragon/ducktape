@@ -8,19 +8,49 @@ namespace EsmSplit
 
 namespace PlacementError
 
-/-- Prefix a child error with a JSON path segment. -/
-def withSegment (segment : String) (result : Except String α) : Except String α :=
-  result.mapError fun why => segment ++ (if why.startsWith "." || why.startsWith "[" then "" else ": ") ++ why
+inductive Segment where
+  | field (name : String)
+  | index (position : Nat)
+  | key (name : String)
 
-def field (name : String) (result : Except String α) : Except String α := withSegment ("." ++ name) result
-def index (i : Nat) (result : Except String α) : Except String α := withSegment s!"[{i}]" result
-def key (name : String) (result : Except String α) : Except String α := withSegment s!"[{(Json.str name).compress}]" result
+private def Segment.render (root : Bool) : Segment → String
+  | .field name => if root then name else "." ++ name
+  | .index i => s!"[{i}]"
+  | .key name => s!"[{(Json.str name).compress}]"
 
-/-- Remove the leading field separator when displaying a path at the root. -/
-def display (why : String) : String := if why.startsWith "." then (why.drop 1).toString else why
+end PlacementError
 
-def required (j : Json) (name : String) : Except String Json :=
-  field name ((j.getObjVal? name).mapError fun _ => "missing required field")
+structure PlacementError where
+  message : String
+  path : List PlacementError.Segment := []
+
+namespace PlacementError
+
+def invalid (message : String) : Except PlacementError α := throw { message }
+
+def lift (result : Except String α) : Except PlacementError α := result.mapError fun message => { message }
+
+private def withSegment (segment : Segment) (result : Except PlacementError α) : Except PlacementError α :=
+  result.mapError fun error => { error with path := segment :: error.path }
+
+def field (name : String) (result : Except PlacementError α) : Except PlacementError α :=
+  withSegment (.field name) result
+
+def index (i : Nat) (result : Except PlacementError α) : Except PlacementError α :=
+  withSegment (.index i) result
+
+def key (name : String) (result : Except PlacementError α) : Except PlacementError α :=
+  withSegment (.key name) result
+
+def display (error : PlacementError) : String :=
+  match error.path with
+  | [] => error.message
+  | first :: rest => first.render true ++ String.join (rest.map (Segment.render false)) ++ ": " ++ error.message
+
+def required (j : Json) (name : String) : Except PlacementError Json :=
+  match j.getObjVal? name with
+  | .ok value => pure value
+  | .error _ => field name (invalid "missing required field")
 
 end PlacementError
 
@@ -37,53 +67,58 @@ structure ResolvedOwnership where
   units : Array ResolvedUnit
 
 /-- Decode the ownership fields. A caller must remove fields it consumes itself. -/
-def decodeResolvedOwnership (j : Json) : Except String ResolvedOwnership := do
-  let fields ← j.getObj?
+def decodeResolvedOwnership (j : Json) : Except PlacementError ResolvedOwnership := do
+  let fields ← PlacementError.lift j.getObj?
   for (name, _) in fields.toList do
     unless ["chunk_id", "source_sha256", "import_order", "units"].contains name do
-      key name (throw "unexpected resolved placement field")
+      key name (invalid "unexpected resolved placement field")
   let units ← field "units" do
-    let rows ← (← j.getObjVal? "units").getArr?
+    let rows ← PlacementError.lift (j.getObjVal? "units" >>= Json.getArr?)
     rows.mapIdxM fun i unit => index i do
-      let _ ← unit.getObj?
-      let ordinal ← field "ordinal" ((← required unit "ordinal").getNat?.mapError fun _ => "expected a natural number")
+      let _ ← PlacementError.lift unit.getObj?
+      let ordinal ← required unit "ordinal"
+      let ordinal ← field "ordinal" <|
+        PlacementError.lift (ordinal.getNat?.mapError fun _ => "expected a natural number")
       let owner ← required unit "owner"
       let owner ← if owner == .null then pure none else field "owner" do
-        some <$> (owner.getStr?.mapError fun _ => "expected a string or null")
+        some <$> PlacementError.lift (owner.getStr?.mapError fun _ => "expected a string or null")
       return { ordinal, owner }
-  let chunk ← field "chunk_id" ((← required j "chunk_id").getStr?.mapError fun _ => "expected a string")
+  let chunk ← required j "chunk_id"
+  let chunk ← field "chunk_id" <| PlacementError.lift (chunk.getStr?.mapError fun _ => "expected a string")
   let owners ← field "import_order" do
-    let rows ← (← j.getObjVal? "import_order").getArr?
-    rows.toList.zipIdx.mapM fun (owner, i) => index i (owner.getStr?.mapError fun _ => "expected a string")
+    let rows ← PlacementError.lift (j.getObjVal? "import_order" >>= Json.getArr?)
+    rows.toList.zipIdx.mapM fun (owner, i) =>
+      index i (PlacementError.lift (owner.getStr?.mapError fun _ => "expected a string"))
   return { chunk, owners, units }
 
 /-- Check ownership against the actual entry and source-unit census. -/
-def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String) (unitCount : Nat) : Except String Spec := do
+def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String) (unitCount : Nat) :
+    Except PlacementError Spec := do
   unless placement.chunk == chunk do
-    field "chunk_id" (throw "resolved placement chunk ID differs")
+    field "chunk_id" (invalid "resolved placement chunk ID differs")
   let owners := placement.owners
-  field "import_order" (validateModulePaths owners)
+  field "import_order" (PlacementError.lift (validateModulePaths owners))
   let order := owners.map (· ++ ".mjs")
   let names := entry :: order
-  validateModulePaths names
+  PlacementError.lift (validateModulePaths names)
   unless names.Nodup do
-    field "import_order" (throw "duplicate module in resolved placement")
+    field "import_order" (invalid "duplicate module in resolved placement")
   let mut groups : Std.HashMap String (List Selector) := {}
   unless placement.units.size == unitCount do
-    field "units" (throw "resolved placement unit count differs from source")
+    field "units" (invalid "resolved placement unit count differs from source")
   let allowed := Std.HashSet.ofList owners
   for (unit, i) in placement.units.zipIdx do
     unless unit.ordinal == i do
-      field "units" <| index i <| field "ordinal" <| throw "expected consecutive source-unit ordinals"
+      field "units" <| index i <| field "ordinal" <| invalid "expected consecutive source-unit ordinals"
     let dest ← match unit.owner with
       | none => pure entry
       | some owner => do
         unless allowed.contains owner do
-          field "units" <| index i <| field "owner" <| throw s!"resolved owner {owner} absent from import priority"
+          field "units" <| index i <| field "owner" <| invalid s!"resolved owner {owner} absent from import priority"
         pure (owner ++ ".mjs")
     groups := groups.insert dest (.stmt i :: groups.getD dest [])
   unless order.all groups.contains do
-    field "import_order" (throw "resolved import priority includes an owner with no units")
+    field "import_order" (invalid "resolved import priority includes an owner with no units")
   return { entry, modules := names.map fun name => (name, (groups.getD name []).reverse), order }
 
 /-- Read a selector-only ownership export. The linked checker decides actual evaluation order. -/

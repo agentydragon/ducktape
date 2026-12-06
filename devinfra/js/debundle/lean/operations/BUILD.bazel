@@ -2,6 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library")
 
 package(
     default_testonly = True,
@@ -11,11 +12,37 @@ package(
     ],
 )
 
+py_library(
+    name = "materialize",
+    testonly = False,
+    srcs = ["materialize.py"],
+)
+
+py_binary(
+    name = "materialize_bin",
+    testonly = False,
+    main_module = "devinfra.js.debundle.lean.operations.materialize",
+    deps = [":materialize"],
+)
+
+js_test(
+    name = "adjacent_exchange_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "adjacent_exchange_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
 js_test(
     name = "closure_test",
     data = [
         "fixtures/arrow_closure/entry.mjs",
         "fixtures/arrow_closure/operations.json",
+        "fixtures/deferred_capture/consumer.mjs",
+        "fixtures/deferred_capture/entry.mjs",
+        "fixtures/deferred_capture/operations.json",
         "fixtures/hoisted_function/entry.mjs",
         "fixtures/hoisted_function/operations.json",
         "fixtures/retained_function/consumer.mjs",
@@ -82,6 +109,13 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "dynamic_import_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "unresolved_dynamic_import_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "unresolved_dynamic_import_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -566,6 +600,17 @@ js_test(
 )
 
 js_test(
+    name = "binding_rename_witnesses_test",
+    data = [
+        "fixtures/binding_rename_witnesses/eval_after.mjs.txt",
+        "fixtures/binding_rename_witnesses/eval_before.mjs.txt",
+        "fixtures/binding_rename_witnesses/reflection_after.mjs.txt",
+        "fixtures/binding_rename_witnesses/reflection_before.mjs.txt",
+    ],
+    entry_point = "binding_rename_witnesses_test.mjs",
+)
+
+js_test(
     name = "keep_going_test",
     data = [
         "fixtures/keep_going/consumer.mjs",
@@ -743,6 +788,19 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "control_flow_move_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "module_control_flow_lowering_test",
+    data = [
+        "fixtures/module_control_flow/consumer.mjs",
+        "fixtures/module_control_flow/entry.mjs",
+        "fixtures/module_control_flow/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "module_control_flow_lowering_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 

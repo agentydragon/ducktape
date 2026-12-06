@@ -18,6 +18,7 @@ from agentplane.action_service.catalog import ActionGroup, Key
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.orchestration_v1.binding import LaunchPreset
 from agentplane.app.settings import Settings
+from agentplane.egress.settings import FeatureGates
 from agentplane.env.config import Executor, GuestResources
 from agentplane.eventblock.settings import EventBlockProfile
 from agentplane.identity.operator.settings import OperatorOidcSettings
@@ -66,6 +67,12 @@ class CentralSamplerProps:
     executor_initialize_timeout_seconds: int = settings.DEFAULT_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
     # None keeps the sampler's own reconnect budget default.
     executor_reconnect_timeout_seconds: int | None = None
+    provider_response_header_timeout_seconds: int | None = None
+    provider_idle_timeout_seconds: int | None = None
+    provider_retry_initial_backoff_seconds: int | None = None
+    provider_retry_max_backoff_seconds: int | None = None
+    provider_capacity_retry_window_seconds: int | None = None
+    provider_attempt_budget: int | None = None
     turn_timeout_seconds: int | None = None
     actions: settings.ActionsConfig | None = None
     context_source_writes: bool = False
@@ -90,6 +97,9 @@ class EgressProps:
     external_workload_namespaces: tuple[str, ...] = ()
     # Those of them holding standing workload registrations, whose SVIDs the proxy resolves.
     standing_workload_namespaces: tuple[str, ...] = ()
+
+    feature_gates: FeatureGates | None = None
+    github_author_timeout_seconds: int | None = None
 
     def __post_init__(self) -> None:
         if outside := set(self.standing_workload_namespaces) - set(self.external_workload_namespaces):

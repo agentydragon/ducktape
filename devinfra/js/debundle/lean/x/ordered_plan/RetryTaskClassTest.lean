@@ -36,7 +36,7 @@ private def observe (checked : DeferredClassCreation.Checked source files plan 0
   unless closed.vars.isEmpty do throw "RetryTask should have no outer lexical captures"
   unless fields.map Prod.fst == (["id", "fn", "error", "timestamp", "lastAttempt", "resolve", "reject", "signal"] : List PropertyKey) do
     throw "instance fields were not retained in source order"
-  let .unknown "ambient binding Math is reached" stopped := construct 32 (.obj cls) [] { state with region := 1 } |
+  let .unknown (.model "ambient binding Math is reached") stopped := construct 32 (.obj cls) [] { state with region := 1 } |
     throw "expected the first instance initializer to reach its ambient lookup"
   unless stopped.world.handed.isEmpty do throw "unexpected host handle"
 

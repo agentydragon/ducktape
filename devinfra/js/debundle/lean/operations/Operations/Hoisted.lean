@@ -83,25 +83,130 @@ private def describeUnits (source candidate : Program) (before after : List Link
   let order (p : Program) := ", ".intercalate (p.evalOrder.map moduleName)
   s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
 
+/-- A unit's module and zero-based position in one linked schedule. -/
+structure ScheduleLocation where
+  module : String
+  position : Option Nat
+  deriving Repr, BEq
+
+def ScheduleLocation.toJson (location : ScheduleLocation) : Lean.Json :=
+  Lean.Json.mkObj [
+    ("module", .str location.module),
+    ("position", location.position.map Lean.toJson |>.getD .null)]
+
+/-- One unit named by the schedule checker, with its locations before and after. -/
+structure ScheduleUnit where
+  id : Nat
+  source : ScheduleLocation
+  candidate : ScheduleLocation
+  deriving Repr, BEq
+
+def ScheduleUnit.toJson (unit : ScheduleUnit) : Lean.Json :=
+  Lean.Json.mkObj [
+    ("id", Lean.toJson unit.id),
+    ("source", unit.source.toJson),
+    ("candidate", unit.candidate.toJson)]
+
+/-- A linked-schedule obligation and the units it would move across. -/
+structure ScheduleFailure where
+  obligation : String
+  exactExchange : String
+  namedUnits : List ScheduleUnit
+  movedUnits : List ScheduleUnit
+  crossedUnits : List ScheduleUnit
+  regionWitness : Option RegionWitness := none
+  obligationCode : Option StructuralRefusalCode := none
+  deriving Repr, BEq
+
+private def regionWitnessToJson (witness : RegionWitness) : Lean.Json :=
+  Lean.Json.mkObj <|
+    [("unit", Lean.toJson witness.unit), ("region", Lean.toJson (witness.unit + 1))] ++
+    (witness.accessingUnit.map fun id => [("accessingUnit", Lean.toJson id)]).getD []
+
+def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
+  Lean.Json.mkObj <|
+    [("obligation", .str failure.obligation), ("exactExchange", .str failure.exactExchange),
+     ("namedUnits", .arr (failure.namedUnits.map ScheduleUnit.toJson |>.toArray)),
+     ("movedUnits", .arr (failure.movedUnits.map ScheduleUnit.toJson |>.toArray)),
+     ("crossedUnits", .arr (failure.crossedUnits.map ScheduleUnit.toJson |>.toArray))] ++
+    (failure.regionWitness.map fun witness => [("regionWitness", regionWitnessToJson witness)]).getD [] ++
+    (failure.obligationCode.map fun code => [("obligationCode", .str code.label)]).getD []
+
+/-- Build refusal diagnostics from one pass over each linked program and schedule. -/
+private def scheduleFailure (source candidate : Program) (before after : List LinkedUnit)
+    (ids : List Nat) (obligation exactExchange : String) (obligationCode : Option StructuralRefusalCode)
+    (regionWitness : Option RegionWitness) : ScheduleFailure := Id.run do
+  let positions (units : List LinkedUnit) : Std.HashMap Nat Nat :=
+    units.zipIdx.foldl (fun index (unit, position) => index.insert unit.id position) {}
+  let modules (program : Program) : Std.HashMap Nat String :=
+    program.modules.foldl (fun index module =>
+      module.body.foldl (fun index (id, _) => index.insert id module.name) index) {}
+  let sourcePositions := positions before
+  let candidatePositions := positions after
+  let sourceModules := modules source
+  let candidateModules := modules candidate
+  let unit (id : Nat) : ScheduleUnit := {
+    id,
+    source := {
+      module := (sourceModules[id]?).getD "no module",
+      position := sourcePositions[id]? },
+    candidate := {
+      module := (candidateModules[id]?).getD "no module",
+      position := candidatePositions[id]? } }
+  let namedUnits := ids.eraseDups.map unit
+  let scheduleIds := before.map (·.id)
+  let advances := scheduleIds.filter fun id =>
+    match sourcePositions[id]?, candidatePositions[id]? with
+    | some sourcePosition, some candidatePosition => candidatePosition < sourcePosition
+    | _, _ => false
+  let mut crossed := []
+  let mut minLaterAdvancer : Option Nat := none
+  for id in scheduleIds.reverse do
+    match sourcePositions[id]?, candidatePositions[id]? with
+    | some sourcePosition, some candidatePosition =>
+      if let some minCandidatePosition := minLaterAdvancer then
+        if minCandidatePosition < candidatePosition then crossed := id :: crossed
+      if candidatePosition < sourcePosition then
+        minLaterAdvancer := some <| match minLaterAdvancer with
+          | some position => min position candidatePosition
+          | none => candidatePosition
+    | _, _ => pure ()
+  return {
+    obligation, exactExchange, namedUnits,
+    movedUnits := advances.map unit,
+    crossedUnits := crossed.map unit,
+    regionWitness, obligationCode }
+
+/-- A schedule refusal preserves the checker's diagnostic evidence for the CLI. -/
+structure MoveRefusal where
+  reason : String
+  units : List Nat := []
+  scheduleFailure : Option ScheduleFailure := none
+
 /-- The first executable unit that runs ahead of a unit it followed in the
 source and that the linked pivot check has no arm for (`runsAhead`). The pivot
-proof relates normal completions only, so a unit run ahead must not throw: that
-would suppress output the source produces before an uncaught exception. This is
-only a fast pre-filter over the check's own predicates; the check proves each
-unit run ahead does not throw, or refuses the move. -/
+proof also admits an adjacent exchange if the earlier unit can be the pivot
+in the reverse direction. This filter only nominates pivots. The linked
+checker verifies the actual frames and completions. -/
 private def throwingAdvance? (promises : List HostPromise) (source candidate : List LinkedUnit) :
     Option Nat := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
+  let units := source.toArray
   let mut seen : Std.HashSet Nat := {}
   -- Every source unit before `done` has already run in the candidate.
   let mut done := 0
+  -- The second outstanding source position, for an adjacent exchange.
+  let mut next := 1
   for u in candidate do
     let i := position.getD u.id 0
     if done < i && !runsAhead promises u then
-      return some u.id
+      unless i == next && units[done]?.any (runsAhead promises) do return some u.id
     seen := seen.insert i
     while seen.contains done do
       done := done + 1
+    next := max next (done + 1)
+    while seen.contains next do
+      next := next + 1
   return none
 
 /-- What a move check established against the source, in every world that
@@ -129,7 +234,7 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
-    Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate) :=
+    Except MoveRefusal (Checked promises source candidate) :=
   -- Both checks compare the two linked heaps, whose closures carry their whole
   -- function bodies: compare them once.
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
@@ -141,12 +246,16 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
     let after := unitsOf pair.after.linked
     let exact := refusal.reason
     -- Names the units in each refusal's schedules (a diagnostic suffix only).
-    let located (ids : List Nat) (why : String) : ExactProjectedSwap.ExchangeRefusal :=
+    let located (ids : List Nat) (why obligation exactExchange : String)
+        (obligationCode : Option StructuralRefusalCode := none)
+        (regionWitness : Option RegionWitness := none) : MoveRefusal :=
       { reason := if ids.isEmpty then why else s!"{why} ({describeUnits source candidate before after ids})"
-        units := ids.eraseDups }
-    unless allowInitializerSwap do throw (located refusal.units exact)
+        units := ids.eraseDups
+        scheduleFailure := some (scheduleFailure source candidate before after ids obligation exactExchange obligationCode regionWitness) }
+    unless allowInitializerSwap do throw (located refusal.units exact exact exact)
     if let some id := throwingAdvance? promises before after then
-      throw (located (refusal.units ++ [id]) s!"{exact}; unit {id} may throw ahead of units it follows in the source")
+      let obligation := s!"unit {id} may throw ahead of units it follows in the source"
+      throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact)
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) with
     | .ok ⟨level, stops, _, ⟨equivalent, exports, throws, stopped⟩⟩ =>
@@ -158,7 +267,8 @@ def checkLinkedMoveNaming (promises : List HostPromise) {source candidate : Prog
           return ⟨.stops, exports, ⟨⟨normal, throws⟩, stopped h⟩⟩
         else
           return ⟨.endings, exports, ⟨normal, throws⟩⟩
-    | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}")
+    | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
+        (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot))
 
 def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :

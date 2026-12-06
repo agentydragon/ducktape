@@ -110,7 +110,7 @@ The named-call projection has no callable import at this callsite. Neither an
 empty may-read set nor current callback availability proves that future export
 cells are unobservable. Namespace calls and unresolved callable identities are
 also outside this partial projection. The shared source-access relation and its
-bounds are documented in <../../docs/inference.md#shared-lexical-access-summaries>.
+bounds are documented in <../docs/inference.md#shared-lexical-access-summaries>.
 
 The standalone flat spec for those two source files is:
 
@@ -155,7 +155,7 @@ defect independent of false author premises, distinct from the fixed direct
 named-import route in <../e2e/callbacks/availability/publication_order.rs>.
 
 The contract boundary and the separate false-author-premise control are in
-<../../docs/design.md#soundness-boundary-and-regressions>; follow-up ownership is
+<../docs/design.md#soundness-boundary-and-regressions>; follow-up ownership is
 <../TODO.md#cyclic-export-cell-observation-soundness>.
 
 Close those lanes with behavioral CLI refusals and unchanged frozen canonical

@@ -2314,8 +2314,8 @@ reconnect, queued but unsent commands, and deletion of a genuinely unused Sandbo
 
 **Deleting a Sandbox whose Runtime cannot return to seal** (e.g. a VM whose node-local state
 volume's node is gone) waits forever: [deletion](../environments/SPEC.md#deletion) seals a
-recorded, unsealed incarnation first. Today's only escape is removing the CR finalizer by hand.
-`SANDBOX_RECORD_DB`'s row store has none, so after its switch such a Sandbox stays undeletable until
+recorded, unsealed incarnation first. Removing the CR finalizer by hand was the only escape before
+the move; the row store (2026-12-05) has none, so such a Sandbox stays undeletable until
 this redesign; the operator chose that over an operator-only skip-seal delete or a manual database
 step (2026-12-05, card "Wait for quiescence redesign"). Motivating case: `systemd-vm-placement-c30fa03431`
 (deleted 2026-11-21) waited at "publishing the replacement incarnation before quiescing" because a
@@ -3872,7 +3872,7 @@ visibility PR.
 
 ### `SANDBOX_RECORD_DB` — move the durable Sandbox record into an Agentplane database
 
-**Decided (operator, 2026-12-04).** Shape: "We start with monolithic environment like we have
+**Landed 2026-12-05 (decided by the operator, 2026-12-04).** Shape: "We start with monolithic environment like we have
 today and we will go back to consider refactoring it once it no longer lives in Kubernetes CRs".
 Sequencing: "first move to DB, then consider granularity and such". The database record carries
 today's Sandbox record over as one row that EnvironmentService owns. Kubernetes keeps the Pods,
@@ -3895,15 +3895,18 @@ If registration shares a database with Identity, a reference could replace the S
 (`IDENTITY_CLAIMS_RETIRE`). Related: `KUBERNETES_DECOUPLING_DESIGN`.
 [Architecture review and Environment sketch](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
-**Remaining: retire the CR** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
+**The CR is retired** per [When a record leaves Kubernetes](service_and_storage_boundaries.md#what-the-review-can-change):
 
-Delete the Sandbox CRD from the cluster by hand: Flux orphaned it when the `agentplane-crds` Kustomization
-went. Do it once the deployed Environments image has no Sandbox informer (#22363). Nothing in the repository
-installs, reads or writes the CRD.
+#22366 deleted the Sandbox CRD with `agentplane-crds` and the Flux Kustomization, and the deployed
+Environments image had no Sandbox informer (#22363). Live staging now lists no kind in the
+`agentplane.allegedly.works` group (`kubectl api-resources --api-group=agentplane.allegedly.works`).
+The still-open direction above — an Environment kind in `crossplane-provider-agentplane` writing
+through EnvironmentService — remains with the provider.
 
 ### `ENVIRONMENT_RECORD_GRANULARITY` — reconsider the Environment record's granularity
 
-**Deferred until `SANDBOX_RECORD_DB` lands** (operator sequencing, 2026-12-04). Compare splitting
+**Unblocked: the record move it was deferred until landed 2026-12-05** (operator sequencing,
+2026-12-04: move first, then granularity). Compare splitting
 the registration, credential binding, runtime attachment and optional provisioning intent, using
 the managed Pod and local process traces in the
 [Environment sketch](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment).

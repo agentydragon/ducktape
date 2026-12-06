@@ -112,6 +112,7 @@ need the Array and Promise methods to honor it. -/
 inductive WellKnownSymbol where
   | iterator
   | asyncIterator
+  | replace
   | toStringTag
   | hasInstance
   | toPrimitive
@@ -120,12 +121,13 @@ inductive WellKnownSymbol where
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .toStringTag, .hasInstance, .toPrimitive, .dispose, .asyncDispose]
+  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
   | .hasInstance => "hasInstance"
   | .iterator => "iterator"
   | .asyncIterator => "asyncIterator"
+  | .replace => "replace"
   | .toStringTag => "toStringTag"
   | .toPrimitive => "toPrimitive"
   | .dispose => "dispose"
@@ -160,6 +162,7 @@ inductive PrivateOp where
 inductive Prim where
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
+  | valueTypeof
   | globalRef (binding : String)
   /-- `import.meta.<key>`, the same host read in every module (`HostRef.importMeta`). -/
   | importMeta (key : String)
@@ -193,6 +196,8 @@ inductive Prim where
   the world to start the load. The model runs no load or reaction job, so the Promise
   stays pending for the rest of the evaluated run. -/
   | dynamicImport (target : String)
+  /-- A relative literal request outside the supplied module tree stops modeling if reached. -/
+  | unresolvedImport (importer specifier : String)
   deriving DecidableEq, Repr
 
 /-- `normal` can be called and constructed, `methods and arrows only called, `classCtor` only constructed. -/

@@ -12,10 +12,6 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior (CheckedLink linkState)
 
-/-- Prefix of every answer the reference world declines with. -/
-def referencePrefix : String :=
-  "reference world: "
-
 /-- The global bindings the reference world answers, with the identities
 CoreJS gives those intrinsics (`hostMember`, `hostNamespaces`). -/
 def referenceIntrinsics : List (String × String) :=
@@ -33,28 +29,21 @@ another world; a stop the evaluator makes on its own happens in the browser too.
 def referenceWorld : World where
   σ := Unit
   init := ()
-  step := fun fn _ _ st => (.unknown s!"{referencePrefix}host function {fn}", st)
-  globalTypeof := fun name st => some (.unknown s!"{referencePrefix}typeof {name}", st)
+  step := fun fn _ _ st => (.unknown s!"host function {fn}", st)
+  globalTypeof := fun name st => some (.unknown s!"typeof {name}", st)
   hostRef := fun
     | .binding n, st => (referenceIntrinsics.lookup n).map fun identity => (.identity identity, st)
     | .property receiver key, st =>
       if receiver.startsWith "intrinsic." then some (.identity s!"{receiver}.{key}", st) else none
     | .importMeta _, _ => none
   talk := fun
-    | .host fn _ _ false, st => (.unknown s!"{referencePrefix}host function {fn}", st)
-    | .host fn _ _ true, st => (.unknown s!"{referencePrefix}host constructor {fn}", st)
-    | _, st => (.unknown s!"{referencePrefix}opaque code", st)
-
-/-- The evaluator's text for a host reference the world does not answer
-(`readHostRef`): the reference world declined it. -/
-def unansweredReference : String :=
-  "unsupported host reference "
+    | .host fn _ _ false, st => (.unknown s!"host function {fn}", st)
+    | .host fn _ _ true, st => (.unknown s!"host constructor {fn}", st)
+    | _, st => (.unknown "opaque code", st)
 
 inductive Stop where
-  /-- The evaluator reached code CoreJS does not define. -/
-  | model (why : String)
-  /-- The reference world declined a request. -/
-  | declined (what : String)
+  /-- The evaluator reached unsupported code or the reference world declined a request. -/
+  | unknown (reason : UnknownReason)
   /-- The unit exceeded the evaluation bound. -/
   | fuel
   /-- The unit modified an object the world seals (`World.sealed`). -/
@@ -87,12 +76,7 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) : Refere
       match runUnit referenceFuel env id stmt s with
       | .ok _ t => go t rest
       | .throw _ _ => .threw
-      | .unknown why _ =>
-        let stop :=
-          if why.startsWith referencePrefix then .declined s!"{why.drop referencePrefix.length}"
-          else if why.startsWith unansweredReference then .declined why
-          else .model why
-        .stopped stop id i
+      | .unknown reason _ => .stopped (.unknown reason) id i
       | .fuel => .stopped .fuel id i
       | .violated promise => .stopped (.violated promise) id i
   { ending := go (linkState referenceWorld [] link.ready) units.zipIdx, positions, units := units.length }
@@ -155,8 +139,11 @@ def ReferenceRun.toJson (run : ReferenceRun) (locate : Nat → Option (String ×
     | .budget => [("end", .str "budget")]
     | .stopped stop unit position =>
       let (cause, reason) : String × String := match stop with
-        | .model why => ("model", why)
-        | .declined what => ("reference-world", what)
+        | .unknown reason =>
+          let cause := match reason with
+            | .world _ | .unansweredHostRef _ => "reference-world"
+            | .model _ => "model"
+          (cause, reason.message)
         | .fuel => ("fuel", "the evaluation bound ran out")
         | .violated promise => ("promise-violated", promise)
       let place := match locate unit with

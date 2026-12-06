@@ -186,6 +186,11 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
     let some names :=
       keys.mapM PropertyKey.string? | unknown "symbol property keys cross the opaque host boundary"
     pure (.keys names)
+  | .numericArray o => do
+    pure (.numbers (← readNumericArray (← fromW o)))
+  | .setEntry receiver index => do
+    let entries ← readPrimitiveSet (← fromW receiver)
+    pure (.setEntry entries[index]?)
   | .call f this args => requestCall (fun run => run) call f this args
   | .construct f args => do
     pure (.value (← toW (← construct (← fromW f) (← args.mapM fromW))))
@@ -555,9 +560,11 @@ def hostCode : Nat := 0
 handed the receiver and the arguments. -/
 abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
-  if hostAnswers name this args then sync (hostCall name this args)
-  else do
-    opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
+  do
+    let state ← sync getState
+    if hostAnswers state name this args then sync (hostCall name this args)
+    else
+      opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
 
 /-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the
 arguments. -/
@@ -652,7 +659,7 @@ abbrev conversationStep {m : Type → Type} [Monad m] (sync : {α : Type} → M 
     do
       sync (throwVal (← sync (fromW v)))
   | .unknown why =>
-    sync (unknown why)
+    sync (worldUnknown why)
   | req =>
     let answer ← attemptRequest (request req)
     next (← sync (toldOf answer))
@@ -760,7 +767,7 @@ def evalExpr : Nat → Env → Expr → M W Val
     | .assignOp t op rhs => do
       let r ← evalTarget n env t
       let old ← getRef (callFn n) env r
-      let v ← lift (binop op old (← evalExpr n env rhs))
+      let v ← lift (binop op old (← evalExpr n env rhs) W.hostObject)
       putRef (callFn n) env r v
       pure v
     | .assignLogical t op rhs => do
@@ -828,7 +835,7 @@ def evalExpr : Nat → Env → Expr → M W Val
       lift (unop (← getState) op v)
     | .binary op a b => do
       let x ← evalExpr n env a
-      lift (binop op x (← evalExpr n env b))
+      lift (binop op x (← evalExpr n env b) W.hostObject)
     | .logical op a b => do
       let x ← evalExpr n env a
       if ← lift (shortCircuits op x) then

@@ -1,5 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("//devinfra/js/debundle/lean:executable_test.bzl", "test_runner")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
 js_library(
@@ -49,6 +49,19 @@ js_test(
 )
 
 test_runner(
+    name = "typed_arrays_test_runner",
+    src = "TypedArraysTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_typed_arrays"],
+)
+
+js_test(
+    name = "typed_arrays_differential_test",
+    data = [":typed_arrays_test_runner"],
+    entry_point = "typed_arrays_differential_test.mjs",
+    env = {"TYPED_ARRAYS_TEST": "$(rootpath :typed_arrays_test_runner)"},
+)
+
+test_runner(
     name = "array_constructor_test_runner",
     src = "ArrayConstructorTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
@@ -62,9 +75,57 @@ js_test(
 )
 
 test_runner(
+    name = "regexp_constructor_test_runner",
+    src = "RegExpConstructorTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "regexp_constructor_differential_test",
+    data = [":regexp_constructor_test_runner"],
+    entry_point = "regexp_constructor_differential_test.mjs",
+    env = {"REGEXP_CONSTRUCTOR_TEST": "$(rootpath :regexp_constructor_test_runner)"},
+)
+
+test_runner(
+    name = "regexp_word_replace_test_runner",
+    src = "RegExpWordReplaceTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "regexp_word_replace_differential_test",
+    data = [":regexp_word_replace_test_runner"],
+    entry_point = "regexp_word_replace_differential_test.mjs",
+    env = {"REGEXP_WORD_REPLACE_TEST": "$(rootpath :regexp_word_replace_test_runner)"},
+)
+
+test_runner(
+    name = "host_in_test_runner",
+    src = "HostInTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "host_in_differential_test",
+    data = [":host_in_test_runner"],
+    entry_point = "host_in_differential_test.mjs",
+    env = {"HOST_IN_TEST": "$(rootpath :host_in_test_runner)"},
+)
+
+executable_test(
+    name = "host_property_assignment_test",
+    src = "HostPropertyAssignmentTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+test_runner(
     name = "primitive_set_test_runner",
     src = "PrimitiveSetTest.lean",
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_set_methods",
+    ],
 )
 
 js_test(

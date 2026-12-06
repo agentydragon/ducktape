@@ -27,7 +27,8 @@ receiver and arguments, and ends as it did there. `world` in the output says whe
 recording, if they did, and `left` how many recorded calls the model did not make. A call of a host value that hands
 the world objects follows `"hostScripts"` (`hostLeft`: those it did not reach), and `"hostMembers"` lists the members of
 host values the world reads as host values, `"hostBindings"` the globals it reads as host values, and `"hostTypes"`
-what `typeof` gives for host values. A recording with
+what `typeof` gives for host values. `"hostInObjects"` classifies identities whose property presence can be observed;
+`"hostIn"` records the actual true or false result for each named string key, with missing pairs left unknown. A recording with
 `"iteratorSymbol": true` supplies the stable, effect-free observation of the ambient `Symbol.iterator`.
 `"symbolConstructor": true` supplies the stable, effect-free observation of the ambient `Symbol` intrinsic, and
 `"forRegistry"`/`"keyForRegistry": true` that of its unreplaced `for`/`keyFor` method.
@@ -88,6 +89,8 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .delete o k => .delete (v o) (v k)
   | .has k o => .has (v k) (v o)
   | .keys o => .keys (v o)
+  | .numericArray o => .numericArray (v o)
+  | .setEntry receiver index => .setEntry (v receiver) index
   | .call f this args => .call (v f) (v this) (args.map v)
   | .construct f args => .construct (v f) (args.map v)
   | .newObject proto => .newObject (proto.map v)
@@ -146,6 +149,8 @@ def Replay.told (told : Told) (st : Replay) : Request × Replay :=
       else (.unknown s!"model: own keys {repr keys}, expected {repr expected}", st)
     | [] => (.unknown "model: own keys have no Node expectation", st)
   | .threw v, _ :: rest => (.throw v, { st with talks := rest })
+  | .numbers _, _ => (.unknown "model: a numeric array snapshot has no Node expectation", st)
+  | .setEntry _, _ => (.unknown "model: a Set entry has no Node expectation", st)
   | _, [] => (.unknown "world: no conversation is under way", st)
 
 def samePrimitive : Primitive → Primitive → Bool
@@ -173,13 +178,16 @@ def showCall (fn : String) (this : Primitive) (args : List Primitive) : String :
 /-- The world a recording describes. A call that is not the next recorded one stops the replay and throws. -/
 def replay (calls : List Recorded) (scripts : Scripts := [])
     (refs : List (HostRef × String) := []) (hostScripts : List (String × Script) := [])
-    (hostTypes : List (String × String) := []) : World
+    (hostTypes : List (String × String) := []) (hostInObjects : List String := [])
+    (hostIn : List ((String × String) × Bool) := []) : World
     where
   σ := Replay
   init := { left := calls, scripts, hostScripts }
   talk := Replay.told
   hostTypeof name := hostTypes.lookup name
   hostRef ref st := (refs.lookup ref).map fun identity => (.identity identity, st)
+  hostInObject := hostInObjects.contains
+  hostIn name key st := (hostIn.lookup (name, key)).map fun present => (present, st)
   step fn this args st :=
     let stop (why : String) : HostResult × Replay :=
       (.throw (.str "world: not the recorded call"),
@@ -265,6 +273,7 @@ def wval (j : Json) : Except String WVal :=
 
 def primName : String → Except String Prim
   | "log" => pure .log
+  | "valueTypeof" => pure .valueTypeof
   | "defineProperty" => pure .defineProperty
   | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
   | "create" => pure .create
@@ -359,6 +368,24 @@ def hostTypes (j : Json) : Except String (List (String × String)) :=
         match (← t.getArr?).toList with
         | [.str name, .str type] => pure (name, type)
         | _ => throw s!"not a host type: {t.compress}"
+  | .error _ => pure []
+
+/-- `"hostInObjects": [name, …]` classifies host identities whose `in` may be observed. -/
+def hostInObjects (j : Json) : Except String (List String) :=
+  match j.getObjVal? "hostInObjects" with
+  | .ok all => do
+    (← all.getArr?).toList.mapM Json.getStr?
+  | .error _ => pure []
+
+/-- `"hostIn": [[receiver, key, present], …]` records actual property presence, including absence. -/
+def hostIn (j : Json) : Except String (List ((String × String) × Bool)) :=
+  match j.getObjVal? "hostIn" with
+  | .ok all => do
+    (← all.getArr?).toList.mapM fun item => do
+      match (← item.getArr?).toList with
+      | [receiver, key, present] =>
+        pure ((← receiver.getStr?, ← key.getStr?), ← present.getBool?)
+      | _ => throw s!"not a host in observation: {item.compress}"
   | .error _ => pure []
 
 /-- The recording that comes with a program, if one does. -/
@@ -494,7 +521,10 @@ def showState {W : World} (s : State W) : String :=
 with identity `i`. `state` is a hash of `showState`. -/
 def report {calls : List Recorded} {scripts : Scripts} {refs : List (HostRef × String)}
     {hostScripts : List (String × Script)} {hostTypes : List (String × String)}
-    (order : List String) (s : State (replay calls scripts refs hostScripts hostTypes)) (ending detail : String) :
+    {hostInObjects : List String} {hostIn : List ((String × String) × Bool)}
+    (order : List String)
+    (s : State (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn))
+    (ending detail : String) :
     String :=
   (Json.mkObj
       [("out", Json.arr (s.out.map Json.str)), ("end", ending), ("detail", detail),
@@ -510,15 +540,15 @@ def runLine (fuel : Nat) (line : String)
       let scripts ← Decode.scripts j
       pure
         (← decode j scripts, ← Decode.world j, scripts, ← Decode.hostRefs j, ← Decode.hostScripts j,
-          ← Decode.hostTypes j) with
+          ← Decode.hostTypes j, ← Decode.hostInObjects j, ← Decode.hostIn j) with
   | .error msg => report [] (initialState (replay [] []) 0 []) "malformed" msg
-  | .ok (program, calls, scripts, refs, hostScripts, hostTypes) =>
+  | .ok (program, calls, scripts, refs, hostScripts, hostTypes, hostInObjects, hostIn) =>
     let order := program.evalOrder
-    let recorded := replay calls scripts refs hostScripts hostTypes
+    let recorded := replay calls scripts refs hostScripts hostTypes hostInObjects hostIn
     match runProgram recorded [] fuel program with
     | .ok () s => report order s "normal" ""
     | .throw v s => report order s "throw" (describe s v)
-    | .unknown why s => report order s "unknown" why
+    | .unknown why s => report order s "unknown" why.message
     | .fuel => report order (initialState recorded 0 []) "fuel" ""
     | .violated promise => report order (initialState recorded 0 []) "violated" promise
 

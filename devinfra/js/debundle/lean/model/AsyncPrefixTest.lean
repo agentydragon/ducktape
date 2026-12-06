@@ -54,12 +54,12 @@ def main : IO Unit := do
     unknown "await continuation is not implemented"
   let .ok trace entered :=
     newCell ⟨some (.str ""), true⟩ state | throw (IO.userError "trace allocation failed")
-  let .unknown "await continuation is not implemented" interrupted :=
+  let .unknown (.model "await continuation is not implemented") interrupted :=
     AsyncPrefix.invoke objectProto awaitCut 32
       entered | throw (IO.userError "unsupported suspension was settled")
   unless (interrupted.cellAt trace).map (fun (b : Binding) => b.value) == some (some (.str "s")) do
     throw (IO.userError "the prefix effect was discarded")
-  let .unknown "async object resolution requires thenable semantics" _ :=
+  let .unknown (.model "async object resolution requires thenable semantics") _ :=
     AsyncPrefix.invoke objectProto (fun _ => pure (.obj objectProto)) 32
       state | throw (IO.userError "unsupported object resolution was settled")
   IO.println observed.compress

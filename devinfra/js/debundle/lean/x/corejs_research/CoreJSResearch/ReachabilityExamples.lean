@@ -186,12 +186,12 @@ theorem tdz_read_caught :
 theorem forged_handle :
     perform (callFn 0) (construct 0) 0 [some external] (.initVar 0 (.handle 0))
         (bindingState none true) =
-      .unknown "the world names an object it was not handed" (bindingState none true) :=
+      .unknown (.model "the world names an object it was not handed") (bindingState none true) :=
   rfl
 
 theorem missing_binding :
     perform (callFn 0) (construct 0) 0 [some external] (.readVar 1) (bindingState none true) =
-      .unknown "the world names a binding the code was not handed" (bindingState none true) :=
+      .unknown (.model "the world names a binding the code was not handed") (bindingState none true) :=
   rfl
 
 private def keysObject : Obj :=
@@ -236,7 +236,7 @@ private def aliasState (initialized : Bool) : State readOnceWorld where
 theorem forged_existing_object :
     perform (callFn 0) (construct 0) 0 [some external, some ⟨0, 1⟩] (.initVar 1 (.handle 0))
         (aliasState false) =
-      .unknown "the world names an object it was not handed" (aliasState false) :=
+      .unknown (.model "the world names an object it was not handed") (aliasState false) :=
   rfl
 
 private def outside (node : HeapNode) : Prop :=

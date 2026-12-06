@@ -3,6 +3,7 @@ package resolution
 
 import (
 	"fmt"
+	"slices"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
@@ -23,14 +24,14 @@ type PolicySet[R any] struct {
 
 // Catalog caches parsed sets for one rule type. The owner synchronizes access.
 type Catalog[R any] struct {
-	ruleType string
-	parse    func(policyapi.Rule) (R, error)
-	sets     map[string]PolicySet[R]
-	refused  map[string]Refusal
+	ruleTypes []string
+	parse     func(policyapi.Rule) (R, error)
+	sets      map[string]PolicySet[R]
+	refused   map[string]Refusal
 }
 
-func New[R any](ruleType string, parse func(policyapi.Rule) (R, error)) *Catalog[R] {
-	return &Catalog[R]{ruleType: ruleType, parse: parse, sets: map[string]PolicySet[R]{}, refused: map[string]Refusal{}}
+func New[R any](ruleType string, parse func(policyapi.Rule) (R, error), extraTypes ...string) *Catalog[R] {
+	return &Catalog[R]{ruleTypes: append([]string{ruleType}, extraTypes...), parse: parse, sets: map[string]PolicySet[R]{}, refused: map[string]Refusal{}}
 }
 
 // ParsedSet holds a parsed set or the error that prevents it from contributing rules.
@@ -43,7 +44,7 @@ type ParsedSet[R any] struct {
 func (c *Catalog[R]) Parse(set *policyapi.PolicySet) ParsedSet[R] {
 	parsed := PolicySet[R]{Name: set.Name, Generation: set.Generation}
 	for number, raw := range set.Spec.Rules {
-		if raw.Type != c.ruleType {
+		if !slices.Contains(c.ruleTypes, raw.Type) {
 			continue
 		}
 		rule, err := c.parse(raw)

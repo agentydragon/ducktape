@@ -4,6 +4,29 @@ open CoreJS
 
 private def ctor : Val := .host "intrinsic.Array"
 
+private def prototypeWorld (identity : String) : World :=
+  { World.probe with
+    hostRef := fun
+      | .binding "Array", state => some (.identity "intrinsic.Array", state)
+      | .property "intrinsic.Array" "prototype", state => some (.identity identity, state)
+      | .property "intrinsic.Array" "isArray", state => some (.identity "intrinsic.Array.isArray", state)
+      | _, _ => none }
+
+private def proxyWorld : World :=
+  let base := prototypeWorld "intrinsic.Array.prototype"
+  { base with
+    talk := fun
+      | .host "intrinsic.Array.isArray" (.host "intrinsic.Array") [.host "array proxy"] false, state =>
+        (.done (.prim (.bool true)), state)
+      | .host "intrinsic.Array.isArray" (.host "intrinsic.Array") [.host "object proxy"] false, state =>
+        (.done (.prim (.bool false)), state)
+      | .host "intrinsic.Array.isArray" (.host "intrinsic.Array") [.host "revoked proxy"] false, state =>
+        (.throw (.error .type "revoked proxy"), state)
+      | told, state => base.talk told state }
+
+private def arrayBrandCall (args : List Expr) : Expr :=
+  .callMethod (.prim (.globalRef "Array") []) (.str "isArray") args
+
 private def ownData (o : Obj) (key : String) (value : Val) : Bool :=
   match o.props.lookup (.str key) with
   | some (.data v true true true) => v == value
@@ -57,11 +80,81 @@ private def scenario : M World.probe (List Bool) := do
       ← rangeError (callFn 30 ctor .undef [.num (-1)]),
       ← rangeError (construct 30 ctor [.num 4294967296])]
 
-def main : IO Unit := do
-  let s := { initialState World.probe 1 [] with region := 1 }
-  match scenario s with
+private def observedPrototypeScenario : M (prototypeWorld "intrinsic.Array.prototype") (List Bool) := do
+  let call := callFn 30
+  let eval := evalExpr 30 ⟨[], .undef, none⟩
+  let prototype := Expr.get (.prim (.globalRef "Array") []) (.str "prototype")
+  let proto ← eval prototype
+  let .obj a := proto | throwErr .type "Array.prototype is not a modeled object"
+  let xs ← eval (.arr [.num 5, .num 6])
+  let actual ← prim call .getPrototypeOf [xs]
+  let brand ← eval (arrayBrandCall [prototype])
+  let method ← getProp call proto (.str "at")
+  let inherited ← getProp call xs (.str "at")
+  let replacement ← eval <|
+    .func (.mk (.fixed "replacement") .normal false ["index"]
+      [.ret (.binary .add (.get .this (.var "index")) (.num 100))])
+  setProp call proto (.str "at") replacement
+  let reread ← eval prototype
+  let current ← getProp call reread (.str "at")
+  let currentInherited ← getProp call xs (.str "at")
+  let result ← call currentInherited xs [.num 0]
+  let methodDescriptor := (← getObj a).props.lookup (.str "at")
+  setProp call proto (.str "4294967295") (.num 1)
+  let named ← getProp call proto (.str "4294967295")
+  let protoLength ← getProp call proto (.str "length")
+  let xsLength ← getProp call xs (.str "length")
+  discard (deleteProp proto (.str "at"))
+  let deleted ← getProp call xs (.str "at")
+  pure [proto == actual, brand == .bool true, method == .host "Array.prototype.at" && method == inherited,
+    current == replacement, currentInherited == replacement, result == .num 105,
+    methodDescriptor matches some (.data _ true false true),
+    named == .num 1, protoLength == .num 0, xsLength == .num 2, deleted == .undef]
+
+private def checkPrototypeRefusals : IO Unit := do
+  let ref := HostRef.property "intrinsic.Array" "prototype"
+  let wrongWorld := prototypeWorld "another.prototype"
+  match getProp (callFn 30) ctor (.str "prototype") (initialState World.probe 1 []) with
+  | .unknown (.unansweredHostRef actual) _ =>
+    unless actual = ref do throw (IO.userError s!"unexpected missing host reference {repr actual}")
+  | _ => throw (IO.userError "a missing Array.prototype observation was accepted")
+  match getProp (callFn 30) ctor (.str "prototype") (initialState wrongWorld 1 []) with
+  | .unknown (.model "ambient Array.prototype has an unsupported identity") _ => pure ()
+  | _ => throw (IO.userError "a different Array.prototype identity was accepted")
+
+private def arrayBrandScenario : M proxyWorld (List Bool) := do
+  let brand := fun args => evalExpr 30 ⟨[], .undef, none⟩ (arrayBrandCall args)
+  let array := Expr.arr [.num 1]
+  let arrayLike := Expr.obj [.init (.str "length") (.num 1)]
+  let inheritsArray := Expr.prim .create [array]
+  let cases : List (List Expr × Bool) := [([array], true), ([array, .host "unused"], true),
+    ([arrayLike], false), ([inheritsArray], false), ([.null], false), ([], false),
+    ([.host "array proxy"], true), ([.host "object proxy"], false)]
+  let booleans ← cases.mapM fun (args, expected) => do
+    return (← brand args) == .bool expected
+  let revoked ← attempt (brand [.host "revoked proxy"])
+  return booleans ++ [revoked matches .error (.error .type _)]
+
+private def checkUnresolvedArrayBrand : IO Unit := do
+  let world := prototypeWorld "intrinsic.Array.prototype"
+  let call := arrayBrandCall [.host "unclassified proxy"]
+  match evalExpr 30 ⟨[], .undef, none⟩ call (initialState world 1 []) with
+  | .unknown (.world "host function intrinsic.Array.isArray is called") _ => pure ()
+  | _ => throw (IO.userError "an opaque Array.isArray argument must be answered by its world")
+
+private def printScenario {w : World} (run : M w (List Bool)) : IO Unit := do
+  let s := { initialState w 1 [] with region := 1 }
+  match run s with
   | .ok values _ => IO.println (String.intercalate "\n" (values.map toString))
   | .throw _ _ => throw (IO.userError "scenario unexpectedly threw")
-  | .unknown why _ => throw (IO.userError why)
+  | .unknown why _ => throw (IO.userError why.message)
   | .fuel => throw (IO.userError "scenario exhausted fuel")
   | .violated promise => throw (IO.userError s!"scenario violated {promise}")
+
+
+def main : IO Unit := do
+  checkPrototypeRefusals
+  checkUnresolvedArrayBrand
+  printScenario scenario
+  printScenario observedPrototypeScenario
+  printScenario arrayBrandScenario

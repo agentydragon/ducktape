@@ -176,30 +176,9 @@ def Property.plain : Property → Bool
 def Desc.plain (d : Desc) : Bool :=
   d.value.all Val.plain && d.get.all Val.plain && d.set.all Val.plain
 
-theorem sameValue_ok {a b : Val} (ha : a.plain = true) (hb : b.plain = true) :
-    ∃ r, sameValue a b = .ok r := by
-  cases a <;> cases b <;> simp_all [Val.plain, sameValue, strictEq, pure, Except.pure]
-
-private theorem differs_ok {wanted : Option Val} {have_ : Val} (hw : wanted.all Val.plain = true)
-    (hh : have_.plain = true) :
-    ∃ b, (match wanted with
-      | some v => (!·) <$> sameValue v have_
-      | none => pure false : Except Abort Bool) = .ok b := by
-  cases wanted with
-  | none => exact ⟨false, rfl⟩
-  | some v =>
-    simp only [Option.all_some] at hw
-    obtain ⟨r, hr⟩ := sameValue_ok hw hh
-    exact ⟨!r, by simp [hr, Functor.map, Except.map]⟩
-
 /-- A definition that gives a configurable, plain property. -/
 def DescOk (r : Except Abort (Option Property)) : Prop :=
   ∃ p, r = .ok (some p) ∧ p.configurable = true ∧ p.plain = true
-
-private theorem DescOk.after {x : Except Abort Bool} (hx : ∃ b, x = .ok b)
-    {r : Except Abort (Option Property)} (h : DescOk r) : DescOk (x >>= fun _ => r) := by
-  obtain ⟨b, rfl⟩ := hx
-  exact h
 
 private theorem DescOk.some {p : Property} (h : p.configurable = true) (hp : p.plain = true) :
     DescOk (pure (some p)) :=
@@ -231,12 +210,12 @@ theorem applyDesc_ok {cur : Option Property}
       subst conf
       unfold applyDesc
       simp only [Property.configurable, Bool.not_true, Bool.false_and, Bool.false_eq_true,
-        ↓reduceIte, hd, Option.getD_some]
+        Bool.true_or, ↓reduceIte, hd, Option.getD_some]
       split
       · exact DescOk.some (by simp [Property.configurable])
           (by simp [Property.plain, getD_plain hg undef, getD_plain hs undef])
-      · exact DescOk.after (differs_ok hv pl)
-          (DescOk.some (by simp [Property.configurable]) (by simp [Property.plain, getD_plain hv pl]))
+      · exact DescOk.some (by simp [Property.configurable])
+          (by simp [Property.plain, getD_plain hv pl])
     | accessor g st e c =>
       simp only [Property.configurable] at conf
       simp only [Property.plain, Bool.and_eq_true] at pl
@@ -246,9 +225,8 @@ theorem applyDesc_ok {cur : Option Property}
         ↓reduceIte, hd, Option.getD_some]
       split
       · exact DescOk.some (by simp [Property.configurable]) (by simp [Property.plain, getD_plain hv undef])
-      · exact DescOk.after (differs_ok hg pl.1) (DescOk.after (differs_ok hs pl.2)
-          (DescOk.some (by simp [Property.configurable])
-            (by simp [Property.plain, getD_plain hg pl.1, getD_plain hs pl.2])))
+      · exact DescOk.some (by simp [Property.configurable])
+          (by simp [Property.plain, getD_plain hg pl.1, getD_plain hs pl.2])
     | named key w e c =>
       simp only [Property.configurable] at conf
       subst conf

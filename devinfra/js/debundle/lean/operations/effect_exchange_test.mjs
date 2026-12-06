@@ -89,15 +89,21 @@ test("move declarations ahead of the prologue that only unreachable hoisted func
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), observersOriginal);
 });
 
-function rejectMove(input, units, reason) {
+function rejectMove(input, units, reason, extraFiles = {}, importOrder) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "effect-refusal-"));
   const source = path.join(root, "entry.mjs");
   const log = path.join(root, "operations.json");
   const out = path.join(root, "out");
   writeFileSync(source, input);
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  assert.match(move(source, log, out, 1).reason, reason);
+  for (const [file, contents] of Object.entries(extraFiles)) writeFileSync(path.join(root, file), contents);
+  writeFileSync(
+    log,
+    JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units, ...(importOrder ? { importOrder } : {}) }])
+  );
+  const verdict = move(source, log, out, 1);
+  assert.match(verdict.reason, reason);
   assert.equal(existsSync(out), false);
+  return verdict;
 }
 
 test("refuse an initializer that reads a cell an earlier effect writes", () => {
@@ -162,6 +168,30 @@ test("refuse to initialize a binding whose hoisted observers a crossed unit hand
     [1],
     /the linked state already exposes the region of unit 1: the moved window reaches/
   );
+});
+
+test("report the direct schedule obligation and the units it would move across", () => {
+  const verdict = rejectMove(
+    'import "./empty.mjs"; function peek() { return table; } console.log(peek()); const table = 2; export { table };',
+    [3],
+    /the linked state already exposes the region of unit 3/,
+    { "empty.mjs": "" },
+    ["entry.mjs"]
+  );
+  assert.equal(verdict.refusal.primaryCause, "direct");
+  const { obligation, namedUnits, movedUnits, crossedUnits, regionWitness } = verdict.refusal.scheduleFailure;
+  assert.match(obligation, /the linked state already exposes the region of unit 3/);
+  assert.ok(namedUnits.length > 0, JSON.stringify(verdict.refusal.scheduleFailure));
+  assert.ok(movedUnits.length > 0, JSON.stringify(verdict.refusal.scheduleFailure));
+  assert.ok(crossedUnits.length > 0, JSON.stringify(verdict.refusal.scheduleFailure));
+  assert.equal(regionWitness.unit, 3);
+  assert.equal(regionWitness.region, 4);
+  assert.ok(movedUnits.every(({ source, candidate }) => source.position > candidate.position));
+  assert.ok(crossedUnits.every(({ source, candidate }) => source.position < candidate.position));
+  for (const { source, candidate } of namedUnits) {
+    assert.equal(Number.isInteger(source.position), true);
+    assert.equal(Number.isInteger(candidate.position), true);
+  }
 });
 
 test("refuse to run ahead a class whose static field reads a binding", () => {

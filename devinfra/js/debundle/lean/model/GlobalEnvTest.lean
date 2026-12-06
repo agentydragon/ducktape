@@ -75,7 +75,7 @@ def main : IO Unit := do
   | .throw _ _ =>
     throw (IO.userError "scenario unexpectedly threw")
   | .unknown why _ =>
-    throw (IO.userError why)
+    throw (IO.userError why.message)
   | .fuel =>
     throw (IO.userError "scenario exhausted fuel")
   | .violated promise =>

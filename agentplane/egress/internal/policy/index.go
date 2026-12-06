@@ -51,7 +51,7 @@ type Index struct {
 // kinds fails to list or watch.
 func NewIndex() *Index {
 	return &Index{
-		Rules:             reader.NewIndex(resources.EgressRuleType, resources.ParseRule),
+		Rules:             reader.NewIndex(resources.EgressRuleType, resources.ParseRule, resources.GitSmartHTTPRuleType, resources.GitHubAPIRuleType),
 		Health:            watchhealth.New(),
 		credentials:       map[string]resources.Credential{},
 		credentialChanged: make(chan struct{}),

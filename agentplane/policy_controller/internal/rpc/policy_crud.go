@@ -5,6 +5,8 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -365,6 +367,9 @@ func validateRules(rules []policyapi.Rule) error {
 			valid = rule.Role != nil && rule.Role.Name != "" && (rule.Role.Kind == "Role" || rule.Role.Kind == "ClusterRole") && len(rule.Namespaces) != 0 && !slices.Contains(rule.Namespaces, "")
 		case "kubernetes_cluster_role_binding":
 			valid = rule.ClusterRole != ""
+		case resources.GitSmartHTTPRuleType, resources.GitHubAPIRuleType:
+			_, err := resources.ParseRule(rule)
+			valid = err == nil
 		case "egress":
 			valid = len(rule.Hosts) > 0 && len(rule.Hosts) <= 256 && !slices.Contains(rule.Hosts, "") &&
 				(!slices.Contains(rule.Hosts, "*") || (!rule.ClusterInternal && rule.CredentialRef == nil))
@@ -387,6 +392,10 @@ func validateRules(rules []policyapi.Rule) error {
 					valid = valid && target.Sandbox.Name != "" && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
 				}
 			}
+		}
+		if rule.GitSmartHTTP != nil && rule.Type != resources.GitSmartHTTPRuleType ||
+			rule.GitHubAPI != nil && rule.Type != resources.GitHubAPIRuleType {
+			valid = false
 		}
 		if !valid {
 			return status.Errorf(codes.InvalidArgument, "invalid %q policy rule", rule.Type)

@@ -15,7 +15,12 @@ private theorem hostInvoke_lift (opaqueBody : Nat → List (Option Addr) → Tol
     hostInvoke TurnM.lift (fun code cells told => TurnM.lift (opaqueBody code cells told)) name this args =
       TurnM.lift (hostInvoke (fun run => run) opaqueBody name this args) := by
   unfold hostInvoke
-  split <;> simp only [TurnM.lift_bind]
+  simp only [TurnM.lift_bind]
+  congr 1
+  funext state
+  split
+  · rfl
+  · simp only [TurnM.lift_bind]
 
 private theorem dispatchCall_lift (localBody : Func → Env → Val → List Val → M W Val)
     (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (callee this : Val) (args : List Val) :

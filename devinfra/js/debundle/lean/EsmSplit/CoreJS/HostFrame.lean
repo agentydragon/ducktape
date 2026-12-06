@@ -4,8 +4,9 @@ import EsmSplit.CoreJS.Request.Allocation
 /-!
 # Reachability frames for host calls and global observations
 
-These operations take the world's actual next private state. The model passes no object handles to a host call,
-and host results and ambient references carry no heap pointers.
+These operations use the world's actual next private state. Ordinary ambient
+observations return host values. Represented host properties may return values
+through the existing table of handed objects.
 -/
 
 namespace CoreJS
@@ -30,7 +31,7 @@ theorem reachFrame_fromWorld (r R cells A) (result : HostResult) :
 decoder runs on the actual state returned by that observation. -/
 private theorem reachFrame_hostObservation (r R cells A) {γ : Type}
     (observe : W.σ → Option (γ × W.σ)) (decode : γ → M W Val)
-    (hdecode : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value)) (missing : String)
+    (hdecode : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value)) (missing : UnknownReason)
     (m : M W Val)
     (evaluates :
       ∀ s,
@@ -126,7 +127,17 @@ theorem reachFrame_constructArray {r R cells A} (root : A (.obj arrayProto))
         ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s,
           fun _ hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
 
-private theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
+private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj regexpProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr)) (args : List Val) :
+    ReachFrame G r R cells A (SafeVal A) (constructRegExp args : M W Val) := by
+  unfold constructRegExp
+  split <;> try exact reachFrame_unknown r R cells A _ _
+  apply (allocate _ ?_).bind
+  · exact fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  · simpa [regexpObject, Obj.nodes, Property.nodes, Val.nodes] using regexpRoot
+
+theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (fun _ => True) (readPrimitiveSet receiver : M W (List Primitive)) := by
   cases receiver <;> simp only [readPrimitiveSet]
@@ -156,54 +167,121 @@ private theorem reachFrame_readPrimitiveMap {r R cells A} (away : Away r R A)
       | exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
+private theorem reachFrame_regexpWordReplace {r R cells A} (away : Away r R A)
+    (root : A (.obj regexpProto)) (receiver search replacement : Val) (safe : SafeVal A search) :
+    ReachFrame G r R cells A (SafeVal A) (regexpWordReplace receiver search replacement : M W Val) := by
+  cases search <;> simp only [regexpWordReplace] <;> try exact reachFrame_unknown r R cells A _ _
+  cases receiver <;> try exact reachFrame_unknown r R cells A _ _
+  cases replacement <;> try exact reachFrame_unknown r R cells A _ _
+  apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+  intro obj _
+  apply (reachFrame_getObj away root).bind
+  intro proto _
+  split
+  · exact (reachFrame_writeObj away _ (safeVal_obj.1 safe) id (fun _ _ h => Or.inl h)).bind
+      fun _ _ => reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  · exact reachFrame_unknown r R cells A _ _
+
+private theorem reachFrame_arrayIsArray {r R cells A} (away : Away r R A) (argument : Val)
+    (safe : SafeVal A argument) :
+    ReachFrame G r R cells A (SafeVal A) (arrayIsArray argument : M W Val) := by
+  cases argument <;> simp only [arrayIsArray]
+  case obj a =>
+    exact (reachFrame_getObj away (safeVal_obj.1 safe)).bind fun o _ =>
+      reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  case host => exact reachFrame_unknown r R cells A _ _
+  all_goals exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+
+private theorem reachFrame_setAdd {r R cells A} (away : Away r R A) (receiver value : Val)
+    (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (setAdd receiver value : M W Val) := by
+  cases receiver <;> simp only [setAdd]
+  case obj address =>
+    apply (reachFrame_readPrimitiveSet away (.obj address) safe).bind
+    intro entries _
+    split
+    · rename_i key _
+      split
+      · exact reachFrame_pure r R cells A _ safe
+      · exact (reachFrame_writeObj away address (safeVal_obj.1 safe)
+          (fun o => {o with setData := some (entries ++ [canonicalCollectionKey key])})
+          (fun _ _ edge => Or.inl edge)).bind
+          fun _ _ => reachFrame_pure r R cells A _ safe
+    · exact reachFrame_unknown r R cells A _ _
+  case host => exact reachFrame_unknown r R cells A _ _
+  all_goals exact reachFrame_typeError _
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (arrayRoot : A (.obj arrayProto)) (away : Away r R A) (safeThis : SafeVal A this)
+    (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
+    (away : Away r R A) (safeThis : SafeVal A this)
     (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
   unfold hostCall
-  split
-  · exact
+  by_cases isThrowTypeError : name == "%ThrowTypeError%"
+  · rw [ite_eq_left isThrowTypeError]
+    exact
       ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ =>
         ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
-  split
-  · unfold symbolCreate
+  · rw [ite_eq_right isThrowTypeError]
     split
-    · exact reachFrame_allocSymbol outside
-    · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
-        reachFrame_allocSymbol outside
-  split
-  · exact reachFrame_symbolFor r R cells A _
-  split
-  · exact reachFrame_symbolKeyFor r R cells A _
-  split
-  · exact reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) args safe
-  split
-  · apply (reachFrame_readPrimitiveSet away this safeThis).bind
-    intro entries _
-    split
-    · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-    · exact reachFrame_unknown r R cells A _ _
-  split
-  · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
-      reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-  split
-  · unfold mapGet
-    apply (reachFrame_readPrimitiveMap away this safeThis).bind
-    intro entries _
-    split
-    · apply reachFrame_pure
+    · unfold symbolCreate
       split
-      · rename_i key value _
-        cases value <;> simp [SafeVal, Primitive.val, Val.nodes]
-      · simp [SafeVal, Val.nodes]
+      · exact reachFrame_allocSymbol outside
+      · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
+          reachFrame_allocSymbol outside
+    split
+    · exact reachFrame_symbolFor r R cells A _
+    split
+    · exact reachFrame_symbolKeyFor r R cells A _
+    split
+    · exact reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) args safe
+    split
+    · apply reachFrame_arrayIsArray away
+      cases args with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons a rest => exact safe a (by simp)
+    split
+    · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
+    unfold hostCallRemaining
+    split
+    · exact reachFrame_setAdd away this _ safeThis
+    split
+    · apply (reachFrame_readPrimitiveSet away this safeThis).bind
+      intro entries _
+      split
+      · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+      · exact reachFrame_unknown r R cells A _ _
+    split
+    · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
+        reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+    split
+    · unfold mapGet
+      apply (reachFrame_readPrimitiveMap away this safeThis).bind
+      intro entries _
+      split
+      · apply reachFrame_pure
+        split
+        · rename_i key value _
+          cases value <;> simp [SafeVal, Primitive.val, Val.nodes]
+        · simp [SafeVal, Val.nodes]
+      · exact reachFrame_unknown r R cells A _ _
+    split
+    · unfold regexpWordReplaceCall at *
+      cases args with
+      | cons search rest =>
+        cases rest with
+        | cons replacement _ =>
+          exact reachFrame_regexpWordReplace away regexpRoot this search replacement (safe search (by simp))
+        | nil => exact reachFrame_unknown r R cells A _ _
+      | nil => exact reachFrame_unknown r R cells A _ _
+    split
     · exact reachFrame_unknown r R cells A _ _
-  split
-  · exact reachFrame_unknown r R cells A _ _
-  · rename_i this args _
-    exact
-      reachFrame_hostObservation r R cells A (fun state => some (W.step name this args state))
-        (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A) "" _ (fun _ => rfl)
+    · rename_i this args _
+      exact
+        reachFrame_hostObservation r R cells A (fun state => some (W.step name this args state))
+          (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A) (.model "") _ (fun _ => rfl)
 
 theorem reachFrame_requestImport (r R cells A) (target : String) :
     ReachFrame G r R cells A (SafeVal A) (requestImport target : M W Val) :=
@@ -213,14 +291,38 @@ theorem reachFrame_requestImport (r R cells A) (target : String) :
       cases result
       · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
       all_goals exact reachFrame_unknown r R cells A _ _)
-    "" _ (fun _ => rfl)
+    (.model "") _ (fun _ => rfl)
+
+theorem reachFrame_writeHostProperty (r R cells A) (owner key : String) (value : Primitive) :
+    ReachFrame G r R cells A (SafeVal A) (writeHostProperty owner key value : M W Val) := by
+  apply
+    reachFrame_hostObservation r R cells A (W.hostSet owner key value)
+      (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
+      (.model s!"a property of host value {owner} is written")
+  intro s
+  unfold writeHostProperty
+  cases W.hostSet owner key value s.world.state with
+  | none => rfl
+  | some result => cases result; rfl
+
+theorem reachFrame_writeHostHandle (r R cells A) (owner key : String) (handle : Nat) (callable : Bool) :
+    ReachFrame G r R cells A (SafeVal A) (writeHostHandle owner key handle callable : M W Val) := by
+  apply
+    reachFrame_hostObservation r R cells A (W.hostSetHandle owner key handle callable)
+      (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
+      (.model s!"an object is written to a property of host value {owner}")
+  intro s
+  unfold writeHostHandle
+  cases W.hostSetHandle owner key handle callable s.world.state with
+  | none => rfl
+  | some result => cases result; rfl
 
 theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
     ReachFrame G r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) := by
   apply
     reachFrame_hostObservation r R cells A (W.globalTypeof name)
       (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
-      s!"unsupported host typeof {name}"
+      (.model s!"unsupported host typeof {name}")
   intro s
   unfold observeGlobalTypeof
   cases W.globalTypeof name s.world.state with
@@ -230,22 +332,43 @@ theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
 
 theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
     ReachFrame G r R cells A (SafeVal A) (readHostRef ref : M W Val) := by
-  let name :=
-    match ref with
-    | .binding name => name
-    | .property receiver key => s!"{receiver}.{key}"
-    | .importMeta key => s!"import.meta.{key}"
-  apply
-    reachFrame_hostObservation r R cells A (W.hostRef ref) (fun value => pure value.val)
-      (fun value =>
-        reachFrame_pure r R cells A value.val
-          (by cases value <;> simp [SafeVal, HostValue.val, Val.nodes]))
-      s!"unsupported host reference {name}"
+  let decode : HostValue ⊕ WVal → M W Val
+    | .inl value => pure value.val
+    | .inr value => fromW value
+  have frame : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value) := by
+    intro value
+    cases value with
+    | inl v => exact reachFrame_pure r R cells A v.val (by cases v <;> simp [SafeVal, HostValue.val, Val.nodes])
+    | inr v => exact reachFrame_fromW r R cells A v
+  apply reachFrame_hostObservation r R cells A (W.observeRef ref) decode frame (.unansweredHostRef ref)
   intro s
   unfold readHostRef
-  cases W.hostRef ref s.world.state with
+  cases W.observeRef ref s.world.state with
   | none => rfl
   | some result =>
-    cases result; rfl
+    rcases result with ⟨value, state⟩
+    cases value <;> rfl
+
+/-- A classified host object's `in` observation has no CoreJS heap handle or edge. -/
+theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
+    ReachFrame G r R cells A (SafeVal A) (observeHostIn name key : M W Val) := by
+  by_cases classified : W.hostInObject name
+  · apply
+      reachFrame_hostObservation r R cells A (W.hostIn name key)
+        (fun present => pure (Val.bool present))
+        (fun present => reachFrame_pure (P := SafeVal A) r R cells A (Val.bool present) (by simp [SafeVal, Val.nodes]))
+        (.model s!"unsupported host in {key} in {name}")
+    intro s
+    simp only [observeHostIn, classified, ↓reduceIte]
+    cases W.hostIn name key s.world.state with
+    | none => rfl
+    | some pair => cases pair; rfl
+  · have unclassified : (observeHostIn name key : M W Val) =
+        unknown s!"unclassified host in {key} in {name}" := by
+      funext s
+      unfold observeHostIn unknown
+      rw [ite_eq_right classified]
+    rw [unclassified]
+    exact reachFrame_unknown r R cells A _ _
 
 end CoreJS

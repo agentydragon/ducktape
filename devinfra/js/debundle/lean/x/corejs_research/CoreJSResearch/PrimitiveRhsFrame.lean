@@ -74,7 +74,7 @@ theorem eval_inert {allows : Name → Bool} {expr : Expr} (shape : Rhs allows ex
     | binary left right =>
       exact
         inert_bind (ih left env)
-          (fun a => inert_bind (ih right env) (fun b => inert_lift (binop _ a b)))
+          (fun a => inert_bind (ih right env) (fun b => inert_lift (binop _ a b W.hostObject)))
     | logical left right => exact inert_logical fuel env _ _ _ (ih left env) (ih right env)
     | cond test yes no =>
       exact
@@ -169,7 +169,7 @@ example :
 /-- Object-to-number coercion is unknown in CoreJS and preserves the state. -/
 example :
     evalExpr 2 exampleEnv (.unary .pos (.var "x")) objectState =
-      .unknown "an object is converted to a primitive" objectState := by
+      .unknown (.model "an object is converted to a primitive") objectState := by
   rfl
 
 example (s : State W) : evalExpr 0 exampleEnv (.var "x") s = .fuel := by rfl

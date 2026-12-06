@@ -11,6 +11,7 @@ Recorded on 2026-11-21, after taking the experiment from a 12-statement example 
   - code that assigns a name in a module that only imports it, found by a probe where Node threw on an accepted split (now `AssignsHome`);
   - a pure read moving across a write, and `import.meta`, both found by the translation fuzzer.
 - **So an accepted plan needs Node, not only Lean.** A test that ends with a verdict misses this class. Every fixture should end with Node running the output and comparing it with the bundle.
+- **Acceptance is not one observation.** A diagnostic acceptance, an independently assembled execution, a refusal receipt, and an emitted artifact answer different questions; record each separately instead of letting the strongest-sounding one stand in for the rest.
 
 ## The footprint analysis is the weak input
 

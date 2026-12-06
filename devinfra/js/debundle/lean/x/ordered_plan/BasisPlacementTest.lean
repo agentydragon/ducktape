@@ -10,7 +10,7 @@ private def status {w : World} {α : Type} : Res w α → String
   | .ok .. => "ok"
   | .fuel => "fuel"
   | .violated promise => "violated: " ++ promise
-  | .unknown why _ => "unknown: " ++ why
+  | .unknown why _ => "unknown: " ++ why.message
   | .throw (.error _ why) _ => "throw: " ++ why
   | .throw .. => "throw"
 

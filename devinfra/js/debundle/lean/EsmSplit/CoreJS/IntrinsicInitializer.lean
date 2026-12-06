@@ -17,7 +17,7 @@ theorem evalNew {w : World} {k : CollectionKind}
       (alloc (collectionObject k) >>= fun a => pure (.obj a)) := by
   have binding : (readHostRef (.binding k.global) : M w Val) = pure (.host k.identity) := by
     funext s
-    simp only [readHostRef, h]
+    simp only [readHostRef, World.observeRef, h]
     rfl
   change
     (readHostRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] :
@@ -27,7 +27,8 @@ theorem evalNew {w : World} {k : CollectionKind}
   change constructHost _ k.identity (.host k.identity) [] = _
   unfold constructHost
   have notArray : (k.identity == "intrinsic.Array") = false := by cases k <;> decide
-  simp only [notArray, Bool.false_and]
+  have notRegExp : (k.identity == "intrinsic.RegExp") = false := by cases k <;> decide
+  simp only [notArray, notRegExp, Bool.false_and]
   rw [ofIdentity?_identity]
   simp
 
@@ -96,7 +97,7 @@ private theorem evalSymbol {w : World}
     evalExpr (W := w) (n + 3) env (symbolExpr text) = allocSymbol := by
   have binding : (readHostRef (.binding "Symbol") : M w Val) = pure (.host "intrinsic.Symbol") := by
     funext s
-    simp only [readHostRef, h]
+    simp only [readHostRef, World.observeRef, h]
     rfl
   change
     (readHostRef (.binding "Symbol") >>= fun f => callFn (n + 2) f .undef [.str text] : M w Val)
