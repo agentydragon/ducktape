@@ -51,7 +51,7 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 - Delegated calls use ordinary Identity Session ownership and `bind_session` checks. Actor grants
   never confer component privileges on the effective Identity. The Action actor's service broker
   grant applies only to automatic wake and does not lend component authority to that Identity.
-  Native Session creation resolves the selected Sandbox's live execution Identity, which the request must
+  Session creation resolves the selected Sandbox's live execution Identity, which the request must
   name, and which may differ from the creator only under the existing explicit policy grant.
 - Durable openings and dispatch rows retain the service actor, effective Identity and Action correlation
   separately. Request and execution UUIDs are correlation only; Session/command IDs and domain
@@ -134,8 +134,8 @@ the Notification Service's sources retry their appends. Reads stay available.
   Explicit Session deletion is separate and not yet implemented; callers must not deliberately reuse a Session UUID
   after explicit deletion, and retained History can reject conflicting reuse.
 - A configured service caller keeps its privileged `CreateSession` path. An Identity caller may
-  create only an `environment_hosted` Session and must have a current `bind_session` grant for the exact live
-  Sandbox named in the placement. Central placement, an unbound Sandbox, and a target with a pending deletion or
+  create an `environment_hosted` or `central_sampler_v1` Session and must have a current `bind_session` grant for the exact live
+  Sandbox named in the placement. An unbound Sandbox and a target with a pending deletion or
   operator-requested stop remain refused for Identity creation.
 - An existing `CreateSession` request is a read-only idempotent retry. Before comparing its immutable request,
   Dispatcher checks the same retained owner UID or configured service-caller authority as receipt reads; an
@@ -163,7 +163,7 @@ the Notification Service's sources retry their appends. Reads stay available.
   `Session.identity` reads that Identity back (absent when the Sandbox named none), beside
   `Session.execution_identity`, the execution ServiceAccount.
 - An Identity caller (a workload SVID naming an Identity, admitted under the configured
-  `policy_namespace`) is never privileged. A native `CreateSession` requires an explicit `bind_session`
+  `policy_namespace`) is never privileged. A native or central `CreateSession` requires an explicit `bind_session`
   grant even on a Sandbox acting as the caller; acting as the Identity alone does not authorize lifecycle control.
   It reads, writes, cancels and watches only Sessions whose recorded execution
   Identity is that incarnation; writes and cancellation also

@@ -726,7 +726,7 @@ APIs directly and can also submit catalogued Actions.
 | Workflow                      | Brokered `orchestration_v1`                                                                                                                                                                                                                                                             | Caller-privilege surface and migration gap                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Discover and provision        | `list_launch_presets` returns concrete launch and Session defaults. Approved `launch_sandbox` creates a child Identity, binds chosen PolicySets, creates the Sandbox and can grant the launcher exact-UID access. [Launch implementation](../action_service/orchestration_v1/launch.go) | `environments/list`, `get` and `resume` reuse existing environments. EnvironmentService's template-name and create RPCs are for configured services. The reviewed same-Identity provisioning path still needs a published, revision-pinned catalogue and a recoverable human-approved create. Preserving distinct-Identity workers also needs reviewed launch and delegation policy. [Environment management](../environments/internal/service/management.go)                                                                                                   |
-| Open a Session                | `create_session` opens native or Central Sampler Sessions as the target Sandbox's Identity.                                                                                                                                                                                             | `sessions/create` opens a native Session on an environment acting as the caller under a current `bind_session` grant. The Dispatcher can admit a native child on a different bound Identity with an explicit grant and exact target Identity UID. The creator receives its own creation receipt and Session control belongs to the execution Identity. Delegated discovery currently supplies only same-Identity targets. [Dispatcher admission](../session_dispatcher/dispatcher/SPEC.md#session-binding)                                                      |
+| Open a Session                | `create_session` opens native or Central Sampler Sessions as the target Sandbox's Identity.                                                                                                                                                                                             | `sessions/create` opens a native or central Session on an environment acting as the caller under a current `bind_session` grant. The Dispatcher can admit a Session on a different bound Identity with an explicit grant and exact target Identity UID. The creator receives its own creation receipt and Session control belongs to the execution Identity. Delegated discovery currently supplies only same-Identity targets. [Dispatcher admission](../session_dispatcher/dispatcher/SPEC.md#session-binding)                                                |
 | Submit or interrupt           | `submit_input` and `interrupt_turn` send Dispatcher commands for the approved Sandbox UID.                                                                                                                                                                                              | MCP and CLI use the same RPCs. Commands require the retained execution owner and matching live incarnation. A broader replacement needs destination- and operation-scoped authority, including wake and queued-work revocation. [Dispatcher command admission](../session_dispatcher/dispatcher/api.go)                                                                                                                                                                                                                                                         |
 | Change model or effort        | `change_model` and `change_reasoning_effort` return a dispatch receipt. `get_session` reports observed effects separately.                                                                                                                                                              | Dispatcher already accepts both commands under caller authority. Session MCP and CLI lack these verbs. Decide how callers observe applied, no-op or failed outcomes from History. [Dispatcher RPCs](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)                                                                                                                                                                                                                                                                                      |
 | List Sessions                 | `list_sessions` lists History summaries for the exact Sandbox UID, including deleted Sandboxes.                                                                                                                                                                                         | The CLI's Dispatcher list pages owner-scoped Session records, including waiting and failed materializations. Exposing that list in MCP also needs delegated method admission. A retained Sandbox list can use caller-scoped History `FindSessions` and summaries. [Legacy listing](../action_service/orchestration_v1/reads.go) [History read scope](../history_service/internal/rpc/service.go)                                                                                                                                                                |
@@ -3103,8 +3103,8 @@ and a shared Environment, including caller authority, failure/retry and migratio
 Recommended there: a new `central_sampler {}` placement variant with the Identity named in
 `CreateSessionRequest`; `setup_script` and `cwd` rejected at creation and moved to attachments;
 `central_sampler_v1` retired in the same cutover, each executor becoming the Session's first
-attachment; central openings adopt the native opening-outcome contract. Identity callers still
-cannot create a Session; child-Session authority remains under `SESSION_SUBAGENT_DELEGATION`.
+attachment; central openings adopt the native opening-outcome contract. Identity caller authority
+for an opening without an Environment remains to be decided.
 Waits on the operator's answer to that section's question. Define the smallest zero-Environment creation and command contract consistent with
 the chosen Session UUID and Dispatcher-owned logical reservation: central owner/placement, immutable
 request and retry identity, owner unavailable or materialization rejected, and observable progress.
@@ -4087,23 +4087,25 @@ Sandbox's effective Action policy.
 
 ### `SESSION_SUBAGENT_DELEGATION` — a Session creates and messages a sub-Session
 
-Identity `CreateSession` is admitted only for an `environment_hosted` Session under a current
-`bind_session` grant ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding));
-central placement stays refused. Existing operator-provisioned same-Identity child steering
+Identity `CreateSession` admits native or central Sessions under a current
+`bind_session` grant ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)).
+Existing operator-provisioned same-Identity child steering
 and the approved `orchestration_v1` broker flow continue to work; this node is separate from the
 completed Sandbox workload cutover.
 
-**Design, not started (operator, 2026-11-10).** Decide how a Session asks Agentplane to create a
-child Session and then message it. Without that grant Dispatcher refuses an Identity caller at
+**Remaining design:** parent-specific authorization and environment-free creation remain open.
+Without a `bind_session` grant Dispatcher refuses an Identity caller at
 `CreateSession` (`PermissionDenied`); privileged platform components retain their creation path,
 and an Identity can read, steer, interrupt and cancel its own Identity-recorded Sessions. Build on the existing
 [delegated authorization](../docs/delegated_authorization.md) contract and the messaging path that
 landed in #15437 and #15438. The Sandbox launch Identity sequence is settled in the identity plan
 and does not determine the child-Session design. The environment rule's `bind_session` operation
-covers the target relation for native `CreateSession`, including environment-hosted child use;
+covers the target relation for native and central `CreateSession`;
 parent authorization and environment-free Session creation remain separate designs. Coordinate the
-separate environment-free creation design with `CENTRAL_SESSION_CREATION_CONTRACT`. **Exit:** a reviewed child-Session authority and delegation design
-with its implementation slices; no authority change is selected by this tracking update.
+separate environment-free creation design with `CENTRAL_SESSION_CREATION_CONTRACT`. Expose configured
+central model choices to the caller; Environment discovery currently lists only native choices.
+**Exit:** a reviewed child-Session authority and delegation design
+with its implementation slices.
 
 ### `SESSION_IDENTITY_AUTHZ` — finish cross-Identity inbox send targeting
 

@@ -15,7 +15,9 @@ Environment discovery scopes an Identity to Sandboxes currently bound to it. The
 Session operations to the exact Identity recorded for the Session. `sessions/create` is
 same-principal: the target Sandbox must run as the caller's own Identity, and the request names that
 Identity (name and the UID recorded with the Action request) to the Dispatcher, which checks the live
-incarnation and the caller's `bind_session` grant. A Sandbox running as another Identity is refused,
+incarnation and the caller's `bind_session` grant. Both native harnesses and `HARNESS_CENTRAL_SAMPLER`
+are accepted when the central service is configured. Environment discovery currently lists native
+runtime choices, so obtain a central model name from the operator. A Sandbox running as another Identity is refused,
 even where the Dispatcher's grant would allow it; that needs a UID source for the other Identity
 and its own review. Explicit Environment resume remains under its existing component/operator
 authority boundary.

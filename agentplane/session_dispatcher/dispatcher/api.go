@@ -469,9 +469,6 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, err
 	}
 	identityCaller, isIdentityCaller := caller.(store.IdentityCaller)
-	if isIdentityCaller && sessionPlacement != placement.EnvironmentHosted {
-		return nil, status.Error(codes.PermissionDenied, "an Identity caller may only create a native Session on a granted sandbox")
-	}
 	current, err := s.sandbox(ctx, target.GetName())
 	if err != nil {
 		return nil, err
