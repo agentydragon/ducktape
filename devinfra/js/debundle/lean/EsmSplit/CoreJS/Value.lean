@@ -1052,13 +1052,13 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
-/-- The two validated, flagless expressions use ordinary RegExp instance slots.
+/-- The supported flagless pattern fragments use ordinary RegExp instance slots.
 Neither contains delimiters or line terminators that `EscapeRegExpPattern` would
 need to escape. -/
 def constructRegExp (args : List Val) : M W Val := do
   let [.str input] := args | unknown "RegExp constructor requires one primitive source string"
   let some source := input.toString? | unknown "ill-formed RegExp source"
-  unless (AnchoredClassPattern.parse source).isSome || source == pinnedReactXmlNameSource do
+  unless (AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source do
     unknown "unsupported or invalid RegExp constructor pattern"
   .obj <$> alloc (regexpObject ⟨source, ""⟩)
 

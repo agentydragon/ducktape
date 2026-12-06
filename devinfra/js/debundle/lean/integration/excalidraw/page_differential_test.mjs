@@ -328,6 +328,14 @@ assert.deepEqual(text.native, [{ target: "window", type: "falsetruefalsetruefals
 assert.equal(text.modeled.end, "normal", JSON.stringify(text.modeled));
 assert.deepEqual(text.modeled.registrations, text.native);
 
+const identifierPattern = run(
+  "constructed-class-sequence",
+  String.raw`const source = "^[A-Z_][a-z0-9\\u00C0-\\u00D6\\-]*$";
+  const pattern = RegExp(source);
+  window.addEventListener("source:" + (pattern.source === source) + ":" + pattern.flags, () => {});`
+);
+assertNormalObservations(identifierPattern, ["source:true:"]);
+
 // These are the four consecutive initializers in the pinned editor's bidi helper.
 const bidiHelper = [
   String.raw`var r7="A-Za-z\xC0-\xD6\xD8-\xF6\xF8-\u02B8\u0300-\u0590\u0800-\u1FFF\u2C00-\uFB1C\uFDFE-\uFE6F\uFEFD-\uFFFF";`,
@@ -360,6 +368,7 @@ assertNormalObservations(bidi, [
 ]);
 
 for (const [name, source, reason] of [
+  ["invalid-class-sequence", 'RegExp("^[a-z][Z-A]*$");', /unsupported or invalid RegExp constructor pattern/],
   ["descending-range", 'new RegExp("^[^Z-A]*[a-z]");', /unsupported or invalid RegExp constructor pattern/],
   ["unsupported-pattern", 'new RegExp("a|b");', /unsupported or invalid RegExp constructor pattern/],
   ["unsupported-regexp-flags", 'new RegExp("^[^A-Z]*[a-z]", "i");', /one primitive source string/],
