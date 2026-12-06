@@ -23,7 +23,8 @@ The operator does not want to rely on a protection bypass to merge their own PRs
   a gaffer-private collaborator would grant repo access to every Sandbox holding the policy; the
   operator accepts that sharing. Inventory other policies to reach the goal for all agents.
 - gaffer-private has no branch protection: GitHub Free refused rulesets on private repos
-  (`tf/gitops/github-branch-protection/README.md`). Operator is now on a paid plan.
+  (`tf/gitops/github-branch-protection/README.md`). The operator confirms their personal account is
+  now on GitHub Pro.
 
 ## Candidate: dedicated App with four limits
 
