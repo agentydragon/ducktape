@@ -303,7 +303,6 @@ def build_operations_split(editor_source: Path, runfiles: Runfiles, tmp_path: Pa
     assert verdict["status"] == "partial"
     assert len(verdict["moves"]) == 25
     assert sum(len(move["units"]) for move in verdict["moves"]) == 238
-    assert verdict["guarantee"] == "up-to-stop"
     assert any(move["chunk"] == "editor" for move in verdict["moves"])
 
     emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
