@@ -890,11 +890,15 @@ ts_library(
     srcs = ["environment_identity.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/policy:table",
         "//agentplane/app/frontend/policy:watch",
+        "//agentplane/app/frontend/ui:time_ago",
+        "//agentplane/policy/v1:policy_service_pb",
+        "//util/frontend:disclosure",
     ],
 )
 

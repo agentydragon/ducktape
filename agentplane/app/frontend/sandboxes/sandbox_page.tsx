@@ -628,7 +628,7 @@ export function SandboxPage({
                 target={sandbox?.target ?? null}
                 identityName={sandbox ? (sandbox.identityName ?? null) : undefined}
                 showIdentity={launching}
-                presetName={sandbox?.configuration?.preset ?? null}
+                presetName={sandbox ? (sandbox.configuration?.preset ?? null) : undefined}
                 unavailableReason={threadUnavailableReason}
                 creating={creatingThread}
                 onCreate={(spec, setupScript) => void createThread(spec, setupScript)}

@@ -1368,6 +1368,20 @@ it("keeps the creation form closed until asked, and keeps what was entered when 
   expect(labeledInput("Reasoning effort").value).toBe("medium");
 });
 
+it("preserves the new Thread draft when switching Sandbox tabs", async () => {
+  presetDefaults = { ...DEFAULT_PRESET_DEFAULTS, reasoningEffort: "high" };
+  await render(async () => Response.json([]));
+  await act(async () => newThread().click());
+  expect(labeledInput("Reasoning effort").value).toBe("high");
+  await choose("Reasoning effort", "medium");
+
+  await act(async () => tab("Status").click());
+  expect(tab("Status").getAttribute("aria-selected")).toBe("true");
+  await act(async () => tab("Threads").click());
+  expect(newThread().getAttribute("aria-expanded")).toBe("true");
+  expect(labeledInput("Reasoning effort").value).toBe("medium");
+});
+
 it("offers Delete in the actions menu only for a suspended Sandbox", async () => {
   await render(async () => Response.json([]));
   const deleteItem = () => {

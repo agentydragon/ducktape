@@ -88,7 +88,7 @@ it("reports an environment reference whose identity is missing", async () => {
   expect(mocks.resources).toHaveBeenCalledWith(undefined, undefined);
 });
 
-it("shows the identity's watched bindings read-only", async () => {
+it("shows the identity's watched policy sets and hides binding details by default", async () => {
   const subject = identity("fake-agent");
   const grants = [binding("fake-agent-base", "fake-agent")];
   mocks.identities.mockReturnValue({ identities: [subject], error: null });
@@ -96,10 +96,10 @@ it("shows the identity's watched bindings read-only", async () => {
   await render("fake-agent");
   expect(mocks.resources).toHaveBeenCalledWith({ case: "identity", value: "fake-agent" }, "uid-fake-agent");
   expect(container.textContent).toContain("Fake fake-agent");
-  expect(container.textContent).toContain("fake-agent-base");
-  expect([...container.querySelectorAll("button")].some((button) => button.textContent?.includes("Revoke"))).toBe(
-    false
-  );
+  const summary = container.querySelector('table[aria-label="Bound policy sets"]');
+  expect(summary?.textContent).toContain("fake-base");
+  expect(summary?.textContent).toContain("No expiry");
+  expect(container.textContent).not.toContain("fake-agent-base");
 });
 
 it("keeps an incomplete binding snapshot in a loading state", async () => {
