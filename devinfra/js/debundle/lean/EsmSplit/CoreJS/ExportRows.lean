@@ -74,7 +74,7 @@ theorem rowAt_singleton (row : EsmSplit.LocalExportUnit) (id : Nat) :
     rowAt [row] id = if id = row.ordinal then some row else none := by
   by_cases same : id = row.ordinal
   · subst id
-    simp [rowAt, List.lookup_cons]
+    simp [rowAt]
   · simp [rowAt, List.lookup_cons, beq_eq_false_iff_ne.mpr same, same]
 
 theorem singleton_absent (row : EsmSplit.LocalExportUnit) :

@@ -31,7 +31,7 @@ private def isConst : Stmt → Bool
 private theorem isConst_sound {stmt : Stmt} (accepted : isConst stmt = true) :
     ∃ name init, stmt = .decl .const name init := by
   cases stmt <;> simp [isConst] at accepted ⊢
-  case decl kind name init => cases kind <;> simp [isConst] at accepted ⊢
+  case decl kind name init => cases kind <;> simp at accepted ⊢
 
 theorem places {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {P : EsmSplit.Plan}
     {sourceProgram : Program} {source : Module} (sourceBody : source.body = body)

@@ -101,7 +101,6 @@ theorem matching_hoist_link_with_frames {source candidate : Program} {w : World}
     ⟨afterCheck, frames, afterDeclare, after, check, declared, sourceLinked ▸ sourceScope,
       candidateScope, rfl⟩
 
-#print axioms matching_hoist_link_with_frames
 
 /-- The source allocation frames are shared by the two ordered links. The
 caller can use them to prove that public names resolve to the same cells. -/
@@ -148,7 +147,6 @@ theorem matching_link {source candidate : Program} {w : World}
     matching_link_with_frames regions tops scopes before
   exact ⟨after, ready, same, captured⟩
 
-#print axioms matching_link_with_frames
 
 /-- The authored source/spec checks imply the actual links agree, and hence
 every bounded result agrees, including throws, unknowns and fuel exhaustion. -/

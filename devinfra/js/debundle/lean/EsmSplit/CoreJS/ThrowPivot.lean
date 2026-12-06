@@ -589,13 +589,13 @@ theorem inert_idle {n : Nat} {u : LinkedUnit} (h : u.stmt.inert = true) (hn : 1 
     exact congrArg (Res.ok _) (region_reset ht _)
   case «opaque» code decls funs free action =>
     cases decls with
-    | cons _ _ => simp [Stmt.inert] at h
+    | cons _ _ => simp at h
     | nil =>
       cases action with
-      | world => simp [Stmt.inert] at h
+      | world => simp at h
       | closures fns =>
         cases fns with
-        | cons _ _ => simp [Stmt.inert] at h
+        | cons _ _ => simp at h
         | nil =>
           rw [show execStmt (m + 1) env (.opaque code [] funs free (.closures []))
             { t with region := id + 1 } = .ok .normal { t with region := id + 1 } from rfl]

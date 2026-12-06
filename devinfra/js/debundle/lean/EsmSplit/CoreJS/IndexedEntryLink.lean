@@ -300,7 +300,12 @@ theorem link_allocation_failure {program : Program} {body : List (Nat × Stmt)} 
   unfold link linkUsingScopes
   rw [tops]
   simp only [M.bind_apply, checked]
-  cases allocated : declareTops body start <;> simp [allocated, M.bind_apply]
+  cases declareTops body start with
+  | ok frames state => simp
+  | throw value state => simp
+  | unknown why state => simp
+  | fuel => simp
+  | violated promise => simp
 
 /-- Selecting an entry from the actual list returned by `Program.scopes`
 selects the same first named module as the loaded-module list and pairs it

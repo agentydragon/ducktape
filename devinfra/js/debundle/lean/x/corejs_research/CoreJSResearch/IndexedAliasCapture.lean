@@ -209,12 +209,4 @@ theorem public_alias_write_through {body : List (Nat × Stmt)} {B : EsmSplit.Bun
   intro before after value write
   exact write_through_shared_cell writerCell readerCell entryCell write
 
-#print axioms module_capture
-
-#print axioms public_alias_captured
-
-#print axioms write_through_shared_cell
-
-#print axioms public_alias_write_through
-
 end CoreJS.IndexedAliasCapture
