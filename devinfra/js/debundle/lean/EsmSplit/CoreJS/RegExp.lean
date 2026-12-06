@@ -125,7 +125,7 @@ def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSString) : Op
   let literal ← replacement.toString?
   guard (!literal.contains '$' && input.toList.all (·.toNat < 128))
   guard (["", "i", "g", "gi"].contains rx.flags)
-  let alternatives ← wordPatternAlternatives? (← rx.pattern.toString?)
+  let alternatives ← wordPatternAlternatives? rx.pattern
   let foldCase := fun (s : String) => if rx.flags.contains 'i' then s.toLower else s
   let needles := alternatives.map foldCase
   let word := fun (c : Char) => c.isAlphanum || c == '_'
