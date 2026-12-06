@@ -85,23 +85,28 @@ private def describeUnits (source candidate : Program) (before after : List Link
 
 /-- The first executable unit that runs ahead of a unit it followed in the
 source and that the linked pivot check has no arm for (`runsAhead`). The pivot
-proof relates normal completions only, so a unit run ahead must not throw: that
-would suppress output the source produces before an uncaught exception. This is
-only a fast pre-filter over the check's own predicates; the check proves each
-unit run ahead does not throw, or refuses the move. -/
+proof also admits an adjacent exchange if the earlier unit can be the pivot
+in the reverse direction. This filter only nominates pivots. The linked
+checker verifies the actual frames and completions. -/
 private def throwingAdvance? (promises : List HostPromise) (source candidate : List LinkedUnit) :
     Option Nat := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
+  let units := source.toArray
   let mut seen : Std.HashSet Nat := {}
   -- Every source unit before `done` has already run in the candidate.
   let mut done := 0
+  -- The second outstanding source position, for an adjacent exchange.
+  let mut next := 1
   for u in candidate do
     let i := position.getD u.id 0
     if done < i && !runsAhead promises u then
-      return some u.id
+      unless i == next && units[done]?.any (runsAhead promises) do return some u.id
     seen := seen.insert i
     while seen.contains done do
       done := done + 1
+    next := max next (done + 1)
+    while seen.contains next do
+      next := next + 1
   return none
 
 /-- What a move check established against the source, in every world that

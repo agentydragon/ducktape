@@ -639,7 +639,18 @@ private def checkSchedule (promises : List HostPromise) (ready : State World.pro
             simp only [split, hc, List.nil_append, List.reverse_cons, List.append_assoc,
               List.singleton_append] at after ⊢
             exact after⟩
-      let ⟨move⟩ ← checkMove promises ready incoming prefixRev.reverse crossed suffix pivot
+      let ⟨move⟩ ←
+        match checkMove promises ready incoming prefixRev.reverse crossed suffix pivot with
+        | .ok move => pure move
+        | .error why => do
+          -- An adjacent exchange has two possible local pivots. The earlier
+          -- declaration may commute even if the later initializer calls user code.
+          match h : crossed with
+          | [earlier] =>
+            let .ok ⟨reverse⟩ := checkMove promises ready incoming prefixRev.reverse [pivot] suffix earlier |
+              throw why
+            pure ⟨by simpa only [h] using reverse.symm⟩
+          | _ => throw why
       let next ← checkSchedule promises ready incoming (pivot :: prefixRev) (crossed ++ suffix) rest
       return ⟨next.units, next.moves + 1, true && next.stops, by
           rw [split]
