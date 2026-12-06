@@ -4623,6 +4623,7 @@ data:
           - github-actions-logs
           - buildbuddy
           - public-coder-pr-visuals
+          - gaffer-private-contribute
           - common-github-read
           - github-identity-reads
           - ssh-reads
@@ -4718,6 +4719,7 @@ data:
           - github-actions-logs
           - buildbuddy
           - public-coder-pr-visuals
+          - gaffer-private-contribute
           - common-github-read
           - github-identity-reads
           - ssh-reads
@@ -4747,6 +4749,7 @@ data:
           - github-actions-logs
           - buildbuddy
           - public-coder-pr-visuals
+          - gaffer-private-contribute
           - common-github-read
           - github-identity-reads
           - ssh-reads
@@ -8348,6 +8351,7 @@ data:
                   - github-actions-logs
                   - buildbuddy
                   - public-coder-pr-visuals
+                  - gaffer-private-contribute
                   - common-github-read
                   - github-identity-reads
                   - ssh-reads
@@ -8684,6 +8688,7 @@ data:
                   - github-actions-logs
                   - buildbuddy
                   - public-coder-pr-visuals
+                  - gaffer-private-contribute
                   - common-github-read
                   - github-identity-reads
                   - ssh-reads
@@ -8830,6 +8835,7 @@ data:
                   - github-actions-logs
                   - buildbuddy
                   - public-coder-pr-visuals
+                  - gaffer-private-contribute
                   - common-github-read
                   - github-identity-reads
                   - ssh-reads
@@ -14883,6 +14889,60 @@ spec:
         paths:
           - /agentydragon/gaffer-private/legacy.tar.gz/*
         type: egress
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EgressCredential
+metadata:
+  name: gaffer-private-contribute
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: Git over HTTPS and GitHub pull requests for gaffer-private, restricted by the SCM proxy.
+    source:
+      secretRef:
+        key: token
+        name: gaffer-private-contribute
+    targets:
+      - header: Authorization
+        method: basicPassword
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: gaffer-private-contribute
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - credentialRef:
+          name: gaffer-private-contribute
+        gitSmartHttp:
+          fetch: true
+          push:
+            - operations:
+                - create
+                - forcePush
+              refs: refs/heads/agent/*
+          repositoryUrl: https://github.com/agentydragon/gaffer-private.git
+        type: gitSmartHttp
+      - credentialRef:
+          name: gaffer-private-contribute
+        githubApi:
+          credentialPrincipalId: "281469510"
+          pullRequests:
+            close:
+              author: credentialPrincipal
+            create:
+              headRefs:
+                - refs/heads/agent/*
+            edit:
+              author: credentialPrincipal
+            read: true
+          repository: agentydragon/gaffer-private
+        type: githubApi
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

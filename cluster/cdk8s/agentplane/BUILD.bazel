@@ -1167,6 +1167,7 @@ py_library(
     deps = [
         ":egress",
         ":egress_credentials",
+        ":gaffer_archive",
         "//cluster/cdk8s:aiquota",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s/activitywatch:app",

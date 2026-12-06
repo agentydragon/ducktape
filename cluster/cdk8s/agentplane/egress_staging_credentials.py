@@ -23,7 +23,18 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProvider,
     PolicySetSpecForProviderRules,
     PolicySetSpecForProviderRulesCredentialRef,
+    PolicySetSpecForProviderRulesGithubApi,
+    PolicySetSpecForProviderRulesGithubApiPullRequests,
+    PolicySetSpecForProviderRulesGithubApiPullRequestsClose,
+    PolicySetSpecForProviderRulesGithubApiPullRequestsCloseAuthor,
+    PolicySetSpecForProviderRulesGithubApiPullRequestsCreate,
+    PolicySetSpecForProviderRulesGithubApiPullRequestsEdit,
+    PolicySetSpecForProviderRulesGithubApiPullRequestsEditAuthor,
+    PolicySetSpecForProviderRulesGitSmartHttp,
+    PolicySetSpecForProviderRulesGitSmartHttpPush,
+    PolicySetSpecForProviderRulesGitSmartHttpPushOperations,
     PolicySetSpecForProviderRulesMethods,
+    PolicySetSpecForProviderRulesType,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
@@ -31,6 +42,7 @@ from constructs import Construct
 
 from cluster.cdk8s import cilium
 from cluster.cdk8s.activitywatch import app as activitywatch
+from cluster.cdk8s.agentplane import gaffer_archive
 from cluster.cdk8s.agentplane.egress import FORGEJO_HOST, FORGEJO_HOST_ALIASES, FORGEJO_PUBLIC_HOST, HOME_ASSISTANT_HOST
 from cluster.cdk8s.agentplane.egress_credentials import (
     EXTERNAL_CREDS_READER,
@@ -64,6 +76,7 @@ _HAKU_MAIL_TOKEN = "haku-mail-token"
 # The staging-only egress PolicySets created below, each carrying a credential that exists
 # only here. Exported because a launch preset or a PolicyBinding refers to them by name; as in
 # egress.py, a name lives with the policy that answers to it.
+GAFFER_CONTRIBUTE_POLICY = gaffer_archive.CONTRIBUTOR_TOKEN
 FORGEJO_HAKU_POLICY = "forgejo-haku"
 FORGEJO_FINANCE_AGENT_POLICY = "forgejo-finance-agent"
 HAKU_MAILBOX_POLICY = "haku-mailbox"
@@ -116,6 +129,7 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
             ),
         ],
     )
+    _gaffer_contributor(construct, namespace=namespace)
     _forgejo_haku(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _forgejo_finance_agent(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _google_readonly(construct, namespace=namespace)
@@ -238,6 +252,68 @@ def _present(
         f"egresspolicy-{policy}",
         metadata=ApiObjectMetadata(name=policy, namespace=namespace),
         spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=rules)),
+    )
+
+
+def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
+    name = GAFFER_CONTRIBUTE_POLICY
+    credential = PolicySetSpecForProviderRulesCredentialRef(name=name)
+    agent_refs = "refs/heads/agent/*"
+    EgressCredential(
+        scope,
+        f"egresscredential-{name}",
+        metadata=ApiObjectMetadata(name=name, namespace=namespace),
+        definition=EgressCredentialSpecForProvider(
+            description="Git over HTTPS and GitHub pull requests for gaffer-private, restricted by the SCM proxy.",
+            source=Source.secret_ref(name=name, key="token"),
+            targets=[_BASIC_PASSWORD, _BEARER],
+        ),
+    )
+    PolicySet(
+        scope,
+        f"egresspolicy-{name}",
+        metadata=ApiObjectMetadata(name=name, namespace=namespace),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    PolicySetSpecForProviderRules(
+                        type=PolicySetSpecForProviderRulesType.GIT_SMART_HTTP,
+                        credential_ref=credential,
+                        git_smart_http=PolicySetSpecForProviderRulesGitSmartHttp(
+                            repository_url="https://github.com/agentydragon/gaffer-private.git",
+                            fetch=True,
+                            push=[
+                                PolicySetSpecForProviderRulesGitSmartHttpPush(
+                                    refs=agent_refs,
+                                    operations=[
+                                        PolicySetSpecForProviderRulesGitSmartHttpPushOperations.CREATE,
+                                        PolicySetSpecForProviderRulesGitSmartHttpPushOperations.FORCE_PUSH,
+                                    ],
+                                )
+                            ],
+                        ),
+                    ),
+                    PolicySetSpecForProviderRules(
+                        type=PolicySetSpecForProviderRulesType.GITHUB_API,
+                        credential_ref=credential,
+                        github_api=PolicySetSpecForProviderRulesGithubApi(
+                            repository="agentydragon/gaffer-private",
+                            credential_principal_id="281469510",  # ducktape-automation[bot] user ID, not App ID.
+                            pull_requests=PolicySetSpecForProviderRulesGithubApiPullRequests(
+                                read=True,
+                                create=PolicySetSpecForProviderRulesGithubApiPullRequestsCreate(head_refs=[agent_refs]),
+                                edit=PolicySetSpecForProviderRulesGithubApiPullRequestsEdit(
+                                    author=PolicySetSpecForProviderRulesGithubApiPullRequestsEditAuthor.CREDENTIAL_PRINCIPAL
+                                ),
+                                close=PolicySetSpecForProviderRulesGithubApiPullRequestsClose(
+                                    author=PolicySetSpecForProviderRulesGithubApiPullRequestsCloseAuthor.CREDENTIAL_PRINCIPAL
+                                ),
+                            ),
+                        ),
+                    ),
+                ]
+            )
+        ),
     )
 
 
