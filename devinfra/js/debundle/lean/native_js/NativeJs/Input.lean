@@ -1,6 +1,7 @@
 import NativeJs.Parser
 import NativeJs.Resolve
-import NativeJs.Sha256
+import Hash.Sha256.Fast
+import Hash.Sha256.Hex
 
 namespace NativeJs
 
@@ -11,7 +12,7 @@ def resolveSource (source : String) (identifierSpans := false) : Except String R
 def readModule (path : System.FilePath) (sourceHash : Option String := none) : IO ResolvedProgram := do
   let bytes ← IO.FS.readBinFile path
   if let some digest := sourceHash then
-    unless Sha256.hexDigest bytes == digest do
+    unless Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 bytes) == digest do
       throw (IO.userError s!"{path}: resolved placement source_sha256 differs from source bytes")
   let some source := String.fromUTF8? bytes
     | throw (IO.userError s!"{path}: source is not UTF-8")

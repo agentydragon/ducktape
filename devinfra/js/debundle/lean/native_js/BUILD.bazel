@@ -57,15 +57,13 @@ lean_library(
     deps = ["//devinfra/js/debundle/lean:estree_syntax"],
 )
 
-lean_library(
-    name = "sha256",
-    srcs = ["NativeJs/Sha256.lean"],
-)
-
 executable_test(
     name = "sha256_test",
     src = "NativeJs/Sha256Test.lean",
-    deps = [":sha256"],
+    deps = [
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
 )
 
 lean_library(
@@ -75,7 +73,8 @@ lean_library(
     deps = [
         ":parser",
         ":resolve",
-        ":sha256",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
     ],
 )
 
