@@ -167,6 +167,25 @@ private theorem reachFrame_readPrimitiveMap {r R cells A} (away : Away r R A)
       | exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
+private theorem reachFrame_mapSet {r R cells A} (away : Away r R A)
+    (receiver key value : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (mapSet receiver key value : M W Val) := by
+  cases receiver <;> simp only [mapSet]
+  case obj address =>
+    apply (reachFrame_readPrimitiveMap away (.obj address) safe).bind
+    intro entries _
+    cases hk : key.primitive? with
+    | none => exact reachFrame_unknown r R cells A _ _
+    | some k =>
+      cases hv : value.primitive? with
+      | none => exact reachFrame_unknown r R cells A _ _
+      | some v =>
+        exact (reachFrame_writeObj away address (safeVal_obj.1 safe)
+          (fun o => {o with mapData := some (insertMapEntry k v entries)}) (fun _ _ h => Or.inl h)).bind
+          fun _ _ => reachFrame_pure r R cells A _ safe
+  case host => exact reachFrame_unknown r R cells A _ _
+  all_goals exact reachFrame_typeError _
+
 private theorem reachFrame_regexpWordReplace {r R cells A} (away : Away r R A)
     (root : A (.obj regexpProto)) (receiver search replacement : Val) (safe : SafeVal A search) :
     ReachFrame G r R cells A (SafeVal A) (regexpWordReplace receiver search replacement : M W Val) := by
@@ -267,6 +286,8 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
           cases value <;> simp [SafeVal, Primitive.val, Val.nodes]
         · simp [SafeVal, Val.nodes]
       · exact reachFrame_unknown r R cells A _ _
+    split
+    · exact reachFrame_mapSet away this (args.headD .undef) (args[1]?.getD .undef) safeThis
     split
     · unfold regexpWordReplaceCall at *
       cases args with

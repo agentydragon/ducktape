@@ -12,6 +12,10 @@ private def lookupMap (map key : Val) : M World.probe Val := do
   let method ← getProp (callFn 30) map (.str "get")
   callFn 30 method map [key]
 
+private def setMap (map key value : Val) : M World.probe Val := do
+  let method ← getProp (callFn 30) map (.str "set")
+  callFn 30 method map [key, value]
+
 private def scenario : M World.probe (List Bool) := do
   let nan := Val.num (0.0 / 0.0)
   let negativeZero := Val.num (Float.ofBits 0x8000000000000000)
@@ -24,8 +28,23 @@ private def scenario : M World.probe (List Bool) := do
   let prototype ← prim (callFn 30) .getPrototypeOf [empty]
   let lookalike ← prim (callFn 30) .create [prototype]
   let branded ← attempt (lookupMap lookalike (.str "z"))
-  let badReceiver := match branded with
+  let badGetReceiver := match branded with
     | .error (.error .type _) => true
+    | _ => false
+  let badSet ← attempt (setMap lookalike (.str "z") (.str "value"))
+  let badSetReceiver := match badSet with
+    | .error (.error .type _) => true
+    | _ => false
+  let mutation ← newMap []
+  let firstSet ← setMap mutation (.str "a") (.num 1)
+  let firstNanSet ← setMap mutation nan (.str "first NaN")
+  let duplicateNanSet ← setMap mutation (Val.num (0.0 / 0.0)) (.str "last NaN")
+  let firstZeroSet ← setMap mutation negativeZero (.str "first zero")
+  let duplicateZeroSet ← setMap mutation (.num 0) (.str "last zero")
+  let mutationEntries ← readPrimitiveMap mutation
+  let mutationOrderAndCanonicalZero := match mutationEntries with
+    | [(.str "a", .num firstValue), (.num nanKey, .str "last NaN"), (.num zeroKey, .str "last zero")] =>
+      firstValue == 1 && nanKey.isNaN && zeroKey.toBits == 0
     | _ => false
   pure [shortcut != empty,
     (← prim (callFn 30) .getPrototypeOf [shortcut]) == prototype,
@@ -36,7 +55,23 @@ private def scenario : M World.probe (List Bool) := do
     (← lookupMap shortcut nan) == .null,
     (← lookupMap shortcut (.num 0)) == .str "zero",
     (← lookupMap empty (.str "z")) == .undef,
-    badReceiver]
+    badGetReceiver, badSetReceiver,
+    firstSet == mutation, firstNanSet == mutation, duplicateNanSet == mutation,
+    firstZeroSet == mutation, duplicateZeroSet == mutation,
+    (← lookupMap mutation nan) == .str "last NaN",
+    (← lookupMap mutation negativeZero) == .str "last zero",
+    (← lookupMap mutation (.num 0)) == .str "last zero",
+    mutationEntries.length == 3, mutationOrderAndCanonicalZero]
+
+private def unrepresentedMapKey : M World.probe Val := do
+  let map ← newMap []
+  let key ← newArray []
+  setMap map key (.str "value")
+
+private def unrepresentedMapValue : M World.probe Val := do
+  let map ← newMap []
+  let value ← newArray []
+  setMap map (.str "key") value
 
 def main : IO Unit := do
   let state := { initialState World.probe 1 [] with region := 1 }
@@ -49,7 +84,13 @@ def main : IO Unit := do
     newMap [← newArray [← newArray [.str "z", .str "KeyZ"]]]
   let absentValue : M World.probe Val := do
     newMap [← newArray [← newArray [.str "z"]]]
+  let keyResult := unrepresentedMapKey state
+  let valueResult := unrepresentedMapValue state
   match replacedAdder state, absentValue state with
   | .unknown (.model "Map constructor requires the intrinsic Map.prototype.set") _,
     .unknown (.model "Map entry is not a pair") _ => pure ()
   | _, _ => throw (IO.userError "out-of-scope Map inputs must stop the constructor")
+  match keyResult, valueResult with
+  | .unknown (.model "Map.set requires represented primitive keys and values") _,
+    .unknown (.model "Map.set requires represented primitive keys and values") _ => pure ()
+  | _, _ => throw (IO.userError "Map.set must refuse unrepresented object keys and values")

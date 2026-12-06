@@ -1272,6 +1272,25 @@ def mapGet (receiver key : Val) : M W Val := do
     | some (_, value) => value.val
     | none => .undef
 
+/-- Map insertion replaces the value of an existing SameValueZero key in place. -/
+def insertMapEntry (key value : Primitive) : List (Primitive × Primitive) → List (Primitive × Primitive)
+  | [] => [(canonicalCollectionKey key, value)]
+  | (oldKey, oldValue) :: rest =>
+    if key.sameValueZero oldKey then (oldKey, value) :: rest
+    else (oldKey, oldValue) :: insertMapEntry key value rest
+
+def mapSet (receiver key value : Val) : M W Val :=
+  match receiver with
+  | .obj address => do
+    let entries ← readPrimitiveMap (.obj address)
+    match key.primitive?, value.primitive? with
+    | some k, some v =>
+      writeObj address fun o => {o with mapData := some (insertMapEntry k v entries)}
+      pure (.obj address)
+    | _, _ => unknown "Map.set requires represented primitive keys and values"
+  | .host name => unknown s!"cannot determine the Map brand of host value {name}"
+  | _ => throwErr .type "incompatible Map receiver"
+
 def guardedWordReplacement (obj proto : Obj) (text literal : JSString) :
     Option (Bool × JSString) := do
   let rx ← obj.regexp
@@ -1325,6 +1344,7 @@ def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
+  else if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
   else if regexpWordReplaceCall name this args then
     match args with
     | search :: replacement :: _ => regexpWordReplace this search replacement
@@ -1357,7 +1377,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
     name == "intrinsic.RegExp" ||
     (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
-    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
+    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get", "Map.prototype.set"].contains name &&
       !(this matches .host _)) ||
     regexpWordReplaceEligible state name this args ||
     (worldArgs name this args).isSome
@@ -1623,7 +1643,7 @@ def constructPrimitiveSet (iterable : Val) : M W Val := do
 def readPrimitiveMapPair (entry : Val) : M W (Primitive × Primitive) := do
   let pair ← readDenseArray Val.primitive? 2 "Map entries require dense primitive pairs" entry
   match pair with
-  | [key, value] => pure (canonicalCollectionKey key, value)
+  | [key, value] => pure (key, value)
   | _ => unknown "Map entry is not a pair"
 
 def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Primitive)) :=
@@ -1632,11 +1652,7 @@ def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Primitive)) :
     let prototype ← getObj (collectionProto .map)
     if prototype.props.lookup (.str "set") matches some (.data (.host "Map.prototype.set") ..) then
       let entries ← readDenseArrayWith readPrimitiveMapPair 4096 "Map requires a small dense array of pair entries" iterable
-      pure (entries.foldl (init := []) fun (reversed : List (Primitive × Primitive)) (key, value) =>
-        if reversed.any (fun entry => key.sameValueZero entry.1) then
-          reversed.map fun old => if key.sameValueZero old.1 then (key, value) else old
-        else
-          (key, value) :: reversed).reverse
+      pure (entries.foldl (init := []) fun map (key, value) => insertMapEntry key value map)
     else
       unknown "Map constructor requires the intrinsic Map.prototype.set"
 
