@@ -829,6 +829,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/PrefixProjection.lean"],
     deps = [
         ":corejs_class_parents",
+        ":corejs_evaluator_frame",
         ":corejs_link_world",
         ":corejs_linked_cells",
         ":corejs_record_origin",
@@ -1791,6 +1792,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.evaluatorFrames",
         "CoreJS.evaluatorFramesIn",
+        "CoreJS.execStmt_preservesCellDomain",
         "CoreJS.split_import_alias",
         "CoreJS.split_import_original_cell",
         "CoreJS.LinkedBehavior.keptPivot_move",

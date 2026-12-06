@@ -256,4 +256,51 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
   evaluatorFramesIn W (unprotected_away r R) (fun a h => ⟨h.1, h.1, notRead a h.1⟩)
     (fun _ => Ne.symm hr) n
 
+private def rowNodes (rows : Array (Array α)) (nodes : α → List HeapNode) : List HeapNode :=
+  rows.toList.flatMap fun row => row.toList.flatMap nodes
+
+private theorem mem_rowNodes {rows : Array (Array α)} {nodes : α → List HeapNode} {a : Addr}
+    (found : (rows[a.region]?).bind (·[a.index]?) = some x) (mem : node ∈ nodes x) :
+    node ∈ rowNodes rows nodes := by
+  obtain ⟨row, hr, hi⟩ := Option.bind_eq_some_iff.mp found
+  exact List.mem_flatMap.mpr ⟨row, Array.mem_toList_iff.mpr (Array.mem_of_getElem? hr),
+    List.mem_flatMap.mpr ⟨x, Array.mem_toList_iff.mpr (Array.mem_of_getElem? hi), mem⟩⟩
+
+/-- Even a malformed input contains only finitely many region references. Protecting a region
+outside them all discharges the frame premises without requiring any inaccessible input cell. -/
+private theorem existsUnusedRegion (s : State W) (env : Env) :
+    ∃ r, r ≠ 0 ∧ s.region ≠ r ∧
+      (∀ n ∈ env.nodes, n.addr.region ≠ r) ∧ Access [] (fun n => n.addr.region ≠ r) s := by
+  let refs := env.nodes ++ s.world.handed.toList.map HeapNode.obj ++
+    rowNodes s.heap Obj.nodes ++ rowNodes s.cells Binding.nodes
+  let regions := s.region :: refs.map (fun n => n.addr.region)
+  let r := regions.max?.getD 0 + 1
+  have outside (i : Nat) (hi : i ∈ regions) : i ≠ r :=
+    Nat.ne_of_lt (Nat.lt_succ_of_le (List.le_max?_getD_of_mem hi))
+  have safe (n : HeapNode) (h : n ∈ refs) : n.addr.region ≠ r :=
+    outside _ (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨n, h, rfl⟩))
+  refine ⟨r, Nat.succ_ne_zero _, outside _ List.mem_cons_self, ?_, ?_⟩
+  · intro n hn; exact safe n (by simp [refs, hn])
+  · refine ⟨?_, by simp, ?_⟩
+    · intro a ha; exact safe (.obj a) (by simp [refs, ha])
+    · intro _ dst _ edge
+      cases edge with
+      | obj found mem => exact safe dst (by simp [refs, mem_rowNodes found mem])
+      | cell found mem => exact safe dst (by simp [refs, mem_rowNodes found mem])
+
+/-- Every state returned by a bounded statement retains all allocated binding addresses.
+A throw keeps its state, including when an opaque request or catch handler resumes evaluation. -/
+theorem execStmt_preservesCellDomain (n : Nat) (env : Env) (st : Stmt) (s : State W) :
+    match execStmt n env st s with
+    | .ok _ t | .throw _ t | .unknown _ t => ∀ a, (s.cellAt a).isSome → (t.cellAt a).isSome
+    | .fuel | .violated _ => True := by
+  obtain ⟨r, nonzero, outside, safe, access⟩ := existsUnusedRegion s env
+  let A := fun (node : HeapNode) => node.addr.region ≠ r
+  have away : Away r (fun _ => False) A := ⟨fun _ h => h, fun _ _ h => h⟩
+  have frame := evaluatorFramesIn W (G := fun _ => True) away (fun _ h => ⟨h.1, h.1⟩)
+    (fun _ => Ne.symm nonzero) n
+  have post := (frame.stmt [] env st safe).preserves s access ⟨outside, trivial⟩
+  cases run : execStmt n env st s <;> rw [run] at post
+  all_goals first | exact post.live | trivial
+
 end CoreJS

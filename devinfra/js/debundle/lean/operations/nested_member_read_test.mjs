@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "nested_member_read");
+const twoHop = path.join(import.meta.dirname, "fixtures", "two_hop_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
 
 function run(args, expectedExit) {
@@ -46,10 +47,9 @@ function checkMove(source, units, expectedExit) {
 }
 
 test("move a const array reading two own data properties from a const record", () => {
-  const fixture = path.join(import.meta.dirname, "fixtures", "two_hop_member_read");
-  const input = path.join(fixture, "entry.mjs");
+  const input = path.join(twoHop, "entry.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "two-hop-member-read");
-  const verdict = run([input, path.join(fixture, "operations.json"), out], 0);
+  const verdict = run([input, path.join(twoHop, "operations.json"), out], 0);
   assert.equal(verdict.status, "accepted");
   assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
   const labels = ["plain", "loud"];
@@ -57,6 +57,27 @@ test("move a const array reading two own data properties from a const record", (
   assert.deepEqual(original, { output: "", exports: { labels, setup: [1] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
   assert.deepEqual(observeModule(path.join(out, "early.mjs")), { output: "", exports: { labels } });
+});
+
+test("move a two-hop const read across an opaque call preceding the record", () => {
+  const input = path.join(twoHop, "opaque_prefix.mjs");
+  const operation = path.join(twoHop, "opaque_prefix.json");
+  const out = path.join(process.env.TEST_TMPDIR, "two-hop-opaque-prefix");
+  const verdict = run([input, operation, out], 0);
+  assert.equal(verdict.status, "accepted");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "after-stop" }]);
+  const original = observeModule(input, host);
+  assert.deepEqual(original, { output: "[0]\n", exports: { labels: ["ready"] } });
+  assert.deepEqual(observeModule(path.join(out, "opaque_prefix.mjs"), host), original);
+});
+
+test("retain allocated cells after a local call catches a thrown value", () => {
+  const source = `(() => { let n = 0; try { throw n; } catch (e) { return e; } })();
+    const catalog = { active: { label: "ready" } };
+    const labels = [catalog.active.label]; export { labels };`;
+  const verdict = checkMove(source, [1, 2], 0);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
+  assert.equal(verdict.reference.end, "normal");
 });
 
 const record = "var sizes = { small: 1, large: 2 };";
@@ -94,7 +115,6 @@ const labels = "const labels = ['plain', variants.large.file]; export { labels }
 for (const [name, declaration, between] of [
   ["a write to the parent", variants, "variants.large = { file: 'other' };"],
   ["a write to the child", variants, "variants.large.file = 'other';"],
-  ["a call that receives the child", variants, "report(variants.large);"],
   ["a getter on the parent", "const variants = { get large() { report('get'); return { file: 'loud' }; } };", ""],
   ["a getter on the child", "const variants = { large: { get file() { report('get'); return 'loud'; } } };", ""],
   ["a missing own property", "const variants = { large: { other: 'loud' } };", ""],
@@ -104,6 +124,18 @@ for (const [name, declaration, between] of [
     assert.equal(checkMove(source, [1, between ? 3 : 2], 1).status, "rejected");
   });
 }
+
+test("refuse to move a two-hop read ahead of a call that mutates the child", () => {
+  const input = path.join(twoHop, "mutation.mjs");
+  const out = path.join(process.env.TEST_TMPDIR, "two-hop-mutated");
+  const verdict = run([input, path.join(twoHop, "mutation.json"), out], 1);
+  assert.match(verdict.reason, /unit 2 is not a local allocating declaration/);
+  assert.equal(existsSync(out), false);
+  assert.deepEqual(observeModule(input, path.join(twoHop, "mutating_host.mjs")), {
+    output: "",
+    exports: { labels: ["changed"] },
+  });
+});
 
 test("refuse an inherited property on the child", () => {
   const source = `const setup = [1]; ${variants} const labels = ['plain', variants.large.toString]; export { labels };`;

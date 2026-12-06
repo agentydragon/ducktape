@@ -26,19 +26,22 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
     unfold newCell
     split
     · rename_i bs hb
-      refine ⟨rfl, by simp [hr.1], ?_, rfl⟩
-      intro a ha
-      rw [cellAt_push hb]
-      split
-      · rename_i eq
-        exact
-          False.elim
-            (away.reads a
-              (outside a
-                (by
-                  rw [eq]; exact hr))
-              ha)
-      · rfl
+      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_⟩
+      · intro a ha
+        rw [cellAt_push hb]
+        split
+        · rename_i eq
+          exact
+            False.elim
+              (away.reads a
+                (outside a
+                  (by
+                    rw [eq]; exact hr))
+                ha)
+        · rfl
+      · intro a ha
+        rw [cellAt_push hb]
+        split <;> simp_all
     · exact Preserves.refl r R s
   · intro s hs hr
     unfold newCell
