@@ -85,16 +85,16 @@ def Standing.describe : Standing → String
     s!"owned by {owner}, whose move was refused: {reason}"
   | .owned owner => s!"owned by {owner}"
 
-/-- One resolved dependency behind a back edge. This remains structured until
-the refusal JSON boundary so status and owner evidence cannot drift apart. -/
-structure ReaderOwner where
+/-- An authored owner within a source chunk. -/
+structure ChunkOwner where
   chunk : String
   owner : String
-  deriving Repr, BEq
+  deriving Repr, BEq, Hashable
 
+/-- One resolved dependency behind a back edge, carried to the refusal JSON boundary. -/
 structure DependencyRow where
   readerModule : String
-  readerOwner : Option ReaderOwner := none
+  readerOwner : Option ChunkOwner := none
   readerUnits : List Nat
   binding : String
   readable : Option String := none
