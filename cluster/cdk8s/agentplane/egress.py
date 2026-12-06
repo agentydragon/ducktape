@@ -429,6 +429,12 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
                         methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
                         paths=["/proxy-golang-org-prod/**"],
                     ),
+                    # Bazel fetches the pinned Linux headless shell directly from Chrome for Testing.
+                    Rule.egress(
+                        hosts=["storage.googleapis.com"],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/chrome-for-testing-public/*/linux64/chrome-headless-shell-linux64.zip"],
+                    ),
                 ]
             )
         ),
