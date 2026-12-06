@@ -84,3 +84,14 @@ outbound GitHub request by the new client.
 The normal API/ingress health check is complete. Custom API endpoint, timeout and version
 overrides, token-cache behavior and redirect rejection were tested in CI; they were not exercised
 by changing staging configuration.
+
+## Compact-fact cutover preflight — 2026-12-05
+
+Before the legacy-fact cutover, staging had two ready `notifications` replicas on
+`agentplane-notification-service:devel-20261205202733-9dc7a7f`. That image resolves to commit
+`9dc7a7f944a316284d0962e0f17d8c49f17f88df`; its `IngestTx` projects a compact fact and inserts it
+with every new receipt. A read-only receipt aggregate returned 606,223 total rows, zero SQL-NULL
+facts and 343,536 expired raw bodies. This supports overlap with the current compact-fact writer:
+the migration will not create JSON-null markers for any existing staging receipt, so the previous
+reader will not see a marker during rollout. Pre-fact images are outside the migration rollback
+boundary because they omit the now-required `fact` column.

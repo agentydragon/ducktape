@@ -60,16 +60,14 @@ func (a *argList) add(value any) string {
 	return "$" + strconv.Itoa(len(*a))
 }
 
-// Deliveries returns the next deliveries, by position, that the subscription is owed and has not been
-// given: those after its start position, of its App, of a repository it reads under a fence, selected by its
-// filters, and about its subject. A delivery is about the subject if it names it, or, for a commit event, if it is
-// for a commit the subject has been seen at. A commit subject is only ever matched the second way.
+// Deliveries returns the next compact-fact deliveries, by position, that the subscription is owed and has not
+// been given: those after its start position, of its App, of a repository it reads under a fence, selected by its
+// filters, and about its subject. Legacy receipts marked with JSON null are retained but not matched. A delivery
+// is about the subject if it names it, or, for a commit event, if it is for a commit the subject has been seen at.
+// A commit subject is only ever matched the second way.
 func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, error) {
 	if len(match.Filters) == 0 || len(match.Fences) == 0 {
 		return nil, errors.New("a GitHub match needs filters and fences")
-	}
-	if err := c.BackfillFacts(ctx); err != nil {
-		return nil, err
 	}
 	var args argList
 	accessible := make([]string, len(match.Fences))
@@ -134,6 +132,7 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
 		FROM github_delivery d
 		WHERE d.app_id = `+args.add(match.AppID)+`
+			AND d.fact <> 'null'::jsonb
 			AND (`+strings.Join(accessible, " OR ")+`)
 			AND (`+strings.Join(selected, " OR ")+`)
 			AND (`+about+`)

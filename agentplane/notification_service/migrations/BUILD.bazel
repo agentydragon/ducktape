@@ -21,6 +21,7 @@ go_test(
     size = "medium",
     srcs = [
         "baseline_integration_test.go",
+        "legacy_github_fact_integration_test.go",
         "subscription_session_key_integration_test.go",
     ],
     embed = [":migrations"],
