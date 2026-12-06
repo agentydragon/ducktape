@@ -80,8 +80,8 @@ async def test_banked_reset_visibility(view: VisualPage, default_visible: bool, 
     card = view.page.locator('.aiquota-card[aria-label="Codex quota"]')
     await expect(card.locator(".aiquota-strip-line")).to_have_count(int(default_visible))
     details = card.locator(".aiquota-strip details")
-    await expect(details).to_have_count(int(known))
-    if known:
+    await expect(details).to_have_count(int(known and not default_visible))
+    if known and not default_visible:
         await details.get_by_text("Details", exact=True).click()
         await expect(details.get_by_text("Banked resets: 0", exact=True)).to_be_visible()
         await view.capture("reset-details", target=view.page.locator("#app"))

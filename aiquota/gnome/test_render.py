@@ -175,7 +175,7 @@ def test_banked_reset_visibility(
     _reload_fixture(session, f"banked_resets_{scenario}")
     popup = _ProviderPopup(session, "codex")
     assert (popup.reset == "Banked resets: 0") == default_visible
-    assert ("Banked resets: 0" in popup.details) == known
+    assert ("Banked resets: 0" in popup.details) == (known and not default_visible)
     if known:
         session.open_menu()
         try:
@@ -186,6 +186,22 @@ def test_banked_reset_visibility(
             )
         finally:
             session.close_menu()
+
+
+def test_banked_expiries_expand_at_reset_row(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
+    _reload_fixture(session, "multi_account_live_shape")
+    popup = _ProviderPopup(session, "codex:example-max")
+    assert "Banked resets: 2" in popup.reset
+    assert "Banked resets" not in popup.details
+    assert "Known expiries:" in popup.text("GetResetDetailsText")
+    assert "2026-02-02 12:00 UTC" in popup.text("GetResetDetailsText")
+    assert "2026-02-03 12:00 UTC" in popup.text("GetResetDetailsText")
+    session.open_menu()
+    try:
+        assert session.call("SetResetDetailsOpen", "codex:example-max", "true") == b"(true,)\n"
+        capture_menu.capture(session.open_menu(), label="Banked reset expiries", checkpoint="reset-expiries")
+    finally:
+        session.close_menu()
 
 
 def test_quota_bars_toggle_provider_details(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
@@ -435,7 +451,8 @@ def test_platform_credits_with_subscription_resets(session: GnomeSession) -> Non
     resets = codex.reset
     assert "Banked resets: 3 · next known expiry" in resets
     assert "1 expiry unknown" in resets
-    assert "known expiries" in codex.details
+    assert "Banked resets" not in codex.details
+    assert "Known expiries:" in codex.text("GetResetDetailsText")
     assert len(codex.windows) == 2
 
     openai = _ProviderPopup(session, "openai_platform")
