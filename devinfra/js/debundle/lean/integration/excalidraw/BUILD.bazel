@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
 
@@ -29,6 +30,18 @@ lean_library(
     srcs = ["EditorInit/CanvasImage.lean"],
     visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+lean_library(
+    name = "editor_init_listeners",
+    srcs = ["EditorInit/Listeners.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+executable_test(
+    name = "editor_init_listeners_test",
+    src = "EditorInit/ListenersTest.lean",
+    deps = [":editor_init_listeners"],
 )
 
 js_test(
