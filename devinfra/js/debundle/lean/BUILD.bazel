@@ -228,6 +228,7 @@ lean_library(
         ":estree_class_self",
         ":estree_map",
         ":estree_node",
+        ":estree_source",
         ":estree_units",
         "//devinfra/js/debundle/lean/native_js:input",
     ],

@@ -850,6 +850,31 @@ so their `later` rows only remain inside an owner cycle, listed under
 `sandwiched` rows are hints, not errors: an owner need not be contiguous
 ([non-contiguous modules stay supported](../SPEC.md#contiguous-modules-are-not-a-requirement)).
 
+### Probe a region for extraction
+
+With either resolved placement input, pass `--discover REQUEST.json` and the
+entry path. The command checks the current placement first. It probes a new
+worker against that same layout each time, with existing import order
+preserved and new dependencies appended. Discovery produces a JSON verdict
+without emitting JavaScript.
+
+```json
+{ "chunk": "main", "start": 20, "stop": 28, "seed": 24, "target": "probe.mjs", "limit": 16 }
+```
+
+The half-open range bounds the search. Ranges must contain the unclaimed seed
+and contain only contiguous, unclaimed executable units. The command tries
+shorter ranges first, with earlier ranges first on ties. A refused range can
+have an accepted superset. `exhausted` says whether the command tried every
+eligible range within the window before hitting `limit`.
+
+Each candidate gives the original UTF-8 byte ranges and byte count under the
+reported source SHA-256. Split variable declarations count the individual
+declarators, excluding the shared keyword and separators. Accepted candidates
+include the Operations guarantee and the checked request with its imports.
+Refusals include the available dependency and schedule diagnostics. Submit a
+reviewed extraction through the normal placement and emission gate.
+
 ### Renaming moved members
 
 With renames on, each accepted move's `members` entry becomes a

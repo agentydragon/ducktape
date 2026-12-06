@@ -34,4 +34,31 @@ def validate (source : ESTreeSource) (span : Option ESTree.Span) : Except String
   if start > stop then
     throw "source range ends before its start"
 
+/-- A source text indexed by Acorn's UTF-16 offsets. -/
+structure Text where
+  private text : String
+  /-- Byte positions indexed by UTF-16 offset. ASCII uses the identity map. -/
+  private bytePositions : Option (Array (Option Nat))
+
+def Text.ofText (text : String) : Text := Id.run do
+  if text.utf8ByteSize == text.length then return ⟨text, none⟩
+  let mut positions := #[some 0]
+  let mut bytes := 0
+  for c in text do
+    if c.toNat > 0xffff then positions := positions.push none
+    bytes := bytes + c.utf8Size
+    positions := positions.push (some bytes)
+  return ⟨text, some positions⟩
+
+def Text.bytePosition (source : Text) (offset : Nat) : Except String String.Pos.Raw := do
+  let byte := match source.bytePositions with
+    | some positions => positions[offset]?.join
+    | none => if offset ≤ source.text.utf8ByteSize then some offset else none
+  let some byte := byte | throw s!"invalid UTF-16 source offset {offset}"
+  return ⟨byte⟩
+
+def Text.slice (source : Text) (start stop : Nat) : Except String String := do
+  if start > stop then throw "inverted source span"
+  return (← source.bytePosition start).extract source.text (← source.bytePosition stop)
+
 end ESTreeSource
