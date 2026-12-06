@@ -29,7 +29,7 @@ readers project it as `EnvironmentDescriptor.observed_state.autosuspend_blockers
 nullable Session IDs.
 
 `spec.inboxTags` are plain strings with no backing object; a `session_inbox_access` rule targeting
-one covers every Sandbox holding it ([messages](../notification_service/docs/api.md#messages)).
+one covers every Sandbox holding it ([messages](../notification_service/docs/agents/messages.md)).
 
 Kubebuilder markers on the template types shape the Crossplane provider's `EnvironmentTemplate` CRD, which
 embeds `SandboxTemplateSpec`; `api/test_template_admission.py` exercises their CEL rules through a real API

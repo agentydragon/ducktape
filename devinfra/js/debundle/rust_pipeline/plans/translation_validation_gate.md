@@ -154,7 +154,7 @@ the effect-set check must judge.
 
 The interpreter judges an order; it never searches. The order is the schedule
 the supplied chunk `import_order` induces
-(<../../docs/design.md#lemma-2-entry-side-import-ordering>). Validation rejects
+(<../docs/design.md#lemma-2-entry-side-import-ordering>). Validation rejects
 with the conflicting pairs as evidence, never with a cycle. Hard edges are
 binding reads, rebinds and definite cell conflicts; heap-frontier `cell_order`
 and `binding_timeline` edges with a `fallback` side are soft.

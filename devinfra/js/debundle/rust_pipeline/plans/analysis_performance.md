@@ -147,7 +147,7 @@ with a whole-world revision cache or raise limits to imply progress.
 ### PF6 — Complete polynomial namespace provenance
 
 Class-provenance preparation uses the bounded Boolean binding closure in
-<../../docs/inference.md#local-class-provenance>. Its shared false diamonds and
+<../docs/inference.md#local-class-provenance>. Its shared false diamonds and
 seeded/unseeded cycles have deterministic work controls; a public conditional
 chain without classes or namespace contracts runs through fresh and saved CLI
 analysis and emitted Node execution.
@@ -172,7 +172,7 @@ receiver once, and skips unchanged operand walks. RHS growth still proposes the
 shared full current result; newly reached receivers receive the current exact
 RHS, including its current missing-property behavior. Immutable fields and Empty
 RHS transfers retain no cache. The maintained contract and bounds are in
-<../../docs/inference.md#source-invocation-origin-deltas>.
+<../docs/inference.md#source-invocation-origin-deltas>.
 
 Remaining costs include complete changed-expression evaluation, exact-set
 comparisons, full-RHS destination joins, and binding/return transfers. The Tana
@@ -360,7 +360,7 @@ The runtime prefix, general request/result, purity and invocation-memo families
 still use `FactContext::read_final` / `take_final` with caller guarantees about
 immutability and future readers/producers. The sealed source-semantic boundary
 and owned own-property transfer contracts are in
-<../../docs/inference.md#sealed-inputs-and-completed-transfers>.
+<../docs/inference.md#sealed-inputs-and-completed-transfers>.
 
 Continue bounded migrations of the remaining runtime families. Make growing,
 sealed shared and completed single-consumer inputs distinct capabilities at the
