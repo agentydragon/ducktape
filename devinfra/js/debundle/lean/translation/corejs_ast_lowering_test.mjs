@@ -518,8 +518,13 @@ const ambientTailPath = file(
 const ambientTail = JSON.parse(
   execFileSync(process.env.COREJS, ["--lowering-census", ambientTailPath], { encoding: "utf8" })
 );
-assert.equal(ambientTail.lowering_refusals.length, 1);
-assert.match(JSON.stringify(ambientTail.lowering_refusals[0]), /unsupported global globalThis/);
+assert.deepEqual(ambientTail.lowering_refusals, [
+  {
+    unit: 0,
+    reason: "unsupported global globalThis",
+    cause: { kind: "unsupported_global", name: "globalThis" },
+  },
+]);
 
 // The rule does not lower longer ordinary tails or a call whose target is a chain.
 for (const unsupported of ["null?.x.y.z;", "(null?.x.y)();"]) {
