@@ -801,6 +801,7 @@ js_test(
         "fixtures/resolved/source/main.js",
         ":operations_resolved_test",
         ":resolved_placement",
+        ":resolved_spec",
         "//devinfra/js/debundle/lean:operations_with_node",
     ],
     entry_point = "resolved_placement_test.mjs",
@@ -934,11 +935,16 @@ lean_library(
         ":operations_move",
         ":operations_reference",
         ":operations_resolved",
+        ":operations_selector_candidates",
+        ":operations_selector_output",
+        ":operations_selector_spec_tree",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:module_files",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
     ],
 )
 
@@ -973,12 +979,12 @@ lean_library(
         "//devinfra/js/debundle/lean/native_js:parser",
         "//devinfra/js/debundle/lean/selectors:align",
         "//devinfra/js/debundle/lean/selectors:alpha",
+        "//devinfra/js/debundle/lean/selectors:deferred",
         "//devinfra/js/debundle/lean/selectors:globals",
         "//devinfra/js/debundle/lean/selectors:match",
         "//devinfra/js/debundle/lean/selectors:project",
         "//devinfra/js/debundle/lean/selectors:resolution",
         "//devinfra/js/debundle/lean/selectors:source",
-        "//devinfra/js/debundle/lean/selectors:deferred",
     ],
 )
 
