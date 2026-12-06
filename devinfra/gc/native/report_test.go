@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,6 +57,139 @@ func TestSizeMeasurementsReportEveryCandidate(t *testing.T) {
 	}
 	if lines := strings.Count(got, " allocated in "); lines != 2 {
 		t.Fatalf("got %d size result lines, want both candidates:\n%s", lines, got)
+	}
+	if strings.Contains(got, "Measuring sizes") {
+		t.Fatalf("measurement status leaked to non-terminal output:\n%s", got)
+	}
+}
+
+func openProgressPTY(t *testing.T) (master, terminal *os.File) {
+	t.Helper()
+	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|unix.O_NOCTTY|unix.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { master.Close() })
+	if err := unix.IoctlSetPointerInt(int(master.Fd()), unix.TIOCSPTLCK, 0); err != nil {
+		t.Fatal(err)
+	}
+	number, err := unix.IoctlGetInt(int(master.Fd()), unix.TIOCGPTN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal, err = os.OpenFile(fmt.Sprintf("/dev/pts/%d", number), os.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { terminal.Close() })
+	if err := unix.IoctlSetWinsize(int(terminal.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: 24, Col: 100}); err != nil {
+		t.Fatal(err)
+	}
+	return master, terminal
+}
+
+func readProgressUntil(t *testing.T, terminal *os.File, expected string) string {
+	t.Helper()
+	if err := terminal.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var observed strings.Builder
+	var buffer [4096]byte
+	for !strings.Contains(observed.String(), expected) {
+		n, err := terminal.Read(buffer[:])
+		observed.Write(buffer[:n])
+		if err != nil {
+			t.Fatalf("terminal did not show %q: %v\n%q", expected, err, observed.String())
+		}
+	}
+	return observed.String()
+}
+
+func progressFixtureFIFO(t *testing.T, env string) *os.File {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "gate")
+	if err := unix.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Hold both ends open so the test can signal without blocking on a child.
+	pipe, err := os.OpenFile(path, os.O_RDWR|unix.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pipe.Close() })
+	t.Setenv(env, path)
+	return pipe
+}
+
+func TestSizesShowsScanAndMeasurementProgressOnTerminal(t *testing.T) {
+	master, terminal := openProgressPTY(t)
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("NO_COLOR", "1")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	repo := createGitRepository(t)
+	plan := newCacheFixture(t)
+	entry := createCacheEntry(t, plan, 1)
+	allowScan := progressFixtureFIFO(t, "GC_ALLOW_SCAN")
+	allowSize := progressFixtureFIFO(t, "GC_ALLOW_SIZE")
+	sizeStarted := progressFixtureFIFO(t, "GC_SIZE_STARTED")
+	bin := t.TempDir()
+	installGitWrapper(t, bin, `if [ "$3" = symbolic-ref ]; then read -r _ < "$GC_ALLOW_SCAN"; fi`)
+	if err := os.WriteFile(filepath.Join(bin, "du"), []byte(`#!/bin/sh
+printf x > "$GC_SIZE_STARTED"
+read -r _ < "$GC_ALLOW_SIZE"
+printf '1024\t%s\n' "$4"
+`), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	var stdout bytes.Buffer
+	command := newCommand()
+	command.SetOut(&stdout)
+	command.SetErr(terminal)
+	command.SetArgs([]string{"--sizes", "--no-prs", "--repo", repo, "--bazel-output-user-root", plan.outputRoot})
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		defer close(done)
+		runErr = command.ExecuteContext(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	// Cache scanning can finish while the Git lane is still blocked.
+	scan := readProgressUntil(t, master, "━")
+	if !strings.Contains(scan, "Workspace cleanup") || !strings.Contains(scan, "Repo cache") {
+		t.Fatalf("missing live scan panel:\n%q", scan)
+	}
+	if _, err := allowScan.WriteString("continue\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	readProgressUntil(t, master, "Measuring sizes (1 eligible)…")
+	// Observe the status and the first du starting before we let it finish.
+	readProgressUntil(t, sizeStarted, "x")
+	if _, err := allowSize.WriteString("continue\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+		if runErr != nil {
+			t.Fatal(runErr)
+		}
+	case <-ctx.Done():
+		t.Fatal("workspace-gc did not finish after the first measurement")
+	}
+	got := stdout.String()
+	if !strings.Contains(got, `1.0 KiB allocated in "`+entry+`"`) || !strings.Contains(got, "Repo cache 1/1 inspected") {
+		t.Fatalf("stdout lost its size or summary lines:\n%s", got)
+	}
+	if strings.Contains(got, "Measuring sizes") || strings.Contains(got, "\x1b[") {
+		t.Fatalf("terminal progress leaked to stdout:\n%q", got)
 	}
 }
 

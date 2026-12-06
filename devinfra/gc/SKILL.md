@@ -76,9 +76,9 @@ git worktree prune --dry-run --verbose   # stale admin records
 ```
 
 Pass `--repo PATH` to scan a Git checkout from another directory. Pass `--sizes` to
-measure allocated bytes for eligible Bazel bases and repo-cache entries in a preview. After
-the scan, it runs `du` sequentially for each candidate; this can delay the final summary on
-large caches.
+measure allocated bytes for eligible Bazel bases and repo-cache entries in a preview.
+After the scan, the terminal announces size measurement before the first `du`. Results
+appear as each candidate finishes, and large caches can delay the final summary.
 
 GitHub checks use the GitHub CLI's credential settings. Open PRs protect their refs.
 When credentials, API results, or same-named fork branches leave open-PR status

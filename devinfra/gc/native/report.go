@@ -194,6 +194,15 @@ func (r *baseReport) printSize(ctx context.Context, path string) {
 func (r *baseReport) measureSizes(ctx context.Context) {
 	paths := r.sizeQueue
 	r.sizeQueue = nil
+	if len(paths) == 0 || ctx.Err() != nil {
+		return
+	}
+	// The scan panel and stdout can share a terminal. Finish rendering before
+	// streaming size results so both the status and the results stay in scrollback.
+	r.stopProgress()
+	if output := r.progressTerminal(); output != nil {
+		fmt.Fprintf(output, "Measuring sizes (%d eligible)…\n", len(paths))
+	}
 	for _, path := range paths {
 		if ctx.Err() != nil {
 			return
