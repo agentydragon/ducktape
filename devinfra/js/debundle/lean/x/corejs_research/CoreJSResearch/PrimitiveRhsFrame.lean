@@ -74,7 +74,7 @@ theorem eval_inert {allows : Name → Bool} {expr : Expr} (shape : Rhs allows ex
     | binary left right =>
       exact
         inert_bind (ih left env)
-          (fun a => inert_bind (ih right env) (fun b => inert_lift (binop _ a b)))
+          (fun a => inert_bind (ih right env) (fun b => inert_lift (binop _ a b W.hostObject)))
     | logical left right => exact inert_logical fuel env _ _ _ (ih left env) (ih right env)
     | cond test yes no =>
       exact
