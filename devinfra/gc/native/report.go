@@ -209,18 +209,6 @@ func (r *baseReport) finished(result removalResult) {
 	}
 }
 
-func (r *baseReport) summary() string {
-	row := r.rows[bazelBases]
-	return fmt.Sprintf("Bazel bases %d/%d inspected · %d eligible · %d kept · %d review",
-		row.scanned(), row.total, row.verdicts[candidate], row.verdicts[keep], row.verdicts[review])
-}
-
-func (r *baseReport) cleanupSummary() string {
-	row := r.rows[bazelBases]
-	return fmt.Sprintf("%d removed · %d skipped · %d awaiting recovery · %d failed",
-		row.removals[removed], row.removals[skipped], row.removals[pending], row.removals[failed])
-}
-
 func (r *baseReport) addGitInventory(inventory gitInventory) {
 	r.addInventory(inventory.kind, inventory.total, inventory.filesystems)
 }
@@ -342,19 +330,13 @@ func (r *baseReport) finish(interrupted bool) {
 	if interrupted {
 		fmt.Fprintln(r.out, "Interrupted.")
 	}
-	if _, ok := r.rows[bazelBases]; ok {
-		fmt.Fprintln(r.out, r.summary())
-		if r.prune {
-			fmt.Fprintln(r.out, r.cleanupSummary())
-		}
-	}
-	for _, kind := range []itemKind{gitWorktrees, gitBranches, gitForeignClones, repoCacheEntries} {
+	for _, kind := range progressKinds {
 		if row, ok := r.rows[kind]; ok {
 			fmt.Fprintf(r.out, "%s %d/%d inspected · %d eligible · %d kept · %d review",
 				kind, row.scanned(), row.total, row.verdicts[candidate], row.verdicts[keep], row.verdicts[review])
 			if r.prune {
 				fmt.Fprintf(r.out, " · %d removed · %d skipped", row.removals[removed], row.removals[skipped])
-				if row.removals[pending] != 0 {
+				if kind == bazelBases || row.removals[pending] != 0 {
 					fmt.Fprintf(r.out, " · %d awaiting recovery", row.removals[pending])
 				}
 				fmt.Fprintf(r.out, " · %d failed", row.removals[failed])
