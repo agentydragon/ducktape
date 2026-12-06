@@ -33,9 +33,8 @@ type gitPlan struct {
 }
 
 type gitInventory struct {
-	kind        itemKind
-	total       int
-	filesystems []filesystemUsage
+	kind  itemKind
+	total int
 }
 
 type gitFinding struct {
@@ -226,15 +225,7 @@ func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- gitEvent) {
 		use      worktreeUse
 	)
 	if plan.worktrees {
-		inventory := gitInventory{kind: gitWorktrees, total: len(trees)}
-		if plan.prune {
-			paths := make([]string, 0, len(trees)-1)
-			for _, tree := range trees[1:] {
-				paths = append(paths, tree.path)
-			}
-			inventory.filesystems = measureFilesystems(paths)
-		}
-		events <- inventory
+		events <- gitInventory{kind: gitWorktrees, total: len(trees)}
 		use, err = worktreeUsage(ctx, trees)
 		if err != nil {
 			events <- gitProblem{err, true}

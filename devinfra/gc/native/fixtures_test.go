@@ -69,14 +69,6 @@ func createBase(t *testing.T, root, workspace string) baseLocation {
 	return baseLocation{path: path, hashed: true}
 }
 
-func prepareTestBases(locations []baseLocation, operations baseOperations) baseStartup {
-	paths := make([]string, 0, len(locations))
-	for _, location := range locations {
-		paths = append(paths, location.path)
-	}
-	return baseStartup{locations: locations, operations: operations, filesystems: measureFilesystems(paths)}
-}
-
 func absentHost(context.Context) (hostState, error) { return hostState{}, nil }
 
 func fixtureGit(t *testing.T, path string, args ...string) string {

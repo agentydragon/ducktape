@@ -66,7 +66,6 @@ type progressFrame struct {
 	title      string
 	prune      bool
 	rows       []progressRow
-	space      string
 	activities []string
 }
 
@@ -84,9 +83,6 @@ func (r *baseReport) progressFrame(title string) progressFrame {
 				kept: row.verdicts[keep], needsReview: row.verdicts[review], removed: row.removals[removed],
 			})
 		}
-	}
-	if r.prune && r.tracksSpace() {
-		frame.space = r.spaceChanges()
 	}
 	return frame
 }
@@ -138,9 +134,6 @@ func (f progressFrame) render(width int) string {
 			line += "  " + row.renderBar(barWidth, colors)
 		}
 		lines = append(lines, style.MaxWidth(width).Render(line))
-	}
-	if f.space != "" {
-		lines = append(lines, lipgloss.NewStyle().MaxWidth(width).Render(f.space))
 	}
 	return strings.Join(lines, "\n")
 }

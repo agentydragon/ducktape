@@ -3,14 +3,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import shutil
 import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-
-import humanize
 
 from devinfra.gc import (
     branch_gc,
@@ -122,7 +119,7 @@ def _nothing_to_remove[S]() -> _RemovalOutcome[S]:
 
 
 def _report_removals[S](
-    results: Sequence[RemovalResult[S]], labels: _RemovalLabels[S], *, itemize: bool = True, summary_suffix: str = ""
+    results: Sequence[RemovalResult[S]], labels: _RemovalLabels[S], *, itemize: bool = True
 ) -> _RemovalOutcome[S]:
     """Print one removal step's results and its summary line.
 
@@ -155,7 +152,7 @@ def _report_removals[S](
         for reason, count in skip_reasons.items():
             print(f"SKIPPED {count} {labels.plural}: {reason}", file=sys.stderr)
     skipped = skip_reasons.total()
-    print(f"{labels.summary}: {len(removed)} {labels.verb}, {skipped} skipped, {failed} failed{summary_suffix}")
+    print(f"{labels.summary}: {len(removed)} {labels.verb}, {skipped} skipped, {failed} failed")
     return _RemovalOutcome(frozenset(removed), ok=failed == 0)
 
 
@@ -189,18 +186,14 @@ def apply_branch_deletions(repo: Path, branches: list[BranchClassification]) -> 
 
 
 async def apply_base_deletions(
-    candidates: Sequence[PrunableBase], *, output_user_root: Path, workers: int
+    candidates: Sequence[PrunableBase], *, workers: int
 ) -> _RemovalOutcome[Path]:
     """Delete the given prunable output bases; `delete_prunable_bases` revalidates each one under
     its Bazel lock, so the caller's scan needs no refresh beyond what it already knows."""
     if not candidates:
         return _nothing_to_remove()
-    free_before = shutil.disk_usage(output_user_root).free
     results = await _remove_all(candidates, output_base_removal.delete_prunable_base, _BASE_LABELS, workers=workers)
-    free_change = shutil.disk_usage(output_user_root).free - free_before
-    return _report_removals(
-        results, _BASE_LABELS, summary_suffix=f"; free-space change {humanize.naturalsize(free_change, binary=True)}"
-    )
+    return _report_removals(results, _BASE_LABELS)
 
 
 async def apply_repo_cache_deletions(
@@ -219,7 +212,6 @@ async def apply_repo_cache_deletions(
     if not candidates:
         return _nothing_to_remove()
     contents = repo_contents_cache_gc.repo_contents_cache(output_user_root)
-    free_before = shutil.disk_usage(contents).free
     trashed = await asyncio.to_thread(
         repo_contents_cache_gc.trash_prunable_entries,
         candidates,
@@ -241,13 +233,7 @@ async def apply_repo_cache_deletions(
             trashed.trashed, lambda item: repo_contents_cache_gc.empty_trash(*item), labels, workers=workers
         ),
     ]
-    free_change = shutil.disk_usage(contents).free - free_before
-    return _report_removals(
-        results,
-        labels,
-        itemize=verbose,
-        summary_suffix=f"; free-space change {humanize.naturalsize(free_change, binary=True)}",
-    )
+    return _report_removals(results, labels, itemize=verbose)
 
 
 async def apply_foreign_clone_deletions(

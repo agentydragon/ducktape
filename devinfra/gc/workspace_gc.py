@@ -376,7 +376,6 @@ async def _apply(command: _Command, options: _Options, findings: _Findings, *, s
         )
         outcome = await apply_base_deletions(
             [item for item in bases if isinstance(item, PrunableBase)],
-            output_user_root=options.output_user_root,
             workers=options.workers,
         )
         oks.append(outcome.ok)

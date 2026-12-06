@@ -214,7 +214,7 @@ func TestRunPrunesWhileInspectionIsBlocked(t *testing.T) {
 		},
 	}
 	err := runCleanup(ctx, func(context.Context) baseStartup {
-		return prepareTestBases(locations, operations)
+		return baseStartup{locations: locations, operations: operations}
 	}, 2, true, report, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)

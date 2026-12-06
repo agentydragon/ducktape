@@ -29,10 +29,9 @@ type baseOperations struct {
 }
 
 type baseStartup struct {
-	locations   []baseLocation
-	operations  baseOperations
-	filesystems []filesystemUsage
-	err         error
+	locations  []baseLocation
+	operations baseOperations
+	err        error
 }
 
 func scanBases(ctx context.Context, locations []baseLocation, workers int, inspect func(baseLocation) baseFinding) <-chan baseFinding {
@@ -169,7 +168,6 @@ func runCleanup(
 			row := report.rows[bazelBases]
 			row.total = len(locations)
 			report.rows[bazelBases] = row
-			report.addFilesystems(prepared.filesystems)
 			findings = scanBases(ctx, locations, workers, prepared.operations.inspect)
 			if prune && len(locations) != 0 {
 				jobs = make(chan baseFinding)
@@ -245,7 +243,7 @@ func runCleanup(
 			case cleanupRemoval:
 				report.removalActivity(item)
 			case repoCacheInventory:
-				report.addInventory(repoCacheEntries, item.total, item.filesystems)
+				report.addInventory(repoCacheEntries, item.total)
 			case repoCacheFinding:
 				report.cacheInspected(ctx, item)
 			case repoCacheOutcome:

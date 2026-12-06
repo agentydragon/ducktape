@@ -256,7 +256,7 @@ func TestRepoCachePrunesBeforeAndAfterOutputBaseDetachment(t *testing.T) {
 		},
 	}
 	err := runCleanup(ctx, func(context.Context) baseStartup {
-		return prepareTestBases(locations, operations)
+		return baseStartup{locations: locations, operations: operations}
 	}, 1, true, report, nil, &plan, nil)
 	if err != nil || ctx.Err() != nil {
 		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
