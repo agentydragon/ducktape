@@ -913,11 +913,16 @@ private theorem replay_literalArithmetic {source target : World} :
       right =>
       simp only [Expr.literalArithmetic, Bool.and_eq_true] at literal
       unfold evalExpr
-      rcases literal with ⟨⟨_, leftLiteral⟩, rightLiteral⟩
+      rcases literal with ⟨⟨arithmetic, leftLiteral⟩, rightLiteral⟩
       apply replay_bind (ih env left leftLiteral)
       intro leftValue
       apply replay_bind (ih env right rightLiteral)
       intro rightValue
+      have independent (observe : String → Option HostObjectIdentity) :
+          binop op leftValue rightValue observe = binop op leftValue rightValue := by
+        cases op <;> try rfl
+        all_goals simp [BinOp.numberArithmetic] at arithmetic
+      rw [independent source.hostObject, independent target.hostObject]
       exact replay_lift (binop op leftValue rightValue)
     | _ => simp only [Expr.literalArithmetic, Bool.false_eq_true] at literal
 
@@ -1447,10 +1452,16 @@ private def checkReplayExpr {source : World} (allowLogical : Bool) :
       | .logical op left right => do
         guard allowLogical
         let leftRun ← checkReplayExpr allowLogical n env left s
-        guard (primitiveReplayValue leftRun.value)
-        let decision ←
-          replaySuccessOfEquivalent (fun w => lift (W := w) (shortCircuits op leftRun.value))
-              leftRun.next (fun _ => replay_lift (shortCircuits op leftRun.value))
+        let decision ← if primitive : primitiveReplayValue leftRun.value then
+          replaySuccessOfEquivalent (fun w => lift (W := w) (shortCircuits op leftRun.value w.hostObject))
+              leftRun.next (fun target => by
+                have independent (observe : String → Option HostObjectIdentity) :
+                    shortCircuits op leftRun.value observe = shortCircuits op leftRun.value := by
+                  cases h : leftRun.value <;> cases op <;> try rfl
+                  all_goals simp [h, primitiveReplayValue] at primitive
+                rw [independent source.hostObject, independent target.hostObject]
+                exact replay_lift (shortCircuits op leftRun.value))
+          else none
         let selected :
           ReplaySuccess
             (fun w =>
@@ -1472,7 +1483,7 @@ private def checkReplayExpr {source : World} (allowLogical : Bool) :
             if stop then (pure leftRun.value : M w Val) else evalExpr n env right) decision selected
         let result :=
           replaySuccessBind (f := fun w value => do
-            if ← lift (W := w) (shortCircuits op value) then
+            if ← lift (W := w) (shortCircuits op value w.hostObject) then
               pure value
             else
               evalExpr n env right)

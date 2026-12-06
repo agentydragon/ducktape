@@ -122,7 +122,7 @@ theorem eval_body {W : World} (n : Nat) (env : Env) (callback cache : Name) :
     (evalExpr (n + 11) env (body callback cache) : M W Val) =
       (do
         let cached ← readVar env cache
-        let skip ← lift (shortCircuits .or cached)
+        let skip ← lift (shortCircuits .or cached W.hostObject)
         let _ ←
           (if skip then pure cached
             else do
@@ -138,7 +138,7 @@ the callback. It reads the current property, which need not still be data. -/
 theorem cache_hit {W : World} (n : Nat) (env : Env) (callback cache : Name) (s : State W)
     (moduleObj : Addr) (cached : readVar env cache s = .ok (.obj moduleObj) s) :
     evalExpr (n + 3) env (body callback cache) s = exportsGet (n + 1) (.obj moduleObj) s := by
-  have truth : (lift (W := W) (shortCircuits .or (.obj moduleObj))) s = .ok true s := rfl
+  have truth : (lift (W := W) (shortCircuits .or (.obj moduleObj) W.hostObject)) s = .ok true s := rfl
   have returned : (pure (.obj moduleObj) : M W Val) s = .ok (.obj moduleObj) s := rfl
   simp only [body, result, key, evalExpr, readProperty, M.pure_bind, M.bind_apply, cached, truth,
     ite_true, returned, exportsGet]

@@ -445,7 +445,7 @@ private def numeric? (p : Facts) (env : Env) : (e : Expr) → Option (Numeric p 
             rw [ha, M.pure_bind]
             rcases b.evaluates (w := w) n with hf | hy
             · rw [hf]; exact Or.inl rfl
-            rw [hy, M.pure_bind, hb]; exact Or.inr rfl⟩
+            rw [hy, M.pure_bind, binop_onNumbers, hb]; exact Or.inr rfl⟩
     | _ =>
       none
   | _ => none

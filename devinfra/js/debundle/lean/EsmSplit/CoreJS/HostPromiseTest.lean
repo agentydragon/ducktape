@@ -11,7 +11,50 @@ private def refuses (r : Except String HostPromises) (needle : String) (why : St
   | .ok _ => throw (IO.userError s!"{why}: accepted")
   | .error msg => require ((msg.splitOn needle).length > 1) s!"{why}: {msg}"
 
+private def hostObjects : World :=
+  { World.probe with
+    hostRef := fun
+      | .property "intrinsic.Object" "prototype", state => some (.identity "intrinsic.Object.prototype", state)
+      | _, _ => none
+    hostObject := fun
+      | "window" | "self" => some { identity := "window" }
+      | "document.all" => some { identity := "document.all", htmlDda := true }
+      | "Object" | "window.Object" => some { identity := "Object" }
+      | _ => none }
+
+private def checkHostObjects : IO Unit := do
+  let window := Expr.host "window"
+  let all := Expr.host "document.all"
+  let objectProto := Expr.get (.host "intrinsic.Object") (.str "prototype")
+  let getProtoOfEmpty := Expr.prim .getPrototypeOf [.obj []]
+  let checks := [
+    ("Object.prototype and Object.getPrototypeOf({}) alias", Expr.binary .strictEq objectProto getProtoOfEmpty),
+    ("ordinary host object truth", Expr.logical .and window (.bool true)),
+    ("HTMLDDA is falsy", .unary .not all),
+    ("HTMLDDA is not nullish", .binary .strictEq (.logical .nullish all .undef) all),
+    ("canonical names preserve aliases", .binary .strictEq window (.host "self")),
+    ("property reads can name the same constructor", .binary .strictEq (.host "Object") (.host "window.Object")),
+    ("different host objects compare unequal", .binary .strictNe window all),
+    ("host objects differ from primitives", .binary .strictNe window (.str "window")),
+    ("HTMLDDA is not strictly undefined", .binary .strictNe .undef all),
+    ("a host-owned object differs from a modeled object", .binary .strictNe (.obj []) window)]
+  for (name, expr) in checks do
+    match runProgram hostObjects [] 1000 (.single [.ite expr (.block []) (.throw (.str name))]) with
+    | .ok .. => pure ()
+    | .unknown reason _ => throw (IO.userError s!"{name}: {reason}")
+    | _ => throw (IO.userError name)
+  let unknown := Expr.host "unclassified"
+  for expr in [Expr.unary .not unknown, .binary .strictEq unknown unknown] do
+    match runProgram hostObjects [] 1000 (.single [.expr expr]) with
+    | .unknown "host value unclassified is inspected" _ => pure ()
+    | _ => throw (IO.userError "an unclassified identity was inspected")
+  let wrongProto := { hostObjects with hostRef := fun _ state => some (.identity "another.object", state) }
+  match runProgram wrongProto [] 1000 (.single [.expr objectProto]) with
+  | .unknown "ambient Object.prototype has an unsupported identity" _ => pure ()
+  | _ => throw (IO.userError "an unconfirmed prototype reached the modeled object")
+
 def main : IO Unit := do
+  checkHostObjects
   let some base := (({} : HostPromises).add .standardGlobals).toOption | throw (IO.userError "bundle refused")
   require (base.entries.map (fun (p, by_) => (p.id, by_)) ==
       [("standard-globals", none), (StableIntrinsic.standardMathPI.id, some "standard-globals"),

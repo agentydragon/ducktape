@@ -84,7 +84,7 @@ private theorem reachFrame_readRegExp {r R cells A} (away : Away r R A) (call : 
         rcases pair with ⟨key, letter⟩
         apply (reachFrame_getProp away call hf.getter root v (.str key) safe).bind
         intro value _
-        apply (reachFrame_lift (P := fun _ => True) (toBoolean value) (fun _ _ => trivial)).bind
+        apply (reachFrame_lift (P := fun _ => True) (toBoolean value W.hostObject) (fun _ _ => trivial)).bind
         intro enabled _
         exact ih.bind fun tail _ => reachFrame_pure r R cells A _ trivial
     exact
@@ -132,7 +132,7 @@ private theorem reachFrame_instanceOf {r R cells A} (away : Away r R A) (call : 
       | exact reachFrame_typeError _
   · refine (hf method ctor [value] hm hc (by simpa using hv)).bind fun result _ => ?_
     exact
-      (reachFrame_lift (P := fun _ => True) (toBoolean result) (fun _ _ => trivial)).bind fun b _ =>
+      (reachFrame_lift (P := fun _ => True) (toBoolean result W.hostObject) (fun _ _ => trivial)).bind fun b _ =>
         boolean b
 
 private theorem reachFrame_startForInWatch {r R cells A} (away : Away r R A) (watch : Bool)

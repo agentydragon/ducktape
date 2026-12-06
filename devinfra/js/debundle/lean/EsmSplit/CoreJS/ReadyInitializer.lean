@@ -107,8 +107,9 @@ theorem neverThrows_makeFunc (env : Env) (f : Func) (displayName : DisplayName) 
   · exact neverThrows_pure _
 
 private theorem toBoolean_noError (v : Val) (k : ErrorKind) (msg : String) :
-    toBoolean v ≠ .error (.error k msg) := by
+    toBoolean v W.hostObject ≠ .error (.error k msg) := by
   cases v <;> simp [toBoolean, inspectsHost, pure, Except.pure]
+  case host name => split <;> simp [inspectsHost, pure, Except.pure]
 
 /-- A local unary operator on the value its operand gives raises no language error. -/
 private theorem localUnary_noError {op : UnOp} {operand : Expr} (h : localUnaryOperand op operand = true)
@@ -117,7 +118,7 @@ private theorem localUnary_noError {op : UnOp} {operand : Expr} (h : localUnaryO
   rcases localUnaryOperand_ops h with rfl | rfl | rfl
   · simp [unop, pure, Except.pure]
   · simp only [unop, Functor.map, Except.map]
-    cases hb : toBoolean v with
+    cases hb : toBoolean v W.hostObject with
     | error e =>
       rcases e with ⟨k', msg'⟩ | why
       · exact (toBoolean_noError v k' msg' hb).elim

@@ -336,6 +336,13 @@ def HostValue.val : HostValue → Val
   | .number bits => .num (Float.ofBits bits)
   | .undef => .undef
 
+/-- An object owned by the host, distinct from objects represented in the CoreJS
+heap. Aliases for the same object use the same identity. An HTMLDDA object has
+false truthiness (HTML's `document.all`) despite being an object. -/
+structure HostObjectIdentity where
+  identity : String
+  htmlDda : Bool := false
+
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
 state, ends as `step` says and leaves the next state. The model says which functions it asks the world about
@@ -351,6 +358,8 @@ structure World where
   hostRef : HostRef → σ → Option (HostValue × σ) := fun _ _ => none
   /-- Assign a primitive to a string property of a host-owned identity. -/
   hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
+  /-- Classify an opaque identity without evaluating user code or changing state. -/
+  hostObject : String → Option HostObjectIdentity := fun _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
   next request. It sees the program's objects only through what it was handed, and its own state. -/
   talk : Told → σ → Request × σ
@@ -1004,13 +1013,17 @@ def needsPrimitive {α : Type} : Except Abort α :=
 def inspectsHost {α : Type} (name : String) : Except Abort α :=
   .error (.unknown s!"host value {name} is inspected")
 
-def toBoolean : Val → Except Abort Bool
+def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) : Except Abort Bool :=
+  match v with
   | .undef | .null => pure false
   | .bool b => pure b
   | .num n => pure (!(n == 0.0 || n.isNaN))
   | .str s => pure (!s.isEmpty)
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. => pure true
-  | .host name => inspectsHost name
+  | .host name =>
+    match hostObject name with
+    | some object => pure (!object.htmlDda)
+    | none => inspectsHost name
 
 def toNumber : Val → Except Abort Float
   | .undef => pure Num.nan
@@ -1097,8 +1110,14 @@ def typeOf (s : State W) : Val → Except Abort String
     | none => inspectsHost name
 
 /-- `===`. Whether two error objects of the engine are one object is not recorded. -/
-def strictEq : Val → Val → Except Abort Bool
-  | .host name, _ | _, .host name => inspectsHost name
+def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) : Except Abort Bool :=
+  match a, b with
+  | .host a, .host b =>
+    match hostObject a, hostObject b with
+    | some left, some right => pure (left.identity == right.identity)
+    | _, _ => inspectsHost a
+  | .host name, _ | _, .host name =>
+    if (hostObject name).isSome then pure false else inspectsHost name
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
   | .undef, .undef | .null, .null => pure true
   | .wellKnownSymbol a, .wellKnownSymbol b => pure (a == b)
@@ -1162,7 +1181,8 @@ def int32Of (u : Nat) : Int :=
 def ofInt32 (i : Int) : Val :=
   .num (Float.ofInt i)
 
-def binop (op : BinOp) (a b : Val) : Except Abort Val :=
+def binop (op : BinOp) (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
+    Except Abort Val :=
   let arith (f : Float → Float → Float) : Except Abort Val := do
     let x ← toNumber a
     pure (.num (f x (← toNumber b)))
@@ -1198,12 +1218,25 @@ def binop (op : BinOp) (a b : Val) : Except Abort Val :=
     pure (.num (Float.ofNat (Num.toUint32 x >>> (Num.toUint32 (← toNumber b) % 32))))
   | .eq => .bool <$> looseEq a b
   | .ne => (fun r => .bool !r) <$> looseEq a b
-  | .strictEq => .bool <$> strictEq a b
-  | .strictNe => (fun r => .bool !r) <$> strictEq a b
+  | .strictEq => .bool <$> strictEq a b hostObject
+  | .strictNe => (fun r => .bool !r) <$> strictEq a b hostObject
   | .lt => .bool <$> relational (fun x y => decide (x < y)) (· == .lt) a b
   | .le => .bool <$> relational (fun x y => decide (x ≤ y)) (· != .gt) a b
   | .gt => .bool <$> relational (fun x y => decide (x > y)) (· == .gt) a b
   | .ge => .bool <$> relational (fun x y => decide (x ≥ y)) (· != .lt) a b
+
+/-- Number operands do not consult opaque object identities, including for strict equality. -/
+theorem binop_onNumbers (op : BinOp) (a b : Float) (hostObject : String → Option HostObjectIdentity) :
+    binop op (.num a) (.num b) hostObject = binop op (.num a) (.num b) := by cases op <;> rfl
+
+/-- A numeric result cannot come from the host-aware comparison cases. -/
+theorem binop_numericResult (op : BinOp) (a b : Val) (n : Float)
+    (result : binop op a b = .ok (.num n)) (hostObject : String → Option HostObjectIdentity) :
+    binop op a b hostObject = .ok (.num n) := by
+  cases op <;> try exact result
+  all_goals
+    simp only [binop, Functor.map, Except.map] at result
+    split at result <;> cases result
 
 /-- String operands of loose inequality compare their contents without coercion. -/
 theorem binop_ne_strings (a b : JSString) : binop .ne (.str a) (.str b) = .ok (.bool (!(a == b))) :=
@@ -1213,20 +1246,22 @@ def unop (s : State W) (op : UnOp) (v : Val) : Except Abort Val :=
   match op with
   | .neg => (fun x => .num (-x)) <$> toNumber v
   | .pos => .num <$> toNumber v
-  | .not => (fun b => .bool !b) <$> toBoolean v
+  | .not => (fun b => .bool !b) <$> toBoolean v W.hostObject
   | .bitNot => (fun x => ofInt32 (-(Num.toInt32 x) - 1)) <$> toNumber v
   | .typeof => (fun name => .str name) <$> typeOf s v
   | .void => pure .undef
   | .toString => .str <$> toStr v
 
 /-- Does `&&`, `||` or `??` stop at its left operand? -/
-def shortCircuits (op : LogOp) (v : Val) : Except Abort Bool :=
+def shortCircuits (op : LogOp) (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
+    Except Abort Bool :=
   match op, v with
   | .nullish, .undef | .nullish, .null => pure false
-  | .nullish, .host name => inspectsHost name
+  | .nullish, .host name =>
+    if (hostObject name).isSome then pure true else inspectsHost name
   | .nullish, _ => pure true
-  | .and, _ => (!·) <$> toBoolean v
-  | .or, _ => toBoolean v
+  | .and, _ => (!·) <$> toBoolean v hostObject
+  | .or, _ => toBoolean v hostObject
 
 /-! ## Properties -/
 
@@ -1482,7 +1517,14 @@ def intrinsicConstant? (owner key : String) : Option HostValue :=
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
-  if ((hostNamespaces.lookup name).getD []).contains k then pure (.host s!"{name}.{k}")
+  if name == "intrinsic.Object" && k == "prototype" then do
+    -- The host observation validates the intrinsic property. Its actual
+    -- value participates in modeled prototype traversal and mutation.
+    if (← readHostRef (.property name k)) == .host "intrinsic.Object.prototype" then
+      pure (.obj objectProto)
+    else
+      unknown "ambient Object.prototype has an unsupported identity"
+  else if ((hostNamespaces.lookup name).getD []).contains k then pure (.host s!"{name}.{k}")
   else
     if observedHostProperty name k then readHostRef (.property name k)
     else
@@ -1649,7 +1691,7 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
   let flag (k : String) : M W (Option Bool) := do
     match ← field k with
     | some x =>
-      some <$> lift (toBoolean x)
+      some <$> lift (toBoolean x W.hostObject)
     | none =>
       pure none
   let callable (k : String) : M W (Option Val) := do
@@ -1735,7 +1777,7 @@ def instanceOf (call : Call W) (value ctor : Val) : M W Val := do
       throwErr .type "right-hand side of instanceof is not callable"
   else
     let result ← call method ctor [value]
-    return .bool (← lift (toBoolean result))
+    return .bool (← lift (toBoolean result W.hostObject))
 
 def observeGlobalTypeof (name : String) : M W Val := fun s =>
   match W.globalTypeof name s.world.state with
@@ -1750,7 +1792,7 @@ def regexpFlagOrder : List (String × String) :=
 def regexpFlags (call : Call W) (receiver : Val) : List (String × String) → M W JSString
   | [] => pure ""
   | (key, letter) :: rest => do
-    let enabled ← lift (toBoolean (← getProp call receiver (.str key)))
+    let enabled ← lift (toBoolean (← getProp call receiver (.str key)) W.hostObject)
     let tail ← regexpFlags call receiver rest
     return if enabled then (letter : JSString) ++ tail else tail
 
