@@ -476,7 +476,8 @@ def run_placements(
     editor_source: Path, runfiles: Runfiles, output: Path, *, lower_all: bool
 ) -> tuple[dict[str, Path], list[ResolvedMove]]:
     bundle = editor_source.parent
-    placements = resolve(runfiles, os.environ["EXCALIDRAW_PLACEMENTS"])
+    config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
+    spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
     operations = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS"])
     result = subprocess.run(
         [
@@ -487,8 +488,10 @@ def run_placements(
             "standard-globals",
             "--host-promise",
             "import-meta-absent-env",
-            "--placements",
-            str(placements),
+            "--spec-config",
+            str(config),
+            "--modules-root",
+            str(spec / "modules"),
             "--chunk",
             "main=main.js",
             "--chunk",

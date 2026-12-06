@@ -311,7 +311,7 @@ The browser suite checks the original editor, bare dynamic imports, and native
 `import.meta` behavior.
 
 `excalidraw_operations_split_browser_smoke` runs the full-spec Operations CLI
-with `--lower-all` on this pinned bundle and checks the
+from the authored YAML config and owner modules on this pinned bundle and checks the
 [25 accepted owners and their 238 source units](operations_accepted_placements.json).
 It overlays the CLI's changed `main.js`, editor chunk and new owner files at
 their original routes. Fresh Chromium contexts on one origin check the fetched
@@ -319,7 +319,7 @@ bytes, initial UI, drawing, namespace and geometry behavior. An entry wrapper
 stops an `addEventListener` recorder after the `main.js` static import graph
 evaluates. The baseline Chromium replay recorded 145 registrations per graph.
 
-The test runs both the default CLI and `--lower-all` and requires the same accepted moves and byte-identical published modules. It reparses the default output and original graph from disk in the CoreJS runner. It requires normal
+The test resolves the full spec inside the production Lean CLI with `--spec-config`. It runs both the default CLI and `--lower-all` and requires the same accepted moves and byte-identical published modules. It reparses the default output and original graph from disk in the CoreJS runner. It requires normal
 initialization, execution of all the accepted units and equality with the ordered
 Chromium registration targets and event types. `startup-observations.json`,
 `corejs-original.json` and `corejs-emitted.json` retain the recorded evidence.

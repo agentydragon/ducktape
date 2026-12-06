@@ -458,7 +458,7 @@ py_test(
     data = _EXCALIDRAW_BROWSER_DATA + [
         "operations_accepted_placements.json",
         ":editor_init_runner",
-        "//devinfra/js/debundle/excalidraw:spec_placements",
+        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
         "//devinfra/js/debundle/lean:operations",
     ],
     env = dict(
@@ -466,7 +466,7 @@ py_test(
         EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
         EXCALIDRAW_ACCEPTED_PLACEMENTS = "$(rlocationpath operations_accepted_placements.json)",
         EXCALIDRAW_OPERATIONS = "$(rlocationpath //devinfra/js/debundle/lean:operations)",
-        EXCALIDRAW_PLACEMENTS = "$(rlocationpath //devinfra/js/debundle/excalidraw:spec_placements)",
+        EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
     ),
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,
