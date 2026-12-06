@@ -34,10 +34,7 @@ py_binary(
 py_test(
     name = "test_nix",
     srcs = ["test_nix.py"],
-    data = [
-        "claude-wrappers.json",
-        "opencode-atlas-inference.json",
-    ],
+    data = ["claude-wrappers.json"],
     deps = [
         ":nix",
         "//:conftest",

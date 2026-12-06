@@ -13,12 +13,10 @@ from model_catalog.catalog import (
     HAIKU_SUBSCRIPTION,
     SONNET_SUBSCRIPTION,
     Route,
-    RouteAlias,
 )
 from model_catalog.policies import KEY_MODEL_LANES, ModelLaneRoutes
 
 OUTPUT_PATH = "model_catalog/claude-wrappers.json"
-ATLAS_OUTPUT_PATH = "model_catalog/opencode-atlas-inference.json"
 
 
 def _wrapper(
@@ -71,25 +69,10 @@ def claude_wrapper_models() -> dict[str, dict[str, str | int]]:
     }
 
 
-def atlas_opencode_models() -> dict[str, dict]:
-    # These are client budgets, not separate input and output backend guarantees.
-    models: dict[str, dict] = {}
-    for entry in KEY_MODEL_LANES["tabbyapi_chat_client_models"].allowed:
-        route = entry.target if isinstance(entry, RouteAlias) else entry
-        models[entry.id] = {
-            "name": route.model.display_name,
-            "capabilities": {"tools": True, "reasoning": {"supported": True, "effort": list(route.reasoning_efforts)}},
-            "compatibility": {"reasoningField": "reasoning_content"},
-            "limit": {"context": 262_144, "output": 8_192},
-        }
-    return models
-
-
 def write_config(root: Path) -> None:
     path = root / OUTPUT_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(claude_wrapper_models(), indent=2, sort_keys=True) + "\n")
-    (root / ATLAS_OUTPUT_PATH).write_text(json.dumps(atlas_opencode_models(), indent=2, sort_keys=True) + "\n")
 
 
 def main() -> None:

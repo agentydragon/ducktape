@@ -281,6 +281,7 @@ def chart(app: App) -> Chart:
             "team-antigravity-clients",
             "1",
         ),
+        # Keep the OpenCode model list in nix/home/hosts/wyrm2.nix aligned with this lane.
         ("atlas-inference-wyrm2", "tabbyapi_chat_client_models", "wyrm2-atlas-inference", None, "1"),
     ):
         metadata_secret = f"litellm-key-metadata-{name}"
