@@ -45,7 +45,7 @@ def dispatched (d : StableIntrinsic) : Bool :=
 private theorem pureRead {w : World} {ref value} (h : w.StableRead ref value) :
     (readHostRef ref : M w Val) = pure value.val := by
   funext s
-  simp only [readHostRef, h]
+  simp only [readHostRef, World.observeRef, h]
   rfl
 
 private theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
