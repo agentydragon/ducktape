@@ -522,7 +522,7 @@ async def test_original_editor(
 
 
 def run_placements(
-    editor_source: Path, runfiles: Runfiles, output: Path, command: list[str], *, lower_all: bool
+    editor_source: Path, runfiles: Runfiles, output: Path, command: list[str | Path], *, lower_all: bool
 ) -> tuple[dict[str, Path], list[ResolvedMove], object]:
     bundle = editor_source.parent
     config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
@@ -537,15 +537,15 @@ def run_placements(
             "--host-promise",
             "import-meta-absent-env",
             "--spec-config",
-            str(config),
+            config,
             "--modules-root",
-            str(spec / "modules"),
+            spec / "modules",
             "--chunk",
             "main=main.js",
             "--chunk",
             f"editor={editor_source.name}",
-            str(bundle / "main.js"),
-            str(output),
+            bundle / "main.js",
+            output,
         ],
         capture_output=True,
         text=True,
@@ -574,15 +574,9 @@ def build_operations_split(
 ) -> tuple[dict[str, Path], list[ResolvedMove], object]:
     """Check the default CLI's published bytes against the observed fully lowered invocation."""
     operations = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS"])
-    emitted, moves, _ = run_placements(
-        editor_source, runfiles, tmp_path / "default", [str(operations)], lower_all=False
-    )
+    emitted, moves, _ = run_placements(editor_source, runfiles, tmp_path / "default", [operations], lower_all=False)
     full, full_moves, certificate = run_placements(
-        editor_source,
-        runfiles,
-        tmp_path / "full",
-        [str(runner), "--check-authored", origin, str(deployment)],
-        lower_all=True,
+        editor_source, runfiles, tmp_path / "full", [runner, "--check-authored", origin, deployment], lower_all=True
     )
     assert moves == full_moves
     assert emitted.keys() == full.keys()

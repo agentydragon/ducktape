@@ -4,11 +4,12 @@
 
 **Where we are.**
 
-- **Excalidraw** (`operations_resolved`, `--keep-going`): full spec 25 / 238 / 61 (owners / units accepted / refused; devel `1236801812`); selected (smoke subset) 46 / 366 / 0 (last measured before #22343). Every accepted owner is `up-to-stop`. Refusal buckets: [Excalidraw README](../integration/excalidraw/README.md).
+- The stock Operations CLI resolves the pinned Excalidraw spec and emits 25 owners containing 238 moved units. The [Chromium regression](../integration/excalidraw/README.md#browser-deployment-replay) checks the emitted files. The CLI reports `up-to-stop` for these moves. Proving that both CoreJS runs finish initialization and reach all 25 owners remains open.
 - **Tana web:** the Lean Operations spec in gaffer `tana/re/web/78d928dca7/operations/` runs in ~15–26 s (151 owners / 497 units: 15 s, [scaling plan](plans/schedule_check_scaling.md)).
 
 **Remaining / where we're going.**
 
+- Add a reusable Bazel/Starlark rule or macro that materializes the all-Lean debundle at build time. Give it the stock Operations binary, pinned JS graph, authored spec and deployment promises as declared inputs. Expose the emitted module tree to downstream Bazel targets. Use the same rule for Ducktape's Excalidraw and gaffer-private's Tana web bundle, and run their consumers against the declared outputs.
 - The owner's agent grows the Tana spec toward most of the main chunk (~9.7k units).
 - Reach all 25 accepted owners on both sides of the pinned Excalidraw split, complete static initialization in the documented page world, and check synchronous behavior against the emitted JavaScript. The [paired Chromium and CoreJS gate](../integration/excalidraw/README.md#browser-deployment-replay) retains both execution traces.
 - [Guarantee audit](../debug/guarantee_audit/README.md) D: remaining steps in its § 5 (next: #22419, draft); then a stand-in world that replays stand-ins faithfully.
@@ -325,22 +326,10 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
 
 ## Write and maintain operation logs at scale
 
-Nobody hand-writes moves for ~47k units, and a log keyed by unit ordinals
-breaks on the next upstream build. The Rust debundler solved the second
-problem with a forward-compatible selector language
-([selectors](../../docs/selectors.md),
-[resolution](../../docs/selector_resolution.md)); this approach needs
-something of that kind, not necessarily that code or syntax.
+The [stock CLI](README.md#moves-from-resolved-selector-ownership) resolves the authored YAML directly with `--spec-config` and `--modules-root`. Its `--placements` option still accepts a resolver export.
 
-- [ ] **Forward-compatible selectors in operation logs.** Resolution stays in
-      the Rust resolver as a separate front end; `operations --placements`
-      converts its ownership export into one batched move per owner
-      ([README](README.md#moves-from-resolved-selector-ownership)). It checks
-      the source digest and unit census, and renames moved `members`
-      ([README](README.md#renaming-moved-members)).
-      Remaining: owner-level moves only; no finer intent (several moves per owner, moves between workers)
-      reaches the log from a spec.
-- [ ] **Unit identity across parsers.** The resolver (SWC) and the CLI's parser
+- [ ] Express finer placement intent in the authored spec if needed. Today the CLI derives one batched move per owner. Multiple moves per owner and moves between workers remain open.
+- [ ] **Unit identity for imported placements.** On the `--placements` path, the resolver (SWC) and the CLI's parser
       check the source digest, unit count and bindings named in `members`;
       anonymous units are matched by ordinal only. Equal counts do not establish
       equal unit boundaries; no parser disagreement has yet been demonstrated.
