@@ -8,7 +8,7 @@ output tree; do not check in captured bundle or outcome JSON. Run
 contract, then invoke the comparator with the four output paths:
 
 ```bash
-python3 -m devinfra.js.debundle.lean.selector_oracle.compare \
+bb run //devinfra/js/debundle/lean/selector_oracle:compare -- \
   --rust-placement /path/to/rust-placement.json \
   --rust-outcomes /path/to/rust-outcomes.json \
   --lean-placement /path/to/lean-placement.json \
@@ -16,8 +16,10 @@ python3 -m devinfra.js.debundle.lean.selector_oracle.compare \
 ```
 
 The comparator refuses a comparison unless every chunk's `source_sha256` agrees.
-It then requires byte-identical placement and outcome JSON and reports only the
-first differing JSON path, so a mismatch does not print private selector text.
+It compares placement and outcomes as JSON values, including array order, and reports
+only the first differing JSON path, so a mismatch does not print private selector text.
+Byte-identical artifacts are reported separately; formatting and object key order do
+not change the comparison verdict.
 
 ## Active corpora
 

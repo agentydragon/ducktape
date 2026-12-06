@@ -103,9 +103,12 @@ def compare_exports(
         if rust_bytes == lean_bytes:
             reports.append(f"{name}: byte-identical")
             continue
-        identical = False
-        difference = _first_difference(rust_json, lean_json) or "JSON formatting"
-        reports.append(f"{name}: differs at {difference}")
+        difference = _first_difference(rust_json, lean_json)
+        if difference is None:
+            reports.append(f"{name}: structurally identical (different JSON formatting)")
+        else:
+            identical = False
+            reports.append(f"{name}: differs at {difference}")
     return identical, reports
 
 
