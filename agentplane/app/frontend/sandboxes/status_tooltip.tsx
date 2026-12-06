@@ -8,21 +8,27 @@ export function SandboxStatusTooltip({ sandbox }: { sandbox: EnvironmentDescript
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "minmax(0, 1fr) auto",
+        gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) auto",
         gap: "0.2em 1em",
-        maxWidth: "min(30rem, 84vw)",
+        width: "min(38rem, 84vw)",
         whiteSpace: "normal",
       }}
     >
-      {sandboxStatusRows(sandbox).map(({ text, age, heading }, index) =>
+      {sandboxStatusRows(sandbox).map(({ text, value, message, age, heading }, index) =>
         heading ? (
           <strong key={index} style={{ gridColumn: "1 / -1", marginTop: index ? "0.4em" : 0 }}>
             {text}
           </strong>
         ) : (
           <Fragment key={index}>
-            <span style={{ overflowWrap: "anywhere" }}>{text}</span>
-            <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{age}</span>
+            <span style={{ overflowWrap: "anywhere", gridColumn: !value && !age ? "1 / -1" : undefined }}>{text}</span>
+            {(value || age) && <span style={{ overflowWrap: "anywhere" }}>{value}</span>}
+            {(value || age) && (
+              <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                {age}
+              </span>
+            )}
+            {message && <span style={{ gridColumn: "2 / -1", opacity: 0.8, overflowWrap: "anywhere" }}>{message}</span>}
           </Fragment>
         )
       )}

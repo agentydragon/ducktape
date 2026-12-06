@@ -86,7 +86,23 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
     executionAccount: { account: { namespace: "agentplane-visual", name: "pending-sandbox" } },
     configuration: { wakeOnSend: false },
     kubernetesDiagnostics: {
-      sandboxStatus: { conditions: [{ type: "Ready", status: "False", reason: "PodPending" }] },
+      sandboxStatus: {
+        conditions: [
+          {
+            type: "Ready",
+            status: "False",
+            reason: "PodPending",
+            message: "Waiting for the sandbox Pod to become ready",
+            lastTransitionTime: ago(2 * 60_000),
+          },
+          {
+            type: "EnvironmentRuntimeConnected",
+            status: "False",
+            reason: "WaitingForRuntime",
+            lastTransitionTime: ago(2 * 60_000),
+          },
+        ],
+      },
       pod: {
         name: "pending-sandbox",
         namespace: "agentplane-visual",
@@ -104,7 +120,32 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
         nodeName: "harness-node",
         status: {
           phase: "Pending",
-          conditions: [{ type: "Ready", status: "False", reason: "ContainersNotReady" }],
+          conditions: [
+            { type: "PodScheduled", status: "True", lastTransitionTime: ago(2 * 60_000) },
+            { type: "Initialized", status: "True", lastTransitionTime: ago(60_000) },
+            {
+              type: "Ready",
+              status: "False",
+              reason: "ContainersNotReady",
+              message: "containers with unready status: [runner]",
+              lastTransitionTime: ago(60_000),
+            },
+            {
+              type: "ContainersReady",
+              status: "False",
+              reason: "ContainersNotReady",
+              message: "containers with unready status: [runner]",
+              lastTransitionTime: ago(60_000),
+            },
+          ],
+          initContainerStatuses: [
+            {
+              name: "bootstrap",
+              state: { terminated: { reason: "Completed", exitCode: 0 } },
+              ready: true,
+              restartCount: 0,
+            },
+          ],
           containerStatuses: [
             {
               name: "runner",
