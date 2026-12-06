@@ -38,6 +38,29 @@ limited to an agent branch namespace, never `main`, tags or other repos.
    - nothing else: no `/merge`, contents API, refs API, other repos.
 4. **Binding.** Only named presets; not `claude-ai` by default.
 
+## Finding: App PR write permission is not limited to the App's PRs
+
+On 2026-12-05, we tested a disposable private repo using a repo-scoped installation token for
+`ducktape-automation` with `contents: write`, `pull_requests: write`, and `metadata: read`. An active
+branch ruleset restricted creation, updates, and deletion outside `agent/`, with an admin bypass but
+no App bypass. Both test PRs used `agent/` branches; one was opened by the App and one by the human
+owner.
+
+- The App edited the title and body, closed, and reopened **both** PRs (HTTP 200 for every update).
+- A token narrowed to `pull_requests: read` and `contents: write` could edit neither PR (HTTP 403).
+- The App created `agent/probe` (HTTP 201); creating `outside-probe` failed (HTTP 422). This used
+  the Git refs API, not a Git push. GitHub reported the branch rules on `main` and none on
+  `agent/human`.
+- The App-created PR's author was `ducktape-automation[bot]`. Both PRs were closed and the
+  disposable repo was deleted after the test.
+
+The proposed unrestricted `PATCH .../pulls/*` route therefore allows changes to human-authored PRs.
+To limit PR metadata updates to PRs opened by the shared App, an ownership-aware Action or service
+could fetch the PR and check its GitHub author against the App bot's account ID before updating it;
+the Sandbox must not have another route to unrestricted PR writes. This check would not protect the
+contents of a human PR whose source branch the App can push to. The test did not exercise other PR
+operations, the proposed new App, or the egress proxy.
+
 Residual, accepted unless decided otherwise:
 
 - One App identity for all agents: any holder can rewrite another agent's `agent/**` branch.
