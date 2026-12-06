@@ -91,14 +91,6 @@ func openRepoCache(path string) (*os.File, error) {
 	return openDirectory(path)
 }
 
-func openRepoCacheScanDirectory(contents *os.File) (*os.File, error) {
-	fd, err := unix.Openat(int(contents.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return nil, err
-	}
-	return os.NewFile(uintptr(fd), contents.Name()), nil
-}
-
 func inspectRepoCacheEntry(hash *os.File, name string, host hostState) repoCacheFinding {
 	item := repoCacheFinding{path: filepath.Join(hash.Name(), name), verdict: review}
 	stat, err := statAt(hash, name)
@@ -357,7 +349,7 @@ func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBa
 	}
 	scanCtx, cancelScans := context.WithCancel(ctx)
 	defer cancelScans()
-	scanContents, err := openRepoCacheScanDirectory(contents)
+	scanContents, err := openDirectoryForListing(contents)
 	if err != nil {
 		events <- repoCacheProblem{err}
 		return
