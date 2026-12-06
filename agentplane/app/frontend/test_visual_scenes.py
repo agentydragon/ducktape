@@ -34,6 +34,16 @@ async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFix
 
 
 @DESKTOP_AND_MOBILE
+async def test_starting_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/sandboxes/pending-sandbox")
+    await view.page.get_by_role("img", name="Sandbox status: Starting").hover()
+    tooltip = view.page.get_by_role("tooltip")
+    await expect(tooltip).to_contain_text("ContainersNotReady")
+    await expect(tooltip).to_contain_text("ImagePullBackOff")
+    await view.capture(target=view.page.locator("#app"))
+
+
+@DESKTOP_AND_MOBILE
 async def test_session_recovery_messages(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.recovery("messages")
     await app.mount_thread(IDLE_THREAD)

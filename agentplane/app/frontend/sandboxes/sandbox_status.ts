@@ -231,29 +231,21 @@ export function containerStatuses(status: RawObject | null | undefined): Contain
   });
 }
 
-/** Keep unhealthy diagnostics explicit. Healthy checks that changed together share one line. */
-type StatusRow = { text: string; age?: string; heading?: boolean };
+type StatusRow = { text: string; value?: string; message?: string; age?: string; heading?: boolean };
 function conditionLines(conditions: RawCondition[]): StatusRow[] {
-  const healthy = new Map<string, string[]>();
-  const lines: StatusRow[] = [];
-  for (const condition of conditions) {
+  return conditions.map((condition) => {
     const stamp = condition.lastTransitionTime;
     const age = stamp && Number.isFinite(Date.parse(stamp)) ? timeAgo(stamp) : "";
-    if (condition.status === "True") {
-      const names = healthy.get(age) ?? [];
-      names.push(condition.type);
-      healthy.set(age, names);
-    } else {
-      lines.push({
-        text: [
-          ...new Set([`${condition.type}: ${condition.status}`, condition.reason, condition.message].filter(Boolean)),
-        ].join(" · "),
-        age,
-      });
-    }
-  }
-  for (const [age, names] of healthy) lines.push({ text: "True: " + names.join(", "), age });
-  return lines;
+    return {
+      text: condition.type,
+      value: [condition.status, condition.status === "True" ? null : condition.reason].filter(Boolean).join(" · "),
+      message:
+        condition.status !== "True" && condition.message !== condition.reason
+          ? (condition.message ?? undefined)
+          : undefined,
+      age,
+    };
+  });
 }
 
 export function sandboxStatusRows(sandbox: EnvironmentDescriptor): StatusRow[] {
@@ -283,14 +275,15 @@ export function sandboxStatusRows(sandbox: EnvironmentDescriptor): StatusRow[] {
     lines.push(...conditionLines(rawConditions(status)));
     lines.push(
       ...containerStatuses(status).map((container) => ({
-        text: [
-          `${container.role} ${container.name}: ${container.state}`,
+        text: `${container.role} ${container.name}`,
+        value: [
+          container.state,
           container.reason,
-          container.message,
           container.restartCount > 0 ? `${container.restartCount} restarts` : null,
         ]
           .filter(Boolean)
           .join(" · "),
+        message: container.message !== container.reason ? (container.message ?? undefined) : undefined,
       }))
     );
   }
@@ -299,6 +292,8 @@ export function sandboxStatusRows(sandbox: EnvironmentDescriptor): StatusRow[] {
 
 export function sandboxStatusDetail(sandbox: EnvironmentDescriptor): string {
   return sandboxStatusRows(sandbox)
-    .map(({ text, age }) => [text, age].filter(Boolean).join(" · "))
+    .map(({ text, value, message, age }) =>
+      [value ? `${text}: ${value}` : text, message, age].filter(Boolean).join(" · ")
+    )
     .join("\n");
 }
