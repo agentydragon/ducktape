@@ -2075,7 +2075,7 @@ def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
   match receiver, separator with
   | .str text, .str delim =>
     let method ← getProp call separator (.wellKnownSymbol .split)
-    if method matches .undef | .null then
+    if method = .undef ∨ method = .null then
       let max ← stringSplitLimit limit
       let parts := ((text.split delim).take max).map Val.str
       .obj <$> alloc (sparseArrayObject [] parts)
