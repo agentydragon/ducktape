@@ -16,3 +16,17 @@ Operations CLI work: [operations PLAN](operations/PLAN.md) and [acceptance track
 - **Typed frontend conformance tests.** Evaluate moving existing Node.js conformance and differential tests to the typed Lean entry point. Compare typed parser results in memory and use Node.js for reference behavior. Keep ESTree JSON coverage for the supported interchange paths.
 
 - **Remove the [rules_lean patch](../../../../patches/martianoff_rules_lean_proof_gates.patch) one hunk at a time.** When upstream can pass `--error=hasSorry` to each Lean compile, configure it there and drop the compiler hunk. Drop the audit hunks when upstream can check the transitive axioms of each named declaration (including imported definitions) and reject missing names and empty import-only audits. Verify those cases with the unpatched rules before removing the patch from [MODULE.bazel](../../../../MODULE.bazel). These checks still apply to proofs compiled at build time.
+
+## Cryptographic dependency integration
+
+- **Revisit the maintained SHA-256 package after Lean core module-data wiring is covered.** In
+  `pure-algebra/lean4-hash` commit
+  [`ab7eda4`](https://github.com/pure-algebra/lean4-hash/tree/ab7eda433f0390fde7aa240189761540c9744c79),
+  the `Fast` SHA implementation compiled under our Lean 4.36.0 Bazel toolchain, but adding its
+  formal `Api`/`Bridge` failed with `missing data file for module Init.Data.List.ToArrayImpl`.
+  `Hash/Sha256/Bridge.lean` uses `import all Init.Data.Vector.Basic` and
+  `import all Init.Data.Array.*`; the failed probe was
+  `//devinfra/js/debundle/lean/native_js:sha256_upstream_probe_test` (BuildBuddy invocation
+  `82d62c15-a92c-4311-8f56-058c879a192e`). Trace how `rules_lean` supplies Lean-core module data
+  for these imports, add focused coverage, then retry the upstream bridge before replacing the
+  local exact-byte implementation. Until then, keep its independent CAVP known-answer tests.
