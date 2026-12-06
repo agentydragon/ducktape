@@ -17,7 +17,8 @@ private def split (statement : TopLevel) : Array TopLevel :=
     units d fun single => .exportNamed { e with declaration := some (.variable single) }
   | _ => #[statement]
 
-/-- Source ordinals are array indices. A split declaration keeps the original declarator node. -/
+/-- Source ordinals are array indices. Splitting a declaration yields multiple
+units with the original declarator nodes; every other item is returned unchanged. -/
 def nodes (program : Program) : Except String (Array TopLevel) := do
   unless program.sourceType == .module do
     throw "expected an ESTree module Program"

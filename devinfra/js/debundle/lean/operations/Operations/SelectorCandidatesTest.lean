@@ -56,6 +56,16 @@ def main : IO Unit := do
   check (splitCandidate.entity.rows[0]!.places[0]!.binding == some "second")
     "split-declarator target should retain the subject binding"
 
+  -- An unchanged statement after a split export has different statement and unit
+  -- positions. Its selector must still land on the original unit ordinal.
+  let afterSplitInput ← mkInput "main" "export const first = 1, second = 2; const third = 3;"
+    #[moduleSpec "after-split" { sourceMatches := #[bindingMatch "const selected = 3;" "selected"] }]
+  let afterSplitChunk ← onlyChunk afterSplitInput
+  let afterSplitRows := afterSplitChunk.entities[0]!.entity.rows
+  check (afterSplitRows.size == 1 && afterSplitRows[0]!.places[0]!.unit == 2 &&
+      afterSplitRows[0]!.places[0]!.binding == some "third")
+    "the unchanged statement after the split export should match at unit 2"
+
   -- Rust keeps using the per-declarator matcher when a grouped selector also
   -- targets a free reference declared by a sibling in the same var statement.
   let groupedFreeInput ← mkInput "main"
@@ -249,6 +259,7 @@ def main : IO Unit := do
 
   let auditInputs := #[
     { splitInput with chunk := "split" },
+    { afterSplitInput with chunk := "after-split" },
     { groupedInput with chunk := "grouped" },
     { regexInput with chunk := "regex" },
     { claimInput with chunk := "claim" },
