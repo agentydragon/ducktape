@@ -27,6 +27,10 @@ def pageRead (r : HostRef) : Option HostValue := do
     | .importMeta "env" => return .undef
     | .property "intrinsic.Symbol" "for" => return .identity "intrinsic.Symbol.for"
     | .property "Math" "PI" => return .number 0x400921fb54442d18
+    | .property "document" "getElementById" => return .identity "Document.prototype.getElementById"
+    | .property "root" "nodeType" => return .number 0x3ff0000000000000
+    | .property "document" "nodeType" => return .number 0x4022000000000000
+    | .property "root" "ownerDocument" => return .identity "document"
     | .binding n => return .identity (← pageBinding n)
     | .property owner key =>
       if owner == "window" && ["window","self","globalThis","document"].contains key then
@@ -99,7 +103,7 @@ def page : World where
   hostRef := fun r s => (pageRead r).map (·, s)
   globalTypeof := fun n s =>
     if ["window","self","globalThis","document"].contains n then some (.ret (.str "object"), s)
-    else if n == "require" then some (.ret (.str "undefined"), s)
+    else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module"].contains n then some (.ret (.str "undefined"), s)
     else if ["Proxy", "reportError"].contains n then some (.ret (.str "function"), s)
     else none
   hostTypeof := fun n =>
@@ -108,6 +112,11 @@ def page : World where
   step := fun fn _ _ s => (.unknown s!"unimplemented host function {fn}", s)
   talk := fun msg s =>
     match msg with
+    -- The pinned HTML installs this unique root before importing the module graph.
+    -- DOM operations that could remove or rename it require a world transition.
+    | .host "Document.prototype.getElementById" (.host "document") [.prim (.str key)] false =>
+      if key == "root" then (.done (.host "root"), s)
+      else (.unknown "document.getElementById queries another element", s)
     | .host "EventTarget.prototype.addEventListener" self args false => eventRequest s (listenerCall false self args s.events)
     | .host "EventTarget.prototype.removeEventListener" self args false => eventRequest s (listenerCall true self args s.events)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>

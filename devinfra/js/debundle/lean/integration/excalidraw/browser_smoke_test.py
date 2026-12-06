@@ -385,11 +385,24 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
     html = index.read_text()
     original_script = '<script type="module" src="./main.js"></script>'
     assert html.count(original_script) == 1
+    # Classic script runs after the template has inserted the root and before ESM evaluation.
+    deployment_check = """<script>(() => {
+        const root = document.getElementById("root");
+        if (document.querySelectorAll("#root").length !== 1 || root.childNodes.length !== 0
+            || root.ownerDocument !== document || root.nodeType !== 1
+            || globalThis !== self || self !== window || window.EXCALIDRAW_ASSET_PATH !== "/"
+            || [typeof require, typeof DO_NOT_EXPORT_CRC, typeof Buffer, typeof define, typeof exports,
+                typeof module].some(t => t !== "undefined")
+            || new Uint8Array(new Uint32Array([1]).buffer)[0] !== 1) {
+            throw new Error("CoreJS deployment assumptions differ before editor initialization");
+        }
+    })()</script>"""
     wrapper = tmp_path / "index.html"
     wrapper.write_text(
         html.replace(
             original_script,
-            '<script type="module">import "./main.js"; globalThis.__stopDebundleStartupRegistrations();</script>',
+            deployment_check
+            + '<script type="module">import "./main.js"; globalThis.__stopDebundleStartupRegistrations();</script>',
         )
     )
     app.router.routes[0] = serve_file("", wrapper, headers={"Permissions-Policy": "unload=(self)"})
