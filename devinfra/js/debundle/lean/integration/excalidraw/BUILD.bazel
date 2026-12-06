@@ -454,8 +454,11 @@ py_test(
         "-k",
         "test_pinned_react_startup_isolated",
     ],
-    data = _EXCALIDRAW_BROWSER_DATA,
-    env = _EXCALIDRAW_BROWSER_ENV,
+    data = _EXCALIDRAW_BROWSER_DATA + [":editor_init_runner"],
+    env = dict(
+        _EXCALIDRAW_BROWSER_ENV,
+        EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
+    ),
     main = _EXCALIDRAW_BROWSER_PY,
     tags = ["manual"],
     deps = _EXCALIDRAW_BROWSER_DEPS,

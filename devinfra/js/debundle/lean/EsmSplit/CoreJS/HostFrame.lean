@@ -151,9 +151,21 @@ private theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
       | exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
+private theorem reachFrame_constructRegExpCall {r R cells A} (regexpRoot : A (.obj regexpProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr)) (args : List Val) :
+    ReachFrame G r R cells A (SafeVal A) (constructRegExp args : M W Val) := by
+  unfold constructRegExp
+  split <;> try exact reachFrame_unknown r R cells A _ _
+  split <;> try exact reachFrame_unknown r R cells A _ _
+  split <;> try exact reachFrame_unknown r R cells A _ _
+  apply (allocate _ ?_).bind
+  · exact fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  · simpa [regexpObject, Obj.nodes, Property.nodes, Val.nodes] using regexpRoot
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (away : Away r R A) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (arrayRoot : A (.obj arrayProto)) (safeThis : SafeVal A this)
+    (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto)) (safeThis : SafeVal A this)
     (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
   unfold hostCall
@@ -187,6 +199,8 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
   split
   · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
       reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  split
+  · exact reachFrame_constructRegExpCall regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
   split
   · exact reachFrame_unknown r R cells A _ _
   · rename_i this args _

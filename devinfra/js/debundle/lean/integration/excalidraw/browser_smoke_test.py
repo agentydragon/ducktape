@@ -905,13 +905,22 @@ async def test_pinned_react_root_expandos(
 
 
 @pytest.fixture
-def react_startup_overlay(editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path) -> Starlette:
+def react_startup_overlay(
+    editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path
+) -> tuple[Starlette, str, Path]:
     """Copy only the pinned React and ReactDOM client modules into an entry."""
     source = editor_source.read_text()
     main = (editor_source.parent / "main.js").read_text()
     helper = editor_source.parent / "chunk-BLPUKQJE.js"
     assert source.count("var po=") == source.count("var mo=") == source.count("var oU=") == 1
     assert main.count("var V_=") == main.count("var Q9=") == main.count("});var ig=") == 1
+    assert main.count('RegExp("^[:A-Z_a-z') == 1
+    regexp_start = main.index('RegExp("^[:A-Z_a-z')
+    regexp = main[regexp_start : main.index("),v7={}", regexp_start) + 1]
+    regexp_probe = tmp_path / "react-regexp.mjs"
+    regexp_probe.write_text(
+        "const regexp = " + regexp + '; window.addEventListener(regexp.source + ":" + regexp.flags, () => {});\n'
+    )
     react = tmp_path / "react.mjs"
     react.write_text(
         'import{b as Ve}from"./chunk-BLPUKQJE.mjs";'
@@ -937,13 +946,16 @@ def react_startup_overlay(editor_app: Starlette, editor_source: Path, runfiles: 
     for file in [react, startup, tmp_path / "chunk-BLPUKQJE.mjs"]:
         editor_app.router.routes.insert(0, serve_file(file.name, file))
     editor_app.router.routes.insert(0, serve_file("", wrapper))
-    return editor_app
+    return editor_app, regexp, regexp_probe
 
 
-async def test_pinned_react_startup_isolated(playwright_driver: Playwright, react_startup_overlay: Starlette) -> None:
+async def test_pinned_react_startup_isolated(
+    playwright_driver: Playwright, react_startup_overlay: tuple[Starlette, str, Path], runfiles: Runfiles
+) -> None:
     """Run the real pinned createRoot/render path in Chromium."""
+    app, regexp, regexp_probe = react_startup_overlay
     async with (
-        serve_app_in_loop(react_startup_overlay) as origin,
+        serve_app_in_loop(app) as origin,
         deterministic_browser_context(
             playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
         ) as context,
@@ -975,6 +987,19 @@ async def test_pinned_react_startup_isolated(playwright_driver: Playwright, reac
         await page.goto(origin)
         await expect(page.locator("#probe")).to_have_text("hello")
         observed = await page.evaluate("({input: window.__reactProbeInput, sync: window.__reactProbe})")
+        native_regexp = await page.evaluate(
+            """expression => {
+                const regexp = eval(expression);
+                const samples = ['', 'div', '1div', ':svg', '-foo', 'a-b', 'a:b', 'a.b',
+                    'a b', 'é', '💯', 'a\\n', 'a\\nb', 'a\\r\\n', 'a-', 'a\\u00B7'];
+                return {source: regexp.source, flags: regexp.flags,
+                    samples: samples.map(value => [value, regexp.test(value)])};
+            }""",
+            regexp,
+        )
+    await asyncio.to_thread(
+        (undeclared_outputs_dir() / "react-startup-regexp.json").write_text, json.dumps(native_regexp, indent=2)
+    )
     assert not errors, errors
     assert observed["input"]["hookType"] == "undefined"
     assert observed["input"]["host"] == {
@@ -986,6 +1011,33 @@ async def test_pinned_react_startup_isolated(playwright_driver: Playwright, reac
     assert len([key for key in observed["sync"]["rootKeys"] if key.startswith("__reactContainer$")]) == 1
     assert len([key for key in observed["sync"]["rootKeys"] if key.startswith("_reactListening")]) == 1
     assert observed["sync"]["rootKeys"][1] in observed["sync"]["documentKeys"]
+    assert native_regexp["flags"] == ""
+    assert [result for _, result in native_regexp["samples"]] == [
+        False,
+        True,
+        False,
+        True,
+        False,
+        True,
+        True,
+        True,
+        False,
+        True,
+        False,
+        False,
+        False,
+        False,
+        True,
+        True,
+    ]
+    runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
+    modeled = json.loads(
+        await asyncio.to_thread(lambda: subprocess.check_output([runner, regexp_probe, origin], text=True, timeout=90))
+    )
+    assert modeled["end"] == "normal", modeled
+    assert modeled["registrations"] == [
+        {"target": "window", "type": native_regexp["source"] + ":" + native_regexp["flags"]}
+    ]
     await asyncio.to_thread(
         (undeclared_outputs_dir() / "react-startup-native.json").write_text, json.dumps(observed, indent=2)
     )

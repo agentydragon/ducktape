@@ -1052,13 +1052,14 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
-/-- The flagless, anchored class constructor uses ordinary RegExp instance
-slots. The accepted source contains no delimiters or line terminators that
-`EscapeRegExpPattern` would need to escape. -/
+/-- The two validated, flagless expressions use ordinary RegExp instance slots.
+Neither contains delimiters or line terminators that `EscapeRegExpPattern` would
+need to escape. -/
 def constructRegExp (args : List Val) : M W Val := do
   let [.str input] := args | unknown "RegExp constructor requires one primitive source string"
   let some source := input.toString? | unknown "ill-formed RegExp source"
-  let some _ := AnchoredClassPattern.parse source | unknown "unsupported or invalid RegExp constructor pattern"
+  unless (AnchoredClassPattern.parse source).isSome || source == pinnedReactXmlNameSource do
+    unknown "unsupported or invalid RegExp constructor pattern"
   .obj <$> alloc (regexpObject ⟨source, ""⟩)
 
 /-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
@@ -1189,6 +1190,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
+  else if name == "intrinsic.RegExp" then constructRegExp args
   else
     match worldArgs name this args with
     | none => unknown s!"host function {name} is called"
@@ -1204,6 +1206,7 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
     name == "intrinsic.Array" ||
     (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
     ((name == "Set.prototype.has" || name == "get Set.prototype.size") && !(this matches .host _)) ||
+    name == "intrinsic.RegExp" ||
     (worldArgs name this args).isSome
 
 def isCallable (s : State W) : Val → Bool
