@@ -36,8 +36,8 @@ must finish migration under its previous image. See [deployment](../README.md#ru
 A source claim leases the due subscription itself (`claim`, `claim_until`), and every fenced write locks that
 row. Subscriptions carry their owner Identity, and Session-level changes take a per-Session advisory lock.
 Migration `00030` dropped the tables the Notification Service kept before Session mailboxes moved to the Dispatcher.
-Subscription `creation_proto` remains a binary protobuf snapshot. GitHub matches compact receipt facts and backfills
-legacy receipts from the optional JSONB payload when a fact is missing.
+Subscription `creation_proto` remains a binary protobuf snapshot. GitHub matches compact receipt facts.
+Migration 00033 marks older receipts without one as JSON null; they remain retained but are skipped by matching.
 
 One PostgreSQL LISTEN connection per replica distributes committed invalidations, never payloads.
 Workers drain durable state at startup and after reconnect. Source claims, generations and

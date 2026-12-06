@@ -15,9 +15,9 @@ func TestCleanupUsesConfiguredGitHubRetentionWithoutEnablingProvider(t *testing.
 	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: settings.Retention{Hours: new(3), PayloadHours: new(3)}}
 	repositoryID := seedMergeabilityHistory(t, h)
 	h.exec(`INSERT INTO github_delivery
-		(app_id, delivery_id, installation_id, event, digest, payload, received_at)
-		VALUES (42, '00000000-0000-0000-0000-000000000001', 42, 'issue_comment', 'digest', '{}', now() - interval '4 hours'),
-		(42, '00000000-0000-0000-0000-000000000002', 42, 'issue_comment', 'digest', '{}', now() - interval '2 hours')`)
+		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
+		VALUES (42, '00000000-0000-0000-0000-000000000001', 42, 'issue_comment', 'digest', '{}', '{}', now() - interval '4 hours'),
+		(42, '00000000-0000-0000-0000-000000000002', 42, 'issue_comment', 'digest', '{}', '{}', now() - interval '2 hours')`)
 	if err := maintenance.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +87,8 @@ func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testin
 	repositoryID := seedMergeabilityHistory(t, h)
 	h.follow(pullRequestSource(7), "retention")
 	h.exec(`INSERT INTO github_delivery
-		(app_id, delivery_id, installation_id, event, digest, payload, received_at)
-		VALUES (43, '00000000-0000-0000-0000-000000000003', 43, 'issue_comment', 'digest', '{}', now() - interval '4000 days')`)
+		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
+		VALUES (43, '00000000-0000-0000-0000-000000000003', 43, 'issue_comment', 'digest', '{}', '{}', now() - interval '4000 days')`)
 	if err := maintenance.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}

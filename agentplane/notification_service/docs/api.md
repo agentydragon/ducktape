@@ -176,8 +176,9 @@ action, repository and subject/revision details, plus notification content such 
 check and job identifiers, status/conclusion, steps, URLs and full SHAs. The projection is explicitly defined by
 the [GitHub notification guide](agents/github.md#follow-github-activity); arbitrary fields from the upstream body
 are omitted. The optional archive stores the authenticated webhook payload as JSONB with a separate retention
-window. Matching and rendering use the compact fact. Legacy receipts missing a fact are backfilled
-from the archived payload.
+window. Matching and rendering use the compact fact. Legacy receipts without one are retained with
+a JSON-null marker and skipped by matching; their archived payload follows the ordinary raw-body
+retention window.
 
 PR, issue, exact branch and fixed-commit subjects use native GitHub event/action names. Default CI means completed
 `check_run` and `status`; `check_suite`, `workflow_run` and `workflow_job` require explicit selection. PR comments/reviews,

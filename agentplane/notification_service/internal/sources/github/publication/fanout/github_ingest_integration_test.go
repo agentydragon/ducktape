@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -102,14 +101,15 @@ func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
 	}
 }
 
-func TestLegacyReceiptIsBackfilledAsACompactFactBeforeMatching(t *testing.T) {
+func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "legacy")
 	ingest := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("temporary"))
 	raw := []byte(fmt.Sprintf(
 		`{"action":"created","repository":{"id":%d,"full_name":%q,"private":true},"issue":{"number":7,"title":"Question","pull_request":{"url":"https://github.test/pr/7"}},"comment":{"id":99,"body":"original comment text","html_url":"https://github.test/comment/99","user":{"id":3,"login":"alice","email":"omit"}},"private_data":"omit"}`,
 		g.repository, testRepositoryName,
 	))
-	g.exec(t, `UPDATE github_delivery SET payload = $2::jsonb, fact = NULL WHERE app_id = $1 AND delivery_id = $3`,
+	g.exec(t, `UPDATE github_delivery SET payload = $2::jsonb, fact = 'null'::jsonb WHERE app_id = $1 AND delivery_id = $3`,
 		g.app, string(raw), ingest.DeliveryID)
 	var originalPosition int64
 	var originalDigest []byte
@@ -119,9 +119,13 @@ func TestLegacyReceiptIsBackfilledAsACompactFactBeforeMatching(t *testing.T) {
 	}
 	originalSubjects := g.count(t, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, originalPosition)
 
-	if err := g.coordinator.BackfillFacts(t.Context()); err != nil {
-		t.Fatal(err)
+	if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
+		t.Fatal("reconcile legacy receipt:", err)
 	}
+	if got := len(g.entries(t, sub.SessionID)); got != 0 {
+		t.Fatalf("legacy receipt produced %d mailbox entries, want none", got)
+	}
+
 	var fact, retainedBody, digest []byte
 	var position int64
 	if err := g.db.QueryRowContext(t.Context(), `
@@ -130,17 +134,15 @@ func TestLegacyReceiptIsBackfilledAsACompactFactBeforeMatching(t *testing.T) {
 		t.Fatal(err)
 	}
 	if position != originalPosition || !bytes.Equal(digest, originalDigest) || len(digest) == 0 {
-		t.Fatalf("backfill changed receipt identity: position=%d (before %d), digest=%x (before %x)",
+		t.Fatalf("matching changed receipt identity: position=%d (before %d), digest=%x (before %x)",
 			position, originalPosition, digest, originalDigest)
 	}
 	if got := g.count(t, `SELECT count(*) FROM github_delivery_subject WHERE delivery_position = $1`, position); got != originalSubjects {
-		t.Fatalf("backfill changed subject links: got %d, want %d", got, originalSubjects)
+		t.Fatalf("matching changed subject links: got %d, want %d", got, originalSubjects)
 	}
 	sameJSON(t, retainedBody, raw)
-	if !strings.Contains(string(fact), "original comment text") || !strings.Contains(string(fact), "\"action\"") ||
-		!strings.Contains(string(fact), "created") ||
-		strings.Contains(string(fact), "private_data") || strings.Contains(string(fact), "\"email\"") {
-		t.Fatalf("backfilled fact = %s, want compact comment, action and repository data", fact)
+	if !bytes.Equal(fact, []byte("null")) {
+		t.Fatalf("legacy fact marker = %s, want JSON null", fact)
 	}
 	if _, err := g.db.ExecContext(t.Context(), `UPDATE github_delivery SET received_at = now() - interval '4 days' WHERE position = $1`, position); err != nil {
 		t.Fatal(err)
@@ -536,7 +538,7 @@ func sameText(got sql.NullString, want *string) bool {
 	return got.Valid == (want != nil) && (want == nil || got.String == *want)
 }
 
-// pythonStored writes a delivery as Python's ingest does, to the rows the schema gives it.
+// pythonStored writes a delivery through a peer implementation that supplies the required compact fact.
 func (g githubFixture) pythonStored(t *testing.T, ingest githubstate.Ingest) {
 	t.Helper()
 	g.exec(t, `INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`, ingest.AppID, ingest.InstallationID)
@@ -546,9 +548,10 @@ func (g githubFixture) pythonStored(t *testing.T, ingest githubstate.Ingest) {
 		g.exec(t, `INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, ingest.Repository.ID, ingest.Repository.Name)
 	}
 	g.exec(t, `
-		INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, head_sha, digest, payload)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
-		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repository, ingest.Event, ingest.Action, ingest.HeadSHA, ingest.Digest, string(ingest.Payload))
+		INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, head_sha, digest, payload, fact)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb)`,
+		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repository, ingest.Event, ingest.Action, ingest.HeadSHA, ingest.Digest,
+		string(ingest.Payload), string(ingest.Fact))
 }
 
 func TestDeliveriesPythonStoredAreRecognisedAsRedeliveries(t *testing.T) {
@@ -627,8 +630,8 @@ func TestGitHubRetentionBoundsEachDeletionBatch(t *testing.T) {
 	g := newGitHubFixture(t)
 	seed := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7))
 	g.exec(t, `INSERT INTO github_delivery
-		(app_id, delivery_id, installation_id, event, digest, payload, received_at)
-		SELECT app_id, gen_random_uuid(), installation_id, event, digest, payload, now() - interval '8 days'
+		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
+		SELECT app_id, gen_random_uuid(), installation_id, event, digest, payload, fact, now() - interval '8 days'
 		FROM github_delivery CROSS JOIN generate_series(1,1001) WHERE delivery_id = $1`, seed.DeliveryID)
 	cutoff := time.Now().Add(-7 * 24 * time.Hour)
 	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
