@@ -145,6 +145,37 @@ func TestLookupPullRequestsKeepsMissingOriginLocalOnly(t *testing.T) {
 	}
 }
 
+func TestLookupPullRequestsKeepsNonGitHubRemoteLocalOnly(t *testing.T) {
+	path := createGitRepository(t)
+	fixtureGit(t, path, "remote", "add", "origin", "https://git.example.com/acme/widgets")
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan pullRequestBatch, 1)
+	lookupPullRequests(t.Context(), repo, []string{"refs/heads/feature"}, results)
+	if len(results) != 0 {
+		t.Fatalf("non-GitHub remote unexpectedly produced a PR result: %+v", <-results)
+	}
+}
+
+func TestLookupPullRequestsReviewsMissingKnownGitHubRemote(t *testing.T) {
+	path := createGitRepository(t)
+	fixtureGit(t, path, "remote", "add", "origin", "https://github.com/contributor/fork.git")
+	repo := gitRepository{gitSnapshot: gitSnapshot{path: path, remote: "upstream"}, githubRepository: "acme/widgets"}
+	results := make(chan pullRequestBatch, 1)
+	lookupPullRequests(t.Context(), repo, []string{"refs/heads/feature"}, results)
+	var batch pullRequestBatch
+	select {
+	case batch = <-results:
+	default:
+		t.Fatal("missing matched GitHub remote produced no conservative result")
+	}
+	if batch.err == nil || !batch.results["refs/heads/feature"].unknown {
+		t.Fatalf("missing matched remote was treated as local-only: %+v", batch)
+	}
+}
+
 func TestLookupPullRequestsReviewsConfiguredOriginWithoutURL(t *testing.T) {
 	path := createGitRepository(t)
 	fixtureGit(t, path, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")

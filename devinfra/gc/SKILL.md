@@ -166,8 +166,10 @@ Both flags are required.
 
 The Go CLI checks the primary checkout, linked worktrees, and local refs before removing a
 clone. It keeps clones with unlanded work on unchecked-out branches, stashes, or other
-unshared local refs. Removing an eligible clone can make its output bases and their cache
-entries eligible in the same run.
+unshared local refs. Remote-tracking refs are cached remote state: removing an eligible clone
+can delete older remote-tracking history absent from the source checkout. This is accepted.
+Removing an eligible clone can make its output bases and their cache entries eligible in the
+same run.
 
 ## Bazel Output Bases
 
