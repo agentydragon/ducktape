@@ -99,6 +99,13 @@ js_test(
 )
 
 js_test(
+    name = "unresolved_dynamic_import_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "unresolved_dynamic_import_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "dynamic_import_request_test",
     data = [
         "fixtures/dynamic_import_request/entry.mjs",
