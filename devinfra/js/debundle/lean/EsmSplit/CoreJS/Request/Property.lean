@@ -288,10 +288,10 @@ theorem reachFrame_hasProp {r R cells A} (away : Away r R A) (key base : Val)
             (by simp [SafeVal, Val.nodes])
   case host name =>
     exact
-      (reachFrame_toKey r R cells A key).bind fun k _ =>
-        match k with
-        | .str text => reachFrame_observeHostIn r R cells A name text
-        | _ => reachFrame_unknown r R cells A _ _
+      (reachFrame_toKey r R cells A key).bind fun k _ => by
+        cases k
+        case str text => exact reachFrame_observeHostIn r R cells A name text
+        all_goals exact reachFrame_unknown r R cells A _ _
 
 /-- Test an inherited or own property without exposing the protected region. -/
 theorem perform_has {r R cells A} (away : Away r R A) (call : Call W)
