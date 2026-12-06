@@ -2,9 +2,8 @@
 #
 # This module owns the shared defaults (skills, MCP servers from
 # nix/home/mcp-servers.nix) plus a typed `providers` extension point.
-# Host-specific local-LLM wiring belongs in that host's own config, which sets
-# `ducktape.opencode.providers.<name> = { ... }` — this module never needs to
-# know which host has which GPU.
+# Hosts or shared opt-in modules set `ducktape.opencode.providers.<name>`;
+# this module does not need to know where a provider runs.
 {
   config,
   lib,
