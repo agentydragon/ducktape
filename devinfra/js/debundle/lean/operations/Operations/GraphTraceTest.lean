@@ -1,7 +1,6 @@
 import Operations.Graph
 import Operations.GraphTrace
 import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.ESTree.Syntax
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.ESTree
 

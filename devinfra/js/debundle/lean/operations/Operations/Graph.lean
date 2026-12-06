@@ -6,7 +6,6 @@ import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.CoreJS.StandIn
 import EsmSplit.ESTree.StandInSummary
-import EsmSplit.ESTree.Syntax
 import EsmSplit.ESTreeUnits
 
 /-! Each original module owns a disjoint interval of source IDs. Its output
