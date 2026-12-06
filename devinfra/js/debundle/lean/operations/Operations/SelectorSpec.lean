@@ -493,7 +493,6 @@ structure Module where
   imports : Option (Array DeclaredImport) := none
   comment : Option String := none
   note : Option String := none
-  metadata : Array (String × Yaml) := #[]
   deriving Repr, Inhabited, BEq
 
 private def knownKeys (value : Yaml) (context : String) (allowed : List String) : Except String Unit := do
@@ -511,6 +510,37 @@ private def optionalBool (value : Yaml) (key : String) (default : Bool) : Except
   | some (.scalar "true") => pure true
   | some (.scalar "false") => pure false
   | some _ => throw s!"{key}: expected `true` or `false`"
+
+private def validateOptionalEnum (value : Yaml) (key : String) (allowed : List String) : Except String Unit := do
+  match ← Yaml.find? value key with
+  | none => pure ()
+  | some raw =>
+    let spelling ← Yaml.string raw
+    unless allowed.contains spelling do
+      throw s!"{key}: unsupported value {reprStr spelling}"
+
+private def validateAnnotations (value : Yaml) : Except String Unit := do
+  for (_, annotation) in (← Yaml.entries value) do
+    knownKeys annotation "annotations[]"
+      ["retained_record_factory", "purity", "initializer_purity", "initializer_binding_effects",
+        "initializer_external_effects", "effect", "pure_members", "no_sync_callback_members",
+        "comment", "note"]
+    let _retainedRecordFactory ← optionalBool annotation "retained_record_factory" false
+    validateOptionalEnum annotation "purity" ["default", "pure", "pure_new"]
+    validateOptionalEnum annotation "initializer_purity" ["default", "pure"]
+    validateOptionalEnum annotation "initializer_binding_effects" ["source_only"]
+    validateOptionalEnum annotation "initializer_external_effects" ["isolated", "private_metadata"]
+    validateOptionalEnum annotation "effect"
+      ["default", "typescript_decorate_helper", "typescript_metadata_decorate_helper",
+        "typescript_metadata_decorate_helper_with_member_decorators",
+        "typescript_metadata_decorate_helper_three_args"]
+    for key in ["pure_members", "no_sync_callback_members"] do
+      match ← Yaml.find? annotation key with
+      | none => pure ()
+      | some names =>
+        let _members ← (← Yaml.valuesOrEmpty names).mapM Yaml.string
+    let _comment ← optionalString annotation "comment"
+    let _note ← optionalString annotation "note"
 
 private def parseMember (value : Yaml) : Except String Member := do
   knownKeys value "members[]" ["name", "selector"]
@@ -582,6 +612,7 @@ private def parseImport (value : Yaml) : Except String DeclaredImport := do
 
 def parseModule (source : String) : Except String Module := do
   let raw ← Yaml.parse source
+  knownKeys raw "module spec" ["members", "source_matches", "annotations", "comment", "note", "imports"]
   let members ← match ← Yaml.find? raw "members" with
     | none => pure #[]
     | some rows => do
@@ -595,6 +626,8 @@ def parseModule (source : String) : Except String Module := do
   let annotations := (← Yaml.find? raw "annotations").getD (.mapping #[])
   let annotations := if annotations == .scalar "" || annotations == .scalar "null" || annotations == .scalar "~"
     then .mapping #[] else annotations
+  let _annotationEntries ← Yaml.entries annotations
+  validateAnnotations annotations
   let imports ← match ← Yaml.find? raw "imports" with
     | none => pure none
     | some rows =>
@@ -609,16 +642,14 @@ def parseModule (source : String) : Except String Module := do
       pure (some imports)
   let comment ← optionalString raw "comment"
   let note ← optionalString raw "note"
-  let metadata := (← Yaml.entries raw).filter fun (key, _) =>
-    !["members", "source_matches", "annotations", "comment", "note", "imports"].contains key
-  pure { members, sourceMatches, annotations, imports, comment, note, metadata }
+  pure { members, sourceMatches, annotations, imports, comment, note }
 
 structure AuthoringConfig where
   mainChunkId : String
   moduleRoots : Array (String × String)
   importOrder : Array (String × Array String)
-  inputs : Option Yaml := none
-  unassignedMode : Yaml := .mapping #[]
+  inputs : Yaml
+  unassignedMode : Yaml
   metadata : Array (String × Yaml) := #[]
   deriving Repr, Inhabited, BEq
 
@@ -628,17 +659,46 @@ private def parseStringMap (value : Yaml) : Except String (Array (String × Stri
 private def parseStringListMap (value : Yaml) : Except String (Array (String × Array String)) := do
   (← Yaml.entries value).mapM fun (key, item) => return (key, ← Yaml.strings item)
 
+private def validateUnassignedModes (value : Yaml) : Except String Unit := do
+  for (_, mode) in (← Yaml.entries value) do
+    let kind ← Yaml.getString mode "kind"
+    match kind with
+    | "inline_in_entry" | "per_atomic_group" =>
+      knownKeys mode "unassigned_mode[]" ["kind"]
+    | "catchall_file" =>
+      knownKeys mode "unassigned_mode[]" ["kind", "target"]
+      let _target ← optionalString mode "target"
+    | "coarse_atomic_groups" =>
+      knownKeys mode "unassigned_mode[]" ["kind", "complete_partial_atomic_groups_for"]
+      match ← Yaml.find? mode "complete_partial_atomic_groups_for" with
+      | none => pure ()
+      | some owners =>
+        let _owners ← (← Yaml.valuesOrEmpty owners).mapM Yaml.string
+    | _ => throw s!"unassigned_mode[]: unsupported kind {reprStr kind}"
+
 def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let raw ← Yaml.parse source
+  knownKeys raw "authoring config"
+    ["main_chunk_id", "module_roots", "inputs", "host_behavior", "program_premises",
+      "browser_harness", "write_js_tree", "unassigned_mode", "chunk_analysis_options",
+      "chunk_export_purity", "chunk_renames", "import_order"]
   let mainChunkId ← Yaml.getString raw "main_chunk_id"
   let moduleRoots ← match ← Yaml.find? raw "module_roots" with
     | none => pure #[("", mainChunkId)]
+    | some (.mapping #[]) | some (.scalar "") | some (.scalar "null") | some (.scalar "~") =>
+      pure #[("", mainChunkId)]
     | some value => parseStringMap value
   let importOrder ← match ← Yaml.find? raw "import_order" with
     | none => pure #[]
     | some value => parseStringListMap value
-  let inputs ← Yaml.find? raw "inputs"
-  let unassignedMode := (← Yaml.find? raw "unassigned_mode").getD (.mapping #[])
+  let inputs ← Yaml.find raw "inputs"
+  knownKeys inputs "inputs" ["root", "js_list_path", "embedded_loaders_path"]
+  let _root ← Yaml.getString inputs "root"
+  let _jsListPath ← Yaml.getString inputs "js_list_path"
+  let _embeddedLoadersPath ← optionalString inputs "embedded_loaders_path"
+  let unassignedMode ← Yaml.find raw "unassigned_mode"
+  let _unassignedModeEntries ← Yaml.entries unassignedMode
+  validateUnassignedModes unassignedMode
   let metadata := (← Yaml.entries raw).filter fun (key, _) =>
     !["main_chunk_id", "module_roots", "import_order", "inputs", "unassigned_mode"].contains key
   pure { mainChunkId, moduleRoots, importOrder, inputs, unassignedMode, metadata }

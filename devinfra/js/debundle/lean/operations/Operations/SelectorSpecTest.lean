@@ -30,9 +30,6 @@ private def testModule : IO Unit := do
     "  selectedLocal:",
     "    note: author metadata is retained as YAML data",
     "    purity: pure",
-    "author_metadata:",
-    "  reviewed_by: selector-maintainers",
-    "  revision: 2",
     "imports:",
     "  - module: helpers/invoke",
     "  - chunk: vendor"]
@@ -52,8 +49,6 @@ private def testModule : IO Unit := do
   check (annotation != .mapping #[]) "binding annotations were not retained"
   check (module.comment.isSome && module.note == some "module rationale")
     "module metadata was not retained"
-  let authoredMetadata ← IO.ofExcept (Yaml.find (.mapping module.metadata) "author_metadata")
-  check (authoredMetadata != .mapping #[]) "unrelated module metadata was not retained"
   let continued ← IO.ofExcept <| parseModule <| String.intercalate "\n" [
     "note: \"two-line prose",
     "  continues here\"",
@@ -94,17 +89,42 @@ private def testConfig : IO Unit := do
     "module_roots chunk mapping was not read in authoring order"
   check (config.importOrder == #[("static/app", #["modules/runtime", "modules/helpers"])])
     "authored import_order was not read in order"
-  check (config.inputs.isSome && config.unassignedMode != .mapping #[])
+  check (config.inputs != .mapping #[] && config.unassignedMode != .mapping #[])
     "inputs and unassigned mode were not retained"
   let host ← IO.ofExcept (Yaml.find (.mapping config.metadata) "host_behavior")
   check (host != .mapping #[]) "unrelated config metadata was dropped"
-  let defaultRoots ← IO.ofExcept <| parseAuthoringConfig "main_chunk_id: main\n"
+  let defaultRootsYaml := String.intercalate "\n" [
+    "main_chunk_id: main",
+    "inputs: { root: snapshot, js_list_path: chunks.txt }",
+    "unassigned_mode: {}"]
+  let defaultRoots ← IO.ofExcept <| parseAuthoringConfig defaultRootsYaml
   check (defaultRoots.moduleRoots == #[("", "main")]) "omitted module_roots default changed"
+  let emptyRoots ← IO.ofExcept <| parseAuthoringConfig <| String.intercalate "\n" [
+    "main_chunk_id: main",
+    "module_roots: {}",
+    "inputs: { root: snapshot, js_list_path: chunks.txt }",
+    "unassigned_mode: {}"]
+  check (emptyRoots.moduleRoots == #[("", "main")]) "empty module_roots default changed"
 
 private def testFailures : IO Unit := do
   match parseModule "source_matches:\n  - match: 'register();'\n    mystery: true\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unsupported source_matches field")
+  match parseModule "author_metadata: true\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted an unknown module YAML field")
+  match parseModule "annotations:\n  selected:\n    unknown: true\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted an unknown binding annotation field")
+  match parseAuthoringConfig "main_chunk_id: main\nunknown_config: true\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted an unknown authoring config field")
+  match parseAuthoringConfig "main_chunk_id: main\nunassigned_mode: {}\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted an authoring config without inputs")
+  match parseAuthoringConfig "main_chunk_id: main\ninputs: {root: snapshot, js_list_path: list}\nunassigned_mode: {main: {kind: unknown}}\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted an unknown unassigned_mode kind")
   match Yaml.parse "value: *outside\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unresolved YAML alias")
