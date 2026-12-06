@@ -1,8 +1,8 @@
 {
   "pins": {
     "bbr": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbr%2Fsha256-2c7c9b0d28c9/bbr-0.1.0-py3-none-any.whl",
-      "sha256": "LHybDSjJiFNvlczKcv3UlD/TWjsZiDE8FceHXi/jab4="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbr%2Fsha256-80aebb587b61/bbr-0.1.0-py3-none-any.whl",
+      "sha256": "gK67WHthwq3ec7GeEVRl0Kuot7x9iv7VJoDW+mtHlGo="
     },
     "bb": {
       "url": "https://github.com/buildbuddy-io/bazel/releases/download/5.0.512/bazel-5.0.512-linux-x86_64",
