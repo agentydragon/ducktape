@@ -542,15 +542,87 @@ def save_startup_observations(original: object, split: object) -> None:
 
 
 def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) -> None:
-    """Stop the recorder immediately after main's static import graph evaluates."""
+    """Check the Error realm before startup and stop the recorder at module return."""
     index = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "chunks") / "index.html"
     html = index.read_text()
     original_script = '<script type="module" src="./main.js"></script>'
     assert html.count(original_script) == 1
+    # A classic script observes the realm before the editor's module graph evaluates.
+    error_realm_check = """<script>(() => {
+        const fail = (owner, detail) => {
+            throw new TypeError(`CoreJS Error realm before editor initialization: ${owner}: ${detail}`);
+        };
+        const method = Symbol(), getter = Symbol();
+        const ownProperties = (owner, object, rows) => {
+            const keys = Reflect.ownKeys(object);
+            for (const [i, [key, value, writable, enumerable, configurable]] of rows.entries()) {
+                const property = `${owner}.${String(key)}`;
+                if (keys[i] !== key) {
+                    fail(property, `expected own key at index ${i}, found ${String(keys[i])}`);
+                }
+                const descriptor = Object.getOwnPropertyDescriptor(object, key);
+                if (!descriptor) fail(property, "missing descriptor");
+                if (descriptor.enumerable !== enumerable) fail(property, `expected enumerable=${enumerable}`);
+                if (descriptor.configurable !== configurable) fail(property, `expected configurable=${configurable}`);
+                if (value === getter) {
+                    if (typeof descriptor.get !== "function" || descriptor.set !== undefined) {
+                        fail(property, "expected a getter without a setter");
+                    }
+                } else {
+                    if (value === method ? typeof descriptor.value !== "function" : descriptor.value !== value) {
+                        fail(property, "unexpected descriptor value");
+                    }
+                    if (descriptor.writable !== writable) fail(property, `expected writable=${writable}`);
+                }
+            }
+            if (keys.length > rows.length) fail(owner, `unexpected own key ${String(keys[rows.length])}`);
+        };
+        const prototype = (owner, object, expected, name) => {
+            if (Object.getPrototypeOf(object) !== expected) fail(owner, `expected prototype ${name}`);
+        };
+        const constructorRows = (name, length, prototype) => [
+            ["length", length, false, false, true], ["name", name, false, false, true],
+            ["prototype", prototype, false, false, false],
+        ];
+        const domExceptionCodes = ["INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR",
+            "WRONG_DOCUMENT_ERR", "INVALID_CHARACTER_ERR", "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR",
+            "NOT_FOUND_ERR", "NOT_SUPPORTED_ERR", "INUSE_ATTRIBUTE_ERR", "INVALID_STATE_ERR", "SYNTAX_ERR",
+            "INVALID_MODIFICATION_ERR", "NAMESPACE_ERR", "INVALID_ACCESS_ERR", "VALIDATION_ERR", "TYPE_MISMATCH_ERR",
+            "SECURITY_ERR", "NETWORK_ERR", "ABORT_ERR", "URL_MISMATCH_ERR", "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR",
+            "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR"].map((name, i) => [name, i + 1, false, true, false]);
+
+        if (typeof Error !== "function") fail("Error", "expected a constructor function");
+        if (typeof DOMException !== "function") fail("DOMException", "expected a constructor function");
+        if (window.Error !== Error) fail("window.Error", "expected the global Error constructor");
+        if (window.DOMException !== DOMException) fail("window.DOMException", "expected the global DOMException constructor");
+        const errorProto = Object.getOwnPropertyDescriptor(Error, "prototype")?.value;
+        const domProto = Object.getOwnPropertyDescriptor(DOMException, "prototype")?.value;
+        if (!errorProto || typeof errorProto !== "object") fail("Error.prototype", "expected a prototype object");
+        if (!domProto || typeof domProto !== "object") fail("DOMException.prototype", "expected a prototype object");
+
+        prototype("Error", Error, Function.prototype, "Function.prototype");
+        prototype("Error.prototype", errorProto, Object.prototype, "Object.prototype");
+        prototype("DOMException", DOMException, Function.prototype, "Function.prototype");
+        prototype("DOMException.prototype", domProto, errorProto, "Error.prototype");
+        ownProperties("Error", Error, [...constructorRows("Error", 1, errorProto),
+            ["captureStackTrace", method, true, false, true], ["isError", method, true, false, true],
+            ["stackTraceLimit", 10, true, true, true]]);
+        ownProperties("Error.prototype", errorProto, [["constructor", Error, true, false, true],
+            ["name", "Error", true, false, true], ["message", "", true, false, true],
+            ["toString", method, true, false, true]]);
+        ownProperties("DOMException", DOMException, [...constructorRows("DOMException", 0, domProto),
+            ...domExceptionCodes]);
+        ownProperties("DOMException.prototype", domProto, [
+            ...["code", "name", "message"].map(key => [key, getter, false, true, true]),
+            ...domExceptionCodes, ["constructor", DOMException, true, false, true],
+            [Symbol.toStringTag, "DOMException", false, false, true]]);
+    })()</script>"""
     wrapper = tmp_path / "index.html"
     wrapper.write_text(
         html.replace(
-            original_script, '<script type="module">import "./main.js"; globalThis.__finishDebundleStartup();</script>'
+            original_script,
+            error_realm_check
+            + '<script type="module">import "./main.js"; globalThis.__finishDebundleStartup();</script>',
         )
     )
     app.router.routes[0] = serve_file("", wrapper, headers={"Permissions-Policy": "unload=(self)"})
