@@ -1,6 +1,7 @@
 import EsmSplit.CoreJS.DeploymentPlacement
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.FromESTree
 import EsmSplit.CoreJS.LinkedDeployment
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
@@ -21,6 +22,9 @@ gives both programs their bodies and links. -/
 namespace CoreJS.LinkedInput
 
 open CoreJS.LinkedBehavior
+
+private def loweringRefusal (error : LoweringError) : StructuralRefusal :=
+  .concreteLowering error
 /-- Reparsing can change offsets, literal spellings, and local binder indices. A module
 binding marked `T` can become an import marked `V`. The linker checks its actual cell.
 A tag observes segment spellings, so a tagged template keeps its raw text. Ill-formed cooked text may lose
@@ -314,9 +318,9 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     if exported then
       let .declaration d := ast | throw (.unclassified "expected a module declaration")
       let (bindings, s) ←
-        (FromESTree.linkedDeclaration imports declaring d profile located format.absent).mapError StructuralRefusal.unclassified
+        (FromESTree.linkedDeclaration imports declaring d profile located format.absent).mapError loweringRefusal
       return (s, bindings, sites.templates.toList)
-    return (← (FromESTree.linkedUnit imports declaring ast profile located format.absent).mapError StructuralRefusal.unclassified, [],
+    return (← (FromESTree.linkedUnit imports declaring ast profile located format.absent).mapError loweringRefusal, [],
         sites.templates.toList)
   let lowerConcrete := lowerConcrete' none
   let retain (loaderNames : Option (List Name)) := do
@@ -379,7 +383,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         -- Concrete lowering resolves names statically, so it never sees the cells a
         -- direct `eval` reaches.
         checkOperationsDeclarationContext (.stmt j) "expression statement" located format.absent
-        return ((← (FromESTree.linkedUnit imports declaring ast profile located format.absent).mapError StructuralRefusal.unclassified),
+        return ((← (FromESTree.linkedUnit imports declaring ast profile located format.absent).mapError loweringRefusal),
           [], [])
       -- Lower concretely under the declaration context check; retain what doesn't lower.
       if sites.templates.isEmpty &&
@@ -400,8 +404,10 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       -- Concrete lowering gives the planner a precise footprint. A statement it
       -- cannot express runs as a world request with every name it can mean.
       let (ast, sites) := numberSites origin format.scripts j
-      let concrete :=
-        if sites.templates.isEmpty then FromESTree.linkedUnit imports declaring ast profile located format.absent
+      let concrete : Except String Stmt :=
+        if sites.templates.isEmpty then
+          (FromESTree.linkedUnit imports declaring ast profile located format.absent).mapError
+            LoweringError.reason
         else .error "template sites"
       match concrete with
       | .ok stmt => return (stmt, [], [])
@@ -469,23 +475,20 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
     checkOperationsDeclarationContext node kind location format.absent
   let (ast, sites) := numberDefaultSites origin format.scripts d
   let (name, s) ←
-    (FromESTree.linkedDefaultExport imports declaring ast profile location format.absent).mapError StructuralRefusal.unclassified
+    (FromESTree.linkedDefaultExport imports declaring ast profile location format.absent).mapError loweringRefusal
   return (s, name, sites.templates.toList)
 
 /-- Lower one linked statement with the parser's callable and template
 numbering. The census uses this without linking a deployment. -/
 def lowerLinkedStatement (profile : HostProfile) (imports : List Name) (ordinal : Nat) (item : ESTree.ModuleItem)
-    (namedExport : Bool) : Except String Stmt := do
+    (namedExport : Bool) : Except StructuralRefusal Stmt := do
   match item with
   | .exportDefault d =>
-    return (←
-          (BodyFormat.lowerDefault .linked profile imports {} ordinal none d).mapError
-              StructuralRefusal.reason).1
+    return (← BodyFormat.lowerDefault .linked profile imports {} ordinal none d).1
   | .statement s =>
-    return (←
-          (BodyFormat.lower .linked profile imports {} ordinal none s namedExport).mapError
-              StructuralRefusal.reason).1
-  | item => throw s!"unsupported statement {(ESTree.Node.ofModuleItem item).type}"
+    return (← BodyFormat.lower .linked profile imports {} ordinal none s namedExport).1
+  | item =>
+    .error (.unclassified s!"unsupported statement {(ESTree.Node.ofModuleItem item).type}")
 
 /-- A retained unit can observe every live export through a namespace, even when the
 source spells only a method call (the receiver is the namespace). Give opaque code

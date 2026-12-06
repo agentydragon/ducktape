@@ -55,6 +55,27 @@ assert.deepEqual(
   Array.from({ length: 25 }, (_, i) => i + 3)
 );
 
+// Preserve the actual first failure's typed cause when a later unsupported
+// construct appears in the same statement.
+const firstCausePath = file(
+  "first-cause.json",
+  JSON.stringify(dumpSource('Object.f(import("later"));', { includeOpaqueCaptures: true }))
+);
+const firstCause = JSON.parse(
+  execFileSync(process.env.COREJS, ["--lowering-census", firstCausePath], { encoding: "utf8" })
+);
+assert.deepEqual(firstCause.lowering_refusals, [
+  {
+    unit: 0,
+    reason: "unsupported global Object",
+    cause: { kind: "unsupported_global", name: "Object" },
+  },
+]);
+const firstCauseMoves = JSON.parse(
+  execFileSync(process.env.MOVE_CENSUS, ["--moves-ast", firstCausePath], { encoding: "utf8" })
+);
+assert.deepEqual(firstCauseMoves.lowering_refusals, firstCause.lowering_refusals);
+
 async function nodeOutcome(url) {
   try {
     await import(url);
@@ -497,8 +518,13 @@ const ambientTailPath = file(
 const ambientTail = JSON.parse(
   execFileSync(process.env.COREJS, ["--lowering-census", ambientTailPath], { encoding: "utf8" })
 );
-assert.equal(ambientTail.lowering_refusals.length, 1);
-assert.match(JSON.stringify(ambientTail.lowering_refusals[0]), /unsupported global globalThis/);
+assert.deepEqual(ambientTail.lowering_refusals, [
+  {
+    unit: 0,
+    reason: "unsupported global globalThis",
+    cause: { kind: "unsupported_global", name: "globalThis" },
+  },
+]);
 
 // The rule does not lower longer ordinary tails or a call whose target is a chain.
 for (const unsupported of ["null?.x.y.z;", "(null?.x.y)();"]) {

@@ -29,7 +29,13 @@ for (const [file, ordinal] of process.argv.slice(2).map((s) => s.split(":"))) {
   const input = path.join(process.env.TEST_TMPDIR, `label-${ordinal}.json`);
   writeFileSync(input, JSON.stringify(snapshot));
   const census = JSON.parse(execFileSync(process.env.COREJS, ["--lowering-census", input], { encoding: "utf8" }));
-  assert.deepEqual(census.lowering_refusals, [{ unit: 0, reason: "unsupported global nonASCIIwhitespace" }]);
+  assert.deepEqual(census.lowering_refusals, [
+    {
+      unit: 0,
+      reason: "unsupported global nonASCIIwhitespace",
+      cause: { kind: "unsupported_global", name: "nonASCIIwhitespace" },
+    },
+  ]);
   console.log(JSON.stringify({ file, ordinal, label: labels[0].label.name, census }));
 
   // Supply explicit lexical collaborators to exercise the unchanged loop in a
