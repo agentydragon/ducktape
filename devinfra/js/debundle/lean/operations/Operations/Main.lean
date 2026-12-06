@@ -647,7 +647,9 @@ def main (args : List String)
   let { standIns, keepGoing, host, .. } := flagged
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
-      inspectGraph := fun state => inspection.set (← inspectGraph state) }
+      inspectGraph := fun state => do
+        let fields ← inspectGraph state
+        inspection.set fields }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
