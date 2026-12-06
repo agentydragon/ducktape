@@ -49,19 +49,6 @@ js_test(
 )
 
 test_runner(
-    name = "array_constructor_test_runner",
-    src = "ArrayConstructorTest.lean",
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
-)
-
-js_test(
-    name = "array_constructor_differential_test",
-    data = [":array_constructor_test_runner"],
-    entry_point = "array_constructor_differential_test.mjs",
-    env = {"ARRAY_CONSTRUCTOR_TEST": "$(rootpath :array_constructor_test_runner)"},
-)
-
-test_runner(
     name = "typed_arrays_test_runner",
     src = "TypedArraysTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_typed_arrays"],
@@ -72,6 +59,19 @@ js_test(
     data = [":typed_arrays_test_runner"],
     entry_point = "typed_arrays_differential_test.mjs",
     env = {"TYPED_ARRAYS_TEST": "$(rootpath :typed_arrays_test_runner)"},
+)
+
+test_runner(
+    name = "array_constructor_test_runner",
+    src = "ArrayConstructorTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "array_constructor_differential_test",
+    data = [":array_constructor_test_runner"],
+    entry_point = "array_constructor_differential_test.mjs",
+    env = {"ARRAY_CONSTRUCTOR_TEST": "$(rootpath :array_constructor_test_runner)"},
 )
 
 test_runner(
