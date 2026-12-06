@@ -184,6 +184,7 @@ inductive Prim where
   | checkForInWrite
   | log
   | defineProperty
+  | getOwnPropertyDescriptor
   | create
   | getPrototypeOf
   | setPrototypeOf
