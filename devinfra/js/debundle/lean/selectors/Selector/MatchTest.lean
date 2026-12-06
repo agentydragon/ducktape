@@ -14,14 +14,26 @@ private def subject := Subject.node .statement "call" [] #[
   .identifier .reference "y"]
 
 def main : IO Unit := do
-  let some result := matchTree pattern subject .alpha { free := ["fn", "arg"] } |
+  let .ok (some result) := matchTree pattern subject .alpha { free := ["fn", "arg"] } |
     throw (IO.userError "matching with gap failed")
   check (result.seen.lookup "fn" == some (some "f")) "callee not recorded"
   check (result.seen.lookup "arg" == some (some "y")) "backtracking binding not recorded"
-  check ((matchTree pattern subject .exact {}).isNone) "exact mode alpha-renamed"
+  check ((matchTree pattern subject .exact {}).toOption == some none) "exact mode alpha-renamed"
   let hole := Pattern.any .expression
-  check ((matchTree hole (.node .statement "return" [] #[]) .alpha {}).isNone)
+  check ((matchTree hole (.node .statement "return" [] #[]) .alpha {}).toOption == some none)
     "expression hole matched a statement"
   let literal := Pattern.identifier .literal "open"
-  check ((matchTree literal (.identifier .literal "close") .alpha {}).isNone)
+  check ((matchTree literal (.identifier .literal "close") .alpha {}).toOption == some none)
     "property name alpha-renamed"
+  let nested := Subject.node .expression "call" [] #[.literal (.string "needle")]
+  check (((matchTree (.containsString "needle") nested .alpha {}).toOption.bind id).isSome)
+    "subtree string predicate missed the literal"
+  check ((matchTree (.containsString "needle") (.literal (.string "other")) .alpha {}).toOption == some none)
+    "subtree string predicate accepted a different literal"
+  let regex ← IO.ofExcept (Debundle.SelectorRegex.compile "^name-[0-9]+$")
+  check (((matchTree (.stringRegex regex) (.literal (.string "name-42")) .alpha {}).toOption.bind id).isSome)
+    "regex predicate missed a matching string"
+  check ((matchTree (.stringRegex regex) (.literal (.string "name-x")) .alpha {}).toOption == some none)
+    "regex predicate accepted a different string"
+  check ((matchTree (.stringRegex regex) (.literal (.number "42")) .alpha {}).toOption == some none)
+    "regex predicate accepted a non-string literal"

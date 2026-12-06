@@ -22,3 +22,8 @@ def main : IO Unit := do
   check ((align bind #[.floating "x"] #[1, 2, 3] []).isSome) "floating item failed"
   let some empty := align bind #[.gap] #[] [] | throw (IO.userError "empty gap failed")
   check (empty.positions == #[none]) "empty gap alignment incorrect"
+  let bad : String → Nat → Unit → Except String (Option Unit) := fun _ value _ =>
+    if value == 2 then .error "unsupported" else .ok none
+  match alignM bad #[.gap, .item "x"] #[1, 2] () with
+  | .error "unsupported" => pure ()
+  | _ => throw (IO.userError "matching failure was treated as a normal non-match")

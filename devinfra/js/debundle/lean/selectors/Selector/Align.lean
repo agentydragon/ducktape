@@ -24,37 +24,45 @@ structure Match (σ : Type) where
   positions : Array (Option Nat)
   deriving Repr, Inhabited
 
-private partial def search (matchItem : α → β → σ → Option σ)
+/-- Propagate an unsupported construct or exhausted matching
+budget from an item comparison. A failure must not become a normal non-match. -/
+private partial def searchM (matchItem : α → β → σ → Except ε (Option σ))
     (pattern : Array (Part α)) (subject : Array β) (p s : Nat)
-    (state : σ) (positions : Array (Option Nat)) : Option (Match σ) := do
+    (state : σ) (positions : Array (Option Nat)) : Except ε (Option (Match σ)) := do
   if p == pattern.size then
-    if s == subject.size then some ⟨state, positions⟩ else none
-  else
-    match pattern[p]? with
-    | none => none
-    | some .gap =>
-      for candidate in [s:subject.size + 1] do
-        if let some result := search matchItem pattern subject (p + 1) candidate state (positions.push none) then
-          return result
-      none
-    | some (.item value) => do
-      let target ← subject[s]?
-      let state ← matchItem value target state
-      search matchItem pattern subject (p + 1) (s + 1) state (positions.push (some s))
-    | some (.floating value) =>
-      for candidate in [s:subject.size] do
-        if let some target := subject[candidate]? then
-          if let some next := matchItem value target state then
-            -- A floating item supplies a gap on both sides.
-            for nextPos in [candidate + 1:subject.size + 1] do
-              if let some result := search matchItem pattern subject (p + 1) nextPos next
-                  (positions.push (some candidate)) then
-                return result
-      none
+    return if s == subject.size then some ⟨state, positions⟩ else none
+  match pattern[p]? with
+  | none => return none
+  | some .gap =>
+    for candidate in [s:subject.size + 1] do
+      if let some result ← searchM matchItem pattern subject (p + 1) candidate state (positions.push none) then
+        return some result
+    return none
+  | some (.item value) =>
+    let some target := subject[s]? | return none
+    let some next ← matchItem value target state | return none
+    searchM matchItem pattern subject (p + 1) (s + 1) next (positions.push (some s))
+  | some (.floating value) =>
+    for candidate in [s:subject.size] do
+      if let some target := subject[candidate]? then
+        if let some next ← matchItem value target state then
+          for nextPos in [candidate + 1:subject.size + 1] do
+            if let some result ← searchM matchItem pattern subject (p + 1) nextPos next
+                (positions.push (some candidate)) then
+              return some result
+    return none
+
+def alignM (matchItem : α → β → σ → Except ε (Option σ))
+    (pattern : Array (Part α)) (subject : Array β) (initial : σ) : Except ε (Option (Match σ)) :=
+  searchM matchItem pattern subject 0 0 initial #[]
 
 /-- Return the first complete alignment and its final state. -/
 def align (matchItem : α → β → σ → Option σ)
     (pattern : Array (Part α)) (subject : Array β) (initial : σ) : Option (Match σ) :=
-  search matchItem pattern subject 0 0 initial #[]
+  let result : Except Empty (Option (Match σ)) :=
+    alignM (fun a b state => .ok (matchItem a b state)) pattern subject initial
+  match result with
+  | .ok value => value
+  | .error impossible => nomatch impossible
 
 end Selector.Align
