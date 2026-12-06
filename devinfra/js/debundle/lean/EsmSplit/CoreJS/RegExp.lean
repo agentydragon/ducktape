@@ -101,6 +101,15 @@ def AnchoredClassPattern.parse (source : String) : Option AnchoredClassPattern :
   guard (!excluded.isEmpty && !required.isEmpty)
   return { excluded, required }
 
+/-- Match `^[^ranges]*[ranges]` without flags. The final class can match any
+position before or at the first code unit that stops the negated class. -/
+def AnchoredClassPattern.test (pattern : AnchoredClassPattern) (input : JSString) : Bool :=
+  let contains := fun ranges unit => ranges.any fun (lo, hi) => lo ≤ unit && unit ≤ hi
+  let rec scan : List UInt16 → Bool
+    | [] => false
+    | unit :: rest => contains pattern.required unit || (!contains pattern.excluded unit && scan rest)
+  scan input.units
+
 private def wordPatternAlternatives? (source : String) : Option (List String) := do
   let body ← source.dropPrefix? "\\b"
   let body ← body.toString.dropSuffix? "\\b"

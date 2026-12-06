@@ -28,3 +28,18 @@ assert.deepEqual(model.slice(node.length), ["unknown", "unknown", "unknown"]);
 assert.throws(() => RegExp(String.raw`[\u036f-\u0300]`, "g"), SyntaxError);
 assert.throws(() => new RegExp(String.raw`[\u0300-\u036f`, "g"), SyntaxError);
 assert.doesNotThrow(() => new RegExp("[a-z]", "gi"));
+
+// The editor's bidi check stops at the first excluded unit. That unit can
+// itself satisfy the required class when the two ranges overlap.
+const inputs = ["", "123", "123א", "Aא", "אA", "🙂א", "Z", "AZ", "XYZ", "YX"];
+for (const pattern of ["^[^A-Za-z]*[א-ת]", "^[^A-Z]*[X-Z]"]) {
+  const regexp = new RegExp(pattern);
+  const modeled = execFileSync(process.env.REGEXP_CONSTRUCTOR_TEST, [pattern, ...inputs], { encoding: "utf8" })
+    .trimEnd()
+    .split("\n");
+  assert.deepEqual(
+    modeled,
+    inputs.map((text) => String(regexp.test(text))),
+    pattern
+  );
+}
