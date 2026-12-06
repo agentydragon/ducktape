@@ -29,6 +29,7 @@ const node = Array.from(
     inherited[0] = 7;
     const setter = [!Object.hasOwn(inherited, "0"), inherited.length === 3];
     delete Array.prototype[0];
+    Array.prototype.length = 0;
     const rangeError = (f) => {try { f(); return false; } catch (e) {return e instanceof RangeError;}};
     const ranges = [rangeError(() => new Array(2.5)), rangeError(() => Array(-1)),
       rangeError(() => new Array(4294967296))];
