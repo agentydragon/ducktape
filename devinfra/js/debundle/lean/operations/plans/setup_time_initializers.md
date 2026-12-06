@@ -121,15 +121,13 @@ Size: ~450 lines, 5 files (`StandIn.lean`, `StandInSummary`, `WrapperMove.lean`,
 
 ### C. Closed IIFEs and TS enums (proof-internal)
 
-`.call (.func f) args` with `f` an arrow/function expression, `args` allocation-only (or `x || {}` on the unit's own `var x`), body a straight-line list of `let/const` allocation-only declarations, property writes on objects allocated in the call, and one `return` of an allocation-only expression. Call frame and every allocation land in region `id + 1` (`s.region`), so `PivotLocal` holds.
+Check the inline callee, argument and writes at both positions in the linked schedule. A generated string enum such as `var Kind = (e => (e.flag = "on", e))(Kind || {})` needs all of the following:
 
-```lean
--- Fragment.lean
-def Expr.closedCall : Expr → Bool      -- the shape above; enum: writes keys ≠ "__proto__" on a fresh object
--- ClosedCall.lean (new)
-theorem closedCall_local (h : e.closedCall) : Local (id + 1) (fun _ => False) (evalExpr n env e : M w Val)
-theorem closedCall_total (h : e.closedCall) : ∃ bound, ∀ w n env s, bound ≤ n → ∃ v t, evalExpr n env e s = .ok v t
-```
+- `Kind` is falsy on entry, so the argument allocates in the pivot's region. A truthy value reuses an existing receiver.
+- Every assignment targets that fresh object with a primitive key. On the first write of each key, ordinary assignment consults the prototype chain. An inherited setter can call the host and an inherited read-only property can throw. An existing writable own data slot or an established absence of an interfering inherited property discharges this lookup.
+- The callee returns the receiver and completes normally above a checked fuel bound. Its call frame and allocations stay in the pivot's region.
+
+The [initializer effects test](../initializer_effects_test.mjs) installs an inherited setter for an ordinary enum key and observes its call before or after a log depending on schedule. The setter keeps every global binding promised by `standard-globals`. The same test exercises a computed class key, a heritage call, array iteration, inherited enumerable keys and a replaced `Map.prototype.set`.
 
 Plug into `localPivotOk`/`completionChecked` (enum reads its own `var`: `varPivot` path). Fuel: per-unit fuel is unchanged by moves (`runUnits` gives each unit the same `n`); below `bound` the result is `.fuel` in both orders. Size: ~400 lines, 4 files. Excalidraw editor: `Dn` (`charWidth`), `O8`, enum `H8`, memoizers `DM`, `K_`; `nn` (`self`/`top`) and main `hw` (React version) read the host and stay out.
 
