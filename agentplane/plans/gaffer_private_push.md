@@ -99,6 +99,26 @@ another API, GitHub Action, or other route. In particular, the existing shared b
 would need to be accounted for. Audit alternate REST and GraphQL operations and test both bot- and
 human-authored PRs. The check does not stop edits to a human PR via its writable source branch.
 
+## Git ref enforcement choice
+
+This is separate from the PR-ownership gate. For a private repo, the options include:
+
+- **Personal GitHub Pro:** branch/tag rulesets can restrict updates outside `agent/`. An admin
+  bypass permits the operator to merge under an update restriction; alternatively, require PRs and
+  operator code-owner approval and allow the bot to merge after approval. The latter needs a plan
+  for the operator's own PRs. Both preserve personal ownership.
+- **GitHub Team organization:** private branch/tag rulesets are available, as is the classic
+  branch-protection allowlist for who can push. The latter can allow the operator to push/merge
+  normally while excluding the bot; verify merge UX and checks in the actual setup. Team costs per
+  billable user; the shared bot collaborator counts.
+- **Private repo on Free:** GitHub does not enforce these branch/tag protections. A trusted Git
+  gateway could enforce ref restrictions itself, but must inspect the Git protocol and prevent
+  alternative ref writes through the GitHub API or other credentials. A generic HTTP proxy that
+  only matches `git-receive-pack` paths cannot distinguish refs.
+
+See [ruleset availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
+and [branch push restrictions](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#restrict-who-can-push-to-matching-branches).
+
 ## Other access models
 
 These are alternatives or layers, not approved implementation decisions. All preserve repo privacy.
