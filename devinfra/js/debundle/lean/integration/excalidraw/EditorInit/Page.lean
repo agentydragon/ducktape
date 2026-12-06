@@ -135,6 +135,8 @@ inductive Continuation where
   | written (copy : CopyProperties)
 
 structure PageState where
+  /-- Ordered calls shared with the browser recorder at synchronous module return. -/
+  calls : Array String := #[]
   events : Events := {}
   dom : Dom.State := {}
   memory : TypedArrays.Memory := { littleEndian := true }
@@ -262,7 +264,7 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     | none => (.unknown "ill-formed dynamic import specifier", s)
   | "Math.random", _, [] =>
     match deployment.random[s.randomConsumed]? with
-    | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1})
+    | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1, calls := s.calls.push "Math.random"})
     | none => (.unknown "Math.random exhausted the deployment input", s)
   | "Number", _, [] => (.ret (.num 0.0), s)
   | "Number", _, first :: _ =>
@@ -300,23 +302,25 @@ def page (origin : String) (deployment : Deployment) : World where
   σ := PageState
   init := {}
   hostRef := fun r s =>
-    ((pageRead origin deployment r).orElse fun _ => do
-      let .property owner key := r | none
-      (TypedArrays.read s.memory owner key).orElse fun _ => Channels.portRef s.channels owner key).orElse
-      (fun _ => Dom.read s.dom r) |>.map (·, s)
+    ((pageRead origin deployment r).map (·, s)).orElse fun _ => do
+      if let .property owner key := r then
+        if let some value := TypedArrays.read s.memory owner key then return (value, s)
+        if let some value := Channels.portRef s.channels owner key then
+          return (value, {s with calls := s.calls.push key})
+      (Dom.read s.dom r).map (·, s)
   hostSet := fun owner key value s =>
     match TypedArrays.write owner key value s.memory with
     | some (result, memory) => some (result, {s with memory})
     | none =>
       ((Dom.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
         match Channels.setHandler s.channels owner key none with
-        | some (result, channels) => some (result, {s with channels})
+        | some (result, channels) => some (result, {s with channels, calls := s.calls.push "onmessage"})
         | none => (Dom.setExpandoPrimitive deployment s.dom owner key value).map fun (result, dom) =>
           (result, {s with dom})
   hostSetHandle := fun owner key handle callable s =>
     match Channels.setHandler s.channels owner key (some handle) with
     | some (result, channels) =>
-      if callable then some (result, {s with channels})
+      if callable then some (result, {s with channels, calls := s.calls.push "onmessage"})
       else some (.unknown "MessagePort.onmessage needs a callable object", s)
     | none => (Dom.setExpandoHandle deployment s.dom owner key handle callable).map fun (result, dom) =>
         (result, {s with dom})
@@ -350,12 +354,15 @@ def page (origin : String) (deployment : Deployment) : World where
   step := deploymentCall deployment
   talk := fun msg s =>
     if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
-    if let some (request, dom) := Dom.talk msg s.dom then (request, {s with dom}) else
+    if let some (request, dom) := Dom.talk msg s.dom then
+      let calls := if dom.contexts.size != s.dom.contexts.size then s.calls.push "getContext" else s.calls
+      (request, {s with dom, calls})
+    else
     match msg with
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
     | .host "MessageChannel" (.host "MessageChannel") [] true =>
       let (request, channels) := Channels.create s.channels
-      (request, {s with channels})
+      (request, {s with channels, calls := s.calls.push "MessageChannel"})
     | .host "queueMicrotask" (.prim .undef) [.handle handle] false
     | .host "queueMicrotask" (.host "window") [.handle handle] false =>
       (.prim .valueTypeof [.handle handle], {s with pending := .enqueueMicrotask handle :: s.pending})
@@ -366,7 +373,7 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "Date.now" _ [] false =>
       match deployment.now[s.nowConsumed]? with
       | none => (.unknown "Date.now exhausted the deployment input", s)
-      | some ms => (.done (.prim (.num (Float.ofNat ms))), {s with nowConsumed := s.nowConsumed + 1})
+      | some ms => (.done (.prim (.num (Float.ofNat ms))), {s with nowConsumed := s.nowConsumed + 1, calls := s.calls.push "Date.now"})
     | .host "encodeURIComponent" _ [.prim (.str input)] false => (encodeComponent input, s)
     | .host "RegExp.prototype.test" self@(.handle _) [.prim (.str text)] false =>
       (.get self (propertyName "exec"), {s with pending := .regexExec ⟨self, text, "", ""⟩ :: s.pending})
@@ -382,8 +389,9 @@ def page (origin : String) (deployment : Deployment) : World where
       if key == "root" then (.done (.host "root"), s)
       else (.unknown "document.getElementById queries another element", s)
     | .host "EventTarget.prototype.addEventListener" self args false =>
-      (.prim .valueTypeof [args.getD 1 (.prim .undef)], {s with pending := .listenerKind self args :: s.pending})
-    | .host "EventTarget.prototype.removeEventListener" self args false => eventRequest s (listenerCall true self args s.events)
+      (.prim .valueTypeof [args.getD 1 (.prim .undef)], {s with calls := s.calls.push "addEventListener", pending := .listenerKind self args :: s.pending})
+    | .host "EventTarget.prototype.removeEventListener" self args false =>
+      eventRequest {s with calls := s.calls.push "removeEventListener"} (listenerCall true self args s.events)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
     | .host "intrinsic.Object.assign" _ (dst@(.handle _) :: sources) false => copySources dst s sources
@@ -430,7 +438,7 @@ def page (origin : String) (deployment : Deployment) : World where
         let callable := match v with
           | .prim (.str kind) => kind == "function"
           | _ => false
-        if callable then (.done (.prim .undef), {s with microtasks := s.microtasks.push handle, pending := rest})
+        if callable then (.done (.prim .undef), {s with calls := s.calls.push "queueMicrotask", microtasks := s.microtasks.push handle, pending := rest})
         else (.unknown "queueMicrotask needs a callable", {s with pending := rest})
       | .listenerKind self args :: rest =>
         match v with

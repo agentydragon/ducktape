@@ -61,6 +61,7 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
     ("canvas2d", Lean.toJson s.world.state.dom.contexts),
     ("imageSources", Lean.toJson s.world.state.dom.images),
     ("imports", Lean.toJson s.world.state.imports),
+    ("calls", Lean.toJson s.world.state.calls),
     ("registrations", Lean.toJson s.world.state.events.calls),
     ("removals", Lean.toJson s.world.state.events.removals),
     ("listenerArguments", Lean.toJson s.world.state.events.arguments),

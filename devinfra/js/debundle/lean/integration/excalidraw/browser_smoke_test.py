@@ -63,6 +63,7 @@ class CoreJSRun(TypedDict):
     declarations: dict[str, dict[str, list[str]]]
     output: list[str]
     registrations: list[dict[str, str]]
+    calls: list[str]
     removals: list[dict[str, str]]
     listenerArguments: list[dict[str, str | bool]]
     reactRoot: dict[str, bool]
@@ -619,6 +620,7 @@ def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: obje
     registrations = startup["registrations"]
     assert isinstance(registrations, list)
     assert registrations
+    assert model["calls"] == startup["calls"]
     assert model["registrations"] == [{"target": row["target"], "type": row["type"]} for row in registrations]
     assert model["removals"] == [{"target": row["target"], "type": row["type"]} for row in startup["removals"]]
     assert model["listenerArguments"] == [
