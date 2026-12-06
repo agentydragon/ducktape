@@ -125,7 +125,7 @@ function source(corpus, name, profile, file) {
   }
   census(corpus, name, profile, ast);
 }
-const corpusRoot = path.join(path.dirname(process.env.CORPUS_MANIFEST), "cases");
+const corpusRoot = path.dirname(process.env.CORPUS_MANIFEST);
 const manifest = JSON.parse(readFileSync(process.env.CORPUS_MANIFEST, "utf8"));
 const caseDirs = manifest.filter(({ path: p }) => p.endsWith("/expect.yaml")).map(({ path: p }) => path.dirname(p));
 for (const dir of caseDirs) {
