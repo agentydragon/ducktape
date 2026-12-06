@@ -49,8 +49,8 @@ def _fixture_file(name: str) -> str:
     )
 
 
-def _database_secret(scope: Construct, *, namespace: str, database: Database) -> None:
-    host = f"{SERVICE}.{namespace}.svc"
+def _database_secret(scope: Construct, *, namespace: str, database: Database, service_name: str) -> None:
+    host = f"{service_name}.{namespace}.svc"
     # This fixture's PostgreSQL listener has no TLS; lib/pq otherwise requires it.
     uri = f"postgresql://{database}:{_PASSWORD}@{host}:{PORT}/{database}?sslmode=disable"
     data = {"password": _PASSWORD, "uri": uri}
@@ -64,18 +64,27 @@ def _database_secret(scope: Construct, *, namespace: str, database: Database) ->
     )
 
 
-def add_database(scope: Construct, *, namespace: str, databases: Sequence[Database]) -> None:
+def add_database(
+    scope: Construct,
+    *,
+    namespace: str,
+    databases: Sequence[Database],
+    instance_name: str = NAME,
+    service_name: str = SERVICE,
+) -> None:
     """Build the fixture database and its connection Secrets."""
-    db_scope = Construct(scope, "db")
+    db_scope = Construct(scope, "db" if instance_name == NAME else f"db-{instance_name}")
+    bootstrap_credentials = f"{instance_name}-bootstrap-credentials"
+    bootstrap_name = f"{instance_name}-bootstrap"
     Secret(
         db_scope,
         "bootstrap-credentials",
-        metadata=ApiObjectMetadata(name=f"{NAME}-bootstrap-credentials", namespace=namespace),
+        metadata=ApiObjectMetadata(name=bootstrap_credentials, namespace=namespace),
         string_data={"password": _PASSWORD},
     )
     bootstrap_statements: list[str] = []
     for database in databases:
-        _database_secret(db_scope, namespace=namespace, database=database)
+        _database_secret(db_scope, namespace=namespace, database=database, service_name=service_name)
         bootstrap_statements.extend(
             (
                 f"\\getenv {database}_password {password_env(database)}",
@@ -90,17 +99,17 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
     bootstrap = ConfigMap(
         db_scope,
         "bootstrap-config",
-        metadata=ApiObjectMetadata(name=f"{NAME}-bootstrap", namespace=namespace),
+        metadata=ApiObjectMetadata(name=bootstrap_name, namespace=namespace),
         data={
             "bootstrap.sql": "\n".join(bootstrap_statements),
             "postgres_entrypoint.sh": _fixture_file("postgres_entrypoint.sh"),
         },
     )
-    labels = _LABELS
+    labels = _LABELS if instance_name == NAME else {**_LABELS, "app.kubernetes.io/instance": instance_name}
     deployment = Deployment(
         db_scope,
         "deployment",
-        metadata=ApiObjectMetadata(name=NAME, namespace=namespace, labels=labels),
+        metadata=ApiObjectMetadata(name=instance_name, namespace=namespace, labels=labels),
         pod_metadata=ApiObjectMetadata(labels=labels),
         replicas=1,
         strategy=DeploymentStrategy.recreate(),
@@ -110,7 +119,7 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
     env_variables = {
         "PGDATA": EnvValue.from_value("/var/lib/postgresql/18/docker"),
         "POSTGRES_USER": EnvValue.from_value("fixture_admin"),
-        "POSTGRES_PASSWORD": SecretRef(namespace=namespace, name=f"{NAME}-bootstrap-credentials")
+        "POSTGRES_PASSWORD": SecretRef(namespace=namespace, name=bootstrap_credentials)
         .key("password")
         .env_value(db_scope, "postgres-bootstrap-password"),
     }
@@ -143,7 +152,7 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
     Service(
         db_scope,
         "service",
-        metadata=ApiObjectMetadata(name=SERVICE, namespace=namespace),
+        metadata=ApiObjectMetadata(name=service_name, namespace=namespace),
         selector=deployment,
         ports=[ServicePort(name="postgres", port=PORT, target_port=PORT)],
     )

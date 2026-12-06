@@ -288,6 +288,27 @@ func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential 
 	return listener.Addr().String()
 }
 
+func TestWorkloadRoutePreservesCentralEgressRefusal(t *testing.T) {
+	response := httptest.NewRecorder()
+	copyEgressRefusal(response, fmt.Errorf("central proxy CONNECT: %w", &httpconnect.RefusedError{
+		Authority: "llm-ingress.test:8080",
+		Response: &http.Response{
+			StatusCode: http.StatusBadGateway,
+			Header:     http.Header{"X-Agentplane-Egress": {"denied; reason=unavailable"}},
+		},
+	}))
+
+	if got := response.Header().Get("X-Agentplane-Egress"); got != "denied; reason=unavailable" {
+		t.Fatalf("central refusal header = %q", got)
+	}
+
+	response = httptest.NewRecorder()
+	copyEgressRefusal(response, errors.New("destination TLS verification failed"))
+	if got := response.Header().Get("X-Agentplane-Egress"); got != "" {
+		t.Fatalf("unrelated route error gained egress refusal header %q", got)
+	}
+}
+
 type workloadRouteHealth struct {
 	healthpb.UnimplementedHealthServer
 	expectedURI string
