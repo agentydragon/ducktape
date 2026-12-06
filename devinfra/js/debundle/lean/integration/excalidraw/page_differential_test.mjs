@@ -26,29 +26,38 @@ function run(name, source) {
   return { modeled, native };
 }
 
+function assertNormalObservations({ modeled, native }, types) {
+  assert.deepEqual(
+    native,
+    types.map((type) => ({ target: "window", type }))
+  );
+  assert.equal(modeled.end, "normal", JSON.stringify(modeled));
+  assert.deepEqual(modeled.registrations, native);
+}
+
 const prototype = run(
   "object-prototype",
   `
-  if (Object.getPrototypeOf({}) !== Object.prototype) throw "incorrect Object.prototype identity";
-  window.addEventListener("same prototype", () => {});
+  const observed = Object.getPrototypeOf({}) === Object.prototype;
+  window.addEventListener("same prototype:" + observed, () => {});
 `
 );
-assert.equal(prototype.modeled.end, "normal", JSON.stringify(prototype.modeled));
-assert.deepEqual(prototype.modeled.registrations, prototype.native);
+assertNormalObservations(prototype, ["same prototype:true"]);
 
 const apply = run(
   "apply-arraylike",
   `
   let calls = "";
-  const args = {get length() { calls += "L"; return 2; }, get 0() { calls += "0"; return 65; },
-    get 1() { calls += "1"; return 0x10042; }};
+  const args = {
+    get length() { calls = calls + "L"; return 2; },
+    get 0() { calls = calls + "0"; return 65; },
+    get 1() { calls = calls + "1"; return 0x10042; },
+  };
   const text = String.fromCharCode.apply(null, args);
-  if (calls !== "L01" || text !== "AB") throw "array-like apply failed";
-  window.addEventListener(text, () => {});
+  window.addEventListener(calls + ":" + text, () => {});
 `
 );
-assert.equal(apply.modeled.end, "normal", JSON.stringify(apply.modeled));
-assert.deepEqual(apply.modeled.registrations, apply.native);
+assertNormalObservations(apply, ["L01:AB"]);
 
 const alias = run(
   "aliased",
@@ -68,6 +77,8 @@ const alias = run(
   bytes[0] = 258.9;
   bytes[3] = -1.2;
   window.addEventListener("bytes:" + bytes[0] + ":" + bytes[3] + ":" + signed[0] + ":" + unsigned[0], () => {});
+  const words = new Uint16Array(bytes.buffer);
+  window.addEventListener("words:" + words.length + ":" + words[0] + ":" + words[1], () => {});
   signed[0] = -4294967298.7;
   window.addEventListener("signed:" + signed[0] + ":" + unsigned[0] + ":" + bytes[0] + ":" + bytes[3], () => {});
   unsigned[0] = 4294967299.8;
@@ -78,8 +89,6 @@ const alias = run(
   bytes[4] = 9;
   window.addEventListener("coercion:" + bytes[0] + ":" + bytes[1] + ":" + bytes[2] + ":" + bytes[4], () => {});
 
-  const words = new Uint16Array(bytes.buffer);
-  window.addEventListener("words:" + words.length + ":" + words[0] + ":" + words[1], () => {});
   words[1] = 66051.9;
   const table = new Uint16Array([258, 24577, 65537.9, -1.2]);
   window.addEventListener(
@@ -87,9 +96,16 @@ const alias = run(
     ":" + table[0] + ":" + table[1] + ":" + table[2] + ":" + table[3], () => {});
 `
 );
-assert.equal(alias.modeled.end, "normal", JSON.stringify(alias.modeled));
-assert.equal(alias.native.length, 8);
-assert.deepEqual(alias.modeled.registrations, alias.native);
+assertNormalObservations(alias, [
+  "copy:-1:-2147483648:1:0:0",
+  "start:0:4:4:4:0",
+  "bytes:2:255:-16777214:4278190082",
+  "words:2:2:65280",
+  "signed:-2:4294967294:254:255",
+  "unsigned:3:3:3:0",
+  "coercion:1:1:0:undefined",
+  "word write:515:3:2:33751297:258:24577:1:65535",
+]);
 
 const custom = run(
   "custom-iterator",
