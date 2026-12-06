@@ -1175,6 +1175,14 @@ def mapGet (receiver key : Val) : M W Val := do
     | some (_, value) => value.val
     | none => .undef
 
+/-- IsArray reads the modeled array brand. An opaque object may be a Proxy
+whose target and revocation state belong to the host. -/
+def arrayIsArray : Val → M W Val
+  | .obj a => do
+    return .bool (← getObj a).array
+  | .host name => unknown s!"cannot determine the array brand of host value {name}"
+  | _ => pure (.bool false)
+
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
 def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
@@ -1183,6 +1191,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Symbol.for" then symbolFor (args.headD .undef)
   else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
   else if name == "intrinsic.Array" then constructArray args
+  else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
   else if name == "intrinsic.RegExp" then constructRegExp args
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
@@ -1200,6 +1209,7 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
   name == "%ThrowTypeError%" || name == "intrinsic.Symbol" ||
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     name == "intrinsic.Array" ||
+    (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
     name == "intrinsic.RegExp" ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
       !(this matches .host _)) ||
