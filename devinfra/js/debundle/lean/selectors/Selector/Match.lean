@@ -25,6 +25,8 @@ inductive IdentifierRole where
 Numbers retain the matching representation chosen by the source adapter. -/
 inductive Literal where
   | string (value : String)
+  /-- Cooked template text, or raw text when the cooked form is absent. -/
+  | templateQuasi (value : String)
   | number (value : String)
   | bigint (value : String)
   | bool (value : Bool)
@@ -39,6 +41,7 @@ inductive Subject where
   deriving Inhabited
 
 def Subject.category : Subject → Category
+  | .literal (.templateQuasi _) => .other
   | .literal _ => .expression
   | .identifier .binding _ => .pattern
   | .identifier _ _ => .expression
@@ -66,7 +69,7 @@ inductive Pattern where
 
 private partial def containsString (subject : Subject) (expected : String) : Bool :=
   match subject with
-  | .literal (.string value) => value == expected
+  | .literal (.string value) | .literal (.templateQuasi value) => value == expected
   | .node _ _ _ children => children.any (containsString · expected)
   | _ => false
 

@@ -56,3 +56,8 @@ def main : IO Unit := do
   let guarded := Pattern.node .other "statements" [] none none false #[.item fixed, .gap]
   check (((matchTree (.listContainsBinding "Anchor" "actual" guarded) list .alpha {}).toOption.bind id).isSome)
     "statement-list predicate did not inspect the pinned part of the list"
+  let template := Subject.node .expression "template" [] #[.literal (.templateQuasi "needle")]
+  check (((matchTree (.containsString "needle") template .alpha {}).toOption.bind id).isSome)
+    "string predicate missed a template quasi"
+  check ((matchTree (.stringRegex regex) (.literal (.templateQuasi "name-42")) .alpha {}).toOption == some none)
+    "regex literal predicate incorrectly matched a template quasi"
