@@ -88,6 +88,32 @@ js_test(
 )
 
 test_runner(
+    name = "primitive_map_test_runner",
+    src = "PrimitiveMapTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "primitive_map_differential_test",
+    data = [":primitive_map_test_runner"],
+    entry_point = "primitive_map_differential_test.mjs",
+    env = {"PRIMITIVE_MAP_TEST": "$(rootpath :primitive_map_test_runner)"},
+)
+
+test_runner(
+    name = "empty_weak_map_test_runner",
+    src = "EmptyWeakMapTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "empty_weak_map_differential_test",
+    data = [":empty_weak_map_test_runner"],
+    entry_point = "empty_weak_map_differential_test.mjs",
+    env = {"EMPTY_WEAK_MAP_TEST": "$(rootpath :empty_weak_map_test_runner)"},
+)
+
+test_runner(
     name = "error_realm_test_runner",
     src = "ErrorRealmTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],

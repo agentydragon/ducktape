@@ -588,7 +588,7 @@ world. Its direct writes excluded `Ii`. When Effects added the escaped names,
 placement still failed `OrderOk`.
 [Diagnostic replay and editor checker log](https://app.buildbuddy.io/invocation/5dad087a-2a49-4a2d-ae87-c8b1b5bff654)
 
-A reduced regression in `inert_escape_test` gives a host an array and a callback
+A reduced regression (from the `inert_escape_test` corpus, removed in #20479) gives a host an array and a callback
 that reads the factory binding. The host adds a getter at index zero. The
 standard `includes(2)` reads that index and the getter calls the callback.
 The source prints `undefined` and the reordered program prints `function`;
@@ -623,7 +623,7 @@ opaque statement. Effects tracks visible intrinsic patches and assumes P1 for
 unseen patches. Its `Array` summary does not provide a CoreJS constructor or a
 proof of correspondence for sparse arrays.
 
-The executable controls in [inert_escape_test.mjs](../../translation/inert_escape_test.mjs)
+The executable controls of the `inert_escape_test` corpus (removed in #20479; in the git history)
 move a factory initializer across (1) an in-bundle replacement of `Array`
 and (2) a call to the original `Array` whose length expression runs `valueOf`.
 Each original prints `undefined`, each forced split prints `function`, and both

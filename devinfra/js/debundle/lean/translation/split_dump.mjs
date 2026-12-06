@@ -3,7 +3,7 @@
 import { acorn, eslintScope } from "./parser.mjs";
 import { dumpParsed } from "./annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "./scope_metadata.mjs";
-import { coreFromParsed, toCore, toCoreProgram } from "../model/to_core.mjs";
+import { coreFromParsed, toCore } from "../model/to_core.mjs";
 
 /** The footprint input and CoreJS program share a parse, including the
  * identity of every identifier used for opaque closure capture. */
@@ -15,6 +15,3 @@ export function splitInputs(code, options = {}) {
 
 /** The bundle `code` as the model's syntax, with the statements outside the fragment opaque (`model/to_core.mjs`). */
 export const coreOf = (code, options = {}) => toCore(code, { ...options, opaque: eslintScope });
-
-/** The program that starts at the file `entry`, with the statements outside the fragment opaque. */
-export const coreProgramOf = (entry, options = {}) => toCoreProgram(entry, { ...options, opaque: eslintScope });

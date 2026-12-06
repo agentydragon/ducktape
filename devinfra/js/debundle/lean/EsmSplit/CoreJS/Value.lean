@@ -1179,6 +1179,20 @@ def setSize (receiver : Val) : M W Val := do
   let entries ← readPrimitiveSet receiver
   pure (.num (Float.ofNat entries.length))
 
+def readPrimitiveMap : Val → M W (List (Primitive × Primitive))
+  | .obj address => do
+    let some entries := (← getObj address).mapData | throwErr .type "incompatible Map receiver"
+    pure entries
+  | .host name => unknown s!"cannot determine the Map brand of host value {name}"
+  | _ => throwErr .type "incompatible Map receiver"
+
+def mapGet (receiver key : Val) : M W Val := do
+  let entries ← readPrimitiveMap receiver
+  let some key := key.primitive? | unknown "Map.get requires a represented primitive key"
+  return match entries.find? (fun entry => key.sameValueZero entry.1) with
+    | some (_, value) => value.val
+    | none => .undef
+
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
 def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
@@ -1190,6 +1204,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
+  else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
   else if name == "intrinsic.RegExp" then constructRegExp args
   else
     match worldArgs name this args with
@@ -1205,7 +1220,8 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     name == "intrinsic.Array" ||
     (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
-    ((name == "Set.prototype.has" || name == "get Set.prototype.size") && !(this matches .host _)) ||
+    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
+      !(this matches .host _)) ||
     name == "intrinsic.RegExp" ||
     (worldArgs name this args).isSome
 
@@ -1446,6 +1462,88 @@ def readDenseArray (convert : Val → Option α) (bound : Nat) (why : String)
     match convert item with
     | some value => pure value
     | none => unknown why) bound why v
+
+def canonicalCollectionKey : Primitive → Primitive
+  | .num n => .num (if n == 0 then 0 else n)
+  | key => key
+
+/-- With a non-nullish iterable, the intrinsic Set constructor checks
+`add` before acquiring the iterator. The snapshot is valid only when each
+insertion uses the native implementation. -/
+def primitiveSetEntries (iterable : Val) : M W (List Primitive) :=
+  if isNullish iterable then pure []
+  else do
+    let prototype ← getObj (collectionProto .set)
+    if prototype.props.lookup (.str "add") matches some (.data (.host "Set.prototype.add") ..) then
+      let values ← readDenseArray Val.primitive? 4096 "Set requires a small dense array of primitive data" iterable
+      let reversed := values.foldl (init := []) fun (entries : List Primitive) value =>
+        if entries.any (·.sameValueZero value) then entries
+        else canonicalCollectionKey value :: entries
+      pure reversed.reverse
+    else
+      unknown "Set constructor requires the intrinsic Set.prototype.add"
+
+def constructPrimitiveSet (iterable : Val) : M W Val := do
+  let entries ← primitiveSetEntries iterable
+  .obj <$> alloc { collectionObject .set with setData := some entries }
+
+def readPrimitiveMapPair (entry : Val) : M W (Primitive × Primitive) := do
+  let pair ← readDenseArray Val.primitive? 2 "Map entries require dense primitive pairs" entry
+  match pair with
+  | [key, value] => pure (canonicalCollectionKey key, value)
+  | _ => unknown "Map entry is not a pair"
+
+def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Primitive)) :=
+  if isNullish iterable then pure []
+  else do
+    let prototype ← getObj (collectionProto .map)
+    if prototype.props.lookup (.str "set") matches some (.data (.host "Map.prototype.set") ..) then
+      let entries ← readDenseArrayWith readPrimitiveMapPair 4096 "Map requires a small dense array of pair entries" iterable
+      pure (entries.foldl (init := []) fun (reversed : List (Primitive × Primitive)) (key, value) =>
+        if reversed.any (fun entry => key.sameValueZero entry.1) then
+          reversed.map fun old => if key.sameValueZero old.1 then (key, value) else old
+        else
+          (key, value) :: reversed).reverse
+    else
+      unknown "Map constructor requires the intrinsic Map.prototype.set"
+
+def constructPrimitiveMap (iterable : Val) : M W Val := do
+  let entries ← primitiveMapEntries iterable
+  .obj <$> alloc { collectionObject .map with mapData := some entries }
+
+def checkEmptyWeakMapInput (iterable : Val) : M W Unit :=
+  if isNullish iterable then pure ()
+  else do
+    let prototype ← getObj (collectionProto .weakMap)
+    if prototype.props.lookup (.str "set") matches some (.data (.host "WeakMap.prototype.set") ..) then
+      discard (readDenseArray Val.primitive? 0 "WeakMap requires an empty Array iterable" iterable)
+    else
+      unknown "WeakMap constructor requires the intrinsic WeakMap.prototype.set"
+
+def constructEmptyWeakMap (iterable : Val) : M W Val := do
+  checkEmptyWeakMapInput iterable
+  .obj <$> alloc (collectionObject .weakMap)
+
+/-- Construct the intrinsic Array or a supported collection as its own new
+target. `%Array%.prototype` and the collection constructors' `prototype`
+properties are fixed; a different new target goes to the world. -/
+def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
+  if name == "intrinsic.Array" && newTarget == .host "intrinsic.Array" then
+    constructArray args
+  else
+    match CollectionKind.ofIdentity? name, newTarget, args with
+    | some k, .host target, [] =>
+      if target == name then do
+        let a ← alloc (collectionObject k)
+        pure (.obj a)
+      else other
+    | some .set, .host target, iterable :: _ =>
+      if target == name then constructPrimitiveSet iterable else other
+    | some .map, .host target, iterable :: _ =>
+      if target == name then constructPrimitiveMap iterable else other
+    | some .weakMap, .host target, iterable :: _ =>
+      if target == name then constructEmptyWeakMap iterable else other
+    | _, _, _ => other
 
 /-- Preserve symbol identities. Other supported keys use `ToString`. -/
 def toKey (k : Val) : M W PropertyKey :=
@@ -2273,99 +2371,6 @@ def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
       call method separator [receiver, limit]
   | _, _ => unknown "String.prototype.split requires primitive string receiver and separator"
 
-def canonicalCollectionKey : Primitive → Primitive
-  | .num n => .num (if n == 0 then 0 else n)
-  | key => key
-
-/-- With a non-nullish iterable, the intrinsic Set constructor checks
-`add` before acquiring the iterator. The snapshot is valid only when each
-insertion uses the native implementation. -/
-def primitiveSetEntries (iterable : Val) : M W (List Primitive) :=
-  if isNullish iterable then pure []
-  else do
-    let prototype ← getObj (collectionProto .set)
-    if prototype.props.lookup (.str "add") matches some (.data (.host "Set.prototype.add") ..) then
-      let values ← readDenseArray Val.primitive? 4096 "Set requires a small dense array of primitive data" iterable
-      let reversed := values.foldl (init := []) fun (entries : List Primitive) value =>
-        if entries.any (·.sameValueZero value) then entries
-        else canonicalCollectionKey value :: entries
-      pure reversed.reverse
-    else
-      unknown "Set constructor requires the intrinsic Set.prototype.add"
-
-def constructPrimitiveSet (iterable : Val) : M W Val := do
-  let entries ← primitiveSetEntries iterable
-  .obj <$> alloc { collectionObject .set with setData := some entries }
-
-/-- Construct an intrinsic with its fixed prototype when it is its own new
-target. Other targets go to the world. -/
-def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
-  if name == "intrinsic.Array" && newTarget == .host "intrinsic.Array" then
-    constructArray args
-  else if name == "intrinsic.RegExp" && newTarget == .host "intrinsic.RegExp" then
-    constructRegExp args
-  else
-    match CollectionKind.ofIdentity? name, newTarget, args with
-    | some k, .host target, [] =>
-      if target == name then do
-        let a ← alloc (collectionObject k)
-        pure (.obj a)
-      else other
-    | some .set, .host target, iterable :: _ =>
-      if target == name then constructPrimitiveSet iterable else other
-    | _, _, _ => other
-
-def readPrimitiveMapPair (entry : Val) : M W (Primitive × Primitive) := do
-  let pair ← readDenseArray Val.primitive? 2 "Map entries require dense primitive pairs" entry
-  match pair with
-  | [key, value] => pure (canonicalCollectionKey key, value)
-  | _ => unknown "Map entry is not a pair"
-
-def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Primitive)) :=
-  if isNullish iterable then pure []
-  else do
-    let prototype ← getObj (collectionProto .map)
-    if prototype.props.lookup (.str "set") matches some (.data (.host "Map.prototype.set") ..) then
-      let entries ← readDenseArrayWith readPrimitiveMapPair 4096 "Map requires a small dense array of pair entries" iterable
-      pure (entries.foldl (init := []) fun (reversed : List (Primitive × Primitive)) (key, value) =>
-        if reversed.any (fun entry => key.sameValueZero entry.1) then
-          reversed.map fun old => if key.sameValueZero old.1 then (key, value) else old
-        else
-          (key, value) :: reversed).reverse
-    else
-      unknown "Map constructor requires the intrinsic Map.prototype.set"
-
-def constructPrimitiveMap (iterable : Val) : M W Val := do
-  let entries ← primitiveMapEntries iterable
-  .obj <$> alloc { collectionObject .map with mapData := some entries }
-
-def readPrimitiveMap : Val → M W (List (Primitive × Primitive))
-  | .obj address => do
-    let some entries := (← getObj address).mapData | throwErr .type "incompatible Map receiver"
-    pure entries
-  | .host name => unknown s!"cannot determine the Map brand of host value {name}"
-  | _ => throwErr .type "incompatible Map receiver"
-
-def mapGet (receiver key : Val) : M W Val := do
-  let entries ← readPrimitiveMap receiver
-  let some key := key.primitive? | unknown "Map.get requires a represented primitive key"
-  return match entries.find? (fun entry => key.sameValueZero entry.1) with
-    | some (_, value) => value.val
-    | none => .undef
-
-def checkEmptyWeakMapInput (iterable : Val) : M W Unit :=
-  if isNullish iterable then pure ()
-  else do
-    let prototype ← getObj (collectionProto .weakMap)
-    if prototype.props.lookup (.str "set") matches some (.data (.host "WeakMap.prototype.set") ..) then
-      discard (readDenseArray Val.primitive? 0 "WeakMap requires an empty Array iterable" iterable)
-    else
-      unknown "WeakMap constructor requires the intrinsic WeakMap.prototype.set"
-
-def constructEmptyWeakMap (iterable : Val) : M W Val := do
-  checkEmptyWeakMapInput iterable
-  .obj <$> alloc (collectionObject .weakMap)
-
 /-- IsConcatSpreadable reads the hook before falling back to the array brand.
 The heap models ordinary objects. Opaque objects may be Proxies or have unmodeled prototypes. -/
 def concatSpreadable (call : Call W) : Val → M W Val
@@ -2442,9 +2447,6 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
   | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
-  | .constructPrimitiveMap => constructPrimitiveMap (arg 0)
-  | .constructEmptyWeakMap => constructEmptyWeakMap (arg 0)
-  | .mapGet => mapGet (arg 0) (arg 1)
   | .unresolvedImport importer specifier => unknown s!"unresolved dynamic import {specifier} from {importer}"
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
