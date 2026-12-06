@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 from pathlib import Path, PurePosixPath
+from typing import NotRequired, TypedDict
 
 import httpx
 import pytest
@@ -18,6 +19,7 @@ from starlette.responses import FileResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
 from testing.frontend_visual.context import deterministic_browser_context
 
@@ -25,6 +27,24 @@ pytest_plugins = ("testing.frontend_visual.fixtures",)
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 SCROLL = "packages/excalidraw/scene/scroll.mjs"
+
+
+class ResolvedMove(TypedDict):
+    chunk: str
+    owner: str
+    units: list[int]
+    source: str
+    target: str
+
+
+class CoreJSRun(TypedDict):
+    end: str
+    module: NotRequired[str]
+    ordinal: NotRequired[int]
+    reason: NotRequired[str]
+    evaluated: dict[str, list[int]]
+    output: list[str]
+    registrations: list[dict[str, str]]
 
 
 def resolve(runfiles: Runfiles, path: str) -> Path:
@@ -270,7 +290,9 @@ async def test_original_editor(
         await smoke(playwright_driver, origin, editor_source, editor_providers)
 
 
-def build_operations_split(editor_source: Path, runfiles: Runfiles, tmp_path: Path) -> dict[str, Path]:
+def build_operations_split(
+    editor_source: Path, runfiles: Runfiles, tmp_path: Path
+) -> tuple[dict[str, Path], list[ResolvedMove]]:
     """Run the real CLI and collect only routes that differ from the pinned input."""
     bundle = editor_source.parent
     placements = resolve(runfiles, os.environ["EXCALIDRAW_PLACEMENTS"])
@@ -280,6 +302,7 @@ def build_operations_split(editor_source: Path, runfiles: Runfiles, tmp_path: Pa
         [
             str(operations),
             "--keep-going",
+            "--lower-all",
             "--host-promise",
             "standard-globals",
             "--host-promise",
@@ -298,12 +321,16 @@ def build_operations_split(editor_source: Path, runfiles: Runfiles, tmp_path: Pa
         timeout=180,
         check=False,
     )
-    assert result.returncode == 2, result.stderr + result.stdout[-4000:]
+    (undeclared_outputs_dir() / "placement-verdict.json").write_text(result.stdout)
+    assert result.returncode == 2, result.stderr
     verdict = json.loads(result.stdout)
     assert verdict["status"] == "partial"
-    assert len(verdict["moves"]) == 25
-    assert sum(len(move["units"]) for move in verdict["moves"]) == 238
-    assert any(move["chunk"] == "editor" for move in verdict["moves"])
+    moves: list[ResolvedMove] = verdict["moves"]
+    fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
+    expected = {(row["chunk"], row["owner"]): sorted(row["units"]) for row in json.loads(fixture.read_text())}
+    actual = {(move["chunk"], move["owner"]): sorted(move["units"]) for move in moves}
+    assert len(moves) == len(expected)
+    assert actual == expected
 
     emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
     assert {"main.js", editor_source.name} <= emitted.keys()
@@ -320,12 +347,36 @@ def build_operations_split(editor_source: Path, runfiles: Runfiles, tmp_path: Pa
     for name in overlay:
         if name not in {"main.js", editor_source.name}:
             assert not (bundle / name).exists(), name
-    return overlay
+    return overlay, moves
 
 
 def save_startup_observations(original: object, split: object) -> None:
-    output = Path(os.environ["TEST_UNDECLARED_OUTPUTS_DIR"]) / "startup-observations.json"
+    output = undeclared_outputs_dir() / "startup-observations.json"
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
+
+
+def run_corejs_startup(runner: Path, entry: Path, label: str) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run([runner, entry], capture_output=True, text=True, timeout=90, check=False)
+    outputs = undeclared_outputs_dir()
+    (outputs / f"corejs-{label}.json").write_text(result.stdout)
+    if result.stderr:
+        (outputs / f"corejs-{label}.stderr").write_text(result.stderr)
+    return result
+
+
+def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: object, label: str) -> CoreJSRun:
+    assert result.returncode == 0, f"{label} CoreJS runner failed. See corejs-{label}.stderr."
+    model: CoreJSRun = json.loads(result.stdout)
+    assert model["end"] == "normal", (
+        f"{label} CoreJS ended with {model['end']} at {model.get('module')}#{model.get('ordinal')}. "
+        f"{model.get('reason', '')} See corejs-{label}.json."
+    )
+    assert isinstance(startup, dict)
+    registrations = startup["registrations"]
+    assert isinstance(registrations, list)
+    assert registrations
+    assert model["registrations"] == [{"target": row["target"], "type": row["type"]} for row in registrations]
+    return model
 
 
 def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) -> None:
@@ -353,7 +404,7 @@ async def test_operations_split_editor(
     tmp_path: Path,
 ) -> None:
     """Compare the actual 25-owner CLI output with the original on one origin."""
-    overlay = build_operations_split(editor_source, runfiles, tmp_path)
+    overlay, moves = build_operations_split(editor_source, runfiles, tmp_path)
     install_startup_wrapper(editor_app, runfiles, tmp_path)
 
     async with serve_app_in_loop(editor_app) as origin:
@@ -370,6 +421,19 @@ async def test_operations_split_editor(
     fetched = split["fetched"]
     assert isinstance(fetched, list)
     assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
+
+    runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
+    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", "original")
+    emitted_run = run_corejs_startup(runner, overlay["main.js"], "emitted")
+    source_model = check_corejs_startup(original_run, original["startup"], "original")
+    emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
+    assert source_model["output"] == emitted_model["output"]
+    for move in moves:
+        source = move["source"]
+        missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
+        assert not missing, f"{move['owner']} did not execute {source} ordinals {sorted(missing)}"
+        target = move["target"]
+        assert len(emitted_model["evaluated"].get(target, [])) == len(move["units"]), target
 
 
 async def test_bare_import(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:

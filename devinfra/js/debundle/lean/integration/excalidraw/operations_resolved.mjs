@@ -28,9 +28,6 @@ const original = new Map(
 // A resolver rule may also emit its canonical (unselected) view; pass only the selected one.
 const placements = process.env.PLACEMENTS.split(" ").filter((file) => !path.basename(file).startsWith("canonical_"));
 assert.equal(placements.length, 1, process.env.PLACEMENTS);
-const entry = path.join(bundle, "main.js");
-const output = path.join(process.env.TEST_TMPDIR, "split");
-const diagnostics = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
 const leading = [];
 const resolvedOptions = [];
 for (let i = 2; i < process.argv.length; i++) {
@@ -46,8 +43,8 @@ const args = [
   placements[0],
   ...resolvedOptions,
   ...["main", "editor"].flatMap((chunk) => ["--chunk", `${chunk}=${original.get(chunk)}`]),
-  entry,
-  output,
+  path.join(bundle, "main.js"),
+  path.join(process.env.TEST_TMPDIR, "split"),
 ];
 const start = performance.now();
 const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8", maxBuffer: 1 << 30 });
@@ -132,41 +129,8 @@ console.log(
     backEdges,
   })
 );
-writeFileSync(path.join(diagnostics, "report.json"), JSON.stringify(report, null, 2) + "\n");
+writeFileSync(
+  path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "report.json"),
+  JSON.stringify(report, null, 2) + "\n"
+);
 assert.notEqual(result.status, 1, verdict.reason);
-
-if (process.env.EDITOR_INIT_RUNNER) {
-  // Pin the original accepted owner groups and their exact source ordinals. The full spec
-  // contains other proposals that may be refused, so a partial CLI verdict is expected.
-  const expected = JSON.parse(readFileSync(new URL("operations_accepted_placements.json", import.meta.url), "utf8"));
-  const ownerKey = ({ chunk, owner }) => `${chunk}::${owner}`;
-  const accepted = (moves) =>
-    moves
-      .map((move) => [ownerKey(move), [...move.units].sort((a, b) => a - b)])
-      .sort(([left], [right]) => left.localeCompare(right));
-  assert.deepEqual(accepted(verdict.moves), accepted(expected));
-
-  // Reparse both graphs from disk, including all static providers. The CLI's default
-  // reference world stops on the first opaque provider and cannot supply this evidence.
-  const evaluate = (file, label) => {
-    const run = spawnSync(process.env.EDITOR_INIT_RUNNER, [file], { encoding: "utf8", maxBuffer: 1 << 24 });
-    assert.ifError(run.error);
-    writeFileSync(path.join(diagnostics, `${label}-init.json`), run.stdout);
-    assert.equal(run.status, 0, `${label} initialization runner failed: ${run.stderr}`);
-    return JSON.parse(run.stdout);
-  };
-  const sourceRun = evaluate(entry, "original");
-  const emittedRun = evaluate(path.join(output, "main.js"), "emitted");
-  assert.equal(sourceRun.end, "normal", "original initialization did not complete (original-init.json)");
-  assert.equal(emittedRun.end, "normal", "emitted initialization did not complete (emitted-init.json)");
-
-  for (const move of verdict.moves) {
-    const sourceUnits = sourceRun.evaluated[move.source] ?? [];
-    for (const unit of move.units) {
-      assert(sourceUnits.includes(unit), `${ownerKey(move)} did not execute ${move.source}#${unit}`);
-    }
-    assert.equal(emittedRun.evaluated[move.target]?.length, move.units.length, `${move.target} coverage`);
-  }
-  assert(Array.isArray(sourceRun.output), "missing initialization output trace");
-  assert.deepEqual(emittedRun.output, sourceRun.output);
-}
