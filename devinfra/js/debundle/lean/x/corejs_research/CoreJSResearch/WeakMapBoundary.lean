@@ -7,13 +7,14 @@ native brand. It adds no execution rule and assumes no pristine realm. -/
 
 namespace CoreJS.WeakMapBoundary
 
-/-- The represented fields of an otherwise empty noncallable object without a Promise slot.
-These describe both a new native weak map (`collectionObject .weakMap`) and an
-ordinary lookalike, even if both prototypes have been changed to null. -/
+/-- The represented fields of an empty noncallable object with default Promise
+and enumeration metadata. A new weak map (`collectionObject .weakMap`) and
+an ordinary lookalike can have this shape with the same prototype. -/
 private def PlainShape (proto : Option Addr) (o : Obj) : Prop :=
   o.proto = proto ∧
     o.props = [] ∧
-    o.code = none ∧ o.array = false ∧ o.frozen = false ∧ o.regexp = none ∧ o.promise = none
+    o.code = none ∧ o.array = false ∧ o.frozen = false ∧ o.regexp = none ∧ o.promise = none ∧
+    o.forInRevision = none ∧ o.forInSnapshot = []
 
 /-- No brand observation based on these object records alone can accept the
 native receiver while rejecting the ordinary one. This is a statement about
