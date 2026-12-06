@@ -284,8 +284,9 @@ private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.
   let .item _ := parts[0]! | return false
   let .statement (.declaration (.variable declaration)) := template.body[0]!.item | return false
   if declaration.declarations.size != 1 then return false
-  let declared := Lower.topDefs template.body[0]!.item
-  return targets.all fun target => target.binding.all (fun name => declared.contains name)
+  /- Rust takes the per-declarator path based on the selector shape, even when
+     additional group targets are free references into other declarators. -/
+  return true
 
 private def appendRowsForState (context : SourceContext) (targets : Array Target)
     (mode : Selector.Alpha.Mode) (claim : Bool) (positions : Array (Option Nat)) (replacement : Option (Nat × Nat))

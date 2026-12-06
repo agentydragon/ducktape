@@ -40,6 +40,23 @@ def main : IO Unit := do
   check (splitCandidate.entity.rows[0]!.places[0]!.binding == some "second")
     "split-declarator target should retain the subject binding"
 
+  -- Rust keeps using the per-declarator matcher when a grouped selector also
+  -- targets a free reference declared by a sibling in the same var statement.
+  let groupedFreeInput ← mkInput "main"
+    "var approximate = (a, b) => lineHeight(a, b) + scale * 2, lineHeight = (a, b) => a * b;"
+    #[moduleSpec "grouped-free" {
+      sourceMatches := #[{
+        matchSource := "var selected = (fontSize, lineHeight) => getLineHeightInPx(fontSize, lineHeight) + EXPR * 2;"
+        bindings := #[.local "selected", .local "getLineHeightInPx"]
+      }]
+    }]
+  let groupedFreeChunk ← onlyChunk groupedFreeInput
+  let groupedFree := groupedFreeChunk.entities[0]!.entity
+  check (groupedFree.rows.size == 1)
+    "grouped single-declarator selector should match despite its free target"
+  check (groupedFree.rows[0]!.places.map (·.binding) == #[some "approximate", some "lineHeight"])
+    "grouped free target should map to its sibling declaration"
+
   -- Grouped bindings share one structural match and keep their ordered place
   -- columns through candidate projection.
   let grouped : SourceMatch := {
