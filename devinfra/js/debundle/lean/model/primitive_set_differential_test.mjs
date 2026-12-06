@@ -22,5 +22,31 @@ const node = Array.from(
   `)
 ).map(String);
 const model = execFileSync(process.env.PRIMITIVE_SET_TEST, { encoding: "utf8" }).trimEnd().split("\n");
-assert.deepEqual(model, node);
+assert.deepEqual(model.slice(0, node.length), node);
 assert(node.every((result) => result === "true"));
+
+const traversal = Array.from(
+  vm.runInNewContext(`
+    const values = new Set(["first"]);
+    const receiver = {};
+    const observed = [];
+    observed.push(values.add(-0).add(NaN).add("second").add(0).add(NaN) === values);
+    observed.push(values.forEach(function(item, duplicate, owner) {
+      if (this !== receiver || owner !== values || !Object.is(item, duplicate)) throw Error("callback call");
+      if (item === "first") owner.add("during first").add();
+      if (item === "second") owner.add("during second").add("during first");
+      observed.push(Object.is(item, -0) ? "-0" : item);
+    }, receiver));
+    observed.push(values.size);
+    try { values.forEach(item => { observed.push(item); throw "callback"; }); }
+    catch (reason) { observed.push(reason); }
+    observed.push(new Set().forEach(() => {}));
+    for (const attempt of [() => new Set().forEach(), () => new Set().forEach({}),
+        () => ({ forEach: values.forEach }).forEach(() => {})]) {
+      try { attempt(); throw Error("accepted incompatible Set.forEach call"); }
+      catch (error) { if (!(error instanceof TypeError)) throw error; observed.push(error.name); }
+    }
+    observed;
+  `)
+).map(String);
+assert.deepEqual(model.slice(node.length), traversal);

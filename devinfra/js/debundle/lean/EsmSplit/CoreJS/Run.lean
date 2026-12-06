@@ -90,6 +90,7 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .has k o => .has (v k) (v o)
   | .keys o => .keys (v o)
   | .numericArray o => .numericArray (v o)
+  | .setEntry receiver index => .setEntry (v receiver) index
   | .call f this args => .call (v f) (v this) (args.map v)
   | .construct f args => .construct (v f) (args.map v)
   | .newObject proto => .newObject (proto.map v)
@@ -149,6 +150,7 @@ def Replay.told (told : Told) (st : Replay) : Request × Replay :=
     | [] => (.unknown "model: own keys have no Node expectation", st)
   | .threw v, _ :: rest => (.throw v, { st with talks := rest })
   | .numbers _, _ => (.unknown "model: a numeric array snapshot has no Node expectation", st)
+  | .setEntry _, _ => (.unknown "model: a Set entry has no Node expectation", st)
   | _, [] => (.unknown "world: no conversation is under way", st)
 
 def samePrimitive : Primitive → Primitive → Bool
@@ -271,6 +273,7 @@ def wval (j : Json) : Except String WVal :=
 
 def primName : String → Except String Prim
   | "log" => pure .log
+  | "valueTypeof" => pure .valueTypeof
   | "defineProperty" => pure .defineProperty
   | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
   | "create" => pure .create

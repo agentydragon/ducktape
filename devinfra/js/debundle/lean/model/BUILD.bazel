@@ -122,7 +122,10 @@ executable_test(
 test_runner(
     name = "primitive_set_test_runner",
     src = "PrimitiveSetTest.lean",
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_set_methods",
+    ],
 )
 
 js_test(
