@@ -338,6 +338,13 @@ def HostValue.val : HostValue → Val
   | .number bits => .num (Float.ofBits bits)
   | .undef => .undef
 
+/-- An object owned by the host, distinct from objects in the CoreJS heap.
+Handles for the same object share a canonical identity and the same HTMLDDA
+classification. HTML's `document.all` is the HTMLDDA object. -/
+structure HostObjectIdentity where
+  identity : String
+  htmlDda : Bool := false
+
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
 state, ends as `step` says and leaves the next state. The model says which functions it asks the world about
@@ -351,6 +358,9 @@ structure World where
   globalTypeof : String → σ → Option (HostResult × σ) := fun _ _ => none
   /-- Read a host-owned identity and the resulting state. -/
   hostRef : HostRef → σ → Option (HostValue × σ) := fun _ _ => none
+  /-- Classify a host object handle without running JavaScript or changing state.
+  Return `none` when the handle's value is unknown or is not a host-owned object. -/
+  hostObject : String → Option HostObjectIdentity := fun _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
   next request. It sees the program's objects only through what it was handed, and its own state. -/
   talk : Told → σ → Request × σ
@@ -1158,8 +1168,16 @@ def typeOf (s : State W) : Val → Except Abort String
     | none => inspectsHost name
 
 /-- `===`. Whether two error objects of the engine are one object is not recorded. -/
-def strictEq : Val → Val → Except Abort Bool
-  | .host name, _ | _, .host name => inspectsHost name
+def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
+    Except Abort Bool :=
+  match a, b with
+  | .host a, .host b =>
+    match hostObject a, hostObject b with
+    | some left, some right => pure (left.identity == right.identity)
+    | none, _ => inspectsHost a
+    | _, none => inspectsHost b
+  | .host name, _ | _, .host name =>
+    if (hostObject name).isSome then pure false else inspectsHost name
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
   | .undef, .undef | .null, .null => pure true
   | .wellKnownSymbol a, .wellKnownSymbol b => pure (a == b)
@@ -1177,9 +1195,14 @@ def sameValue : Val → Val → Except Abort Bool
     pure (if a.isNaN then b.isNaN else a == b && Num.isNegZero a == Num.isNegZero b)
   | a, b => strictEq a b
 
-/-- `==`. -/
-def looseEq (a b : Val) : Except Abort Bool :=
+/-- `==`. A host object is loosely equal to null and undefined only if
+it has the HTMLDDA internal slot (ECMA-262 Annex B). -/
+def looseEq (a b : Val) (hostObject : String → Option HostObjectIdentity) : Except Abort Bool :=
   match a, b with
+  | .host name, .null | .host name, .undef | .null, .host name | .undef, .host name =>
+    match hostObject name with
+    | some object => pure object.htmlDda
+    | none => inspectsHost name
   | .host name, _ | _, .host name => inspectsHost name
   | .obj x, .obj y => pure (x == y)
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
@@ -1219,7 +1242,8 @@ def int32Of (u : Nat) : Int :=
 def ofInt32 (i : Int) : Val :=
   .num (Float.ofInt i)
 
-def binop (op : BinOp) (a b : Val) : Except Abort Val :=
+def binop (op : BinOp) (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
+    Except Abort Val :=
   let arith (f : Float → Float → Float) : Except Abort Val := do
     let x ← toNumber a
     pure (.num (f x (← toNumber b)))
@@ -1253,14 +1277,24 @@ def binop (op : BinOp) (a b : Val) : Except Abort Val :=
   | .ushr => do
     let x ← toNumber a
     pure (.num (Float.ofNat (Num.toUint32 x >>> (Num.toUint32 (← toNumber b) % 32))))
-  | .eq => .bool <$> looseEq a b
-  | .ne => (fun r => .bool !r) <$> looseEq a b
-  | .strictEq => .bool <$> strictEq a b
-  | .strictNe => (fun r => .bool !r) <$> strictEq a b
+  | .eq => .bool <$> looseEq a b hostObject
+  | .ne => (fun r => .bool !r) <$> looseEq a b hostObject
+  | .strictEq => .bool <$> strictEq a b hostObject
+  | .strictNe => (fun r => .bool !r) <$> strictEq a b hostObject
   | .lt => .bool <$> relational (fun x y => decide (x < y)) (· == .lt) a b
   | .le => .bool <$> relational (fun x y => decide (x ≤ y)) (· != .gt) a b
   | .gt => .bool <$> relational (fun x y => decide (x > y)) (· == .gt) a b
   | .ge => .bool <$> relational (fun x y => decide (x ≥ y)) (· != .lt) a b
+
+/-- Changing the classifier preserves a numeric result because only equality
+consults it, and equality produces booleans. -/
+theorem binop_numericResult {op : BinOp} {a b : Val} {n : Float}
+    (result : binop op a b = .ok (.num n)) (hostObject : String → Option HostObjectIdentity) :
+    binop op a b hostObject = .ok (.num n) := by
+  cases op <;> try exact result
+  all_goals
+    simp only [binop, Functor.map, Except.map] at result
+    split at result <;> cases result
 
 /-- String operands of loose inequality compare their contents without coercion. -/
 theorem binop_ne_strings (a b : JSString) : binop .ne (.str a) (.str b) = .ok (.bool (!(a == b))) :=
