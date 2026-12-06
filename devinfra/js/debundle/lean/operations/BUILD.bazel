@@ -896,6 +896,18 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_selector_spec",
+    testonly = False,
+    srcs = ["Operations/SelectorSpec.lean"],
+)
+
+executable_test(
+    name = "operations_selector_spec_test",
+    src = "Operations/SelectorSpecTest.lean",
+    deps = [":operations_selector_spec"],
+)
+
+lean_library(
     name = "operations_resolved",
     testonly = False,
     srcs = ["Operations/Resolved.lean"],

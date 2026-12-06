@@ -1,0 +1,144 @@
+import Operations.SelectorSpec
+
+namespace EsmSplit.Approaches.Operations.AuthoredSpec
+
+private def check (condition : Bool) (message : String) : IO Unit := do
+  unless condition do throw (IO.userError message)
+
+private def testModule : IO Unit := do
+  let moduleYaml := String.intercalate "\n" [
+    "comment: >-",
+    "  Public metadata remains available to the caller.",
+    "note: \"module rationale\"",
+    "members:",
+    "  - name: ReadableValue",
+    "    selector:",
+    "      binding: { name: minified, kind: variable_declarator }",
+    "source_matches:",
+    "  - match: |",
+    "      var local = 1;",
+    "    bindings:",
+    "      - local: local",
+    "        name: selectedLocal",
+    "  - match: 'register(local);'",
+    "    claim_statement: true",
+    "    exact: true",
+    "    no_reentry_call:",
+    "      callback_arguments: [0, 1]",
+    "    comment: Registration call.",
+    "annotations:",
+    "  selectedLocal:",
+    "    note: author metadata is retained as YAML data",
+    "    purity: pure",
+    "author_metadata:",
+    "  reviewed_by: selector-maintainers",
+    "  revision: 2",
+    "imports:",
+    "  - module: helpers/invoke",
+    "  - chunk: vendor"]
+  let module ← IO.ofExcept (parseModule moduleYaml)
+  check (module.members.size == 1) "module did not retain its member selector"
+  check (module.sourceMatches.size == 2) "module did not read both source_matches entries"
+  check (module.sourceMatches[0]!.matchSource == "var local = 1;\n") "literal selector block scalar changed"
+  check (module.sourceMatches[0]!.bindings == #[.detailed "local" (some "selectedLocal")])
+    "source binding mapping was decoded incorrectly"
+  check (module.sourceMatches[1]!.claimStatement && module.sourceMatches[1]!.exact)
+    "anonymous statement flags were not retained"
+  check (module.sourceMatches[1]!.noReentryCall == some ⟨#[0, 1]⟩)
+    "no_reentry_call callback positions were not read"
+  check (module.imports == some #[.module "helpers/invoke", .chunk "vendor"])
+    "declared module and chunk imports were not read in order"
+  let annotation ← IO.ofExcept (Yaml.find module.annotations "selectedLocal")
+  check (annotation != .mapping #[]) "binding annotations were not retained"
+  check (module.comment.isSome && module.note == some "module rationale")
+    "module metadata was not retained"
+  let authoredMetadata ← IO.ofExcept (Yaml.find (.mapping module.metadata) "author_metadata")
+  check (authoredMetadata != .mapping #[]) "unrelated module metadata was not retained"
+  let continued ← IO.ofExcept <| parseModule <| String.intercalate "\n" [
+    "note: \"two-line prose",
+    "  continues here\"",
+    "source_matches:",
+    "  - match: const before = 1,",
+    "      after = 2;",
+    "    bindings:",
+    "      - after"]
+  check (continued.note == some "two-line prose continues here")
+    "multiline quoted module metadata was not folded"
+  check (continued.sourceMatches[0]!.matchSource == "const before = 1, after = 2;")
+    "multiline plain source selector was not folded"
+  let emptyCollections ← IO.ofExcept <| parseModule "members:\nsource_matches:\n"
+  check (emptyCollections.members.isEmpty && emptyCollections.sourceMatches.isEmpty)
+    "empty authored module collections were not accepted"
+
+private def testConfig : IO Unit := do
+  let configYaml := String.intercalate "\n" [
+    "main_chunk_id: static/app",
+    "module_roots:",
+    "  chunks/entry: static/app",
+    "  chunks/vendor: vendor",
+    "inputs: { root: snapshot, js_list_path: extracted/js-files.txt }",
+    "unassigned_mode:",
+    "  static/app: { kind: inline_in_entry }",
+    "import_order:",
+    "  static/app: [modules/runtime, modules/helpers]",
+    "host_behavior:",
+    "  reentry_free_builtin_modules: [buffer, path]",
+    "  note: retained config metadata",
+    "program_premises:",
+    "  intrinsics_never_written:",
+    "    families:",
+    "      [function, object]"]
+  let config ← IO.ofExcept (parseAuthoringConfig configYaml)
+  check (config.mainChunkId == "static/app") "main_chunk_id was not read"
+  check (config.moduleRoots == #[("chunks/entry", "static/app"), ("chunks/vendor", "vendor")])
+    "module_roots chunk mapping was not read in authoring order"
+  check (config.importOrder == #[("static/app", #["modules/runtime", "modules/helpers"])])
+    "authored import_order was not read in order"
+  check (config.inputs.isSome && config.unassignedMode != .mapping #[])
+    "inputs and unassigned mode were not retained"
+  let host ← IO.ofExcept (Yaml.find (.mapping config.metadata) "host_behavior")
+  check (host != .mapping #[]) "unrelated config metadata was dropped"
+  let defaultRoots ← IO.ofExcept <| parseAuthoringConfig "main_chunk_id: main\n"
+  check (defaultRoots.moduleRoots == #[("", "main")]) "omitted module_roots default changed"
+
+private def testFailures : IO Unit := do
+  match parseModule "source_matches:\n  - match: 'register();'\n    mystery: true\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted an unsupported source_matches field")
+  match Yaml.parse "value: *outside\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted an unresolved YAML alias")
+  match Yaml.parse "value: 1\nvalue: 2\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted a duplicate YAML mapping key")
+
+private def checkPath (kind path : String) : IO (Option String) := do
+  try
+    match kind with
+    | "--module" => discard (readModule (System.FilePath.mk path))
+    | "--config" => discard (readAuthoringConfig (System.FilePath.mk path))
+    | _ => throw (IO.userError s!"expected --module or --config, got {kind}")
+    pure none
+  catch error => pure (some s!"{path}: {error}")
+
+def test (args : List String) : IO Unit := do
+  testModule
+  testConfig
+  testFailures
+  let mut index := 0
+  let mut checked := 0
+  let mut failures : Array String := #[]
+  while index < args.length do
+    if index + 1 >= args.length then throw (IO.userError s!"missing path after {args[index]!}")
+    checked := checked + 1
+    if let some error ← checkPath args[index]! args[index + 1]! then
+      failures := failures.push error
+    index := index + 2
+  if !failures.isEmpty then
+    throw (IO.userError (String.intercalate "\n" failures.toList))
+  if checked > 0 then IO.println s!"Parsed {checked} authored spec files."
+
+end EsmSplit.Approaches.Operations.AuthoredSpec
+
+def main (args : List String) : IO Unit :=
+  EsmSplit.Approaches.Operations.AuthoredSpec.test args
