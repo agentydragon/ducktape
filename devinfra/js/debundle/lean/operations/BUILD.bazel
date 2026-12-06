@@ -982,6 +982,12 @@ lean_library(
 )
 
 executable_test(
+    name = "operations_selector_candidates_test",
+    src = "Operations/SelectorCandidatesTest.lean",
+    deps = [":operations_selector_candidates"],
+)
+
+executable_test(
     name = "operations_selector_spec_tree_test",
     src = "Operations/SelectorSpecTreeTest.lean",
     deps = [":operations_selector_spec_tree"],

@@ -72,13 +72,26 @@ structure ModuleProgram where
   path : String
   spec : Module
   program : Program
+  sourceSha256 : Option String := none
+  importOrder : Array String := #[]
   deriving Inhabited
+
+structure ModuleMetadata where
+  path : String
+  imports : Option (Array DeclaredImport)
+  annotations : Yaml
+  comment : Option String
+  note : Option String
+  deriving Repr, Inhabited
 
 structure ChunkCandidates where
   chunk : String
   sourceIndex : Selector.Source.Index
   entities : Array Candidate
   pins : Array PinnedMember
+  sourceSha256 : Option String
+  importOrder : Array String
+  modules : Array ModuleMetadata
   deriving Inhabited
 
 private inductive UnitKind where
@@ -143,6 +156,9 @@ private def sourceContext (program : Program) : Except String SourceContext := d
 
 private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Selector.Match.IdentifierRole × String) :=
   match pattern with
+  | .containsBindingPending _ anchor | .containsBinding _ anchor _ => #[(.reference, anchor)]
+  | .listContainsBindingPending anchor inner | .listContainsBinding anchor _ inner =>
+    #[(.reference, anchor)] ++ patternRoles inner
   | .identifier role name => #[(role, name)]
   | .node _ _ _ _ _ _ children => Id.run do
     let mut out := #[]
@@ -470,6 +486,10 @@ private def generateChunk (chunk : String) (inputs : Array ModuleProgram)
     unless input.chunk == chunk do throw "internal candidate chunk mismatch"
     unless input.program.body == first.program.body do
       throw s!"chunk {chunk} inputs do not share one source program"
+    unless input.sourceSha256 == first.sourceSha256 do
+      throw s!"chunk {chunk} inputs disagree on sourceSha256"
+    unless input.importOrder == first.importOrder do
+      throw s!"chunk {chunk} inputs disagree on importOrder"
   let context ← sourceContext first.program
   let mut contexts := #[]
   let mut drafts := #[]
@@ -483,7 +503,22 @@ private def generateChunk (chunk : String) (inputs : Array ModuleProgram)
       | none => pure ()
   let exports := generatedExports drafts pins
   let entities := classifyReferences drafts pins exports contexts inputs
-  return { chunk, sourceIndex := context.index, entities, pins }
+  let modules := inputs.map fun input => {
+    path := input.path
+    imports := input.spec.imports
+    annotations := input.spec.annotations
+    comment := input.spec.comment
+    note := input.spec.note
+  }
+  return {
+    chunk
+    sourceIndex := context.index
+    entities
+    pins
+    sourceSha256 := first.sourceSha256
+    importOrder := first.importOrder
+    modules
+  }
 
 /-- Build candidate rows grouped by source chunk. Callers provide one original
 unsplit program per chunk (repeated in that chunk's module inputs); alignment
