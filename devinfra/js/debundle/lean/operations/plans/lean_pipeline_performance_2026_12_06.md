@@ -68,6 +68,24 @@ CPU time in all five paired rounds. Binding reuse alone did not show a win on
 Tana, and the combined runs do not establish that binding reuse improves on
 selector reuse alone. Keep the wall-time variability in view.
 
+The [Excalidraw matrix](https://app.buildbuddy.io/invocation/a42cc33c-9a0a-4fa4-989d-15cc15048ff9)
+used the full authored spec with the existing `operations_resolved_bench`
+harness. It ran five rotating rounds on one BuildBuddy runner, timing only
+the CLI. All 20 runs emitted the same 34 files and reported 25 accepted and
+61 refused owners. The reports matched after removing the timing field.
+
+| Excalidraw variant | Median wall | Median paired wall reduction | Range of paired reductions |
+| ------------------ | ----------: | ---------------------------: | -------------------------: |
+| Baseline           |     39.30 s |                            — |                          — |
+| Selector only      |     39.99 s |                        −1.7% |              −4.6% to 1.9% |
+| Bindings only      |     40.67 s |                        −3.1% |             −7.5% to −1.8% |
+| Both               |     40.24 s |                        −2.4% |             −5.3% to −0.2% |
+
+Selector reuse helped Tana but did not help Excalidraw in this comparison.
+Binding reuse alone had a negative median in both workloads and was slower
+in all five Excalidraw rounds. These results do not justify expanding the
+declaration cache into linked-scope reuse.
+
 In the combined Excalidraw build, a
 [flat CPU profile](https://app.buildbuddy.io/invocation/4495cc58-beca-4f3b-b693-104f441ba612)
 found `Expr.free` (8.5%), filtering within `freeFunctionNames` (4.5%), and
@@ -91,7 +109,7 @@ another; measure each change on the actual workload with output comparison.
    the cached declarations agree with the candidate syntax; it still
    allocates cells, resolves imports, and checks the schedule for each
    candidate. Reusing linked scopes across candidates is outside this change.
-   The Tana matrix did not show an isolated speedup.
+   Neither workload showed an isolated speedup.
 2. **Reuse selector projections for unsplit statements — implemented.**
    [`sourceContext`](../Operations/SelectorCandidates.lean) reuses the
    statement projection and its features for an unchanged unit. Split
