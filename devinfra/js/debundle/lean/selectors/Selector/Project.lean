@@ -20,6 +20,7 @@ mutual
     | any (category : Category)
     | literal (value : Selector.Match.Literal)
     | containsString (value : String)
+    | containsBindingPending (anchor : String)
     | stringRegex (compiled : Debundle.SelectorRegex.Compiled)
     | identifier (role : IdentifierRole) (name : String)
     | node (category : Category) (kind : String) (labels : List String)
@@ -29,6 +30,7 @@ mutual
   inductive TreePart where
     | item (tree : Tree)
     | gap
+    | bindingGap (anchor : String)
 end
 
 inductive Mode where
@@ -95,6 +97,14 @@ private def bindingIdentifier (mode : Mode) (id : Identifier) (position : String
 private def literalIdentifier (mode : Mode) (id : Identifier) : Except String Tree := do
   if mode == .pattern && isKeyword id.name "ANYTHING" then invalidHole id.name "literal identifier position"
   return .identifier .literal id.name
+
+private def bindingPredicateAnchor (mode : Mode) (callee : Identifier) (arguments : Array Element)
+    (optional : Bool) : Except String (Option String) := do
+  if mode != .pattern || callee.name != "AST_CONTAINS_BINDING" then return none
+  if optional then throw "AST_CONTAINS_BINDING does not support optional calls"
+  match arguments with
+  | #[.expr (.identifier anchor)] => return some anchor.name
+  | _ => throw "AST_CONTAINS_BINDING requires exactly one identifier naming a spec entity"
 
 private def listHole (mode : Mode) (runHole : String) (id : Identifier) :
     Except String (Option TreePart) := do
@@ -351,11 +361,7 @@ private partial def classMemberTree (mode : Mode) (member : ClassMember) : Excep
       item (← propertyKeyTree mode property.key), item (optionNode "value" value)]
         [if property.static then "static" else "instance"]
   | .staticBlock body => do
-    let mut children := #[]
-    for statement in body do
-      if (stmtListHole mode statement).isSome then children := children.push .gap
-      else children := children.push (item (← stmtTree mode statement))
-    return node .classMember "StaticBlock" #[item (listNode "body" children)]
+    return node .classMember "StaticBlock" #[item (← stmtList mode "body" body)]
 
 private partial def declaratorTree (mode : Mode) (declarator : VariableDeclarator) : Except String Tree := do
   let init ← match declarator.init with
@@ -386,6 +392,11 @@ private partial def stmtListHole (mode : Mode) : Stmt → Option String
     else none
   | _ => none
 
+private partial def stmtBindingAnchor (mode : Mode) : Stmt → Except String (Option String)
+  | .expression (.call (.identifier callee) arguments optional) _ =>
+    bindingPredicateAnchor mode callee arguments optional
+  | _ => pure none
+
 private partial def caseList (mode : Mode) (cases : Array SwitchCase) : Except String Tree := do
   let mut children := #[]
   for switchCase in cases do
@@ -405,6 +416,8 @@ private partial def stmtList (mode : Mode) (field : String) (statements : Array 
   let mut children := #[]
   for statement in statements do
     if stmtListHole mode statement |>.isSome then children := children.push .gap
+    else if let some anchor ← stmtBindingAnchor mode statement then
+      children := children.push (.bindingGap anchor)
     else children := children.push (item (← stmtTree mode statement))
   return listNode field children
 
@@ -573,7 +586,9 @@ private partial def exprTree (mode : Mode) (expression : Expr) : Except String T
           | _ => throw "STR_LITERAL_MATCHING_RE requires a string literal argument"
         | _ => throw "STR_LITERAL_MATCHING_RE requires exactly one string literal argument"
       if mode == .pattern && id.name == "AST_CONTAINS_BINDING" then
-        throw s!"unsupported selector predicate: {id.name}"
+        match ← bindingPredicateAnchor mode id arguments optional with
+        | some anchor => return .containsBindingPending anchor
+        | none => pure ()
     return node .expression "CallExpression" #[item (← exprTree mode callee),
       item (← elementList mode "arguments" "ARGS" arguments)] [boolLabel optional]
   | .new callee arguments => return node .expression "NewExpression" #[
@@ -628,6 +643,7 @@ private partial def treeToSubject : Tree → Except String Subject
   | .any _ => throw "cannot project a selector hole into a subject tree"
   | .literal value => pure (.literal value)
   | .containsString _ => throw "cannot project a selector predicate into a subject tree"
+  | .containsBindingPending _ => throw "cannot project a selector predicate into a subject tree"
   | .stringRegex _ => throw "cannot project a selector predicate into a subject tree"
   | .identifier role name => pure (.identifier role name)
   | .node category kind labels _ _ _ children => do
@@ -635,22 +651,36 @@ private partial def treeToSubject : Tree → Except String Subject
     for child in children do
       match child with
       | .gap => throw "cannot project a selector list gap into a subject tree"
+      | .bindingGap _ => throw "cannot project a selector binding guard into a subject tree"
       | .item tree => result := result.push (← treeToSubject tree)
     return .node category kind labels result
+
+private def pushUniqueAnchor (anchors : Array String) (anchor : String) : Array String :=
+  if anchors.contains anchor then anchors else anchors.push anchor
 
 private partial def treeToPattern : Tree → Except String Selector.Match.Pattern
   | .any category => pure (.any category)
   | .literal value => pure (.literal value)
   | .containsString value => pure (.containsString value)
+  | .containsBindingPending anchor => pure (.containsBindingPending .expression anchor)
   | .stringRegex compiled => pure (.stringRegex compiled)
   | .identifier role name => pure (.identifier role name)
   | .node category kind labels frame varDeclaration resetVar children => do
     let mut result := #[]
+    let mut bindingAnchors := #[]
     for child in children do
       match child with
       | .gap => result := result.push .gap
+      | .bindingGap anchor =>
+        result := result.push .gap
+        bindingAnchors := pushUniqueAnchor bindingAnchors anchor
       | .item tree => result := result.push (.item (← treeToPattern tree))
-    return .node category kind labels frame varDeclaration resetVar result
+    if !bindingAnchors.isEmpty && (category != .other || kind != "List") then
+      throw "AST_CONTAINS_BINDING statement carrier escaped a selector list"
+    let mut pattern := Selector.Match.Pattern.node category kind labels frame varDeclaration resetVar result
+    for anchor in bindingAnchors.reverse do
+      pattern := .listContainsBindingPending anchor pattern
+    return pattern
 
 /-- Project one resolved or parsed module item as the actual selector subject. -/
 def subject (topLevel : TopLevel) : Except String Subject := do
@@ -704,5 +734,15 @@ def patternWindow (topLevels : Array TopLevel) : Except String Selector.Match.Pa
 /-- Project one source-match template statement, interpreting supported holes. -/
 def pattern (topLevel : TopLevel) : Except String Selector.Match.Pattern := do
   topLevelTree .pattern topLevel >>= treeToPattern
+
+/-- Named entities whose bindings must settle before this pattern is matched. -/
+def bindingAnchors (pattern : Selector.Match.Pattern) : Array String :=
+  Selector.Match.bindingAnchors pattern
+
+/-- Bind every delayed `AST_CONTAINS_BINDING` predicate after the resolver has
+settled its named entities. Missing or duplicate settled values are errors. -/
+def bindAnchors (pattern : Selector.Match.Pattern) (bindings : List (String × String)) :
+    Except String Selector.Match.Pattern :=
+  Selector.Match.bindAnchors pattern bindings
 
 end Selector.Project

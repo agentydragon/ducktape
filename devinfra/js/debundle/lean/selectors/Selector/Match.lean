@@ -57,6 +57,12 @@ inductive Pattern where
   /-- A statement-list hole checks the entire list for its resolved anchor,
   then aligns `inner` with that same list. -/
   | listContainsBinding (anchor binding : String) (inner : Pattern)
+  /-- An authored binding predicate waiting for its anchor to settle. The
+  resolver must bind this before calling `matchTree`; it never searches the
+  subject for an arbitrary identifier to use as the anchor. -/
+  | containsBindingPending (category : Category) (anchor : String)
+  /-- The deferred statement-list form of `containsBindingPending`. -/
+  | listContainsBindingPending (anchor : String) (inner : Pattern)
   /-- A compiled `STR_LITERAL_MATCHING_RE` predicate. -/
   | stringRegex (pattern : Debundle.SelectorRegex.Compiled)
   | identifier (role : IdentifierRole) (name : String)
@@ -79,16 +85,63 @@ private partial def containsReference (subject : Subject) (name : String) : Bool
   | .node _ _ _ children => children.any (containsReference · name)
   | _ => false
 
+private def addAnchor (anchors : Array String) (anchor : String) : Array String :=
+  if anchors.contains anchor then anchors else anchors.push anchor
+
+/-- The unresolved authored anchors a candidate collector must settle before
+matching this pattern. The result preserves first occurrence order. -/
+partial def bindingAnchors (pattern : Pattern) : Array String := Id.run do
+  let anchors := match pattern with
+    | .containsBindingPending _ anchor => #[anchor]
+    | .listContainsBindingPending anchor inner => #[anchor] ++ bindingAnchors inner
+    | .node _ _ _ _ _ _ children => children.foldl (fun found part =>
+        match part with
+        | Align.Part.gap => found
+        | Align.Part.item child | Align.Part.floating child => found ++ bindingAnchors child) #[]
+    | _ => #[]
+  return anchors.foldl addAnchor #[]
+
+private def settledBinding (bindings : List (String × String)) (anchor : String) : Except String String := do
+  match bindings.filter (fun (name, _) => name == anchor) with
+  | [(_, binding)] => return binding
+  | [] => throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
+  | _ => throw s!"multiple settled bindings for AST_CONTAINS_BINDING anchor `{anchor}`"
+
+/-- Replace each authored one-argument binding predicate with the resolved
+predicate the structural matcher understands. Duplicate or missing anchor
+bindings fail closed instead of selecting a candidate subject identifier. -/
+partial def bindAnchors (pattern : Pattern) (bindings : List (String × String)) :
+    Except String Pattern := do
+  match pattern with
+  | .containsBindingPending category anchor =>
+    return .containsBinding category anchor (← settledBinding bindings anchor)
+  | .listContainsBindingPending anchor inner =>
+    return .listContainsBinding anchor (← settledBinding bindings anchor) (← bindAnchors inner bindings)
+  | .node category kind labels frame varDeclaration resetVar children =>
+    let children ← children.mapM fun part => do
+      match part with
+      | .gap => return Align.Part.gap
+      | .item child => return Align.Part.item (← bindAnchors child bindings)
+      | .floating child => return Align.Part.floating (← bindAnchors child bindings)
+    return .node category kind labels frame varDeclaration resetVar children
+  | other => return other
+
 /-- A match returns the identifier correspondence that survived alignment.
 Unsupported constructs and work-budget exhaustion remain distinct from a
 normal non-match. -/
 partial def matchTree (pattern : Pattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
+  if let some anchor := (bindingAnchors pattern)[0]? then
+    throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
   match pattern, subject with
   | .any expected, _ => return if subject.category == expected then some state else none
   | .literal expected, .literal actual => return if expected == actual then some state else none
   | .containsString expected, _ =>
     return if subject.category == .expression && containsString subject expected then some state else none
+  | .containsBindingPending _ anchor, _ =>
+    throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
+  | .listContainsBindingPending anchor _, _ =>
+    throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
   | .containsBinding category anchor binding, _ =>
     if subject.category != category || !containsReference subject binding then return none
     return Alpha.reference state anchor binding .alpha

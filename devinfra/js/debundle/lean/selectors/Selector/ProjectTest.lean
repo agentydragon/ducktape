@@ -150,9 +150,53 @@ def main : IO Unit := do
   let actualName ← IO.ofExcept (Selector.Project.subject (← firstTop actualNameProgram))
   check (hasReference actualName "EXPR") "subject projection interpreted source name EXPR as a hole"
 
-  let unsupportedPredicate ← parseProgram "const selected = AST_CONTAINS_BINDING(Anchor);"
-  let unsupportedResult := Selector.Project.pattern (← firstTop unsupportedPredicate)
-  check (failed unsupportedResult) "unsupported AST_CONTAINS_BINDING was accepted"
+  let bindingSource ← parseProgram "const selected = AST_CONTAINS_BINDING(Anchor);"
+  let bindingPattern ← IO.ofExcept (Selector.Project.pattern (← firstTop bindingSource))
+  check (Selector.Project.bindingAnchors bindingPattern == #["Anchor"])
+    "AST_CONTAINS_BINDING did not expose its unresolved anchor"
+  check (failed (Selector.Project.bindAnchors bindingPattern []))
+    "unsettled AST_CONTAINS_BINDING anchor was accepted"
+  check (failed (Selector.Match.matchTree bindingPattern (.literal (.string "q")) .alpha
+      { free := ["Anchor"] }))
+    "matcher treated an unresolved binding guard as a normal match"
+  let boundPattern ← IO.ofExcept (Selector.Project.bindAnchors bindingPattern [("Anchor", "q")])
+  let referencedProgram ← parseProgram "const actual = wrap(() => q, r);"
+  let referenced ← IO.ofExcept (Selector.Project.subject (← firstTop referencedProgram))
+  let some boundResult ← IO.ofExcept (Selector.Match.matchTree boundPattern referenced .alpha
+      { free := ["Anchor"] }) | throw (IO.userError "settled binding did not match its reference")
+  check (boundResult.seen.lookup "Anchor" == some (some "q"))
+    "settled AST_CONTAINS_BINDING did not retain the anchor binding"
+  let unrelatedProgram ← parseProgram "const actual = wrap(() => r);"
+  let unrelated ← IO.ofExcept (Selector.Project.subject (← firstTop unrelatedProgram))
+  let mismatch ← IO.ofExcept (Selector.Match.matchTree boundPattern unrelated .alpha
+    { free := ["Anchor"] })
+  check mismatch.isNone "settled binding guard chose an unrelated subject reference"
+  check (failed (Selector.Project.bindAnchors bindingPattern [("Anchor", "q"), ("Anchor", "r")]))
+    "duplicate settled values let AST_CONTAINS_BINDING choose an arbitrary anchor binding"
+
+  let listSource ← parseProgram "function selected() { setup(); AST_CONTAINS_BINDING(Anchor); }"
+  let listPattern ← IO.ofExcept (Selector.Project.pattern (← firstTop listSource))
+  let listBound ← IO.ofExcept (Selector.Project.bindAnchors listPattern [("Anchor", "q")])
+  let listSubjectProgram ← parseProgram "function actual() { setup(); call(() => q); tail(); }"
+  let listSubject ← IO.ofExcept (Selector.Project.subject (← firstTop listSubjectProgram))
+  let some listResult ← IO.ofExcept (Selector.Match.matchTree listBound listSubject .alpha
+      { free := ["Anchor"] }) | throw (IO.userError "settled statement-list binding guard did not match")
+  check (listResult.seen.lookup "Anchor" == some (some "q"))
+    "statement-list guard did not preserve the anchor correspondence"
+  let listMismatchProgram ← parseProgram "function actual() { setup(); call(() => r); tail(); }"
+  let listMismatchSubject ← IO.ofExcept (Selector.Project.subject (← firstTop listMismatchProgram))
+  let listMismatch ← IO.ofExcept (Selector.Match.matchTree listBound listMismatchSubject .alpha
+    { free := ["Anchor"] })
+  check listMismatch.isNone "statement-list guard accepted a different free binding"
+
+  for malformed in [
+      "const selected = AST_CONTAINS_BINDING();",
+      "const selected = AST_CONTAINS_BINDING(\"q\");",
+      "const selected = AST_CONTAINS_BINDING(Anchor, \"q\");",
+      "const selected = AST_CONTAINS_BINDING(Anchor, Other);" ] do
+    let malformedProgram ← parseProgram malformed
+    check (failed (Selector.Project.pattern (← firstTop malformedProgram)))
+      s!"malformed AST_CONTAINS_BINDING was accepted: {malformed}"
 
   let candidatesProgram ← parseProgram "import { value } from './dependency.mjs'; export { value }; function usable() {}"
   let candidates := Selector.Project.subjectCandidates candidatesProgram
