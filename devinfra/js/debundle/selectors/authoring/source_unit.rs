@@ -133,7 +133,7 @@ pub fn synthesize_anonymous_claims_for_modules(
 }
 
 /// One source unit a `commuting_statements` endpoint must select
-/// (SPEC.md § Commuting statements).
+/// (rust_pipeline/SPEC.md § Commuting statements).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceUnitSelectorRequest {
     /// `binding`'s declaration: a `source_match` claiming that one binding.

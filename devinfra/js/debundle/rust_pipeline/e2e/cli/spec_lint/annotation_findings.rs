@@ -1,4 +1,4 @@
-//! `debundle spec lint` over one exact source/spec pair (SPEC.md § Spec lint):
+//! `debundle spec lint` over one exact source/spec pair (rust_pipeline/SPEC.md § Spec lint):
 //! selected author annotations the engine may already infer, as typed warnings.
 //! An `inferable` finding is checked against its claim: withholding the
 //! annotations leaves the emitted tree unchanged.

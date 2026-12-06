@@ -1,6 +1,6 @@
 //! `debundle spec propose-commutations` — draft `commuting_statements`
 //! entries for the `sequenced` edges inside a rejection's blocking SCCs
-//! (SPEC.md § Commuting statements, § Realizability cut explanations).
+//! (rust_pipeline/SPEC.md § Commuting statements, § Realizability cut explanations).
 //!
 //! The command reads `cycles.json` and `dependency_graph.json.gz`, classifies
 //! each constraining `sequenced` edge between an SCC's modules with the

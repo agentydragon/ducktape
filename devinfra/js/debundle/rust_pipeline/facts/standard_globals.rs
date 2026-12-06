@@ -1,5 +1,5 @@
 //! The global properties a `predefined_globals` host may define before the
-//! program runs (SPEC.md § Predefined globals): the `globals` package's lists
+//! program runs (rust_pipeline/SPEC.md § Predefined globals): the `globals` package's lists
 //! for ECMAScript, browser windows and workers and Node, plus
 //! `%Object.prototype%`'s own properties, which every global object inherits,
 //! and for `bun` Bun's own globals.

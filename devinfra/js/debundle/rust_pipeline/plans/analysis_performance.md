@@ -7,7 +7,7 @@ on `IterativeInference` does not establish that its work is incremental.
 
 ## Ownership
 
-Ownership and dispatch: <../../TODO.md#active-work-queue>. Task IDs below are
+Ownership and dispatch: <../TODO.md#active-work-queue>. Task IDs below are
 stable references, not a second ordered queue. Remove closed tasks after their
 remaining limitations have explicit owners; keep measurements in `perf/` or the
 existing performance report, not in a completion log here.

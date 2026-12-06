@@ -549,7 +549,7 @@ fanout/shared joins and cyclic assignments, and one owner-member visit with
 `execution_index/bundle_globals.rs` resolves bundle ownership across all prepared
 chunks on one `IterativeInference` store. This is conditional on the existing
 `predefined_globals` host premise. The candidate names, registered-symbol
-category and fresh-collection premise keep their existing meaning (SPEC.md
+category and fresh-collection premise keep their existing meaning (rust_pipeline/SPEC.md
 § Bundle-owned globals); the closure does not infer callable availability.
 
 Prepare declared bindings, assignments, fresh-value shapes, symbol-key bindings,

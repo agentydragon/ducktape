@@ -32,7 +32,7 @@ pub struct ModulePurityFacts<'a> {
     pub source: Option<(String, SourceLineIndex)>,
     /// Export name → the package a vendor swap replaces it with. Facts derived
     /// from this body still hold for those exports under the swap's
-    /// equivalence promise (SPEC.md § Vendor swap equivalence); summaries
+    /// equivalence promise (rust_pipeline/SPEC.md § Vendor swap equivalence); summaries
     /// name the package so an author can audit them against it.
     pub replacement_packages: BTreeMap<String, String>,
 }

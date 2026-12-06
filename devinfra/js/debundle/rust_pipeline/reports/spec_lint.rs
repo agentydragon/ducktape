@@ -1,4 +1,4 @@
-//! Typed findings of `debundle spec lint` (SPEC.md § Spec lint).
+//! Typed findings of `debundle spec lint` (rust_pipeline/SPEC.md § Spec lint).
 //!
 //! Each finding names one author annotation the engine may already infer.
 //! `inferable` is a claim that withholding the annotation leaves the gate
@@ -368,7 +368,7 @@ impl UnusedPremiseReason {
 /// A `commuting_statements` entry whose endpoints resolve but which inerts
 /// no edge: the premise buys nothing. A warning, never a failure — an engine
 /// improvement that makes a premise unnecessary must not reject a spec that
-/// passed (SPEC.md § Commuting statements). Identifies the entry by what the
+/// passed (rust_pipeline/SPEC.md § Commuting statements). Identifies the entry by what the
 /// author wrote, not by analysis ordinals or input binding spellings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[error(

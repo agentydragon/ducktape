@@ -3,7 +3,7 @@
 How the semantic-convergence refactor reaches `devel`. The destination is
 <target_architecture.md>; the gate migration is <translation_validation_gate.md>;
 the interpreter migration is <abstract_interpreter.md>. This file owns gate-migration
-dependencies, debt and exit gates. <../../TODO.md#remaining-dispatch-order> owns active
+dependencies, debt and exit gates. <../TODO.md#remaining-dispatch-order> owns active
 priority and dispatch; <analysis_consolidation.md> owns analysis algorithms and
 stage dependencies. This file burns down as slices land and is deleted with the last one.
 
@@ -43,7 +43,7 @@ half of row 5. Three findings since then change the order of work.
 The precision yardstick is now explicit: what the real specs need to split
 into reasonable modules (<target_architecture.md> § Contract).
 
-Current priority is maintained in <../../TODO.md#remaining-dispatch-order>.
+Current priority is maintained in <../TODO.md#remaining-dispatch-order>.
 The remaining responsibilities are:
 
 - **Soundness:** keep repairs independent of cost and coverage work, with causal
@@ -277,7 +277,7 @@ when their disposition has landed on `devel`.
 | `roots/`                   | `execute_owner` as named phases: operands, body, assignment/export, owner finalization.                                                                     |
 | `legacy/`                  | Whatever is not yet deleted, each item with a `CLEANUP` tombstone naming its last caller.                                                                   |
 
-AR4 tracks the remaining execution-index interface in [the work queue](../../TODO.md#architecture-review-follow-ups).
+AR4 tracks the remaining execution-index interface in [the work queue](../TODO.md#architecture-review-follow-ups).
 `value_model/`, `world/` (with the allocation, array and effect-coverage
 transfers), `kernel/` (with `Family`; it reads `ExecutionIndex` through
 `kernel::context::IndexReads`) and `execution_index/` are Bazel crates below

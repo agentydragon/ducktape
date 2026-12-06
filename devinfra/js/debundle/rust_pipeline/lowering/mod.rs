@@ -639,7 +639,7 @@ pub fn materialize_logical_modules(
     // closure: cross-module purity verdicts for each chunk's imported
     // function bindings, consumed per chunk via
     // `AnalysisInputs::imported_purities`. Vendor-swapped providers take part
-    // through their bundled bodies (SPEC.md § Vendor swap equivalence).
+    // through their bundled bodies (rust_pipeline/SPEC.md § Vendor swap equivalence).
     let program_summary_chunk_closure = artifact::selected_static_import_closure(
         &artifact,
         &artifact_indexes,

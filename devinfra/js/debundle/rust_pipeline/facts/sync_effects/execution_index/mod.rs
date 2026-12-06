@@ -749,7 +749,7 @@ impl GlobalNames {
 }
 
 /// Global data properties that hold only fresh ordinary objects created by
-/// analyzed code (SPEC.md § Bundle-owned globals).
+/// analyzed code (rust_pipeline/SPEC.md § Bundle-owned globals).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct BundleGlobals {
     names: BTreeSet<String>,

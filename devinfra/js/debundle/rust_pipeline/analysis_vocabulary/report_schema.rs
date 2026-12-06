@@ -816,7 +816,7 @@ pub enum RecordFactoryRejectionReason {
 }
 
 /// A successful timing refinement that consumed a `reentry_free_operations`
-/// entry (SPEC.md § Host behavior).
+/// entry (rust_pipeline/SPEC.md § Host behavior).
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ReentryFreeOperationUse {
     pub operation: spec::ReentryFreeOperation,

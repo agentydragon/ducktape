@@ -187,7 +187,7 @@ empty at the end.
   host premises and their effect on export reentry.
 - <analysis_consolidation.md>: stage 2 analysis algorithm, bounds and migration.
 - <analysis_performance.md>: stage 2 cost and the CI budgets.
-- <native_receiver_identity.md> and <../../TODO.md#purity-classifier>: stage 2
+- <native_receiver_identity.md> and <../TODO.md#purity-classifier>: stage 2
   analysis precision.
 - <../../plans/selector_language.md>, <../../plans/automated_spec_workflows.md>,
   <explicit_import_order.md>: the spec surface and stage 6.

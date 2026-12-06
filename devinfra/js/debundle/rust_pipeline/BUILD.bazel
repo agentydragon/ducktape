@@ -14,9 +14,12 @@ load(":analysis_identity.bzl", "analysis_identity")
 package(default_visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"])
 
 exports_files(
-    ["perf_wrapper.sh"],
+    [
+        "SPEC.md",
+        "perf_wrapper.sh",
+    ],
     # CLEANUP(added 2026-12-05): Delete together with `rust_pipeline/`; the
-    #   debundle skill archives (skills/shared/defs.bzl) ship this reference.
+    #   debundle skill archives (skills/shared/defs.bzl) ship these references.
     visibility = ["//devinfra/js/debundle/skills:__subpackages__"],
 )
 
@@ -236,7 +239,7 @@ rust_library(
 )
 
 # The `globals` package's environment lists name the hosts' standard global
-# properties (SPEC.md § Predefined globals).
+# properties (rust_pipeline/SPEC.md § Predefined globals).
 genrule(
     name = "standard_globals_json",
     srcs = ["//:node_modules/globals"],

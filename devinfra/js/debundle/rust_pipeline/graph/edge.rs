@@ -187,7 +187,7 @@ pub enum SequencedCause {
 }
 
 /// Whether the engine derived one endpoint's binding effect behind a
-/// binding-ordering edge or only assumed it (SPEC.md § Commuting statements).
+/// binding-ordering edge or only assumed it (rust_pipeline/SPEC.md § Commuting statements).
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize, strum::Display)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EffectProvenance {

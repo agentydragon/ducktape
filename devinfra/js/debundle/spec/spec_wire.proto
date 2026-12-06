@@ -129,10 +129,10 @@ enum ReentryFreeOperation {
 enum PredefinedGlobals {
   // Any property, with any value.
   PREDEFINED_GLOBALS_UNKNOWN = 0;
-  // Only names in the standard global lists (SPEC.md, Predefined globals),
+  // Only names in the standard global lists (rust_pipeline/SPEC.md, Predefined globals),
   // each with its standard definition.
   PREDEFINED_GLOBALS_STANDARD = 1;
-  // The standard names plus Bun's own globals (SPEC.md, Predefined globals),
+  // The standard names plus Bun's own globals (rust_pipeline/SPEC.md, Predefined globals),
   // each with its documented definition.
   PREDEFINED_GLOBALS_BUN = 2;
 }

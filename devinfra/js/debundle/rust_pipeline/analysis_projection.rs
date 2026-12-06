@@ -414,7 +414,7 @@ pub struct AnalysisProjection<'a> {
     /// With source-marker export policies already resolved.
     pub chunk_export_purity: &'a BTreeMap<String, ChunkExportPurity>,
     pub host_behavior: &'a HostBehavior,
-    /// Narrows the native census (SPEC.md § Intrinsics never written).
+    /// Narrows the native census (rust_pipeline/SPEC.md § Intrinsics never written).
     pub intrinsics_never_written: Option<&'a IntrinsicsNeverWritten>,
     /// Per analysed chunk: member and chunk-rename annotations and
     /// `no_reentry_call` premises, keyed by the bindings the selector solve
