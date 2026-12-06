@@ -2294,6 +2294,8 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }
     let _ ← requestImport target
     pure (.obj promise)
+  | .unresolvedImport importer specifier =>
+    unknown s!"unresolved dynamic import {specifier} from {importer}"
   | .forInKeys =>
     forInKeys (arg 0)
   | .checkForInKeys =>

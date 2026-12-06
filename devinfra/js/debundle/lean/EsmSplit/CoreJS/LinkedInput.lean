@@ -243,8 +243,10 @@ private inductive BodyFormat where
   /-- `path` is the module's path. A unit whose only location uses are literal relative `import()` requests
   (`ModuleLocation.relocatable`) lowers concretely with each request resolved against `path`
   (`FromESTree`'s `location`), so it can move. `pinned`: the module is an original one that keeps its path,
-  so other units using `import()` or `import.meta` may stay in it. Such a unit is an opaque unit, or, when that
-  refuses its method context, lowers concretely with its `import.meta.url` reads resolved against `path` too.
+  so other units using `import()` or `import.meta` may stay in it. A unit whose only location reads are in a
+  deferred function may lower concretely at `path`, with any unresolved literal import stopping the model only
+  if called. Other units retain their opaque unit fallback, or lower concretely at `path` when the fallback
+  refuses their method context.
   A relocatable unit that does not lower concretely is retained there the same way. `absent`: the `import.meta`
   keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`); their reads are no
   location use (`FromESTree`'s `Lowering.absent`). -/
@@ -355,6 +357,14 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
           return concrete
         located := none
     if pinned && located.isNone && ModuleLocation.dependent absent (.stmt j) then
+      if !ModuleLocation.dependent absent (.stmt j) (includeFunctionBodies := false) &&
+          !ModuleLocation.unresolved absent path (.stmt j) (stopAtUnresolvedLiterals := true) then
+        -- The closure retains its defining path. Concrete evaluation still runs any callback
+        -- invoked by the initializer and stops if it reaches an unresolved request.
+        let concrete := do
+          checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type (some path) absent
+          lowerConcrete' (some path)
+        if let .ok lowered := concrete then return lowered
       -- The world runs top-level reads of the module's location in a retained unit.
       match retain (some []) with
       | .ok retained => return retained
