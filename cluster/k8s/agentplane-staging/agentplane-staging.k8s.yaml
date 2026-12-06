@@ -2005,6 +2005,10 @@ data:
       - sessions.agentplane-staging.svc.cluster.local:8080
       - environments.agentplane-staging.svc.cluster.local:8082
       - actions.agentplane-staging.svc.cluster.local:8080
+    feature_gates:
+      git_smart_http: true
+      github_api: true
+    github_author_timeout_seconds: 5
     forward:
       listen_address: 0.0.0.0:8888
       tls:
