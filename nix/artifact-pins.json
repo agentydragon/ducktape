@@ -37,8 +37,8 @@
       "sha256": "rMOKtQahMrPBk655gL0y37dANMQp51QrJgNjV2hZQq4="
     },
     "workspace-gc": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc%2Fsha256-09be0733a3ad/workspace_gc-0.1.0-py3-none-any.whl",
-      "sha256": "Cb4HM6OtIw9gAROStBD9j4pgkF8yRtae4DcU4QJzz00="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc%2Fsha256-b43db0786d63/workspace_gc-0.1.0-py3-none-any.whl",
+      "sha256": "tD2weG1j00Qz8iqLDWcDZYUaZCoV29q9Hk8y0vhZOcY="
     },
     "ws": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fws%2Fsha256-841bda570feb/ducktape_ws-0.1.0-py3-none-any.whl",
@@ -93,8 +93,8 @@
       "sha256": "rrhgSn4QVjlG08mTjltTjvg1fYKGkef36hcMpOvQ25E="
     },
     "skill-workspace-gc": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-workspace-gc%2Fsha256-a982f6a5650d/workspace-gc.skill",
-      "sha256": "qYL2pWUNbIp8dN1kWFF/sZBHMOa4pJsXIeR+GjxNOpU="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-workspace-gc%2Fsha256-8705771d5fef/workspace-gc.skill",
+      "sha256": "hwV3HV/vkhLkoM8UTkgafuHyYlYm3KLesEzOxIve6uw="
     },
     "skill-backtrace": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-backtrace%2Fsha256-566ef826e87e/backtrace.skill",
@@ -257,8 +257,12 @@
       "sha256": "hu3z8keJJIkShHR+u0uo35ABgzwqC2EOCUh/x3vKZrs="
     },
     "workspace-gc-native": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc-native%2Fsha256-57fb6672755b/workspace-gc-native",
-      "sha256": "V/tmcnVbjvx0jXbWntGlfgtGBkgI6zBnS7UKW0s/dEc="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc-native%2Fsha256-fd7a60766b91/workspace-gc-native",
+      "sha256": "/XpgdmuR3MKWLFWhd1D5If+SeWVzdvUT/oPEMLub6Go="
+    },
+    "skill-claude_codex_workers": {
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-claude_codex_workers%2Fsha256-aae96435fe1a/claude_codex_workers.skill",
+      "sha256": "qulkNf4aV6MAiN/x8EwYpRT3AEKm6xNWEfuotYDzq38="
     }
   }
 }
