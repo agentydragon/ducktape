@@ -21,7 +21,7 @@ function split(name, edit = (p) => p, extra = [], flags = [], frontend) {
   );
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
-  return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+  return { file, out, status: result.status, verdict: JSON.parse(result.stdout) };
 }
 
 // Node loads `.js` as a module only under a `"type": "module"` package scope.
@@ -264,6 +264,113 @@ test("an owner read from a later position in import order moves first", async ()
 
 // The spec's `imports:` lists, as the resolver passes them through.
 const authored = (lists) => (p) => ({ ...p, module_imports: lists });
+
+test("placement errors identify the input and the failing JSON path", () => {
+  const cases = [
+    [
+      "owner",
+      (p) => {
+        p.units[1].owner = 7;
+        return p;
+      },
+      "units[1].owner: expected a string or null",
+    ],
+    [
+      "ordinal",
+      (p) => {
+        p.units[1].ordinal = "1";
+        return p;
+      },
+      "units[1].ordinal: expected a natural number",
+    ],
+    [
+      "missing-owner",
+      (p) => {
+        delete p.units[1].owner;
+        return p;
+      },
+      "units[1].owner: missing required field",
+    ],
+    [
+      "member",
+      (p) => {
+        p.units[0].members = { width: 5 };
+        return p;
+      },
+      'units[0].members["width"]: expected a string',
+    ],
+    ["source", (p) => ({ ...p, source_sha256: 42 }), "source_sha256: expected a string"],
+    [
+      "order",
+      (p) => {
+        p.import_order[1] = false;
+        return p;
+      },
+      "import_order[1]: expected a string",
+    ],
+    [
+      "import",
+      authored({ "text/describe": [{ module: 7 }] }),
+      'module_imports["text/describe"][0]: imports: expected one string',
+    ],
+    [
+      "bad-ordinal",
+      (p) => {
+        p.units[1].ordinal = 9;
+        return p;
+      },
+      "units[1].ordinal: expected consecutive source-unit ordinals",
+    ],
+    [
+      "unknown-owner",
+      (p) => {
+        p.units[1].owner = "unknown";
+        return p;
+      },
+      "units[1].owner: resolved owner unknown absent",
+    ],
+    [
+      "unknown-member",
+      (p) => {
+        p.units[0].members = { missing: "readable" };
+        return p;
+      },
+      'units[0].members["missing"]: the resolver',
+    ],
+  ];
+  for (const [name, edit, expected] of cases) {
+    const { file, out, status, verdict } = split(`path-${name}`, edit);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.ok(verdict.reason.startsWith(`${file}: ${expected}`), verdict.reason);
+    assert.equal(existsSync(out), false);
+  }
+
+  const batch = split("path-batch", (p) => ({
+    placements: [p, { ...structuredClone(p), units: p.units.map((u, i) => (i === 1 ? { ...u, owner: false } : u)) }],
+  }));
+  assert.equal(batch.status, 1, JSON.stringify(batch.verdict));
+  assert.ok(batch.verdict.reason.startsWith(`${batch.file}: placements[1].units[1].owner: expected a string or null`));
+  assert.equal(existsSync(batch.out), false);
+
+  const batchCensus = split("path-batch-census", (p) => ({ placements: [{ ...p, units: p.units.slice(1) }] }));
+  assert.equal(batchCensus.status, 1, JSON.stringify(batchCensus.verdict));
+  assert.ok(
+    batchCensus.verdict.reason.startsWith(
+      `${batchCensus.file}: placements[0].units: resolved placement unit count differs`
+    )
+  );
+  assert.equal(existsSync(batchCensus.out), false);
+
+  const file = path.join(tmp, "path-invalid-json.json");
+  const out = path.join(tmp, "path-invalid-json");
+  writeFileSync(file, "{");
+  const malformed = spawnSync(process.env.OPERATIONS, ["--placements", file, "--chunk", "main=main.js", source, out], {
+    encoding: "utf8",
+  });
+  assert.equal(malformed.status, 1, malformed.stderr);
+  assert.ok(JSON.parse(malformed.stdout).reason.startsWith(`${file}: `));
+  assert.equal(existsSync(out), false);
+});
 
 test("an authored import list replaces the derived one", () => {
   const { status, verdict } = split(

@@ -673,7 +673,8 @@ def main (args : List String) : IO UInt32 := do
         bound := bound.insert id file
       let mut chunks := #[]
       for file in options.placements do
-        for placement in (← IO.ofExcept (Resolved.exports (← readJson file))) do
+        let json ← IO.ofExcept ((Lean.Json.parse (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
+        for placement in (← IO.ofExcept (Resolved.exports file json)) do
           let id := placement.ownership.chunk
           let some module := bound[id]? | throw (IO.userError s!"{file}: chunk {id} has no --chunk binding")
           if chunks.any (·.1 == module) then throw (IO.userError s!"chunk {id} is resolved twice")

@@ -19,6 +19,8 @@ open Lean (Json)
 
 namespace EsmSplit.Approaches.Operations.Resolved
 
+open EsmSplit.PlacementError
+
 /-- One batched move of an owner's units. `members` maps each moved unit to the
 resolver's readable names for bindings it declares, `(source, readable)`. -/
 structure Move where
@@ -101,6 +103,12 @@ structure Placement where
   sourceSha256 : String
   members : Array (List (String × String))
   imports : List (String × List ImportEntry)
+  /-- Input file and optional batch position, for validation errors. -/
+  context : String := ""
+
+private def addContext (context why : String) : String :=
+  if context.endsWith ": " then context ++ display why
+  else context ++ (if why.startsWith "." || why.startsWith "[" then "" else ": ") ++ why
 
 private def importEntry (entry : Json) : Except String ImportEntry := do
   unless (← entry.getObj?).size == 1 do
@@ -113,27 +121,39 @@ private def importEntry (entry : Json) : Except String ImportEntry := do
 private def memberNames (unit : Json) : Except String (List (String × String)) := do
   match unit.getObjVal? "members" with
   | .error _ => return []
-  | .ok members => (← members.getObj?).toList.mapM fun (source, readable) => return (source, ← readable.getStr?)
+  | .ok members => field "members" do
+      (← members.getObj?).toList.mapM fun (source, readable) => do
+        return (source, ← key source (readable.getStr?.mapError fun _ => "expected a string"))
 
 /-- Decode a placement once, before it is used by conversion and diagnostics. -/
 def Placement.decode (json : Json) : Except String Placement := do
   let ownership := Json.mkObj ((← json.getObj?).toList.filter (·.1 != "module_imports"))
   let imports ← match json.getObjVal? "module_imports" with
     | .error _ => pure []
-    | .ok lists => (← lists.getObj?).toList.mapM fun (owner, entries) => do
-        return (owner, ← (← entries.getArr?).toList.mapM importEntry)
+    | .ok lists => field "module_imports" do
+        (← lists.getObj?).toList.mapM fun (owner, entries) => key owner do
+          let entries ← entries.getArr?
+          return (owner, ← entries.toList.zipIdx.mapM fun (entry, i) => index i (importEntry entry))
   return {
     ownership := ← EsmSplit.decodeResolvedOwnership ownership
-    sourceSha256 := ← json.getObjValAs? String "source_sha256"
-    members := ← (← json.getObjValAs? (Array Json) "units").mapM memberNames
+    sourceSha256 := ← field "source_sha256" ((← required json "source_sha256").getStr?.mapError fun _ => "expected a string")
+    members := ← field "units" do
+      (← (← json.getObjVal? "units").getArr?).mapIdxM fun i unit => index i (memberNames unit)
     imports }
 
 /-- The chunk exports in a resolver output: one object, or `{"placements": [...]}` from a batch. -/
-def exports (json : Json) : Except String (List Placement) := do
-  let rows ← match json.getObjVal? "placements" with
-    | .ok rows => pure (← rows.getArr?).toList
-    | .error _ => pure [json]
-  rows.mapM Placement.decode
+def exports (file : String) (json : Json) : Except String (List Placement) := do
+  let single := file ++ ": "
+  match json.getObjVal? "placements" with
+  | .ok rows =>
+    let rows ← (field "placements" rows.getArr?).mapError (addContext single)
+    rows.toList.zipIdx.mapM fun (row, i) => do
+      let context := s!"{file}: placements[{i}]"
+      let placement ← (Placement.decode row).mapError (addContext context)
+      return { placement with context }
+  | .error _ => do
+    let placement ← (Placement.decode json).mapError (addContext single)
+    return [{ placement with context := single }]
 
 private def directory (file : String) : String :=
   String.join ((file.splitOn "/").dropLast.map (· ++ "/"))
@@ -189,7 +209,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
     let base := (input.files.extract 0 index).foldl (· + ·.1.nodes.size) 0
     -- Fingerprint: the frontend checked `source_sha256` against the bytes it parsed.
     -- Census: the export must number units exactly as `ESTreeUnits.nodes` does.
-    let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError fun why => s!"chunk {chunk}: {why}"
+    let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError (addContext placement.context)
     let rows := Std.HashMap.ofList (original.body.map fun (id, stmt) => (id - base, stmt))
     let summaries := module.nodes.mapIdx fun i node =>
       (rows[i]?.map (summarizeUnit [] node)).getD default
@@ -197,7 +217,9 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
     let members ← placement.members.mapIdxM fun i names => do
       for (source, _) in names do
         unless summaries[i]!.defs.contains source do
-          throw s!"chunk {chunk}: the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`"
+          (field "units" <| EsmSplit.PlacementError.index i <| field "members" <| key source <|
+            throw s!"the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`")
+            |>.mapError (addContext placement.context)
       return names
     let authored := placement.imports
     let order := placement.ownership.owners.filter fun owner => !excluded.contains (chunk, owner)

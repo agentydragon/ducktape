@@ -720,7 +720,9 @@ operations --placements resolved.json --chunk main=main.js --chunk editor=editor
 
 `--placements` takes a single-chunk export or a batch (`{"placements": [...]}`)
 and may repeat. Each `--chunk ID=MODULE` binds a chunk ID to its module path
-relative to the entry. [`Resolved.lean`](Operations/Resolved.lean)
+relative to the entry. Malformed fields and ownership census errors name the
+placement file and JSON path, including the batch index when present.
+[`Resolved.lean`](Operations/Resolved.lean)
 reads the graph as usual, then converts each chunk before any move runs:
 
 - **Fingerprint.** The frontend refuses a chunk whose bytes differ from
