@@ -49,7 +49,11 @@ private def literalAlternative (input : List Char) (pattern : String) : Option B
       (!boundary || ((i == 0 || !(input[i-1]?).any word) && !(input[i+needle.length]?).any word))
   return if start then matchesAt 0 else (List.range (input.length + 1)).any matchesAt
 
-def regexpSearch (source flags input : String) : Option Bool := do
+def regexpSearch (source flags : String) (text : JSString) : Option Bool := do
+  if flags.isEmpty then
+    if let some pattern := AnchoredClassPattern.parse source then
+      return pattern.test text
+  let input ← text.toString?
   guard (flags == "" || flags == "i")
   guard ((source.toList ++ input.toList).all (fun c => c.toNat < 128))
   let insensitive := flags == "i"
@@ -75,5 +79,12 @@ def encodeComponent (input : JSString) : Request := Id.run do
     else
       output := ((output.push '%').push (hex (n / 16))).push (hex (n % 16))
   return .done (.prim (.str output))
+
+/-- The case mapping used by startup is ASCII, with no explicit locale.
+Lowercase `i` is locale-sensitive (for example in Turkish and Azerbaijani). -/
+def asciiLocaleUpperCase (text : JSString) : Option JSString := do
+  let value ← text.toString?
+  guard (value.toList.all (fun c => c.toNat < 0x80 && c != 'i'))
+  return (value.toUpper : JSString)
 
 end EditorInit

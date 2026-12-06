@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Number
-public import EsmSplit.CoreJS.Syntax
+public import EsmSplit.CoreJS.RegExp
 
 @[expose] public section
 
@@ -1011,12 +1011,22 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
-/-- Construct the intrinsic Array or a supported collection as its own new
-target. `%Array%.prototype` and the collection constructors' `prototype`
-properties are fixed; a different new target goes to the world. -/
+/-- The flagless, anchored class constructor uses ordinary RegExp instance
+slots. The accepted source contains no delimiters or line terminators that
+`EscapeRegExpPattern` would need to escape. -/
+def constructRegExp (args : List Val) : M W Val := do
+  let [.str input] := args | unknown "RegExp constructor requires one primitive source string"
+  let some source := input.toString? | unknown "ill-formed RegExp source"
+  let some _ := AnchoredClassPattern.parse source | unknown "unsupported or invalid RegExp constructor pattern"
+  .obj <$> alloc (regexpObject ⟨source, ""⟩)
+
+/-- Construct an intrinsic with its fixed prototype when it is its own new
+target. Other targets go to the world. -/
 def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
   if name == "intrinsic.Array" && newTarget == .host "intrinsic.Array" then
     constructArray args
+  else if name == "intrinsic.RegExp" && newTarget == .host "intrinsic.RegExp" then
+    constructRegExp args
   else
     match CollectionKind.ofIdentity? name, newTarget, args with
     | some k, .host target, [] =>

@@ -94,7 +94,7 @@ inductive LogOp where
   | nullish
   deriving DecidableEq, Repr
 
-/-- [[OriginalSource]] and [[OriginalFlags]] of a parsed literal. -/
+/-- [[OriginalSource]] and [[OriginalFlags]] of a validated RegExp pattern. -/
 structure RegExpData where
   pattern : String
   flags : String

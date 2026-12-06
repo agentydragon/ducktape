@@ -30,6 +30,7 @@ def pageBinding : String → Option String
   | "Symbol" => some "intrinsic.Symbol"
   | "Object" => some "intrinsic.Object"
   | "Array" => some "intrinsic.Array"
+  | "RegExp" => some "intrinsic.RegExp"
   | name => if ["String", "Number", "Proxy", "reportError", "parseInt", "encodeURIComponent", "setTimeout", "clearTimeout", "MessageChannel"].contains name ||
       (TypedArrays.Kind.ofName? name).isSome then some name
     else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
@@ -76,7 +77,7 @@ structure CopyProperties extends Copy where
 
 structure RegexRead where
   receiver : WVal
-  input : String
+  input : JSString
   source : String := ""
   flags : String := ""
 
@@ -299,10 +300,13 @@ def page (origin : String) (deployment : Deployment) : World where
       | some ms => (.done (.prim (.num (Float.ofNat ms))), {s with nowConsumed := s.nowConsumed + 1})
     | .host "encodeURIComponent" _ [.prim (.str input)] false => (encodeComponent input, s)
     | .host "RegExp.prototype.test" self@(.handle _) [.prim (.str text)] false =>
-      match text.toString? with
-      | some input =>
-        (.get self (propertyName "exec"), {s with pending := .regexExec ⟨self, input, "", ""⟩ :: s.pending})
-      | none => (.unknown "unpaired surrogate in RegExp.test input", s)
+      (.get self (propertyName "exec"), {s with pending := .regexExec ⟨self, text, "", ""⟩ :: s.pending})
+    | .host "String.prototype.toLocaleUpperCase" (.prim (.str text)) [] false =>
+      match asciiLocaleUpperCase text with
+      | some upper => (.done (.prim (.str upper)), s)
+      | none => (.unknown "toLocaleUpperCase requires locale-independent ASCII", s)
+    | .host "String.prototype.toLocaleUpperCase" _ _ _ =>
+      (.unknown "unsupported toLocaleUpperCase receiver or arguments", s)
     -- The pinned HTML installs this unique root before importing the module graph.
     -- DOM operations that could remove or rename it require a world transition.
     | .host "Document.prototype.getElementById" (.host "document") [.prim (.str key)] false =>

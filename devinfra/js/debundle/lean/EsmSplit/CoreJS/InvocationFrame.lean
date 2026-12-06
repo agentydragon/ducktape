@@ -297,9 +297,21 @@ private theorem reachFrame_initDerivedFields {r R cells A n}
   · cases receiver <;> try exact reachFrame_unknown r R cells A _ _
     exact run _ _ _ (Env.nodes_setThis safe hr) (safeVal_obj.1 hr)
 
-/-- A host construct allocates at most an empty collection with its intrinsic prototype. -/
+private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj regexpProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr)) (args : List Val) :
+    ReachFrame G r R cells A (SafeVal A) (constructRegExp args : M W Val) := by
+  unfold constructRegExp
+  split <;> try exact reachFrame_unknown r R cells A _ _
+  split <;> try exact reachFrame_unknown r R cells A _ _
+  split <;> try exact reachFrame_unknown r R cells A _ _
+  apply (allocate _ ?_).bind
+  · exact fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  · simpa [regexpObject, Obj.nodes, Property.nodes, Val.nodes] using regexpRoot
+
+/-- Intrinsic constructs allocate objects with their standard prototypes. -/
 theorem reachFrame_constructHost {r R cells A} (collectionRoot : ∀ k, A (.obj (collectionProto k)))
-    (arrayRoot : A (.obj arrayProto))
+    (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
     (allocate :
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
@@ -311,6 +323,8 @@ theorem reachFrame_constructHost {r R cells A} (collectionRoot : ∀ k, A (.obj 
   unfold constructHost
   split
   · exact reachFrame_constructArray arrayRoot allocate args safeArgs
+  split
+  · exact reachFrame_constructRegExp regexpRoot allocate args
   split
   · split
     · refine (allocate _ fun node h => ?_).bind fun a ha =>
@@ -326,7 +340,7 @@ theorem reachFrame_constructHost {r R cells A} (collectionRoot : ∀ k, A (.obj 
 theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     (iteratorRoot : A (.obj arrayIteratorProto)) (root : A (.obj objectProto))
     (collectionRoot : ∀ k, A (.obj (collectionProto k)))
-    (arrayRoot : A (.obj arrayProto))
+    (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
     (allocate :
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
@@ -373,7 +387,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   cases callee
   case host name =>
     exact
-      reachFrame_constructHost collectionRoot arrayRoot allocate
+      reachFrame_constructHost collectionRoot arrayRoot regexpRoot allocate
         (reachFrame_hostNew conversation name target args safeTarget safeArgs) name target args
         safeArgs
   case obj a =>

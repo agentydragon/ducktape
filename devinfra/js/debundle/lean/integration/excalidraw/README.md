@@ -329,6 +329,8 @@ An entry wrapper stops the recorder when the static graph finishes evaluating. T
 
 Chromium selects React's `MessageChannel` scheduler. Initialization constructs one channel, reads `port2` and `port1` in that order, and attaches the scheduler function to `port1.onmessage`, which enables that port. The browser comparison observes those native operations through static module return. Message delivery occurs in a later task, and the pinned startup trace contains zero `postMessage` calls. [Chromium scheduler trace](https://app.buildbuddy.io/invocation/435f9db0-6f56-4b5a-8462-484c7018ee17)
 
+Startup constructs the editor’s bidi expression from two BMP range classes. CoreJS allocates it with the standard RegExp prototype, source and flag slots, and the initial `lastIndex` descriptor. The constructor and boolean matcher recognize the flagless `^[^ranges]*[ranges]` grammar, and matching uses UTF-16 code units. The editor’s no-argument locale uppercase initializer uses ASCII letters and digits. The page model declines explicit locales, non-ASCII strings and lowercase `i`, whose uppercase form can depend on the locale.
+
 An unsupported request, exhausted evaluation budget, throw, or violated promise fails the normal-completion gate. The reports give the module and ordinal of the first failing unit. In the [pinned run with module-level control flow](https://app.buildbuddy.io/invocation/ef4ddc4c-6111-4c9f-92ab-029c89ae9f85), both Chromium runs initialized with 145 ordered registrations. CoreJS reached the same browser feature check after 478 original units and 682 emitted units. The original had reached none of the moved groups, while the emitted graph had reached 21 groups containing 204 moved units. This run still failed the model gate.
 
 ```sh

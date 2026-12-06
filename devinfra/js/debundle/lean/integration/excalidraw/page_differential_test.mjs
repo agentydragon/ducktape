@@ -124,6 +124,57 @@ assert.deepEqual(text.native, [{ target: "window", type: "falsetruefalsetruefals
 assert.equal(text.modeled.end, "normal", JSON.stringify(text.modeled));
 assert.deepEqual(text.modeled.registrations, text.native);
 
+// These are the four consecutive initializers in the pinned editor's bidi helper.
+const bidiHelper = [
+  String.raw`var r7="A-Za-z\xC0-\xD6\xD8-\xF6\xF8-\u02B8\u0300-\u0590\u0800-\u1FFF\u2C00-\uFB1C\uFDFE-\uFE6F\uFEFD-\uFFFF";`,
+  String.raw`var U7="\u0591-\u07FF\uFB1D-\uFDFD\uFE70-\uFEFC";`,
+  "var l7=new RegExp(`^[^${r7}]*[${U7}]`);",
+  "var hs=e=>l7.test(e);",
+].join("\n");
+const bidi = run(
+  "constructed-bidi-regexp",
+  bidiHelper +
+    String.raw`
+  const descriptor = Object.getOwnPropertyDescriptor(l7, "lastIndex");
+  const brand = Object.getPrototypeOf(l7) === Object.getPrototypeOf(/x/) &&
+    l7.source === ("^[^" + r7 + "]*[" + U7 + "]") && l7.flags === "";
+  const index = descriptor.value === 0 && descriptor.writable && !descriptor.enumerable && !descriptor.configurable;
+  l7.lastIndex = 2;
+  const writable = l7.lastIndex === 2;
+  l7.lastIndex = 0;
+  window.addEventListener("regexp:" + brand + ":" + index + ":" + writable, () => {});
+  window.addEventListener("direction:" + hs("Hello שלום") + ":" + hs("שלום Hello") + ":" +
+    hs(" 123?! שלום") + ":" + hs("...") + ":" + hs(" \nשלום") + ":" + hs("😀שלום") + ":" +
+    hs("\uD800שלום") + ":" + hs("\uFE70") + ":" + hs("\uFE6Fשלום") + ":" + hs(""), () => {});
+  window.addEventListener("lastIndex:" + l7.lastIndex, () => {});
+`
+);
+assertNormalObservations(bidi, [
+  "regexp:true:true:true",
+  "direction:false:true:true:false:true:false:false:true:false:false",
+  "lastIndex:0",
+]);
+
+for (const [name, source, reason] of [
+  ["descending-range", 'new RegExp("^[^Z-A]*[a-z]");', /unsupported or invalid RegExp constructor pattern/],
+  ["unsupported-pattern", 'new RegExp("a|b");', /unsupported or invalid RegExp constructor pattern/],
+  ["unsupported-regexp-flags", 'new RegExp("^[^A-Z]*[a-z]", "i");', /one primitive source string/],
+  ["locale-sensitive-case", '"i".toLocaleUpperCase();', /requires locale-independent ASCII/],
+  ["non-ascii-case", '"ä".toLocaleUpperCase();', /requires locale-independent ASCII/],
+  ["explicit-uppercase-locale", '"i".toLocaleUpperCase("tr");', /unsupported toLocaleUpperCase receiver or arguments/],
+]) {
+  const { modeled } = runModel(name, source);
+  assert.equal(modeled.end, "unknown", JSON.stringify(modeled));
+  assert.match(modeled.reason, reason);
+}
+
+const uppercase = run(
+  "ascii-locale-uppercase",
+  `var ws="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toLocaleUpperCase();
+  window.addEventListener(ws + ":" + "cd-az09? CD".toLocaleUpperCase(), () => {});`
+);
+assertNormalObservations(uppercase, ["ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:CD-AZ09? CD"]);
+
 const prototype = run(
   "object-prototype",
   `

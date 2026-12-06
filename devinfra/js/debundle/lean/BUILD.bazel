@@ -1599,12 +1599,19 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_regexp",
+    srcs = ["EsmSplit/CoreJS/RegExp.lean"],
+    module_system = True,
+    deps = [":corejs_syntax"],
+)
+
+lean_library(
     name = "corejs_value",
     srcs = ["EsmSplit/CoreJS/Value.lean"],
     module_system = True,
     deps = [
         ":corejs_number",
-        ":corejs_syntax",
+        ":corejs_regexp",
     ],
 )
 
