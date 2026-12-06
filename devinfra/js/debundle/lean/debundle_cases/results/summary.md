@@ -1,27 +1,27 @@
 # debundle e2e cases against the Lean checker
 
-195 spec entries from `devinfra/js/debundle/cases`. Definitions: [README](../README.md).
+179 spec entries from `devinfra/js/debundle/cases`. Definitions: [README](../README.md).
 
 ## Outcomes
 
 | Outcome           | debundle: accept | debundle: reject:atomic_conflict | debundle: reject:cycle | debundle: reject:stderr | Total |
 | ----------------- | ---------------- | -------------------------------- | ---------------------- | ----------------------- | ----- |
-| agree-accept      | 118              | 0                                | 0                      | 0                       | 118   |
+| agree-accept      | 107              | 0                                | 0                      | 0                       | 107   |
 | agree-reject      | 0                | 7                                | 8                      | 0                       | 15    |
 | strict-but-runs   | 11               | 0                                | 0                      | 0                       | 11    |
 | strict-and-breaks | 1                | 0                                | 0                      | 0                       | 1     |
-| refusal-test      | 0                | 0                                | 0                      | 14                      | 14    |
-| unsupported       | 18               | 2                                | 1                      | 15                      | 36    |
+| refusal-test      | 0                | 0                                | 0                      | 10                      | 10    |
+| unsupported       | 17               | 2                                | 1                      | 15                      | 35    |
 
 ## What the runs check
 
 | Measure                                                                                   | Value      |
 | ----------------------------------------------------------------------------------------- | ---------- |
-| Accepted splits that agree with debundle                                                  | 118        |
-| Of them, with at least one module besides the entry                                       | 109        |
-| Statements moved out of the entry, of all statements in those cases                       | 321 of 593 |
-| Of them, with assertions I do not compare (`exports`, `source`, `probes`, `check_all_js`) | 84         |
-| Accept entries run whose original chunk prints the expected stdout                        | 130 of 130 |
+| Accepted splits that agree with debundle                                                  | 107        |
+| Of them, with at least one module besides the entry                                       | 98         |
+| Statements moved out of the entry, of all statements in those cases                       | 278 of 522 |
+| Of them, with assertions I do not compare (`exports`, `source`, `probes`, `check_all_js`) | 73         |
+| Accept entries run whose original chunk prints the expected stdout                        | 119 of 119 |
 | Expected rejections whose modules, written anyway, print other output or fail             | 14 of 15   |
 
 ## Cases the adapter does not run, by cause
@@ -32,8 +32,8 @@
 | statement kind the model rejects     | 6     | 0                | 6                | `admission/direct_eval_in_a_renamed_chunk_is_rejected/spec`, `admission/direct_eval_inside_function_body_is_rejected/spec`                 |
 | import_order omits a module          | 5     | 0                | 5                | `admission/dynamic_import_of_own_chunk_is_rejected/spec`, `admission/top_level_import_meta_reflection_is_rejected/spec`                    |
 | resolver refusal                     | 4     | 3                | 1                | `emission/duplicate_declaration/repeated_var/spec`, `emission/hoisted_var/complete_statement/claimed`                                      |
-| annotations                          | 3     | 3                | 0                | `emission/lowering/source_match_annotations/spec`, `emission/makes_decorate/shared_helper/annotation`                                      |
 | input does not parse as a module     | 3     | 0                | 3                | `admission/with_block_is_rejected_at_parse/spec`, `emission/duplicate_declaration/function_rejected/spec`                                  |
+| annotations                          | 2     | 2                | 0                | `emission/lowering/source_match_annotations/spec`, `emission/scope_local_naturalization/spec`                                              |
 | spec option chunk_analysis_options   | 2     | 1                | 1                | `initialization/imported_class_tdz/spec`, `realizability/commuting/commuting_a_writer_past_a_frontier_preserves_the_earlier_observer/spec` |
 | import_order names an unknown module | 1     | 0                | 1                | `emission/hoisted_var/left_right_ownership/residual_conflict`                                                                              |
 
@@ -58,7 +58,7 @@
 
 | Area               | Entries | Agree | Strict | Unsound or lenient | Refusal tests | Not run |
 | ------------------ | ------- | ----- | ------ | ------------------ | ------------- | ------- |
-| emission           | 128     | 91    | 7      | 0                  | 12            | 18      |
+| emission           | 112     | 80    | 7      | 0                  | 8             | 17      |
 | realizability      | 26      | 16    | 2      | 0                  | 1             | 7       |
 | initialization     | 24      | 20    | 2      | 0                  | 0             | 2       |
 | admission          | 11      | 3     | 0      | 0                  | 1             | 7       |
