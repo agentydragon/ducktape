@@ -535,6 +535,12 @@ lean_library(
 )
 
 lean_library(
+    name = "editor_init_array_methods",
+    srcs = ["EditorInit/ArrayMethods.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+lean_library(
     name = "editor_init_text",
     srcs = ["EditorInit/Text.lean"],
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
@@ -544,6 +550,7 @@ lean_library(
     name = "editor_init_page",
     srcs = ["EditorInit/Page.lean"],
     deps = [
+        ":editor_init_array_methods",
         ":editor_init_deployment",
         ":editor_init_listeners",
         ":editor_init_text",

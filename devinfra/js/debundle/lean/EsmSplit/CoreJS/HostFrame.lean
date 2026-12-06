@@ -233,10 +233,11 @@ theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
         (fun present => reachFrame_pure r R cells A (Val.bool present) (by simp [SafeVal, Val.nodes]))
         s!"unsupported host in {key} in {name}"
     intro s
-    simp [observeHostIn, classified]
+    simp only [observeHostIn, if_pos classified]
+    cases W.hostIn name key s.world.state <;> rfl
   · have eq : (observeHostIn name key : M W Val) = unknown s!"unclassified host in {key} in {name}" := by
       funext s
-      simp [observeHostIn, classified, unknown]
+      simp only [observeHostIn, if_neg classified, unknown]
     rw [eq]
     exact reachFrame_unknown r R cells A _ _
 

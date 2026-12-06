@@ -1,3 +1,4 @@
+import EditorInit.ArrayMethods
 import EditorInit.Deployment
 import EditorInit.Listeners
 import EditorInit.Text
@@ -81,6 +82,7 @@ structure ApplyItems extends ApplyRead where
   reversed : List WVal
 
 inductive Continuation where
+  | traversal (p : ArrayMethods.Pending)
   | regexExec (read : RegexRead)
   | regexIndex (read : RegexRead)
   | regexSource (read : RegexRead)
@@ -139,6 +141,11 @@ private def applyItems (items : ApplyItems) (s : PageState) : Request × PageSta
     (.call items.fn items.thisArg items.reversed.reverse, {s with pending := .forward :: s.pending})
   else
     (.get items.arrayLike (propertyName (toString items.index)), {s with pending := .applyItem items :: s.pending})
+
+private def arrayStep (s : PageState) (result : ArrayMethods.Next) : Request × PageState :=
+  match result.2 with
+  | none => (result.1, s)
+  | some p => (result.1, {s with pending := .traversal p :: s.pending})
 
 private def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
   | flag :: rest =>
@@ -251,7 +258,8 @@ def page (origin : String) (deployment : Deployment) : World where
       | none => (.unknown "a property key contains an isolated UTF-16 surrogate", s)
     | .host "intrinsic.Object.getOwnPropertyNames" _ [v@(.handle _)] false =>
       (.keys v, {s with pending := .ownNames :: s.pending})
-    | .host fn _ args false =>
+    | .host fn self args false =>
+      if let some result := ArrayMethods.start fn self args then arrayStep s result else
       match ([("intrinsic.Object.create", Prim.create),
               ("intrinsic.Object.defineProperty", Prim.defineProperty),
               ("intrinsic.Object.getOwnPropertyDescriptor", Prim.getOwnPropertyDescriptor),
@@ -260,6 +268,7 @@ def page (origin : String) (deployment : Deployment) : World where
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
       match s.pending with
+      | .traversal p :: rest => arrayStep {s with pending := rest} (ArrayMethods.resume p v)
       | .regexExec r :: rest =>
         if v matches .host "RegExp.prototype.exec" then
           (.get r.receiver (propertyName "lastIndex"), {s with pending := .regexIndex r :: rest})

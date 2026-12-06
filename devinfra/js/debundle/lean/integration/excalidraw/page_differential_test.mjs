@@ -219,3 +219,17 @@ const differentBits = runModel("different-bits", "const n = 0.5000000000000001; 
 assert.equal(differentBits.end, "unknown", JSON.stringify(differentBits));
 assert.equal(differentBits.randomConsumed, 0);
 assert.match(differentBits.reason, /no radix-36 observation for these Number bits/);
+
+const traversal = run(
+  "array-methods",
+  `const xs = [2,,4];
+  const mapped = xs.map(function(value, index, array) {
+    if (index === 0) array[2] = 5;
+    return value + this.offset;
+  }, {offset: 2});
+  const total = mapped.reduce((sum, value, index) => sum + index + value);
+  let result = "";
+  mapped.forEach((value, index) => { result += index + ":" + value + ","; });
+  window.addEventListener(result + total + ":" + (1 in mapped), () => {});`
+);
+assertNormalObservations(traversal, ["0:4,2:7,13:false"]);
