@@ -220,15 +220,15 @@ def GraphModule.dependencies (file : GraphModule) : Except String (List String) 
     | _ => pure ()
   return deps.toList
 
-/-- Relative string-literal `import()` targets in one source unit, resolved
-with the static import rules. Other requests stay under the deployment premise
-in the README's dynamic import section. -/
+/-- Resolvable relative string-literal `import()` targets in one source unit. Unresolvable requests
+are deferred to CoreJS, which stops modeling if the request is reached. Other requests stay under
+the deployment premise in the README's dynamic import section. -/
 private partial def literalDynamicTargets (importer : String) (n : ESTree.Node) :
     Except String (List String) := do
   let own ← if let .expr (.importCall (.literal l) _) := n then do
       let request ← ESTreeName.stringLiteral l
       if request.startsWith "./" || request.startsWith "../" then
-        pure [← (ModuleInput.resolve importer request).mapError fun why => s!"dynamic import {request}: {why}"]
+        pure (ModuleInput.resolve importer request).toOption.toList
       else pure []
     else pure []
   return own ++ (← n.children.toList.flatMapM (literalDynamicTargets importer))
