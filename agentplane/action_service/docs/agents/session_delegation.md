@@ -39,15 +39,17 @@ prepare or identify a suitable environment. There is no create-environment actio
 Choose a returned `target` and refresh it with `environments__get` (CLI: `agentplane environments get`).
 Keep the complete namespace/name/UID tuple; a replacement with the same name is a different target.
 Check the returned Identity, readiness, workspace, and
-`configurations`. Proceed only with a configured workspace root and offered harness/model; choose a
+`configurations`. Proceed only with a configured workspace root and an offered native harness/model
+or an operator-supplied central model; choose a
 listed reasoning effort when supplied. Use an absolute working directory under that root, with a
 separate directory per Session; a missing directory is created, but repository preparation is
 explicit (`setup_script` or your own commands), never a copy of the parent's checkout. Separate
 directories in a shared target do not isolate Sessions. **Gotcha:** native Runtime rejects a `cwd`
 outside or equal to the workspace root, but the central sampler does not apply that restriction, so
 stay under the root yourself. If workspace or runtime choices are absent or unavailable, ask the
-operator for a suitable target and settings. Do not substitute guessed runtime settings or another
-target's UID.
+operator for a suitable target and settings. Environment discovery lists native runtime choices; to
+use `HARNESS_CENTRAL_SAMPLER`, ask the operator for a configured central model name. Do not substitute
+guessed runtime settings or another target's UID.
 
 If the exact environment is suspended or otherwise not Ready, inspect `resume_eligibility`. Continue
 only when its `state` is `RESUME_ELIGIBILITY_STATE_AVAILABLE`; copy its fresh `resume_token` and
@@ -104,7 +106,9 @@ refresh the same target and use only a fresh descriptor's token for another expl
 replay an earlier input or execution request.
 
 `sessions__create` works only on an environment that runs as your own Identity; any other is refused.
-Call `sessions__create` with `harness` and `model` from one returned `configurations` entry, and put a
+For a native Session, call `sessions__create` with `harness` and `model` from one returned `configurations` entry.
+For a central Session, use `HARNESS_CENTRAL_SAMPLER` and a configured central model name supplied by the
+operator. In either case, put a
 unique directory below the returned `workspace.root` in `cwd`:
 
 ```json

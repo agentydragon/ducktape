@@ -104,7 +104,7 @@ func waitForCreateSessionBlockedBySandboxLock(t *testing.T, queueStore *store.St
 	}
 }
 
-func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
+func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	policy := policyservicetesting.NewFromConfig(t, api.Config, environmentGrantPolicyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "native-bind-session-owner")
@@ -115,7 +115,7 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	rules.PutIdentity(owner.Identity)
 	var policyError error
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules,
-		func() error { return policyError })
+		func() error { return policyError }, func(s *Service) { s.CentralTarget = &CentralTarget{Target: "sampler.example:8080"} })
 	client := dial(owner.URI)
 	request := func() *dispatcherpb.CreateSessionRequest {
 		return nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, ownerIdentity)
@@ -178,9 +178,31 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: sandbox.UID}},
 		}}},
 	}
-	if _, err := client.CreateSession(t.Context(), central); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("Identity caller used central placement: %v, want PermissionDenied", err)
+	centralCreated, err := client.CreateSession(t.Context(), central)
+	if err != nil {
+		t.Fatalf("Identity caller central placement with bind grant: %v", err)
 	}
+	if !proto.Equal(centralCreated.GetSession().GetIdentity(), ownerIdentity) {
+		t.Fatalf("central Session identity: %v", centralCreated.GetSession().GetIdentity())
+	}
+	if !proto.Equal(centralCreated.GetSession().GetPlacement(), central.GetSpec().GetPlacement()) {
+		t.Fatalf("central Session placement: %v", centralCreated.GetSession().GetPlacement())
+	}
+	centralStored, err := queueStore.GetSession(t.Context(), central.GetSessionId())
+	if err != nil || !proto.Equal(centralStored.ExecutionIdentity, ownerIdentity) {
+		t.Fatalf("central stored execution identity: %v, %v", centralStored, err)
+	}
+	rules.DeleteBinding("live-bind-session")
+	recovered, err := client.CreateSession(t.Context(), central)
+	if err != nil || !proto.Equal(recovered, centralCreated) {
+		t.Fatalf("retry after grant revocation = %v, %v, want original receipt %v", recovered, err, centralCreated)
+	}
+	newCentral := proto.Clone(central).(*dispatcherpb.CreateSessionRequest)
+	newCentral.SessionId = uuid.NewString()
+	if _, err := client.CreateSession(t.Context(), newCentral); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("central creation without bind grant = %v, want PermissionDenied", err)
+	}
+	addEnvironmentGrant(rules, "live-bind-session", owner.Identity, "bind_session", policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}, nil)
 
 	inventory.mu.Lock()
 	inventory.identityMissing = true

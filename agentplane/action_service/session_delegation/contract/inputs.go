@@ -153,7 +153,7 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		return Inputs{}, err
 	}
 	if inputs.CreateSession, err = newInput[CreateSessionArgs](patternBudget, ActionCreateSession,
-		"Request a Session in an exact existing environment whose current Identity binding matches your authenticated Identity. Supply a caller-minted `session_id`, offered runtime settings, and the target's full UID; `additional_instructions` only adds standing guidance and never starts a turn. Creation does not submit task input, so call `sessions__submit_input` separately to start work. The result is the typed Dispatcher Session resource; after an uncertain reply, look it up by the same Session ID rather than minting another ID.",
+		"Request a Session in an exact existing environment whose current Identity binding matches your authenticated Identity. Supply a caller-minted `session_id`, runtime settings, and the target's full UID. For a central sampler Session, use `HARNESS_CENTRAL_SAMPLER` and a central model name supplied by the operator; environment discovery lists native configurations. `additional_instructions` only adds standing guidance and never starts a turn. Creation does not submit task input, so call `sessions__submit_input` separately to start work. The result is the typed Dispatcher Session resource; after an uncertain reply, look it up by the same Session ID rather than minting another ID.",
 		"Create session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
