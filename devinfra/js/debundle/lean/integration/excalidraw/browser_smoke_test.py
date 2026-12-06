@@ -991,6 +991,7 @@ async def test_pinned_react_startup_isolated(
                     dataType: descriptor && 'value' in descriptor ? typeof descriptor.value : null}];
             }));
             globalThis.__reactProbeInput = {random, host, documentMode: 'documentMode' in document,
+                documentModeType: typeof document.documentMode,
                 documentOnInput: 'oninput' in document,
                 hookType: typeof __REACT_DEVTOOLS_GLOBAL_HOOK__,
                 platform: navigator.platform, userAgent: navigator.userAgent};
@@ -1025,6 +1026,7 @@ async def test_pinned_react_startup_isolated(
         "TextEvent": {"present": True, "ownKind": "data", "dataType": "function"},
     }
     assert observed["input"]["documentMode"] is False
+    assert observed["input"]["documentModeType"] == "undefined"
     assert observed["input"]["documentOnInput"] is True
     assert len(observed["input"]["random"]) == 2
     assert observed["sync"]["rendered"] == ""

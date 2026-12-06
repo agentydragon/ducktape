@@ -78,6 +78,7 @@ def globalTypeof (name : String) : Option String :=
 
 def read (state : State) : HostRef → Option HostValue
   | .property "document" "createElement" => some (.identity "Document.prototype.createElement")
+  | .property "document" "documentMode" => some .undef
   | .binding "AnimationEvent" | .property "window" "AnimationEvent" =>
     some (.identity "AnimationEvent")
   | .binding "TransitionEvent" | .property "window" "TransitionEvent" =>

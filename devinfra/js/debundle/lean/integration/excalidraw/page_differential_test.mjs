@@ -77,7 +77,7 @@ function assertNormalObservations({ modeled, native }, types) {
 const reactEventPresence = runModel(
   "react-event-presence",
   `if ("CompositionEvent" in window && "TextEvent" in window && !("documentMode" in document) &&
-      "oninput" in document) {
+      "oninput" in document && document.documentMode === undefined) {
     window.addEventListener("react event capabilities", () => {});
   }`
 );
