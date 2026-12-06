@@ -541,5 +541,17 @@ assert.deepEqual(listenerArguments.modeled.listenerArguments, [
   { listenerKind: "object", option: true },
 ]);
 
+const intrinsicEquality = run(
+  "react-intrinsic-equality",
+  `
+  const equal = typeof Object.is === "function" ? Object.is : () => false;
+  const one = {}, two = {}, nan = 0 / 0;
+  if (equal(nan, nan) && !equal(0, -0) && equal(one, one) && !equal(one, two) &&
+      !equal(one, 1) && equal(undefined) && equal(2, 2, 5) && Math.LN2 === 0.6931471805599453) {
+    window.addEventListener("same value", () => {});
+  }`
+);
+assertNormalObservations(intrinsicEquality, ["same value"]);
+
 const component = run("uri-component", `window.addEventListener(encodeURIComponent("🖉 %/<A>!*'()~"), () => {});`);
 assertNormalObservations(component, ["%F0%9F%96%89%20%25%2F%3CA%3E!*'()~"]);

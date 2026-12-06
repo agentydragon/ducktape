@@ -14,7 +14,7 @@ namespace EditorInit
 def promises : List HostPromise := [.standardGlobals, .importMetaAbsent "env"]
 
 def memberReads : List (String × List String) :=
-  [("intrinsic.Object", ["assign", "create", "defineProperty", "getOwnPropertyDescriptor",
+  [("intrinsic.Object", ["assign", "create", "defineProperty", "is", "getOwnPropertyDescriptor",
       "getOwnPropertyNames", "getPrototypeOf", "keys", "values", "prototype"]),
    ("intrinsic.Array", ["isArray"])]
 
@@ -44,6 +44,7 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
     | .property "Symbol" "split" => return .identity "Symbol.split"
     | .property "intrinsic.Symbol" "for" => return .identity "intrinsic.Symbol.for"
     | .property "Date" "now" => return .identity "Date.now"
+    | .property "Math" "LN2" => return .number 0x3fe62e42fefa39ef
     | .property "Math" "PI" => return .number 0x400921fb54442d18
     | .property "document" "getElementById" => return .identity "Document.prototype.getElementById"
     | .property "root" "nodeType" => return .number 0x3ff0000000000000
@@ -203,6 +204,14 @@ private def regexFlags (read : RegexRead) (s : PageState) : List Char → Reques
     | some result => (.done (.prim (.bool result)), s)
     | none => (.unknown "unsupported regular expression or input to RegExp.test", s)
 
+/-- Object.is compares primitive payloads using SameValue and preserves identity
+for objects handed to the host. Opaque host values require a separate identity witness. -/
+private def objectIs : WVal → WVal → Option Bool
+  | .prim x, .prim y => (CoreJS.sameValue x.val y.val).toOption
+  | .handle x, .handle y => some (x == y)
+  | .handle _, .prim _ | .prim _, .handle _ => some false
+  | _, _ => none
+
 private def primitiveCall (fn : String) (args : List Primitive) : HostResult :=
   if fn != "String.fromCharCode" then .unknown s!"unimplemented host function {fn}" else
     match args.mapM (fun p => toNumber p.val) with
@@ -291,7 +300,7 @@ def page (origin : String) (deployment : Deployment) : World where
     else (Channels.identity? name).orElse fun _ => Dom.hostObject name
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "MessageChannel",
-        "Performance.prototype.now", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
+        "Performance.prototype.now", "intrinsic.Object.is", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
         "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
         (Channels.identity? n).isSome then some "object"
@@ -309,6 +318,10 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "MessageChannel" (.host "MessageChannel") [] true =>
       let (request, channels) := Channels.create s.channels
       (request, {s with channels})
+    | .host "intrinsic.Object.is" _ args false =>
+      match objectIs (args.getD 0 (.prim .undef)) (args.getD 1 (.prim .undef)) with
+      | some b => (.done (.prim (.bool b)), s)
+      | none => (.unknown "Object.is requires known JavaScript identities", s)
     | .host "Date.now" _ [] false =>
       match deployment.now[s.nowConsumed]? with
       | none => (.unknown "Date.now exhausted the deployment input", s)
