@@ -62,11 +62,11 @@ structure Original where
   private source : Source
   private renames : Array Edit
 
-/-- `classSelf` is `ClassSelf.reference` of the unit holding `node`. -/
-private partial def renameEdits (renames : List (String × String)) (classSelf : Identifier → Bool) (node : Node)
+/-- `classSelf` is the inner class binding of the unit holding `node`, if any. -/
+private partial def renameEdits (renames : List (String × String)) (classSelf : Option ClassSelf.Binding) (node : Node)
     (edits : Std.TreeMap Nat Edit) : Except String (Std.TreeMap Nat Edit) := do
   if let .identifier id := node then
-    if id.binding == some .module || classSelf id then
+    if id.binding == some .module || ClassSelf.references classSelf id then
       if let some text := renames.lookup id.name then
         let some span := id.span | throw s!"missing source range for binding {id.name}"
         return edits.insert span.start ⟨span, text⟩
@@ -83,7 +83,7 @@ def originalOf (source : String) (renames : List (String × String))
   if renames.isEmpty then return ⟨index, #[]⟩
   let resolved ← parsed ()
   let edits ← resolved.program.body.foldlM (init := {}) fun edits unit =>
-    renameEdits renames (ClassSelf.reference unit.item) (Node.ofModuleItem unit.item) edits
+    renameEdits renames (ClassSelf.ofItem unit.item) (Node.ofModuleItem unit.item) edits
   return ⟨index, edits.toArray.map Prod.snd⟩
 
 def original (source : String) (renames : List (String × String)) : Except String Original :=
