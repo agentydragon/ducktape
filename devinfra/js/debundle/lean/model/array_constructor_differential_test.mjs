@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import vm from "node:vm";
+
+const node = Array.from(
+  vm.runInNewContext(`
+    const sparse = new Array(3);
+    const first = [sparse.length === 3, !Object.hasOwn(sparse, "0"), !Object.hasOwn(sparse, "1")];
+    sparse[1] = undefined;
+    const filled = [
+      Object.getOwnPropertyDescriptor(sparse, "1")?.value === undefined &&
+        Object.getOwnPropertyDescriptor(sparse, "1")?.writable === true &&
+        Object.getOwnPropertyDescriptor(sparse, "1")?.enumerable === true &&
+        Object.getOwnPropertyDescriptor(sparse, "1")?.configurable === true,
+      !Object.hasOwn(sparse, "0"), sparse.length === 3,
+    ];
+    Object.defineProperty(sparse, "length", {writable: false});
+    sparse[2] = "last";
+    const frozenLength = [sparse[2] === "last", sparse.length === 3 &&
+      Object.getOwnPropertyDescriptor(sparse, "length").writable === false];
+    const one = Array(undefined);
+    const denseOne = [Object.hasOwn(one, "0") && one[0] === undefined, one.length === 1];
+    const two = new Array(1, 2);
+    const denseTwo = [two[0] === 1, two[1] === 2, two.length === 2];
+    const max = new Array(4294967295);
+    const maximum = [max.length === 4294967295, !Object.hasOwn(max, "0")];
+    Object.defineProperty(Array.prototype, "0", {set(v) {}, configurable: true});
+    const inherited = new Array(3);
+    inherited[0] = 7;
+    const setter = [!Object.hasOwn(inherited, "0"), inherited.length === 3];
+    delete Array.prototype[0];
+    const rangeError = (f) => {try { f(); return false; } catch (e) {return e instanceof RangeError;}};
+    [...first, ...filled, ...frozenLength, ...denseOne, ...denseTwo, ...maximum, ...setter,
+      rangeError(() => new Array(2.5)), rangeError(() => Array(-1)),
+      rangeError(() => new Array(4294967296))];
+  `)
+).map(String);
+const model = execFileSync(process.env.ARRAY_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");
+assert.deepEqual(model, node);
+assert(node.every((result) => result === "true"));

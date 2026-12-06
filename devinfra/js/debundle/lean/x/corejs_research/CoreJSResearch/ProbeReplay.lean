@@ -839,20 +839,23 @@ private theorem replay_defineOwn {source target : World} (addr : Addr) (ha : add
   by_cases frozen : obj.frozen && (obj.props.lookup key).isNone
   · simp [frozen]
     exact replay_throwErr .type "cannot add property to a frozen object"
-  · by_cases array : (ownIndexWrite obj key).isNone
-    · simp [frozen, array]
-      exact replay_unknown "a property is defined on an array"
-    · simp [frozen, array]
-      apply replay_bind (replay_lift (applyDesc (obj.props.lookup key) desc))
-      intro property
-      cases property with
-      | none => exact replay_throwErr .type s!"cannot redefine property: {key}"
-      | some
-        property =>
-        exact
-          replay_writeObj addr ha fun current =>
-            { current with
-              props := defineOwnProps ((ownIndexWrite obj key).getD none) current key property }
+  · by_cases lengthChange : obj.array && key == .str "length" && desc.value.isSome
+    · simp [frozen, lengthChange]
+      exact replay_unknown "array length value is changed"
+    · by_cases array : (ownIndexWrite obj key).isNone
+      · simp [frozen, lengthChange, array]
+        exact replay_unknown "a property is defined on an array"
+      · simp [frozen, lengthChange, array]
+        apply replay_bind (replay_lift (applyDesc (obj.props.lookup key) desc))
+        intro property
+        cases property with
+        | none => exact replay_throwErr .type s!"cannot redefine property: {key}"
+        | some
+          property =>
+          exact
+            replay_writeObj addr ha fun current =>
+              { current with
+                props := defineOwnProps ((ownIndexWrite obj key).getD none) current key property }
 
 private theorem replay_createData {source target : World} (addr : Addr) (ha : addr.region ≠ 0)
     (key : PropertyKey) (value : Val) :

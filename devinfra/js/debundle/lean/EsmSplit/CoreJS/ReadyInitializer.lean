@@ -383,7 +383,7 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
   · have run :
         (defineOwn a k d : M W Unit) s =
           writeObj a (fun o' => { o' with props := defineOwnProps none o' k p }) s := by
-      simp [defineOwn, M.bind_apply, getObj_eq, frozen, index, hp, lift, pure] <;> rfl
+      simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, pure] <;> rfl
     rw [run]
     refine ⟨by unfold writeObj; split <;> trivial, fun s' hs' => ?_⟩
     replace hs' := (writeObj_ok hs').2
@@ -395,7 +395,7 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
     · cases hs'; rfl
     · cases hs'; exact objAt_modify s a _ b hb
   · have run : (defineOwn a k d : M W Unit) s = .unknown why s := by
-      simp [defineOwn, M.bind_apply, getObj_eq, frozen, index, hp, lift, unknown]
+      simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, unknown]
     rw [run]
     exact ⟨trivial, fun s' hs' => by cases hs'⟩
 

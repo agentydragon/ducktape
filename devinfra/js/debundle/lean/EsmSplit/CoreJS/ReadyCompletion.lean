@@ -311,7 +311,7 @@ theorem defineOwn_total {a : Addr} {k : PropertyKey} {d : Desc} {s : State W} {o
     (Obj.withWrite fun o' => { o' with props := defineOwnProps none o' k p }) s hs
   have run : (defineOwn a k d : M W Unit) s =
       modifyObj a (Obj.withWrite fun o' => { o' with props := defineOwnProps none o' k p }) s := by
-    simp [defineOwn, M.bind_apply, getObj_eq, frozen, index, hp, lift, pure, writeObj_of_region hr] <;> rfl
+    simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, pure, writeObj_of_region hr] <;> rfl
   refine ⟨t, run.trans hm, ht, by cases hm; rfl, fun b hb => by cases hm; exact objAt_modify s a _ b hb, ?_⟩
   rw [modifyObj_self ho hm]
   rfl
