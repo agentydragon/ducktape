@@ -117,8 +117,62 @@ async def smoke(
                 const registrations = globalThis.__debundleStartupRegistrations = [];
                 const removals = globalThis.__debundleStartupRemovals = [];
                 let recording = true;
+                const scheduler = [];
+                const ports = new WeakMap();
+                const restore = [];
+                // Observe the native operations without probing ports or running a queued callback early.
+                const wrap = (owner, key, member, handler) => {
+                    const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+                    const proxy = new Proxy(descriptor[member], handler);
+                    Object.defineProperty(owner, key, {...descriptor, [member]: proxy});
+                    restore.push(() => {
+                        // Cached method references must resume native dispatch too.
+                        delete handler.apply;
+                        delete handler.construct;
+                        const current = Object.getOwnPropertyDescriptor(owner, key);
+                        if (current?.[member] === proxy) {
+                            Object.defineProperty(owner, key, {...current, [member]: descriptor[member]});
+                        }
+                    });
+                };
+                wrap(globalThis, 'MessageChannel', 'value', {construct(target, args, newTarget) {
+                    const channel = Reflect.construct(target, args, newTarget);
+                    scheduler.push('MessageChannel');
+                    return channel;
+                }});
+                for (const key of ['port1', 'port2']) {
+                    wrap(MessageChannel.prototype, key, 'get', {apply(target, receiver, args) {
+                        const port = Reflect.apply(target, receiver, args);
+                        ports.set(port, key);
+                        scheduler.push(key);
+                        return port;
+                    }});
+                }
+                wrap(MessagePort.prototype, 'onmessage', 'set', {apply(target, port, args) {
+                    const result = Reflect.apply(target, port, args);
+                    scheduler.push([ports.get(port), 'onmessage', typeof args[0]]);
+                    return result;
+                }});
+                wrap(MessagePort.prototype, 'postMessage', 'value', {apply(target, port, args) {
+                    const result = Reflect.apply(target, port, args);
+                    scheduler.push([ports.get(port), 'postMessage']);
+                    return result;
+                }});
+                wrap(globalThis, 'queueMicrotask', 'value', {apply(target, receiver, args) {
+                    if (typeof args[0] === 'function') {
+                        args[0] = new Proxy(args[0], {apply(callback, thisArg, values) {
+                            if (recording) scheduler.push('deliverMicrotask');
+                            return Reflect.apply(callback, thisArg, values);
+                        }});
+                    }
+                    const result = Reflect.apply(target, receiver, args);
+                    scheduler.push('queueMicrotask');
+                    return result;
+                }});
                 globalThis.__finishDebundleStartup = () => {
                     recording = false;
+                    globalThis.__debundleStartupScheduler = scheduler.slice();
+                    for (const undo of restore) undo();
                     const root = document.getElementById('root');
                     const keys = (owner, prefix) => Object.getOwnPropertyNames(owner)
                         .filter(key => key.startsWith(prefix));
@@ -186,6 +240,7 @@ async def smoke(
         await expect(page.locator(".App-toolbar")).to_be_visible()
         startup = await page.evaluate(
             """async () => ({
+                scheduler: globalThis.__debundleStartupScheduler ?? null,
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 removals: globalThis.__debundleStartupRemovals ?? null,
@@ -403,6 +458,13 @@ async def test_operations_split_editor(
     save_startup_observations(original["startup"], split["startup"])
     startup = original["startup"]
     assert isinstance(startup, dict)
+    assert startup["scheduler"] == [
+        "MessageChannel",
+        "port2",
+        "port1",
+        ["port1", "onmessage", "function"],
+        "queueMicrotask",
+    ]
     assert startup["reactRootAtReturn"] == {
         "childElements": 0,
         "containerObject": True,
