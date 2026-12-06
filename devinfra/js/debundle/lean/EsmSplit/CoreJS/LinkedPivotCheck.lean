@@ -345,6 +345,35 @@ def outsideAccess? {w : World} (ready : State w) (incoming : Thunk (Option (Inco
     else
       none
 
+inductive MovedRegionAccessPosition where
+  | alreadyEvaluated
+  | wouldBeCrossed
+  deriving DecidableEq, Repr
+
+/-- Locate the first unit that can reach a moved region. `pre` has already run
+in the candidate schedule; `crossed` is the source-order window this pivot
+would move ahead of. -/
+def firstMovedRegionAccess? (r : Nat) (pre crossed : List PreparedUnit) :
+    Option (MovedRegionAccessPosition × Nat) :=
+  match pre.find? (fun u => !(unitEnvOk r u)) with
+  | some u => some (.alreadyEvaluated, u.unit.id)
+  | none => (crossed.find? (fun u => !(unitEnvOk r u))).map fun u =>
+      (.wouldBeCrossed, u.unit.id)
+
+/-- Preserve the existing refusal prefix while stating where the implicated
+unit sits relative to the current pivot. The pivot is known to move ahead only
+when the implicated unit is in `crossed`. -/
+def movedRegionAccessReason (ordinal : Nat)
+    (offender : Option (MovedRegionAccessPosition × Nat)) : String :=
+  let offenderId := (offender.map Prod.snd).getD ordinal
+  let existing := s!"unit {offenderId} has access to the moved region of unit {ordinal}"
+  match offender with
+  | some (.alreadyEvaluated, _) =>
+    s!"{existing}; unit {offenderId} is already evaluated in the candidate prefix before unit {ordinal}"
+  | some (.wouldBeCrossed, id) =>
+    s!"{existing}; unit {ordinal} would move ahead of unit {id}"
+  | none => existing
+
 /-- `pivotFrameOk`, with the heap question answered by `outsideAccess?`. -/
 def checkPivot {w : World} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
     (pre crossed : List PreparedUnit) (pivot : LinkedUnit) :
@@ -356,9 +385,8 @@ def checkPivot {w : World} (ready : State w) (incoming : Thunk (Option (Incoming
   let exposed := StructuralRefusal.unclassified
     s!"the linked state already exposes the region of unit {ordinal}"
   let offender (_ : Unit) :=
-    let offender := (pre ++ crossed).find? (fun u => !(unitEnvOk r u))
-    StructuralRefusal.coded .movedRegionAccess
-      s!"unit {(offender.map (·.unit.id)).getD ordinal} has access to the moved region of unit {ordinal}"
+    let offender := firstMovedRegionAccess? r pre crossed
+    StructuralRefusal.coded .movedRegionAccess (movedRegionAccessReason ordinal offender)
   if (incoming.get).isNone then
     if ok : pivotFrameOk ready pre crossed pivot = true then
       return ⟨pivotFrameOk_sound ok⟩
