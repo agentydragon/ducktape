@@ -222,6 +222,75 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 	assertCacheEntry(t, cacheEntry, false)
 }
 
+func TestForeignCloneCleanupPreservesBrokenRef(t *testing.T) {
+	source := createGitRepository(t)
+	remote := "https://github.example/acme/widgets"
+	fixtureGit(t, source, "remote", "add", "origin", remote)
+	clone := fixtureClone(t, source, remote)
+	fixtureGit(t, clone, "switch", "-c", "private")
+	writeFixture(t, filepath.Join(clone, "private"), []byte("unpublished work"))
+	fixtureGit(t, clone, "add", "private")
+	fixtureGit(t, clone, "commit", "-m", "private work")
+	tip := fixtureGit(t, clone, "rev-parse", "HEAD")
+	fixtureGit(t, clone, "switch", "devel")
+	// Git warns and omits this broken local ref, but exits successfully.
+	writeFixture(t, filepath.Join(clone, ".git", "refs", "heads", "private"), []byte(tip[:20]+"z"+tip[21:]+"\n"))
+	if _, err := gitOutput(gitCommand(t.Context(), source, "cat-file", "-e", tip)); err == nil {
+		t.Fatal("source unexpectedly contains the unpublished commit")
+	}
+
+	plan := newCacheFixture(t)
+	t.Setenv("HOME", plan.outputRoot)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(plan.outputRoot, "state"))
+	createBase(t, plan.outputRoot, clone)
+	var output bytes.Buffer
+	cmd := newCommand()
+	cmd.SetOut(&output)
+	cmd.SetErr(&output)
+	cmd.SetArgs([]string{"all", "--repo", source, "--no-prs", "--all", "--prune", "--delete-foreign-clones", "--bazel-output-user-root", plan.outputRoot})
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatalf("workspace-gc: %v\n%s", err, &output)
+	}
+	if !strings.Contains(output.String(), "Foreign clones 1/1 inspected · 0 eligible · 0 kept · 1 review") {
+		t.Fatalf("broken ref was not classified for review: %s", &output)
+	}
+	assertClonePath(t, clone, true)
+	fixtureGit(t, clone, "cat-file", "-e", tip+"^{commit}")
+}
+
+func TestForeignCloneRevalidatesBrokenRef(t *testing.T) {
+	path := createGitRepository(t)
+	remote := "https://github.example/acme/widgets"
+	root := fixtureClone(t, path, remote)
+	fixtureGit(t, root, "switch", "-c", "private")
+	writeFixture(t, filepath.Join(root, "private"), []byte("unpublished work"))
+	fixtureGit(t, root, "add", "private")
+	fixtureGit(t, root, "commit", "-m", "private work")
+	tip := fixtureGit(t, root, "rev-parse", "HEAD")
+	fixtureGit(t, root, "switch", "devel")
+	fixtureGit(t, root, "branch", "-D", "private")
+
+	source, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
+	snapshot, err := clone.snapshot(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, reason := inspectForeignClone(t.Context(), source, snapshot, nil, nil); got != candidate {
+		t.Fatalf("initial clone classification = %s (%s), want candidate", got, reason)
+	}
+	writeFixture(t, filepath.Join(root, ".git", "refs", "heads", "private"), []byte(tip[:20]+"z"+tip[21:]+"\n"))
+	var skip gitSkip
+	if err := clone.remove(t.Context(), source, snapshot, nil, t.TempDir(), path); !errors.As(err, &skip) {
+		t.Fatalf("expected a broken ref to prevent removal during revalidation, got %v", err)
+	}
+	assertClonePath(t, root, true)
+	fixtureGit(t, root, "cat-file", "-e", tip+"^{commit}")
+}
+
 func TestForeignCloneSourceBranchProof(t *testing.T) {
 	path := createGitRepository(t)
 	remote := "https://github.example/acme/widgets"
