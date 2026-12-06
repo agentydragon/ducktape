@@ -28,7 +28,7 @@ in this document. The following parts still need a data or process decision.
 | Canonical UIDs            | Sessions, Connections, Action requests, subscriptions and the Dispatcher queue reference records by UID.                                                     | Switch the name references this review lists to UIDs, starting after each record moves to a database. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)                                                             |
 | Database migrations       | Services run versioned Goose migrations at startup.                                                                                                          | Squash the migrations after the cutovers settle. Verify fresh and already-deployed schemas. [Later database cleanup](#what-the-review-can-change)                                                                                   |
 
-For completed work, see the [Identity and policy migrations](#boundaries-discussed-so-far), [Kubernetes account and grant migration](#who-owns-requests-for-kubernetes-accounts-and-access) and [egress credential migration](#where-does-an-egress-credential-get-its-value). Git-provisioned Identities already follow Crossplane → PolicyService → PostgreSQL. Identity deletion still checks native workload registrations until their handoff.
+For completed work, see the [Identity and policy migrations](#boundaries-discussed-so-far), [Kubernetes account and grant migration](#who-owns-requests-for-kubernetes-accounts-and-access) and [egress credential migration](#where-does-an-egress-credential-get-its-value). Git-provisioned Identities already follow Crossplane → PolicyService → PostgreSQL. Deleting an Identity is still refused while workload registrations reference it; the guard reads the PolicyService database, as do the registrations themselves.
 
 ### Open design questions
 
@@ -168,7 +168,7 @@ leaving the current boundary in place.
    target. Start the design with that zero-Environment case. It forces precise answers for Identity,
    inbox delivery and tool availability without first designing a catalog of executor or harness
    objects. A native Session can still require the Environment hosting its harness.
-   [Session model and prerequisites](session_environment_model.md#central-session-environment-independence)
+   [Session model and prerequisites](session_environment_model.md#a-central-session-can-use-zero-one-or-many-environments)
 3. **Retire duplicate Session tools one operation at a time.** Both `sessions/submit_input` and
    `orchestration_v1/submit_input` reach Dispatcher's command admission. The former delegates the
    caller's Identity. The latter uses the broker's authority after an Action decision. Start by
@@ -201,12 +201,12 @@ on cluster evidence, such as checking a Sandbox UID, still need a cluster.
 [Catalog mode](https://github.com/agentydragon/ducktape/pull/21809) · [External MCP integration test](https://github.com/agentydragon/ducktape/pull/21828)
 
 The policy reader tests on `devel` run the production PolicyService RPC implementation with
-PostgreSQL. They exercise policy watches without starting a Kubernetes API server. The same
-approach passed the Actions admission informer tests in PR #21770. The informer receives
-Identities, policy sets and bindings through PolicyService. Its namespace isolation, watch
-failure and binding status assertions run without creating Kubernetes Namespaces. The nearby
-egress informer suite exercises Kubernetes Secret watches and REST failures.
-[Policy reader fixture](https://github.com/agentydragon/ducktape/blob/de91e2016baec8e1448f2e1ca991f7d827cf2df3/agentplane/policy/reader/fixture_test.go) · [Actions fixture change](https://github.com/agentydragon/ducktape/pull/21770) · [Passing test](https://app.buildbuddy.io/invocation/efa9e727-1a32-441d-b165-e1a642e95fc6)
+PostgreSQL. They exercise policy watches without starting a Kubernetes API server, and the
+Actions admission informer tests use the same fixture: the informer receives Identities, policy
+sets and bindings through PolicyService, and its namespace isolation, watch failure and binding
+status assertions run without creating Kubernetes Namespaces. The nearby egress informer suite
+exercises Kubernetes Secret watches and REST failures.
+[Policy reader fixture](../policy/reader/fixture_test.go) · [Admission informer test](../action_service/internal/admission/informer/informer_test.go) · [Actions fixture change](https://github.com/agentydragon/ducktape/pull/21770)
 
 For each `k3s` or `envtest` scenario, identify the operation that needs Kubernetes. A watch between
 two Agentplane services can be exercised with local processes or containers. Checking that a grant
@@ -883,15 +883,10 @@ questions. Deletion of today's scattered Session records can be designed indepen
 
 ### Where does an egress credential get its value?
 
-[#21275](https://github.com/agentydragon/ducktape/pull/21275) moved credential definitions to
-PostgreSQL. Crossplane writes static definitions through PolicyService; the managed-account
-controller creates and revokes each account's definition and PolicySet together. Kubernetes
-still holds the referenced Secrets. Staging serves requests through the upgraded proxy: an
-existing Sandbox used GitHub, BuildBuddy and its scoped Kubernetes access after rollout.
-[#21474](https://github.com/agentydragon/ducktape/pull/21474) retired the native CRD from Git.
-Staging had all 26 declared Crossplane definitions Ready and Synced. After Flux reconciled,
-the native kind had no instances cluster-wide and its CRD was deleted. Kubernetes discovery
-then served only the Crossplane credential kind, and the same Sandbox retained credentialed access.
+Credential definitions live in PostgreSQL. Crossplane writes static definitions through
+PolicyService; the managed-account controller creates and revokes each account's definition and
+PolicySet together. Kubernetes still holds the referenced Secrets, and the Crossplane credential
+kind is the only credential kind the API serves.
 
 Use the OpenClaw workload without a Kubernetes cluster as a design check: adding another
 source later should require no changes to workload grants or to how the workload uses the
@@ -901,9 +896,8 @@ requires that store nor selects it over an external secret store.
 
 ## What happens if the proxy cannot record a decision?
 
-[#21216](https://github.com/agentydragon/ducktape/pull/21216) made the proxy wait for a
-confirmed PostgreSQL admission record before forwarding. A failed or ambiguous commit refuses
-the request, and a proxy that cannot write history reports itself unready.
+The proxy waits for a confirmed PostgreSQL admission record before forwarding. A failed or
+ambiguous commit refuses the request, and a proxy that cannot write history reports itself unready.
 
 The record describes admission. A proxy can crash after the commit and before forwarding,
 so the record alone cannot establish that the upstream received the request. Preserve the
@@ -1131,8 +1125,7 @@ database allocation remain open. [Shared revocation policy](#how-should-capabili
 
 ### What does binding readiness tell an operator?
 
-[#21217](https://github.com/agentydragon/ducktape/pull/21217) removed the stored
-`EgressReady` condition and the proxy's permission to report it. PolicyService computes
+No stored `EgressReady` condition exists and the proxy cannot report one. PolicyService computes
 missing sets, invalid sets and surviving rules on request from one catalog snapshot and
 streams them to the UI. A Crossplane declaration still reports its own reconciliation status.
 Neither view proves that every replica has applied the catalog or that a referenced credential

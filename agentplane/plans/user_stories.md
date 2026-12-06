@@ -83,7 +83,7 @@ Standing under it:
   not follow every native frame.
 - Messaging in any topology: a `session_inbox_access` rule grants one direction of sends to tagged
   or named Sandboxes, independently of transcript reads
-  ([API](../notification_service/docs/api.md#messages)).
+  ([API](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
 
 Missing:
 

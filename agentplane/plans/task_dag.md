@@ -575,7 +575,7 @@ native children from the messaging and access model.
 This gates broader different-privilege create/delegation and `AGENT_LAUNCH_POLICY_DESIGN`; the
 approved caller-privilege delegation slice proceeds with its own contract.
 Messaging needs only the
-[Session inbox access rule](../notification_service/docs/api.md#messages) and
+[Session inbox access rule](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes) and
 history reads only their own rule type, so creator, manager and parent semantics do not hold them up. The app's existing auth path may remain a special case for v1. Reducing that
 special handling is optional, separately reviewed follow-up work and does not gate multiagent
 implementation.
@@ -1835,7 +1835,7 @@ public-coder-agent's whole set of RoleBindings and ClusterRoleBindings (logs, po
 cluster-metadata reads, VolSync status and the rest, in `cluster/cdk8s/public_coder/app.py` and its
 entries in `cluster/cdk8s/agent_access_profiles.py`) into one `KubernetesRoleSet` with a Flux-owned
 `ServiceAccountGrant` on its ServiceAccount
-([Policy Controller SPEC](../policy_controller/SPEC.md#serviceaccount-grants)).
+([Policy Controller SPEC](../policy_controller/SPEC.md#kubernetes-account-intent)).
 A grant names a ServiceAccount only, so the grants that name the `haku:access-profile:public-coder`
 Group either move to the agent's ServiceAccount or stay plain Flux RoleBindings.
 
@@ -3374,7 +3374,7 @@ conflicting retries and callers with distinct privileges. Follow the reviewed
 [command authority](session_send_authority.md), including queue-acceptance versus Runtime-admission
 semantics and the enforced Gateway proxy boundary. Review remaining Action-facing grant/address contracts and rollout; retain History and actual harness
 stores. This does not decide central attachment policy.
-[Address inventory](session_environment_model.md#session-address-inventory).
+[Address inventory](session_environment_model.md#session-address-inventory-and-follow-up-work).
 
 ### `SESSION_AND_INBOX_LIFETIME` — decide Session and inbox lifetimes
 
@@ -3509,7 +3509,7 @@ must not depend on a live directory. `SESSION_ATTACHMENT_HISTORY` separately tra
 attachment transitions and their recoverable handoff; its completion does not gate the first UI.
 Preserve retained history, UX visibility and exact UID attribution. The
 [app's listing follow-up](../app/TODO.md#session-and-environment-listings) covers bounded pagination
-and archived counts under that model. [Address inventory](session_environment_model.md#session-address-inventory).
+and archived counts under that model. [Address inventory](session_environment_model.md#session-address-inventory-and-follow-up-work).
 
 ### Service API transport tracks
 
