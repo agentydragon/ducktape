@@ -123,4 +123,15 @@ partial def matchTree (pattern : Pattern) (subject : Subject)
     return some { result with inVar := oldVar }
   | _, _ => return none
 
+/-- Match a fixed contiguous top-level window, keeping free-name and lexical
+correspondence across all statements in the window. -/
+def matchWindow (patterns : Array Pattern) (subjects : Array Subject)
+    (mode : Alpha.Mode) (initial : Alpha.State) : Except String (Option Alpha.State) := do
+  if patterns.size != subjects.size then return none
+  let mut state := initial
+  for (pattern, subject) in patterns.zip subjects do
+    let some next ← matchTree pattern subject mode state | return none
+    state := next
+  return some state
+
 end Selector.Match

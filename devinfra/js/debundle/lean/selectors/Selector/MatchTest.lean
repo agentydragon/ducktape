@@ -61,3 +61,10 @@ def main : IO Unit := do
     "string predicate missed a template quasi"
   check ((matchTree (.stringRegex regex) (.literal (.templateQuasi "name-42")) .alpha {}).toOption == some none)
     "regex literal predicate incorrectly matched a template quasi"
+  let refPattern := Pattern.identifier .reference "shared"
+  let window ← IO.ofExcept (matchWindow #[refPattern, refPattern]
+    #[.identifier .reference "x", .identifier .reference "x"] .alpha { free := ["shared"] })
+  check (window.isSome) "matching window lost its identifier state"
+  let mismatched ← IO.ofExcept (matchWindow #[refPattern, refPattern]
+    #[.identifier .reference "x", .identifier .reference "y"] .alpha { free := ["shared"] })
+  check (mismatched.isNone) "matching window did not preserve shared identifier correspondence"
