@@ -13,23 +13,23 @@ credentials through PolicyService. GitOps declares those kinds through the Cross
 [`cluster/providers/agentplane/apis/v1alpha1`](../../cluster/providers/agentplane/apis/v1alpha1)),
 which writes them through the PolicyService API, in the "CR → reconciler → service API → database"
 pattern the operator chose on 2026-11-17. `EnvironmentTemplate` has provider types
-(`environment_template_types.go`) but appears in neither the open-claims set nor staging
-declarations; check before extending it. Native `WorkloadCredential` objects are gone;
+(`environment_template_types.go`); GitOps declared staging templates through it in #22273, and
+staging reports the four declarations Ready and Synced. Native `WorkloadCredential` objects are gone;
 `StandingWorkloadRegistration` declarations remain git-of-record for egress and re-verify their
 assumptions against
 [the credential-definition cutover](../egress/docs/credential_definition_cutover.md).
 
 ## Kubernetes coupling that remains
 
-Checked on `devel` `4062434fa1` and the [staging manifest](../../cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml).
+Checked on `devel` `66655f31ed`, the [staging manifest](../../cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml) and the live staging API.
 
-| Coupling                      | Where                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Sandbox` records             | The one agentplane kind still stored as a Kubernetes CR: `sandboxes/api` (145 non-test uses), reconciled by the Sandbox Controller, which also creates each Sandbox's Pod or KubeVirt `VirtualMachine`/`VirtualMachineInstance` and virt-launcher Pod, state and workspace PVCs, launch ConfigMap and ServiceAccount (`agentplane/environments/internal/controller/`, `vm.go`, etc.). Staging Kyverno policies fence launcher workloads by the `agentplane.allegedly.works/sandbox{,-uid}` labels. Moving the record to the Agentplane database: `SANDBOX_RECORD_DB` in the [task DAG](task_dag.md). |
-| Runtime addressing            | `runtimeproxy` dials the accepted Pod at `PodIP:port` and fences calls with `x-agentplane-sandbox*` metadata ([`peer.go`](../environments/runtimeproxy/peer.go), [`constants.go`](../sandboxes/api/constants.go)); the contract lives in [runner control](../docs/runner_control.md).                                                                                                                                                                                                                                                                                                                |
-| Credentials                   | The issuer realizes each workload registration as a cert-manager `Certificate` from the `agentplane-workload` ClusterIssuer, delivering a Secret ([`issuer/certificate.go`](../identity/credentials/issuer/certificate.go)).                                                                                                                                                                                                                                                                                                                                                                         |
-| Kubernetes-backed products    | `KubernetesRoleSet`, `ServiceAccountGrant` and `ManagedServiceAccount` intents live in PostgreSQL (declared via the provider), and the Policy Controller realizes native ServiceAccounts, Roles and (Cluster)RoleBindings for agents that run `kubectl`. Product behavior; stays on Kubernetes under every option.                                                                                                                                                                                                                                                                                   |
-| Staging network and placement | Cilium/NetworkPolicy, Services and Cilium egress sidecars front the staging deployment; the Dispatcher's own ownership lease is already PostgreSQL-backed (`database/sql` in `session_lease.go`), so cluster leases are gone.                                                                                                                                                                                                                                                                                                                                                                        |
+| Coupling                      | Where                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Sandbox` provisioning        | The durable record is a row in the `environments` database (Environments' `internal/recordstore`); the `sandboxes/api` Go types remain its shape and the Runtime proxy's contract constants. The Sandbox Controller still creates each Sandbox's Pod or KubeVirt `VirtualMachine`/`VirtualMachineInstance` and virt-launcher Pod, state and workspace PVCs, launch ConfigMap and ServiceAccount (`agentplane/environments/internal/controller/`, `vm.go`, etc.). Staging Kyverno policies fence launcher workloads by the `agentplane.allegedly.works/sandbox{,-uid}` labels. The record's move: `SANDBOX_RECORD_DB` in the [task DAG](task_dag.md). |
+| Runtime addressing            | `runtimeproxy` dials the accepted Pod at `PodIP:port` and fences calls with `x-agentplane-sandbox*` metadata ([`peer.go`](../environments/runtimeproxy/peer.go), [`constants.go`](../sandboxes/api/constants.go)); the contract lives in [runner control](../docs/runner_control.md).                                                                                                                                                                                                                                                                                                                                                                |
+| Credentials                   | The issuer realizes each workload registration as a cert-manager `Certificate` from the `agentplane-workload` ClusterIssuer, delivering a Secret ([`issuer/certificate.go`](../identity/credentials/issuer/certificate.go)).                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Kubernetes-backed products    | `KubernetesRoleSet`, `ServiceAccountGrant` and `ManagedServiceAccount` intents live in PostgreSQL (declared via the provider), and the Policy Controller realizes native ServiceAccounts, Roles and (Cluster)RoleBindings for agents that run `kubectl`. Product behavior; stays on Kubernetes under every option.                                                                                                                                                                                                                                                                                                                                   |
+| Staging network and placement | Cilium/NetworkPolicy, Services and Cilium egress sidecars front the staging deployment; the Dispatcher's own ownership lease is already PostgreSQL-backed (`database/sql` in `internal/store/session_lease.go`), so cluster leases are gone.                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 The Kubernetes-backed products above stay regardless of direction; the rest of the coupling is
 what an API-server-free configuration must replace or scope out.
@@ -50,10 +50,10 @@ what an API-server-free configuration must replace or scope out.
   [`env/e2e`](../env/e2e/README.md) run the Runtime as a process or container and the Gateway as a
   process, with a bare kube-apiserver and no kubelet; [`sandboxes/testing/kubernetes.py`](../sandboxes/testing/kubernetes.py)
   writes the Pod record with a loopback IP. Kubernetes there is bookkeeping only.
-- **45 Go test files** start a real API server (`testing/envtest`, `testing/kubeapiserver`)
-  across the Action Service, egress, History, Notifications, the Dispatcher, LLM ingress, the
-  Policy Controller, identity and the Sandbox Controller. They are not classified by reason; many
-  use it for live workload/Identity resolution and policy reads.
+- **Go test files** start a real API server (`testing/envtest`, `testing/kubeapiserver`)
+  across the Action Service, egress, environments (the Sandbox Controller), History, Notifications,
+  the Dispatcher, LLM ingress, PolicyService, the Policy Controller and identity. They are not
+  classified by reason; many use it for live workload/Identity resolution and policy reads.
 
 ## Options
 
@@ -107,9 +107,10 @@ delegation through the CLI. Pod, VM and egress suites stay on k3s.
 
 ### O4. Move the store
 
-[D4](architecture_overview.md#four-directions) is implemented except for the row above: the record
-store is PolicyService PostgreSQL with Crossplane declarations, and `Sandbox` records, credential
-issuance, Secret delivery and Sandbox runtime effects still use Kubernetes. The catalog can run
+[D4](architecture_overview.md#four-directions) is implemented except for the rows above: the record
+store is PolicyService PostgreSQL with Crossplane declarations, and the `Sandbox` record has moved
+to the Environments database (2026-12-05); credential issuance, Secret delivery and Sandbox runtime
+effects still use Kubernetes. The catalog can run
 without an API server when a workflow does not need those native effects.
 
 ## Recommendation (proposal, not a decision)
