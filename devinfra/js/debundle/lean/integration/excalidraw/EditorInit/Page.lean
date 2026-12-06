@@ -13,7 +13,7 @@ def promises : List HostPromise := [.standardGlobals, .importMetaAbsent "env"]
 
 def memberReads : List (String × List String) :=
   [("intrinsic.Object", ["assign", "create", "defineProperty", "getOwnPropertyDescriptor",
-      "getOwnPropertyNames", "getPrototypeOf", "prototype"]),
+      "getOwnPropertyNames", "getPrototypeOf", "keys", "values", "prototype"]),
    ("intrinsic.Array", ["isArray"])]
 
 def pageBinding : String → Option String
@@ -82,7 +82,19 @@ structure ApplyItems extends ApplyRead where
   length : Nat
   reversed : List WVal
 
+/-- Object.keys and Object.values visit the same snapshot of own string keys.
+Getters can change the enumerability or presence of a later key. -/
+structure Enumeration where
+  object : WVal
+  values : Bool
+  remaining : List String := []
+  collected : List WVal := []
+
 inductive Continuation where
+  | enumerateKeys (e : Enumeration)
+  | enumerateDescriptor (e : Enumeration) (key : String)
+  | enumerateEnumerable (e : Enumeration) (key : String)
+  | enumerateValue (e : Enumeration)
   | traversal (p : ArrayMethods.Pending)
   | regexExec (read : RegexRead)
   | regexIndex (read : RegexRead)
@@ -147,6 +159,13 @@ private def arrayStep (s : PageState) (result : ArrayMethods.Next) : Request × 
   match result.2 with
   | none => (result.1, s)
   | some p => (result.1, {s with pending := .traversal p :: s.pending})
+
+private def enumerate (s : PageState) (e : Enumeration) : Request × PageState :=
+  match e.remaining with
+  | [] => (.prim (.sparseArray []) e.collected.reverse, {s with pending := .forward :: s.pending})
+  | k :: rest =>
+    (.prim .getOwnPropertyDescriptor [e.object, propertyName k],
+      {s with pending := .enumerateDescriptor {e with remaining := rest} k :: s.pending})
 
 private def regexFlags (read : RegexRead) (s : PageState) : List Char → Request × PageState
   | flag :: rest =>
@@ -262,6 +281,10 @@ def page (origin : String) (deployment : Deployment) : World where
       match k.toString? with
       | some key => (.keys self, {s with pending := .hasOwn key :: s.pending})
       | none => (.unknown "a property key contains an isolated UTF-16 surrogate", s)
+    | .host "intrinsic.Object.keys" _ [v@(.handle _)] false =>
+      (.keys v, {s with pending := .enumerateKeys {object := v, values := false} :: s.pending})
+    | .host "intrinsic.Object.values" _ [v@(.handle _)] false =>
+      (.keys v, {s with pending := .enumerateKeys {object := v, values := true} :: s.pending})
     | .host "intrinsic.Object.getOwnPropertyNames" _ [v@(.handle _)] false =>
       (.keys v, {s with pending := .ownNames :: s.pending})
     | .host fn self args false =>
@@ -274,6 +297,19 @@ def page (origin : String) (deployment : Deployment) : World where
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
       match s.pending with
+      | .enumerateDescriptor e k :: rest =>
+        match v with
+        | .prim .undef => enumerate {s with pending := rest} e
+        | .handle _ => (.get v (propertyName "enumerable"), {s with pending := .enumerateEnumerable e k :: rest})
+        | _ => (.unknown "invalid own property descriptor", s)
+      | .enumerateEnumerable e k :: rest =>
+        match v with
+        | .prim (.bool false) => enumerate {s with pending := rest} e
+        | .prim (.bool true) =>
+          if e.values then (.get e.object (propertyName k), {s with pending := .enumerateValue e :: rest})
+          else enumerate {s with pending := rest} {e with collected := propertyName k :: e.collected}
+        | _ => (.unknown "invalid enumerable flag", s)
+      | .enumerateValue e :: rest => enumerate {s with pending := rest} {e with collected := v :: e.collected}
       | .traversal p :: rest => arrayStep {s with pending := rest} (ArrayMethods.resume p v)
       | .regexExec r :: rest =>
         if v matches .host "RegExp.prototype.exec" then
@@ -329,6 +365,7 @@ def page (origin : String) (deployment : Deployment) : World where
       | _ => (.unknown "unexpected host response", s)
     | .keys keys =>
       match s.pending with
+      | .enumerateKeys e :: rest => enumerate {s with pending := rest} {e with remaining := keys}
       | .hasOwn k :: rest => (.done (.prim (.bool (keys.contains k))), {s with pending := rest})
       | .copyKeys source copy :: rest =>
         copyProperties {toCopy := copy, source, keys} {s with pending := rest}

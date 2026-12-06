@@ -268,3 +268,13 @@ const traversal = run(
   window.addEventListener(result + total + ":" + (1 in mapped), () => {});`
 );
 assertNormalObservations(traversal, ["0:4,2:7,13:false"]);
+
+const enumeration = run(
+  "enumerable-values",
+  `const o = {get first() { delete this.later; return 4; }, later: 5, tail: 7};
+  Object.defineProperty(o, "hidden", {value: 11});
+  const keys = Object.keys(o);
+  const values = Object.values(o);
+  window.addEventListener(keys.length + ":" + keys[1] + ":" + values.length + ":" + values[1], () => {});`
+);
+assertNormalObservations(enumeration, ["3:later:2:7"]);
