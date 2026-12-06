@@ -732,7 +732,16 @@ def generate (inputs : Array ChunkProgram) (budget := 100000) (useIndex := true)
 anchors settle. The source program is retained by `ChunkCandidates`, so replay
 uses the exact AST and selector context from candidate generation. -/
 def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) := do
-  let context ← sourceContext chunk.program
+  let deferred := chunk.entities.zipIdx.filterMap fun (candidate, entityIndex) =>
+    candidate.deferred.map fun replay => ⟨entityIndex, replay.anchors⟩
+  /- Most chunks have no guarded selector. Their projected rows are already
+     complete, so rebuilding the source subjects and indexes here would repeat
+     the expensive AST projection from `generateChunk`. Keep that work for the
+     cases which actually replay a deferred matcher. -/
+  let replayContext ← if deferred.isEmpty then
+    pure none
+  else
+    some <$> sourceContext chunk.program
   let mut exports : Array Selector.Resolution.Export := #[]
   for (candidate, entityIndex) in chunk.entities.zipIdx do
     for (target, position) in candidate.identity.targets.zipIdx do
@@ -750,9 +759,7 @@ def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.R
     }
   let exportIndex := Selector.Resolution.ExportIndex.of exports
   let globalSet := Std.HashSet.ofList Selector.Globals.names.toList
-  let shadowed := context.index.shadowed
-  let deferred := chunk.entities.zipIdx.filterMap fun (candidate, entityIndex) =>
-    candidate.deferred.map fun replay => ⟨entityIndex, replay.anchors⟩
+  let shadowed := chunk.sourceIndex.shadowed
   let resolveAnchor := fun entityIndex anchor results => do
     let candidate ← chunk.entities[entityIndex]?
     match Selector.Resolution.classifyIndexed anchor candidate.identity.canonicalModulePath exportIndex
@@ -767,6 +774,9 @@ def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.R
     | .global => some anchor
     | .ambiguous _ | .wildcard => none
   let replay := fun entityIndex bindings => do
+    let context ← match replayContext with
+      | some context => pure context
+      | none => throw "deferred selector replay has no source context"
     let candidate ← match chunk.entities[entityIndex]? with
       | some candidate => pure candidate
       | none => throw s!"deferred selector entity index {entityIndex} is missing"
