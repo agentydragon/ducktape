@@ -2,6 +2,8 @@ package coordinator
 
 import (
 	"context"
+	"errors"
+	"io"
 	"path/filepath"
 	"testing"
 	"time"
@@ -11,10 +13,87 @@ import (
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+type firstRuntimeObservation struct {
+	grpc.ServerStream
+	ctx      context.Context
+	response *environmentruntimepb.WatchStateResponse
+}
+
+func (s *firstRuntimeObservation) Context() context.Context { return s.ctx }
+
+func (s *firstRuntimeObservation) Send(response *environmentruntimepb.WatchStateResponse) error {
+	s.response = response
+	return io.EOF
+}
+
+func TestPrepareSuspendRechecksGenerationAfterObservingIdle(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		generation int64
+		want       codes.Code
+	}{
+		{name: "same generation", generation: 1, want: codes.OK},
+		{name: "newer generation", generation: 2, want: codes.Aborted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script := ":"
+			r, read := newHeldBootstrapStatusRead(t, lifecycleConfig(t, t.TempDir(), &script, "/bin/false"))
+			ctx, cancel := context.WithTimeout(t.Context(), lifecycleTestTimeout)
+			defer cancel()
+			if err := r.bootstrapHost.Wait(ctx); err != nil {
+				t.Fatal(err)
+			}
+			observation := &firstRuntimeObservation{ctx: ctx}
+			if err := r.control.WatchState(&environmentruntimepb.WatchStateRequest{
+				SandboxUid: "sandbox-uid", IncarnationUid: "test-incarnation", ObserveOnly: true,
+			}, observation); !errors.Is(err, io.EOF) {
+				t.Fatalf("Controller WatchState = %v, want EOF after first observation", err)
+			}
+			idleSince := observation.response.GetFacts().GetIdleSince()
+			if idleSince == nil {
+				t.Fatalf("initial Runtime was not idle: %v", observation.response.GetFacts())
+			}
+			callCtx := sessionCallContext(r, ctx)
+			prepare := func(generation int64) error {
+				_, err := r.PrepareSuspend(callCtx, &environmentruntimepb.PrepareSuspendRequest{Generation: generation, IfIdleSince: idleSince})
+				return err
+			}
+			// Prepare has read the idle timestamp when it reaches the bootstrap read.
+			// Both calls use that timestamp, so only the generation fences the loser.
+			read.arm(context.Background())
+			delayed := make(chan error, 1)
+			go func() { delayed <- prepare(1) }()
+			waitSignal(t, read.entered, "PrepareSuspend did not reach the held bootstrap status read")
+			if err := prepare(tc.generation); err != nil {
+				t.Fatalf("concurrent PrepareSuspend(%d): %v", tc.generation, err)
+			}
+			read.unblock()
+			select {
+			case err := <-delayed:
+				if status.Code(err) != tc.want {
+					t.Fatalf("delayed PrepareSuspend(1) = %v, want %s", err, tc.want)
+				}
+			case <-ctx.Done():
+				t.Fatalf("waiting for delayed PrepareSuspend: %v", ctx.Err())
+			}
+			if _, err := r.GetStatus(callCtx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {
+				t.Fatalf("GetStatus while prepared = %v, want Unavailable", err)
+			}
+			if _, err := r.ResumeAdmission(callCtx, &environmentruntimepb.ResumeAdmissionRequest{Generation: tc.generation}); err != nil {
+				t.Fatalf("ResumeAdmission(%d): %v", tc.generation, err)
+			}
+			if _, err := r.GetStatus(callCtx, &sessionpb.GetStatusRequest{}); err != nil {
+				t.Fatalf("GetStatus after ResumeAdmission: %v", err)
+			}
+		})
+	}
+}
 
 func TestSuspendAdmissionFencePersistsAcrossIndependentWatchAndGeneration(t *testing.T) {
 	workspace := t.TempDir()
@@ -156,7 +235,7 @@ func TestSuspendAdmissionFencePersistsAcrossIndependentWatchAndGeneration(t *tes
 		t.Fatalf("Quiesce while suspend gate held: %v", err)
 	}
 	r.mu.Lock()
-	prepared, admissionOpen := r.suspendPrepared, r.admissionOpen
+	prepared, admissionOpen := r.suspension.prepared(), r.admissionOpen
 	r.mu.Unlock()
 	if prepared || admissionOpen {
 		t.Fatalf("Quiesce left suspension gate=%t, lifecycle admission=%t", prepared, admissionOpen)

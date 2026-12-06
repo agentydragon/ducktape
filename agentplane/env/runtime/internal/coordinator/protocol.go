@@ -24,7 +24,7 @@ func (r *Runtime) admitLifecycleEffect(ctx context.Context, expected lifecycle.E
 		r.mu.Unlock()
 		return err
 	}
-	if r.closing || r.failureErr != nil || !r.admissionOpen || r.suspendPrepared || r.desired != expected || expected.Mode != lifecycle.Running {
+	if r.closing || r.failureErr != nil || !r.admissionOpen || r.suspension.prepared() || r.desired != expected || expected.Mode != lifecycle.Running {
 		r.mu.Unlock()
 		return nil
 	}
@@ -45,7 +45,7 @@ func (r *Runtime) admitLifecycleEffect(ctx context.Context, expected lifecycle.E
 func (r *Runtime) admitCodexRequest(ctx context.Context, effect func(context.Context) error) (resultErr error) {
 	r.mu.Lock()
 	if !r.acceptingLocked() {
-		suspending := r.suspendPrepared
+		suspending := r.suspension.prepared()
 		r.mu.Unlock()
 		if suspending {
 			return status.Error(codes.Unavailable, "environment Runtime is preparing to suspend")
