@@ -1,5 +1,9 @@
 # Agentplane TODOs
 
+- [ ] Add Session model and reasoning-effort changes to the CLI and MCP using the existing
+      caller-authorized Dispatcher RPCs. Decide how callers observe applied, no-op, and failed
+      changes in History; preserve the existing orchestration operations until they are replaced
+      or explicitly retired ([Session tool consolidation](plans/task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation)).
 - [ ] Consider an entry cap and retention for Session mailboxes; they start unbounded
       ([`DISPATCHER_MAILBOX_LIMITS`](plans/task_dag.md)).
 - [ ] Decide the CI credential boundary before granting agents write access to `gaffer-private`.
