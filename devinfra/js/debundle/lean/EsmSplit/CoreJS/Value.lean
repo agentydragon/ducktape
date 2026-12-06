@@ -1347,6 +1347,19 @@ def constructPrimitiveSet (iterable : Val) : M W Val := do
   let entries ← primitiveSetEntries iterable
   .obj <$> alloc { collectionObject .set with setData := some entries }
 
+def checkEmptyWeakMapInput (iterable : Val) : M W Unit :=
+  if isNullish iterable then pure ()
+  else do
+    let prototype ← getObj (collectionProto .weakMap)
+    if prototype.props.lookup (.str "set") matches some (.data (.host "WeakMap.prototype.set") ..) then
+      discard (readDenseArray Val.primitive? 0 "WeakMap requires an empty Array iterable" iterable)
+    else
+      unknown "WeakMap constructor requires the intrinsic WeakMap.prototype.set"
+
+def constructEmptyWeakMap (iterable : Val) : M W Val := do
+  checkEmptyWeakMapInput iterable
+  .obj <$> alloc (collectionObject .weakMap)
+
 /-- Construct the intrinsic Array or a supported collection as its own new
 target. `%Array%.prototype` and the collection constructors' `prototype`
 properties are fixed; a different new target goes to the world. -/
@@ -1362,6 +1375,8 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
       else other
     | some .set, .host target, iterable :: _ =>
       if target == name then constructPrimitiveSet iterable else other
+    | some .weakMap, .host target, iterable :: _ =>
+      if target == name then constructEmptyWeakMap iterable else other
     | _, _, _ => other
 
 /-- Preserve symbol identities. Other supported keys use `ToString`. -/
