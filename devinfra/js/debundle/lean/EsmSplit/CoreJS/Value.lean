@@ -810,7 +810,9 @@ def regexpPrototype : Obj :=
   { proto := some objectProto,
     props :=
       hostMembers "RegExp.prototype" ["constructor", "exec"] ++ getters ++
-        hostMembers "RegExp.prototype" ["compile", "toString", "test"] }
+        hostMembers "RegExp.prototype" ["compile", "toString", "test"] ++
+        [(.wellKnownSymbol .replace,
+            .data (.host "RegExp.prototype[Symbol.replace]") true false true)] }
 
 def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
   let label := "get " ++ name
@@ -1040,8 +1042,11 @@ def regexpConstructorData (args : List Val) : Except String RegExpData := do
     | _ => throw "RegExp constructor requires a primitive source string and optional flags string"
   let some source := input.toString? | throw "ill-formed RegExp source"
   let supported ← match flags with
-    | "" => pure ((AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source)
-    | "g" => pure (isSourceSafeBMPClass source)
+    | "" =>
+      pure ((AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source ||
+        isWordReplacementPattern source)
+    | "g" => pure (isSourceSafeBMPClass source || isWordReplacementPattern source)
+    | "i" | "gi" => pure (isWordReplacementPattern source)
     | _ => throw "unsupported RegExp constructor flags"
   unless supported do throw "unsupported or invalid RegExp constructor pattern"
   return ⟨source, flags⟩
@@ -1175,6 +1180,34 @@ def mapGet (receiver key : Val) : M W Val := do
     | some (_, value) => value.val
     | none => .undef
 
+private def guardedWordReplacement (obj proto : Obj) (text literal : JSString) :
+    Option (Bool × JSString) := do
+  let rx ← obj.regexp
+  let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props | none
+  guard (index.toBits == 0 && obj.proto == some regexpProto && proto.props == regexpPrototype.props)
+  return (rx.flags.contains 'g', ← rx.replaceWords text literal)
+
+/-- Handle the intrinsic String replacement path only for an ordinary, untouched RegExp,
+an ASCII literal replacement, and patterns accepted by `RegExpData.replaceWords`. -/
+def regexpWordReplace (receiver search replacement : Val) : M W Val :=
+  match search, receiver, replacement with
+  | .obj a, .str text, .str literal => do
+    let obj ← getObj a
+    let proto ← getObj regexpProto
+    match guardedWordReplacement obj proto text literal with
+    | some (true, result) =>
+      writeObj a id
+      pure (.str result)
+    | some (false, result) => pure (.str result)
+    | none => unknown "unsupported RegExp replacement pattern, descriptor or substitution"
+  | _, _, _ => unknown "RegExp replacement needs primitive strings and a modeled RegExp"
+
+private def regexpWordReplaceCall (name : String) (this : Val) (args : List Val) : Bool :=
+  name == "String.prototype.replace" &&
+    (match this, args with
+    | .str _, .obj _ :: .str _ :: _ => true
+    | _, _ => false)
+
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
 def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
@@ -1187,6 +1220,10 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
+  else if regexpWordReplaceCall name this args then
+    match args with
+    | search :: replacement :: _ => regexpWordReplace this search replacement
+    | _ => unknown "RegExp replacement needs a search value and replacement string"
   else
     match worldArgs name this args with
     | none => unknown s!"host function {name} is called"
@@ -1203,6 +1240,7 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
     name == "intrinsic.RegExp" ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
       !(this matches .host _)) ||
+    regexpWordReplaceCall name this args ||
     (worldArgs name this args).isSome
 
 def isCallable (s : State W) : Val → Bool

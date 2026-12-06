@@ -101,4 +101,45 @@ def AnchoredClassPattern.parse (source : String) : Option AnchoredClassPattern :
   guard (!excluded.isEmpty && !required.isEmpty)
   return { excluded, required }
 
+private def wordPatternAlternatives? (source : String) : Option (List String) := do
+  let body ← source.dropPrefix? "\\b"
+  let body ← body.toString.dropSuffix? "\\b"
+  let body := body.toString
+  let alternatives :=
+    if body.startsWith "(" && body.endsWith ")" then
+      ((body.drop 1).dropEnd 1).toString.splitOn "|"
+    else [body]
+  let word := fun (c : Char) => c.isAlphanum || c == '_'
+  guard (alternatives.all fun s => !s.isEmpty && s.toList.all (fun c => c.toNat < 128 && word c))
+  return alternatives
+
+/-- Recognize word-boundary patterns over literal ASCII words, with an optional alternation. -/
+def isWordReplacementPattern (source : String) : Bool :=
+  (wordPatternAlternatives? source).isSome
+
+/-- Replace whole ASCII words matched by this restricted pattern. Replacement strings containing
+`$` and non-ASCII input are left unsupported because replacement substitutions and Unicode word
+boundaries are outside this model. -/
+def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSString) : Option JSString := do
+  let input ← text.toString?
+  let literal ← replacement.toString?
+  guard (!literal.contains '$' && input.toList.all (·.toNat < 128))
+  guard (["", "i", "g", "gi"].contains rx.flags)
+  let alternatives ← wordPatternAlternatives? (← rx.pattern.toString?)
+  let foldCase := fun (s : String) => if rx.flags.contains 'i' then s.toLower else s
+  let needles := alternatives.map foldCase
+  let word := fun (c : Char) => c.isAlphanum || c == '_'
+  let flush := fun (part : List Char) (used : Bool) =>
+    let token := String.ofList part.reverse
+    if (!used || rx.flags.contains 'g') && needles.contains (foldCase token) then (literal, true)
+    else (token, used)
+  let rec scan (part : List Char) (out : String) (used : Bool) : List Char → String
+    | [] => out ++ (flush part used).1
+    | c :: rest =>
+      if word c then scan (c :: part) out used rest
+      else
+        let (piece, matched) := flush part used
+        scan [] ((out ++ piece).push c) matched rest
+  return scan [] "" false input.toList
+
 end CoreJS

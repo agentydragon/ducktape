@@ -166,6 +166,22 @@ private theorem reachFrame_readPrimitiveMap {r R cells A} (away : Away r R A)
       | exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
+private theorem reachFrame_regexpWordReplace {r R cells A} (away : Away r R A)
+    (root : A (.obj regexpProto)) (receiver search replacement : Val) (safe : SafeVal A search) :
+    ReachFrame G r R cells A (SafeVal A) (regexpWordReplace receiver search replacement : M W Val) := by
+  cases search <;> simp only [regexpWordReplace] <;> try exact reachFrame_unknown r R cells A _ _
+  cases receiver <;> try exact reachFrame_unknown r R cells A _ _
+  cases replacement <;> try exact reachFrame_unknown r R cells A _ _
+  apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+  intro obj _
+  apply (reachFrame_getObj away root).bind
+  intro proto _
+  split
+  · exact (reachFrame_writeObj away _ (safeVal_obj.1 safe) id (fun _ _ h => Or.inl h)).bind
+      fun _ _ => reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  · exact reachFrame_unknown r R cells A _ _
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
@@ -211,6 +227,15 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
         cases value <;> simp [SafeVal, Primitive.val, Val.nodes]
       · simp [SafeVal, Val.nodes]
     · exact reachFrame_unknown r R cells A _ _
+  split
+  · unfold regexpWordReplaceCall at *
+    cases args with
+    | cons search rest =>
+      cases rest with
+      | cons replacement _ =>
+        exact reachFrame_regexpWordReplace away regexpRoot this search replacement (safe_arg safe 0)
+      | nil => exact reachFrame_unknown r R cells A _ _
+    | nil => exact reachFrame_unknown r R cells A _ _
   split
   · exact reachFrame_unknown r R cells A _ _
   · rename_i this args _
