@@ -160,6 +160,22 @@ test_runner(
 )
 
 test_runner(
+    name = "array_callbacks_test_runner",
+    src = "ArrayCallbacksTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_array_callbacks",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
+)
+
+js_test(
+    name = "array_callbacks_differential_test",
+    data = [":array_callbacks_test_runner"],
+    entry_point = "array_callbacks_differential_test.mjs",
+    env = {"ARRAY_CALLBACKS_TEST": "$(rootpath :array_callbacks_test_runner)"},
+)
+
+test_runner(
     name = "array_includes_test_runner",
     src = "ArrayIncludesTest.lean",
     deps = [
