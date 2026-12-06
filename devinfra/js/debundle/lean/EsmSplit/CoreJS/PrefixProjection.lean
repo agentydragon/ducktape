@@ -3,6 +3,7 @@ import EsmSplit.CoreJS.EvaluatorFrame
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedCells
 import EsmSplit.CoreJS.RecordOrigin
+import EsmSplit.CoreJS.StringInitializer
 
 /-! After a schedule check fails, prove selected own reads against the two
 actual linked prefixes. The replacements exist only in the scheduling proof.
@@ -29,7 +30,7 @@ def nestedReads : Expr → Bool
 
 private inductive Shape where
   | number (value : Float)
-  | text (value : String)
+  | text (value : JSString)
   /-- Primitive fields and nested records of a record literal, keyed by name. -/
   | fields (fields : List (String × Expr))
 
@@ -61,6 +62,7 @@ private theorem Shape.transport {s t : State w} {shape : Shape} (h : shape.Holds
 
 private structure Facts where
   live : Addr → Bool
+  immutable : Addr → Bool
   entries : List (Addr × Shape) := []
 
 private structure Holds (p : Facts) (s : State w) : Prop where
@@ -199,7 +201,7 @@ private def key? (p : Facts) (env : Env) : (e : Expr) → Option (Key p env e)
   | .str (.text k) => some ⟨k, fun _ _ _ => rfl⟩
   | .var x => do
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
-    let ⟨.text k, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+    let ⟨.text (.text k), ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
     return ⟨k, by
         intro w n s h
         obtain ⟨v, mutable, cell, equals⟩ := h.entry c _ (lookup_mem fact)
@@ -461,8 +463,39 @@ private def Numeric.step (a : Numeric p env e) : ExprStep p env e :=
         ⟨Extends.refl _, fun _ h => by
           cases h; rfl⟩⟩
 
+/-- Substitute only immutable string cells established by this linked prefix. -/
+private def stringKey? (p : Facts) (env : Env) (x : Name) : Option (Key p env (.var x)) := do
+  let c ← env.vars.lookup x
+  guard (p.immutable c)
+  key? p env (.var x)
+
+private def stringStep? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e) := do
+  let known := fun x => (stringKey? p env x).map (fun k => JSString.text k.text)
+  let a ← stringInitializer? known e
+  match depthEq : a.depth with
+  | 0 => none
+  | depth + 1 =>
+    let replacement := paddedString depth a.text
+    have run {w} (n : Nat) (s : State w) (hs : Holds p s) :=
+      a.run env s (fun x v hv => by
+        obtain ⟨k, _, rfl⟩ := Option.map_eq_some_iff.mp hv
+        exact k.run 0 s hs) n
+    return ⟨replacement, some (.text a.text), by
+        intro w n s hs
+        rw [run n s hs, depthEq, evalExpr_paddedString],
+      by
+        intro w n s t v hs ok
+        rw [run n s hs] at ok
+        split at ok
+        · cases ok
+          exact ⟨Extends.refl _, fun sh h => by cases h; rfl⟩
+        · contradiction⟩
+
 private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e) := do
   match he : e with
+  | .binary .add .. | .unary .toString _ =>
+    if let some str := stringStep? p env e then return str
+    return (← numeric? p env e).step
   | .num _ | .binary .. =>
     return (← numeric? p env e).step
   | .str (.text text) =>
@@ -746,7 +779,7 @@ def prepareExact (recordPivots : Std.HashSet Nat) (ready : State World.probe)
     (result : List LinkedUnit) × PLift (∀ w display n,
       runUnits n units (LinkedBehavior.linkState w display ready) =
         runUnits n result (LinkedBehavior.linkState w display ready)) :=
-  let p : Facts := ⟨fun c => (ready.cellAt c).isSome, []⟩
+  let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), []⟩
   let ⟨result, ⟨proof⟩⟩ := normalize limit recordPivots p units
   ⟨result, ⟨fun w display n => proof n _ ⟨fun _ h => h, by simp [p]⟩⟩⟩
 
