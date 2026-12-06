@@ -56,6 +56,7 @@ class CoreJSRun(TypedDict):
     evaluated: dict[str, list[int]]
     output: list[str]
     registrations: list[dict[str, str]]
+    imports: list[str]
     randomConsumed: int
 
 
@@ -465,6 +466,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             || window.EXCALIDRAW_EXPORT_SOURCE !== undefined
             || [typeof require, typeof DO_NOT_EXPORT_CRC, typeof Buffer, typeof define, typeof exports,
                 typeof module, typeof global].some(t => t !== "undefined")
+            || Object.getOwnPropertyDescriptor(String.prototype, Symbol.split) !== undefined
             || new Uint8Array(new Uint32Array([1]).buffer)[0] !== 1) {
             throw new Error("CoreJS deployment assumptions differ before editor initialization");
         }
@@ -525,6 +527,18 @@ async def test_operations_split_editor(
     source_model = check_corejs_startup(original_run, original_startup, "original")
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
     assert source_model["output"] == emitted_model["output"]
+    assert source_model["imports"] == emitted_model["imports"]
+    # The pinned editor selects one sibling module for each file-system operation.
+    # Also verify that Chromium fetched exactly the selected alternatives on each side.
+    families = ("file-open-", "directory-open-", "file-save-")
+    candidates = {path.name for path in editor_source.parent.glob("*.js") if path.name.startswith(families)}
+    assert len(candidates) == 6
+    selected = {specifier for specifier in source_model["imports"] if specifier.removeprefix("./") in candidates}
+    assert len(selected) == 3
+    for observation in (original, split):
+        fetched_urls = observation["fetched"]
+        assert isinstance(fetched_urls, list)
+        assert selected == {f"./{name}" for name in candidates if f"{origin}/{name}" in fetched_urls}
     for move in moves:
         source = move["source"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))

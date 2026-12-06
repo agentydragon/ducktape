@@ -102,6 +102,7 @@ structure PageState where
   events : Events := {}
   memory : TypedArrays.Memory := { littleEndian := true }
   randomConsumed : Nat := 0
+  imports : Array String := #[]
   /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
   proxies : Array (WVal × WVal) := #[]
   /-- Outstanding primitive requests, including reentry through getters. -/
@@ -173,6 +174,10 @@ private def stringSlice (text : JSString) (args : List Primitive) : Except Abort
 private def deploymentCall (deployment : Deployment) (fn : String) (self : Primitive)
     (args : List Primitive) (s : PageState) : HostResult × PageState :=
   match fn, self, args with
+  | "import()", _, [.str specifier] =>
+    match specifier.toString? with
+    | some target => (.ret .undef, {s with imports := s.imports.push target})
+    | none => (.unknown "ill-formed dynamic import specifier", s)
   | "Math.random", _, [] =>
     match deployment.random[s.randomConsumed]? with
     | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1})
@@ -217,13 +222,13 @@ def page (origin : String) (deployment : Deployment) : World where
     if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
     match msg with
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
-    -- The pinned HTML installs this unique root before importing the module graph.
-    -- DOM operations that could remove or rename it require a world transition.
     | .host "RegExp.prototype.test" self@(.handle _) [.prim (.str text)] false =>
       match text.toString? with
       | some input =>
         (.get self (propertyName "exec"), {s with pending := .regexExec ⟨self, input, "", ""⟩ :: s.pending})
       | none => (.unknown "unpaired surrogate in RegExp.test input", s)
+    -- The pinned HTML installs this unique root before importing the module graph.
+    -- DOM operations that could remove or rename it require a world transition.
     | .host "Document.prototype.getElementById" (.host "document") [.prim (.str key)] false =>
       if key == "root" then (.done (.host "root"), s)
       else (.unknown "document.getElementById queries another element", s)
@@ -260,7 +265,7 @@ def page (origin : String) (deployment : Deployment) : World where
           (.get r.receiver (propertyName "lastIndex"), {s with pending := .regexIndex r :: rest})
         else (.unknown "RegExp.test with a replaced exec", s)
       | .regexIndex r :: rest =>
-        if v matches .prim (.num 0) then
+        if (match v with | .prim (.num n) => n == 0 | _ => false) then
           (.prim (.regExpGet .source) [r.receiver], {s with pending := .regexSource r :: rest})
         else (.unknown "RegExp.test with a nonzero or nonnumeric lastIndex", s)
       | .regexSource r :: rest =>

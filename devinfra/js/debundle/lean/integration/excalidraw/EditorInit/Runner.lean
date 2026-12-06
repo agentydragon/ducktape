@@ -46,6 +46,7 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
     let (name, ordinal) ← location unit
     evaluated := evaluated.insert name ((evaluated.getD name #[]).push ordinal)
   return Json.mkObj (ending ++ [("units", Lean.toJson count), ("output", Lean.toJson s.out),
+    ("imports", Lean.toJson s.world.state.imports),
     ("registrations", Lean.toJson s.world.state.events.calls),
     ("randomConsumed", Lean.toJson s.world.state.randomConsumed),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
