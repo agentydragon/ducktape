@@ -22,25 +22,20 @@ let
         type = lib.types.str;
         description = "Display name shown in the OpenCode model picker.";
       };
-      reasoning = lib.mkOption {
-        type = lib.types.bool;
-        description = "Whether this model exposes a thinking/reasoning channel.";
-      };
-      tool_call = lib.mkOption {
-        type = lib.types.bool;
-        description = "Whether this model supports OpenCode tool calling.";
-      };
-      interleaved = lib.mkOption {
-        type = lib.types.nullOr (
-          lib.types.submodule {
-            options.field = lib.mkOption {
-              type = lib.types.str;
-              description = "Response field carrying interleaved reasoning content.";
+      capabilities = lib.mkOption {
+        type = lib.types.submodule {
+          options = {
+            tools = lib.mkOption {
+              type = lib.types.bool;
+              description = "Whether this model supports tool calling.";
             };
-          }
-        );
-        default = null;
-        description = "Interleaved-reasoning wiring, for models that stream a separate reasoning field.";
+            reasoning.supported = lib.mkOption {
+              type = lib.types.bool;
+              description = "Whether this model exposes reasoning.";
+            };
+          };
+        };
+        description = "Model capabilities exposed to OpenCode.";
       };
       limit = lib.mkOption {
         type = lib.types.submodule {
@@ -62,7 +57,7 @@ let
 
   opencodeProviderType = lib.types.submodule {
     options = {
-      npm = lib.mkOption {
+      package = lib.mkOption {
         type = lib.types.str;
         description = "npm package implementing this provider's AI SDK adapter.";
       };
@@ -70,7 +65,7 @@ let
         type = lib.types.str;
         description = "Display name shown in the OpenCode provider picker.";
       };
-      options = lib.mkOption {
+      settings = lib.mkOption {
         type = lib.types.submodule {
           options =
             (lib.genAttrs [ "timeout" "headerTimeout" "chunkTimeout" ] (
@@ -98,7 +93,7 @@ let
     };
   };
 
-  # Drop attrset values assigned `null` (e.g. an unset `interleaved`) so they
+  # Drop attrset values assigned `null` (e.g. an unset timeout) so they
   # never render as a literal `"key": null` in opencode.json.
   stripNulls =
     value:
@@ -111,11 +106,11 @@ let
 
   opencodeConfig = stripNulls {
     "$schema" = "https://opencode.ai/config.json";
-    mcp = lib.mapAttrs (name: server: {
+    mcp.servers = lib.mapAttrs (name: server: {
       type = "remote";
       inherit (server) url;
     }) mcpServers;
-    provider = cfg.providers;
+    inherit (cfg) providers;
   };
 in
 {
