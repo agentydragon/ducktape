@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -21,7 +22,7 @@ type gitWorktree struct {
 }
 
 type gitBranch struct {
-	ref, tip string
+	ref, tip, symbolicTarget string
 }
 
 type gitSnapshot struct {
@@ -143,7 +144,9 @@ func (r gitRepository) branches(ctx context.Context) ([]gitBranch, error) {
 }
 
 func (r gitRepository) refs(ctx context.Context, prefix ...string) ([]gitBranch, error) {
-	cmd := gitCommand(ctx, r.path, append([]string{"for-each-ref", "--sort=refname", "--format=%(refname)%00%(objectname)"}, prefix...)...)
+	cmd := gitCommand(ctx, r.path, append([]string{
+		"for-each-ref", "--sort=refname", "--format=%(refname)%00%(objectname)%00%(symref)",
+	}, prefix...)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
@@ -162,11 +165,12 @@ func (r gitRepository) refs(ctx context.Context, prefix ...string) ([]gitBranch,
 	}
 	var branches []gitBranch
 	for line := range strings.SplitSeq(string(output[:len(output)-1]), "\n") {
-		ref, tip, ok := strings.Cut(line, "\x00")
-		if !ok || ref == "" || tip == "" || strings.Contains(tip, "\x00") {
+		ref, rest, _ := strings.Cut(line, "\x00")
+		tip, target, ok := strings.Cut(rest, "\x00")
+		if !ok || ref == "" || tip == "" || strings.Contains(target, "\x00") {
 			return nil, fmt.Errorf("git for-each-ref returned a malformed record: %q", line)
 		}
-		branches = append(branches, gitBranch{ref: ref, tip: tip})
+		branches = append(branches, gitBranch{ref: ref, tip: tip, symbolicTarget: target})
 	}
 	return branches, nil
 }
@@ -467,13 +471,12 @@ func (r gitRepository) removeBranch(ctx context.Context, branch gitBranch) error
 			return gitSkip(fmt.Sprintf("branch is checked out at %q", tree.path))
 		}
 	}
-	tip, err := r.read(ctx, "rev-parse", "--verify", branch.ref)
-	if err != nil || strings.TrimSpace(tip) != branch.tip {
-		return gitSkip("branch tip changed since inspection")
+	refs, err := r.refs(ctx, branch.ref)
+	if err != nil || branch.symbolicTarget != "" || !slices.Contains(refs, branch) {
+		return gitSkip("branch ref or tip changed since inspection")
 	}
-	// The expected old object ID makes a concurrent tip update fail instead
-	// of deleting the new work. Git has no single operation that also locks
-	// worktree checkout state, so the repo must be idle during cleanup.
+	// The expected old object ID rejects concurrent tip changes. Git does not
+	// guard the ref kind or worktree checkouts here, so cleanup requires an idle repo.
 	if err := r.change(ctx, "update-ref", "--no-deref", "-d", branch.ref, branch.tip); err != nil {
 		return err
 	}

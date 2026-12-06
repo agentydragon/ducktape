@@ -26,10 +26,11 @@ if [ "$3" = "for-each-ref" ]; then
 fi
 `)
 	for name, output := range map[string]string{
-		"empty record":    `\n`,
-		"missing tip":     `refs/heads/topic\0000\n`,
-		"extra field":     `refs/heads/topic\0000123\0000extra\n`,
-		"missing newline": `refs/heads/topic\0000123`,
+		"empty record":         `\n`,
+		"missing tip":          `refs/heads/topic\0000\0000\n`,
+		"missing target field": `refs/heads/topic\0000123\n`,
+		"extra field":          `refs/heads/topic\0000123\0000\0000extra\n`,
+		"missing newline":      `refs/heads/topic\0000123\0000`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("GC_FAKE_REFS", output)
@@ -48,7 +49,7 @@ func TestGitDoesNotDeleteBranchThatMovedAfterInspection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	branch := gitBranch{"refs/heads/changes", repo.mainTip}
+	branch := gitBranch{ref: "refs/heads/changes", tip: repo.mainTip}
 	finding := findLandedGitItem(t.Context(), repo, gitTarget{branch: branch}, nil)
 	if finding.verdict != candidate {
 		t.Fatalf("unexpected finding: %+v", finding)
@@ -61,6 +62,73 @@ func TestGitDoesNotDeleteBranchThatMovedAfterInspection(t *testing.T) {
 	}
 	if actual := fixtureGit(t, path, "rev-parse", branch.ref); actual != newTip {
 		t.Fatalf("new tip lost: got %s want %s", actual, newTip)
+	}
+}
+
+func TestGitDoesNotDeleteBranchThatBecameSymbolicAfterInspection(t *testing.T) {
+	root := createGitRepository(t)
+	fixtureGit(t, root, "branch", "changes")
+	repo, err := openGitRepository(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := gitBranch{ref: "refs/heads/changes", tip: repo.mainTip}
+	const target = "refs/heads/devel"
+	fixtureGit(t, root, "symbolic-ref", branch.ref, target)
+
+	var skipped gitSkip
+	if err := repo.removeBranch(t.Context(), branch); !errors.As(err, &skipped) {
+		t.Fatalf("expected skip when the same tip becomes symbolic, got %v", err)
+	}
+	if got := fixtureGit(t, root, "symbolic-ref", "--no-recurse", branch.ref); got != target {
+		t.Errorf("branch target after cleanup = %q, want %q", got, target)
+	}
+}
+
+func TestBranchCleanupPreservesSymbolicCheckout(t *testing.T) {
+	for _, tc := range []struct {
+		name, command string
+		linked        bool
+	}{
+		{name: "main checkout", command: "all"},
+		{name: "linked checkout", command: "branches", linked: true},
+		{name: "locked linked checkout", command: "all", linked: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := createGitRepository(t)
+			checkout, target := root, "refs/heads/devel"
+			if tc.linked {
+				checkout = fixtureWorktree(t, root, "linked-target")
+				target = "refs/heads/linked-target"
+				if tc.command == "all" {
+					fixtureGit(t, root, "worktree", "lock", checkout)
+				}
+			}
+			const alias = "refs/heads/checkout-alias"
+			fixtureGit(t, root, "symbolic-ref", alias, target)
+			fixtureGit(t, checkout, "symbolic-ref", "HEAD", alias)
+			want := fixtureGit(t, checkout, "rev-parse", "--verify", "HEAD")
+			fixtureGit(t, root, "branch", "ordinary-landed")
+			fixtureGit(t, root, "branch", "alias-target")
+			fixtureGit(t, root, "symbolic-ref", "refs/heads/unused-alias", "refs/heads/alias-target")
+
+			outputRoot := canonicalTemp(t)
+			runWorkspaceGC(t, t.Context(), outputRoot, tc.command, "--repo", root, "--no-prs", "--prune",
+				"--bazel-output-user-root", outputRoot)
+
+			if got := fixtureGit(t, checkout, "rev-parse", "--verify", "HEAD"); got != want {
+				t.Errorf("checkout HEAD after cleanup = %q, want %q", got, want)
+			}
+			if got := fixtureGit(t, root, "symbolic-ref", "--no-recurse", alias); got != target {
+				t.Errorf("checkout alias after cleanup = %q, want %q", got, target)
+			}
+			if got := fixtureGit(t, root, "rev-parse", "--verify", "refs/heads/unused-alias"); got != want {
+				t.Errorf("unchecked-out alias stopped resolving: %q, want %q", got, want)
+			}
+			if got := fixtureGit(t, root, "for-each-ref", "refs/heads/ordinary-landed"); got != "" {
+				t.Errorf("ordinary landed branch was retained: %s", got)
+			}
+		})
 	}
 }
 
@@ -78,7 +146,7 @@ func TestGitProofOfLandedWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	branch := gitBranch{"refs/heads/squashed", tip}
+	branch := gitBranch{ref: "refs/heads/squashed", tip: tip}
 	closed := []pullRequest{{Number: 1, State: "CLOSED", Head: tip, Base: "devel"}}
 	if finding := findLandedGitItem(t.Context(), repo, gitTarget{branch: branch}, closed); finding.verdict != review {
 		t.Fatalf("closed PR with unique work should require review: %+v", finding)
@@ -138,7 +206,7 @@ func TestGitLandedPatchesPreserveWhitespace(t *testing.T) {
 			if repo.sameTreeAfterMerge(t.Context(), tip) {
 				t.Fatal("the fixture must exercise the patch-equivalence fallback")
 			}
-			branch := gitBranch{"refs/heads/feature", tip}
+			branch := gitBranch{ref: "refs/heads/feature", tip: tip}
 			if found := findLandedGitItem(t.Context(), repo, gitTarget{branch: branch}, nil); found.verdict != tt.want {
 				t.Fatalf("got %+v, want %s", found, tt.want)
 			}
@@ -834,8 +902,8 @@ fi
 		defer close(done)
 		defer close(events)
 		runGitPipeline(ctx, repo, true, trees,
-			[]gitBranch{{"refs/heads/one", first}, {"refs/heads/two", second}},
-			nil, inspections, nil, events)
+			[]gitBranch{{ref: "refs/heads/one", tip: first}, {ref: "refs/heads/two", tip: second}},
+			nil, nil, inspections, nil, events)
 	}()
 	defer func() {
 		cancel()

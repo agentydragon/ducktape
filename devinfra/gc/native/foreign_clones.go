@@ -334,7 +334,7 @@ func inspectForeignClone(ctx context.Context, source gitRepository, clone cloneS
 		} else if finding.verdict == candidate {
 			// A missing checkout still has a registered tip. It can hold
 			// detached work found nowhere else in the clone.
-			finding = classifyGitItem(ctx, clone.repo, gitTarget{branch: gitBranch{member.ref, member.tip}}, prs[member.ref], nil)
+			finding = classifyGitItem(ctx, clone.repo, gitTarget{branch: gitBranch{ref: member.ref, tip: member.tip}}, prs[member.ref], nil)
 		}
 		if finding.verdict != candidate {
 			return finding.verdict, fmt.Sprintf("%q: %s", member.path, finding.reason)
@@ -431,7 +431,7 @@ func (r gitRepository) provesCloneBranch(ctx context.Context, branch gitBranch) 
 		return false, fmt.Errorf("cannot inspect source ref: %w", err)
 	}
 	for _, ref := range refs {
-		if ref == branch {
+		if ref.ref == branch.ref && ref.tip == branch.tip {
 			return true, nil
 		}
 	}
