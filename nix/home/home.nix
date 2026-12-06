@@ -255,10 +255,7 @@ in
 
   programs.git = {
     enable = true;
-    package = (pkgs.git.override { withLibsecret = true; }).overrideAttrs {
-      doCheck = false;
-      doInstallCheck = false;
-    };
+    package = pkgs.git.override { withLibsecret = true; };
     lfs.enable = true;
 
     ignores = [

@@ -23,6 +23,7 @@ python3Packages.buildPythonPackage rec {
     truststore
   ];
 
+  # The published wheel contains no test suite.
   doCheck = false;
 
   pythonImportsCheck = [ "httpx2" ];

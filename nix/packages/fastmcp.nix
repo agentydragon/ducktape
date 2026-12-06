@@ -62,6 +62,7 @@ let
         uncalled-for
       ];
 
+    # The published wheel contains no test suite.
     doCheck = false;
 
     pythonImportsCheck = [
@@ -90,6 +91,7 @@ let
 
     dependencies = [ fastmcp-slim ];
 
+    # The published wheel contains no test suite.
     doCheck = false;
 
     pythonImportsCheck = [ "fastmcp" ];

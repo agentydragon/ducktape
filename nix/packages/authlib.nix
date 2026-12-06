@@ -21,6 +21,7 @@ python3Packages.buildPythonPackage {
     joserfc
   ];
 
+  # The published source archive contains no test suite.
   doCheck = false;
 
   pythonImportsCheck = [ "authlib" ];

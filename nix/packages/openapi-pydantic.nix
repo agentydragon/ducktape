@@ -15,6 +15,7 @@ python3Packages.buildPythonPackage rec {
 
   dependencies = [ python3Packages.pydantic ];
 
+  # The published wheel contains no test suite.
   doCheck = false;
   pythonImportsCheck = [ "openapi_pydantic" ];
 
