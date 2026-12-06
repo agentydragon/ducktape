@@ -26,6 +26,26 @@ private theorem reachFrame_logLine {r R cells A} (line : List String) :
         | obj ho hm => exact hs.closed _ _ hn (.obj ho hm)
         | cell hc hm => exact hs.closed _ _ hn (.cell hc hm)⟩
 
+private theorem reachFrame_constructEmptyWeakMap {r R cells A} (away : Away r R A)
+    (root : A (.obj (collectionProto .weakMap))) (iteratorRoot : A (.obj arrayIteratorProto))
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (iterable : Val) (safe : SafeVal A iterable) :
+    ReachFrame G r R cells A (SafeVal A) (constructEmptyWeakMap iterable : M W Val) := by
+  unfold constructEmptyWeakMap
+  refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => ?_
+  · unfold checkEmptyWeakMapInput
+    split
+    · exact reachFrame_pure r R cells A _ trivial
+    · apply (reachFrame_getObj away root).bind
+      intro prototype _
+      split
+      · exact (reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe).bind fun _ _ =>
+          reachFrame_pure r R cells A _ trivial
+      · exact reachFrame_unknown r R cells A _ _
+  · refine (reachFrame_alloc _ (by simpa [collectionObject, Obj.nodes] using root) objects).bind ?_
+    intro address found
+    exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
+
 theorem reachFrame_prim_log {r R cells A} (call : Call W) (args : List Val) :
     ReachFrame G r R cells A (SafeVal A) (prim call .log args) := by
   simp only [prim]
@@ -500,6 +520,8 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
       reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
   | constructPrimitiveMap =>
     exact reachFrame_constructPrimitiveMap away (collectionRoot .map) iteratorRoot objects _ (safe_arg safe 0)
+  | constructEmptyWeakMap =>
+    exact reachFrame_constructEmptyWeakMap away (collectionRoot .weakMap) iteratorRoot objects _ (safe_arg safe 0)
   | mapGet =>
     unfold prim mapGet
     apply (reachFrame_readPrimitiveMap away _ (safe_arg safe 0)).bind

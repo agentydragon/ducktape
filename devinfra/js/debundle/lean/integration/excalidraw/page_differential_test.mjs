@@ -206,6 +206,22 @@ const apply = run(
 );
 assertNormalObservations(apply, ["L01:AB"]);
 
+const emptyWeakMap = run(
+  "empty-weak-map",
+  `
+  const empty = new WeakMap([]);
+  const baseline = new WeakMap();
+  if (empty !== baseline && Object.getPrototypeOf(empty) === Object.getPrototypeOf(baseline)) {
+    window.addEventListener("empty weak map", () => {});
+  }
+`
+);
+assertNormalObservations(emptyWeakMap, ["empty weak map"]);
+
+const { modeled: populatedWeakMap } = runModel("weak-map-object-entries", `new WeakMap([[{}, 1]]);`);
+assert.equal(populatedWeakMap.end, "unknown", JSON.stringify(populatedWeakMap));
+assert.match(populatedWeakMap.reason, /requires an empty Array iterable/);
+
 const maps = run(
   "primitive-maps",
   `

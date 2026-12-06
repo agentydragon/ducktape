@@ -2281,6 +2281,19 @@ def mapGet (receiver key : Val) : M W Val := do
     | some (_, value) => value.val
     | none => .undef
 
+def checkEmptyWeakMapInput (iterable : Val) : M W Unit :=
+  if isNullish iterable then pure ()
+  else do
+    let prototype ← getObj (collectionProto .weakMap)
+    if prototype.props.lookup (.str "set") matches some (.data (.host "WeakMap.prototype.set") ..) then
+      discard (readDenseArray Val.primitive? 0 "WeakMap requires an empty Array iterable" iterable)
+    else
+      unknown "WeakMap constructor requires the intrinsic WeakMap.prototype.set"
+
+def constructEmptyWeakMap (iterable : Val) : M W Val := do
+  checkEmptyWeakMapInput iterable
+  .obj <$> alloc (collectionObject .weakMap)
+
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
@@ -2350,6 +2363,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .setHas => setHas (arg 0) (arg 1)
   | .setSize => setSize (arg 0)
   | .constructPrimitiveMap => constructPrimitiveMap (arg 0)
+  | .constructEmptyWeakMap => constructEmptyWeakMap (arg 0)
   | .mapGet => mapGet (arg 0) (arg 1)
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.

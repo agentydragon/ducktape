@@ -332,6 +332,8 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "intrinsic.Object.assign" _ (dst@(.handle _) :: sources) false => copySources dst s sources
     -- The deployment checks String.prototype has no own Symbol.split before entry.
     -- The evaluator stops on writes it cannot model to the opaque String.prototype.
+    | .host "%WeakMap%" (.host "%WeakMap%") args true =>
+      (.prim .constructEmptyWeakMap [args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
     | .host "%Map%" (.host "%Map%") args true =>
       (.prim .constructPrimitiveMap [args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
     | .host "Map.prototype.get" receiver args false =>

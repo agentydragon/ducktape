@@ -189,6 +189,7 @@ inductive Prim where
   | setHas
   | setSize
   | constructPrimitiveMap
+  | constructEmptyWeakMap
   | mapGet
   | checkArrayFrom
   | templateIterable
