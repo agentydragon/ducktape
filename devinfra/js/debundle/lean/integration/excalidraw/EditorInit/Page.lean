@@ -262,12 +262,19 @@ def page (origin : String) (deployment : Deployment) : World where
     | some (result, memory) => some (result, {s with memory})
     | none =>
       ((Dom.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
-        (Channels.setHandler s.channels owner key none).map fun (result, channels) => (result, {s with channels})
-  hostSetHandle := fun owner key handle callable s => do
-    let (result, channels) ← Channels.setHandler s.channels owner key (some handle)
-    if callable then return (result, {s with channels})
-    return (.unknown "MessagePort.onmessage needs a callable object", s)
-  hostGetValue := fun owner key s => (Channels.getHandler s.channels owner key).map (·, s)
+        match Channels.setHandler s.channels owner key none with
+        | some (result, channels) => some (result, {s with channels})
+        | none => (Dom.setExpandoPrimitive deployment s.dom owner key value).map fun (result, dom) =>
+          (result, {s with dom})
+  hostSetHandle := fun owner key handle callable s =>
+    match Channels.setHandler s.channels owner key (some handle) with
+    | some (result, channels) =>
+      if callable then some (result, {s with channels})
+      else some (.unknown "MessagePort.onmessage needs a callable object", s)
+    | none => (Dom.setExpandoHandle deployment s.dom owner key handle).map fun (result, dom) =>
+        (result, {s with dom})
+  hostGetValue := fun owner key s =>
+    ((Channels.getHandler s.channels owner key).orElse fun _ => Dom.getExpando deployment s.dom owner key).map (·, s)
   globalTypeof := fun n s =>
     if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
     else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global", "setImmediate"].contains n then

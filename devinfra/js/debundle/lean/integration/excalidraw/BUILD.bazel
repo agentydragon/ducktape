@@ -430,6 +430,20 @@ py_test(
 )
 
 py_test(
+    name = "pinned_react_root_expando_browser_test",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_pinned_react_root_expandos",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA,
+    env = _EXCALIDRAW_BROWSER_ENV,
+    main = _EXCALIDRAW_BROWSER_PY,
+    tags = ["manual"],
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
     name = "excalidraw_operations_split_browser_smoke",
     size = "medium",
     srcs = [_EXCALIDRAW_BROWSER_PY],
@@ -566,7 +580,10 @@ lean_library(
 lean_library(
     name = "editor_init_dom",
     srcs = ["EditorInit/Dom.lean"],
-    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+    deps = [
+        ":editor_init_deployment",
+        "//devinfra/js/debundle/lean:corejs_value",
+    ],
 )
 
 lean_library(
@@ -617,5 +634,12 @@ js_test(
     name = "page_differential_test",
     data = [":editor_init_runner"],
     entry_point = "page_differential_test.mjs",
+    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
+)
+
+js_test(
+    name = "react_expando_differential_test",
+    data = [":editor_init_runner"],
+    entry_point = "react_expando_differential_test.mjs",
     env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
 )
