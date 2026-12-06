@@ -1089,13 +1089,11 @@ private theorem reachFrame_fromPropertyDescriptor {r R cells A}
   cases found with
   | none => exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
   | some p =>
-    have name : ReachFrame G r R cells A (SafeVal A)
-        (match p with
-        | .named key .. => do pure (Val.str ((← getState).display.render key))
-        | _ => pure Val.undef : M W Val) := by
+    have name : ReachFrame G r R cells A (SafeVal A) (p.descriptorDisplay : M W Val) := by
       cases p <;> first
       | exact reachFrame_displayName _
       | exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+    unfold fromPropertyDescriptor
     apply name.bind
     intro shown shownSafe
     exact (reachFrame_alloc _ (descriptorObject_safe root p (safe p rfl) shown shownSafe) objects).bind
