@@ -141,6 +141,10 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 	} else {
 		entry, err = s.appendServiceMessage(ctx, request)
 	}
+	if errors.Is(err, store.ErrNotFound) || status.Code(err) == codes.NotFound {
+		// Use one message for missing Sessions and stale recipient placements.
+		return nil, status.Error(codes.NotFound, "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Sandbox")
+	}
 	if err != nil {
 		return nil, apiError(err)
 	}
