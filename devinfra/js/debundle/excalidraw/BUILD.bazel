@@ -1,8 +1,8 @@
 load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placements")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -229,12 +229,12 @@ sh_test(
         "$(rlocationpath :spec_placements.outcomes.json)",
     ],
     data = [
+        "spec/config_template.yaml",
+        ":config.yaml",
         ":inputs",
         ":spec",
-        ":config.yaml",
         ":spec_placements",
         ":spec_placements.outcomes.json",
-        "spec/config_template.yaml",
         ":spec_placements_oracle",
         "//devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner",
     ],
