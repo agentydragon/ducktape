@@ -864,6 +864,12 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "linked_pivot_check_test",
+    src = "LinkedPivotCheckTest.lean",
+    deps = [":corejs_linked_pivot_check"],
+)
+
 lean_library(
     name = "corejs_invocation_frame",
     srcs = ["EsmSplit/CoreJS/InvocationFrame.lean"],

@@ -133,7 +133,7 @@ test("refuse to initialize a binding that an earlier effect reads in its TDZ", (
   rejectMove(
     '!(function () { try { console.log(table.length); } catch (error) { console.log("before table"); } })(); const table = [1, 2]; export { table };',
     [1],
-    /unit 0 has access to the moved region of unit 1/
+    /unit 0 has access to the moved region of unit 1; unit 1 would move ahead of unit 0/
   );
 });
 
