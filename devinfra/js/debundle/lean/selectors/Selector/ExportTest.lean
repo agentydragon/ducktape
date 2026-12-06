@@ -50,13 +50,16 @@ def main : IO Unit := do
     ("outcome", Json.mkObj [
       ("kind", .str "resolved"), ("body_index", Lean.toJson (4 : Nat)),
       ("binding", .str "minified"),
-      ("resolved_by", Json.mkObj [("by", .str "own_selector")])])]
+      ("resolved_by", Json.mkObj [("by", .str "own_selector")])]),
+    ("severity", .str "ok")]
   let expected := Json.mkObj [
     ("placement", expectedPlacement),
     ("outcomes", Json.mkObj [
       ("counts", Json.mkObj [("resolved", Lean.toJson (1 : Nat))]),
       ("outcomes", .arr #[expectedOutcome])])]
   check (output.toJson == expected) "export JSON differs from the Rust resolver report shape"
+  check (output.outcomes.toRowsJson == .arr #[expectedOutcome])
+    "outcome rows differ from the Rust --outcomes-out array shape"
 
   let ambiguousEntity : Selector.Resolution.Entity := {
     exports := #["Ambiguous"]
@@ -106,6 +109,25 @@ def main : IO Unit := do
   let diagnosticJson := diagnosticReport.toJson.compress
   check (diagnosticJson.contains "nearest_unclaimed" && diagnosticJson.contains "differentiators" &&
     diagnosticJson.contains "string_literal") "selector diagnostic payloads did not survive JSON export"
+  let diagnosticRows := (diagnosticReport.toRowsJson.getArr?).toOption.getD #[]
+  check (diagnosticRows.all fun row =>
+    (row.getObjValAs? String "severity").toOption == some "error" &&
+      !(row.getObjVal? "target_binding").isOk)
+    "Rust outcome rows must include severity and omit absent target bindings"
+  let anonymousReport : OutcomeReport := { outcomes := #[{
+    chunk := "editor"
+    logicalModule := "packages/demo"
+    entity := .anonymousStatement 2
+    selectorKind := .anonymousStatement
+    targetBinding := none
+    selectorPreview := none
+    outcome := .resolved 8 none #[]
+  }] }
+  let anonymousRows := (anonymousReport.toRowsJson.getArr?).toOption.getD #[]
+  let anonymousRow := anonymousRows[0]!
+  check (!(anonymousRow.getObjVal? "target_binding").isOk &&
+    !(anonymousRow.getObjVal? "selector_preview").isOk)
+    "Rust outcome rows must omit absent selector identity fields"
   let canonical ← pure <| buildPlacement "editor" "0123456789abcdef" #["packages/demo"]
     owners source #[ambiguousEntity] #[ambiguousInfo] #[ambiguousResult]
   let rejectedCanonical := match canonical with

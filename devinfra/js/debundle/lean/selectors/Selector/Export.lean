@@ -224,16 +224,18 @@ private def outcomeJson : OutcomeValue → Json
       ("kind", .str "invalid"),
       ("error", Json.mkObj <| [("message", .str diagnostic.message)] ++ causeFields)]
 
-private def optionalStringJson : Option String → Json
-  | none => .null
-  | some value => .str value
+private def outcomeSeverity : OutcomeValue → String
+  | .resolved .. => "ok"
+  | .noMatch .. | .unsatisfiable .. | .ambiguous .. | .conflict .. |
+    .tooBroad .. | .duplicateClaim .. | .invalid .. => "error"
 
-private def outcomeRowJson (row : OutcomeRow) : Json := Json.mkObj [
-  ("chunk", .str row.chunk),
-  ("placement", placementIdentityJson row),
-  ("target_binding", optionalStringJson row.targetBinding),
-  ("selector_preview", optionalStringJson row.selectorPreview),
-  ("outcome", outcomeJson row.outcome)]
+private def outcomeRowJson (row : OutcomeRow) : Json := Json.mkObj <|
+  [
+    ("chunk", .str row.chunk),
+    ("placement", placementIdentityJson row)] ++
+  row.targetBinding.toList.map (fun value => ("target_binding", .str value)) ++
+  row.selectorPreview.toList.map (fun value => ("selector_preview", .str value)) ++
+  [("outcome", outcomeJson row.outcome), ("severity", .str (outcomeSeverity row.outcome))]
 
 private def outcomeKind : OutcomeValue → String
   | .resolved .. => "resolved"
@@ -253,19 +255,31 @@ private def outcomeIdentity (row : OutcomeRow) :
     targetBinding := row.targetBinding
     selectorPreview := row.selectorPreview }
 
+private def orderedOutcomes (report : OutcomeReport) : Array OutcomeRow :=
+  report.outcomes.toList.mergeSort (fun left right =>
+    compare (outcomeIdentity left) (outcomeIdentity right) == .lt) |>.toArray
+
+/-- The sorted JSON array written by Rust `resolve-placement --outcomes-out`.
+Optional selector identity fields are omitted, and each row includes severity. -/
+def OutcomeReport.toRowsJson (report : OutcomeReport) : Json :=
+  .arr ((orderedOutcomes report).map outcomeRowJson)
+
 def OutcomeReport.toJson (report : OutcomeReport) : Json := Id.run do
-  let ordered := report.outcomes.toList.mergeSort (fun left right =>
-    compare (outcomeIdentity left) (outcomeIdentity right) == .lt)
+  let ordered := orderedOutcomes report
   let mut counts : Std.HashMap String Nat := {}
   for row in ordered do counts := counts.insert (outcomeKind row.outcome) (counts.getD (outcomeKind row.outcome) 0 + 1)
   let countRows := counts.toList.mergeSort (fun left right => left.1 < right.1)
   return Json.mkObj [
     ("counts", Json.mkObj <| countRows.map fun (kind, count) => (kind, Lean.toJson count)),
-    ("outcomes", .arr <| ordered.toArray.map outcomeRowJson)]
+    ("outcomes", .arr <| ordered.map outcomeRowJson)]
 
 private def importEntryJson : ImportEntry → Json
   | .module path => Json.mkObj [("module", .str path)]
   | .chunk id => Json.mkObj [("chunk", .str id)]
+
+private def optionalStringJson : Option String → Json
+  | none => .null
+  | some value => .str value
 
 private def placementUnitJson (unit : PlacementUnit) : Json :=
   Json.mkObj <| [
