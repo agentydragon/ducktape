@@ -135,6 +135,13 @@ month: the owner and shared bot as a private-repo collaborator would be about $8
 and other usage. The organization's billing is separate from the personal plan. See
 [GitHub pricing](https://github.com/pricing) and [billable users](https://docs.github.com/en/billing/reference/github-license-users#organizations-on-github-team).
 
+On a private repo in a Free organization, GitHub does not enforce branch protection or rulesets:
+granting the bot Write access also lets it write `main` unless another control, such as a proxy,
+blocks it. The specific **Restrict who can push to matching branches** control is available for
+private organization repos on Team or Enterprise. Required reviewers and code-owner enforcement on
+private repos also need Team. See [plan features](https://docs.github.com/en/get-started/learning-about-github/githubs-plans#github-team)
+and [ruleset availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
+
 Organization roles grant repo-level access, and a protected-branch rule can further restrict which
 people, teams, or Apps can push to `main`; other writers can still work on unprotected branches.
 For a private organization repo, GitHub documents this branch restriction for Team or Enterprise.
@@ -143,6 +150,11 @@ Restricting who may push also affects who may merge PRs to that branch. See
 This is separate from a PR approval requirement, which can allow a writer to merge after review.
 The standard Write role still permits managing other people's PRs, so moving the repo alone does not
 enforce bot-authored-only PR updates.
+
+On a personal repo with Pro, a ruleset restricting `main` updates with an admin bypass can block the
+bot, but each operator merge relies on that bypass. The operator finds routine bypass undesirable.
+With an organization branch allowlist, the operator can be an allowed pusher while the bot is not;
+verify normal merge UX and required-check enforcement with the actual configuration.
 
 Before considering a transfer, inventory repo URLs, GitHub App installations, credentials, Flux,
 Terraform, Actions, webhooks, and other integrations; verify privacy, access, and protection at
