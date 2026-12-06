@@ -364,6 +364,8 @@ func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
 					permission.Create = true
 				case "forcePush":
 					permission.ForcePush = true
+				case "delete":
+					permission.Delete = true
 				default:
 					return Rule{}, errors.New("unsupported Git push operation")
 				}
