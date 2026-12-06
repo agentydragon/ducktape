@@ -22,9 +22,10 @@ The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) gives the curr
 
 ## Full-spec refusals
 
-`operations_resolved` checks every authored owner of the Lean spec
-([`excalidraw/spec`](../../../excalidraw/spec), resolved by `:spec_placements`).
-`operations_resolved_selected` checks only the bindings listed in
+`operations_resolved` loads the typed authoring config and modules from
+[`excalidraw/spec`](../../../excalidraw/spec) and resolves them in-process in
+the Operations CLI. `operations_resolved_selected` uses the same route and
+excludes owners absent from the checked-in subset. It checks only the bindings listed in
 `deployment_smoke_subset.json`. The subset leaves out each owner's unmovable
 members, such as `ORIG_ID` and `DEFAULT_ELEMENT_PROPS` in `constants` or
 `COLOR_PALETTE` in `colors`. That is why the selected view passes and the full
@@ -203,11 +204,13 @@ For the main entry, the [first renderer placement](main.md) isolates the missing
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_authored_placements
 ```
 
-The replay reads the selector resolver's placement JSON:
+This is an explicit Rust-placement/ordered-plan comparison. It reads
 `excalidraw:spec_placements` (authored ownership alone) for the full view and
 `excalidraw:selected_deployment_placements` for the historical selected subset.
-Unclaimed units stay in the entry, which keeps the original chunk filename.
-Lean's `split_diagnostic` chooses the evaluation order for both views.
+The separate `selector_resolution_oracle_test` compares Rust resolver reports
+with the in-process Lean selector output. Unclaimed units stay in the entry,
+which keeps the original chunk filename. Lean's `split_diagnostic` chooses the
+evaluation order for both views.
 
 Only `editor` and `main` have named module assignments in the Excalidraw spec.
 The shared roughjs chunk stays in its entry. The vendor swap on the roughjs

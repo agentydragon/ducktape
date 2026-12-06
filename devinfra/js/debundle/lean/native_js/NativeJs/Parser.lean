@@ -27,6 +27,7 @@ private structure ParseState where
   last : Nat := 0
   goal : Goal := {}
   identifierSpans : Bool := false
+  allowUninitializedDeclarator : String → Bool := fun _ => false
 
 private abbrev P := StateT ParseState (Except String)
 
@@ -830,6 +831,12 @@ private partial def atVariable : P Bool := do
     return !next.lineBreak && atToken next "using"
   return false
 
+-- Callers parsing a template can explicitly permit special bare declarators.
+private partial def allowedUninitializedDeclarator (state : ParseState) (id : Pattern) : Bool :=
+  match id with
+    | .identifier name => state.allowUninitializedDeclarator name.name
+    | _ => false
+
 private partial def variableDecl (forHead : Bool) (keepSpans := false) : P VariableDeclaration := do
   let kind ← varKind
   let mut declarations := #[]
@@ -841,7 +848,8 @@ private partial def variableDecl (forHead : Bool) (keepSpans := false) : P Varia
     let hasInit ← eat "="
     let init ← if hasInit then some <$> expr 2 else pure none
     if init.isNone && !forHead then
-      if [VariableKind.const, .using, .awaitUsing].contains kind || !(id matches .identifier _) then
+      if ([VariableKind.const, .using, .awaitUsing].contains kind || !(id matches .identifier _)) &&
+          !allowedUninitializedDeclarator (← get) id then
         failHere "declaration requires an initializer"
     let span ← if keepSpans then rangeFrom beginning else pure none
     declarations := declarations.push { span, id, init }
@@ -898,7 +906,8 @@ private partial def forStatement : P Stmt := do
   if let some (.variable v) := init then
     for d in v.declarations do
       if d.init.isNone &&
-        ([VariableKind.const, .using, .awaitUsing].contains v.kind || !(d.id matches .identifier _)) then
+        ([VariableKind.const, .using, .awaitUsing].contains v.kind || !(d.id matches .identifier _)) &&
+        !allowedUninitializedDeclarator (← get) d.id then
         failHere "declaration requires an initializer"
   need ";"
   let test ← if ← atText ";" then pure none else some <$> expr 1
@@ -1162,8 +1171,9 @@ private def parseModule : P (Array TopLevel) := do
   return body
 
 /-- Parse a source module. Use `resolve` before consuming the binding information. -/
-def parse (source : String) (identifierSpans := false) : Except String Program := do
-  let (body, _) ← parseModule.run { cursor := Cursor.start source, identifierSpans }
+def parse (source : String) (identifierSpans := false)
+    (allowUninitializedDeclarator : String → Bool := fun _ => false) : Except String Program := do
+  let (body, _) ← parseModule.run { cursor := Cursor.start source, identifierSpans, allowUninitializedDeclarator }
   let hashbang :=
     if source.startsWith "#!" then
       some (source.takeWhile fun c => !['\n', '\r', '\u2028', '\u2029'].contains c).toString

@@ -1,17 +1,16 @@
-// Excalidraw pilot for `operations --placements --keep-going`: feed the
-// authored spec's resolved ownership to the operations CLI in one run, then
+// Excalidraw Operations run: resolve the authored spec in-process, then
 // rename the moved members. The owners are checked as one batch; if it is
 // refused, one at a time. A refused owner or rename is a finding; the owner's
 // units stay in their chunk. Test arguments (`--test_arg`) are passed to the
-// CLI: `--sequential` (skip the batch) and `--exclude CHUNK::OWNER` (leave an
-// owner in its chunk) after `--placements`, anything else as leading flags,
-// for example `--host-promise ID`. The targets pass
+// CLI: `--sequential` and `--exclude CHUNK::OWNER` are resolution options;
+// anything else is a leading flag, for example `--host-promise ID`. The targets pass
 // `--host-promise standard-globals --host-promise import-meta-absent-env`.
 // Writes `report.json` to the undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { parse as parseYaml } from "yaml";
 
 // The resolver reads chunks staged under stable IDs (`gen_inputs.py`); the
 // esbuild output keeps the hashed names its imports use, so it is the graph.
@@ -25,11 +24,35 @@ const original = new Map(
     .map((line) => line.split("\t"))
     .map(([staged, built = staged]) => [staged.replace(/\.js$/, ""), built])
 );
-// A resolver rule may also emit its canonical (unselected) view; pass only the selected one.
-const placements = process.env.PLACEMENTS.split(" ").filter((file) => !path.basename(file).startsWith("canonical_"));
-assert.equal(placements.length, 1, process.env.PLACEMENTS);
-const leading = [];
+const specFiles = process.env.EXCALIDRAW_SPEC_FILES.split(" ").map((file) => path.resolve(file));
+const specConfig = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/config.yaml"));
+assert(specConfig, "missing generated authoring config");
+const config = parseYaml(readFileSync(specConfig, "utf8"));
+const specTemplate = specFiles.find((file) => file.endsWith("/spec/config_template.yaml"));
+assert(specTemplate, "missing authored config template");
+const modulesRoot = path.join(path.dirname(specTemplate), "modules");
+const configured = Object.entries(config.import_order ?? {}).flatMap(([chunk, owners]) =>
+  owners.map((owner) => ({ chunk, owner }))
+);
+const configuredSet = new Set(configured.map(({ chunk, owner }) => `${chunk}::${owner}`));
+const withoutModuleFile = configured.find(({ chunk, owner }) => {
+  const root = config.module_roots?.[chunk] ?? "";
+  return !existsSync(path.join(modulesRoot, root, `${owner}.yaml`));
+});
+assert(withoutModuleFile, "expected a configured owner without a module file");
+let subset = null;
+let subsetPath = null;
 const resolvedOptions = [];
+if (process.env.SELECT_DEPLOYMENT_SMOKE_SUBSET) {
+  subsetPath = specFiles.find((file) => file.endsWith("/deployment_smoke_subset.json"));
+  assert(subsetPath, "missing deployment smoke subset");
+  subset = JSON.parse(readFileSync(subsetPath, "utf8"));
+  const selected = new Set(subset.modules.map(({ chunk, module }) => `${chunk}::${module}`));
+  for (const owner of selected) assert(configuredSet.has(owner), `subset owner absent from import_order: ${owner}`);
+  assert(!selected.has(`${withoutModuleFile.chunk}::${withoutModuleFile.owner}`));
+  resolvedOptions.push("--ownership-subset", subsetPath);
+}
+const leading = [];
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
   if (arg === "--sequential") resolvedOptions.push(arg);
@@ -39,8 +62,10 @@ for (let i = 2; i < process.argv.length; i++) {
 const args = [
   "--keep-going",
   ...leading,
-  "--placements",
-  placements[0],
+  "--spec-config",
+  specConfig,
+  "--modules-root",
+  modulesRoot,
   ...resolvedOptions,
   ...["main", "editor"].flatMap((chunk) => ["--chunk", `${chunk}=${original.get(chunk)}`]),
   path.join(bundle, "main.js"),
@@ -134,3 +159,15 @@ writeFileSync(
   JSON.stringify(report, null, 2) + "\n"
 );
 assert.notEqual(result.status, 1, verdict.reason);
+if (process.env.SELECT_DEPLOYMENT_SMOKE_SUBSET) {
+  assert.equal(report.accepted.length, subset.modules.length);
+  assert.equal(
+    report.accepted.reduce((sum, move) => sum + move.units, 0),
+    366
+  );
+  assert.equal(report.refused.length, 0);
+}
+assert(
+  !report.accepted.some((move) => move.chunk === withoutModuleFile.chunk && move.owner === withoutModuleFile.owner),
+  "configured owner without a module file unexpectedly produced a move"
+);

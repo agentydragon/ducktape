@@ -720,8 +720,32 @@ schedule, including the modules that execute before the provider.
 
 ## Moves from resolved selector ownership
 
-Instead of a request file, the CLI can take the Rust selector resolver's
-ownership export ([format](../../docs/selector_resolution.md#exporting-resolved-ownership)):
+The CLI can resolve an authored spec against the source programs it already
+parses, then construct moves from the resulting in-memory placements:
+
+```sh
+operations --spec-config spec/config.yaml --modules-root spec/modules \
+  --chunk main=main.js --chunk editor=editor.js main.js OUT
+```
+
+The config provides `module_roots` and per-chunk `import_order`; `--chunk`
+binds those chunk IDs to files relative to the entry. The Lean spec reader
+accepts the YAML forms used by the current specs and rejects unsupported forms.
+Selectors that cannot be resolved refuse the run before any output is
+published. `--exclude`, `--sequential`, and `--renames` work as with resolved
+placements. Regex selectors support the syntax used by the current specs;
+other regex constructs are rejected.
+
+`--ownership-subset FILE` is available with `--spec-config`. It accepts a
+selection-only JSON object with `modules`, each containing `chunk` and
+canonical `module` paths, plus optional `bindings` and
+`anonymous_statements` arrays. Omitting either array keeps every claim of that
+kind for the module. The CLI resolves and validates the complete authored
+placement before filtering to the selected claims; unknown modules or claim
+names refuse the run. A `placements` field is accepted only when it is empty.
+
+Alternatively, the CLI can take the Rust selector resolver's ownership export
+([format](../../docs/selector_resolution.md#exporting-resolved-ownership)):
 
 ```sh
 operations --placements resolved.json --chunk main=main.js --chunk editor=editor.js \
@@ -743,7 +767,8 @@ reads the graph as usual, then converts each chunk before any move runs:
   nothing is remapped.
 - **Moves.** One move per owner, in `import_order`, from the chunk to
   `<chunk dir>/<chunk ID>/<owner>.mjs`. `--exclude CHUNK::OWNER` leaves an
-  owner's units in the chunk.
+  owner's claimed units in the chunk. An owner with no claims has no units to
+  move.
 - **Steps.** Owners in an import cycle (a strongly connected component of
   the reads) move in one step; every other owner is a step of its own. Steps
   are ordered so that each follows the steps it reads, earlier `import_order`
@@ -841,7 +866,7 @@ renamed. Accepted renames appear in the verdict's `renames`.
 A strict run refuses the whole placement on the first refused rename. With
 `--keep-going`, each refused rename is reported and the rest are published.
 `--renames=on` without `--keep-going` refuses the run on the first refused
-rename. `--renames` is accepted only with `--placements`.
+rename. `--renames` is accepted with `--placements` or `--spec-config`.
 
 Each rename refusal in `refused` adds `category`, so reports can count them
 by kind:
@@ -864,9 +889,10 @@ table. Move refusals and request-file refusals carry no `category`.
 The conversion is outside what the guarantee depends on. Every converted move is
 checked exactly like a hand-written one, so a wrong conversion can only yield a
 refused or unwanted move, never an unsound split; it therefore carries no proof.
-The [resolved placement test](resolved_placement_test.mjs) resolves a
-[fixture spec](fixtures/resolved/) with the real resolver and checks the moves,
-the split's behavior in Node, that `--sequential` publishes the same modules,
+The [placement input test](placement_input_test.mjs) checks the external
+`--placements` input contract with a checked-in placement fixture, then resolves
+the same [authored fixture spec](fixtures/resolved/) directly in Lean and checks
+the moves and split behavior in Node. It also checks `--sequential`,
 `--keep-going` after a refused batch, the three input refusals, and member
 renames: accepted, refused as a function name, as a collision and as a duplicate.
 

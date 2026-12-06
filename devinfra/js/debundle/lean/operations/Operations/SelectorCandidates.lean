@@ -1,0 +1,806 @@
+import Operations.SelectorSpec
+import Selector.Align
+import Selector.Alpha
+import Selector.Globals
+import Selector.Match
+import Selector.Project
+import Selector.Resolution
+import Selector.Source
+import Selector.Deferred
+import NativeJs.Parser
+import EsmSplit.ESTreeUnits
+import EsmSplit.Lower
+
+/-!
+# Selector candidate projection
+
+This is the pre-resolution adapter from authored source matches and a parsed
+chunk program to candidate rows. It preserves every top-level alignment and
+the original source-unit mapping. Nested list matching remains greedy, as in
+the Rust matcher. Binding-anchor predicates are left as stable empty-row
+placeholders and replayed by `settleCandidates` when their named exports settle.
+-/
+
+namespace EsmSplit.Approaches.Operations.SelectorCandidates
+
+open ESTree
+open EsmSplit.Approaches.Operations.AuthoredSpec
+
+inductive SelectorKind where
+  | memberBinding
+  | sourceMatch
+  | claimStatement
+  deriving Repr, BEq, Inhabited
+
+structure Target where
+  exportName : String
+  /-- Template-local name for source-match targets; absent for anonymous claims. -/
+  binding : Option String := none
+  deriving Repr, BEq, Inhabited
+
+structure Identity where
+  chunk : String
+  /-- Authored spelling retained in Rust-compatible selector diagnostics. -/
+  modulePath : String
+  /-- Canonical identity used to classify references and construct placement. -/
+  canonicalModulePath : String
+  kind : SelectorKind
+  selectorIndex : Nat
+  /-- Index among this module's anonymous claims, matching Rust `EntityName`. -/
+  anonymousStatementIndex : Option Nat := none
+  groupIndex : Nat
+  selectorPreview : String
+  targets : Array Target
+  note : Option String := none
+  comment : Option String := none
+  noReentryCall : Option NoReentryCall := none
+  deriving Repr, Inhabited
+
+/-- Replay context for a source-match whose AST_CONTAINS_BINDING anchor has not
+settled yet. Keeping the projected pattern and template here lets resolution
+re-run the original matcher after the named binding becomes concrete. -/
+structure DeferredReplay where
+  anchors : Array String
+  template : Program
+  pattern : Selector.Match.Pattern
+  targets : Array Target
+  freeNames : Array String
+  mode : Selector.Alpha.Mode
+  budget : Nat
+  useIndex : Bool := true
+  claim : Bool
+  deriving Inhabited
+
+structure Candidate where
+  identity : Identity
+  entity : Selector.Resolution.Entity
+  /-- Ambiguous cross-module names are retained for the caller's diagnostic path. -/
+  ambiguousReferences : Array (String × Array String) := #[]
+  /-- The exact selector data needed to replay predicates that await an anchor. -/
+  deferred : Option DeferredReplay := none
+  deriving Inhabited
+
+structure PinnedMember where
+  chunk : String
+  modulePath : String
+  canonicalModulePath : String
+  memberIndex : Nat
+  exportName : String
+  binding : String
+  requestedKind : Option String
+  place : Option Selector.Resolution.Place
+  deriving Repr, Inhabited
+
+structure ModuleSpec where
+  /-- Authored spelling of the logical module path. -/
+  path : String
+  /-- Canonical path from the spec reader, when available. -/
+  canonicalPath : Option String := none
+  spec : Module
+  deriving Inhabited
+
+/-- One parsed source program per chunk, shared by every logical module in it.
+Keeping the AST at this level makes it impossible for module inputs to silently
+disagree about the source being matched. -/
+structure ChunkProgram where
+  chunk : String
+  program : Program
+  modules : Array ModuleSpec
+  sourceSha256 : Option String := none
+  importOrder : Array String := #[]
+  deriving Inhabited
+
+structure ModuleMetadata where
+  path : String
+  canonicalPath : String
+  imports : Option (Array DeclaredImport)
+  annotations : Yaml
+  comment : Option String
+  note : Option String
+  deriving Repr, Inhabited
+
+structure ChunkCandidates where
+  chunk : String
+  program : Program
+  sourceIndex : Selector.Source.Index
+  entities : Array Candidate
+  pins : Array PinnedMember
+  sourceSha256 : Option String
+  importOrder : Array String
+  modules : Array ModuleMetadata
+  deriving Inhabited
+
+private inductive UnitKind where
+  | import_
+  | variable
+  | function_
+  | class_
+  | other
+  deriving Repr, BEq, Inhabited
+
+private structure UnitInfo where
+  statement : Nat
+  kind : UnitKind
+  deriving Repr, BEq, Inhabited
+
+private structure SuccessfulAlignment where
+  state : Selector.Alpha.State
+  positions : Array (Option Nat)
+  replacement : Option (Nat × Nat) := none
+
+private def categoryFeature (category : Selector.Match.Category) : String :=
+  "category:" ++ reprStr category
+
+private def nodeFeature (category : Selector.Match.Category) (kind : String)
+    (labels : List String) : String :=
+  "node:" ++ reprStr (category, kind, labels)
+
+private def literalFeature (literal : Selector.Match.Literal) : String :=
+  "literal:" ++ reprStr literal
+
+private def identifierRoleFeature (role : Selector.Match.IdentifierRole) : String :=
+  "identifier-role:" ++ reprStr role
+
+private def referenceFeature (name : String) : String := "reference:" ++ reprStr name
+private def literalIdentifierFeature (name : String) : String := "literal-identifier:" ++ reprStr name
+private def stringLiteralFeature : String := "string-literal"
+
+private partial def addSubjectFeatures (subject : Selector.Match.Subject)
+    (features : Std.HashSet String) : Std.HashSet String := Id.run do
+  let mut result := features.insert (categoryFeature subject.category)
+  match subject with
+  | .literal literal =>
+    result := result.insert (literalFeature literal)
+    match literal with
+    | .string _ =>
+      result := result.insert stringLiteralFeature
+    | .templateQuasi _ => pure ()
+    | _ => pure ()
+  | .identifier role name =>
+    result := result.insert (identifierRoleFeature role)
+    match role with
+    | .reference => result := result.insert (referenceFeature name)
+    | .literal => result := result.insert (literalIdentifierFeature name)
+    | .binding => pure ()
+  | .node category kind labels children =>
+    result := result.insert (nodeFeature category kind labels)
+    for child in children do result := addSubjectFeatures child result
+  return result
+
+private partial def addPatternFeatures (pattern : Selector.Match.Pattern)
+    (features : Std.HashSet String) : Std.HashSet String := Id.run do
+  let mut result := features
+  match pattern with
+  | .any category => result := result.insert (categoryFeature category)
+  | .literal literal => result := result.insert (literalFeature literal)
+  | .containsString _ => result := result.insert (categoryFeature .expression)
+  | .containsBinding category .. => result := result.insert (categoryFeature category)
+  | .listContainsBinding .. => result := result.insert (categoryFeature .other)
+  | .containsBindingPending .. | .listContainsBindingPending .. => pure ()
+  | .stringRegex _ => result := result.insert stringLiteralFeature
+  | .identifier role name =>
+    result := result.insert (identifierRoleFeature role)
+    if role == .literal then result := result.insert (literalIdentifierFeature name)
+  | .node category kind labels _ _ _ children =>
+    result := result.insert (nodeFeature category kind labels)
+    for part in children do
+      match part with
+      | .gap => pure ()
+      | .item inner | .floating inner => result := addPatternFeatures inner result
+  return result
+
+private structure SubjectPositionIndex where
+  byFeature : Std.HashMap String (Array Nat) := {}
+  allPositions : Array Nat := #[]
+
+private def subjectPositionIndex (subjects : Array Selector.Match.Subject) : SubjectPositionIndex := Id.run do
+  let mut byFeature : Std.HashMap String (Array Nat) := {}
+  for (subject, position) in subjects.zipIdx do
+    let features := addSubjectFeatures subject ({} : Std.HashSet String)
+    for feature in features.toList do
+      byFeature := byFeature.insert feature ((byFeature.getD feature #[]).push position)
+  return { byFeature, allPositions := subjects.mapIdx fun position _ => position }
+
+private def candidatePositions (index : SubjectPositionIndex)
+    (pattern : Selector.Match.Pattern) : Array Nat := Id.run do
+  let features := addPatternFeatures pattern ({} : Std.HashSet String)
+  let mut best : Option (Array Nat) := none
+  for feature in features.toList do
+    let positions := index.byFeature.getD feature #[]
+    if best.isNone || positions.size < best.get!.size then best := some positions
+  return best.getD index.allPositions
+
+private structure SourceContext where
+  index : Selector.Source.Index
+  units : Array UnitInfo
+  subjects : Array Selector.Match.Subject
+  unitSubjects : Array Selector.Match.Subject
+  unitsByStatement : Array (Array Nat)
+  subjectPositions : SubjectPositionIndex
+  unitSubjectPositions : SubjectPositionIndex
+
+private structure Draft where
+  identity : Identity
+  entity : Selector.Resolution.Entity
+  freeNames : Array String
+  deferred : Option DeferredReplay := none
+  deriving Inhabited
+
+private def kindOf (topLevel : TopLevel) : UnitKind :=
+  match topLevel.item with
+  | .import_ _ => .import_
+  | .statement (.declaration (.variable _)) => .variable
+  | .statement (.declaration (.function_ _)) => .function_
+  | .statement (.declaration (.class_ _)) => .class_
+  | .exportNamed { declaration := some (.variable _), .. } => .variable
+  | .exportNamed { declaration := some (.function_ _), .. } => .function_
+  | .exportNamed { declaration := some (.class_ _), .. } => .class_
+  | .exportDefault (.function_ _) => .function_
+  | .exportDefault (.class_ _) => .class_
+  | _ => .other
+
+private def sourceContext (program : Program) : Except String SourceContext := do
+  let index ← Selector.Source.index program
+  let mut subjects := #[]
+  let mut units := #[]
+  let mut unitSubjects := #[]
+  let mut unitsByStatement := Array.replicate program.body.size (#[] : Array Nat)
+  for (topLevel, statement) in program.body.zipIdx do
+    let projected ← (Selector.Project.subject topLevel).mapError fun why =>
+      s!"top-level item {statement}: {why}"
+    subjects := subjects.push projected
+    let pieces ← ESTreeUnits.nodes { program with body := #[topLevel] }
+    for piece in pieces do
+      let ordinal := units.size
+      units := units.push { statement, kind := kindOf piece }
+      unitsByStatement := unitsByStatement.set! statement
+        ((unitsByStatement[statement]?.getD #[]).push ordinal)
+      let pieceSubject ← (Selector.Project.subject piece).mapError fun why =>
+        s!"source unit at top-level item {statement}: {why}"
+      unitSubjects := unitSubjects.push pieceSubject
+  return {
+    index
+    units
+    subjects
+    unitSubjects
+    unitsByStatement
+    subjectPositions := subjectPositionIndex subjects
+    unitSubjectPositions := subjectPositionIndex unitSubjects
+  }
+
+private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Selector.Match.IdentifierRole × String) :=
+  match pattern with
+  | .containsBindingPending _ anchor | .containsBinding _ anchor _ => #[(.reference, anchor)]
+  | .listContainsBindingPending anchor inner | .listContainsBinding anchor _ inner =>
+    #[(.reference, anchor)] ++ patternRoles inner
+  | .identifier role name => #[(role, name)]
+  | .node _ _ _ _ _ _ children => Id.run do
+    let mut out := #[]
+    for child in children do
+      match child with
+      | .item inner | .floating inner => out := out ++ patternRoles inner
+      | .gap => pure ()
+    return out
+  | _ => #[]
+
+private def stableUnique (values : Array String) : Array String := Id.run do
+  let mut result := #[]
+  for value in values do
+    if !result.contains value then result := result.push value
+  return result
+
+private def patternFreeNames (pattern : Selector.Match.Pattern) : Array String :=
+  let roles := patternRoles pattern
+  let bound := stableUnique (roles.filterMap fun
+    | (.binding, name) => some name
+    | _ => none)
+  stableUnique (roles.filterMap fun
+    | (.reference, name) => if bound.contains name then none else some name
+    | _ => none)
+
+private def patternParts (pattern : Selector.Match.Pattern) : Except String (Array (Selector.Align.Part Selector.Match.Pattern)) := do
+  match pattern with
+  | .node .other "StatementWindow" [] none none false #[.item (.node .other "List" ["body"] none none false parts)] =>
+    pure parts
+  | _ => throw "projected selector window has an unexpected shape"
+
+private structure NormalizedParts where
+  parts : Array (Selector.Align.Part Selector.Match.Pattern)
+  originalOffset : Nat
+
+private def isGap : Selector.Align.Part α → Bool
+  | .gap => true
+  | _ => false
+
+private def normalizeParts (parts : Array (Selector.Align.Part Selector.Match.Pattern)) : NormalizedParts := Id.run do
+  let mut out : Array (Selector.Align.Part Selector.Match.Pattern) := #[]
+  for part in parts do
+    match part with
+    | .gap =>
+      if !(out.back?.map isGap |>.getD false) then
+        out := out.push .gap
+    | _ => out := out.push part
+  let mut offset := 0
+  if out.isEmpty || !(out[0]?.map isGap |>.getD false) then
+    out := #[.gap] ++ out
+    offset := 1
+  if out.isEmpty || !(out.back?.map isGap |>.getD false) then
+    out := out.push .gap
+  return { parts := out, originalOffset := offset }
+
+private def bindingInRoot (state : Selector.Alpha.State) (name : String) : Option String := do
+  let frame ← state.frames.reverse.find? fun frame => frame.kind == .function_
+  frame.pairs.lookup name
+
+private def firstDeclaration (index : Selector.Source.Index) (name : String) : Option Nat :=
+  (index.declarations.getD name #[])[0]?
+
+private def freeTargetBinding (state : Selector.Alpha.State) (name : String) : Option String :=
+  (Selector.Alpha.freeBindings state).lookup name
+
+private def targetPlaceOptions (context : SourceContext) (state : Selector.Alpha.State)
+    (mode : Selector.Alpha.Mode) (target : Target) : Array Selector.Resolution.Place := Id.run do
+  let some localName := target.binding | return #[]
+  let binding := if mode == .exact && (context.index.declarations.getD localName #[]).size > 0 then
+      some localName
+    else match bindingInRoot state localName with
+      | some value => some value
+      | none => freeTargetBinding state localName
+  let some binding := binding | return #[]
+  let some unit := firstDeclaration context.index binding | return #[]
+  return #[{ unit, binding := some binding }]
+
+private def targetCombinations (options : Array (Array Selector.Resolution.Place)) : Array (Array Selector.Resolution.Place) := Id.run do
+  let mut rows : Array (Array Selector.Resolution.Place) := #[#[]]
+  for choices in options do
+    if choices.isEmpty then return #[]
+    let mut next := #[]
+    for row in rows do
+      for place in choices do next := next.push (row.push place)
+    rows := next
+  return rows
+
+private def claimUnit (context : SourceContext) (statement : Nat)
+    (replacement : Option (Nat × Nat)) : Option Nat := do
+  if let some (replacedStatement, unit) := replacement then
+    if replacedStatement == statement then return unit
+  let ordinals ← context.unitsByStatement[statement]?
+  ordinals[0]?
+
+private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.Align.Part Selector.Match.Pattern))
+    (targets : Array Target) : Bool := Id.run do
+  if template.body.size != 1 || parts.size != 1 || targets.isEmpty then return false
+  let .item _ := parts[0]! | return false
+  let .statement (.declaration (.variable declaration)) := template.body[0]!.item | return false
+  if declaration.declarations.size != 1 then return false
+  /- Rust takes the per-declarator path based on the selector shape, even when
+     additional group targets are free references into other declarators. -/
+  return true
+
+private def appendRowsForState (context : SourceContext) (targets : Array Target)
+    (mode : Selector.Alpha.Mode) (claim : Bool) (positions : Array (Option Nat)) (replacement : Option (Nat × Nat))
+    (state : Selector.Alpha.State) (targetPatternIndex : Option Nat)
+    (rows : Array Selector.Resolution.Row) : Except String (Array Selector.Resolution.Row) := do
+  let placeRows ← if claim then do
+    let some patternIndex := targetPatternIndex | throw "claim_statement selector has no fixed top-level statement"
+    let some (some statement) := positions[patternIndex]? | throw "claim_statement alignment omitted its target statement"
+    let some unit := claimUnit context statement replacement | throw "claim_statement target has no source unit"
+    pure #[#[{ unit, binding := none }]]
+  else do
+    let placesByTarget := targets.map (targetPlaceOptions context state mode)
+    pure (targetCombinations placesByTarget)
+  let mut result := rows
+  for placeRow in placeRows do
+    let free := (Selector.Alpha.freeBindings state).filter fun (name, _) =>
+      !(targets.any fun target => target.binding == some name)
+    let row : Selector.Resolution.Row := { places := placeRow, free }
+    if !result.contains row then result := result.push row
+  return result
+
+private def checkedPatterns (parts : Array (Selector.Align.Part Selector.Match.Pattern)) :
+    Except String Unit := do
+  for part in parts do
+    let pattern? := match part with
+      | .gap => none
+      | .item pattern | .floating pattern => some pattern
+    if let some pattern := pattern? then
+      if let some anchor := (Selector.Match.bindingAnchors pattern)[0]? then
+        throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
+
+private def positionsForParts (index : SubjectPositionIndex)
+    (parts : Array (Selector.Align.Part Selector.Match.Pattern)) : Array (Array Nat) :=
+  parts.map fun part => match part with
+    | .gap => #[]
+    | .item pattern | .floating pattern => candidatePositions index pattern
+
+private def makeRows (context : SourceContext) (template : Program) (targets : Array Target)
+    (freeNames : Array String) (patternParts : Array (Selector.Align.Part Selector.Match.Pattern))
+    (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex : Bool) : Except String (Array Selector.Resolution.Row) := do
+  checkedPatterns patternParts
+  let normalized := normalizeParts patternParts
+  let targetPatternIndex := if claim then
+    (patternParts.toList.zipIdx.reverse.find? fun (part, _) => part matches .item _).map (fun (_, index) => index + normalized.originalOffset)
+  else none
+  let mut rows : Array Selector.Resolution.Row := #[]
+  let mut initial : Selector.Alpha.State := {}
+  initial := { initial with free := freeNames.toList }
+  if !claim && oneDeclaratorTemplate template patternParts targets then
+    let .item itemPattern := patternParts[0]! | throw "single-declarator selector pattern is not an item"
+    let matchingStatements := if useIndex then candidatePositions context.subjectPositions itemPattern
+      else context.subjects.mapIdx fun position _ => position
+    let matchingUnitOrdinals := if useIndex then candidatePositions context.unitSubjectPositions itemPattern
+      else context.unitSubjects.mapIdx fun position _ => position
+    let mut matchingUnitsByStatement : Std.HashMap Nat (Array Nat) := {}
+    for ordinal in matchingUnitOrdinals do
+      let some unit := context.units[ordinal]? | continue
+      if (context.unitsByStatement[unit.statement]?.getD #[]).size > 1 then
+        matchingUnitsByStatement := matchingUnitsByStatement.insert unit.statement
+          ((matchingUnitsByStatement.getD unit.statement #[]).push ordinal)
+    let mut candidateStatements : Std.HashSet Nat := Std.HashSet.ofList matchingStatements.toList
+    for statement in matchingUnitsByStatement.toList.map Prod.fst do
+      candidateStatements := candidateStatements.insert statement
+    let sortedCandidateStatements := candidateStatements.toArray.toList.mergeSort (· ≤ ·) |>.toArray
+    let mut work := 0
+    for statement in sortedCandidateStatements do
+      let statementUnits := context.unitsByStatement[statement]?.getD #[]
+      let isSplit := statementUnits.size > 1
+      if !isSplit then
+        unless matchingStatements.contains statement do continue
+        if work >= budget then throw "selector single-declarator match budget exhausted"
+        work := work + 1
+        match ← Selector.Match.matchTree itemPattern context.subjects[statement]! mode initial with
+        | none => pure ()
+        | some state =>
+          let positions := (Array.replicate normalized.parts.size none).set!
+            normalized.originalOffset (some statement)
+          rows ← appendRowsForState context targets mode false positions none state targetPatternIndex rows
+      else
+        for ordinal in matchingUnitsByStatement.getD statement #[] do
+          if work >= budget then throw "selector single-declarator match budget exhausted"
+          work := work + 1
+          match ← Selector.Match.matchTree itemPattern context.unitSubjects[ordinal]! mode initial with
+          | none => pure ()
+          | some state =>
+            let positions := (Array.replicate normalized.parts.size none).set!
+              normalized.originalOffset (some statement)
+            rows ← appendRowsForState context targets mode false positions (some (statement, ordinal))
+              state targetPatternIndex rows
+  else
+    let matchItem := fun pattern subject state => Selector.Match.matchTree pattern subject mode state
+    let alignments ← if useIndex then
+      Selector.Align.alignAllIndexedM (positionsForParts context.subjectPositions normalized.parts)
+        matchItem normalized.parts context.subjects initial budget
+        "selector top-level alignment budget exhausted"
+    else
+      Selector.Align.alignAllM matchItem normalized.parts context.subjects initial budget
+        "selector top-level alignment budget exhausted"
+    for alignment in alignments do
+      rows ← appendRowsForState context targets mode claim alignment.positions none
+        alignment.state targetPatternIndex rows
+  return rows
+
+private def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
+    (selectorIndex : Nat) (sourceMatch : SourceMatch) (budget : Nat) (useIndex : Bool) : Except String (Option Draft) := do
+  if sourceMatch.claimStatement && !sourceMatch.bindings.isEmpty then
+    throw s!"{module.path}: source_matches[{selectorIndex}] claim has bindings"
+  if sourceMatch.claimStatement then pure ()
+  else if sourceMatch.bindings.isEmpty then
+    throw s!"{module.path}: source_matches[{selectorIndex}] has no bindings or claim_statement"
+  let template ← (NativeJs.parse sourceMatch.matchSource
+    (allowUninitializedDeclarator := Selector.Project.allowsUninitializedDeclarator)).mapError (fun why =>
+    s!"{module.path}: source_matches[{selectorIndex}] match parse: {why}")
+  if sourceMatch.claimStatement && template.body.size > 1 &&
+      !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
+    throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
+  let pattern ← (Selector.Project.patternWindow template.body).mapError (fun why =>
+    s!"{module.path}: source_matches[{selectorIndex}] projection: {why}")
+  let parts ← patternParts pattern
+  if parts.isEmpty then throw s!"{module.path}: source_matches[{selectorIndex}] has an empty match window"
+  -- Rust collects template free identifiers in a sorted set. Preserve that
+  -- order in diagnostics as well as reference classification.
+  let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray
+  let targets ← if sourceMatch.claimStatement then pure #[] else do
+    sourceMatch.bindings.mapM fun binding => do
+      let (localName, exportName) := match binding with
+        | .local name => (name, name)
+        | .detailed localName name => (localName, name.getD localName)
+      pure ({ exportName, binding := some localName } : Target)
+  for target in targets do
+    if (targets.filter (·.binding == target.binding)).size > 1 then
+      throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding.getD ""}"
+  let referenceNames := freeNames.filter fun name => !(targets.any fun target => target.binding == some name)
+  let mode := if sourceMatch.exact then .exact else .alpha
+  let anchors := Selector.Project.bindingAnchors pattern
+  let deferred := if anchors.isEmpty then none else some {
+    anchors
+    template
+    pattern
+    targets
+    freeNames
+    mode
+    budget
+    useIndex
+    claim := sourceMatch.claimStatement
+  }
+  let rows ← if anchors.isEmpty then
+    makeRows context template targets freeNames parts mode budget sourceMatch.claimStatement useIndex
+  else pure #[]
+  let targets := if sourceMatch.claimStatement then
+    #[{ exportName := String.singleton '\u0000' ++ s!"claim:{chunk}:{module.path}:{selectorIndex}", binding := none }]
+  else targets
+  let anonymousStatementIndex := if sourceMatch.claimStatement then
+    some ((module.spec.sourceMatches.take selectorIndex).filter (·.claimStatement) |>.size)
+  else none
+  let kind := if sourceMatch.claimStatement then .claimStatement else .sourceMatch
+  let identity : Identity := {
+    chunk
+    modulePath := module.path
+    canonicalModulePath := module.canonicalPath.getD module.path
+    kind
+    selectorIndex
+    anonymousStatementIndex
+    groupIndex := selectorIndex
+    selectorPreview := sourceMatch.matchSource
+    targets
+    note := sourceMatch.note
+    comment := sourceMatch.comment
+    noReentryCall := sourceMatch.noReentryCall
+  }
+  let entity : Selector.Resolution.Entity := {
+    exports := targets.map (·.exportName)
+    rows
+  }
+  return some { identity, entity, freeNames := referenceNames, deferred }
+
+private def pinPlace (context : SourceContext) (name : String) (requestedKind : Option String) : Option Selector.Resolution.Place := Id.run do
+  let some declarationUnits := context.index.declarations.get? name | return none
+  let kindMatches := fun unit => match context.units[unit]? with
+    | none => false
+    | some info =>
+      match requestedKind with
+      | none => info.kind != .import_
+      | some "variable_declarator" => info.kind == .variable
+      | some "function_declaration" => info.kind == .function_
+      | some "class_declaration" => info.kind == .class_
+      | some "import_specifier" => false
+      | some _ => false
+  let hasMatch := declarationUnits.any kindMatches
+  if !hasMatch then return none
+  let some unit := declarationUnits[0]? | return none
+  return some { unit, binding := some name }
+
+private def importPinPlace (context : SourceContext) (program : Program) (name : String) : Option Selector.Resolution.Place := Id.run do
+  let mut unitOrdinal := 0
+  for (topLevel, statement) in program.body.zipIdx do
+    let pieces := (ESTreeUnits.nodes { program with body := #[topLevel] }).toOption.getD #[]
+    if let .import_ declaration := topLevel.item then
+      if declaration.specifiers.any (fun specifier => Selector.Source.importName specifier == name) then
+        return some { unit := unitOrdinal, binding := some name }
+    unitOrdinal := unitOrdinal + pieces.size
+  none
+
+private def pinCandidates (chunk : String) (context : SourceContext) (program : Program)
+    (module : ModuleSpec) : Except String (Array PinnedMember) := do
+  let mut pins := #[]
+  for (member, memberIndex) in module.spec.members.zipIdx do
+    let binding := member.binding
+    let kindOk := match binding.kind with
+      | none | some "variable_declarator" | some "function_declaration" | some "class_declaration" | some "import_specifier" => true
+      | some _ => false
+    unless kindOk do throw s!"{module.path}: members[{memberIndex}] has unsupported binding kind {binding.kind.getD ""}"
+    let place := if binding.kind == some "import_specifier" then
+      importPinPlace context program binding.name
+    else pinPlace context binding.name binding.kind
+    pins := pins.push {
+      chunk
+      modulePath := module.path
+      canonicalModulePath := module.canonicalPath.getD module.path
+      memberIndex
+      exportName := member.name.getD binding.name
+      binding := binding.name
+      requestedKind := binding.kind
+      place
+    }
+  pure pins
+
+private def generatedExports (drafts : Array Draft) (pins : Array PinnedMember) : Array Selector.Resolution.Export := Id.run do
+  let mut result := #[]
+  for (draft, entityIndex) in drafts.zipIdx do
+    for (target, position) in draft.identity.targets.zipIdx do
+      if target.binding.isSome then
+        result := result.push {
+          name := target.exportName
+          module := draft.identity.canonicalModulePath
+          referent := .projected entityIndex position
+        }
+  for pin in pins do
+    result := result.push {
+      name := pin.exportName
+      module := pin.canonicalModulePath
+      referent := .fixed pin.binding
+    }
+  return result
+
+private def classifyReferences (drafts : Array Draft)
+    (exports : Array Selector.Resolution.Export) (context : SourceContext) : Array Candidate := Id.run do
+  let exportIndex := Selector.Resolution.ExportIndex.of exports
+  let globalSet := Std.HashSet.ofList Selector.Globals.names.toList
+  let shadowed := context.index.shadowed
+  let mut result := #[]
+  for (draft, entityIndex) in drafts.zipIdx do
+    let mut references := #[]
+    let mut globals := #[]
+    let mut ambiguous := #[]
+    for name in draft.freeNames do
+      match Selector.Resolution.classifyIndexed name draft.identity.canonicalModulePath exportIndex
+          globalSet shadowed with
+      | .reference entry =>
+        match entry.referent with
+        | .projected target position =>
+          if target == entityIndex then
+            references := references.push { name, referent := .unprojected }
+          else references := references.push { name, referent := .projected target position }
+        | .fixed binding => references := references.push { name, referent := .fixed binding }
+        | .unprojected => references := references.push { name, referent := .unprojected }
+      | .global => globals := globals.push name
+      | .wildcard => references := references.push { name, referent := .unprojected }
+      | .ambiguous modules =>
+        ambiguous := ambiguous.push (name, modules)
+        references := references.push { name, referent := .unprojected }
+    let entity := { draft.entity with references, globals }
+    result := result.push {
+      identity := draft.identity
+      entity
+      ambiguousReferences := ambiguous
+      deferred := draft.deferred
+    }
+  return result
+
+private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool) : Except String ChunkCandidates := do
+  if input.modules.isEmpty then throw s!"chunk {input.chunk} has no modules"
+  let input ← do
+    let modules ← input.modules.mapM fun module => do
+      let canonicalPath ← canonicalModulePath (module.canonicalPath.getD module.path)
+      pure { module with canonicalPath := some canonicalPath }
+    let importOrder ← input.importOrder.mapM canonicalModulePath
+    pure { input with modules, importOrder }
+  for (module, index) in input.modules.zipIdx do
+    if input.modules.take index |>.any (·.canonicalPath == module.canonicalPath) then
+      throw s!"chunk {input.chunk} repeats logical module path {module.path}"
+  let context ← sourceContext input.program
+  let mut drafts := #[]
+  let mut pins := #[]
+  for module in input.modules do
+    pins := pins ++ (← pinCandidates input.chunk context input.program module)
+    for (sourceMatch, selectorIndex) in module.spec.sourceMatches.zipIdx do
+      match ← makeDraft input.chunk context module selectorIndex sourceMatch budget useIndex with
+      | some draft => drafts := drafts.push draft
+      | none => pure ()
+  let exports := generatedExports drafts pins
+  let entities := classifyReferences drafts exports context
+  let modules := input.modules.map fun module => {
+    path := module.path
+    canonicalPath := module.canonicalPath.getD module.path
+    imports := module.spec.imports
+    annotations := module.spec.annotations
+    comment := module.spec.comment
+    note := module.spec.note
+  }
+  return {
+    chunk := input.chunk
+    program := input.program
+    sourceIndex := context.index
+    entities
+    pins
+    sourceSha256 := input.sourceSha256
+    importOrder := input.importOrder
+    modules
+  }
+
+/-- Build candidate rows for each chunk. Each input owns one original parsed
+program and all logical module specs that refer to that source. -/
+def generate (inputs : Array ChunkProgram) (budget := 100000) (useIndex := true) :
+    Except String (Array ChunkCandidates) := do
+  for (input, index) in inputs.zipIdx do
+    if inputs.take index |>.any (·.chunk == input.chunk) then
+      throw s!"duplicate chunk program {input.chunk}"
+  inputs.mapM fun input => do
+    let sorted := input.modules.toList.mergeSort fun a b => a.path ≤ b.path
+    generateChunk { input with modules := sorted.toArray } budget useIndex
+
+/-- Resolve ordinary candidates, then replay guarded candidates as their named
+anchors settle. The source program is retained by `ChunkCandidates`, so replay
+uses the exact AST and selector context from candidate generation. -/
+def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) := do
+  let context ← sourceContext chunk.program
+  let mut exports : Array Selector.Resolution.Export := #[]
+  for (candidate, entityIndex) in chunk.entities.zipIdx do
+    for (target, position) in candidate.identity.targets.zipIdx do
+      if target.binding.isSome then
+        exports := exports.push {
+          name := target.exportName
+          module := candidate.identity.canonicalModulePath
+          referent := .projected entityIndex position
+        }
+  for pin in chunk.pins do
+    exports := exports.push {
+      name := pin.exportName
+      module := pin.canonicalModulePath
+      referent := .fixed pin.binding
+    }
+  let exportIndex := Selector.Resolution.ExportIndex.of exports
+  let globalSet := Std.HashSet.ofList Selector.Globals.names.toList
+  let shadowed := context.index.shadowed
+  let deferred := chunk.entities.zipIdx.filterMap fun (candidate, entityIndex) =>
+    candidate.deferred.map fun replay => ⟨entityIndex, replay.anchors⟩
+  let resolveAnchor := fun entityIndex anchor results => do
+    let candidate ← chunk.entities[entityIndex]?
+    match Selector.Resolution.classifyIndexed anchor candidate.identity.canonicalModulePath exportIndex
+        globalSet shadowed with
+    | .reference exported =>
+      match exported.referent with
+      | .fixed binding => some binding
+      | .projected target position =>
+        if target == entityIndex then none
+        else Selector.Deferred.settledBinding results target position
+      | .unprojected => none
+    | .global => some anchor
+    | .ambiguous _ | .wildcard => none
+  let replay := fun entityIndex bindings => do
+    let candidate ← match chunk.entities[entityIndex]? with
+      | some candidate => pure candidate
+      | none => throw s!"deferred selector entity index {entityIndex} is missing"
+    let data ← match candidate.deferred with
+      | some data => pure data
+      | none => throw s!"selector entity {entityIndex} was replayed without deferred context"
+    let boundPattern ← Selector.Project.bindAnchors data.pattern bindings
+    let parts ← patternParts boundPattern
+    makeRows context data.template data.targets data.freeNames parts data.mode data.budget
+      data.claim data.useIndex
+  Selector.Deferred.settle (chunk.entities.map (·.entity)) deferred resolveAnchor replay
+
+/-- Differential audit for the conservative subject index. Compare both the
+candidate rows and the settled results, including deferred anchor replays. This
+is intended for tests and corpus audits; normal resolution should call
+`generate` once with its default indexed path. -/
+def assertIndexEquivalent (inputs : Array ChunkProgram) (budget := 100000) : Except String Unit := do
+  let indexed ← generate inputs budget true
+  let exhaustive ← generate inputs budget false
+  unless indexed.size == exhaustive.size do
+    throw "indexed candidate generation returned a different chunk count"
+  for (indexedChunk, exhaustiveChunk) in indexed.zip exhaustive do
+    if indexedChunk.chunk != exhaustiveChunk.chunk then
+      throw s!"indexed candidate generation changed chunk order at {indexedChunk.chunk}"
+    if indexedChunk.entities.map (·.entity) != exhaustiveChunk.entities.map (·.entity) then
+      throw s!"indexed candidate rows differ from exhaustive matching in chunk {indexedChunk.chunk}"
+    let indexedSettled ← settleCandidates indexedChunk
+    let exhaustiveSettled ← settleCandidates exhaustiveChunk
+    let sameResult := fun left right => match left, right with
+      | .ok a, .ok b => a == b
+      | .error a, .error b => a == b
+      | _, _ => false
+    if indexedSettled.size != exhaustiveSettled.size ||
+        !(indexedSettled.zip exhaustiveSettled).all (fun (a, b) => sameResult a b) then
+      throw s!"indexed settled candidates differ from exhaustive matching in chunk {indexedChunk.chunk}"
+
+end EsmSplit.Approaches.Operations.SelectorCandidates
