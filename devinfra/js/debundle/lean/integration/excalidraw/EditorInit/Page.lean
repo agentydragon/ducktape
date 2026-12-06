@@ -304,7 +304,8 @@ def page (origin : String) (deployment : Deployment) : World where
   hostGetValue := fun owner key s =>
     ((Channels.getHandler s.channels owner key).orElse fun _ => Dom.getExpando deployment s.dom owner key).map (·, s)
   globalTypeof := fun n s =>
-    if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
+    if n == "Worker" then deployment.workerType.map fun t => (.ret (.str t), s)
+    else if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
     else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global", "setImmediate"].contains n then
       some (.ret (.str "undefined"), s)
     else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel", "Error", "DOMException"].contains n ||

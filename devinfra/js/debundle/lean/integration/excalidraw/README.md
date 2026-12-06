@@ -336,7 +336,7 @@ Startup constructs the editor’s bidi expression from two BMP range classes. Co
 
 Six editor classes extend `Error` and one extends `DOMException` during initialization. The model uses the checked Chromium constructor and prototype descriptors, including the `DOMException.prototype` link to `Error.prototype`. The seven constructor bodies are deferred. Constructing an error instance or invoking a native DOMException getter ends the model run as unknown. [Chromium descriptor probe](https://app.buildbuddy.io/invocation/8cf78d51-5edd-4f5e-b5ce-f5a59db9ffed)
 
-The worker-pool class defines fixed-key methods during initialization. Only its deferred `create` body reads `import.meta.url`. The linked lowerer keeps that class in the editor chunk and resolves the reads against that chunk’s path while constructing the ordinary class and method objects.
+The worker-pool class defines fixed-key methods during initialization. Only its deferred `create` body reads `import.meta.url`. The browser records the adjacent `typeof Worker` feature probe as a shared deployment input for both model runs. The linked lowerer keeps that class in the editor chunk and resolves the reads against that chunk’s path while constructing the ordinary class and method objects.
 
 An unsupported request, exhausted evaluation budget, throw, or violated promise fails the normal-completion gate. The reports give the module and ordinal of the first failing unit. After resolving the deferred module URL in the worker-pool class, the original graph reached 998 units, including 170 moved declarations and 13 complete groups. The emitted graph reached 1,032 units, including 204 moved declarations and 21 complete groups. Both next queried `typeof Worker`.
 

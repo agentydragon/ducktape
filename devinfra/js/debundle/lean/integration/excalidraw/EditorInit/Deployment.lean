@@ -36,6 +36,7 @@ structure Deployment where
   random : Array RandomDraw := #[]
   now : Array Nat := #[]
   clipboard : Option ClipboardFeatures := none
+  workerType : Option String := none
   navigator : Option NavigatorData := none
 
 private def digit36 (c : Char) : Bool :=
@@ -81,6 +82,13 @@ def Deployment.parse (input : String) : Except String Deployment := do
   let clipboard ← match json.getObjVal? "clipboard" with
     | .ok value => some <$> Lean.fromJson? value
     | .error _ => pure none
-  return { random, now, clipboard, navigator := some { platform, userAgent } }
+  let workerType ← match json.getObjVal? "workerType" with
+    | .ok value => do
+      let name ← value.getStr?
+      unless ["undefined", "object", "boolean", "number", "bigint", "string", "symbol", "function"].contains name do
+        throw "invalid typeof Worker observation"
+      pure (some name)
+    | .error _ => pure none
+  return { random, now, clipboard, workerType, navigator := some { platform, userAgent } }
 
 end EditorInit

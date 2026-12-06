@@ -30,10 +30,15 @@ function run(name, source, deployment) {
         const registrations = [];
         globalThis.window = {addEventListener: (type) => registrations.push({target: 'window', type})};
         if (process.argv[2]) {
-          const {random, now, platform, userAgent, clipboard} = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          const {random, now, platform, userAgent, clipboard, workerType} = JSON.parse(readFileSync(process.argv[2], 'utf8'));
           Object.defineProperty(globalThis, 'navigator', {value: {platform, userAgent}, configurable: true});
           const bytes = new DataView(new ArrayBuffer(8));
           let index = 0;
+          if (workerType === 'function' || workerType === 'undefined') {
+            Object.defineProperty(globalThis, 'Worker', {
+              value: workerType === 'function' ? class Worker {} : undefined, configurable: true,
+            });
+          }
           if (clipboard) {
             if (clipboard.available) navigator.clipboard = Object.fromEntries(
               ['readText', 'writeText', 'write'].filter(key => clipboard[key]).map(key => [key, () => {}]));
@@ -248,6 +253,22 @@ const { modeled: eagerClassLocation } = runModel(
 );
 assert.equal(eagerClassLocation.end, "unknown", JSON.stringify(eagerClassLocation));
 assert.match(eagerClassLocation.reason, /opaque unit/);
+
+for (const [workerType, available] of [
+  ["function", true],
+  ["undefined", false],
+]) {
+  const worker = run(
+    "worker-type-" + workerType,
+    `var $1=typeof Worker<"u";
+    window.addEventListener("worker:" + (typeof Worker) + ":" + $1, () => {});`,
+    { random: [], platform: "Test", userAgent: "Test", workerType }
+  );
+  assertNormalObservations(worker, ["worker:" + workerType + ":" + available]);
+}
+const { modeled: unobservedWorker } = runModel("worker-type-unobserved", 'var $1=typeof Worker<"u";');
+assert.equal(unobservedWorker.end, "unknown", JSON.stringify(unobservedWorker));
+assert.match(unobservedWorker.reason, /unsupported host typeof Worker/);
 
 const prototype = run(
   "object-prototype",

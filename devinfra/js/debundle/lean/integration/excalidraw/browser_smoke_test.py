@@ -49,6 +49,7 @@ class BrowserDeployment(TypedDict):
     random: list[RandomDraw]
     now: list[int]
     clipboard: dict[str, bool]
+    workerType: str
     platform: str
     userAgent: str
 
@@ -171,7 +172,8 @@ async def smoke(
                     writeText: !!api && 'writeText' in api, write: !!api && 'write' in api,
                     item: 'ClipboardItem' in window, toBlob: 'toBlob' in HTMLCanvasElement.prototype,
                 };
-                const deployment = {random, now, clipboard, platform: navigator.platform, userAgent: navigator.userAgent};
+                const deployment = {random, now, clipboard, workerType: typeof Worker,
+                    platform: navigator.platform, userAgent: navigator.userAgent};
                 const original = EventTarget.prototype.addEventListener;
                 const images = [];
                 const canvases = [];
