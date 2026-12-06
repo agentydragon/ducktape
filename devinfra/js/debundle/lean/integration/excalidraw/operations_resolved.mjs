@@ -161,7 +161,10 @@ writeFileSync(
 assert.notEqual(result.status, 1, verdict.reason);
 if (process.env.SELECT_DEPLOYMENT_SMOKE_SUBSET) {
   assert.equal(report.accepted.length, subset.modules.length);
-  assert.equal(report.accepted.reduce((sum, move) => sum + move.units, 0), 366);
+  assert.equal(
+    report.accepted.reduce((sum, move) => sum + move.units, 0),
+    366
+  );
   assert.equal(report.refused.length, 0);
 }
 assert(
