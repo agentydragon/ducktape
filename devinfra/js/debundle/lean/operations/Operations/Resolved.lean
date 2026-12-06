@@ -117,6 +117,19 @@ private def PlacementOrigin.render (origin : PlacementOrigin) (error : Placement
     | some i => { error with path := .field "placements" :: .index i :: error.path }
   s!"{origin.file}: {error.display}"
 
+structure ChunkPlacement where
+  chunk : String
+  file : String
+  placement : Placement
+
+structure ChunkModule where
+  chunk : String
+  module : String
+  deriving Repr, BEq
+
+def ChunkModule.lookup (chunkModules : List ChunkModule) (chunk : String) : Option String :=
+  (chunkModules.find? (·.chunk == chunk)).map (·.module)
+
 private def importEntry (entry : Json) : Except PlacementError ImportEntry := do
   unless (← PlacementError.lift entry.getObj?).size == 1 do
     invalid s!"imports: expected one string `module` or `chunk` key, got {entry.compress}"
@@ -180,12 +193,12 @@ def stepOrder (n : Nat) (reads : Nat → List Nat) : List (List Nat) :=
   (Lean.SCC.scc (List.range n) fun k => adjacency[k]!).map List.mergeSort
 
 /-- An authored `imports:` entry as a graph module path. -/
-private def importPath (chunk file : String) (chunkModules : List (String × String)) (entry : ImportEntry) :
+private def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : ImportEntry) :
     Except String String := do
   match entry with
   | .module owner => return directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
   | .chunk id =>
-    let some module := chunkModules.lookup id
+    let some module := ChunkModule.lookup chunkModules id
       | throw s!"chunk {chunk}: imports: chunk `{id}` has no --chunk binding"
     return module
 
@@ -206,15 +219,19 @@ Each target declares an import list (README § Import order): the spec's
   it reads in `import_order`, and the chunk itself last for a binding left there;
 - the chunk imports its original providers, then the steps in order, each as
   its last owner first, so each step's owners evaluate in `import_order`. -/
-def convert {σ : Type} (input : GraphInput) (chunks : List (String × String × Placement))
-    (chunkModules : List (String × String)) (excluded : List (String × String))
+def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
+    (chunkModules : List ChunkModule) (excluded : List ChunkOwner)
     (accept : Step → Option Refusal → StateT σ (Except String) (Option Refusal)) :
     StateT σ (Except String) Unit := do
-  for (chunk, owner) in excluded do
-    unless chunks.any fun (id, _, placement) =>
-        id == chunk && placement.ownership.owners.contains owner do
-      throw s!"excluded owner {chunk}::{owner} is not in any resolved import order"
-  for (chunk, file, placement) in chunks do
+  for excludedOwner in excluded do
+    unless chunks.any fun chunkPlacement =>
+        chunkPlacement.chunk == excludedOwner.chunk &&
+          chunkPlacement.placement.ownership.owners.contains excludedOwner.owner do
+      throw s!"excluded owner {excludedOwner.chunk}::{excludedOwner.owner} is not in any resolved import order"
+  for chunkPlacement in chunks do
+    let chunk := chunkPlacement.chunk
+    let file := chunkPlacement.file
+    let placement := chunkPlacement.placement
     let some index := input.files.findIdx? (·.1.name == file)
       | throw s!"chunk {chunk}: module {file} is not reached from the entry"
     if input.standIns.contains file then throw s!"chunk {chunk}: module {file} was read as an opaque stand-in"
@@ -235,7 +252,8 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
             |>.mapError placement.displayError
       return names
     let authored := placement.imports
-    let order := placement.ownership.owners.filter fun owner => !excluded.contains (chunk, owner)
+    let order := placement.ownership.owners.filter fun owner =>
+      !excluded.contains { chunk, owner }
     let selectedOf (owner : String) : List Nat :=
       ((spec.modules.lookup (owner ++ ".mjs")).getD []).filterMap fun
         | .stmt i => some i
@@ -314,26 +332,28 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
 /-- What the operation log has done with owners that did not move: `(chunk ID, owner)`
 pairs, with the refusal reason for `refused`. -/
 structure Progress where
-  excluded : List (String × String) := []
-  refused : List ((String × String) × String) := []
+  excluded : List ChunkOwner := []
+  refused : List (ChunkOwner × String) := []
 
 /-- Explain each back edge of a refusal (`Graph.BackEdge`) with the resolver's
 ownership: for each reading module, its owner, the binding's readable name,
 the declaring unit and where its owner stands. Returns the structured form
 and a sentence per reading owner. Diagnostics only: nothing here is checked. -/
-def explain (chunks : List (String × String × Placement)) (moves : List Move) (progress : Progress)
+def explain (chunks : List ChunkPlacement) (moves : List Move) (progress : Progress)
     (edges : List BackEdge) : Except String (List DependencyRow × List String) := do
   let mut rows := #[]
   let mut sentences : Array (String × Array String) := #[]
   for edge in edges do
-    let some (chunk, _, placement) := chunks.find? (·.2.1 == edge.module) | continue
+    let some chunkPlacement := chunks.find? (·.file == edge.module) | continue
+    let chunk := chunkPlacement.chunk
+    let placement := chunkPlacement.placement
     let some declaring := edge.declaring.head? | continue
     let some unit := placement.ownership.units[declaring]? | throw s!"chunk {chunk}: no unit {declaring}"
     let readable := placement.members[declaring]?.bind (·.lookup edge.binding)
     let standing : Standing := match unit.owner with
       | some owner =>
-        if progress.excluded.contains (chunk, owner) then .excluded owner
-        else match progress.refused.lookup (chunk, owner) with
+        if progress.excluded.contains { chunk, owner } then .excluded owner
+        else match progress.refused.lookup ({ chunk, owner } : ChunkOwner) with
           | some reason => .refused owner reason
           -- An owner that reads a later one moves in the same step, so every other owner has moved.
           | none => .owned owner
@@ -348,7 +368,7 @@ def explain (chunks : List (String × String × Placement)) (moves : List Move) 
         | none => sentences.push (label, #[sentence])
       rows := rows.push {
         readerModule := reader,
-        readerOwner := move.map fun m => { chunk := m.chunk, owner := m.owner },
+        readerOwner := move.map fun m => ({ chunk := m.chunk, owner := m.owner } : ChunkOwner),
         readerUnits := readers,
         binding := edge.binding,
         readable,
@@ -361,7 +381,7 @@ def explain (chunks : List (String × String × Placement)) (moves : List Move) 
 
 /-- `refusal` with its back edges explained (`explain`): the sentences lead
 its reason, which keeps the checker's own wording after them. -/
-def Progress.explainRefusal (progress : Progress) (chunks : List (String × String × Placement)) (moves : List Move)
+def Progress.explainRefusal (progress : Progress) (chunks : List ChunkPlacement) (moves : List Move)
     (refusal : Refusal) : Except String Refusal := do
   if refusal.backEdges.isEmpty then return refusal
   let (rows, sentences) ← explain chunks moves progress refusal.backEdges
@@ -381,8 +401,8 @@ def Step.hint (step : Step) (refusal : Refusal) : Refusal :=
     s!" ({refusal.reason})" }
 
 /-- Every converted step, each as if all earlier ones were applied. -/
-def steps (input : GraphInput) (chunks : List (String × String × Placement)) (chunkModules : List (String × String))
-    (excluded : List (String × String)) : Except String (List Step) := do
+def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : List ChunkModule)
+    (excluded : List ChunkOwner) : Except String (List Step) := do
   let ((), result) ← (convert input chunks chunkModules excluded fun step _ => do
     modify (·.push step)
     return none).run #[]
