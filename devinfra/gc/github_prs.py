@@ -71,7 +71,7 @@ def _pr_query(owner: str, name: str, branches: list[str]) -> tuple[str, dict[str
     alias_to_branch = {f"b{i}": branch for i, branch in enumerate(branches)}
     fields = " ".join(
         f"{alias}: pullRequests(headRefName: {json.dumps(branch)}, first: 5, "
-        f"orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ number state headRefOid }} }}"
+        f"orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ number state headRefOid baseRefName }} }}"
         for alias, branch in alias_to_branch.items()
     )
     query = f"query {{ repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {fields} }} }}"
@@ -82,7 +82,12 @@ def _most_decisive(nodes: Iterable[Mapping[str, Any]]) -> PrInfo | None:
     """The merged > open > closed PR among `nodes` (a branch's `pullRequests.nodes`)."""
     best: PrInfo | None = None
     for node in nodes:
-        info = PrInfo(number=node["number"], state=PrState(node["state"]), head_sha=node["headRefOid"])
+        info = PrInfo(
+            number=node["number"],
+            state=PrState(node["state"]),
+            head_sha=node["headRefOid"],
+            base_ref=node.get("baseRefName"),
+        )
         if best is None or _PR_RANK[info.state] > _PR_RANK[best.state]:
             best = info
     return best

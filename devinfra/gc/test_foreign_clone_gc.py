@@ -136,11 +136,25 @@ def test_classify_foreign_clone_review_when_a_nested_worktree_has_unmerged_work(
     assert str(nested_wt.path) in result.reason
 
 
-def test_classify_foreign_clone_prunable_with_a_closed_pr_on_a_nested_worktree(repo: GitRepo) -> None:
+def test_classify_foreign_clone_reviews_a_closed_pr_with_unmerged_nested_work(repo: GitRepo) -> None:
     repo.set_origin(_ORIGIN)
     foreign = _foreign_clone(repo)
     nested_wt = foreign.worktree("nested", "spike")
     nested_wt.commit("novel", "unique\n", "abandoned attempt")
+
+    result = fcg.classify_foreign_clone(foreign.path, pr_states={"spike": PrInfo(11, PrState.CLOSED)})
+
+    assert isinstance(result, fcg.ReviewForeignClone)
+    assert str(nested_wt.path) in result.reason
+
+
+def test_classify_foreign_clone_prunes_closed_pr_only_when_git_proves_landing(repo: GitRepo) -> None:
+    repo.set_origin(_ORIGIN)
+    foreign = _foreign_clone(repo)
+    nested_wt = foreign.worktree("nested", "spike")
+    nested_wt.commit("shared", "same\n", "abandoned attempt")
+    foreign.commit("shared", "same\n", "independent landing on default branch")
+    foreign.run("update-ref", "refs/remotes/origin/main", foreign.rev("main"))
 
     result = fcg.classify_foreign_clone(foreign.path, pr_states={"spike": PrInfo(11, PrState.CLOSED)})
 

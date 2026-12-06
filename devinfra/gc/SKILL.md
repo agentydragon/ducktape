@@ -127,8 +127,9 @@ real disposition. The report's `LAST ACTIVITY` column and the PR annotation on a
   thousands of commits behind is almost certainly an abandoned spike; its uncommitted churn
   is stale mass-reformat noise, not recoverable work.
 - **Is the work already safe elsewhere?** Commits pushed to a remote branch, or a merged PR
-  (the report annotates the dirty row's PR state), survive worktree removal — so the tree
-  can go once you confirm nothing uncommitted still matters.
+  to the default branch whose head contains this worktree tip, survive worktree removal — so
+  the tree can go once you confirm nothing uncommitted still matters. An open or closed PR,
+  or a merge into another branch, does not prove that the work landed.
 
 Classify each dirty KEEP as build-noise, abandoned-spike, or live-WIP; only live-WIP is a
 genuine keep.
@@ -141,15 +142,17 @@ branch; interpret it literally:
 - `PRUNE`: its work is provably in the default branch and it is not held by a kept worktree —
   established by git (an ancestor, an empty branch, a squash/rebase-merge no-op, or every
   branch-only commit in a linear series having a patch-equivalent on the default branch) **or** by
-  a merged PR whose merged head the branch has not advanced beyond. A branch checked out in a
-  _prunable_ worktree is eligible too; `all --prune` removes that worktree first, then the
-  branch. Deletion uses `git branch -D` (git's safe `-d` rejects squash-merges); it removes
-  the ref (recoverable only via reflog).
+  a merged PR to the default branch whose head contains the scanned branch tip. A closed PR or
+  a merge into another branch is not landing proof. A branch checked out in a _prunable_
+  worktree is eligible too; `all --prune` removes that worktree first, then the branch.
+  Deletion uses `git branch -D` (git's safe `-d` rejects squash-merges); Git removes the
+  branch ref and its branch reflog, so recovery depends on other refs or reflogs and object
+  retention.
 - `KEEP`: the default branch, a branch with an open PR, or a branch checked out in a retained
   worktree (git won't delete a checked-out branch anyway).
-- `REVIEW`: commits not in the default branch and no merged PR, or a merged PR the branch has
-  advanced beyond (unmerged local commits past the merge point). Judge these yourself —
-  removal must not make any commit unreachable.
+- `REVIEW`: commits not in the default branch and no qualifying merged PR, or a merged PR whose
+  head does not contain the branch tip. A closed PR or merge into another branch does not prove
+  landing. Judge these yourself — removal must not make any commit unreachable.
 
 Patch IDs preserve whitespace and ignore line numbers. This recognizes ordinary rebases and
 cherry-picks when lines shift. Identical edits in repeated sections can match.

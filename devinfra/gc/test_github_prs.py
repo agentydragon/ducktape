@@ -11,6 +11,7 @@ import pytest_bazel
 import respx
 
 from devinfra.gc import github_prs
+from devinfra.gc.pull_request import PrInfo, PrState
 
 _GRAPHQL_URL = "https://api.github.com/graphql"
 _ALIAS_RE = re.compile(r"\b(b\d+): pullRequests\(")
@@ -34,7 +35,10 @@ def github_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> path
 def _merged_nodes_for(request: httpx.Request) -> dict:
     """Answer every alias the query actually asked for, with one merged PR each."""
     aliases = _ALIAS_RE.findall(json.loads(request.content)["query"])
-    nodes = {alias: {"nodes": [{"number": 1, "state": "MERGED", "headRefOid": "deadbeef"}]} for alias in aliases}
+    nodes = {
+        alias: {"nodes": [{"number": 1, "state": "MERGED", "headRefOid": "deadbeef", "baseRefName": "main"}]}
+        for alias in aliases
+    }
     return {"data": {"repository": nodes}}
 
 
@@ -127,6 +131,15 @@ async def test_pr_states_resolves_every_branch_when_the_quota_holds(github_repo:
     respx.post(_GRAPHQL_URL).mock(side_effect=_always_merged)
 
     assert (await github_prs.pr_states(github_repo, _BRANCHES)).keys() == _BRANCHES
+
+
+@respx.mock
+async def test_pr_states_preserves_the_pr_target_branch(github_repo: pathlib.Path) -> None:
+    respx.post(_GRAPHQL_URL).mock(side_effect=_always_merged)
+
+    assert await github_prs.pr_states(github_repo, {"feature"}) == {
+        "feature": PrInfo(1, PrState.MERGED, "deadbeef", "main")
+    }
 
 
 @respx.mock
