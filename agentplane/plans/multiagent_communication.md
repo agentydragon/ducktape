@@ -2,7 +2,7 @@
 
 Status: **messaging and [same-principal delegation](session_delegation_workflows.md) implemented;
 broader cross-SA reads, archive policy and Sandbox launch open.** The send rule
-(`session_inbox_access`), inbox tags, peer messages, receipts and notices are the Notification Service's contract
+(`session_inbox_access`), inbox tags, peer messages, receipts and notices are the Session Dispatcher's contract
 ([API](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)). This plan keeps the agreed requirements and
 the open design: the read rule and the
 [archive split](#option-authorize-the-archive-apart-from-live-objects), broader delegation
@@ -194,7 +194,7 @@ the typed-rule pattern already used by egress and Actions. Kubernetes RBAC contr
 of the policy resources and Sandbox tags; the resource-owning services enforce Session operations.
 
 The send rule is implemented: `session_inbox_access` in `policy/api/v1alpha1`, read through the
-shared `policy/reader` package and enforced by Notifications
+shared `policy/reader` package and enforced by the Dispatcher
 ([send contract](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
 
 **Send and transcript reads are separate rule types (operator, 2026-10-18 and 2026-10-21 UTC):**
