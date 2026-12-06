@@ -1,3 +1,4 @@
+import EsmSplit.CoreJS.BindingFrame
 import EsmSplit.CoreJS.Request.Allocation
 
 /-!
@@ -125,9 +126,25 @@ theorem reachFrame_constructArray {r R cells A} (root : A (.obj arrayProto))
         ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s,
           fun _ hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
 
+private theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
+    (receiver : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (fun _ => True) (readPrimitiveSet receiver : M W (List Primitive)) := by
+  cases receiver <;> simp only [readPrimitiveSet]
+  case host =>
+    exact reachFrame_unknown r R cells A _ _
+  case obj address =>
+    apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+    intro obj _
+    split <;>
+      first
+      | exact reachFrame_pure r R cells A _ trivial
+      | exact reachFrame_typeError _
+  all_goals exact reachFrame_typeError _
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (arrayRoot : A (.obj arrayProto)) (safe : ∀ v ∈ args, SafeVal A v) :
+    (arrayRoot : A (.obj arrayProto)) (away : Away r R A) (safeThis : SafeVal A this)
+    (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
   unfold hostCall
   split
@@ -146,6 +163,15 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
   · exact reachFrame_symbolKeyFor r R cells A _
   split
   · exact reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) args safe
+  split
+  · apply (reachFrame_readPrimitiveSet away this safeThis).bind
+    intro entries _
+    split
+    · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+    · exact reachFrame_unknown r R cells A _ _
+  split
+  · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
+      reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
   split
   · exact reachFrame_unknown r R cells A _ _
   · rename_i this args _

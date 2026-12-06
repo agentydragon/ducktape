@@ -127,7 +127,7 @@ private theorem reachFrame_invokesOpaque {r R cells A n}
   exact (conversation code inner (.run code part f receiver argv isNew) roots).withCells roots
 
 /-- A host call the world answers by a step, or a conversation that hands it the receiver and the arguments. -/
-private theorem reachFrame_hostInvoke {r R cells A n}
+private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (arrayRoot : A (.obj arrayProto))
     (conversation :
@@ -138,7 +138,7 @@ private theorem reachFrame_hostInvoke {r R cells A n}
     ReachFrame G r R cells A (SafeVal A) (hostInvoke (fun run => run) (converse n) name this args : M W Val) := by
   unfold hostInvoke
   split
-  · exact reachFrame_hostCall r R cells A name this args outside arrayRoot ha
+  · exact reachFrame_hostCall r R cells A name this args outside arrayRoot away ht ha
   · have roots : ∀ a, some a ∈ ([] : List (Option Addr)) → A (.cell a) := by simp
     apply (reachFrame_toW r R cells A this ht).bind
     intro receiver _
@@ -192,7 +192,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     CallFramed G r R cells A (callFn (n + 1) : Call W) := by
   intro callee this args hc ht ha
   cases callee
-  case host name => exact reachFrame_hostInvoke outside arrayRoot conversation name this args ht ha
+  case host name => exact reachFrame_hostInvoke away outside arrayRoot conversation name this args ht ha
   case obj a =>
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, runLocalCall]
     apply (reachFrame_getObj away (safeVal_obj.1 hc)).bind
@@ -206,7 +206,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       | derivedFields
       | derivedBody =>
         exact reachFrame_typeError "class constructor cannot be invoked without 'new'"
-      | host name => exact reachFrame_hostInvoke outside arrayRoot conversation name this args ht ha
+      | host name => exact reachFrame_hostInvoke away outside arrayRoot conversation name this args ht ha
       | «opaque» code part inner _ =>
         exact
           reachFrame_invokesOpaque conversation _ _ _ hc ht ha code part inner
@@ -297,8 +297,31 @@ private theorem reachFrame_initDerivedFields {r R cells A n}
   · cases receiver <;> try exact reachFrame_unknown r R cells A _ _
     exact run _ _ _ (Env.nodes_setThis safe hr) (safeVal_obj.1 hr)
 
-/-- A host construct allocates at most an empty collection with its intrinsic prototype. -/
-theorem reachFrame_constructHost {r R cells A} (collectionRoot : ∀ k, A (.obj (collectionProto k)))
+private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R A)
+    (setRoot : A (.obj (collectionProto .set))) (iteratorRoot : A (.obj arrayIteratorProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    (iterable : Val) (safe : SafeVal A iterable) :
+    ReachFrame G r R cells A (SafeVal A) (constructPrimitiveSet iterable : M W Val) := by
+  unfold constructPrimitiveSet
+  refine ReachFrame.bind (P := fun _ => True) ?_ fun entries _ => ?_
+  · unfold primitiveSetEntries
+    split
+    · exact reachFrame_pure r R cells A _ trivial
+    · apply (reachFrame_getObj away setRoot).bind
+      intro prototype _
+      split <;>
+        first
+        | exact reachFrame_unknown r R cells A _ _
+        | exact (reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe).bind fun _ _ =>
+            reachFrame_pure r R cells A _ trivial
+  · refine (allocate _ (by simpa [collectionObject, Obj.nodes] using setRoot)).bind ?_
+    intro address found
+    exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
+
+/-- A modeled host construct preserves the intrinsic prototype and any Set contents. -/
+theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
+    (collectionRoot : ∀ k, A (.obj (collectionProto k))) (iteratorRoot : A (.obj arrayIteratorProto))
     (arrayRoot : A (.obj arrayProto))
     (allocate :
       ∀ o : Obj,
@@ -319,6 +342,10 @@ theorem reachFrame_constructHost {r R cells A} (collectionRoot : ∀ k, A (.obj 
         List.flatMap_nil, Option.toList_none, List.append_nil, List.mem_singleton] at h
       subst h
       exact collectionRoot _
+    · exact hother
+  · split
+    · exact reachFrame_constructPrimitiveSet away (collectionRoot .set) iteratorRoot allocate _
+        (safeArgs _ (by simp))
     · exact hother
   · exact hother
 
@@ -373,7 +400,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   cases callee
   case host name =>
     exact
-      reachFrame_constructHost collectionRoot arrayRoot allocate
+      reachFrame_constructHost away collectionRoot iteratorRoot arrayRoot allocate
         (reachFrame_hostNew conversation name target args safeTarget safeArgs) name target args
         safeArgs
   case obj a =>
