@@ -321,7 +321,7 @@ def test_stale_fallback(session: GnomeSession) -> None:
     assert "HTTP 503 Service Unavailable" in popup.details
 
 
-def test_warnings_precede_readings_and_spend_precedes_windows(session: GnomeSession) -> None:
+def test_warnings_precede_windows_and_spend_follows_them(session: GnomeSession) -> None:
     _reload_fixture(session, "stale_fallback")
     session.open_menu()
     try:
@@ -344,7 +344,7 @@ def test_warnings_precede_readings_and_spend_precedes_windows(session: GnomeSess
         assert "Extra spend" not in popup.status
         assert "Extra spend this month: $2,325" in popup.text("GetSpendText")
         positions = json.loads(popup.text("GetRowPositions"))
-        assert positions["spend"] < positions["window"]
+        assert positions["window"] < positions["spend"]
     finally:
         session.close_menu()
 
@@ -362,7 +362,7 @@ def test_monthly_spend_is_history_even_when_disabled_or_refresh_failed(
         session.open_menu()
         try:
             positions = json.loads(popup.text("GetRowPositions"))
-            assert positions["spend"] < positions["window"]
+            assert positions["window"] < positions["spend"]
         finally:
             session.close_menu()
     if fixture_name == "extra_spend_fallback":
@@ -679,6 +679,18 @@ def test_disconnected_fallback_uses_provider_and_balance_age_deadlines(
     assert "stale 10m ago" in popup.balance
     session.call("SetPresentationTime", str(datetime.fromisoformat("2026-01-15T12:10:00Z").timestamp() * 1000))
     assert "Stale" in popup.status
+
+
+def test_quota_row_escapes_markup_and_keeps_plain_text(session: GnomeSession, fixture_json_dir: Path) -> None:
+    _reload_fixture(session, "hot")
+    data = json.loads((fixture_json_dir / "hot.json").read_text())
+    claude = next(provider for provider in data["providers"] if provider["provider"] == "claude")
+    claude["display_windows"][0]["label"] = "5h <work & test>"
+    claude["display_windows"][0]["forecast"] = "0% left in ~1h <estimate>"
+    session.call("SetViewForTest", json.dumps(data))
+    row = _ProviderPopup(session, "claude").windows[0]
+    assert "5h <work & test>: 50%" in row
+    assert "0% left in ~1h <estimate>" in row
 
 
 def test_first_window_moves_above_balance_and_back(session: GnomeSession, fixture_json_dir: Path) -> None:

@@ -162,11 +162,17 @@
   font-weight: bold;
 }
 
-.quota-popup-bar-content .quota-popup-row {
-  font-weight: bold;
+.quota-popup-window-heading {
+  spacing: 12px;
+}
+
+.quota-popup-timing,
+.quota-popup-secondary {
+  color: #bebebe;
 }
 
 .quota-popup-spend-active {
+  color: #fff;
   font-weight: bold;
 }
 

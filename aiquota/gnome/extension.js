@@ -49,6 +49,14 @@ const TINT_CLASSES = [
   "quota-stale",
   "quota-error",
 ];
+function escapeMarkup(value) {
+  return GLib.markup_escape_text(String(value), -1);
+}
+
+function quotaRowText(row) {
+  return `${row._summaryLabel.get_text()}  ${row._timingLabel.get_text()}`.trim();
+}
+
 function decodeBytes(bytes) {
   return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
 }
@@ -391,7 +399,7 @@ const QuotaIndicator = GObject.registerClass(
           const rows = this._providers
             .find(({ id }) => id === provider)
             ?.windowRows.filter((row) => row.visible)
-            .map((row) => row._summaryLabel.get_text());
+            .map((row) => quotaRowText(row));
           return JSON.stringify(rows ?? []);
         },
         GetMeterAccessibility: (provider) =>
@@ -672,6 +680,8 @@ const QuotaIndicator = GObject.registerClass(
         p.statusRow = this._makeTextRow();
         p.burnRow = this._makeTextRow();
         p.spendRow = this._makeTextRow();
+        for (const row of [p.resetRow, p.burnRow, p.spendRow, ...p.readingSections.map((section) => section.grantRow)])
+          row._summaryLabel.add_style_class_name("quota-popup-secondary");
         p.windowRows = Array.from({ length: Math.max(1, effectiveState(p.state).windows.length) }, () =>
           this._makeQuotaRow("quota")
         );
@@ -752,11 +762,23 @@ const QuotaIndicator = GObject.registerClass(
       item._summaryLabel = new St.Label({
         text: `${label}: no data`,
         style_class: "quota-popup-row",
-        x_expand: true,
+        x_expand: false,
       });
       item._summaryLabel.clutter_text.line_wrap = true;
       item._summaryLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
       item._summaryLabel.clutter_text.ellipsize = 0;
+      item._timingLabel = new St.Label({
+        text: "",
+        style_class: "quota-popup-row quota-popup-timing",
+        x_expand: true,
+      });
+      item._timingLabel.clutter_text.line_wrap = true;
+      item._timingLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+      item._timingLabel.clutter_text.ellipsize = 0;
+      item._timingLabel.clutter_text.set_line_alignment(Pango.Alignment.RIGHT);
+      item._heading = new St.BoxLayout({ style_class: "quota-popup-window-heading", x_expand: true });
+      item._heading.add_child(item._summaryLabel);
+      item._heading.add_child(item._timingLabel);
       item._bars = new St.BoxLayout({
         style_class: "quota-bar-container",
         orientation: Clutter.Orientation.VERTICAL,
@@ -766,7 +788,7 @@ const QuotaIndicator = GObject.registerClass(
       item._quotaBar = this._makeQuotaBar();
 
       item._bars.add_child(item._quotaBar.track);
-      item.add_child(item._summaryLabel);
+      item.add_child(item._heading);
       item.add_child(item._bars);
       return item;
     }
@@ -1043,7 +1065,7 @@ const QuotaIndicator = GObject.registerClass(
         p.detailsItem.accessible_name = windows.length
           ? `Quota details: ${p.windowRows
               .filter((row) => row.visible)
-              .map((row) => row._summaryLabel.get_text())
+              .map((row) => quotaRowText(row))
               .join("; ")}`
           : "Details";
         this._renderProviderDetails(p.detailsItem, p.state);
@@ -1190,12 +1212,19 @@ const QuotaIndicator = GObject.registerClass(
     _renderPopupRow(item, state, staleAgeSeconds) {
       item._bars.visible = true;
       const liveState = withLiveReset(state, staleAgeSeconds != null);
-      const parts = [
-        `${liveState.used}%`,
-        liveState.reset === "awaiting update" ? liveState.reset : `↻ in ${liveState.reset}`,
-      ];
-      if (staleAgeSeconds == null && liveState.forecast) parts.push(liveState.forecast);
-      item._summaryLabel.set_text(`${state.label}: ${parts.join("  ")}`);
+      const reading = `${escapeMarkup(state.label)}: <b>${escapeMarkup(liveState.used)}%</b>`;
+      item._summaryLabel.clutter_text.set_markup(reading);
+      const reset = liveState.reset === "awaiting update" ? liveState.reset : `↻ in ${liveState.reset}`;
+      const parts = [escapeMarkup(reset)];
+      if (staleAgeSeconds == null && liveState.forecast) {
+        const forecast = escapeMarkup(liveState.forecast);
+        parts.push(
+          liveState.exhausted && !liveState.resetPending
+            ? `<span foreground="#ff999c" weight="bold">${forecast}</span>`
+            : forecast
+        );
+      }
+      item._timingLabel.clutter_text.set_markup(parts.join("  "));
       const bar = item._quotaBar;
       bar.track.accessible_name = `${state.label} quota usage`;
       const accessible = bar.track.get_accessible();
