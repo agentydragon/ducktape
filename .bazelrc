@@ -103,12 +103,11 @@ common:quiet --show_progress_rate_limit=30
 # compiles.
 build --@rules_rust//rust/settings:pipelined_compilation=True
 
-# Debundle's pipeline tools build in the target configuration (devinfra/js/debundle/pipeline.bzl),
+# Debundle's pipeline tools build in the target configuration (devinfra/js/debundle/rust_pipeline/pipeline.bzl),
 # sharing the crates its tests build. At opt-level 0 they ran 2-4x slower (Excalidraw
 # analysis 22 -> 86 s); opt-level 1 restores exec-build run time and also speeds up Rust
 # tests. Measured 2026-12-05 with a js_ast edit: 1149 -> 977 remote actions, Rust compile
-# 6088 -> 4437 worker-s, test runs 2103 -> 1085 worker-s. See
-# devinfra/debug/2026_12_05_dev_loop_speed/README.md § B.
+# 6088 -> 4437 worker-s, test runs 2103 -> 1085 worker-s (#22192).
 build --@rules_rust//rust/settings:extra_rustc_flag=-Copt-level=1
 
 # Keep the global Go race setting stable across test and build commands so
