@@ -74,19 +74,22 @@ def renames (moves : List Move) : List Rename :=
     else some { chunk := move.chunk, owner := move.owner,
                 operation := { module := move.operation.target, binding, to := readable } }
 
-/-- Refuse every rename whose readable name another rename in `renames` also
-claims in the same chunk. A chunk is one original module, which has one
-display table, so accepting the first claim would make the outcome depend on
-order. -/
-def distinct (renames : List Rename) : Rename → Except RenameRefusal Unit :=
-  let claims := renames.foldl (init := (∅ : Std.HashMap (String × String) (List String))) fun claims r =>
-    claims.alter (r.chunk, r.operation.to) fun names => some ((names.getD []) ++ [r.operation.binding])
-  fun r => do
-    let names := claims.getD (r.chunk, r.operation.to) []
-    if names.length > 1 then
-      throw { category := .duplicateName
-              reason := s!"`{r.operation.to}` is the readable name of {names.length} bindings of chunk {r.chunk}: " ++
-                ", ".intercalate (names.map (s!"`{·}`")) }
+/-- The source bindings claiming each readable name in a chunk, in reverse rename order. -/
+abbrev RenameClaims := Std.HashMap (String × String) (List String)
+
+def renameClaims (renames : List Rename) : RenameClaims :=
+  renames.foldl (init := ∅) fun claims r =>
+    claims.alter (r.chunk, r.operation.to) fun names => some (r.operation.binding :: names.getD [])
+
+/-- Refuse every rename whose readable name another rename also claims in the
+same chunk. A chunk is one original module, which has one display table, so
+accepting the first claim would make the outcome depend on order. -/
+def distinct (claims : RenameClaims) (r : Rename) : Except RenameRefusal Unit := do
+  let names := claims.getD (r.chunk, r.operation.to) []
+  if names.length > 1 then
+    throw { category := .duplicateName
+            reason := s!"`{r.operation.to}` is the readable name of {names.length} bindings of chunk {r.chunk}: " ++
+              ", ".intercalate (names.reverse.map (s!"`{·}`")) }
 
 /-- The chunk exports in a resolver output: one object, or `{"placements": [...]}` from a batch. -/
 def exports (json : Json) : Except String (List Json) := do

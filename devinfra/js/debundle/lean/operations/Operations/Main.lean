@@ -464,9 +464,9 @@ private def runResolved (promises : List CoreJS.HostPromise) (path out work : Sy
     | some facts => facts
     | none => RenameFacts.ofNodes file.nodes
   let renamesOf (accepted : List Resolved.Move) := if renameMembers then Resolved.renames accepted else []
-  let rename (renames : List Resolved.Rename) (state : GraphState) (rename : Resolved.Rename) :
+  let rename (claims : Resolved.RenameClaims) (state : GraphState) (rename : Resolved.Rename) :
       Except RenameRefusal GraphState := do
-    Resolved.distinct renames rename
+    Resolved.distinct claims rename
     state.rename facts rename.operation
   let operations := if options.sequential then steps.map (·.operation)
     else if steps.isEmpty then [] else [Resolved.Step.batch steps]
@@ -489,8 +489,9 @@ private def runResolved (promises : List CoreJS.HostPromise) (path out work : Sy
       (← IO.ofExcept (explainLog (applyAll (leveled (·.layout.strength) (·.apply · existing)) (init, #[]) operations)))
     state.report guarantees (numberLevels (acceptedNumbers operations.length []) found)
     -- Renames are numbered after the moves, one per move even in a batch.
+    let claims := Resolved.renameClaims renames
     let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
-      (rename renames state next).mapError fun (why : RenameRefusal) =>
+      (rename claims state next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
     return ← publishGraph state.checked out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse
@@ -540,12 +541,13 @@ private def runResolved (promises : List CoreJS.HostPromise) (path out work : Sy
     report.set checked
     throw (IO.userError "every operation was refused")
   let renames := renamesOf accepted.toList
+  let claims := Resolved.renameClaims renames
   let mut state := state
   let mut checked := checked
   let mut kept := #[]
   for request in renames do
     let number := checked.accepted.length + checked.refused.length + 1
-    match rename renames state request with
+    match rename claims state request with
     | .ok next =>
       state := next
       kept := kept.push request
