@@ -344,12 +344,12 @@ def page (origin : String) (deployment : Deployment) : World where
         | .prim (.str name) =>
           let s := {s with pending := rest}
           let kind := toString name
-          match args[2]? with
+          match (args[2]? : Option WVal) with
           | none => addListener s self args kind (.str "omitted")
-          | some (.prim .undef) => addListener s self args kind (.str "undefined")
-          | some (.prim .null) => addListener s self args kind (.str "null")
-          | some (.prim (.bool b)) => addListener s self args kind (.bool b)
-          | some option => (.prim .valueTypeof [option], {s with pending := .optionKind self args kind :: rest})
+          | Option.some (WVal.prim Primitive.undef) => addListener s self args kind (.str "undefined")
+          | Option.some (WVal.prim Primitive.null) => addListener s self args kind (.str "null")
+          | Option.some (WVal.prim (Primitive.bool b)) => addListener s self args kind (.bool b)
+          | Option.some option => (.prim .valueTypeof [option], {s with pending := .optionKind self args kind :: rest})
         | _ => (.unknown "invalid listener typeof result", s)
       | .optionKind self args kind :: rest =>
         match v with
