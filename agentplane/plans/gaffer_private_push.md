@@ -119,7 +119,14 @@ The operator accepts either of these; the choice is open:
 - **Operator-approved merge:** require a PR and an approval; allow an agent or GitHub auto-merge to
   merge after the operator approves and the remaining checks pass. Configure stale-approval
   dismissal and verify the permitted reviewer identities and other credentials cannot satisfy the
-  approval without the operator. Test direct pushes and merge behavior against the actual ruleset.
+  approval without the operator. The operator accepts adding `CODEOWNERS` to name their GitHub
+  account and requiring a code-owner review. Check the existing file and matching coverage first.
+  Test direct pushes and merge behavior against the actual ruleset.
+
+The shared bot cannot approve a PR it authored, but can potentially approve a PR authored as the
+operator through the existing GitHub Action path. Test that a bot approval cannot replace the
+required operator code-owner review. The operator cannot approve their own PR, so that case needs a
+separate reviewer or an intentional bypass; neither is selected yet.
 
 Requiring a PR with zero approvals, allowing the agent to merge without operator involvement, is
 not one of these accepted options. If bypasses and required CI checks are combined, split rulesets
