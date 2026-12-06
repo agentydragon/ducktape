@@ -44,7 +44,21 @@ func run() (resultErr error) {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 
+	// etcd's data lives on tmpfs. Even with envtest's --unsafe-no-fsync, etcd's writes wait out the
+	// executor disk's multi-second write stalls on RBE, and a controller whose Lease renewal outlasts
+	// its renew deadline exits.
+	etcdData, err := os.MkdirTemp("/dev/shm", "agentplane-envtest-etcd-")
+	if err != nil {
+		return fmt.Errorf("create etcd data directory: %w", err)
+	}
+	defer func() {
+		if err := os.RemoveAll(etcdData); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("remove etcd data directory: %w", err))
+		}
+	}()
+
 	environment := &envtest.Environment{
+		ControlPlane:             envtest.ControlPlane{Etcd: &envtest.Etcd{DataDir: etcdData}},
 		BinaryAssetsDirectory:    *assets,
 		DownloadBinaryAssets:     false,
 		AttachControlPlaneOutput: true,
