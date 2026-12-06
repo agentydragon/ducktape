@@ -6,9 +6,9 @@ Each step is its own PR: pure `git mv` + import/namespace rewrites + `BUILD.baze
 
 Paths relative to `devinfra/js/debundle/lean/`.
 
-## 1. Promote the product out of `Approaches/`
+## 1. Operations naming
 
-`EsmSplit/Approaches/Operations/` → `Operations/` (namespace `Operations`), `approaches/operations/` → `operations/`. Keep the `:operations` label (gaffer scripts call it); gaffer debug notes cite the old path (doc-only). In the same PR:
+The CLI modules and tests live under `operations/`; their Lean module names are `Operations.*`. The declaration namespace is still `EsmSplit.Approaches.Operations`; rename it to `Operations` in a follow-up. Also:
 
 - `Operations/Hoisted.lean` → `Schedule.lean` (`checkHoistedMove` → `checkMoveSchedule`, `checkLinkedMoveNaming` → `checkMoveNaming`); it is the general reorder check, not a hoisting one. Targets `operations_hoisted`, `operations_axioms_test` follow.
 - `Graph.lean` → `OperationLog.lean`, `Resolved.lean` → `ResolverPlacement.lean`.
@@ -50,7 +50,7 @@ Glossary line for "pivot" (a unit moved earlier across framed units) in the oper
 
 `translation/` mixes the live Node frontend with the translation validator: frontend (`parser`, `scope_metadata`, `module_io`, `annotated_estree`, `syntax_inventory`, `host_inventory.mjs`) → `frontend/`; validator (`Translate*`, `TranslateMain`, `Correct`, `mutants/`) → `x/translation_validation/`. Also `effects/` + `LowerMain` → `x/effects/`, `EvalOrder` + `es_order/` → `x/es_order/`, `experiments/` → `x/experiments/`; root one-offs (`CustomMoveExample`, `SplitDeclaratorSchedule`, `ProviderInputBoundaryAudit`, `AnalysisInventory`) to `x/` or deleted with their family. Paired gaffer PR for `host_inventory/run.sh`.
 
-Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`), `linked_replay_blocker_census_2026_11_25.md`, `docs/publication_receipt_boundary.md` (`lowersplit`-only → `x/ordered_plan/`), dated snapshots (`integration/PUBLIC_SCOREBOARD.md`, `debundle_cases/AUTHORED_PLACEMENT_CENSUS.md`, `experiments/{README,TIMINGS}.md`): keep lessons in `docs/lessons_learned.md`, delete the rest. Split `approaches/operations/README.md` by section into `operations/docs/`.
+Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`), `linked_replay_blocker_census_2026_11_25.md`, `docs/publication_receipt_boundary.md` (`lowersplit`-only → `x/ordered_plan/`), dated snapshots (`integration/PUBLIC_SCOREBOARD.md`, `debundle_cases/AUTHORED_PLACEMENT_CENSUS.md`, `experiments/{README,TIMINGS}.md`): keep lessons in `docs/lessons_learned.md`, delete the rest. Split `operations/README.md` by section into `operations/docs/`.
 
 ## 5. Namespace = directory (last, only if the owner wants it)
 
@@ -66,8 +66,8 @@ lean/
   CoreJS/Schedule/                       # post-link schedule equivalence
   CoreJS/Construct/                      # program construction from placements (survivors of Indexed*/Checked*)
   ESTree/  native_js/  frontend/         # typed ESTree, Lean parser, Node frontend
-  Operations/                            # Lean CLI: Main OperationLog Move Schedule Rename ResolverPlacement
-  operations/                            # docs, PLAN.md, plans/, JS tests, fixtures
+  operations/                            # Lean CLI, docs, PLAN.md, plans/, JS tests, fixtures
+    Operations/                          # Main OperationLog Move Schedule Rename ResolverPlacement
   model/  integration/  docs/  debug/
   x/{ordered_plan,corejs_research,translation_validation,effects,es_order,experiments}/
 ```

@@ -26,7 +26,7 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:module_files",
-        "//devinfra/js/debundle/lean:operations_graph",
+        "//devinfra/js/debundle/lean/operations:operations_graph",
     ],
 )
 

@@ -22,7 +22,7 @@ they are the first implementation. New workflows should get their own
 directory and entry point, then share only semantic types and theorems that
 both workflows actually need.
 
-Legacy: the [operations CLI](../../approaches/operations/README.md) is the product. Experimental and unmaintained (`x/`); the CLI imports none of its modules. Delete it once the operations CLI covers what still runs it: the [debundle case corpus](../../debundle_cases/README.md) (`debundle_cases/`) and the Excalidraw `identity_baseline`, `lowering_census`, `excalidraw_authored_placements` and scroll-certificate replays in [`integration/excalidraw`](../../integration/excalidraw/README.md).
+Legacy: the [operations CLI](../../operations/README.md) is the product. Experimental and unmaintained (`x/`); the CLI imports none of its modules. Delete it once the operations CLI covers what still runs it: the [debundle case corpus](../../debundle_cases/README.md) (`debundle_cases/`) and the Excalidraw `identity_baseline`, `lowering_census`, `excalidraw_authored_placements` and scroll-certificate replays in [`integration/excalidraw`](../../integration/excalidraw/README.md).
 
 ## Request a CoreJS guarantee
 

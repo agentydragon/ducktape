@@ -1,25 +1,25 @@
 # Splitting a bundle into ES modules, with a Lean proof
 
-The product here is the **operations CLI**, `//devinfra/js/debundle/lean:operations`. You give it a JavaScript bundle and a log of operations: move these source units into that module, rename this binding. Lean checks each operation against the original program before the CLI publishes any files. An accepted operation preserves normal completion and uncaught exceptions in every modeled host, and it keeps the same public exports and live bindings. Runs that reach code the model does not define stop there, and nothing after a stop is claimed; the verdict reports the level each check proved and where a reference run of the original stops ([SPEC § Acceptance](SPEC.md#acceptance)). A refused operation names the reason and changes nothing. [Operations CLI](approaches/operations/README.md)
+The product here is the **operations CLI**, `//devinfra/js/debundle/lean:operations`. You give it a JavaScript bundle and a log of operations: move these source units into that module, rename this binding. Lean checks each operation against the original program before the CLI publishes any files. An accepted operation preserves normal completion and uncaught exceptions in every modeled host, and it keeps the same public exports and live bindings. Runs that reach code the model does not define stop there, and nothing after a stop is claimed; the verdict reports the level each check proved and where a reference run of the original stops ([SPEC § Acceptance](SPEC.md#acceptance)). A refused operation names the reason and changes nothing. [Operations CLI](operations/README.md)
 
 ```sh
 p=devinfra/js/debundle/lean
-fixture="$PWD/$p/approaches/operations/fixtures/simple_move"
+fixture="$PWD/$p/operations/fixtures/simple_move"
 bb run "//$p:operations" -- "$fixture/entry.mjs" "$fixture/operation.json" "$PWD/split-output"
 ```
 
-The CLI also takes the selector resolver's ownership export instead of a hand-written log: `operations --placements resolved.json --chunk ID=MODULE … ENTRY.js OUT`. See [Moves from resolved selector ownership](approaches/operations/README.md#moves-from-resolved-selector-ownership).
+The CLI also takes the selector resolver's ownership export instead of a hand-written log: `operations --placements resolved.json --chunk ID=MODULE … ENTRY.js OUT`. See [Moves from resolved selector ownership](operations/README.md#moves-from-resolved-selector-ownership).
 
-After printing, the CLI reparses the staged output and checks that it lowers to the program Lean constructed. The guarantee is about the CoreJS model of JavaScript. It relies on the parser, scope annotations, lowering and the model's fidelity. [Uncaught exceptions](approaches/operations/README.md#uncaught-exceptions) states the guarantee. [Host promises](approaches/operations/README.md#host-promises) lists the optional host promises. The [import guarantees specification](docs/import_guarantees.md) covers external clients and deployment.
+After printing, the CLI reparses the staged output and checks that it lowers to the program Lean constructed. The guarantee is about the CoreJS model of JavaScript. It relies on the parser, scope annotations, lowering and the model's fidelity. [Uncaught exceptions](operations/README.md#uncaught-exceptions) states the guarantee. [Host promises](operations/README.md#host-promises) lists the optional host promises. The [import guarantees specification](docs/import_guarantees.md) covers external clients and deployment.
 
-Next work: [operations PLAN](approaches/operations/PLAN.md). Contract and acceptance: [SPEC.md](SPEC.md). Required inputs: [`SUPPORT.md`](SUPPORT.md). Fragment covered by the model tests: [CoreJS coverage](model/README.md).
+Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC.md](SPEC.md). Required inputs: [`SUPPORT.md`](SUPPORT.md). Fragment covered by the model tests: [CoreJS coverage](model/README.md).
 
 ## Layout
 
 | Path                                                                        | What                                                                                                      |
 | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [`EsmSplit/Approaches/Operations/`](EsmSplit/Approaches/Operations/)        | The CLI in Lean: operation log, moves, renames, resolver placements                                       |
-| [`approaches/operations/`](approaches/operations/)                          | CLI docs, plan, JavaScript tests and fixtures                                                             |
+| [`operations/Operations/`](operations/Operations/)                          | The CLI in Lean: operation log, moves, renames, resolver placements                                       |
+| [`operations/`](operations/)                                                | CLI docs, plan, JavaScript tests and fixtures                                                             |
 | [`EsmSplit/CoreJS/`](EsmSplit/CoreJS/)                                      | CoreJS: the JavaScript model, its linker and evaluator, and the schedule proofs the CLI checks moves with |
 | [`EsmSplit/ESTree/`](EsmSplit/ESTree/), [`native_js/`](native_js/README.md) | Typed ESTree and the Lean JavaScript parser                                                               |
 | [`translation/`](translation/README.md)                                     | Node/Acorn frontend (used by `operations_with_node`) and the translation validator                        |
@@ -42,7 +42,7 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 
 | Task                                                | Command                                                                               |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Operations CLI tests                                | `bbr test "$p/approaches/operations/..."`                                             |
+| Operations CLI tests                                | `bbr test "$p/operations/..."`                                                        |
 | Audit the shared proofs                             | `bbr test "$p:axioms_test" "$p:corejs_axioms_test" "$p:operations_axioms_test"`       |
 | Compare module evaluation order across 500 graphs   | `bbr test "$p/es_order:es_order_sweep_test"`                                          |
 | Check translation fixtures and effect cases         | `bbr test "$p/translation:fixtures_test" "$p/effects:effects_cases_test"`             |

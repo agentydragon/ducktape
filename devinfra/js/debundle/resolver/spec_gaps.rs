@@ -1,7 +1,7 @@
 //! Static spec-gap report over a resolved placement: owners that read a
 //! top-level binding which would stay in the chunk when the owners are moved
 //! in `import_order`. A moved module may not import from its leftover chunk
-//! (<devinfra/js/debundle/lean/approaches/operations/README.md> § Static
+//! (<devinfra/js/debundle/lean/operations/README.md> § Static
 //! spec-gap report).
 
 use selector_ownership::UnitReferences;

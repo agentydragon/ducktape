@@ -50,7 +50,7 @@ before applying a move or writing any modules. **Upstream files recovered: 0 in 
 | Acorn 8.19.0, published `dist/acorn.mjs` (234,658 bytes, 444 units)                                                  | [Unicode identifier continuation table](https://github.com/acornjs/acorn/blob/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src/generated/astralIdentifierCodes.js), unit 0 in [the move request](operations_ladder/acorn.json)             | Unit 0 is `var astralIdentifierCodes = […]`. Both the declaration kind and the array initializer exceed the supported move rules. |
 | semver 7.8.6, complete CommonJS `index.js` bundled as ESM by esbuild 0.28.2 (47 input files, 70,852 bytes, 50 units) | [Internal constants](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/constants.js), unit 2. [The move request](operations_ladder/semver.json) puts its two bundler helpers in `runtime.mjs` first. | Unit 0 is `var __getOwnPropNames = Object.getOwnPropertyNames`. Selecting only the constants wrapper also fails at unit 0.        |
 
-The CLI reports `unsupported source unit 0` for both entries. It [summarizes every input unit](../../EsmSplit/Approaches/Operations/Move.lean) before checking a move. Picking a different first file therefore cannot bypass this refusal.
+The CLI reports `unsupported source unit 0` for both entries. It [summarizes every input unit](../../operations/Operations/Move.lean) before checking a move. Picking a different first file therefore cannot bypass this refusal.
 
 The [diagnostic runs](https://app.buildbuddy.io/invocation/c190fa7f-b6cd-403d-b05a-0a8786fa4d8e) isolate three boundaries:
 

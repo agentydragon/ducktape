@@ -1166,7 +1166,7 @@ pub struct LogicalModule {
     /// exemption (see AGENTS.md § Spec).
     pub note: Option<String>,
     /// The module's static imports, in order, declared for the operations CLI
-    /// (`lean/approaches/operations/README.md` § Import order). `None`: the
+    /// (`lean/operations/README.md` § Import order). `None`: the
     /// consumer derives them. Each entry is imported in this order; one the
     /// module reads nothing from is a bare import. Structurally validated by
     /// [`validate_module_imports`]; whether it covers the module's dependencies

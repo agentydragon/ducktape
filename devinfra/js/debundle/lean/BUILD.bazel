@@ -24,7 +24,7 @@ js_library(
     testonly = True,
     srcs = ["TestSupport/observe_module.mjs"],
     visibility = [
-        "//devinfra/js/debundle/lean/approaches/operations:__pkg__",
+        "//devinfra/js/debundle/lean/operations:__pkg__",
         "//devinfra/js/debundle/lean/x/ordered_plan/linked:__pkg__",
     ],
 )
@@ -79,7 +79,10 @@ lean_library(
 lean_library(
     name = "module_path",
     srcs = ["EsmSplit/ModulePath.lean"],
-    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/mutants:__subpackages__",
+        "//devinfra/js/debundle/lean/operations:__pkg__",
+    ],
 )
 
 lean_library(
@@ -276,6 +279,7 @@ lean_library(
     srcs = ["EsmSplit/Lower.lean"],
     visibility = [
         "//devinfra/js/debundle/lean/mutants:__subpackages__",
+        "//devinfra/js/debundle/lean/operations:__pkg__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
     ],
     deps = [":estree_node"],
@@ -671,6 +675,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/LinkedInput.lean"],
     visibility = [
         "//devinfra/js/debundle/lean/model:__pkg__",
+        "//devinfra/js/debundle/lean/operations:__pkg__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
         "//devinfra/js/debundle/lean/x/ordered_plan:__pkg__",
     ],
@@ -1387,46 +1392,13 @@ lean_proof_test(
     deps = [":corejs_commuting_move_split"],
 )
 
-lean_library(
-    name = "operations_hoisted",
-    srcs = ["EsmSplit/Approaches/Operations/Hoisted.lean"],
-    deps = [
-        ":corejs_exact_projected_swap",
-        ":corejs_host_promise",
-        ":corejs_link_world",
-        ":corejs_linked_pivot_certificate",
-        ":corejs_linked_pivot_check",
-        ":corejs_run_ahead",
-        ":corejs_state_match",
-        ":hoisted_function_link",
-    ],
-)
-
-lean_library(
-    name = "operations_move",
-    srcs = ["EsmSplit/Approaches/Operations/Move.lean"],
-    visibility = ["//devinfra/js/debundle/lean/approaches/operations:__pkg__"],
-    deps = [
-        ":corejs_authenticated_source",
-        ":corejs_commuting_move_split",
-        ":corejs_linked_input",
-        ":corejs_module_location",
-        ":corejs_order_preserving_split",
-        ":corejs_placement_constructor",
-        ":corejs_primitive_rhs",
-        ":lower_module",
-        ":module_path",
-        ":operations_hoisted",
-    ],
-)
-
 lean_proof_test(
     name = "operations_axioms_test",
     allow_empty = True,
     modules = [
-        "EsmSplit.Approaches.Operations.Graph",
-        "EsmSplit.Approaches.Operations.Hoisted",
-        "EsmSplit.Approaches.Operations.Move",
+        "Operations.Graph",
+        "Operations.Hoisted",
+        "Operations.Move",
         "EsmSplit.CoreJS.HostPromise",
         "EsmSplit.CoreJS.ThrowEquivalent",
     ],
@@ -1444,73 +1416,19 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkLinkedMoveNaming",
     ],
     deps = [
-        ":operations_graph",
-        ":operations_move",
+        "//devinfra/js/debundle/lean/operations:operations_graph",
+        "//devinfra/js/debundle/lean/operations:operations_move",
     ],
 )
 
-lean_library(
-    name = "operations_rename",
-    srcs = ["EsmSplit/Approaches/Operations/Rename.lean"],
-    deps = [
-        ":corejs_module_input",
-        ":estree_class_self",
-        ":estree_emit",
-        ":estree_map",
-        ":estree_node",
-    ],
-)
-
-lean_library(
-    name = "operations_graph",
-    srcs = ["EsmSplit/Approaches/Operations/Graph.lean"],
-    deps = [
-        ":corejs_entry_exports",
-        ":corejs_linked_input",
-        ":corejs_module_input",
-        ":corejs_module_location",
-        ":corejs_stand_in",
-        ":estree_stand_in_summary",
-        ":estree_units",
-        ":operations_move",
-        ":operations_rename",
-    ],
-)
-
-lean_library(
-    name = "operations_resolved",
-    srcs = ["EsmSplit/Approaches/Operations/Resolved.lean"],
-    deps = [
-        ":bundle",
-        ":operations_graph",
-        ":resolver_export",
-    ],
-)
-
-lean_library(
-    name = "operations_main",
-    srcs = ["EsmSplit/Approaches/Operations/Main.lean"],
-    deps = [
-        ":corejs_constructed_output",
-        ":corejs_linked_input",
-        ":estree_emit",
-        ":estree_units",
-        ":module_files",
-        ":operations_graph",
-        ":operations_move",
-        ":operations_reference",
-        ":operations_resolved",
-    ],
-)
-
-lean_library(
-    name = "operations_reference",
-    srcs = ["EsmSplit/Approaches/Operations/Reference.lean"],
-    deps = [":corejs_link_world"],
+# The package directory occupies the output path named "operations".
+alias(
+    name = "operations",
+    actual = ":operations_cli",
 )
 
 lean_cli_binary(
-    name = "operations",
+    name = "operations_cli",
     core = ":operations_core",
     with_node = False,
 )
@@ -1522,7 +1440,7 @@ lean_cli_binary(
 
 lean_binary(
     name = "operations_core",
-    deps = [":operations_main"],
+    deps = ["//devinfra/js/debundle/lean/operations:operations_main"],
 )
 
 executable_test(
@@ -1532,12 +1450,6 @@ executable_test(
         ":corejs_stand_in",
         ":estree_stand_in_summary",
     ],
-)
-
-executable_test(
-    name = "operations_move_test",
-    src = "EsmSplit/Approaches/Operations/MoveTest.lean",
-    deps = [":operations_move"],
 )
 
 test_runner(
