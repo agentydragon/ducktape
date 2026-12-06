@@ -4,7 +4,7 @@ open CoreJS
 
 private def observed : World :=
   { World.probe with
-    hostInObjects := ["window"]
+    hostInObject := (· == "window")
     hostIn := fun name key state =>
       if name != "window" then none
       else if key == "top" || key == "ResizeObserver" then some (true, state)

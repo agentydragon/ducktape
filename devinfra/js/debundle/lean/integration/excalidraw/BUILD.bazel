@@ -413,6 +413,23 @@ py_test(
 )
 
 py_test(
+    name = "pinned_dom_style_helper_browser_test",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_pinned_dom_style_helper",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA + [":editor_init_runner"],
+    env = dict(
+        _EXCALIDRAW_BROWSER_ENV,
+        EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
+    ),
+    main = _EXCALIDRAW_BROWSER_PY,
+    tags = ["manual"],
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
     name = "excalidraw_operations_split_browser_smoke",
     size = "medium",
     srcs = [_EXCALIDRAW_BROWSER_PY],
@@ -547,6 +564,12 @@ lean_library(
 )
 
 lean_library(
+    name = "editor_init_dom",
+    srcs = ["EditorInit/Dom.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+lean_library(
     name = "editor_init_text",
     srcs = ["EditorInit/Text.lean"],
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
@@ -559,6 +582,7 @@ lean_library(
         ":editor_init_array_methods",
         ":editor_init_channels",
         ":editor_init_deployment",
+        ":editor_init_dom",
         ":editor_init_listeners",
         ":editor_init_text",
         "//devinfra/js/debundle/lean:corejs_host_promise",

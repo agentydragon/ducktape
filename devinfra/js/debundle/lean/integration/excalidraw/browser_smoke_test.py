@@ -2,6 +2,7 @@
 
 # gazelle:include_dep //testing/frontend_visual:fixtures
 
+import asyncio
 import json
 import os
 import subprocess
@@ -622,6 +623,44 @@ async def test_operations_split_editor(
         for ordinal, renames in move["members"].items():
             assert set(renames) <= set(source_declarations[ordinal]), (source, ordinal, renames)
             assert any(set(renames.values()) <= set(names) for names in target_declarations.values()), (target, renames)
+
+
+async def test_pinned_dom_style_helper(
+    playwright_driver: Playwright, editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path
+) -> None:
+    """Run React's unchanged pinned style probe in CoreJS and native Chromium."""
+    main = (editor_source.parent / "main.js").read_text()
+    begin_marker = "function bs(e,t)"
+    end_marker = 'RL=Ps("transitionend")'
+    assert main.count(begin_marker) == 1
+    begin = main.index(begin_marker)
+    end = main.index(end_marker, begin) + len(end_marker)
+    helper = main[begin:end]
+    event_type = 'IL+"|"+NL+"|"+LL+"|"+aV+"|"+nV+"|"+iV+"|"+RL'
+    entry = tmp_path / "pinned-style-probe.mjs"
+    entry.write_text(f"var Vr=true;{helper};window.addEventListener({event_type},()=>{{}});")
+    runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
+    process = await asyncio.create_subprocess_exec(
+        str(runner), str(entry), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    assert process.returncode == 0, stderr.decode()
+    modeled = json.loads(stdout)
+    async with (
+        serve_app_in_loop(editor_app) as origin,
+        deterministic_browser_context(
+            playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
+        ) as context,
+    ):
+        await context.add_init_script(f"var Vr=true;{helper};window.__pinnedStyleProbe={event_type};")
+        page = await context.new_page()
+        await page.goto(origin)
+        actual = await page.evaluate("window.__pinnedStyleProbe")
+    assert modeled["end"] == "normal", modeled.get("reason", modeled)
+    assert modeled["registrations"] == [{"target": "window", "type": actual}]
+    assert actual == (
+        "animationend|animationiteration|animationstart|transitionrun|transitionstart|transitioncancel|transitionend"
+    )
 
 
 async def test_bare_import(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:
