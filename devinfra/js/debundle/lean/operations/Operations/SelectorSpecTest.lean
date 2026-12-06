@@ -38,6 +38,10 @@ private def testModule : IO Unit := do
     "  - chunk: vendor"]
   let module ← IO.ofExcept (parseModule moduleYaml)
   check (module.members.size == 1) "module did not retain its member selector"
+  check (module.members[0]!.name == some "ReadableValue")
+    "member export name was not retained"
+  check (module.members[0]!.binding.kind == some .variable_declarator)
+    "member binding kind was not decoded into its typed variant"
   check (module.sourceMatches.size == 3) "module did not read all source_matches entries"
   check (module.sourceMatches[0]!.matchSource == "var local = 1;\n") "literal selector block scalar changed"
   check (module.sourceMatches[0]!.bindings == #[.detailed "local" (some "selectedLocal")])
@@ -54,6 +58,13 @@ private def testModule : IO Unit := do
   check (annotation != .mapping #[]) "binding annotations were not retained"
   check (module.comment.isSome && module.note == some "module rationale")
     "module metadata was not retained"
+  match parseModule "members:\n  - selector:\n      binding: { name: value, kind: variable_declartor }\n" with
+  | .error message =>
+    check (message.contains "members[].selector.binding.kind")
+      s!"unsupported binding kind error omitted its input field: {message}"
+    check (message.contains "variable_declartor")
+      s!"unsupported binding kind error omitted its value: {message}"
+  | .ok _ => throw (IO.userError "unsupported member binding kind was accepted")
   let continued ← IO.ofExcept <| parseModule <| String.intercalate "\n" [
     "note: \"two-line prose",
     "  continues here\"",
