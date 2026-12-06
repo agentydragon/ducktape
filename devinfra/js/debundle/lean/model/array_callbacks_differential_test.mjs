@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
-const array = [10, , 30];
+const array = [10, 20, 30];
+delete array[1];
 const receiver = {};
 const mapped = array.map(function () {
   return this;
