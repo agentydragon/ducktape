@@ -71,8 +71,8 @@ Both frontends accept the existing ESTree JSON inputs.
 ## Further reading
 
 - [Unchanged deferred functions and opaque calls](docs/deferred_call_equivalence.md)
-- [Structural checker experiments and Node comparisons](experiments/README.md)
-- [Historical scale measurements](experiments/TIMINGS.md)
+- [Structural checker commands and Node comparisons](experiments/README.md)
+- [Scale records and reproduction commands](experiments/README.md#5-how-far-does-the-check-scale)
 - [Lessons from the experiment](docs/lessons_learned.md)
 - [Lean CI speed: where RBE time goes and options](docs/lean_ci_speed.md)
 - [Excalidraw placement and browser experiments](integration/excalidraw/README.md)
