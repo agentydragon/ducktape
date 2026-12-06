@@ -298,6 +298,8 @@ async def smoke(
                 const observedRandomDescriptor = {...randomDescriptor, value: observedRandom};
                 const observedNowDescriptor = {...nowDescriptor, value: observedNow};
                 const observedSortDescriptor = {...sortDescriptor, value: observedSort};
+                const listenerDescriptors = ['addEventListener', 'removeEventListener'].map(method =>
+                    [method, Object.getOwnPropertyDescriptor(EventTarget.prototype, method)]);
                 globalThis.__finishDebundleStartup = () => {
                     recording = false;
                     globalThis.__debundleStartupScheduler = scheduler.slice();
@@ -312,6 +314,11 @@ async def smoke(
                         Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), observedSortDescriptor
                     );
                     for (const undo of restore) undo();
+                    for (const [method, original] of listenerDescriptors) {
+                        if (!sameDescriptor(Object.getOwnPropertyDescriptor(EventTarget.prototype, method), original)) {
+                            throw new Error(`EventTarget.prototype.${method} descriptor was not restored`);
+                        }
+                    }
                     Object.defineProperty(Math, 'random', randomDescriptor);
                     Object.defineProperty(Date, 'now', nowDescriptor);
                     if (!sameDescriptor(Object.getOwnPropertyDescriptor(Math, 'random'), randomDescriptor)) {
@@ -357,15 +364,14 @@ async def smoke(
                     };
                 };
                 const observe = (method, rows) => {
-                    const native = EventTarget.prototype[method];
-                    EventTarget.prototype[method] = function(type, listener, options) {
-                        if (!recording) return Reflect.apply(native, this, arguments);
+                    wrap(EventTarget.prototype, method, 'value', {apply(native, receiver, args) {
+                        const [type, listener, options] = args;
                         const root = document.getElementById('root');
-                        const target = this === window ? 'window' : this === document ? 'document' :
-                            this === root ? 'root' : this instanceof Element ? 'other-element' : 'other-target';
+                        const target = receiver === window ? 'window' : receiver === document ? 'document' :
+                            receiver === root ? 'root' : receiver instanceof Element ? 'other-element' : 'other-target';
                         // Do not inspect an options object: native listeners may use
                         // accessors or proxies, and reading them here would add effects.
-                        const option = arguments.length < 3 ? 'omitted' : options === undefined ? 'undefined' :
+                        const option = args.length < 3 ? 'omitted' : options === undefined ? 'undefined' :
                             options === null ? 'null' : typeof options === 'boolean' ? options : typeof options;
                         const row = {target, type: typeof type === 'string' ? type : '<non-string>',
                             listenerKind: typeof listener, option};
@@ -373,8 +379,8 @@ async def smoke(
                         if (rows === removals) row.registrationsBefore = registrations.length;
                         calls.push(method);
                         rows.push(row);
-                        return Reflect.apply(native, this, arguments);
-                    };
+                        return apply(native, receiver, args);
+                    }});
                 };
                 observe('addEventListener', registrations);
                 observe('removeEventListener', removals);
