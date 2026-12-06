@@ -29,6 +29,7 @@ mutual
 
   inductive TreePart where
     | item (tree : Tree)
+    | floating (tree : Tree)
     | gap
     | bindingGap (anchor : String)
 end
@@ -72,6 +73,10 @@ private def updateOperatorLabel : UpdateOperator → String
 
 private def isKeyword (name keyword : String) : Bool :=
   name == keyword || name.startsWith (keyword ++ "_")
+
+/-- The template parser permits these holes as bare `const` declarators. -/
+def allowsUninitializedDeclarator (name : String) : Bool :=
+  isKeyword name "DECLARATORS" || isKeyword name "ANYTHING"
 
 private def holeKeyword? (name : String) : Option String :=
   ["STMT_LIST", "ARRAY_ELEMENTS", "CASE_REST", "DECLARATORS", "SEQ_EXPRS", "ARGS",
@@ -654,6 +659,7 @@ private partial def treeToSubject : Tree → Except String Subject
       match child with
       | .gap => throw "cannot project a selector list gap into a subject tree"
       | .bindingGap _ => throw "cannot project a selector binding guard into a subject tree"
+      | .floating _ => throw "cannot project a floating selector into a subject tree"
       | .item tree => result := result.push (← treeToSubject tree)
     return .node category kind labels result
 
@@ -673,6 +679,7 @@ private partial def treeToPattern : Tree → Except String Selector.Match.Patter
     for child in children do
       match child with
       | .gap => result := result.push .gap
+      | .floating tree => result := result.push (.floating (← treeToPattern tree))
       | .bindingGap anchor =>
         result := result.push .gap
         bindingAnchors := pushUniqueAnchor bindingAnchors anchor

@@ -506,7 +506,8 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   if sourceMatch.claimStatement then pure ()
   else if sourceMatch.bindings.isEmpty then
     throw s!"{module.path}: source_matches[{selectorIndex}] has no bindings or claim_statement"
-  let template ← (NativeJs.parse sourceMatch.matchSource (selectorTemplate := true)).mapError (fun why =>
+  let template ← (NativeJs.parse sourceMatch.matchSource
+    (allowUninitializedDeclarator := Selector.Project.allowsUninitializedDeclarator)).mapError (fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] match parse: {why}")
   if sourceMatch.claimStatement && template.body.size > 1 &&
       !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
