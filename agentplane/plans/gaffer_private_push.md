@@ -34,6 +34,35 @@ eventually; the configuration surface and timing remain open.
   (`tf/gitops/github-branch-protection/README.md`). The operator confirms their personal account is
   now on GitHub Pro.
 
+### Credential and Action route inventory
+
+Configuration inspected 2026-12-05; live `PolicyBinding` objects in `agentplane-staging` checked
+the same day. These are configured grants, not a complete inventory of active Sandbox identities,
+external credentials, or the actual PAT's GitHub scopes and repository access.
+
+- **Shared bot PAT:** `github-agentydragon-agent` substitutes `github-pat` as Bearer or Git Basic
+  auth for unpathed GitHub Git/API requests with GET, POST, PUT, PATCH, or DELETE
+  (`cluster/cdk8s/agentplane/egress.py`). It can reach whatever the PAT and bot account permit.
+- **Launch presets:** `public-coder`, its ducktape and SSD variants, `haku`, and `finance-agent`
+  include the shared bot policy (`app_settings.py`, `staging_config.py`). Their existing ducktape
+  fork/PR workflows must keep working. Presets describe launch defaults, not all live grants.
+- **Standing identity bindings:** live `claude-ai` and `haku-agent` PolicyBindings include the
+  shared bot policy (`actions_staging_policies.py`). Changes to that policy affect them too.
+- **Operator-linked GitHub MCP:** `finance-agent` auto-approves `create_branch` and
+  `create_pull_request` for gaffer-private (`actions_staging_policies.py`). Its branch schema
+  requires a nonempty name but no `agent/` prefix; calls act as the linked operator and PRs are
+  operator-authored. Other writes follow the human-approval path. This is a temporary bridge to
+  replace with the bot's gated flow, not a behavior to preserve.
+- **Private archive:** the optional `gaffer-private-archive` grant supplies a repo-scoped App token
+  with `contents: read` to the tarball route (`gaffer_archive.py`, `egress_staging_credentials.py`).
+  It does not provide Git or API writes.
+
+The `github-agentydragon-agent` Secret also has approved readers in `haku-console` and `monitoring`
+(`cluster/cdk8s/external_creds.py`); monitoring's GitHub exporter uses it
+(`cluster/cdk8s/github_exporter/app.py`). Trace the remaining use before rotating the source token.
+Before binding a new gate, enumerate actual effective Sandbox bindings, Actions, alternate
+credentials and direct Secret access; verify the PAT's actual repository reach without exposing it.
+
 ## Candidate: dedicated App with four limits
 
 A separate App remains an option, but per-Sandbox credential isolation is not a requirement.
@@ -135,11 +164,11 @@ and [branch push restrictions](https://docs.github.com/en/repositories/configuri
 Estimate **600–1,200 added lines** for a narrow gateway integrated into the existing Agentplane
 egress proxy, including tests and configuration; not measured implementation work:
 
-| Work | Lines |
-| --- | ---: |
+| Work                                                       |   Lines |
+| ---------------------------------------------------------- | ------: |
 | Parse and validate push commands; reject unsupported forms | 150–300 |
-| Proxy integration and repo/ref policy configuration | 100–250 |
-| Tests, including real Git pushes and refusal cases | 350–650 |
+| Proxy integration and repo/ref policy configuration        | 100–250 |
+| Tests, including real Git pushes and refusal cases         | 350–650 |
 
 Assumes one GitHub repo, HTTPS Git, shared identity, and allowing updates only under
 `refs/heads/agent/`. It excludes the API/PR-ownership gate. The existing egress proxy supplies
@@ -271,8 +300,11 @@ Independent PRs; 1 and 2 don't wait on each other.
    (`repositories=["gaffer-private"]`, write permissions), `EgressCredential` + PolicySet per
    §Design 3, binding to chosen presets. Staging-risk PR: state rollback (revert; check the
    PolicySet and Secret are gone after Flux applies).
-4. **Optional:** retire `GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET` once git push works, or keep it
-   for the Action path.
+4. Retire `GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET` when the replacement bot flow covers branch
+   and PR creation; until then it retains its operator identity and unrestricted branch-name effect.
+5. **Before binding:** audit gaffer-private branch/PR workflow triggers, scripts, token permissions,
+   and secret access; verify untrusted branch execution cannot obtain unintended write authority or
+   sensitive secrets. Rejecting workflow-file edits alone is insufficient.
 
 ## Open decisions
 
@@ -290,5 +322,8 @@ From a bound Sandbox, observed end to end:
 - clone, push `agent/<x>`, open PR via API: succeed; PR author is the App bot.
 - Direct push to `main`, push to a non-`agent/` branch, push a tag, change `.github/workflows/`:
   rejected by GitHub. Verify the selected merge policy with an agent and the operator.
-- `PUT .../pulls/<n>/merge`, push to any other repo: refused by egress.
+- For the candidate's no-merge route, `PUT .../pulls/<n>/merge` is refused by egress. If agents may
+  merge after approval, explicitly design and test the alternate merge route or GitHub auto-merge.
+- A push using the candidate credential to another repo is refused. Also test the complete Sandbox's
+  effective credentials and Actions: the existing shared bot policy may independently allow it.
 - All intended agents can read the private repo and create PRs using the chosen path.
