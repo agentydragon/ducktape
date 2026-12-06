@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: litellm-client-key-atlas-inference-iguana
+    namespace: litellm
+    annotations:
+        description: LiteLLM Atlas inference key for iguana.
+type: Opaque
+stringData:
+    api-key: ENC[AES256_GCM,data:rhxO7fJULbM6jXOYK8vACGbpTBYWApSVa+sJ/4Kc9x0eP6MR7OMX4Ewc+60UkA==,iv:UKWr3sRrMHcpYPZXKn8MxR4nc5kQTAwTQZUnw3zOV+I=,tag:0Q3rVo01OgTibHy3KbrdTA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBMWFkrbys1TkFCbGdoMElE
+            Mk00TXdRM0ozNTNETWJoMEoydzVLSXFMSHlrCnBlN2NuZUF6dmU5ZXlPY0hkeDVj
+            S1Zwakc5dGlRUktGSnFMTjRkYkE1cFkKLS0tIGhLT0NIRm96OGpDSDJQc2VUbnNp
+            bEkvOEhxVEl5dmpLN2FrWEE2UUI5MDQKpRvA5GIisnD3YHZ3MHrA41v5s4RZ984c
+            +zHDubPZT0Qoa5Wq4x0pxwdvhJXJHD34WzqmKkj1IYCH8/GtSUwD5w==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1u858fg7wyakvv5tj7dh3e04jc4hvj7l8880m4nhh9djtx8g04gxs8xyjh0
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBNSlVZM2szZWZSK3UxcWMw
+            Q2o4S2Y3YmhZVVVOSHFZN2E0OUk5Zk1uUEF3ClNMYWlKZ0E5K3BrRmJaQTBMbTc5
+            amhmcDJ0M01LOG1uc2dVMkhnQS9BL3MKLS0tIHFYbEtnM1I3aVM1VHBpcVJQdE5u
+            MVdRZzI0L1FhQWU3c2QwQ1lFSkVURk0Knk2MBSRBflSCQm9nPcwJS92QiS0aQdfV
+            aoSj/87a7YyFDpZzSZwRbM2DAoWBEAEQYzOG9tGCkjPDBvvuVxA6EQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1nywlwepsyfxvyhqwkjquzz02nmus65gf6qewfjju4alym8f7se5qnua8na
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBrbmg5V3RSOC9TM2hMa1d1
+            SzJnVDQ1d0JpYzhDM1Z6ZUxKaGhkb0NuOEJNClZKazBVcjg2SkpRcUQ5VFBGdkZX
+            cnpuQ24yRXFoN2djK3JJQng1VExnRnMKLS0tIHVRVHZ3VGZwdXpHMU1FYXAyT3JO
+            ZGswbEhiVk10alFTc1VMYS96cXBTQ0kK6E2o2vGRZQ9DMkbhRfPOEjSfQ7MZJCO/
+            3Tt+OAgsPycKmkwfs0UbjwzvXLDqe5P+VvmGR7IoUgqQ5EPMlq5hCg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1l325yz3v2mev3t896mzvmmkaatjc7z4d9kukvnjuslgwwd8zg9ss9pnsc7
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-06T06:53:05Z"
+    mac: ENC[AES256_GCM,data:R4QkcwGU9S9+d6eK5Xz5YceXt/9FX8QCdWUwm8/aqRjwriF/vfJybNlZfjN4zZJ3pb4x8p/5KMbSegrlUPS7fm4LdnbM8QVUnfk17iwJCe7yFPkqh/ndVl9QBCanQYW//2D0TN9dOHqsKjJE4bEog6Y3eUQGoNYWxEUjkDWm9io=,iv:PRU001OrzLjD6XsSe3K8P6HG9eZNt/jgxIiOhs8j5nY=,tag:rXisuMRgBnG7I0u4CzYHkQ==,type:str]
+    version: 3.13.3

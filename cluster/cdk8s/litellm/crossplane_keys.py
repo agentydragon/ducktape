@@ -274,8 +274,11 @@ def chart(app: App) -> Chart:
         ("codex-clients", "codex_client_models", "laptop-codex-claude, agent-box-codex", "team-codex-clients"),
         ("gemini-clients", "gemini_client_models", "laptop-gemini-claude", "team-gemini-clients"),
         ("antigravity-clients", "antigravity_client_models", "laptop-antigravity-claude", "team-antigravity-clients"),
-        # Keep the OpenCode model list in nix/home/hosts/wyrm2.nix aligned with this lane.
-        ("atlas-inference-wyrm2", "tabbyapi_chat_client_models", "wyrm2-atlas-inference", None),
+        # Keep nix/home/modules/atlas-inference.nix aligned with this lane.
+        *(
+            (f"atlas-inference-{host}", "tabbyapi_chat_client_models", f"{host}-atlas-inference", None)
+            for host in ("wyrm2", "rugged", "iguana", "atlas")
+        ),
     ):
         metadata_secret = f"litellm-key-metadata-{name}"
         k8s.KubeSecret(

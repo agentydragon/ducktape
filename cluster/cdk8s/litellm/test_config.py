@@ -47,12 +47,13 @@ def deployment_env(scratch_app_factory: Callable[[], App]) -> dict[str, dict[str
     return {entry["name"]: entry for entry in container["env"]}
 
 
-def test_atlas_inference_wyrm2_key_is_limited_to_tabby_checkpoints(scratch_app_factory: Callable[[], App]) -> None:
+@pytest.mark.parametrize("host", ["wyrm2", "rugged", "iguana", "atlas"])
+def test_atlas_inference_key_is_limited_to_tabby_checkpoints(scratch_app_factory: Callable[[], App], host: str) -> None:
     resources = crossplane_keys_chart(scratch_app_factory()).to_json()
-    key = find_resource(resources, "Key", "key-atlas-inference-wyrm2", namespace="litellm")
+    key = find_resource(resources, "Key", f"key-atlas-inference-{host}", namespace="litellm")
     provider = key["spec"]["forProvider"]
     assert set(provider["models"]) == {TABBYAPI_QWEN_STOCK.id, TABBYAPI_QWEN_318.id, TABBYAPI_QWEN_ABLITERATED.id}
-    assert provider["keyWoSecretRef"] == {"name": "litellm-client-key-atlas-inference-wyrm2", "key": "api-key"}
+    assert provider["keyWoSecretRef"] == {"name": f"litellm-client-key-atlas-inference-{host}", "key": "api-key"}
     assert provider["keyWoVersion"] == "1"
     assert "teamIdRef" not in provider
 

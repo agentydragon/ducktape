@@ -9,6 +9,7 @@
 {
   imports = [
     ../home.nix
+    ../modules/atlas-inference.nix
     ../modules/bazel-cache.nix
     ../modules/forgejo-ssh.nix
     ../modules/github-ssh.nix
@@ -18,6 +19,8 @@
     ../modules/karere.nix
     ./rugged-opencode.nix
   ];
+
+  ducktape.atlasInference.machine = "rugged";
 
   ducktape.forgejoSsh.sopsFile = ../../../ssh_keys/rugged-forgejo.sops.key;
   ducktape.githubSsh.sopsFile = ../../../ssh_keys/rugged-github.sops.key;
