@@ -156,6 +156,17 @@ Not implemented.
 
 Recommendation: A (cheap, restores the prefix) + B now. D in the order above. C once D makes the reference run reach the editor's owners. Update the operations README "Uncaught exceptions" section, and `SPEC.md` § Acceptance, with the `unknown` caveat.
 
+### D: remaining work
+
+In order. Each request form turns a world-independent stop into a `Told.host` conversation or a world observation, and needs Node differential cases.
+
+1. Host member reads and host calls (`Object.*`, `Array.prototype.*`, `console.log`): [#22338](https://github.com/agentydragon/ducktape/pull/22338), with cases in [#22353](https://github.com/agentydragon/ducktape/pull/22353) and [#22354](https://github.com/agentydragon/ducktape/pull/22354). B's reference world should decline `Told.host` with its prefix.
+2. Host constructors: [#22358](https://github.com/agentydragon/ducktape/pull/22358). It conflicts with #22343's `constructHost`. Make the conversation (`hostNew`) `constructHost`'s fallback in place of `unknown`, and extend `reachFrame_constructHost`.
+3. `typeof` of host values (`World.hostTypeof`): branch `world-requests/host-typeof`, stacked on #22338.
+4. Array `length` writes: the model refuses every one ("a property is defined on an array"), so a world following `push`'s spec stops at its final `Set(length)`. Model a write that keeps the length.
+5. Measure first stops with `:excalidraw_probe`: React's factory (`Object.assign`, `hasOwnProperty`, `typeof reportError`) and main #123 `reduce`.
+6. Remaining world-independent host stops: `isConstructor` of a host value, writes/`in`/`delete` on host values, comparisons of host values.
+
 ## Files
 
 - [`GuaranteeAudit/Vacuity.lean`](GuaranteeAudit/Vacuity.lean), `:vacuity_axioms_test`.
