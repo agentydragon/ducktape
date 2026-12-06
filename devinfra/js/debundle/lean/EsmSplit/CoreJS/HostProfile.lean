@@ -152,14 +152,6 @@ the state intact. Identity and Number-bits results are distinct constructors. -/
 abbrev World.StableRead (w : World) (ref : HostRef) (value : HostValue) : Prop :=
   ∀ s, w.hostRef ref s = some (value, s)
 
-theorem World.StableRead.readObservedRef_eq_pure {w : World} {ref value} (h : w.StableRead ref value)
-    (plain : errorRealmAddr? value.val = none) : (readObservedRef ref : M w Val) = pure value.val := by
-  have raw : (readHostRef ref : M w Val) = pure value.val := by
-    funext s
-    simp only [readHostRef, World.observeRef, h]
-    rfl
-  simp only [readObservedRef, raw, M.pure_bind, plain, Option.elim, ite_self]
-
 /-- The observations used by a certificate, independent of the selected decoding profile. -/
 structure HostPremises where
   typeofBindings : List (String × String) := []

@@ -2,6 +2,14 @@ import EsmSplit.CoreJS.StableIntrinsicDescriptor
 
 namespace CoreJS
 
+theorem World.StableRead.readObservedRef_eq_pure {w : World} {ref value} (h : w.StableRead ref value)
+    (plain : errorRealmAddr? value.val = none) : (readObservedRef ref : M w Val) = pure value.val := by
+  have raw : (readHostRef ref : M w Val) = pure value.val := by
+    funext s
+    simp only [readHostRef, World.observeRef, h]
+    rfl
+  simp only [readObservedRef, raw, M.pure_bind, plain, Option.elim, ite_self]
+
 namespace StableIntrinsic
 
 /-- The property read is ECMAScript semantics (`intrinsicConstant?`), which
