@@ -16,6 +16,9 @@ writeFileSync(
   `main_chunk_id: main
 module_roots:
   main: main
+inputs:
+  root: .
+  js_list_path: js-files.txt
 unassigned_mode:
   main: { kind: inline_in_entry }
 import_order:
@@ -30,7 +33,8 @@ writeFileSync(
       binding: { name: answer, kind: variable_declarator }
 `
 );
-writeFileSync(deployment, "{}");
+writeFileSync(path.join(certificateFixture, "js-files.txt"), "main.js\n");
+writeFileSync(deployment, JSON.stringify({ random: [], platform: "Linux", userAgent: "Node fixture" }));
 const certify = (out, promises) =>
   spawnSync(
     process.env.EDITOR_INIT_RUNNER,
