@@ -377,6 +377,7 @@ lean_library(
         ":correct",
         ":effects",
         ":estree_decode",
+        ":module_path",
         ":translate_input",
     ],
 )

@@ -25,7 +25,8 @@ def validateModulePaths (paths : List String) : Except String Unit := do
       throw
           s!"unsafe output module path `{path}` (expected slash-separated URL-safe relative path segments)"
 
-private def normalizePathFrom (path spec : String) : String :=
+/-- Resolve `spec` from the module at `path`, relative to the same root. `..` may leave the root. -/
+def normalizePathFrom (path spec : String) : String :=
   let segments := (path.splitOn "/").dropLast ++ spec.splitOn "/"
   let stack :=
     segments.foldl

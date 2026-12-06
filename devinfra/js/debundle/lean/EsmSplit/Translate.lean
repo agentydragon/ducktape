@@ -2,6 +2,7 @@ import EsmSplit.Cli
 import EsmSplit.Correct
 import EsmSplit.ESTree.Decode
 import EsmSplit.Effects
+import EsmSplit.ModulePath
 import EsmSplit.TranslateInput
 import Lean.Data.Json
 import Std.Data.HashMap
@@ -94,23 +95,6 @@ partial def chainRoot : Expr → Option (String × Array String)
 
 def lastSegment (s : String) : String :=
   (s.splitOn "/").getLast!
-
-/-- The path `spec` names from a module at `path`, relative to the same root; `..` may leave the root. -/
-def normalizeFrom (path spec : String) : String :=
-  let segments := (path.splitOn "/").dropLast ++ spec.splitOn "/"
-  let stack :=
-    segments.foldl
-      (fun (acc : List String) seg =>
-        if seg == "." || seg == "" then acc
-        else
-          if seg == ".." then
-            (match acc with
-            | [] => [".."]
-            | ".." :: _ => ".." :: acc
-            | _ :: rest => rest)
-          else seg :: acc)
-      []
-  "/".intercalate stack.reverse
 
 def isGlobal (e : Expr) (name : String) : Bool :=
   match e with
@@ -533,7 +517,7 @@ private structure OutputModule extends TranslateInput.Module where
 private def resolveSource (paths : Std.HashSet String) (path spec : String) : String :=
   if !spec.startsWith "." then "ext:" ++ spec
   else
-    let target := normalizeFrom path spec
+    let target := normalizePathFrom path spec
     let target := if target.isEmpty then "." else target
     let target := if spec.endsWith "/" then target ++ "/" else target
     if paths.contains target then target else "ext:" ++ target
@@ -657,7 +641,7 @@ def translate (bundle : TranslateInput.Bundle) (outJ certJ : Json) : Except Stri
   -- the output's paths are relative to each module, so compare where they lead
   let mut dyn : Std.HashMap String String := {}
   for (m, x, y) in ctx.dyns do
-    let y := normalizeFrom infos[m]!.path y
+    let y := normalizePathFrom infos[m]!.path y
     match dyn[x]? with
     | some y' =>
       unless y' == y do
