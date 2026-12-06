@@ -149,6 +149,12 @@ def main : IO Unit := do
   let arrayHole ← parseProgram "const [ARRAY_ELEMENTS] = value;"
   check (failed (Selector.Project.pattern (← firstTop arrayHole)))
     "ARRAY_ELEMENTS was accepted in an array binding pattern position"
+  let some _ ← projectMatch "const [ANYTHING, selected] = value;"
+      "const [{x}, target] = value;" |
+    throw (IO.userError "ANYTHING did not match an array binding element")
+  let mismatch ← projectMatch "const [ANYTHING, selected] = value;"
+      "const [a, b, c] = value;"
+  check mismatch.isNone "array binding ANYTHING matched multiple elements"
 
   let actualNameProgram ← parseProgram "EXPR();"
   let actualName ← IO.ofExcept (Selector.Project.subject (← firstTop actualNameProgram))

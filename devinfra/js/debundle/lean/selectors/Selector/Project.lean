@@ -209,7 +209,7 @@ private partial def patternTree (mode : Mode) (role : IdentifierRole) (pattern :
       match element with
       | none => children := children.push (item (node .other "Elision" #[]))
       | some (.identifier id) =>
-        if mode == .pattern && (holeKeyword? id.name).isSome then
+        if mode == .pattern && (holeKeyword? id.name).isSome && !isKeyword id.name "ANYTHING" then
           return ← invalidHole id.name "array binding pattern"
         else children := children.push (item (← patternTree mode role (.identifier id)))
       | some p => children := children.push (item (← patternTree mode role p))
