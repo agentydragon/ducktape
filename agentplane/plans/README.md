@@ -57,6 +57,8 @@ The operator listed the directions without ranking them.
 - [Identities, workload authentication and Kubernetes accounts](identity_and_kubernetes_accounts.md) —
   the deployed target (one `Identity`, three credential forms), identity-lifetime rules and open
   questions
+- [Agent pushes to gaffer-private](gaffer_private_push.md) — repo-scoped GitHub App token via
+  egress, rulesets limiting pushes to `agent/**`; awaiting operator App creation and decisions
 - [Remaining `environment` rule operations](environment_rules.md) — `read`, `suspend` and `delete`
   grants, Session creation without an environment, and the positions on #15436
 - [Cross-agent communication and authorization](multiagent_communication.md) — broader
