@@ -219,9 +219,11 @@ not implemented. Resume after a lost incarnation is unchanged: an explicit rebin
   replay of uncertain effects, and must handle accepted but undelivered commands, native harness state
   (Claude Code, Codex) and sampler continuation state from the old Identity, inbox and subscription
   ownership, and delegation in flight.
-- Where the acting Identity binding belongs in the future database-backed Environment model and
-  whether it shares a transaction with the Identity it names. Today the controller mints the
-  `WorkloadCredential` from the Sandbox CR field. [Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
+- Where the acting Identity binding belongs in the database-backed Environment model — the record
+  is an Environments database row since 2026-12-05 — and whether it shares a transaction with the
+  Identity it names. Today the controller requests the Sandbox's `WorkloadCredential` before a
+  start, its required subject the record's Identity by name and UID, read live
+  ([Environments SPEC](../environments/SPEC.md)). [Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 - Whether a hosted native Session may also have extra attachments.
 - Whether Sandbox-side bindings need an incarnation or generation field.
 
