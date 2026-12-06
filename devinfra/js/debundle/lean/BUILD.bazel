@@ -804,7 +804,7 @@ lean_library(
 lean_library(
     name = "corejs_host_frame",
     srcs = ["EsmSplit/CoreJS/HostFrame.lean"],
-    deps = [":corejs_request_frame"],
+    deps = [":corejs_request_allocation"],
 )
 
 lean_library(
@@ -841,8 +841,8 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_intrinsic_collection",
-    srcs = ["EsmSplit/CoreJS/IntrinsicCollection.lean"],
+    name = "corejs_intrinsic_initializer",
+    srcs = ["EsmSplit/CoreJS/IntrinsicInitializer.lean"],
     deps = [
         ":corejs_host_promise",
         ":corejs_ready_completion",
@@ -854,7 +854,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/LinkedPivotCheck.lean"],
     deps = [
         ":corejs_host_promise",
-        ":corejs_intrinsic_collection",
+        ":corejs_intrinsic_initializer",
         ":corejs_linked_pivot",
         ":corejs_literal_value",
         ":corejs_request_allocation",
@@ -1739,7 +1739,7 @@ lean_proof_test(
         "OrderedPlan.CoreJS.HeritageCertificate",
         "OrderedPlan.CoreJS.HeritageMove",
         "EsmSplit.CoreJS.HostFrame",
-        "EsmSplit.CoreJS.IntrinsicCollection",
+        "EsmSplit.CoreJS.IntrinsicInitializer",
         "EsmSplit.CoreJS.InvocationFrame",
         "CoreJSResearch.JointStatic",
         "EsmSplit.CoreJS.LinkWorld",
@@ -1801,7 +1801,9 @@ lean_proof_test(
         "CoreJS.StaticProviderBoundary.wrongAlias",
         "CoreJS.StaticProviderBoundary.effectfulOnce",
         "CoreJS.StaticProviderBoundary.wrongAlias_changes_run",
+        "CoreJS.AllocatingInitializer.check",
         "CoreJS.reachFrame_fromWorld",
+        "CoreJS.reachFrame_allocSymbol",
         "CoreJS.reachFrame_hostCall",
         "CoreJS.reachFrame_observeGlobalTypeof",
         "CoreJS.reachFrame_readHostRef",

@@ -73,6 +73,12 @@ theorem reachFrame_alloc {r R cells A} (o : Obj) (safe : ∀ node ∈ o.nodes, A
     unfold alloc at run
     split at run <;> cases run <;> exact hs
 
+theorem reachFrame_allocSymbol {r R cells A}
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) :
+    ReachFrame G r R cells A (SafeVal A) (allocSymbol : M W Val) :=
+  (reachFrame_alloc _ (by simp [Obj.nodes]) outside).bind fun a _ =>
+    reachFrame_pure r R cells A (Val.symbol a) (by simp [SafeVal, Val.nodes])
+
 private def parentOf (proto : Option WVal) : M W (Option Addr) :=
   match proto with
   | none => pure (some objectProto)

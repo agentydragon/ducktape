@@ -2,7 +2,7 @@ import EsmSplit.CoreJS.LinkedPivot
 import EsmSplit.CoreJS.LiteralValue
 import EsmSplit.CoreJS.Request.Allocation
 import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.IntrinsicCollection
+import EsmSplit.CoreJS.IntrinsicInitializer
 import EsmSplit.CoreJS.StringInitializer
 import EsmSplit.CoreJS.StructuralRefusal
 import EsmSplit.CoreJS.SyntaxMatch
@@ -109,9 +109,8 @@ def pureInitializer? (promises : List HostPromise) (e : Expr) :
       return ⟨⟨fun w hw => evaluate.1 w (HostPromise.intrinsics_worlds hw d hd), 4,
         fun w hw => evaluate.2 w (HostPromise.intrinsics_worlds hw d hd)⟩⟩
 
-/-- An initializer that writes only the region it runs in and reads no
-binding: a pure one (`pureInitializer?`), or `new X()` of an intrinsic
-collection whose binding the promises keep unreplaced. -/
+/-- A pure initializer or one that allocates only in its running region under
+the selected host promises. -/
 def localInitializer? (promises : List HostPromise) (e : Expr) :
     Option
       (PLift
@@ -124,9 +123,7 @@ def localInitializer? (promises : List HostPromise) (e : Expr) :
       · rw [exhausted]; exact local_outOfFuel
       · rw [value]; exact local_pure _⟩
   | none =>
-    (HostPromise.newCollection? promises e).map fun ⟨_, eq, mem⟩ =>
-      ⟨fun w hw r fuel env =>
-        eq ▸ CollectionKind.evalNew_local (HostPromise.newCollection_read hw mem) r _ fuel env⟩
+    (AllocatingInitializer.check promises e).map fun ⟨evaluate⟩ => ⟨evaluate.frames⟩
 
 /-- Existing local evaluations need no host observations. An opted-in
 descriptor can also prove an actual Number read independent of host state. -/

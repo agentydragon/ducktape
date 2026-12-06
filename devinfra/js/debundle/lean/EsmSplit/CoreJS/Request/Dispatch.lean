@@ -302,14 +302,9 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | freshSymbol =>
     apply (reachFrame_readHostRef r R cells A (.binding "Symbol")).bind
     intro value _
-    have fresh :
-      ReachFrame G r R cells A (SafeVal A)
-        (Val.symbol <$> alloc { proto := none, props := [] } : M W Val) :=
-      (reachFrame_alloc _ (by simp [Obj.nodes]) objects).bind fun a _ =>
-        reachFrame_pure r R cells A (Val.symbol a) (by simp [SafeVal, Val.nodes])
     repeat'
       first
-      | exact fresh
+      | exact reachFrame_allocSymbol objects
       | exact reachFrame_unknown r R cells A _ _
       | split
   | opaqueAmbientRef name

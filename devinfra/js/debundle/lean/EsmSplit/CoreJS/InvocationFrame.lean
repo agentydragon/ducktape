@@ -128,6 +128,7 @@ private theorem reachFrame_invokesOpaque {r R cells A n}
 
 /-- A host call the world answers by a step, or a conversation that hands it the receiver and the arguments. -/
 private theorem reachFrame_hostInvoke {r R cells A n}
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (conversation :
       ∀ code inner told,
         (∀ a, some a ∈ inner → A (.cell a)) →
@@ -136,7 +137,7 @@ private theorem reachFrame_hostInvoke {r R cells A n}
     ReachFrame G r R cells A (SafeVal A) (hostInvoke (fun run => run) (converse n) name this args : M W Val) := by
   unfold hostInvoke
   split
-  · exact reachFrame_hostCall r R cells A name this args
+  · exact reachFrame_hostCall r R cells A name this args outside
   · have roots : ∀ a, some a ∈ ([] : List (Option Addr)) → A (.cell a) := by simp
     apply (reachFrame_toW r R cells A this ht).bind
     intro receiver _
@@ -189,7 +190,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     CallFramed G r R cells A (callFn (n + 1) : Call W) := by
   intro callee this args hc ht ha
   cases callee
-  case host name => exact reachFrame_hostInvoke conversation name this args ht ha
+  case host name => exact reachFrame_hostInvoke outside conversation name this args ht ha
   case obj a =>
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, runLocalCall]
     apply (reachFrame_getObj away (safeVal_obj.1 hc)).bind
@@ -203,7 +204,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       | derivedFields
       | derivedBody =>
         exact reachFrame_typeError "class constructor cannot be invoked without 'new'"
-      | host name => exact reachFrame_hostInvoke conversation name this args ht ha
+      | host name => exact reachFrame_hostInvoke outside conversation name this args ht ha
       | «opaque» code part inner _ =>
         exact
           reachFrame_invokesOpaque conversation _ _ _ hc ht ha code part inner

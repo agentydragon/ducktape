@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.Request.Frame
+import EsmSplit.CoreJS.Request.Allocation
 
 /-!
 # Reachability frames for host calls and global observations
@@ -87,13 +87,20 @@ theorem reachFrame_symbolKeyFor (r R cells A) (v : Val) :
       ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ =>
         ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
 
-theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val) :
+theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) :
     ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
   unfold hostCall
   split
   · exact
       ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ =>
         ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
+  split
+  · unfold symbolCreate
+    split
+    · exact reachFrame_allocSymbol outside
+    · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
+        reachFrame_allocSymbol outside
   split
   · exact reachFrame_symbolFor r R cells A _
   split
