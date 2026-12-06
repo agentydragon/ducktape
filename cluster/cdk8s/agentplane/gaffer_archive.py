@@ -1,4 +1,4 @@
-"""Refresh the GitHub installation token for the optional staging archive grant."""
+"""Refresh the scoped GitHub installation tokens for gaffer-private staging access."""
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from eso_github_access_token_crds.io.external_secrets.generators import (
@@ -29,6 +29,7 @@ from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSec
 from cluster.cdk8s.reflector import mirror_annotations
 
 NAME = "gaffer-private-archive"
+CONTRIBUTOR_TOKEN = "gaffer-private-contribute"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agentplane-staging/{NAME}"
 
 
@@ -46,16 +47,23 @@ def github_app_ids() -> KustomizationSpecPostBuild:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    metadata = ApiObjectMetadata(name=NAME, namespace=GITHUB_APP_NAMESPACE)
+    _token(chart, NAME, permissions={"contents": "read"})
+    # TODO: Mint this token from a dedicated Agentplane GitHub App, separate from Flux automation.
+    _token(chart, CONTRIBUTOR_TOKEN, permissions={"contents": "write", "pull_requests": "write"})
+    return chart
+
+
+def _token(chart: Chart, name: str, *, permissions: dict[str, str]) -> None:
+    metadata = ApiObjectMetadata(name=name, namespace=GITHUB_APP_NAMESPACE)
     generator = GithubAccessToken(
         chart,
-        "generator",
+        f"{name}-generator",
         metadata=metadata,
         spec=GithubAccessTokenSpec(
             app_id="${quote}${githubAppID}${quote}",
             install_id="${quote}${githubAppInstallationID}${quote}",
             repositories=["gaffer-private"],
-            permissions={"contents": "read"},
+            permissions=permissions,
             auth=GithubAccessTokenSpecAuth(
                 private_key=GithubAccessTokenSpecAuthPrivateKey(
                     secret_ref=GithubAccessTokenSpecAuthPrivateKeySecretRef(
@@ -67,7 +75,7 @@ def chart(app: App) -> Chart:
     )
     ExternalSecret(
         chart,
-        "token",
+        f"{name}-token",
         metadata=metadata,
         refresh_interval="30m",
         data_from=[
@@ -88,4 +96,3 @@ def chart(app: App) -> Chart:
             ),
         ),
     )
-    return chart

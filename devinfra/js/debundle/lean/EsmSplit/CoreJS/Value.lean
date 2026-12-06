@@ -1042,11 +1042,8 @@ def regexpConstructorData (args : List Val) : Except String RegExpData := do
     | _ => throw "RegExp constructor requires a primitive source string and optional flags string"
   let some source := input.toString? | throw "ill-formed RegExp source"
   let supported ← match flags with
-    | "" =>
-      pure ((AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source ||
-        isWordReplacementPattern source)
-    | "g" => pure (isSourceSafeBMPClass source || isWordReplacementPattern source)
-    | "i" | "gi" => pure (isWordReplacementPattern source)
+    | "" => pure ((AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source)
+    | "g" => pure (isSourceSafeBMPClass source)
     | _ => throw "unsupported RegExp constructor flags"
   unless supported do throw "unsupported or invalid RegExp constructor pattern"
   return ⟨source, flags⟩
@@ -1208,6 +1205,25 @@ private def regexpWordReplaceCall (name : String) (this : Val) (args : List Val)
     | .str _, .obj _ :: .str _ :: _ => true
     | _, _ => false)
 
+private def regexpWordReplaceEligible (state : State W) (name : String) (this : Val)
+    (args : List Val) : Bool :=
+  match this, args with
+  | .str text, .obj a :: .str literal :: _ =>
+    if !regexpWordReplaceCall name this args then false
+    else
+      match state.objAt a, state.objAt regexpProto with
+      | some obj, some proto => (guardedWordReplacement obj proto text literal).isSome
+      | _, _ => false
+  | _, _ => false
+
+/-- IsArray reads the modeled array brand. An opaque object may be a Proxy
+whose target and revocation state belong to the host. -/
+def arrayIsArray : Val → M W Val
+  | .obj a => do
+    return .bool (← getObj a).array
+  | .host name => unknown s!"cannot determine the array brand of host value {name}"
+  | _ => pure (.bool false)
+
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
 def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
@@ -1216,6 +1232,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Symbol.for" then symbolFor (args.headD .undef)
   else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
   else if name == "intrinsic.Array" then constructArray args
+  else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
   else if name == "intrinsic.RegExp" then constructRegExp args
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
@@ -1233,14 +1250,15 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/
-def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
+def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val) : Bool :=
   name == "%ThrowTypeError%" || name == "intrinsic.Symbol" ||
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     name == "intrinsic.Array" ||
+    (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
     name == "intrinsic.RegExp" ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
       !(this matches .host _)) ||
-    regexpWordReplaceCall name this args ||
+    regexpWordReplaceEligible state name this args ||
     (worldArgs name this args).isSome
 
 def isCallable (s : State W) : Val → Bool
@@ -2359,6 +2377,8 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }
     let _ ← requestImport target
     pure (.obj promise)
+  | .unresolvedImport importer specifier =>
+    unknown s!"unresolved dynamic import {specifier} from {importer}"
   | .forInKeys =>
     forInKeys (arg 0)
   | .checkForInKeys =>

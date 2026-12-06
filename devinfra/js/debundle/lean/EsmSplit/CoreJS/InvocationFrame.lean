@@ -116,6 +116,7 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
     (name : String) (this : Val) (args : List Val) (ht : SafeVal A this) (ha : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A) (hostInvoke (fun run => run) (converse n) name this args : M W Val) := by
   unfold hostInvoke
+  simp only [getState, bind, pure]
   split
   · exact reachFrame_hostCall r R cells A name this args outside arrayRoot regexpRoot away ht ha
   · have roots : ∀ a, some a ∈ ([] : List (Option Addr)) → A (.cell a) := by simp

@@ -704,8 +704,8 @@ private partial def opaqueContext? (q : ContextQuery) (newTarget derived owned :
     (site : SuperSite) (n : Node) : Option String := Id.run do
   if let .expr e := n then
     if ModuleInput.baseIndependentUrl e || q.absent.any (ModuleInput.isImportMetaKey · e) then return none
-  if let (some path, .expr e) := (q.location, n) then
-    if (ModuleInput.literalImportTarget path e).isSome || ModuleInput.isImportMetaUrl e then
+  if let (some _, .expr e) := (q.location, n) then
+    if (ModuleInput.literalImportSpecifier e).isSome || ModuleInput.isImportMetaUrl e then
       return none
   match n with
   | .expr .this_ =>
@@ -1288,8 +1288,11 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
   | e =>
     if cx.newTarget && isNewTarget e then
       return .var newTargetName
-    if let some target := cx.location.bind (ModuleInput.literalImportTarget · e) then
-      return .prim (.dynamicImport target) []
+    if let some importer := cx.location then
+      if let some specifier := ModuleInput.literalImportSpecifier e then
+        match ModuleInput.resolve importer specifier with
+        | .ok target => return .prim (.dynamicImport target) []
+        | .error _ => return .prim (.unresolvedImport importer specifier) []
     throw s!"unsupported linked expression {exprType e}"
 private partial def linkedExpr (cx : Lowering) (inFunction : Bool) (nameHint : DisplayName) (e : ESTree.Expr) :
     Except String Expr :=

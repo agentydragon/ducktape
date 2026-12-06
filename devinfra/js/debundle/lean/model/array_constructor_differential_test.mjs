@@ -45,8 +45,16 @@ const node = Array.from(
       methodDescriptor.writable && !methodDescriptor.enumerable && methodDescriptor.configurable,
       proto[4294967295] === 1, proto.length === 0, xs.length === 2];
     delete proto.at;
+    const revoked = Proxy.revocable([], {});
+    revoked.revoke();
+    const typeError = (f) => {try { f(); return false; } catch (e) {return e instanceof TypeError;}};
+    const brands = [Array.isArray([1]) === true, Array.isArray([1], {}) === true,
+      Array.isArray({length: 1}) === false, Array.isArray(Object.create([1])) === false,
+      Array.isArray(null) === false, Array.isArray() === false,
+      Array.isArray(new Proxy([], {})) === true, Array.isArray(new Proxy({}, {})) === false,
+      typeError(() => Array.isArray(revoked.proxy))];
     [...first, ...filled, ...frozenLength, ...denseOne, ...denseTwo, ...maximum, ...setter,
-      ...ranges, ...prototype, xs.at === undefined];
+      ...ranges, ...prototype, xs.at === undefined, ...brands];
   `)
 ).map(String);
 const model = execFileSync(process.env.ARRAY_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");

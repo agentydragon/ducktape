@@ -766,6 +766,7 @@ py_library(
         "//agentplane/action_service:mcp_settings",
         "//agentplane/action_service/orchestration_v1:binding",
         "//agentplane/app:settings",
+        "//agentplane/egress:settings",
         "//agentplane/env:config",
         "//agentplane/eventblock:settings",
         "//agentplane/identity/operator:settings",
@@ -884,6 +885,7 @@ py_library(
         "//agentplane/action_service/sandbox:binding",
         "//agentplane/action_service/sandbox/contract:actions",
         "//agentplane/app:action_federation_settings",
+        "//agentplane/egress:settings",
         "//agentplane/env:config",
         "//agentplane/identity/operator:settings",
         "//agentplane/net/peertls:config",
@@ -1165,6 +1167,7 @@ py_library(
     deps = [
         ":egress",
         ":egress_credentials",
+        ":gaffer_archive",
         "//cluster/cdk8s:aiquota",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s/activitywatch:app",

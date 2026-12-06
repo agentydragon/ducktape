@@ -113,10 +113,6 @@ private def wordPatternAlternatives? (source : String) : Option (List String) :=
   guard (alternatives.all fun s => !s.isEmpty && s.toList.all (fun c => c.toNat < 128 && word c))
   return alternatives
 
-/-- Recognize word-boundary patterns over literal ASCII words, with an optional alternation. -/
-def isWordReplacementPattern (source : String) : Bool :=
-  (wordPatternAlternatives? source).isSome
-
 /-- Replace whole ASCII words matched by this restricted pattern. Replacement strings containing
 `$` and non-ASCII input are left unsupported because replacement substitutions and Unicode word
 boundaries are outside this model. -/
