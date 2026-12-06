@@ -89,83 +89,6 @@ private theorem inertAgree {promises : List HostPromise} {ready : State World.pr
     simp only [List.append_assoc] at e1 e2 ⊢
     simp only [StopsAt, e1, e2]
 
-/-- Instantiation has already initialized hoisted functions in both links. For an
-inert body step, even a crossed unit that calls the function commutes with it.
-An allocating initializer still needs the region and capture checks. -/
-private def checkMove (promises : List HostPromise) (ready : State World.probe)
-    (incoming : Thunk (Option (IncomingRegions ready)))
-    (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) :
-    Except StructuralRefusal
-      (PLift
-        (Agrees true promises ready ((pre ++ crossed ++ [pivot] ++ suffix).map (·.unit))
-          ((pre ++ [pivot] ++ crossed ++ suffix).map (·.unit)))) :=
-  do
-  let some ⟨region0⟩ := (if h : ready.region = 0 then some (PLift.up h) else none) |
-    throw (.unclassified "the linked state does not start between units")
-  if inert : pivot.unit.stmt.inert = true then
-    return ⟨by
-        simpa only [List.map_append, List.map_cons, List.map_nil] using
-          inertAgree (suffix := original suffix) inert region0⟩
-  let notCompleted :=
-    StructuralRefusal.unclassified
-      s!"unit {pivot.unit.id} may not complete ahead of crossed units: its initializer is outside the fragment proven to complete, or it may use a binding before its initialization"
-  let some ⟨localStep⟩ := checkedLocal? promises pivot.unit |
-    match readingLocal? pivot.unit with
-    | some ⟨reads⟩ => do
-      unless readyPivot pivot.unit do
-        throw (.unclassified
-          s!"unit {pivot.unit.id} reads bindings in an initializer that may throw ahead of crossed units")
-      let tdz := StructuralRefusal.unclassified
-        s!"unit {pivot.unit.id} may read a binding before its initialization (TDZ)"
-      unless (foreignReads pivot.unit).all (cellReady ready (pre.map (·.unit))) do
-        throw tdz
-      unless keysReady ready (pre.map (·.unit)) pivot.unit do
-        throw (.unclassified
-          s!"unit {pivot.unit.id} reads a computed key that may not hold a primitive")
-      let some ⟨init⟩ := checkInit? ready pre pivot.unit | throw tdz
-      let ⟨checks⟩ ← checkReads ready incoming pre crossed pivot.unit (foreignReads pivot.unit)
-      let some ⟨done⟩ :=
-        (if h : completionChecked promises ready (foreignReads pivot.unit) pivot.unit = true then
-          some (PLift.up h) else none) | throw notCompleted
-      return ⟨by
-          obtain ⟨A, checks⟩ := checks
-          simpa only [List.map_append, List.map_cons, List.map_nil] using
-            readsAgree (suffix := original suffix) reads checks init region0 done⟩
-    | none =>
-      throw
-        (.coded .nonLocalAllocation s!"unit {pivot.unit.id} is not a local allocating declaration")
-  unless completionChecked promises ready [] pivot.unit do
-    throw notCompleted
-  let ⟨checks⟩ ← checkWindow ready incoming pre crossed pivot.unit
-  let some ⟨done⟩ :=
-    (if h : completionChecked promises ready [] pivot.unit = true then some (PLift.up h)
-      else none) | throw notCompleted
-  return ⟨by
-      obtain ⟨A, checks⟩ := checks
-      simpa only [List.map_append, List.map_cons, List.map_nil] using
-        pivotAgree (suffix := original suffix) localStep checks region0 done⟩
-
-/-- Move an ordered run across the same crossed code one declaration at a time.
-Each check sees the prefix produced by the previous one. -/
-private def checkRun? (promises : List HostPromise) (ready : State World.probe)
-    (incoming : Thunk (Option (IncomingRegions ready)))
-    (pre crossed suffix : List PreparedUnit) :
-    (group : List PreparedUnit) →
-      Option
-        (PLift
-          (Agrees true promises ready (original (pre ++ crossed ++ group ++ suffix))
-            (original (pre ++ group ++ crossed ++ suffix))))
-  | [] => some ⟨by simpa using Agrees.refl true promises ready (original (pre ++ crossed ++ suffix))⟩
-  | a :: rest => do
-    let ⟨first⟩ ← (checkMove promises ready incoming pre crossed (rest ++ suffix) a).toOption
-    let ⟨tail⟩ ← checkRun? promises ready incoming (pre ++ [a]) crossed suffix rest
-    return ⟨by
-        simp only [original, List.map_append, List.map_cons, List.append_assoc,
-          List.cons_append, List.nil_append] at first tail ⊢
-        exact first.trans tail⟩
-
-/-- Rotate a local initializer across other local steps in distinct regions;
-their stored captures may mention each other. -/
 private theorem rotateLocal (n : Nat) (s final : State w) (pre group suffix : List LinkedUnit)
     (b : LinkedUnit) (hb : PivotLocal w n b)
     (locals : ∀ a ∈ group, b.id ≠ a.id ∧ PivotLocal w n a) :
@@ -427,6 +350,196 @@ private def checkRows? (ready : State World.probe) (before : List PreparedUnit) 
         rcases List.mem_cons.mp hv with rfl | hv
         · exact own
         · exact tail v hv nq⟩
+
+/-- A crossed `const`/`let` function initializer whose deferred body captures a
+binding in the pivot's region. The body is not run while this unit is crossed. -/
+private def deferredClosureCapture (pivot : LinkedUnit) (u : PreparedUnit) : Bool :=
+  match u.unit.stmt with
+  | .decl kind name (.func fn) =>
+    kind != .var &&
+      (u.unit.env.vars.lookup name).any (·.region == u.unit.id + 1) &&
+      fn.free.any fun x => (u.unit.env.vars.lookup x).any (·.region == pivot.id + 1)
+  | _ => false
+
+/-- Prove a pivot can cross only closure allocations that capture it. Since
+the window contains no calls, aliases, or host hand-offs, those closures cannot
+observe the cell until the pivot has initialized it. The actual linked cells,
+regions, completion checks, and prefix reachability are checked here. -/
+private def deferredClosureMove? (promises : List HostPromise) (ready : State World.probe)
+    (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
+    (pivot : PreparedUnit) (localStep : PivotLocalFor promises pivot.unit) (region0 : ready.region = 0) :
+    Option
+      (PLift
+        (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
+          (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
+  guard (!crossed.isEmpty)
+  guard (crossed.all (deferredClosureCapture pivot.unit))
+  let some ⟨syntaxQuiet⟩ :=
+      (if h : pivot.unit.stmt.quietAhead && crossed.all (fun u => u.unit.stmt.quietAhead) then
+        some (PLift.up h) else none) | none
+  let some ⟨checked⟩ :=
+      (if h : crossed.all (fun u => (checkedLocal? promises u.unit).isSome) then
+        some (PLift.up h) else none) | none
+  let some ⟨done⟩ :=
+      (if h : (pivot.unit :: original crossed).all (fun u => completionChecked promises ready [] u) then
+        some (PLift.up h) else none) | none
+  let some ⟨nodup⟩ :=
+      (if h : ((pivot.unit :: original crossed).map (·.id)).Nodup then
+        some (PLift.up h) else none) | none
+  let ⟨kept⟩ ← keptAll? ready incoming pre (pivot :: crossed)
+
+  have checkedLocals : ∀ u ∈ crossed, PivotLocalFor promises u.unit := by
+    intro u hu
+    have check := List.all_eq_true.mp checked u hu
+    exact ((checkedLocal? promises u.unit).get check).down
+
+  have locals : ∀ w, HostPromise.Worlds promises w → ∀ n,
+      ∀ u ∈ original crossed, pivot.unit.id ≠ u.id ∧ PivotLocal w n u := by
+    intro w hw n u hu
+    obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+    have distinct : pivot.unit.id ≠ v.unit.id := by
+      intro equal
+      simp only [List.map_cons, List.nodup_cons] at nodup
+      exact nodup.1 (equal ▸ List.mem_map.mpr ⟨v.unit, List.mem_map.mpr ⟨v, hv, rfl⟩, rfl⟩)
+    exact ⟨distinct, checkedLocals v hv w hw n⟩
+
+  have quietParts : pivot.unit.stmt.quietAhead = true ∧
+      crossed.all (fun u => u.unit.stmt.quietAhead) = true := by
+    simpa only [Bool.and_eq_true] using syntaxQuiet
+
+  have quiet : ∀ u ∈ pivot.unit :: original crossed, rowQuiet ready u = true := by
+    intro u hu
+    rcases List.mem_cons.mp hu with rfl | hu
+    · simp [rowQuiet, quietParts.1]
+    · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+      have h := List.all_eq_true.mp quietParts.2 v hv
+      simp [rowQuiet, h]
+
+  have rows : ∀ w display n (t : State w),
+      runUnits n (original pre) (linkState w display ready) = .ok () t →
+        t.region = 0 ∧ ∀ u ∈ pivot.unit :: original crossed,
+          t.heap[u.id + 1]? = (linkState w display ready).heap[u.id + 1]? ∧
+            t.cells[u.id + 1]? = (linkState w display ready).cells[u.id + 1]? := by
+    intro w display n t run
+    obtain ⟨_, pivotKept⟩ := kept pivot List.mem_cons_self
+    have pivotRows := kept_rows pivotKept region0 (by intro v hv; exact hv) w display n t run
+    refine ⟨pivotRows.1, fun u hu => ?_⟩
+    rcases List.mem_cons.mp hu with rfl | hu
+    · exact pivotRows.2
+    · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+      obtain ⟨_, unitKept⟩ := kept v (List.mem_cons_of_mem _ hv)
+      exact (kept_rows unitKept region0 (by intro x hx; exact hx) w display n t run).2
+
+  have quietRows : ∀ u ∈ pivot.unit :: original crossed, u.stmt.quietAhead = false →
+      ∀ w display n t,
+        runUnits n (original pre) (linkState w display ready) = .ok () t → OwnCells ready u t := by
+    intro u hu notQuiet
+    have quietUnit : u.stmt.quietAhead = true := by
+      rcases List.mem_cons.mp hu with rfl | hu
+      · exact quietParts.1
+      · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+        exact List.all_eq_true.mp quietParts.2 v hv
+    simp [quietUnit] at notQuiet
+
+  return ⟨by
+    have done' : ∀ u ∈ pivot.unit :: original crossed,
+        completionChecked promises ready [] u = true := List.all_eq_true.mp done
+    obtain ⟨bound, completes⟩ := completesAll (promises := promises) (ready := ready)
+      (pivot.unit :: original crossed) done'
+    let rotatedRuns := rotateAgree (ready := ready) (original pre) (original crossed)
+      (original suffix) pivot.unit localStep locals nodup quiet quietRows
+    let rotatedStops := rotateStops (original pre) (original crossed) (original suffix)
+      pivot.unit localStep locals nodup bound completes rows
+    have runs : RunsAgree promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
+        (original (pre ++ [pivot] ++ crossed ++ suffix)) := by
+      simpa only [original, List.map_append, List.map_cons, List.map_nil,
+        List.append_assoc] using rotatedRuns.symm
+    have stops : StopsAgree promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
+        (original (pre ++ [pivot] ++ crossed ++ suffix)) := by
+      simpa only [original, List.map_append, List.map_cons, List.map_nil,
+        List.append_assoc] using rotatedStops.symm
+    exact ⟨runs, fun _ => stops⟩⟩
+
+/-- Instantiation has already initialized hoisted functions in both links. For an
+inert body step, even a crossed unit that calls the function commutes with it.
+An allocating initializer uses the region and capture checks, with one narrow
+deferred-closure case for a closure that cannot run during the crossed window. -/
+private def checkMove (promises : List HostPromise) (ready : State World.probe)
+    (incoming : Thunk (Option (IncomingRegions ready)))
+    (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) :
+    Except StructuralRefusal
+      (PLift
+        (Agrees true promises ready ((pre ++ crossed ++ [pivot] ++ suffix).map (·.unit))
+          ((pre ++ [pivot] ++ crossed ++ suffix).map (·.unit)))) :=
+  do
+  let some ⟨region0⟩ := (if h : ready.region = 0 then some (PLift.up h) else none) |
+    throw (.unclassified "the linked state does not start between units")
+  if inert : pivot.unit.stmt.inert = true then
+    return ⟨by
+        simpa only [List.map_append, List.map_cons, List.map_nil] using
+          inertAgree (suffix := original suffix) inert region0⟩
+  let notCompleted :=
+    StructuralRefusal.unclassified
+      s!"unit {pivot.unit.id} may not complete ahead of crossed units: its initializer is outside the fragment proven to complete, or it may use a binding before its initialization"
+  let some ⟨localStep⟩ := checkedLocal? promises pivot.unit |
+    match readingLocal? pivot.unit with
+    | some ⟨reads⟩ => do
+      unless readyPivot pivot.unit do
+        throw (.unclassified
+          s!"unit {pivot.unit.id} reads bindings in an initializer that may throw ahead of crossed units")
+      let tdz := StructuralRefusal.unclassified
+        s!"unit {pivot.unit.id} may read a binding before its initialization (TDZ)"
+      unless (foreignReads pivot.unit).all (cellReady ready (pre.map (·.unit))) do
+        throw tdz
+      unless keysReady ready (pre.map (·.unit)) pivot.unit do
+        throw (.unclassified
+          s!"unit {pivot.unit.id} reads a computed key that may not hold a primitive")
+      let some ⟨init⟩ := checkInit? ready pre pivot.unit | throw tdz
+      let ⟨checks⟩ ← checkReads ready incoming pre crossed pivot.unit (foreignReads pivot.unit)
+      let some ⟨done⟩ :=
+        (if h : completionChecked promises ready (foreignReads pivot.unit) pivot.unit = true then
+          some (PLift.up h) else none) | throw notCompleted
+      return ⟨by
+          obtain ⟨A, checks⟩ := checks
+          simpa only [List.map_append, List.map_cons, List.map_nil] using
+            readsAgree (suffix := original suffix) reads checks init region0 done⟩
+    | none =>
+      throw
+        (.coded .nonLocalAllocation s!"unit {pivot.unit.id} is not a local allocating declaration")
+  unless completionChecked promises ready [] pivot.unit do
+    throw notCompleted
+  match checkWindow ready incoming pre crossed pivot.unit with
+  | .ok ⟨checks⟩ =>
+    let some ⟨done⟩ :=
+      (if h : completionChecked promises ready [] pivot.unit = true then some (PLift.up h)
+        else none) | throw notCompleted
+    return ⟨by
+        obtain ⟨A, checks⟩ := checks
+        simpa only [List.map_append, List.map_cons, List.map_nil] using
+          pivotAgree (suffix := original suffix) localStep checks region0 done⟩
+  | .error refusal =>
+    match deferredClosureMove? promises ready incoming pre crossed suffix pivot localStep region0 with
+    | some ⟨agreed⟩ => return ⟨agreed⟩
+    | none => throw refusal
+
+/-- Move an ordered run across the same crossed code one declaration at a time.
+Each check sees the prefix produced by the previous one. -/
+private def checkRun? (promises : List HostPromise) (ready : State World.probe)
+    (incoming : Thunk (Option (IncomingRegions ready)))
+    (pre crossed suffix : List PreparedUnit) :
+    (group : List PreparedUnit) →
+      Option
+        (PLift
+          (Agrees true promises ready (original (pre ++ crossed ++ group ++ suffix))
+            (original (pre ++ group ++ crossed ++ suffix))))
+  | [] => some ⟨by simpa using Agrees.refl true promises ready (original (pre ++ crossed ++ suffix))⟩
+  | a :: rest => do
+    let ⟨first⟩ ← (checkMove promises ready incoming pre crossed (rest ++ suffix) a).toOption
+    let ⟨tail⟩ ← checkRun? promises ready incoming (pre ++ [a]) crossed suffix rest
+    return ⟨by
+        simp only [original, List.map_append, List.map_cons, List.append_assoc,
+          List.cons_append, List.nil_append] at first tail ⊢
+        exact first.trans tail⟩
 
 /-- For crossed code X, a local group G and its later initializer b, prove
 X G b ≃ X b G ≃ b X G ≃ b G X ≃ G b X. Only the two rotations use
