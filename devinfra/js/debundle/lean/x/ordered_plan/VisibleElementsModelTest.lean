@@ -178,7 +178,7 @@ private def audit (p : Program) : Except String Json := do
       [("closureAddresses", toJson (ids.map addr)),
         ("exportCells", Json.mkObj (exports.map fun (name, binding) => (name, addr binding))),
         ("early", toJson linkedRead), ("late", toJson evaluatedRead),
-        ("smallFreeDraw", toJson predicate), ("filter", toJson reason),
+        ("smallFreeDraw", toJson predicate), ("filter", toJson reason.message),
         ("ownFilter", toJson replacement), ("arrayOverride", toJson arrayOverrideResult),
         ("suppliedFilter", toJson outcomes)]
 
