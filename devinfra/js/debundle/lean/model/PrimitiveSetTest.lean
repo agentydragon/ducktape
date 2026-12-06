@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.SetMethods
 
 open CoreJS
 
@@ -45,6 +46,87 @@ private def scenario : M World.probe (List Bool) := do
     ← has mixed .null, ← has mixed .undef, badReceiver,
     ← size empty 0, ← size nullSet 0, ← size undefinedSet 0]
 
+private def setStep (rest : List SetMethods.Pending) (next : SetMethods.Next) :
+    Request × List SetMethods.Pending :=
+  (next.1, next.2.toList ++ rest)
+
+private def traversalWorld : World where
+  σ := List SetMethods.Pending
+  init := []
+  step := fun _ _ _ s => (.unknown "unexpected primitive host call", s)
+  talk := fun
+    | .host "Set.prototype.forEach" receiver args false, s => setStep s (SetMethods.start receiver args)
+    | .host "Set.prototype.add" (.handle _) [.handle _] false, s =>
+      (.unknown "the world received an object-valued Set.add key", s)
+    | .host name _ _ false, s => (.unknown s!"host function {name} is called", s)
+    | result, pending :: rest => setStep rest (SetMethods.resume pending result)
+    | _, [] => (.unknown "unexpected host result", [])
+
+private def setExpr (args : List Expr) : Expr := .new (.host "%Set%") args
+
+private def add (receiver value : Expr) : Expr := .callMethod receiver (.str "add") [value]
+
+private def forEach (source : Expr) (args : List Expr) : Expr := .callMethod source (.str "forEach") args
+
+private def log (value : Expr) : Stmt := .expr (.prim .log [value])
+
+private def check (condition : Expr) (message : String) : Stmt :=
+  .ite condition (.block []) (.throw (.str message))
+
+private def checkTraversal : IO Unit := do
+  let values := Expr.var "values"
+  let receiver := Expr.var "receiver"
+  let item := Expr.var "item"
+  let duplicate := Expr.var "duplicate"
+  let owner := Expr.var "owner"
+  let nan := Expr.binary .div (.num 0) (.num 0)
+  let negativeZero := Expr.num (Float.ofBits 0x8000000000000000)
+  let callback := Expr.func (.mk (.fixed "visit") .normal false ["item", "duplicate", "owner"] [
+    check (.binary .strictEq .this receiver) "wrong callback receiver",
+    check (.binary .strictEq owner values) "wrong Set argument",
+    .ite (.binary .strictEq item item)
+      (check (.binary .strictEq duplicate item) "wrong duplicate argument")
+      (check (.binary .strictNe duplicate duplicate) "expected duplicate NaN"),
+    .ite (.binary .strictEq item (.str "first"))
+      (.expr (.callMethod (add owner (.str "during first")) (.str "add") [])) (.block []),
+    .ite (.binary .strictEq item (.str "second"))
+      (.expr (add (add owner (.str "during second")) (.str "during first"))) (.block []),
+    log item])
+  let stop := Expr.func (.mk (.fixed "stop") .normal false ["item"] [log item, .throw (.str "callback")])
+  let body : List Stmt := [
+    .decl .const "values" (setExpr [.arr [.str "first"]]),
+    .decl .const "receiver" (.obj []),
+    log (.binary .strictEq (add (add (add (add (add values negativeZero) nan) (.str "second")) (.num 0)) nan) values),
+    log (forEach values [callback, receiver]),
+    log (.get values (.str "size")),
+    .tryCatch (.expr (forEach values [stop])) (some "caught") (log (.var "caught")),
+    log (forEach (setExpr []) [callback, receiver])]
+  match runProgram traversalWorld [] 1000 (.single body) with
+  | .ok _ state => IO.println (String.intercalate "\n" state.out.toList)
+  | .unknown why _ => throw (IO.userError why.message)
+  | _ => throw (IO.userError "Set traversal did not complete")
+
+private def checkTraversalBoundaries : IO Unit := do
+  let state : State traversalWorld := { initialState traversalWorld 1 [] with region := 1 }
+  let run (expr : Expr) : Res traversalWorld Val := evalExpr 100 ⟨[], .undef, none⟩ expr state
+  let empty := setExpr []
+  let callback := Expr.func (.mk (.fixed "visit") .normal false [] [.ret .undef])
+  let other := Expr.obj [.init (.str "forEach") (.get empty (.str "forEach"))]
+  for expr in [forEach empty [], forEach empty [.obj []], forEach other [callback]] do
+    match run expr with
+    | .throw (.error .type _) _ => IO.println "TypeError"
+    | _ => throw (IO.userError "Set.forEach accepted an incompatible receiver or callback")
+  let deleting := Expr.func (.mk (.fixed "remove") .normal false ["item", "duplicate", "set"]
+    [.expr (.callMethod (.var "set") (.str "delete") [.var "item"])])
+  let unsupported := [(add empty (.obj []), UnknownReason.world "the world received an object-valued Set.add key"),
+    (forEach (setExpr [.arr [.num 1]]) [deleting], .world "host function Set.prototype.delete is called"),
+    (forEach empty [.host "opaque callback"], .world "Set.forEach requires a modeled callback")]
+  for (expr, expected) in unsupported do
+    match run expr with
+    | .unknown actual _ =>
+      unless actual == expected do throw (IO.userError actual.message)
+    | _ => throw (IO.userError "an unmodeled Set operation was accepted")
+
 def main : IO Unit := do
   let state := { initialState World.probe 1 [] with region := 1 }
   match scenario state with
@@ -63,3 +145,5 @@ def main : IO Unit := do
   | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") _,
     .unknown (.model "expected the intrinsic Array iterator") _ => pure ()
   | _, _ => throw (IO.userError "an overridden add or iterator must stop the constructor")
+  checkTraversal
+  checkTraversalBoundaries

@@ -283,6 +283,7 @@ inductive Told where
   | threw (v : WVal)
   | keys (ks : List String)
   | numbers (values : List Float)
+  | setEntry (value : Option Primitive)
 
 /-- What the world asks of the model while it runs opaque code. `readVar`, `writeVar` and `initVar` name a binding by
 its position in the names of the code (`opaqueNames`); every other request names objects by handle. -/
@@ -303,6 +304,9 @@ inductive Request where
   | keys (o : WVal)
   /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
   | numericArray (o : WVal)
+  /-- Read the primitive Set's current entry at an insertion-order index.
+  A missing entry ends traversal. The value `undefined` is an entry. -/
+  | setEntry (receiver : WVal) (index : Nat)
   | call (f this : WVal) (args : List WVal)
   | construct (f : WVal) (args : List WVal)
   /-- A new object whose prototype is `proto`, or `Object.prototype`. -/
@@ -1153,10 +1157,29 @@ def isNullish : Val → Bool
   | .undef | .null => true
   | _ => false
 
+def canonicalCollectionKey : Primitive → Primitive
+  | .num n => .num (if n == 0 then 0 else n)
+  | key => key
+
 def readPrimitiveSet : Val → M W (List Primitive)
   | .obj address => do
     let some entries := (← getObj address).setData | throwErr .type "incompatible Set receiver"
     pure entries
+  | .host name => unknown s!"cannot determine the Set brand of host value {name}"
+  | _ => throwErr .type "incompatible Set receiver"
+
+def setAdd (receiver value : Val) : M W Val :=
+  match receiver with
+  | .obj address => do
+    let entries ← readPrimitiveSet (.obj address)
+    match value.primitive? with
+    | some key =>
+      if entries.any (·.sameValueZero key) then
+        pure (.obj address)
+      else
+        writeObj address fun o => {o with setData := some (entries ++ [canonicalCollectionKey key])}
+        pure (.obj address)
+    | none => unknown "Set.add requires a represented primitive key"
   | .host name => unknown s!"cannot determine the Set brand of host value {name}"
   | _ => throwErr .type "incompatible Set receiver"
 
@@ -1230,16 +1253,9 @@ def arrayIsArray : Val → M W Val
   | .host name => unknown s!"cannot determine the array brand of host value {name}"
   | _ => pure (.bool false)
 
-/-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
-functions to the world's step. -/
-def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
-  if name == "%ThrowTypeError%" then throwErr .type "strict arguments callee"
-  else if name == "intrinsic.Symbol" then symbolCreate (args.headD .undef)
-  else if name == "intrinsic.Symbol.for" then symbolFor (args.headD .undef)
-  else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
-  else if name == "intrinsic.Array" then constructArray args
-  else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
-  else if name == "intrinsic.RegExp" then constructRegExp args
+/-- Dispatch collection methods, RegExp replacement, and calls to a primitive world step. -/
+def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
+  if name == "Set.prototype.add" then setAdd this (args.headD .undef)
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
@@ -1254,6 +1270,18 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
       let (result, state) := W.step name this args s.world.state
       fromWorld { s with world := { s.world with state } } result
 
+/-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
+functions to the world's step. -/
+def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
+  if name == "%ThrowTypeError%" then throwErr .type "strict arguments callee"
+  else if name == "intrinsic.Symbol" then symbolCreate (args.headD .undef)
+  else if name == "intrinsic.Symbol.for" then symbolFor (args.headD .undef)
+  else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
+  else if name == "intrinsic.Array" then constructArray args
+  else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
+  else if name == "intrinsic.RegExp" then constructRegExp args
+  else hostCallRemaining name this args
+
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/
 def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val) : Bool :=
@@ -1262,6 +1290,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name == "intrinsic.Array" ||
     (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
     name == "intrinsic.RegExp" ||
+    (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
       !(this matches .host _)) ||
     regexpWordReplaceEligible state name this args ||
@@ -1502,10 +1531,6 @@ def readDenseArray (convert : Val → Option α) (bound : Nat) (why : String)
     match convert item with
     | some value => pure value
     | none => unknown why) bound why v
-
-def canonicalCollectionKey : Primitive → Primitive
-  | .num n => .num (if n == 0 then 0 else n)
-  | key => key
 
 /-- With a non-nullish iterable, the intrinsic Set constructor checks
 `add` before acquiring the iterator. The snapshot is valid only when each
@@ -2439,6 +2464,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   match p with
   | .regExpGet getter =>
     readRegExp call getter (arg 0)
+  | .valueTypeof => lift (unop (← getState) .typeof (arg 0))
   | .globalTypeof name =>
     observeGlobalTypeof name
   | .globalRef name =>

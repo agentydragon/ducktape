@@ -156,6 +156,24 @@ async def smoke(
                     });
                     return proxy;
                 };
+                const canvases = [];
+                const contexts = [];
+                const images = [];
+                const getAttribute = Element.prototype.getAttribute;
+                wrap(Document.prototype, 'createElement', 'value', {apply(target, receiver, args) {
+                    const element = apply(target, receiver, args);
+                    if (receiver === document) {
+                        if (element instanceof HTMLCanvasElement) canvases.push(element);
+                        if (element instanceof HTMLImageElement) images.push(element);
+                    }
+                    return element;
+                }});
+                wrap(HTMLCanvasElement.prototype, 'getContext', 'value', {apply(target, canvas, args) {
+                    const result = apply(target, canvas, args);
+                    contexts.push({canvas: canvases.indexOf(canvas), kind: args[0],
+                        filter: result !== null && 'filter' in result});
+                    return result;
+                }});
                 wrap(globalThis, 'MessageChannel', 'value', {construct(target, args, newTarget) {
                     const channel = Reflect.construct(target, args, newTarget);
                     scheduler.push('MessageChannel');
@@ -246,6 +264,8 @@ async def smoke(
                     if (nowOverran || (replay && nowValues.length !== replay.now.length)) {
                         throw new Error('Date.now did not consume the exact startup input');
                     }
+                    globalThis.__debundleStartupContexts = contexts;
+                    globalThis.__debundleStartupImageSources = images.map(image => apply(getAttribute, image, ['src']));
                     globalThis.__debundleStartupInputs = {random: randomValues, now: nowValues};
                     const root = document.getElementById('root');
                     // React DOM derives these two property names from its first two random draws.
@@ -317,6 +337,8 @@ async def smoke(
         await expect(page.locator(".App-toolbar")).to_be_visible()
         startup = await page.evaluate(
             """async () => ({
+                contexts: globalThis.__debundleStartupContexts ?? null,
+                imageSources: globalThis.__debundleStartupImageSources ?? null,
                 inputs: globalThis.__debundleStartupInputs ?? null,
                 scheduler: globalThis.__debundleStartupScheduler ?? null,
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
@@ -527,6 +549,11 @@ async def test_operations_split_editor(
     split_startup = split["startup"]
     assert isinstance(split_startup, dict)
     assert split_startup["inputs"] == startup_inputs
+    assert startup["contexts"] == [{"canvas": 0, "kind": "2d", "filter": True}]
+    sources = startup["imageSources"]
+    assert len(sources) == 4
+    assert all(isinstance(src, str) and src.startswith("data:image/svg+xml,") for src in sources)
+    assert len(set(sources)) == len(sources)
     assert startup["scheduler"] == [
         "MessageChannel",
         "port2",
