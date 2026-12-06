@@ -63,6 +63,42 @@ The `github-agentydragon-agent` Secret also has approved readers in `haku-consol
 Before binding a new gate, enumerate actual effective Sandbox bindings, Actions, alternate
 credentials and direct Secret access; verify the PAT's actual repository reach without exposing it.
 
+### Private repository workflow audit
+
+Read-only inspection of `gaffer-private` GitHub `main` at `46ee3aaac72e` on 2026-12-05; no
+untrusted workflow was run and no Secret value was read. The repo is private and Actions are enabled.
+
+- `bazel-ci.yml` runs on same-repo PRs, checks out PR code, and passes `BUILDBUDDY_API_KEY` and
+  `REPO_TOKEN` to a local composite action from that checkout. A PR can change that action even if
+  its credential cannot edit `.github/workflows/`; it could access those secrets before review.
+  Agents already have BuildBuddy access, which the operator accepts. Recent same-repo PR workflow
+  runs exist. The workflow sets `GITHUB_TOKEN` to `contents: read`; that limit does not constrain the
+  separately supplied secrets.
+- `REPO_TOKEN` is the `gaffer-repo-fetch-pat` fine-grained PAT for the operator's account
+  (`tf/gitops/github-secrets-sync/main.tf`). A live token probe on 2026-12-05 could read
+  gaffer-private contents; GitHub returned 403 for PR, issue, Actions and Actions-secret reads, a
+  syntactically valid ref-create request with an impossible all-zero object ID, and a workflow
+  dispatch request. Listing accessible repositories returned gaffer-private as the only private
+  repository. No credential value was printed or stored; probes did not create or change resources.
+  These checks do not enumerate every token permission or other ways to use a leaked token.
+- `pre-commit.yml` also runs on PRs and executes repo-controlled pre-commit configuration. It does
+  not explicitly supply repository secrets; repo workflow-token default is `read`, as observed via
+  GitHub API. Check checkout-persisted credentials and caches when designing isolation.
+- `nix-attic-push.yml` runs on pushes to `main` **and** `workflow_dispatch`, checks out the selected
+  ref, runs a repo-local action, and later uses the `ducktape-automation` App private key and other
+  credentials. If the agent can dispatch it on an agent branch, branch-controlled code could
+  interfere with that privileged job. Dispatch ability of the shared PAT is unverified; the proposed
+  App omits Actions write permission. `push-images.yml` also supports dispatch but its job checks
+  `github.ref_name == 'main'`.
+
+These are source-based access paths, not observed credential disclosure or broken workflows. The
+operator already accepts some agent access to CI credentials; decide which credentials and effects
+are acceptable, particularly the App private key, and test the selected boundary before granting
+branch-write access. Preserve normal CI and publish flows. See the
+[Agentplane TODO](../TODO.md) and GitHub's
+[fork secret restrictions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)
+and [dispatch refs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch).
+
 ## Candidate: dedicated App with four limits
 
 A separate App remains an option, but per-Sandbox credential isolation is not a requirement.
@@ -117,8 +153,8 @@ Residuals to resolve or accept:
   Action or service, with no alternate unrestricted PR-write credential, could enforce the
   operator's preference; see the finding above.
 - App-token pushes can trigger workflows, and an agent can edit scripts they run. Those scripts may
-  receive workflow credentials and secrets. Audit gaffer-private workflows and move sensitive
-  secrets to Environments restricted to `main` before binding; the workflows are private.
+  receive workflow credentials and secrets. Decide which access is acceptable and how to protect
+  the rest; the workflows are private.
 
 ## Shared PR-ownership gate
 
@@ -302,9 +338,9 @@ Independent PRs; 1 and 2 don't wait on each other.
    PolicySet and Secret are gone after Flux applies).
 4. Retire `GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET` when the replacement bot flow covers branch
    and PR creation; until then it retains its operator identity and unrestricted branch-name effect.
-5. **Before binding:** audit gaffer-private branch/PR workflow triggers, scripts, token permissions,
-   and secret access; verify untrusted branch execution cannot obtain unintended write authority or
-   sensitive secrets. Rejecting workflow-file edits alone is insufficient.
+5. **Before binding:** assess gaffer-private branch/PR workflow triggers, scripts, token permissions,
+   and secret access; decide and verify which credentials and write authority agents may exercise.
+   Rejecting workflow-file edits alone is insufficient.
 
 ## Open decisions
 
