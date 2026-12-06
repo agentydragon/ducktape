@@ -49,6 +49,9 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
     ("imports", Lean.toJson s.world.state.imports),
     ("registrations", Lean.toJson s.world.state.events.calls),
     ("randomConsumed", Lean.toJson s.world.state.randomConsumed),
+    ("messageChannels", Json.mkObj [
+      ("created", Lean.toJson s.world.state.channels.count),
+      ("startedPorts", Lean.toJson s.world.state.channels.started)]),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
 
 end EditorInit
