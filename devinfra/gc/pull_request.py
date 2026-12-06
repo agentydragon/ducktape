@@ -23,6 +23,7 @@ class PrInfo:
     number: int
     state: PrState
     head_sha: str | None = None  # tip the PR merged; lets branch_gc prune squash-merges
+    base_ref: str | None = None  # branch the PR targeted; only the default branch proves landing
 
 
 def pr_phrase(pr: PrInfo) -> str:

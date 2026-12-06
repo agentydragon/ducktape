@@ -47,12 +47,16 @@ def test_missing_branch_object_is_review(repo: GitRepo) -> None:
     assert (repo.path / ".git" / "refs" / "heads" / "broken").read_text().strip() == missing_oid
 
 
-def test_squash_merged_branch_is_prunable(repo: GitRepo) -> None:
+def test_closed_pr_branch_is_prunable_when_local_content_proves_landing(repo: GitRepo) -> None:
     wt = repo.worktree("wt", "feature")
     wt.commit("shared", "same\n", "add on branch")
     repo.commit("shared", "same\n", "same change squashed onto main")
-    # Merging feature into main is a no-op — git alone proves the content is already there.
-    assert _classify(repo, "feature").reason is bg.PrunableBranchReason.CONTENT_IN_MAIN
+    pr = PrInfo(11, PrState.CLOSED, head_sha=repo.rev("feature"), base_ref="main")
+
+    result = _classify(repo, "feature", pr=pr)
+
+    assert isinstance(result, bg.PrunableBranch)
+    assert (result.reason, result.pr) == (bg.PrunableBranchReason.CONTENT_IN_MAIN, pr)
 
 
 def test_squash_merged_branch_survives_missing_blob(repo: GitRepo, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -82,7 +86,7 @@ def test_unique_branch_no_pr_is_review(repo: GitRepo) -> None:
 def test_merged_pr_with_content_in_main_is_prunable(repo: GitRepo) -> None:
     repo.branch("feature")
     repo.commit("later", "1\n", "advance main")
-    pr = PrInfo(5, PrState.MERGED)
+    pr = PrInfo(5, PrState.MERGED, base_ref="main")
     result = _classify(repo, "feature", pr=pr)
     assert (result.reason, result.pr) == (bg.PrunableBranchReason.CONTENT_IN_MAIN, pr)
 
@@ -97,7 +101,7 @@ def test_squash_merged_pr_beyond_git_proof_is_prunable(repo: GitRepo) -> None:
     head = repo.rev("feature")
     repo.commit("f", "A\nB\n", "squash-merge onto main")
     repo.commit("f", "C\n", "main advances past the squash")
-    pr = PrInfo(7, PrState.MERGED, head_sha=head)
+    pr = PrInfo(7, PrState.MERGED, head_sha=head, base_ref="main")
     result = _classify(repo, "feature", pr=pr)
     assert isinstance(result, bg.PrunableBranch)
     assert (result.reason, result.pr, result.main) == (bg.PrunableBranchReason.PR_HEAD_REACHED, pr, "main")
@@ -110,21 +114,20 @@ def test_branch_advanced_past_merged_head_is_review(repo: GitRepo) -> None:
     wt.commit("extra", "more\n", "work past the merge")  # feature advances beyond it
     repo.commit("f", "A\n", "squash-merge onto main")
     repo.commit("f", "B\n", "main advances")
-    pr = PrInfo(7, PrState.MERGED, head_sha=head)
+    pr = PrInfo(7, PrState.MERGED, head_sha=head, base_ref="main")
     result = _classify(repo, "feature", pr=pr)
     assert isinstance(result, bg.ReviewBranch)
     assert (result.reason, result.pr, result.main) == (bg.ReviewBranchReason.PR_HEAD_EXCEEDED, pr, "main")
 
 
-def test_closed_pr_with_nothing_beyond_its_head_is_prunable(repo: GitRepo) -> None:
-    # The PR was closed unmerged; nothing was committed on the branch since. Removing it
-    # loses nothing a human hasn't already decided not to pursue.
+def test_closed_pr_with_nothing_beyond_its_head_is_still_unmerged(repo: GitRepo) -> None:
     wt = repo.worktree("wt", "feature")
     wt.commit("f", "A\n", "abandoned attempt")
     head = repo.rev("feature")
-    pr = PrInfo(11, PrState.CLOSED, head_sha=head)
+    pr = PrInfo(11, PrState.CLOSED, head_sha=head, base_ref="main")
     result = _classify(repo, "feature", pr=pr)
-    assert (result.reason, result.pr) == (bg.PrunableBranchReason.PR_HEAD_REACHED, pr)
+    assert isinstance(result, bg.ReviewBranch)
+    assert result.reason is bg.ReviewBranchReason.UNMERGED
 
 
 def test_branch_advanced_past_closed_head_is_review(repo: GitRepo) -> None:
@@ -132,9 +135,21 @@ def test_branch_advanced_past_closed_head_is_review(repo: GitRepo) -> None:
     wt.commit("f", "A\n", "the closed PR's tip")
     head = repo.rev("feature")
     wt.commit("extra", "more\n", "work after the PR was closed")
-    pr = PrInfo(11, PrState.CLOSED, head_sha=head)
+    pr = PrInfo(11, PrState.CLOSED, head_sha=head, base_ref="main")
     result = _classify(repo, "feature", pr=pr)
-    assert (result.reason, result.pr) == (bg.ReviewBranchReason.PR_HEAD_EXCEEDED, pr)
+    assert isinstance(result, bg.ReviewBranch)
+    assert result.reason is bg.ReviewBranchReason.UNMERGED
+
+
+def test_merged_pr_to_other_base_does_not_prove_branch_landed(repo: GitRepo) -> None:
+    wt = repo.worktree("wt", "feature")
+    wt.commit("novel", "unique\n", "work merged into another branch")
+    pr = PrInfo(12, PrState.MERGED, head_sha=repo.rev("feature"), base_ref="release")
+
+    result = _classify(repo, "feature", pr=pr)
+
+    assert isinstance(result, bg.ReviewBranch)
+    assert result.reason is bg.ReviewBranchReason.UNMERGED
 
 
 def test_open_pr_is_kept(repo: GitRepo) -> None:
@@ -218,7 +233,7 @@ def test_branch_with_an_unlanded_commit_stays_review(repo: GitRepo) -> None:
 
 
 _MAIN = "origin/test-main"
-_PR = PrInfo(7421, PrState.MERGED)
+_PR = PrInfo(7421, PrState.MERGED, base_ref="test-main")
 
 
 def _populated(reason: StrEnum) -> bg.BranchClassification:
