@@ -23,9 +23,9 @@ def started (state : State) : Nat := (state.ports.filter (·.enabled)).size
 private def channelPrefix := "MessageChannel instance "
 private def portPrefix := "MessagePort instance "
 
-private def index? (prefix name : String) : Option Nat := do
-  let index ← (← name.dropPrefix? prefix).toString.toNat?
-  guard (name == s!"{prefix}{index}")
+private def index? (stem name : String) : Option Nat := do
+  let index ← (← name.dropPrefix? stem).toString.toNat?
+  guard (name == s!"{stem}{index}")
   return index
 
 def identity? (name : String) : Option HostObjectIdentity := do
