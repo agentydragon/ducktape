@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 from pathlib import Path, PurePosixPath
+from typing import TypedDict
 
 import httpx
 import pytest
@@ -25,6 +26,11 @@ pytest_plugins = ("testing.frontend_visual.fixtures",)
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 SCROLL = "packages/excalidraw/scene/scroll.mjs"
+
+
+class StartupInputs(TypedDict):
+    random: list[str]
+    now: list[int]
 
 
 def resolve(runfiles: Runfiles, path: str) -> Path:
@@ -105,6 +111,7 @@ async def smoke(
     *,
     served_files: dict[str, Path] | None = None,
     trace_startup: bool = False,
+    replay_startup_inputs: StartupInputs | None = None,
 ) -> dict[str, object]:
     editor = source.name
     async with deterministic_browser_context(
@@ -113,12 +120,81 @@ async def smoke(
         page = await context.new_page()
         if trace_startup:
             await page.add_init_script(
-                """(() => {
+                r"""(replay => {
                 const registrations = globalThis.__debundleStartupRegistrations = [];
                 const removals = globalThis.__debundleStartupRemovals = [];
+                const apply = Reflect.apply;
+                const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
+                const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
+                const randomBytes = new DataView(new ArrayBuffer(8));
+                const randomValues = [];
+                const nowValues = [];
+                const replayRandom = replay?.random.map(bits => {
+                    randomBytes.setBigUint64(0, BigInt('0x' + bits));
+                    return randomBytes.getFloat64(0);
+                });
+                let randomCalls = 0;
+                let nowCalls = 0;
+                let randomOverran = false;
+                let nowOverran = false;
                 let recording = true;
+                const sameDescriptor = (actual, expected) => actual &&
+                    actual.value === expected.value && actual.get === expected.get && actual.set === expected.set &&
+                    actual.writable === expected.writable && actual.enumerable === expected.enumerable &&
+                    actual.configurable === expected.configurable;
+                const observedRandom = function() {
+                    if (!recording) return apply(randomDescriptor.value, this, arguments);
+                    if (replayRandom && randomCalls >= replayRandom.length) {
+                        randomOverran = true;
+                        throw new Error('Math.random exhausted the startup input');
+                    }
+                    const value = replayRandom ? replayRandom[randomCalls] : apply(randomDescriptor.value, this, arguments);
+                    randomCalls++;
+                    randomBytes.setFloat64(0, value);
+                    randomValues.push(randomBytes.getBigUint64(0).toString(16).padStart(16, '0'));
+                    return value;
+                };
+                const observedNow = function() {
+                    if (!recording) return apply(nowDescriptor.value, this, arguments);
+                    if (replay && nowCalls >= replay.now.length) {
+                        nowOverran = true;
+                        throw new Error('Date.now exhausted the startup input');
+                    }
+                    const value = replay ? replay.now[nowCalls] : apply(nowDescriptor.value, this, arguments);
+                    if (!Number.isSafeInteger(value)) throw new Error('Date.now returned a non-integer startup input');
+                    nowCalls++;
+                    nowValues.push(value);
+                    return value;
+                };
+                const observedRandomDescriptor = {...randomDescriptor, value: observedRandom};
+                const observedNowDescriptor = {...nowDescriptor, value: observedNow};
+                Object.defineProperty(Math, 'random', observedRandomDescriptor);
+                Object.defineProperty(Date, 'now', observedNowDescriptor);
                 globalThis.__finishDebundleStartup = () => {
                     recording = false;
+                    const randomWasIntact = sameDescriptor(
+                        Object.getOwnPropertyDescriptor(Math, 'random'), observedRandomDescriptor
+                    );
+                    const nowWasIntact = sameDescriptor(
+                        Object.getOwnPropertyDescriptor(Date, 'now'), observedNowDescriptor
+                    );
+                    Object.defineProperty(Math, 'random', randomDescriptor);
+                    Object.defineProperty(Date, 'now', nowDescriptor);
+                    if (!sameDescriptor(Object.getOwnPropertyDescriptor(Math, 'random'), randomDescriptor)) {
+                        throw new Error('Math.random descriptor was not restored');
+                    }
+                    if (!sameDescriptor(Object.getOwnPropertyDescriptor(Date, 'now'), nowDescriptor)) {
+                        throw new Error('Date.now descriptor was not restored');
+                    }
+                    if (!randomWasIntact) throw new Error('The startup graph replaced Math.random');
+                    if (!nowWasIntact) throw new Error('The startup graph replaced Date.now');
+                    if (randomOverran || (replayRandom && randomCalls !== replayRandom.length)) {
+                        throw new Error('Math.random did not consume the exact startup input');
+                    }
+                    if (nowOverran || (replay && nowCalls !== replay.now.length)) {
+                        throw new Error('Date.now did not consume the exact startup input');
+                    }
+                    globalThis.__debundleStartupInputs = {random: randomValues, now: nowValues};
                     const root = document.getElementById('root');
                     const keys = (owner, prefix) => Object.getOwnPropertyNames(owner)
                         .filter(key => key.startsWith(prefix));
@@ -159,7 +235,9 @@ async def smoke(
                 };
                 observe('addEventListener', registrations);
                 observe('removeEventListener', removals);
-            })();"""
+            })("""
+                + json.dumps(replay_startup_inputs)
+                + ");"
             )
         errors: list[str] = []
         responses: dict[str, Response] = {}
@@ -186,6 +264,7 @@ async def smoke(
         await expect(page.locator(".App-toolbar")).to_be_visible()
         startup = await page.evaluate(
             """async () => ({
+                inputs: globalThis.__debundleStartupInputs ?? null,
                 reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 removals: globalThis.__debundleStartupRemovals ?? null,
@@ -394,15 +473,25 @@ async def test_operations_split_editor(
 
     async with serve_app_in_loop(editor_app) as origin:
         original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
+        original_startup = original["startup"]
+        assert isinstance(original_startup, dict)
+        startup_inputs = original_startup["inputs"]
+        assert isinstance(startup_inputs, dict)
         install_editor_overlay(editor_app, editor_source, overlay, replacements={"main.js", editor_source.name})
         split = await smoke(
-            playwright_driver, origin, editor_source, editor_providers, served_files=overlay, trace_startup=True
+            playwright_driver,
+            origin,
+            editor_source,
+            editor_providers,
+            served_files=overlay,
+            trace_startup=True,
+            replay_startup_inputs=startup_inputs,
         )
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
     save_startup_observations(original["startup"], split["startup"])
-    startup = original["startup"]
-    assert isinstance(startup, dict)
+    startup = original_startup
+    assert split["startup"]["inputs"] == startup_inputs
     assert startup["reactRootAtReturn"] == {
         "childElements": 0,
         "containerObject": True,
