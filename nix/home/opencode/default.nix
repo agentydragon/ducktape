@@ -33,9 +33,19 @@ let
               type = lib.types.bool;
               description = "Whether this model exposes reasoning.";
             };
+            reasoning.effort = lib.mkOption {
+              type = lib.types.nullOr (lib.types.listOf lib.types.str);
+              default = null;
+              description = "Supported reasoning effort variants.";
+            };
           };
         };
         description = "Model capabilities exposed to OpenCode.";
+      };
+      compatibility.reasoningField = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "OpenAI-compatible response field used for reasoning replay.";
       };
       limit = lib.mkOption {
         type = lib.types.submodule {
@@ -77,6 +87,11 @@ let
               }
             ))
             // {
+              apiKey = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "OpenCode runtime secret reference, such as a file substitution.";
+              };
               baseURL = lib.mkOption {
                 type = lib.types.str;
                 description = "OpenAI-compatible base URL for this provider's server.";

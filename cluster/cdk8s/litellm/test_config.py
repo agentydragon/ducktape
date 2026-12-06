@@ -20,6 +20,7 @@ from litellm.proxy.litellm_pre_call_utils import LiteLLMProxyRequestSetup
 from litellm.types.llms.openai import AllMessageValues
 
 from cluster.cdk8s.litellm.config import main_proxy_config, model_entry
+from cluster.cdk8s.litellm.crossplane_keys import chart as crossplane_keys_chart
 from cluster.cdk8s.litellm.proxy import LiteLLMProxy
 from cluster.cdk8s.litellm.secrets import LANGFUSE_EXPORTERS_TEMPLATE
 from cluster.cdk8s.litellm.upstreams import RUGGED_LOCAL_LLM_API_BASE, RUGGED_LOCAL_LLM_KEY_ENV
@@ -44,6 +45,16 @@ def deployment_env(scratch_app_factory: Callable[[], App]) -> dict[str, dict[str
     deployment = find_resource(chart.to_json(), "Deployment", "litellm", namespace="litellm")
     [container] = deployment["spec"]["template"]["spec"]["containers"]
     return {entry["name"]: entry for entry in container["env"]}
+
+
+def test_atlas_inference_wyrm2_key_is_limited_to_tabby_checkpoints(scratch_app_factory: Callable[[], App]) -> None:
+    resources = crossplane_keys_chart(scratch_app_factory()).to_json()
+    key = find_resource(resources, "Key", "key-atlas-inference-wyrm2", namespace="litellm")
+    provider = key["spec"]["forProvider"]
+    assert set(provider["models"]) == {TABBYAPI_QWEN_STOCK.id, TABBYAPI_QWEN_318.id, TABBYAPI_QWEN_ABLITERATED.id}
+    assert provider["keyWoSecretRef"] == {"name": "litellm-client-key-atlas-inference-wyrm2", "key": "api-key"}
+    assert provider["keyWoVersion"] == "1"
+    assert "teamIdRef" not in provider
 
 
 def test_tana_routes_project_to_the_in_process_provider() -> None:

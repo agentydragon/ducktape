@@ -2307,6 +2307,7 @@ def generate_manifests(root: Path) -> None:
                 "litellm-codex-clients-key.sops.yaml",
                 "litellm-gemini-clients-key.sops.yaml",
                 "litellm-antigravity-clients-key.sops.yaml",
+                "litellm-atlas-inference-wyrm2-key.sops.yaml",
             ],
         ),
         crossplane_provider_kustomization,

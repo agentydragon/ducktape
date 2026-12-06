@@ -326,6 +326,15 @@ creation_rules:
           - *admin
           - *cluster-secrets
 
+  # Wyrm2's Atlas inference client key is used by Flux and the workstation.
+  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-wyrm2-key\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age:
+          - *admin
+          - *cluster-secrets
+          - *wyrm2-agentydragon
+
   # Crossplane's laptop client tokens are applied in-cluster and consumed from
   # the same SOPS files by home-manager. Keep each token readable
   # by Flux and the machines that run its client; Codex also serves agent-box.

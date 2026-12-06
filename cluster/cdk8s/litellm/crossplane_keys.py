@@ -64,6 +64,7 @@ def _key_spec(
     team: str | None = None,
     connection_secret: str | None = None,
     client_secret: str | None = None,
+    client_key_version: str = "1",
 ) -> KeySpec:
     for_provider = KeySpecForProvider(
         key_alias=alias,
@@ -75,9 +76,9 @@ def _key_spec(
         key_wo_secret_ref=(
             KeySpecForProviderKeyWoSecretRef(name=client_secret, key="api-key") if client_secret is not None else None
         ),
-        # The value is intentionally fixed in the SOPS Secret. Bump this when that
-        # credential changes so Upjet updates the remote key instead of ignoring it.
-        key_wo_version="1" if client_secret is not None else None,
+        # Bump the client's version when its SOPS credential changes so Upjet
+        # updates that remote key instead of ignoring the write-only value.
+        key_wo_version=client_key_version if client_secret is not None else None,
     )
     return KeySpec(
         for_provider=for_provider,
@@ -269,11 +270,18 @@ def chart(app: App) -> Chart:
             chart, reader=reader, key_name=key.name, connection_secret=connection_secret, annotations=key.annotations
         )
 
-    for name, models, consumer, team in (
-        ("claude-subscription-clients", "claude_client_models", "laptop-litellm-claude", None),
-        ("codex-clients", "codex_client_models", "laptop-codex-claude, agent-box-codex", "team-codex-clients"),
-        ("gemini-clients", "gemini_client_models", "laptop-gemini-claude", "team-gemini-clients"),
-        ("antigravity-clients", "antigravity_client_models", "laptop-antigravity-claude", "team-antigravity-clients"),
+    for name, models, consumer, team, version in (
+        ("claude-subscription-clients", "claude_client_models", "laptop-litellm-claude", None, "1"),
+        ("codex-clients", "codex_client_models", "laptop-codex-claude, agent-box-codex", "team-codex-clients", "1"),
+        ("gemini-clients", "gemini_client_models", "laptop-gemini-claude", "team-gemini-clients", "1"),
+        (
+            "antigravity-clients",
+            "antigravity_client_models",
+            "laptop-antigravity-claude",
+            "team-antigravity-clients",
+            "1",
+        ),
+        ("atlas-inference-wyrm2", "tabbyapi_chat_client_models", "wyrm2-atlas-inference", None, "1"),
     ):
         metadata_secret = f"litellm-key-metadata-{name}"
         k8s.KubeSecret(
@@ -293,6 +301,7 @@ def chart(app: App) -> Chart:
                 metadata_secret=metadata_secret,
                 team=team,
                 client_secret=f"litellm-client-key-{name}",
+                client_key_version=version,
             ),
         )
 

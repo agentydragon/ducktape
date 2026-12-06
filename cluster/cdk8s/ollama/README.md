@@ -44,6 +44,20 @@ LiteLLM's Responses bridge and the central sampler also offers Chat Completions.
 Gatus probes the private
 `/v1/models` endpoint. LiteLLM handles client authentication.
 
+On wyrm2, Home Manager also exposes these routes to OpenCode under the
+`atlas-inference` provider, through LiteLLM. For example:
+
+```bash
+opencode run --model 'atlas-inference/tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k#high' 'Inspect this project.'
+```
+
+The `atlas-inference-wyrm2` virtual key permits only the three TabbyAPI routes.
+Flux and wyrm2 read its SOPS Secret; OpenCode reads the decrypted file at runtime.
+When rotating it, increment that key's version in `crossplane_keys.py` so
+Crossplane updates the write-only value. Other machines can get their own keys
+with the same model policy. The routes share a generation slot, and switching
+checkpoints reloads weights and can disrupt concurrent requests.
+
 The static local volumes mount the [staged checkpoints](#tabbyapi-checkpoint-staging)
 on the wyrm2 NVMe read-only. The ConfigMap overlays a chat template that supports
 mid-conversation system messages and maps the established `high` effort to

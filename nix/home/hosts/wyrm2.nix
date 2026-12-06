@@ -23,6 +23,23 @@
 
   ducktape.codex.chatgptPackage = ducktapePackages.chatgpt;
 
+  sops.secrets.atlas_inference_wyrm2_key = {
+    sopsFile = ../../../cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-wyrm2-key.sops.yaml;
+    key = "stringData/api-key";
+  };
+
+  ducktape.opencode.providers.atlas-inference = {
+    name = "Atlas inference (TabbyAPI)";
+    package = "@opencode/ai/providers/openai-compatible";
+    settings = {
+      baseURL = "https://litellm.allegedly.works/v1";
+      apiKey = "{file:${config.sops.secrets.atlas_inference_wyrm2_key.path}}";
+      # Checkpoint switches and cold prefills can take several minutes.
+      headerTimeout = 900000;
+    };
+    models = builtins.fromJSON (builtins.readFile ../../../model_catalog/opencode-atlas-inference.json);
+  };
+
   ducktape.sessionBackup = {
     enable = true;
     host = "wyrm2";
