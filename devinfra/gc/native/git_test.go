@@ -15,6 +15,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"golang.org/x/sys/unix"
 )
 
 func fixtureGit(t *testing.T, path string, args ...string) string {
@@ -822,6 +823,84 @@ func TestBatchGitAncestry(t *testing.T) {
 	}
 }
 
+func TestGitCleanupRemovesReadyWorktreeWhileBatchAncestryIsBlocked(t *testing.T) {
+	root := createGitRepository(t)
+	landed := fixtureWorktree(t, root, "landed")
+	fixtureGit(t, root, "commit", "--allow-empty", "-m", "advance default")
+	setFixtureDefault(t, root)
+	mainTip := fixtureGit(t, root, "rev-parse", "HEAD")
+
+	bin := canonicalTemp(t)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Leave the batch blocked until cleanup cancels it. Delay the ready
+	// checkout's status until the batch has started to pin the ordering.
+	wrapper := filepath.Join(bin, "git")
+	writeFixture(t, wrapper, []byte(`#!/bin/sh
+if [ "$3" = rev-list ] && [ "$#" = 4 ] && [ "$4" = "$GC_MAIN_TIP" ]; then
+    : > "$GC_BATCH_DIR/started"
+    read -r line < "$GC_BATCH_DIR/blocked"
+elif [ "$3" = status ] && [ "$2" = "$GC_READY_WORKTREE" ]; then
+    while [ ! -f "$GC_BATCH_DIR/started" ]; do sleep 0.02; done
+fi
+exec "$GC_REAL_GIT" "$@"
+`))
+	if err := os.Chmod(wrapper, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mkfifo(filepath.Join(bin, "blocked"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GC_REAL_GIT", git)
+	t.Setenv("GC_MAIN_TIP", mainTip)
+	t.Setenv("GC_BATCH_DIR", bin)
+	t.Setenv("GC_READY_WORKTREE", landed)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	events := startGitCleanup(ctx, gitPlan{
+		path: root, worktrees: true, branches: true, prune: true,
+		lookup: func(ctx context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
+			select {
+			case batches <- pullRequestBatch{refs: refs}:
+			case <-ctx.Done():
+			}
+		},
+	})
+	defer func() {
+		cancel()
+		for range events {
+		}
+	}()
+
+	var removedWorktree bool
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("cleanup stalled on the batch ancestry walk (worktree removed=%t)", removedWorktree)
+		case event, ok := <-events:
+			if !ok {
+				if !removedWorktree || ctx.Err() != nil {
+					t.Fatalf("cleanup did not remove the worktree before canceling the batch (worktree removed=%t, context=%v)",
+						removedWorktree, ctx.Err())
+				}
+				if _, err := os.Stat(landed); !os.IsNotExist(err) {
+					t.Fatalf("removed worktree is still present: %v", err)
+				}
+				return
+			}
+			if outcome, ok := event.(gitOutcome); ok && outcome.item == landed {
+				if outcome.status != removed {
+					t.Fatalf("expected worktree removal, got %+v", outcome)
+				}
+				removedWorktree = true
+			}
+		}
+	}
+}
+
 func TestGitWorktreeProofRunsWhileBranchProofsAreBusy(t *testing.T) {
 	root := createGitRepository(t)
 	landed := fixtureWorktree(t, root, "landed")
@@ -867,7 +946,7 @@ exec "$GC_REAL_GIT" "$@"
 		defer close(events)
 		runGitPipeline(ctx, repo, true, trees,
 			[]gitBranch{{"refs/heads/one", first}, {"refs/heads/two", second}},
-			map[string]bool{repo.mainTip: true, first: false, second: false}, inspections, nil, events)
+			nil, inspections, nil, events)
 	}()
 	defer func() {
 		cancel()

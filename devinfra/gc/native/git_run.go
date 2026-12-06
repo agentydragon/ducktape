@@ -267,8 +267,17 @@ func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- gitEvent) {
 	if plan.worktrees {
 		inspections = inspectGitWorktrees(ctx, trees, use)
 	}
-	ancestry := batchGitAncestry(ctx, repo, trees, branches, plan.worktrees)
-	runGitPipeline(ctx, repo, plan.prune, trees, branches, ancestry, inspections, batches, events)
+	ancestryCtx, cancelAncestry := context.WithCancel(ctx)
+	ancestryResults := make(chan map[string]bool, 1)
+	go func() {
+		defer close(ancestryResults)
+		ancestryResults <- batchGitAncestry(ancestryCtx, repo, trees, branches, plan.worktrees)
+	}()
+	runGitPipeline(ctx, repo, plan.prune, trees, branches, ancestryResults, inspections, batches, events)
+	cancelAncestry()
+	// The optional walk can outlive the proofs that would use it.
+	for range ancestryResults {
+	}
 }
 
 // Worktree refs come first because proving a checkout can free disk space.
@@ -367,8 +376,9 @@ func inspectGitWorktrees(ctx context.Context, trees []gitWorktree, use worktreeU
 }
 
 type gitProofJob struct {
-	target gitTarget
-	prs    pullRequestStatus
+	target   gitTarget
+	prs      pullRequestStatus
+	ancestry map[string]bool
 }
 
 type gitRemovalResult struct {
@@ -378,7 +388,7 @@ type gitRemovalResult struct {
 
 func runGitPipeline(
 	ctx context.Context, repo gitRepository, prune bool, trees []gitWorktree, branches []gitBranch,
-	ancestry map[string]bool, inspections <-chan gitInspection, batches <-chan pullRequestBatch, events chan<- gitEvent,
+	ancestryResults <-chan map[string]bool, inspections <-chan gitInspection, batches <-chan pullRequestBatch, events chan<- gitEvent,
 ) {
 	// The coordinator owns queue state and ref dependencies. The workers
 	// return exactly one result for each dispatched job, even on cancellation.
@@ -394,7 +404,7 @@ func runGitPipeline(
 			repo.mergeBatch = new(mergeProofBatch)
 			defer repo.mergeBatch.close()
 			for job := range jobs {
-				proved <- gitInspection{job.target, classifyGitItem(ctx, repo, job.target, job.prs, ancestry)}
+				proved <- gitInspection{job.target, classifyGitItem(ctx, repo, job.target, job.prs, job.ancestry)}
 			}
 		})
 	}
@@ -421,7 +431,7 @@ func runGitPipeline(
 			waitingForPR[ref] = append(waitingForPR[ref], target)
 			return
 		}
-		job := gitProofJob{target, prs}
+		job := gitProofJob{target: target, prs: prs}
 		if target.worktree != nil {
 			worktreeProofs = append(worktreeProofs, job)
 		} else {
@@ -478,16 +488,22 @@ func runGitPipeline(
 	done := ctx.Done()
 	inFlight := 0
 	var lookupErr error
+	var ancestry map[string]bool
 	for inspections != nil || batches != nil ||
 		len(worktreeProofs)+len(branchProofs)+len(worktreeQueue)+len(branchQueue)+inFlight > 0 {
 		nextWorktreeProof, worktreeProofReady := nextQueuedItem(worktreeProofs, worktreeJobs)
 		nextBranchProof, branchProofReady := nextQueuedItem(branchProofs, branchJobs)
+		// A proof starts with whatever the completed walk has established.
+		// Until then, a nil map lets the worker check this tip itself.
+		nextWorktreeProof.ancestry, nextBranchProof.ancestry = ancestry, ancestry
 		nextWorktree, worktreeReady := nextQueuedItem(worktreeQueue, worktreeDeletes)
 		nextBranch, branchReady := nextQueuedItem(branchQueue, branchDeletes)
 		select {
 		case <-done:
 			done = nil
 			worktreeProofs, branchProofs, worktreeQueue, branchQueue = nil, nil, nil, nil
+		case ancestry = <-ancestryResults:
+			ancestryResults = nil
 		case scan, ok := <-inspections:
 			if !ok {
 				inspections = nil
