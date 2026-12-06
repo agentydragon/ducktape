@@ -6,7 +6,7 @@ open Selector.Resolution
 private def check (condition : Bool) (message : String) : IO Unit := do
   unless condition do throw (IO.userError message)
 
-private def oneRow (unit : Nat) (binding : String) : Row :=
+private def oneRow (unit : Selector.Source.SourceUnitOrdinal) (binding : String) : Row :=
   { places := #[{ unit, binding := some binding }] }
 
 def main : IO Unit := do
