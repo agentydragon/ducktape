@@ -1817,7 +1817,7 @@ def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : V
 def writeHostProperty (owner key : String) (value : Primitive) : M W Val := fun s =>
   match W.hostSet owner key value s.world.state with
   | some (result, state) => fromWorld { s with world := { s.world with state } } result
-  | none => .unknown s!"a property of host value {owner} is written" s
+  | none => .unknown (.model s!"a property of host value {owner} is written") s
 
 /-- `base[key] = v` in strict code. A setter runs with `base` as `this`. -/
 def setProp (call : Call W) (base key v : Val) : M W Unit := do

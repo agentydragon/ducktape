@@ -220,7 +220,7 @@ theorem reachFrame_writeHostProperty (r R cells A) (owner key : String) (value :
   apply
     reachFrame_hostObservation r R cells A (W.hostSet owner key value)
       (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
-      s!"a property of host value {owner} is written"
+      (.model s!"a property of host value {owner} is written")
   intro s
   unfold writeHostProperty
   cases W.hostSet owner key value s.world.state with
