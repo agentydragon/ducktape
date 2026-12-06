@@ -826,21 +826,6 @@ private def delayedSuperArguments (arm : Nat) (args : List Expr) :
       (slot, Stmt.expr (.assign (.var slot) thunk), if spread then Expr.spreadArg call else call)
   (wrapped.map (·.1), wrapped.map (·.2.1), wrapped.map (·.2.2))
 
--- Every admitted body leaves the enumerated keys and prototype chain intact.
--- A plain local assignment may bind a new object. Property writes must name a
--- distinct ordinary destination and use a non-accessor descriptor.
-private def guardForInBody (source : Name) : Stmt → Except String Stmt
-  | stmt@(.expr (.assign (.member (.var target) (.var key)) value)) =>
-    if value.allocOnly then
-      pure (.block [.expr (.prim .checkForInWrite [.var source, .var target, .var key]), stmt])
-    else throw "for-in property initializer may run code"
-  | stmt@(.expr (.assign (.var _) value)) | stmt@(.expr value) | stmt@(.decl _ _ value) |
-    stmt@(.ret value) | stmt@(.throw value) =>
-    if value.allocOnly then pure stmt else throw "for-in body may run code that changes enumeration"
-  | stmt@(.brk) | stmt@(.cont) | stmt@(.varDecl _) => pure stmt
-  | .block body => .block <$> body.mapM (guardForInBody source)
-  | _ => throw "unsupported for-in body"
-
 private inductive LinkedScope where
   | module
   | moduleBlock
@@ -1970,41 +1955,38 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
       let body ← linkedStatement cx blockScope body
       return .loop [] test .undef body true
     | .forIn left right body =>
-      let .variable declaration := left | throw "for-in requires a declared binding"
-      let kind ←
-        match declaration.kind with
-        | .var =>
-          pure DeclKind.var
-        | .let_ =>
-          pure .let_
-        | .const =>
-          pure .const
-        | _ =>
-          throw "unsupported for-in declaration"
-      let #[d] := declaration.declarations | throw "expected one for-in binding"
-      unless d.init.isNone do
-        throw "expected an uninitialized for-in declarator"
-      let name ← patternIdentifier d.id >>= scope.varBinder declaration.kind
       let value ← linkedExpr cx true (.fixed "") right
       let source := ":for-in:source"
       let table := ":for-in:keys"
       let index := ":for-in:index"
+      let key := Expr.get (.var table) (.var index)
+      let (head, bindKey) ← match left with
+        | .variable declaration =>
+          let kind ←
+            match declaration.kind with
+            | .var => pure DeclKind.var
+            | .let_ => pure .let_
+            | .const => pure .const
+            | _ => throw "unsupported for-in declaration"
+          let #[d] := declaration.declarations | throw "expected one for-in binding"
+          unless d.init.isNone do
+            throw "expected an uninitialized for-in declarator"
+          let name ← patternIdentifier d.id >>= scope.varBinder declaration.kind
+          -- The lexical binding shadows an outer name while evaluating the RHS.
+          let head := if kind == .var then [.decl .const source value]
+            else [.decl .let_ source .undef,
+              .breakScope (.block [.expr (.assign (.var source) value), .brk, .decl .let_ name .undef])]
+          pure (head, .decl kind name key)
+        | .pattern (.identifier id) =>
+          let target ← linkedIdentifierTarget cx ⟨true, false, false⟩ id
+          pure ([.decl .const source value], .expr (.assign target key))
+        | .pattern _ => throw "unsupported for-in assignment target"
       let body ← linkedStatement cx blockScope body
-      let body ← guardForInBody source body
-      -- The head for a lexical binding shadows its outer name during evaluation
-      -- of the RHS. Even a closure captured there retains the uninitialized cell.
-      let head : List Stmt :=
-        if kind == .var then [.decl .const source value]
-        else
-          [.decl .let_ source .undef,
-            .breakScope
-              (.block [.expr (.assign (.var source) value), .brk, .decl .let_ name .undef])]
-      return .block
-          (head ++
-            [.decl .const table (.prim .forInKeys [.var source]), .decl .let_ index (.num 0),
-              .loop [] (.binary .lt (.var index) (.get (.var table) (.str "length")))
-                (.update (.var index) true false)
-                (.block [.decl kind name (.get (.var table) (.var index)), body]) false])
+      let nextKey := Expr.seq (.prim .checkForInKeys [.var source, .var table])
+        (.binary .lt (.var index) (.get (.var table) (.str "length")))
+      return .block (head ++
+        [.decl .const table (.prim .forInKeys [.var source]), .decl .let_ index (.num 0),
+          .loop [] nextKey (.update (.var index) true false) (.block [bindKey, body]) false])
     | .for_ init test update body =>
       let lower := linkedExpr cx true (.fixed "")
       let initializer ←

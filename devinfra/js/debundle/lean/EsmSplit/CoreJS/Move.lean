@@ -307,7 +307,7 @@ theorem local_writeObj {a : Addr} (ha : a.region = r) (f : Obj → Obj) :
   | some p => simp [writeObj, hs, violate] at h
   | none =>
     simp only [writeObj, hs] at h ⊢
-    exact local_modifyObj ha f s t u s' hst h
+    exact local_modifyObj ha (Obj.withWrite f) s t u s' hst h
 
 theorem local_setCell {c : Addr} (hc : c.region = r) (v : Val) :
     Local r R (setCell c v : M W Unit) := by

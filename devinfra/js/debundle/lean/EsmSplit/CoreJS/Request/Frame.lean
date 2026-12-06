@@ -406,11 +406,11 @@ theorem frames_writeObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj)
     rw [this]
     exact ⟨fun _ _ _ _ => rfl, fun _ _ => trivial⟩
   | none =>
-    have : (writeObj a f : M W Unit) = modifyObj a f := by
+    have : (writeObj a f : M W Unit) = modifyObj a (Obj.withWrite f) := by
       funext s
       simp [writeObj, hs]
     rw [this]
-    exact frames_modifyObj a ha f
+    exact frames_modifyObj a ha (Obj.withWrite f)
 
 theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
     (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
@@ -423,11 +423,17 @@ theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A
     rw [this]
     exact ⟨fun _ _ _ _ _ => rfl, fun _ _ _ => trivial, fun _ _ _ => trivial⟩
   | none =>
-    have : (writeObj a f : M W Unit) = modifyObj a f := by
+    have : (writeObj a f : M W Unit) = modifyObj a (Obj.withWrite f) := by
       funext s
       simp [writeObj, hs]
     rw [this]
-    exact reachFrame_modifyObj away a ha f edges
+    apply reachFrame_modifyObj away a ha
+    intro o n h
+    apply edges o n
+    unfold Obj.withWrite at h
+    split at h
+    · exact h
+    · simpa only [Obj.nodes] using h
 
 theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (ownKeys v : M W (List PropertyKey)) := by
