@@ -81,6 +81,13 @@ private def checkInvalidInputs : IO Unit := do
     [.prim (.str "click"), .host "unbound-callback"] {}
   check (unknown badCallback) "unbound listener callback was accepted"
 
+  let boundIdentity := "CoreJS.boundFunction.0"
+  let (boundCallback, boundEvents) := listenerCall [boundIdentity] false (.host "root")
+    [.prim (.str "click"), .host boundIdentity] {}
+  check (completed boundCallback && boundEvents.installed.any
+      (fun listener => listener.callback == some (.bound boundIdentity)))
+    "caller-provided bound listener identity was not retained"
+
   let (nullCallback, noListener) := listenerCall [] false (.host "root")
     [.prim (.str "load"), .prim .null] {}
   check (completed nullCallback && noListener.calls.size == 1 && noListener.installed.isEmpty)
