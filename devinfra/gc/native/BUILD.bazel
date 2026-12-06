@@ -6,6 +6,7 @@ go_library(
     srcs = [
         "bazel_bases.go",
         "clone_recovery.go",
+        "executor.go",
         "foreign_clones.go",
         "git.go",
         "git_merge.go",
@@ -55,6 +56,7 @@ go_test(
     name = "native_test",
     srcs = [
         "bazel_bases_test.go",
+        "executor_test.go",
         "fixtures_test.go",
         "foreign_clones_test.go",
         "git_test.go",
