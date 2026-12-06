@@ -294,10 +294,10 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 		t.Fatalf("grant check with unavailable policy: %v", err)
 	}
 	policyError = nil
-	// A Session that does not exist looks the same as one the sender may not reach.
+	// A missing Session is a recipient resolution failure, not a missing command.
 	if _, err := dial(sender.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
 		SessionId: "test-no-such-session", Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "k", Body: "hello"},
-	}); status.Code(err) != codes.NotFound {
+	}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Sandbox" {
 		t.Fatalf("missing Session: %v", err)
 	}
 }
