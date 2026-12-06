@@ -553,11 +553,10 @@ func TestBindingMessagePreservesOwnerReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	owners := message.GetOwnerReferences()
-	if len(owners) != 3 || owners[0].GetApiVersion() != "v1" || owners[0].GetKind() != "Sandbox" ||
+	if len(owners) != 2 || owners[0].GetApiVersion() != "v1" || owners[0].GetKind() != "Sandbox" ||
 		owners[0].GetName() != "worker" || owners[0].GetUid() != "sandbox-uid" || !owners[0].GetController() ||
-		owners[1].GetUid() != "job-uid" || owners[1].GetController() ||
-		owners[2].GetApiVersion() != policyapi.SchemeGroupVersion.String() || owners[2].GetKind() != "Identity" ||
-		owners[2].GetName() != "agent-worker" || owners[2].GetUid() != "identity-uid" || owners[2].GetController() {
+		owners[1].GetApiVersion() != "batch/v1" || owners[1].GetKind() != "Job" ||
+		owners[1].GetName() != "cleanup" || owners[1].GetUid() != "job-uid" || owners[1].GetController() {
 		t.Fatalf("PolicyBinding owner references = %v", owners)
 	}
 	if message.GetLabels()[policyapi.IdentityUIDLabel] != "identity-uid" {

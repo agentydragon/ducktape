@@ -89,11 +89,8 @@ creates the environment naming it, as three operations (operator, 2026-11-11).
 exact Identity incarnation. The service checks the live Identity by name and UID in the transaction
 that creates the binding, which also records the Identity's foreign key. Deleting an Identity deletes
 its owned grants in one transaction. Other bindings referencing the Identity block its deletion.
-PolicyService supplies the Identity UID label in watch responses so service readers can verify the
-incarnation while composing effective grants. During independent app rollouts, it also synthesizes
-the retired Identity owner reference from that label for older app replicas; current readers use the
-label. The task DAG tracks the adapter's removal after all deployed app replicas use label-based
-ownership.
+PolicyBinding responses carry the `identity-uid` label so readers can verify the incarnation while
+composing effective grants. They pass through stored Kubernetes owner references.
 
 Both creates take an optional `idempotency_key` of 1 to 200 characters of UTF-8 (AIP-155). Without
 one, behavior is as above. With one, an identical retry answers with the original result: the same
