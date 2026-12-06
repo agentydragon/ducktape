@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
@@ -66,6 +67,7 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 			},
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 				slog.Warn("workload TLS route refused", "upstream", config.Upstream, "error", err)
+				copyEgressRefusal(w, err)
 				refuse(w, http.StatusBadGateway, "workload-tls-unavailable")
 			},
 		}
@@ -115,6 +117,7 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 	upstream, err := s.dialTLSRoute(s.workloadContext, route.config.Upstream, route.security)
 	if err != nil {
 		slog.Warn("workload CONNECT route refused", "upstream", route.config.Upstream, "error", err)
+		copyEgressRefusal(w, err)
 		refuse(w, http.StatusBadGateway, "workload-tls-unavailable")
 		return
 	}
@@ -132,5 +135,16 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 		_ = conn.Close()
 	}); err != nil {
 		slog.Warn("workload CONNECT route ended with connection error", "upstream", route.config.Upstream, "error", err)
+	}
+}
+
+// copyEgressRefusal preserves the central admission reason on the response for this request.
+// Other connection and TLS errors have no egress reason to propagate.
+func copyEgressRefusal(w http.ResponseWriter, err error) {
+	var refused *httpconnect.RefusedError
+	if errors.As(err, &refused) {
+		if reason := refused.Response.Header.Get("X-Agentplane-Egress"); reason != "" {
+			w.Header().Set("X-Agentplane-Egress", reason)
+		}
 	}
 }

@@ -923,6 +923,58 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert history_database_env["valueFrom"]["secretKeyRef"]["name"] == "postgres-sandbox-service"
 
 
+def test_embedded_inference_endpoint_is_a_canary_with_an_independent_history_database(runfiles: Runfiles) -> None:
+    docs = _read_fixture(runfiles, "K3S_INFERENCE_ENDPOINT_FIXTURE_RLOCATION").objects
+    inference = fixture_chart.egress.inference_service(NAMESPACE)
+    old_service = _resource(docs, "Service", "llm-ingress")
+    new_service = _resource(docs, "Service", inference.name)
+    old_ingress_pod_labels = _resource(docs, "Deployment", "llm-ingress")["spec"]["template"]["metadata"]["labels"]
+    egress_deployment = _resource(docs, "Deployment", "egress")
+    egress_pod_labels = egress_deployment["spec"]["template"]["metadata"]["labels"]
+    assert new_service["spec"]["selector"] == inference.pods.selector
+    assert new_service["spec"]["selector"]["agentplane.allegedly.works/inference"] == "enabled"
+    assert all(old_ingress_pod_labels.get(key) == value for key, value in old_service["spec"]["selector"].items())
+    assert not all(egress_pod_labels.get(key) == value for key, value in old_service["spec"]["selector"].items())
+
+    pod_template = egress_deployment["spec"]["template"]
+    assert pod_template["metadata"]["labels"]["agentplane.allegedly.works/inference"] == "enabled"
+    proxy = next(container for container in pod_template["spec"]["containers"] if container["name"] == "proxy")
+    assert any(port["containerPort"] == llm_ingress.RPC_PORT for port in proxy["ports"])
+    assert proxy["readinessProbe"]["exec"]["command"][-2:] == ["--service", "inference"]
+    egress_env = {entry["name"]: entry for entry in proxy["env"]}
+    assert egress_env[LlmIngressSettings.config_file_env]["value"] == ("/etc/agentplane-egress/inference/settings.yaml")
+    assert egress_env[LlmIngressSettings.litellm_key_env]["valueFrom"]["secretKeyRef"] == {
+        "name": "litellm-key-cheap-experiments",
+        "key": "api-key",
+    }
+
+    embedded = LlmIngressSettings.model_validate(
+        yaml.safe_load(_resource(docs, "ConfigMap", "egress-inference-settings")["data"]["settings.yaml"])
+    )
+    assert embedded.rpc.listen_address == "0.0.0.0:8080"
+    assert embedded.rpc.tls is not None
+    certificate = _resource(docs, "Certificate", "egress-inference-workload")["spec"]
+    assert certificate["uris"] == [LLM_INGRESS_URI]
+    assert embedded.codex_model_catalog_file is not None
+    assert embedded.codex_model_catalog_file.as_posix() == llm_ingress.CODEX_CATALOG_PATH.as_posix()
+
+    sampler = CentralSamplerSettings.model_validate_json(
+        _resource(docs, "ConfigMap", f"{central_sampler.NAME}-settings")["data"]["settings.json"]
+    )
+    assert sampler.models[fixture_chart.GPT6_LUNA_RESPONSES.id].connection == "egress-inference"
+    assert sampler.connections["llm-ingress"].base_url == f"https://{llm_ingress.service(NAMESPACE).authority}"
+    new_connection = sampler.connections["egress-inference"]
+    assert new_connection.base_url == f"https://{inference.authority}"
+    assert new_connection.tls is not None
+    assert new_connection.tls.server_uri == LLM_INGRESS_URI
+    assert new_connection.tls.client_uri == CENTRAL_SAMPLER_URI
+
+    egress_database = urlsplit(_resource(docs, "Secret", "postgres-egress")["stringData"]["uri"])
+    assert egress_database.hostname == f"postgres-egress-primary.{NAMESPACE}.svc"
+    _resource(docs, "Deployment", "postgres-egress")
+    _resource(docs, "Service", "postgres-egress-primary")
+
+
 def test_central_recovery_keeps_native_services_without_oauth_fixture_workloads(
     runfiles: Runfiles, mcp_fixture: rendered_fixture.RenderedFixture
 ) -> None:

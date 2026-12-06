@@ -1,4 +1,5 @@
 # gazelle:exclude test_gateway_budget.py
+# gazelle:exclude test_inference_endpoint.py
 # gazelle:exclude test_sampler_roll.py
 
 load(
@@ -31,6 +32,13 @@ image_manifest(
     name = "central_native_image_manifest",
     testonly = True,
     fixture = BACKEND_SERVICE_IMAGES | HARNESSES_IMAGES | CENTRAL_IMAGES | RUNNER_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+image_manifest(
+    name = "central_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | APP_IMAGES | MCP_EDGE_IMAGES | HARNESSES_IMAGES | CENTRAL_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
 
@@ -189,6 +197,31 @@ mcp_recovery_test(
     name = "test_sampler_roll",
     fixture_manifest = "//agentplane/system_tests/suites:recovery_manifests.json",
     image_manifest = ":central_native_image_manifest",
+)
+
+# Keep the history outage isolated: it stops only the fixture's Egress PostgreSQL while the old
+# hosted client route and direct sampler route are exercised.
+mcp_recovery_test(
+    name = "test_inference_endpoint",
+    extra_deps = [
+        "//agentplane/app/testing:client",
+        "//agentplane/egress/api/admin:egress_admin_pb2",
+        "//agentplane/net/peertls:config",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/system_tests:app_fixtures",
+        "//agentplane/system_tests/driver:agent",
+        "//agentplane/system_tests/driver:central_sampler",
+        "//agentplane/system_tests/scenarios:egress_platform",
+        "//agentplane/system_tests/scenarios:session",
+        "//agentplane/testing:codex_model",
+        "//agentplane/testing:scripted_model",
+        "@pypi//protobuf",
+        "@pypi//tenacity",
+    ],
+    fixture_manifest = "//agentplane/system_tests/suites:inference_endpoint_manifests.json",
+    image_manifest = ":central_image_manifest",
 )
 
 # External delegation acceptance scales App to zero after OAuth consent, independently from the other suites.

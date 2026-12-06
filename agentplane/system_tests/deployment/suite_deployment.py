@@ -22,6 +22,8 @@ def render(
     include_mcp_edge: bool = False,
     include_central_sampler: bool = False,
     include_history_and_notifications: bool = True,
+    inference_endpoint: bool = False,
+    separate_egress_database: bool = False,
     guest_root_host_disk: bool = False,
     executor_reconnect_timeout_seconds: int | None = None,
 ) -> RenderedFixture:
@@ -50,7 +52,9 @@ def render(
     )
     sampler_props = (
         fixture_chart.central_sampler_props(
-            routes.central_sampler, executor_reconnect_timeout_seconds=executor_reconnect_timeout_seconds
+            routes.central_sampler,
+            executor_reconnect_timeout_seconds=executor_reconnect_timeout_seconds,
+            inference_endpoint=inference_endpoint,
         )
         if include_central_sampler
         else None
@@ -83,7 +87,18 @@ def render(
         databases.append(Database.MCP_EDGE)
     if include_central_sampler:
         databases.append(Database.CENTRAL_SAMPLER)
-    fixture_database.add_database(chart, namespace=env.namespace, databases=databases)
+    if separate_egress_database:
+        databases.remove(Database.EGRESS)
+        fixture_database.add_database(chart, namespace=env.namespace, databases=databases)
+        fixture_database.add_database(
+            chart,
+            namespace=env.namespace,
+            databases=(Database.EGRESS,),
+            instance_name="postgres-egress",
+            service_name="postgres-egress-primary",
+        )
+    else:
+        fixture_database.add_database(chart, namespace=env.namespace, databases=databases)
     fixture_chart.add_fixture_pki(chart, env, **asdict(PLACEHOLDERS))
     if not include_app:
         fixture_chart.add_native_test_client(chart, env)
@@ -94,6 +109,7 @@ def render(
         include_history_and_notifications=include_history_and_notifications,
         platform_callers=fixture_chart.APP_CALLERS if include_app else fixture_chart.NATIVE_CALLERS,
         notification_callers=[fixture_chart.APP_SERVICE.pods] if include_app else [],
+        inference_endpoint=inference_endpoint,
     )
     sampler = fixture_chart.add_central_sampler(chart, env) if include_central_sampler else None
     app = fixture_chart.add_app(chart, env) if include_app else None

@@ -180,6 +180,9 @@ def test_notifications_verify_svids_behind_an_opaque_tunnel(catalog_manifests: l
 
 def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[str, Any]]) -> None:
     llm_service = find_resource(staging_manifests, "Service", "llm-ingress")
+    assert not any(
+        doc["kind"] == "Service" and doc["metadata"]["name"] == "egress-inference" for doc in staging_manifests
+    )
     llm_port = one(port["port"] for port in llm_service["spec"]["ports"])
 
     settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
@@ -189,6 +192,7 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     llm_settings = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
     assert llm_settings["rpc"]["listen_address"] == f"0.0.0.0:{llm_port}"
     assert {mode["mode"] for mode in llm_settings["rpc"]["auth"]} == {"spiffe"}
+    assert "resolve_workloads_via_policy_service" not in llm_settings
     assert llm_settings["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
     assert llm_settings["central_sampler_identity_callers"] is True
 

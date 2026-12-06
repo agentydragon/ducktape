@@ -27,6 +27,8 @@ def main() -> None:
         include_app: bool,
         include_mcp_edge: bool = False,
         include_central_sampler: bool = False,
+        inference_endpoint: bool = False,
+        separate_egress_database: bool = False,
         guest_root_host_disk: bool = False,
         executor_reconnect_timeout_seconds: int | None = None,
     ) -> None:
@@ -36,6 +38,8 @@ def main() -> None:
             include_app=include_app,
             include_mcp_edge=include_mcp_edge,
             include_central_sampler=include_central_sampler,
+            inference_endpoint=inference_endpoint,
+            separate_egress_database=separate_egress_database,
             guest_root_host_disk=guest_root_host_disk,
             executor_reconnect_timeout_seconds=executor_reconnect_timeout_seconds,
         )
@@ -64,6 +68,14 @@ def main() -> None:
         executor_reconnect_timeout_seconds=15,
     )
     render("history_manifests.json", include_app=True, include_mcp_edge=True, include_central_sampler=True)
+    render(
+        "inference_endpoint_manifests.json",
+        include_app=True,
+        include_mcp_edge=True,
+        include_central_sampler=True,
+        inference_endpoint=True,
+        separate_egress_database=True,
+    )
 
     for filename, recipe in (
         ("mcp_manifests.json", mcp_deployment.render),

@@ -355,8 +355,9 @@ def app_props(
 
 
 def central_sampler_props(
-    models: Sequence[Route], *, executor_reconnect_timeout_seconds: int | None = None
+    models: Sequence[Route], *, executor_reconnect_timeout_seconds: int | None = None, inference_endpoint: bool = False
 ) -> CentralSamplerProps:
+    model_connection = "egress-inference" if inference_endpoint else "llm-ingress"
     return CentralSamplerProps(
         admin_service_callers=(GATEWAY_SESSIONS_URI,),
         actions=ActionsConfig(
@@ -369,7 +370,7 @@ def central_sampler_props(
         ),
         models={
             model.id: ModelConfig(
-                connection="llm-ingress",
+                connection=model_connection,
                 provider_model=model.id,
                 response_header_timeout_seconds=360,
                 reasoning_efforts={"", *model.reasoning_efforts},
@@ -384,7 +385,18 @@ def central_sampler_props(
                 base_url=f"https://{llm_ingress.service(NAMESPACE).authority}",
                 auth=AuthConfig(type="agentplane_ingress"),
                 tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
-            )
+            ),
+            **(
+                {
+                    "egress-inference": ConnectionConfig(
+                        base_url=f"https://{egress.inference_service(NAMESPACE).authority}",
+                        auth=AuthConfig(type="agentplane_ingress"),
+                        tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
+                    )
+                }
+                if inference_endpoint
+                else {}
+            ),
         },
         max_live_sessions=2,
         # Gateway reconnect has a bounded 120s window; a live turn must outlast it.
@@ -643,6 +655,7 @@ def add_backend_services(
     platform_callers: dict[ServiceAccountRef, Pods],
     notification_callers: Sequence[Pods],
     include_history_and_notifications: bool = True,
+    inference_endpoint: bool = False,
 ) -> Construct:
     # Control-plane `memory_request`s below are the measured peak working set (`memory/peaks.json`
     # in a suite's undeclared outputs) plus about half again, so the node keeps room for Sandboxes.
@@ -674,6 +687,8 @@ def add_backend_services(
         runners=environment_sandbox.pods(env.namespace),
         litellm_host="litellm.allegedly.works" if isinstance(models, PublicLiteLLM) else None,
         litellm_cluster_internal=not isinstance(models, PublicLiteLLM),
+        inference_enabled=inference_endpoint,
+        inference_litellm_url=_litellm_url(models),
         placement=None,
         registry_secret_name=None,
         container_env=database_env,

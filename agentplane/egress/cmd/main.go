@@ -313,9 +313,13 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	if err != nil {
 		return err
 	}
+	var inferenceReadiness []func() bool
+	if inference != nil {
+		inferenceReadiness = append(inferenceReadiness, inference.Ready)
+	}
 	adminServer, err := newAdminServer(c, admin.ServiceOptions{
 		Decisions: store, Changes: changes, HistoryHealth: decisions, Index: index.Health, Credentials: index,
-	}, authentication, index)
+	}, authentication, index, inferenceReadiness...)
 	if err != nil {
 		return err
 	}
@@ -328,7 +332,9 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	// it starts accepting last: the readiness check answering means the listeners above are serving.
 	group.Go(func() error { return serving("admin", adminServer.Serve(adminListener)) })
 	if inferenceServer != nil {
-		group.Go(func() error { return serving("inference", inferenceServer.ServeTLS(inferenceListener, "", "")) })
+		group.Go(func() error {
+			return serving("inference", inference.ServeHTTPServer(inferenceServer, inferenceListener))
+		})
 	}
 	group.Go(func() error {
 		<-ctx.Done()

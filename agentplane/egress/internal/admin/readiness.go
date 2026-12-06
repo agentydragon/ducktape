@@ -6,6 +6,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 )
 
+// InferenceReadinessService is the Pod readiness verdict for the embedded inference endpoint.
+// It deliberately does not include Egress decision-history writes.
+const InferenceReadinessService = "inference"
+
 // Readiness is the health service's readiness verdict: what the proxy's gates and GetHealth rest on,
 // read at the moment of the Check.
 func Readiness(index Index, history HistoryHealth) func(context.Context) bool {

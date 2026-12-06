@@ -54,7 +54,11 @@ class MountedCertificate(TLS):
         )
 
 
-_SERVICE_CERTIFICATE = MountedCertificate(cert_file=CERT_FILE, key_file=KEY_FILE, ca_file=TRUST_BUNDLE_FILE)
+def _mounted_certificate(path: str) -> MountedCertificate:
+    return MountedCertificate(cert_file=f"{path}/tls.crt", key_file=f"{path}/tls.key", ca_file=TRUST_BUNDLE_FILE)
+
+
+_SERVICE_CERTIFICATE = _mounted_certificate(_CERT_PATH)
 
 
 def mount_trust_bundle(scope: Construct, container: Container) -> None:
@@ -102,15 +106,17 @@ def certificate_in_namespace(
 
 
 def service_certificate(
-    scope: Construct, env: Environment, *, container: Container, name: str, uri: str
+    scope: Construct, env: Environment, *, container: Container, name: str, uri: str, mount_path: str = _CERT_PATH
 ) -> MountedCertificate:
     """Mount the service's client-and-server SVID and workload-CA trust bundle."""
     secret_name = f"{name}-workload-tls"
     certificate(scope, "workload-certificate", env, name=f"{name}-workload", secret_name=secret_name, uri=uri)
-    return mount_service_certificate(scope, container=container, name=name)
+    return mount_service_certificate(scope, container=container, name=name, mount_path=mount_path)
 
 
-def mount_service_certificate(scope: Construct, *, container: Container, name: str) -> MountedCertificate:
+def mount_service_certificate(
+    scope: Construct, *, container: Container, name: str, mount_path: str = _CERT_PATH
+) -> MountedCertificate:
     """Mount an existing serving leaf without creating or changing its Certificate."""
     secret_name = f"{name}-workload-tls"
     volume = Volume.from_secret(
@@ -119,9 +125,9 @@ def mount_service_certificate(scope: Construct, *, container: Container, name: s
         Secret.from_secret_name(scope, "workload-tls-secret", secret_name),
         name="workload-tls",
     )
-    container.mount(_CERT_PATH, volume, read_only=True)
+    container.mount(mount_path, volume, read_only=True)
     mount_trust_bundle(scope, container)
-    return _SERVICE_CERTIFICATE
+    return _mounted_certificate(mount_path)
 
 
 def mount_client_certificate(scope: Construct, *, container: Container, name: str) -> MountedCertificate:
