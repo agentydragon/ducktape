@@ -187,6 +187,25 @@ def ofUnits (units : List UInt16) : JSString :=
   | some chars => text (String.ofList chars)
   | none => illFormed units h
 
+/-- ECMAScript's string-separator split uses code units, including when an
+empty separator divides a surrogate pair. Empty pieces at either end are kept
+when a nonempty separator matches there. -/
+def split (source separator : JSString) : List JSString :=
+  match separator.units with
+  | [] => source.units.map fun unit => ofUnits [unit]
+  | needle@(_ :: _) =>
+    let width := needle.length
+    let rec go : Nat → List UInt16 → List UInt16 → List (List UInt16)
+      | _, [], part => [part.reverse]
+      | 0, _, part => [part.reverse]
+      | fuel + 1, units@(unit :: rest), part =>
+        if needle.isPrefixOf units then
+          part.reverse :: go fuel (units.drop width) []
+        else
+          go fuel rest (unit :: part)
+    let units := source.units
+    (go units.length units []).map ofUnits
+
 theorem units_ofUnits (units : List UInt16) : (ofUnits units).units = units := by
   unfold ofUnits
   split

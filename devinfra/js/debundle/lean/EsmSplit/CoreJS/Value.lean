@@ -2533,6 +2533,27 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
     let _ ← toKey key
     pure .undef
 
+def stringSplitLimit : Val → M W Nat
+  | .undef => pure (2 ^ 32 - 1)
+  | .num value => pure (Num.toUint32 value)
+  | _ => unknown "String.prototype.split limit requires a Number or undefined"
+
+/-- The host selects this primitive for the intrinsic method, with no own
+String.prototype[Symbol.split]. The inherited lookup can still reach a getter
+or a hook installed on the modeled Object.prototype. Read and call the hook
+before inspecting the limit; the hook receives its original value. -/
+def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
+  match receiver, separator with
+  | .str text, .str delim =>
+    let method ← getProp call separator (.wellKnownSymbol .split)
+    if method = .undef ∨ method = .null then
+      let max ← stringSplitLimit limit
+      let parts := ((text.split delim).take max).map Val.str
+      .obj <$> alloc (sparseArrayObject [] parts)
+    else
+      call method separator [receiver, limit]
+  | _, _ => unknown "String.prototype.split requires primitive string receiver and separator"
+
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
@@ -2572,6 +2593,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     privateSlot call op (arg 0) (arg 1) (arg 2) (arg 3)
   | .callWithReceiver =>
     call (arg 0) (arg 1) (args.drop 2)
+  | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
   | .checkArrayFrom =>
     let .host "intrinsic.Array" ←
       readHostRef (.binding "Array") | unknown "Array.from requires the intrinsic Array constructor"

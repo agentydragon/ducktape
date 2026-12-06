@@ -59,6 +59,54 @@ private def checkHostComparisons : IO Unit := do
   | .unknown (.model "host value document is inspected") _ => pure ()
   | _ => throw (IO.userError "object-to-primitive coercion bypassed the host boundary")
 
+private def splitWorld : World :=
+  { World.probe with talk := fun
+      | .host "String.prototype.split" receiver [separator, limit] false, state =>
+        (.prim .stringSplit [receiver, separator, limit], state)
+      | .value result, state => (.done result, state)
+      | message, state => World.probe.talk message state }
+
+private def checkStringSplit : IO Unit := do
+  let splitKey := Expr.get (.host "intrinsic.Symbol") (.str "split")
+  let getterMark := Expr.assignOp (.var "trace") .add (.str "get:")
+  let splitter := Expr.func (.mk (.fixed "") .normal false ["text", "limit"]
+    [.ret (.binary .add .this (.var "limit"))])
+  let getter := Expr.func (.mk (.fixed "") .normal false []
+    [.expr getterMark, .ret splitter])
+  let descriptor := Expr.obj [.init (.str "get") getter]
+  let body := [
+    Stmt.decl .let_ "trace" (.str ""),
+    .expr (.prim .defineProperty [.prim .getPrototypeOf [.obj []], splitKey, descriptor]),
+    .decl .const "split" (.callMethod (.str "a.b") (.str "split") [.str ".", .str "raw limit"]),
+    .ite (.binary .strictEq (.binary .add (.var "trace") (.var "split")) (.str "get:.raw limit"))
+      (.block []) (.throw (.str "inherited split getter"))]
+  match runProgram splitWorld [] 1000 (.single body) with
+  | .ok .. => pure ()
+  | .unknown reason _ => throw (IO.userError reason.message)
+  | _ => throw (IO.userError "inherited split getter order or receiver")
+
+  let pieces (text separator : String) (limit : Expr) : Expr :=
+    .callMethod (.str (.text text)) (.str "split") [.str (.text separator), limit]
+  let cases : List (Expr × List JSString) := [
+    (pieces "" "" .undef, []),
+    (pieces "a" "," (.num 0), []),
+    (pieces ",a,," "," (.num 3), ["", "a", ""]),
+    (pieces "ababa" "ab" .undef, ["", "", "a"]),
+    (pieces "a--b--" "--" .undef, ["a", "b", ""]),
+    (pieces "🙂" "" .undef, [JSString.ofUnits [0xd83d], JSString.ofUnits [0xde42]])]
+  for (expr, expected) in cases do
+    let state := initialState splitWorld 1 []
+    let readPieces : M splitWorld (Val × List Val) := do
+      let result ← evalExpr 1000 ⟨[], .undef, none⟩ expr
+      let read := getProp (callFn 1000) result
+      return (← read (.str "length"), ← (List.range expected.length).mapM fun i => read (.str (toString i)))
+    match readPieces state with
+    | .ok (length, values) _ =>
+      require (length == .num (Float.ofNat expected.length) && values == expected.map Val.str)
+        "split returned different pieces"
+    | .unknown reason _ => throw (IO.userError reason.message)
+    | _ => throw (IO.userError "string split did not complete")
+
 private def checkDescriptorComparisons : IO Unit := do
   let original := Val.host "original"
   let replacement := Val.str "replacement"
@@ -84,6 +132,7 @@ private def checkDescriptorComparisons : IO Unit := do
   | _ => throw (IO.userError "a forbidden writable attribute inspected the old value")
 
 def main : IO Unit := do
+  checkStringSplit
   checkDescriptorComparisons
   checkHostComparisons
   match readHostRef (.binding "console") (initialState World.probe 0 []) with
