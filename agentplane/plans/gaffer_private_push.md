@@ -111,15 +111,17 @@ Install a dedicated App (working name `agentplane-gaffer`) on gaffer-private onl
 administration permissions. Keep it separate from `ducktape-automation`, which is a ruleset bypass
 actor and Flux's Git auth. The proxy presents a short-lived installation token via Git Basic
 (`x-access-token` as username) or REST Bearer authentication. Agents only get the credential
-placeholder. The pilot write credential must be usable only through the typed handler.
+placeholder. The pilot write credential must be usable only through the typed handlers.
 
 ### Proposed configuration
 
-Add a typed `githubRepository` rule to `PolicySet`. The rule identifies one repository, references
-an `EgressCredential`, and grants specific operations. Reuse `PolicyBinding` to grant the set to an
-Identity; no separate permission object is needed for the pilot. An operator UI could expose these
-fields without requiring operators to write GitHub HTTP path rules. The following examples are
-proposed schema, not deployable manifests.
+Add two typed rules to `PolicySet`: `gitSmartHttp` for Git's smart HTTP protocol over HTTPS and
+`githubApi` for the GitHub REST API. The Git rule covers smart service discovery,
+`git-upload-pack` for clone and fetch, and `git-receive-pack` for push. It does not cover SSH,
+`git://`, or dumb HTTP. A Git rule can be granted on its own for a non-GitHub host; a GitHub API rule can
+be granted without Git access. Each rule specifies its upstream directly and references an
+`EgressCredential`. Reuse `PolicyBinding` to grant sets to Identities. These examples illustrate
+the proposed schema; they are not deployable manifests.
 
 ```yaml
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -130,12 +132,14 @@ metadata:
 spec:
   forProvider:
     rules:
-      - type: githubRepository
-        repository: agentydragon/gaffer-private
-        upstreamRef: github-com
+      - type: gitSmartHttp
+        repositoryUrl: https://github.com/agentydragon/gaffer-private.git
         credentialRef: gaffer-private-reader
-        git:
-          fetch: true
+        fetch: true
+      - type: githubApi
+        apiBaseUrl: https://api.github.com
+        repository: agentydragon/gaffer-private
+        credentialRef: gaffer-private-reader
         pullRequests:
           read: true
 ---
@@ -147,15 +151,17 @@ metadata:
 spec:
   forProvider:
     rules:
-      - type: githubRepository
-        repository: agentydragon/gaffer-private
-        upstreamRef: github-com
+      - type: gitSmartHttp
+        repositoryUrl: https://github.com/agentydragon/gaffer-private.git
         credentialRef: gaffer-private-bot
-        git:
-          fetch: true
-          push:
-            - refs: "refs/heads/agent/*"
-              operations: [create, fastForward]
+        fetch: true
+        push:
+          - refs: "refs/heads/agent/*"
+            operations: [create, fastForward]
+      - type: githubApi
+        apiBaseUrl: https://api.github.com
+        repository: agentydragon/gaffer-private
+        credentialRef: gaffer-private-bot
         pullRequests:
           read: true
           create:
@@ -178,33 +184,28 @@ spec:
     policySets: [gaffer-private-contribute]
 ```
 
-Omitted operations are denied. The reader references a separate read-only credential. The
-contributor rule grants no force-push, branch deletion, tag writes, or merges. Keep merge
+The pilot supports only the `pullRequests` section of `githubApi`. Future versions can add
+separate sections for features such as issues or stacks, with explicit permissions for each.
+Reject unsupported sections and operations in policy configuration. Omitted permissions do
+not grant API access. The reader references a separate read-only credential. The
+contributor set grants no force-push, branch deletion, tag writes, or merges. Keep merge
 authorization separate pending the [merge policy decision](#main-branch-merge-policy).
 
-### Named upstreams
+### Upstream URLs
 
-Keep the Git and REST endpoints together in a named upstream in the central proxy's deployment
-settings. A repository rule selects one with `upstreamRef`. The proxy ships with a `github-com`
-entry; a test deployment can register another entry and bind a policy that uses it. For example:
+`repositoryUrl` is the HTTPS clone URL. `apiBaseUrl` is the HTTPS root of the GitHub REST API;
+the API rule's `repository` identifies the repo at that endpoint. There is no named upstream
+registry. Clients send requests to the configured URLs and the proxy matches them against the
+rules.
 
-```yaml
-githubUpstreams:
-  github-com:
-    gitBaseUrl: https://github.com
-    apiBaseUrl: https://api.github.com
-  github-fixture:
-    gitBaseUrl: https://git-fixture.example.test
-    apiBaseUrl: https://api-fixture.example.test
-```
+A URL in a rule does not expand where a credential can be sent. Register permitted destinations
+with each credential independently of the rules that reference it. Reject mismatched destinations
+and do not follow authenticated redirects outside the credential's scope. The pilot App credential
+can explicitly allow both the Git and REST destinations for gaffer-private.
 
-For an end-to-end test, use `upstreamRef: github-fixture` and a fixture-only `credentialRef`.
-Clients target that upstream's Git and REST URLs. Treat the upstream name as part of the
-credential's scope: a rule referencing a credential registered for a different upstream is
-invalid, and authenticated requests must not follow redirects outside the registered endpoints.
-Only trusted deployment config can define endpoints; agents and policy authors cannot use a
-policy rule to supply a URL. The fixture can exercise the Git and REST handlers without touching
-GitHub.com. A disposable GitHub.com repo still checks actual App and ruleset behavior.
+Tests can point either rule at a fixture over HTTPS using a fixture-only credential. A standalone
+Git test needs no REST fixture. Use a disposable GitHub.com repo to verify actual App and ruleset
+behavior.
 
 ### Git ref and PR checks
 
