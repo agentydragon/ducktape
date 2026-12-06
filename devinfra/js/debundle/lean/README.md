@@ -51,6 +51,8 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 | Run the debundle case corpus                        | [Corpus commands](debundle_cases/README.md#run-it)                                    |
 | Lower public library bundles and check their splits | [Bundle commands](experiments/README.md#6-lower-the-ast-into-lean)                    |
 
+The Lake manifest uses `hash-lakefile.toml` to compile the pinned `lean4-hash` dependency with Lean 4.36: upstream's Lake config makes deprecation warnings fatal. After `lake update`, restore the `hash` entry's `configFile` to `../../../hash-lakefile.toml` in `lake-manifest.json` and keep its revision in sync with `MODULE.bazel`. Remove this override when upstream supports our Lean version.
+
 ## Frontends and printer
 
 `operations` parses JavaScript with the [native Lean parser](native_js/README.md), prints with the Lean printer and verifies output in Lean. The Bazel `operations` target ships only the Lean launcher and core. Use `//devinfra/js/debundle/lean:operations_with_node` to select Acorn, Node printing, or the Acorn output audit:

@@ -20,6 +20,17 @@ archive_override(
     urls = ["https://github.com/martianoff/rules_lean/archive/44fc4e4b299a32fd278865a45df24e0d05eb96a8.tar.gz"],
 )
 
+# Use the executable SHA-256 and hex modules; the package's proof bridge is not needed.
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "lean4_hash",
+    build_file = "//third_party/lean4_hash:upstream.BUILD.bazel",
+    sha256 = "081748c219b2915029ecc41e7f695597a9f0da396343a3edb4857cf54f1a0eb6",
+    strip_prefix = "lean4-hash-ab7eda433f0390fde7aa240189761540c9744c79",
+    urls = ["https://github.com/pure-algebra/lean4-hash/archive/ab7eda433f0390fde7aa240189761540c9744c79.tar.gz"],
+)
+
 lean = use_extension("@rules_lean//lean:extensions.bzl", "lean")
 
 # TODO: Read devinfra/js/debundle/lean/lean-toolchain here when the upstream extension accepts a version file.

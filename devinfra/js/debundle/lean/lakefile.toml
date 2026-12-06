@@ -1,6 +1,11 @@
 name = "esm_split"
 defaultTargets = ["EsmSplit"]
 
+[[require]]
+name = "hash"
+git = "https://github.com/pure-algebra/lean4-hash.git"
+rev = "ab7eda433f0390fde7aa240189761540c9744c79"
+
 [[lean_lib]]
 name = "EsmSplit"
 

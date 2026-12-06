@@ -1,0 +1,44 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "vec",
+    srcs = ["Hash/Sha256/Vec.lean"],
+    module_system = True,
+)
+
+lean_library(
+    name = "spec",
+    srcs = ["Hash/Sha256/Spec.lean"],
+    module_system = True,
+    deps = [":vec"],
+)
+
+lean_library(
+    name = "impl",
+    srcs = ["Hash/Sha256/Impl.lean"],
+    module_system = True,
+    deps = [":spec"],
+)
+
+lean_library(
+    name = "lengths",
+    srcs = ["Hash/Sha256/Lengths.lean"],
+    module_system = True,
+    deps = [":impl"],
+)
+
+lean_library(
+    name = "fast",
+    srcs = ["Hash/Sha256/Fast.lean"],
+    module_system = True,
+    deps = [":lengths"],
+)
+
+lean_library(
+    name = "hex",
+    srcs = ["Hash/Sha256/Hex.lean"],
+    module_system = True,
+    deps = [":spec"],
+)
