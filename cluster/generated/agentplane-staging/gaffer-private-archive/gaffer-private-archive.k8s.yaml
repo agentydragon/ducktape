@@ -40,3 +40,47 @@ spec:
           reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces: agentplane-staging-egress-credentials
           reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"
           reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: agentplane-staging-egress-credentials
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: GithubAccessToken
+metadata:
+  name: gaffer-private-contribute
+  namespace: flux-system
+spec:
+  appID: ${quote}${githubAppID}${quote}
+  auth:
+    privateKey:
+      secretRef:
+        key: githubAppPrivateKey
+        name: ducktape-automation-github-app
+  installID: ${quote}${githubAppInstallationID}${quote}
+  permissions:
+    contents: write
+    pull_requests: write
+  repositories:
+    - gaffer-private
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gaffer-private-contribute
+  namespace: flux-system
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: GithubAccessToken
+          name: gaffer-private-contribute
+  refreshInterval: 30m
+  target:
+    name: gaffer-private-contribute
+    template:
+      data:
+        token: "{{ .token }}"
+      metadata:
+        annotations:
+          reflector.v1.k8s.emberstack.com/reflection-allowed: "true"
+          reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces: agentplane-staging-egress-credentials
+          reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"
+          reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: agentplane-staging-egress-credentials

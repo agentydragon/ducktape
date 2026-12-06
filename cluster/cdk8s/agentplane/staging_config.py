@@ -39,7 +39,11 @@ from cluster.cdk8s.agentplane.egress import (
     GITHUB_CLONE_POLICY,
     PACKAGES_POLICY,
 )
-from cluster.cdk8s.agentplane.egress_staging_credentials import AIQUOTA_READ_POLICY, FORGEJO_FINANCE_AGENT_POLICY
+from cluster.cdk8s.agentplane.egress_staging_credentials import (
+    AIQUOTA_READ_POLICY,
+    FORGEJO_FINANCE_AGENT_POLICY,
+    GAFFER_CONTRIBUTE_POLICY,
+)
 from cluster.cdk8s.monitoring.grafana_instance import GRAFANA_BASE_URL, TEMPO_DATASOURCE_UID
 from model_catalog.catalog import GPT6_LUNA_RESPONSES, TABBYAPI_QWEN_STOCK
 from util.urls import HttpEndpointUrl
@@ -112,6 +116,7 @@ def config(
         oidc_issuer=oidc_issuer,
         electric_url=electric_url,
         public_coder_policy_sets=[
+            GAFFER_CONTRIBUTE_POLICY,
             COMMON_GITHUB_READ_SET,
             GITHUB_IDENTITY_READS_SET,
             SSH_READS_SET,

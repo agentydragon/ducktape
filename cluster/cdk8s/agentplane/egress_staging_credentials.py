@@ -31,6 +31,7 @@ from constructs import Construct
 
 from cluster.cdk8s import cilium
 from cluster.cdk8s.activitywatch import app as activitywatch
+from cluster.cdk8s.agentplane import gaffer_archive
 from cluster.cdk8s.agentplane.egress import FORGEJO_HOST, FORGEJO_HOST_ALIASES, FORGEJO_PUBLIC_HOST, HOME_ASSISTANT_HOST
 from cluster.cdk8s.agentplane.egress_credentials import (
     EXTERNAL_CREDS_READER,
@@ -64,6 +65,7 @@ _HAKU_MAIL_TOKEN = "haku-mail-token"
 # The staging-only egress PolicySets created below, each carrying a credential that exists
 # only here. Exported because a launch preset or a PolicyBinding refers to them by name; as in
 # egress.py, a name lives with the policy that answers to it.
+GAFFER_CONTRIBUTE_POLICY = gaffer_archive.CONTRIBUTOR_TOKEN
 FORGEJO_HAKU_POLICY = "forgejo-haku"
 FORGEJO_FINANCE_AGENT_POLICY = "forgejo-finance-agent"
 HAKU_MAILBOX_POLICY = "haku-mailbox"
@@ -116,6 +118,7 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
             ),
         ],
     )
+    _gaffer_contributor(construct, namespace=namespace)
     _forgejo_haku(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _forgejo_finance_agent(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _google_readonly(construct, namespace=namespace)
@@ -238,6 +241,46 @@ def _present(
         f"egresspolicy-{policy}",
         metadata=ApiObjectMetadata(name=policy, namespace=namespace),
         spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=rules)),
+    )
+
+
+def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
+    # The deployed proxy scope enforces allowed refs and PR authorship. The ordinary egress paths
+    # below only admit the exact protocol endpoints; they must not be bound before that scope runs.
+    name = GAFFER_CONTRIBUTE_POLICY
+    git = "/agentydragon/gaffer-private.git"
+    pulls = "/repos/agentydragon/gaffer-private/pulls"
+    methods = PolicySetSpecForProviderRulesMethods
+    EgressCredential(
+        scope,
+        f"egresscredential-{name}",
+        metadata=ApiObjectMetadata(name=name, namespace=namespace),
+        definition=EgressCredentialSpecForProvider(
+            description="Git over HTTPS and GitHub pull requests for gaffer-private, restricted by the SCM proxy.",
+            source=Source.secret_ref(name=name, key="token"),
+            targets=[_BASIC_PASSWORD, _BEARER],
+        ),
+    )
+    PolicySet(
+        scope,
+        f"egresspolicy-{name}",
+        metadata=ApiObjectMetadata(name=name, namespace=namespace),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    _rule(name, "github.com", method=methods.GET, paths=[f"{git}/info/refs"]),
+                    _rule(
+                        name,
+                        "github.com",
+                        method=methods.POST,
+                        paths=[f"{git}/git-upload-pack", f"{git}/git-receive-pack"],
+                    ),
+                    _rule(name, "api.github.com", method=methods.GET, paths=[pulls, f"{pulls}/*"]),
+                    _rule(name, "api.github.com", method=methods.POST, paths=[pulls]),
+                    _rule(name, "api.github.com", method=methods.PATCH, paths=[f"{pulls}/*"]),
+                ]
+            )
+        ),
     )
 
 
