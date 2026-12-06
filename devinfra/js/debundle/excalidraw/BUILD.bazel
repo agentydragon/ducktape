@@ -28,6 +28,14 @@ js_library(
     ],
 )
 
+# Authored inputs for the Lean Operations integration tests. Keeping them in a
+# JS library makes the source files available through runfiles across packages.
+js_library(
+    name = "selector_spec_inputs",
+    srcs = glob(["spec/**"]) + ["deployment_smoke_subset.json"],
+    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
+)
+
 # Production build: minified, identifier-mangled, tree-shaken ESM, split at
 # Excalidraw's dynamic-import boundaries and into the `app/vendor/` chunks.
 esbuild(

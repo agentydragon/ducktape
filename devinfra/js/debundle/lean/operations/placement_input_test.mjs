@@ -516,4 +516,29 @@ test("authored selectors resolve in Lean and execute the emitted modules", async
   assert.deepEqual(Object.keys(actual).sort(), Object.keys(reference).sort());
   assert.equal(actual.describe(), reference.describe());
   assert.equal(actual.width, reference.width);
+
+  const unknownOut = path.join(tmp, "lean-authored-unknown-owner");
+  const unknown = spawnSync(
+    process.env.OPERATIONS,
+    [
+      "--spec-config",
+      config,
+      "--modules-root",
+      modules,
+      "--chunk",
+      "main=main.js",
+      "--exclude",
+      "main::geometry/missing",
+      source,
+      unknownOut,
+    ],
+    { encoding: "utf8" }
+  );
+  assert.ifError(unknown.error);
+  assert.equal(unknown.signal, null, unknown.stderr);
+  assert.equal(unknown.status, 1, unknown.stdout);
+  const unknownVerdict = JSON.parse(unknown.stdout);
+  assert.equal(unknownVerdict.status, "rejected");
+  assert.match(unknownVerdict.reason, /excluded owner main::geometry\/missing is not in any resolved import order/);
+  assert.equal(existsSync(unknownOut), false);
 });

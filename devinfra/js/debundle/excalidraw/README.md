@@ -26,10 +26,10 @@ module it bundles. Every other chunk is `inline_in_entry`.
 
 ## Spec
 
-[`spec/`](spec) is the Lean spec: the selector resolver reads it
-(`:spec_placements`, `:selected_deployment_placements`) and the
-[Lean integration](../lean/integration/excalidraw) checks the result. The Rust
-`:debundle` gate does not read it. The Rust pipeline targets in
+[`spec/`](spec) is the Lean spec. The Lean Operations integration resolves it
+in-process; `:spec_placements` and `:selected_deployment_placements` remain
+Rust resolver artifacts for explicit oracle and ordered-plan comparisons. The
+Rust `:debundle` gate does not read it. The Rust pipeline targets in
 [`rust_pipeline/excalidraw`](../rust_pipeline/excalidraw/README.md) read their own
 frozen copy.
 
