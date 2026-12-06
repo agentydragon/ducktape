@@ -70,7 +70,7 @@ test("a fresh symbol cannot run ahead of a read of its own binding", () => {
     standard,
     [2],
     1,
-    'const state = {}; state.key = key; export const key = Symbol("brand");'
+    'const state = {}; state.key = key; const key = Symbol("brand"); export { key };'
   );
   assert.match(verdict.reason, /region of unit 2/);
   assert.equal(existsSync(out), false);
