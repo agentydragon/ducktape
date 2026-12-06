@@ -125,8 +125,18 @@ theorem reachFrame_constructArray {r R cells A} (root : A (.obj arrayProto))
         ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s,
           fun _ hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
 
+private theorem reachFrame_arrayIsArray {r R cells A} (away : Away r R A) (argument : Val)
+    (safe : SafeVal A argument) :
+    ReachFrame G r R cells A (SafeVal A) (arrayIsArray argument : M W Val) := by
+  cases argument <;> simp only [arrayIsArray]
+  case obj a =>
+    exact (reachFrame_getObj away (safeVal_obj.1 safe)).bind fun o _ =>
+      reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  case host => exact reachFrame_unknown r R cells A _ _
+  all_goals exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
-    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (away : Away r R A) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (arrayRoot : A (.obj arrayProto)) (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
   unfold hostCall
@@ -146,6 +156,11 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
   · exact reachFrame_symbolKeyFor r R cells A _
   split
   · exact reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) args safe
+  split
+  · apply reachFrame_arrayIsArray away
+    cases args with
+    | nil => simp [SafeVal, Val.nodes]
+    | cons a rest => exact safe a (by simp)
   split
   · exact reachFrame_unknown r R cells A _ _
   · rename_i this args _

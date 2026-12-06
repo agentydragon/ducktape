@@ -53,8 +53,26 @@ private def checkHostObjects : IO Unit := do
   | .unknown "ambient Object.prototype has an unsupported identity" _ => pure ()
   | _ => throw (IO.userError "an unconfirmed prototype reached the modeled object")
 
+private def checkArrayBrand : IO Unit := do
+  let isArray := Expr.host "intrinsic.Array.isArray"
+  let realArray := Expr.arr [.num 1]
+  let arrayLike := Expr.obj [.init (.str "length") (.num 1)]
+  let inheritsArray := Expr.prim .create [realArray]
+  let checks := [Expr.call isArray [realArray], .unary .not (.call isArray [arrayLike]),
+    .unary .not (.call isArray [inheritsArray]), .unary .not (.call isArray [.null]),
+    .unary .not (.call isArray []), .call isArray [realArray, .undef]]
+  for expr in checks do
+    match runProgram World.probe [] 1000 (.single [.ite expr (.block []) (.throw (.str "array brand"))]) with
+    | .ok .. => pure ()
+    | .unknown reason _ => throw (IO.userError reason)
+    | _ => throw (IO.userError "incorrect array brand")
+  match runProgram World.probe [] 1000 (.single [.expr (.call isArray [.host "unknown proxy"])]) with
+  | .unknown "host function intrinsic.Array.isArray is called" _ => pure ()
+  | _ => throw (IO.userError "the array brand of an opaque receiver needs its world")
+
 def main : IO Unit := do
   checkHostObjects
+  checkArrayBrand
   let some base := (({} : HostPromises).add .standardGlobals).toOption | throw (IO.userError "bundle refused")
   require (base.entries.map (fun (p, by_) => (p.id, by_)) ==
       [("standard-globals", none), (StableIntrinsic.standardMathPI.id, some "standard-globals"),
