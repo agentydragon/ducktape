@@ -1,8 +1,5 @@
-//! The selector resolver's own per-source-unit census: what each unit is,
-//! what it declares and which of the chunk's top-level bindings it names.
-//!
-//! TODO(option C, <devinfra/js/debundle/TODO.md> § Selector reference census):
-//! `referenced` now feeds only the static spec-gap report; retire it there.
+//! Per-source-unit declarations for selector resolution, plus optional
+//! binding references for placement views.
 
 use std::collections::BTreeSet;
 
@@ -22,40 +19,42 @@ pub struct SourceUnit {
     pub ordinal: SourceUnitOrdinal,
     pub kind: StatementKind,
     pub declared: BTreeSet<Id>,
-    /// Top-level bindings of this chunk that the unit reads or rebinds
-    /// anywhere, eagerly or inside deferred code. Includes its own.
-    pub referenced: BTreeSet<Id>,
 }
 
 /// One entry per post-split source unit, in source order.
 pub fn source_unit_census(body: &[ModuleItem]) -> Vec<SourceUnit> {
-    let views = top_level_item_views(body);
-    let mut units = views
+    top_level_item_views(body)
         .iter()
         .enumerate()
         .map(|(ordinal, view)| {
             let item = view.as_module_item();
-            let mut names = NamedBindings::default();
-            item.visit_with(&mut names);
-            (
-                SourceUnit {
-                    ordinal: SourceUnitOrdinal(ordinal),
-                    kind: classify_item(item),
-                    declared: collect_declared_names(item),
-                    referenced: BTreeSet::new(),
-                },
-                names.ids,
-            )
+            SourceUnit {
+                ordinal: SourceUnitOrdinal(ordinal),
+                kind: classify_item(item),
+                declared: collect_declared_names(item),
+            }
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+/// Top-level bindings each source unit in `body` reads or rebinds anywhere,
+/// including inside deferred code. `units` is the census for the same body.
+pub fn collect_source_unit_references(
+    body: &[ModuleItem],
+    units: &[SourceUnit],
+) -> Vec<BTreeSet<Id>> {
     let top_level = units
         .iter()
-        .flat_map(|(unit, _)| unit.declared.iter().cloned())
+        .flat_map(|unit| unit.declared.iter().cloned())
         .collect::<BTreeSet<_>>();
-    for (unit, names) in &mut units {
-        unit.referenced = names.intersection(&top_level).cloned().collect();
-    }
-    units.into_iter().map(|(unit, _)| unit).collect()
+    top_level_item_views(body)
+        .iter()
+        .map(|view| {
+            let mut names = NamedBindings::default();
+            view.as_module_item().visit_with(&mut names);
+            names.ids.intersection(&top_level).cloned().collect()
+        })
+        .collect()
 }
 
 /// Every identifier a unit reads or rebinds. Walks exactly the syntax the

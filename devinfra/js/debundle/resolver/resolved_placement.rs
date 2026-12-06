@@ -225,6 +225,7 @@ impl PlacementOutputs {
             subset,
             fragments,
             canonical_out.is_some(),
+            self.spec_gaps_out.is_some(),
             &mut outcomes,
         );
         if let Some(path) = &self.outcomes_out {
@@ -307,6 +308,7 @@ fn resolve_placements_inner(
     subset: Option<&Path>,
     fragments: &[(&str, &ProposalFragment)],
     include_canonical: bool,
+    include_gaps: bool,
     outcomes: &mut Vec<SelectorOutcome>,
 ) -> Result<Resolution> {
     ensure!(!chunks.is_empty(), "at least one --chunk is required");
@@ -380,7 +382,13 @@ fn resolve_placements_inner(
         .iter()
         .map(|chunk_id| frontend_input(&js_chunks, chunk_id, spec.file.as_deref()))
         .collect::<Result<Vec<_>>>()?;
-    let mut resolved = resolve_ownership(inputs, &spec, outcomes)?;
+    let reference_chunks = added
+        .iter()
+        .filter_map(|(chunk, owners)| {
+            (include_gaps || !owners.is_empty()).then_some(chunk.as_str())
+        })
+        .collect();
+    let mut resolved = resolve_ownership(inputs, &spec, &reference_chunks, outcomes)?;
 
     let subset = subset.map(OwnershipSubset::read).transpose()?;
     if let Some(view) = &subset {
@@ -396,7 +404,7 @@ fn resolve_placements_inner(
 
     let mut selected = Vec::with_capacity(chunks.len());
     let mut canonical = include_canonical.then(|| Vec::with_capacity(chunks.len()));
-    let mut gaps = Vec::with_capacity(chunks.len());
+    let mut gaps = Vec::new();
     for chunk in chunks {
         let ownership = resolved
             .remove(chunk)
@@ -425,13 +433,18 @@ fn resolve_placements_inner(
             view.module_imports = declared_imports(modules, &view.import_order)?;
             canonical.push(view);
         }
-        gaps.push(chunk_spec_gaps(
-            chunk,
-            &selection.import_order,
-            &selection.units,
-            &ownership.references,
-            cycles,
-        ));
+        if include_gaps {
+            gaps.push(chunk_spec_gaps(
+                chunk,
+                &selection.import_order,
+                &selection.units,
+                ownership
+                    .references
+                    .as_deref()
+                    .context("missing spec-gap references")?,
+                cycles,
+            ));
+        }
         selected.push(selection);
     }
     Ok(Resolution {
@@ -509,11 +522,26 @@ fn placement_view(
             );
         }
     }
-    let unit_owners: Vec<_> = units.iter().map(|unit| unit.owner.as_ref()).collect();
     let Priority {
         order: priority,
         cycles,
-    } = place_added_owners(authored, added, &unit_owners, &canonical.references);
+    } = if added.is_empty() {
+        Priority {
+            order: authored.to_vec(),
+            cycles: Vec::new(),
+        }
+    } else {
+        let unit_owners: Vec<_> = units.iter().map(|unit| unit.owner.as_ref()).collect();
+        place_added_owners(
+            authored,
+            added,
+            &unit_owners,
+            canonical
+                .references
+                .as_deref()
+                .context("missing proposal ordering references")?,
+        )
+    };
     let mut import_order = Vec::new();
     let mut seen = BTreeSet::new();
     for path in &priority {

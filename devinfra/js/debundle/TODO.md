@@ -17,20 +17,6 @@ Planning hygiene: keep active dispatch order here. When a plan's core work is
 complete, summarize only its remaining tail here instead of leaving the plan as
 a second priority queue.
 
-### Selector reference census
-
-Owner-requested (option C). No selector reads references any more.
-`selectors/resolution/source_unit_census.rs` still computes each unit's
-`referenced` top-level bindings, and only the static spec-gap report
-(`spec_gaps.rs`, through `selector_ownership::UnitReferences`) reads them.
-`//devinfra/js/debundle/rust_pipeline:source_unit_census_equivalence_test` holds them equal
-to the analysis collector's buckets while both exist.
-
-- **Next:** feed the spec-gap report from the analysis collector or the
-  dependency graph, then drop `referenced` and its visitor.
-- **Done when** the census has no reference walk and the equivalence test is
-  gone.
-
 ### Remaining dispatch order
 
 1. **Single-input spec assistance.** Keep selector synthesis and repair

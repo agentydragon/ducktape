@@ -2,9 +2,6 @@
 //! analysis collector it replaced: same units, kinds and declarations, and
 //! each unit's referenced top-level bindings equal to the union of the
 //! collector's read and rebind buckets.
-//!
-//! TODO(option C, <devinfra/js/debundle/TODO.md> § Selector reference census):
-//! delete this test with the census.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -13,7 +10,7 @@ use std::path::{Path, PathBuf};
 use analysis::facts::analyze::collect_chunk_source_facts;
 use runfiles::{Runfiles, rlocation};
 use serde::Deserialize;
-use source_unit_census::source_unit_census;
+use source_unit_census::{collect_source_unit_references, source_unit_census};
 use swc_ecma_ast::Id;
 
 /// Returns whether `source` parsed; the corpus includes inputs the debundler
@@ -25,7 +22,9 @@ fn census_matches_collector(name: &str, source: String) -> bool {
         };
         let facts = collect_chunk_source_facts(&parsed.module, None).per_statement;
         let census = source_unit_census(&parsed.module.body);
+        let references = collect_source_unit_references(&parsed.module.body, &census);
         assert_eq!(census.len(), facts.len(), "{name}: source-unit count");
+        assert_eq!(references.len(), facts.len(), "{name}: reference count");
         let top_level = facts
             .iter()
             .flat_map(|unit| unit.declared.iter().cloned())
@@ -52,7 +51,7 @@ fn census_matches_collector(name: &str, source: String) -> bool {
             .cloned()
             .collect::<BTreeSet<_>>();
             assert_eq!(
-                unit.referenced, union,
+                references[ordinal.0], union,
                 "{name} unit {ordinal}: referenced top-level bindings"
             );
         }
