@@ -11,11 +11,16 @@ The operator does not want to rely on a protection bypass to merge their own PRs
 
 ## Current direction
 
-The operator currently leans toward GitHub API and Git proxies that enforce the desired restrictions
-while retaining the standard client interfaces. Keep the repo personal and private unless another
-choice proves useful. GitHub protections may still add an independent boundary. This is a design
-preference, not an implementation decision. Make the Git restriction somewhat configurable
-eventually; the configuration surface and timing remain open.
+Keep the repo personal and private. Pilot repository-specific Git over HTTPS and GitHub REST
+handlers in the [central egress proxy](../egress/README.md), preserving the standard client
+interfaces. The proxy already authenticates the workload, resolves its current
+[policy bindings](../docs/egress_composition.md), and substitutes credentials. Add checks on Git refs
+and PR operations there. GitHub rulesets can provide an independent layer of protection.
+
+Use a dedicated GitHub App installation token for both Git and REST. GitHub authenticates pushes
+as the App installation and attributes new PRs to the App's bot account. The App is shared across
+the pilot Identities. Do not use the operator's PAT or an App user token acting as the operator:
+a PR author check would then match PRs the operator opened personally.
 
 ## Today
 
@@ -99,28 +104,135 @@ branch-write access. Preserve normal CI and publish flows. See the
 [fork secret restrictions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)
 and [dispatch refs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch).
 
-## Candidate: dedicated App with four limits
+## Pilot credential and policy
 
-A separate App remains an option, but per-Sandbox credential isolation is not a requirement.
+Install a dedicated App (working name `agentplane-gaffer`) on gaffer-private only, with
+`contents: write`, `pull_requests: write`, and `metadata: read`. Omit workflows, Actions write, and
+administration permissions. Keep it separate from `ducktape-automation`, which is a ruleset bypass
+actor and Flux's Git auth. The proxy presents a short-lived installation token via Git Basic
+(`x-access-token` as username) or REST Bearer authentication. Agents only get the credential
+placeholder. The pilot write credential must be usable only through the typed handler.
 
-1. **App permissions.** New GitHub App (working name `agentplane-gaffer`), installed on
-   gaffer-private only: `contents: write`, `pull_requests: write`, `metadata: read`. No
-   `workflows` (GitHub rejects pushes touching `.github/workflows/`), no `administration`.
-   Separate from `ducktape-automation`, which is a ruleset bypass actor and Flux's Git auth.
-2. **GitHub rulesets** (branch/tag limit; the proxy can't see refs inside `git-receive-pack`):
-   - all branches except the agent namespace: restrict creation, update, deletion; bypass admin
-     `RepositoryRole` + `ducktape-automation`. The experiment below used `refs/heads/agent/**/*`;
-     verify both shallow and nested branch names before deployment.
-   - `main`: choose a merge policy from the options below, and block force-push and deletion.
-   - all tags: restrict creation, update, deletion; same bypass.
-3. **Egress PolicySet** (repo/route limit), credential targets `_BEARER` + `_BASIC_PASSWORD`
-   (git sends `x-access-token:<token>`; covered by
-   `agentplane/egress/internal/presentation/presentation_test.go`):
-   - `github.com` GET/POST `/agentydragon/gaffer-private{,.git}/{info/refs,git-upload-pack,git-receive-pack}`
-   - `api.github.com` GET/POST `/repos/agentydragon/gaffer-private/pulls`, GET/PATCH `.../pulls/*`
-   - nothing else: no `/merge`, contents API, refs API, other repos.
-4. **Binding.** Bind the credential to the agents that need it. This is a possible mechanism, not
-   a requirement to distinguish agents.
+### Proposed configuration
+
+Add a typed `githubRepository` rule to `PolicySet`. The rule identifies one repository, references
+an `EgressCredential`, and grants specific operations. Reuse `PolicyBinding` to grant the set to an
+Identity; no separate permission object is needed for the pilot. An operator UI could expose these
+fields without requiring operators to write GitHub HTTP path rules. The following examples are
+proposed schema, not deployable manifests.
+
+```yaml
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: gaffer-private-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - type: githubRepository
+        repository: agentydragon/gaffer-private
+        upstreamRef: github-com
+        credentialRef: gaffer-private-reader
+        git:
+          fetch: true
+        pullRequests:
+          read: true
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: gaffer-private-contribute
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - type: githubRepository
+        repository: agentydragon/gaffer-private
+        upstreamRef: github-com
+        credentialRef: gaffer-private-bot
+        git:
+          fetch: true
+          push:
+            - refs: "refs/heads/agent/*"
+              operations: [create, fastForward]
+        pullRequests:
+          read: true
+          create:
+            headRefs: ["refs/heads/agent/*"]
+          edit:
+            author: credentialPrincipal
+          close:
+            author: credentialPrincipal
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicyBinding
+metadata:
+  name: finance-agent-gaffer-private
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    subject:
+      identity:
+        name: finance-agent
+    policySets: [gaffer-private-contribute]
+```
+
+Omitted operations are denied. The reader references a separate read-only credential. The
+contributor rule grants no force-push, branch deletion, tag writes, or merges. Keep merge
+authorization separate pending the [merge policy decision](#main-branch-merge-policy).
+
+### Named upstreams
+
+Keep the Git and REST endpoints together in a named upstream in the central proxy's deployment
+settings. A repository rule selects one with `upstreamRef`. The proxy ships with a `github-com`
+entry; a test deployment can register another entry and bind a policy that uses it. For example:
+
+```yaml
+githubUpstreams:
+  github-com:
+    gitBaseUrl: https://github.com
+    apiBaseUrl: https://api.github.com
+  github-fixture:
+    gitBaseUrl: https://git-fixture.example.test
+    apiBaseUrl: https://api-fixture.example.test
+```
+
+For an end-to-end test, use `upstreamRef: github-fixture` and a fixture-only `credentialRef`.
+Clients target that upstream's Git and REST URLs. Treat the upstream name as part of the
+credential's scope: a rule referencing a credential registered for a different upstream is
+invalid, and authenticated requests must not follow redirects outside the registered endpoints.
+Only trusted deployment config can define endpoints; agents and policy authors cannot use a
+policy rule to supply a URL. The fixture can exercise the Git and REST handlers without touching
+GitHub.com. A disposable GitHub.com repo still checks actual App and ruleset behavior.
+
+### Git ref and PR checks
+
+- **Git:** Match fully qualified destination refs using the destination pattern from
+  [Git push refspecs](https://git-scm.com/docs/git-push): an exact ref or a single `*` that can span
+  `/`. Thus `refs/heads/agent/*` matches both `agent/fix` and `agent/finance/fix`. Do not accept
+  the full `[+]<src>:<dst>` grammar in policy. Parse every ref command in `git-receive-pack` and
+  reject the whole push before forwarding if any command is disallowed. Old and new object IDs
+  distinguish creates and deletes; enforcing `fastForward` requires checking ancestry or relying
+  on a verified GitHub rule that blocks non-fast-forward updates for the App. The client's `+`
+  isn't sent to the server.
+- **PR creation:** Validate that the head belongs to the configured repo and matches `headRefs`
+  using the same ref pattern syntax. The base can be any branch in that repo, including `main` or
+  another agent branch for a stacked PR. There is no base allowlist in the pilot. Opening or
+  retargeting a PR grants no push or merge permission.
+- **PR edits and closures:** For `author: credentialPrincipal`, look up the PR and compare its
+  numeric GitHub author ID with the GitHub account ID associated with the credential. For an
+  installation token, that means the App's bot account ID. Use trusted GitHub or credential
+  metadata for both IDs and deny if either cannot be established or they differ. This condition
+  applies to any GitHub account type. All agents using the same App can edit or close PRs opened by
+  that App; they cannot edit or close operator-authored PRs. Authorize the fields and state changes
+  of each REST update so a permitted edit cannot carry an unauthorized close or reopen.
+- **Other routes:** Deny unsupported operations with the pilot credential, including general
+  contents and ref writes, GraphQL mutations, and merges. A narrow rule does not revoke another
+  grant. Audit alternate REST, GraphQL, Git, credentials, and Actions routes for every bound
+  Identity. Preserve the existing bot PAT's public-repo workflows without giving it an
+  unrestricted write path to gaffer-private. The PR author check does not protect a human PR's
+  commits if its source branch is itself writable by agents.
 
 ## Finding: App PR write permission is not limited to the App's PRs
 
@@ -138,45 +250,14 @@ owner.
 - The App-created PR's author was `ducktape-automation[bot]`. Both PRs were closed and the
   disposable repo was deleted after the test.
 
-The proposed unrestricted `PATCH .../pulls/*` route therefore allows changes to human-authored PRs.
-To limit PR metadata updates to PRs opened by the shared App, an ownership-aware Action or service
-could fetch the PR and check its GitHub author against the App bot's account ID before updating it;
-the Sandbox must not have another route to unrestricted PR writes. This check would not protect the
-contents of a human PR whose source branch the App can push to. The test did not exercise other PR
-operations, the proposed new App, or the egress proxy.
-
-Residuals to resolve or accept:
-
-- One shared identity lets any holder rewrite another agent's branch under `agent/`. Per-session
-  separation is not required.
-- The proposed PR `PATCH` route allows edits and closures of other authors' PRs. An ownership-aware
-  Action or service, with no alternate unrestricted PR-write credential, could enforce the
-  operator's preference; see the finding above.
-- App-token pushes can trigger workflows, and an agent can edit scripts they run. Those scripts may
-  receive workflow credentials and secrets. Decide which access is acceptable and how to protect
-  the rest; the workflows are private.
-
-## Shared PR-ownership gate
-
-If we enforce bot-authored-only PR edits and closures, we will probably need to build an
-ownership-aware gate regardless of the Git push or repository ownership option. GitHub's branch
-rules can restrict pushes and merges, including on a Team organization, but do not provide that PR
-ownership restriction. A Git-only proxy does not enforce it on GitHub API calls.
-
-The gate could be an API-aware proxy, preserving the standard GitHub API for agents, or gated
-Actions/service operations. Check the PR's immutable GitHub author ID against the shared bot
-identity before allowed updates; decide which other PR operations need the same boundary. This
-remains a design direction, not a chosen implementation or commitment to enforce it now. If broad
-PR management is acceptable, the gate is unnecessary.
-
-The gate is effective only if agents cannot reach an unrestricted PR-write credential through
-another API, GitHub Action, or other route. In particular, the existing shared bot egress policy
-would need to be accounted for. Audit alternate REST and GraphQL operations and test both bot- and
-human-authored PRs. The check does not stop edits to a human PR via its writable source branch.
+The test shows why the pilot must check PR authorship in the REST handler rather than forwarding
+unrestricted `PATCH .../pulls/*` with an App token. It did not exercise the proposed App, the proxy,
+Git pushes, or other PR operations.
 
 ## Git ref enforcement choice
 
-This is separate from the PR-ownership gate. For a private repo, the options include:
+The proxy checks refs, and GitHub can enforce additional protections independently. For a private
+repo, the GitHub options include:
 
 - **Personal GitHub Pro:** branch/tag rulesets can restrict updates outside `agent/`. An admin
   bypass would permit operator merges under an update restriction, but fails the no-bypass
@@ -212,21 +293,17 @@ authentication, credential substitution, and HTTP forwarding; inspect every ref 
 forwarding, then stream the packfile. Reject unsupported encodings and protocol forms. Test create,
 update, delete, tags, malformed input, and a mixed allowed/disallowed push that changes no refs.
 
-The estimate assumes alternate ref writes through GitHub APIs and other credentials can be closed
-with existing policy mechanisms. A new policy primitive or separate service would raise it; verify
-the integration before treating the estimate as a commitment.
+The estimate predates the typed policy rule. It excludes that rule and its integration with
+PolicyService, the REST handler, and any local ancestry checking. Estimate those separately.
 
 ## Other access models
 
-These are alternatives or layers, not approved implementation decisions. All preserve repo privacy.
+These are alternatives to the pilot. All preserve repo privacy.
 
 - **Shared bot collaborator:** grant `agentydragon-agent` access and protect refs with rulesets.
   This reuses the existing credential and proxy policy; the operator accepts access for every
   Sandbox holding it. The bot can manage other people's PRs. Rules for `main` alone leave other
   branches and tags writable. A private collaborator's fine-grained PAT support needs verification.
-- **Dedicated App:** the candidate above scopes a separate token to this repo and its bindings.
-  GitHub protects branches and tags; the direct PR `PATCH` route is still broad unless replaced
-  with an ownership-aware operation.
 - **Brokered writes:** keep the write credential in a trusted service and expose specific operations
   such as opening a PR or updating an App-authored PR. This can enforce author checks and narrower
   permissions, but adds a service or Action boundary. Decide separately how native Git pushes reach
@@ -244,21 +321,6 @@ credential can bypass a narrower path. Branch protection does not constrain PR m
 one prevents a workflow from exercising its own credentials when it runs agent-controlled code.
 In particular, the existing bot policy allows unpathed GitHub API writes; adding the bot as a
 collaborator without changing that path would bypass a separate author-checking Action.
-
-## Agent interface preference
-
-Prefer standard Git and GitHub APIs for ordinary operations, so agents can use familiar clients.
-An API-aware proxy could preserve the standard API while enforcing the shared PR-ownership gate;
-alternatively, use gated Actions or service operations for writes needing that check. Agents could
-clone and push over Git and read and create PRs using GitHub's API. This is an interface preference,
-not a complete API allowlist.
-
-GitHub rulesets can enforce Git ref restrictions independently. A PR ownership check only works if
-no other credential or route lets that Sandbox perform the same update directly. The
-current shared bot policy has unpathed API access, and egress grants compose: a narrow allow rule
-does not override a wider one. Any change to the shared policy must preserve the bot's existing
-workflows in other repos and account for alternate REST, GraphQL, Git and Action paths. Test the
-actual clients and both allowed and refused requests before claiming the gate works.
 
 ## Repository ownership option
 
@@ -320,46 +382,42 @@ Requiring a PR with zero approvals, allowing the agent to merge without operator
 not one of these accepted options. If bypasses and required CI checks are combined, split rulesets
 as needed so a bypass of the update restriction does not accidentally bypass unrelated checks.
 
-## Steps for the dedicated-App candidate
+## Pilot rollout
 
-Independent PRs; 1 and 2 don't wait on each other.
-
-1. **Operator:** create App (perms above), install on gaffer-private only. Commit private key as
-   `secrets/agentplane-gaffer.<date>.private-key.sops.pem` + README beside
-   `secrets/ducktape_automation.README.md`; get it into a cluster Secret ESO's
-   `GithubAccessToken` generator can read (as `flux-system/ducktape-automation-github-app`).
-2. **Rulesets PR** in `tf/gitops/github-branch-protection`: gaffer-private provider/resources;
-   confirm `github-secrets-sync-pat` has Administration R/W on gaffer-private (README says ducktape
-   only); drop the Free-plan caveat from `main.tf`/README. Before merging, list direct pushers to
-   gaffer-private `main` (Flux image automation, workflows) and confirm each is a bypass actor.
-3. **Egress PR** (after 1): generator + `ExternalSecret` beside `gaffer_archive.py`
-   (`repositories=["gaffer-private"]`, write permissions), `EgressCredential` + PolicySet per
-   §Design 3, binding to chosen presets. Staging-risk PR: state rollback (revert; check the
-   PolicySet and Secret are gone after Flux applies).
-4. Retire `GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET` when the replacement bot flow covers branch
-   and PR creation; until then it retains its operator identity and unrestricted branch-name effect.
-5. **Before binding:** assess gaffer-private branch/PR workflow triggers, scripts, token permissions,
-   and secret access; decide and verify which credentials and write authority agents may exercise.
-   Rejecting workflow-file edits alone is insufficient.
+1. **Operator:** Create the dedicated App and install it on gaffer-private only. Store its private
+   key using the GitOps Secret pattern for the existing GitHub App credentials. Mint repo-scoped
+   installation tokens; expose the token to the proxy through an `EgressCredential`.
+2. **Proxy and policy:** Add the typed rule and the Git and REST handlers. Verify the supported
+   clients and refusal cases with a disposable repo before binding the production credential.
+3. **Rulesets:** Configure independent branch and tag safeguards where they fit the merge policy.
+   Verify the App can't bypass them, and test both shallow and nested agent branches; GitHub's
+   ruleset patterns need not use Git's refspec semantics. Inventory Flux and other trusted writers
+   before changing protection on `main`.
+4. **Before binding:** Review workflow triggers, scripts, token permissions, and secret access.
+   Agent pushes can trigger workflows that run agent-controlled code with credentials. Verify
+   that privileged CI jobs cannot extend the granted write authority; rejecting workflow-file
+   edits alone is insufficient.
+5. **Cutover:** Bind the new policy to the intended Identities and retire
+   `GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET` as the replacement goes live. Verify that other
+   routes don't grant broader writes. Include rollback steps and post-Flux checks for the new
+   bindings and credential.
 
 ## Open decisions
 
-- Branch prefix: `agent/` proposed.
-- Whether to use the existing shared bot or a separate App, given all agents may have access.
-- When to enforce bot-authored-only PR updates, and whether to use an API-aware proxy or gated
-  Actions/service operations.
-- Whether the private repo should remain personally owned or move to an organization.
-- Which accepted `main` merge policy to use and which automation requires bypass.
+- How to enforce fast-forward-only pushes: GitHub rulesets, proxy ancestry checks, or both.
+- Which `main` merge policy to use and which trusted automation needs write access.
+- Which CI credentials and effects to allow when workflows run agent branch code.
 
-## Acceptance for the dedicated-App candidate
+## Pilot acceptance
 
-From a bound Sandbox, observed end to end:
+From a bound Sandbox, verify end to end:
 
-- clone, push `agent/<x>`, open PR via API: succeed; PR author is the App bot.
-- Direct push to `main`, push to a non-`agent/` branch, push a tag, change `.github/workflows/`:
-  rejected by GitHub. Verify the selected merge policy with an agent and the operator.
-- For the candidate's no-merge route, `PUT .../pulls/<n>/merge` is refused by egress. If agents may
-  merge after approval, explicitly design and test the alternate merge route or GitHub auto-merge.
-- A push using the candidate credential to another repo is refused. Also test the complete Sandbox's
-  effective credentials and Actions: the existing shared bot policy may independently allow it.
-- All intended agents can read the private repo and create PRs using the chosen path.
+- Clone and fetch the private repo, create and fast-forward both shallow and nested `agent/`
+  branches, and open PRs to `main` and to another agent branch. GitHub attributes PRs to the App.
+- Reject direct pushes outside `agent/`, tag writes, force-pushes, branch deletions, and changes
+  touching `.github/workflows/`. A mixed allowed/disallowed push changes no refs.
+- Edit and close App-authored PRs; reject the same operations on operator-authored PRs.
+- Refuse merges, alternate REST/GraphQL writes, and writes to other repos with the pilot credential.
+  Verify that effective Sandbox grants and Actions don't provide a broader route to this repo.
+- Verify the operator's normal merge path without a protection bypass once the merge policy is
+  selected.
