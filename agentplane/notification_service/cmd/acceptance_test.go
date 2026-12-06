@@ -17,8 +17,6 @@ import (
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
-	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
@@ -211,10 +209,6 @@ func wake(t *testing.T, service running) {
 			t.Fatal(err)
 		}
 	}
-}
-
-func runnerEntry(cursor uint64, observation *eventpb.Event) *eventlogpb.EventEntry {
-	return &eventlogpb.EventEntry{Cursor: cursor, Event: observation}
 }
 
 // An agent follows an Action through gRPC: the service appends the request's events to the Session's mailbox in the

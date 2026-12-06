@@ -38,19 +38,6 @@ func repackTestPackers(t *testing.T) map[historypb.EventKind]*eventblock.Packer 
 	return packers
 }
 
-func assertBlocksDoNotOverlap(t *testing.T, store *Store, id uuid.UUID) {
-	t.Helper()
-	var overlaps int
-	if err := store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM session_event_block a JOIN session_event_block b
-		ON a.session_id=b.session_id AND a.kind=b.kind AND a.first_cursor<b.first_cursor AND a.last_cursor>=b.first_cursor
-		WHERE a.session_id=$1`, id).Scan(&overlaps); err != nil {
-		t.Fatal(err)
-	}
-	if overlaps != 0 {
-		t.Fatalf("%d overlapping block spans", overlaps)
-	}
-}
-
 func repackTestEntries(count int) []*eventlogpb.EventEntry {
 	entries := make([]*eventlogpb.EventEntry, 0, count)
 	for index := range count {
