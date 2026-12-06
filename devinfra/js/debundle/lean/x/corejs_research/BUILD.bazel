@@ -513,7 +513,6 @@ lean_proof_test(
     allow_empty = True,
     modules = ["CoreJSResearch.WeakMapBoundary"],
     required_theorems = [
-        "CoreJS.WeakMapBoundary.stableRead_newEmpty",
         "CoreJS.WeakMapBoundary.sameShape_sameObservation",
     ],
     deps = [":weakmap_boundary_test_modules"],
@@ -573,7 +572,6 @@ lean_proof_test(
         "CoreJS.IntrinsicErrorReference.alternateTargetRejected",
         "CoreJS.IntrinsicErrorReference.hostThrowRetained",
         "CoreJS.IntrinsicErrorReference.prototypeThrowRetained",
-        "CoreJS.IntrinsicErrorReference.productionStillUnknown",
     ],
     deps = [":intrinsic_error_reference_axioms_test_modules"],
 )
@@ -598,7 +596,6 @@ lean_proof_test(
         "CoreJS.StackReadBoundary.evalReceiverEffect",
         "CoreJS.StackReadBoundary.sampleReached",
         "CoreJS.StackReadBoundary.overrideRetained",
-        "CoreJS.StackReadBoundary.errorConstructionUnknown",
         "CoreJS.StackReadBoundary.engineErrorReadUnknown",
     ],
     deps = [":stack_read_boundary_axioms_test_modules"],
@@ -625,8 +622,6 @@ lean_proof_test(
         "CoreJS.StackReadComposition.syntheticIdentityOnly",
         "CoreJS.StackReadComposition.aliasShadowAndLookalike",
         "CoreJS.StackReadComposition.ordinaryPrototypeLookalike",
-        "CoreJS.StackReadComposition.aliasConstructionUnknown",
-        "CoreJS.StackReadComposition.shadowConstructionUnknown",
     ],
     deps = [":stack_read_composition_axioms_test_modules"],
 )

@@ -247,4 +247,26 @@ export const hostRequestCases = [
       },
     ],
   },
+  {
+    name: "new Map() is a host construction whose result stays the world's object",
+    source: `
+      const key = { id: 1 };
+      const map = new Map();
+      map.set(key, "value");
+      console.log(map.get(key), map.has({ id: 1 }));
+    `,
+    // The world names its map `map#1` (`["h", name]`); the program reaches its members through the world.
+    hostMembers: [
+      ["map#1", "set"],
+      ["map#1", "get"],
+      ["map#1", "has"],
+    ],
+    hostScripts: [
+      // `new Map()`: `this` is the new target.
+      { fn: "Map", steps: [["done", ["h", "map#1"]]] },
+      { fn: "map#1.set", steps: [["done", r(1)]] },
+      { fn: "map#1.get", steps: [["done", s("value")]] },
+      { fn: "map#1.has", steps: [["done", ["b", false]]] },
+    ],
+  },
 ];

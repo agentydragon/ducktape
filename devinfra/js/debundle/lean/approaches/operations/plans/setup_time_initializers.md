@@ -29,6 +29,7 @@ Pivot checks already take host promises; `standard-globals` already covers `Math
 - Proof: `checkLinkedSchedules` → `checkRuns` → `checkMove` ([`LinkedPivotCertificate.lean`](../../../EsmSplit/CoreJS/LinkedPivotCertificate.lean)). A pivot needs `PivotLocal` (writes only region `id + 1`: `localPivotOk`, `checkedLocal?`) plus completion (`rowQuiet`, `checkedInit_noThrow`, `pureDecl_noThrow`, `completionChecked_sound`). `Expr.allocOnly` ([`Fragment.lean`](../../../EsmSplit/CoreJS/Fragment.lean)) has no `call`, `new` or `get`.
 - `Preserves` = `NormalEquivalent ∧ ThrowEquivalent` ([`ThrowEquivalent.lean`](../../../EsmSplit/CoreJS/ThrowEquivalent.lean)); `unknown` is unconstrained. A pivot ending `unknown` ahead of a crossed unit that throws loses that throw, so every pivot must complete normally in every admitted world.
 - Today every class below evaluates to world talk or `unknown`:
+  - `new X()` of other host values under `open-world-references`: world talk (`Told.host` with `construct`).
   - esbuild runtime chunks (`chunk-BLPUKQJE.js`: `__commonJS`, `__toESM`; `chunk-DIC2VAWC.js`: `__publicField`) are [stand-ins](../README.md#untouched-modules-as-opaque-stand-ins): their exports are opaque functions, every call is world talk.
   - `Object.*`, `navigator`, `toLocaleUpperCase`: `hostMember` reads the member from the world, and the call is world talk (`Told.host`) or a world step, with no purity premise. `Symbol.for(<string literal>)` is pure under `unreplaced-Symbol`.
 

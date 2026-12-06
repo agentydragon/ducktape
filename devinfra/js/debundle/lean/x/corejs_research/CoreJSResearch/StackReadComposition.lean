@@ -248,28 +248,4 @@ theorem ordinaryPrototypeLookalike :
       lookalikeObject.proto = some errorProto := by
   exact ⟨rfl, rfl⟩
 
-/-- Even the alias of the modeled realm intrinsic cannot yet produce an
-Error instance: construction is unknown, so there is no V1 provenance bridge. -/
-theorem aliasConstructionUnknown (fuel : Nat) :
-    evalExpr (fuel + 2) identityEnv (.new (.var "Alias") []) (identityState W) =
-      .unknown "host function %Error% is constructed" (identityState W) := by
-  have constructor : (identityState W).objAt errorConstructor = some errorConstructorObject := by
-    rfl
-  have unknown := StackReadBoundary.errorConstructionUnknown fuel (identityState W) constructor
-  change
-    (do
-          let callee ← readVar identityEnv "Alias"
-          constructTarget (fuel + 1) callee callee [])
-        (identityState W) =
-      _
-  simpa [bind, readVar, identityEnv, identityState, getState, State.cellAt, pure] using unknown
-
-/-- A same-named shadow constructor is not the intrinsic. Its unmodeled host
-body also remains unknown when actually constructed. -/
-theorem shadowConstructionUnknown (fuel : Nat) :
-    constructTarget (fuel + 1) (.obj shadowConstructor) (.obj shadowConstructor) []
-        (identityState W) =
-      .unknown "host function user Error is constructed" (identityState W) := by
-  rfl
-
 end CoreJS.StackReadComposition

@@ -121,7 +121,7 @@ def Replay.told (told : Told) (st : Replay) : Request × Replay :=
       Replay.next
         { st with
           talks := { toScript := script, regs := #[callee, this] ++ args.toArray } :: talks }
-  | .host fn this args _, talks =>
+  | .host fn this args construct, talks =>
     match st.hostScripts with
     | (expected, script) :: rest =>
       if expected == fn then
@@ -130,7 +130,7 @@ def Replay.told (told : Told) (st : Replay) : Request × Replay :=
             hostScripts := rest,
             talks := { toScript := script, regs := #[.host fn, this] ++ args.toArray } :: talks }
       else (.unknown s!"world: the model calls host function {fn}, Node called {expected}", st)
-    | [] => (.unknown s!"host function {fn} is called", st)
+    | [] => (.unknown (if construct then s!"host value {fn} is constructed" else s!"host function {fn} is called"), st)
   | .value v, c :: rest => Replay.next { st with talks := { c with regs := c.regs.push v } :: rest }
   | .keys keys, c :: rest =>
     match c.expectedKeys with
@@ -249,11 +249,14 @@ def recorded (j : Json) : Except String Recorded := do
       throw s!"the recorded call of {fn} has no ending"
   pure { fn, this, args, result }
 
-/-- A value in a script: a primitive as in a recording, or `["r", k]` for register `k`. -/
+/-- A value in a script: a primitive as in a recording, `["r", k]` for register `k`, or `["h", name]` for the host
+value `name` (an object of the world's own, such as one a host constructor made). -/
 def wval (j : Json) : Except String WVal :=
   match j.getArr? with
   | .ok #[.str "r", k] => do
     pure (.handle (← k.getNat?))
+  | .ok #[.str "h", .str name] =>
+    pure (.host name)
   | _ =>
     .prim <$> primitive j
 

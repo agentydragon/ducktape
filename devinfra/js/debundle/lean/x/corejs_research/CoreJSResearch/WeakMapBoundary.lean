@@ -1,34 +1,11 @@
 import EsmSplit.CoreJS.HostProfile
 import EsmSplit.CoreJS.Scope
 
-/-! Two limits on empty native WeakMap construction: without the
-`unreplaced-WeakMap` fact (`HostPromise.unreplacedCollection`) it ends unknown,
-and with it the object record cannot carry the native brand. Neither theorem
-adds an execution rule or assumes a pristine realm. -/
+/-! A limit on empty native WeakMap construction: with the `unreplaced-WeakMap`
+fact (`HostPromise.unreplacedCollection`) the object record cannot carry the
+native brand. It adds no execution rule and assumes no pristine realm. -/
 
 namespace CoreJS.WeakMapBoundary
-
-/-- An effect-free lookup of the `WeakMap` binding that returns anything but an
-intrinsic collection constructor gives no construct operation. At sufficient
-fuel the entire expression returns unknown with its input state, for every
-world satisfying the lookup. -/
-theorem stableRead_newEmpty {w : World} {identity : String}
-    (h : w.StableRead (.binding "WeakMap") (.identity identity))
-    (other : CollectionKind.ofIdentity? identity = none) (n : Nat) (env : Env) :
-    evalExpr (W := w) (n + 3) env (.new (.prim (.globalRef "WeakMap") []) []) =
-      unknown s!"host value {identity} is constructed" := by
-  have binding : (readHostRef (.binding "WeakMap") : M w Val) = pure (.host identity) := by
-    funext s
-    simp only [readHostRef, h]
-    rfl
-  change
-    (readHostRef (.binding "WeakMap") >>= fun ctor => constructTarget (n + 2) ctor ctor [] :
-        M w Val) =
-      _
-  rw [binding, M.pure_bind]
-  change constructHost identity (.host identity) [] = _
-  unfold constructHost
-  rw [other]
 
 /-- The represented fields of an otherwise empty noncallable object without a Promise slot.
 These describe both a new native weak map (`collectionObject .weakMap`) and an
