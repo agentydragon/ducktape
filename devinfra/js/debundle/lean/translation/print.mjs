@@ -74,13 +74,18 @@ export function callableText(node, source, identifiers, scanned) {
   return text + source.slice(at, node.end);
 }
 
-/** The source ranges of module-scope binding identifiers that `renames` (identity -> display) respells. */
+/** A top-level class declaration's inner binding of its own name, which its heritage and body resolve. */
+const classSelf = ({ scope }) =>
+  scope.type === "class" && scope.block.type === "ClassDeclaration" && scope.upper.type === "module";
+
+/** The source ranges of module-scope binding identifiers that `renames` (identity -> display) respells,
+ * with a top-level class declaration's references to itself (`ESTree.ClassSelf`). */
 export function renamedIdentifiers(source, renames) {
   if (Object.keys(renames).length === 0) return [];
   const parsed = parseModule(source, acorn.parse, eslintScope);
   const out = [];
-  for (const [id, { cls }] of resolveIdentifiers(parsed, () => true))
-    if (cls === "T" && Object.hasOwn(renames, id.name))
+  for (const [id, { cls, variable }] of resolveIdentifiers(parsed, () => true))
+    if ((cls === "T" || (variable && classSelf(variable))) && Object.hasOwn(renames, id.name))
       out.push({ start: id.start, end: id.end, raw: renames[id.name] });
   return out;
 }
