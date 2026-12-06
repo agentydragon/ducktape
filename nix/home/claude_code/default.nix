@@ -108,7 +108,10 @@ let
 
   # Shared skill files — generates home.file entries for ~/.claude/skills/
   mkSkills = import ../skills.nix sharedSkillsArgs;
-  skillFiles = mkSkills { prefix = ".claude"; };
+  skillFiles = mkSkills {
+    agent = "claude";
+    prefix = ".claude";
+  };
 
   # Parse "name@marketplace" plugin specs into { name, marketplace } attrsets
   parsedPlugins = map (

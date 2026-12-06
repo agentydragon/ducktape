@@ -11,7 +11,8 @@ under `release/skill-<name>/sha256-<hash>`.
 - **Local machines**: `flake.nix` fetches each Nix-enabled `skill-*` pin into one
   flat directory of `<name>/` subdirs (`skills-tar`); `nix/home/skills.nix` links it
   into each agent home (`~/.claude/skills/`, `~/.gemini/skills/`,
-  `~/.codex/skills/`, …).
+  `~/.codex/skills/`, …). Its `agentScopes` restricts a skill to some agents
+  (e.g. Claude-only orchestration skills); unlisted skills go to every agent.
 - **Claude Code Web**: the `devtools` profile's `ducktapePkgs.skills` assembles the
   same artifacts at `share/claude-hooks/skills/`; `devinfra/claude/web_setup.sh`
   symlinks each into `~/.claude/skills/`, preserving Anthropic's defaults.
