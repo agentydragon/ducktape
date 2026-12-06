@@ -12,6 +12,16 @@ package(
 )
 
 js_test(
+    name = "adjacent_exchange_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "adjacent_exchange_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "closure_test",
     data = [
         "fixtures/arrow_closure/entry.mjs",

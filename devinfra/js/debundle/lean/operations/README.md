@@ -1043,10 +1043,16 @@ before the group cannot reach their regions: the group then never stops, so a
 stop lies before or after it in both orders. Otherwise a rotated unit may stop,
 its local frame says nothing about a run that stops, and the move gets `endings`.
 
-A unit runs ahead of units it followed only when Lean proves it completes
-normally there ([`ReadyCompletion.lean`](../EsmSplit/CoreJS/ReadyCompletion.lean)).
-Otherwise an exception it throws would replace one from a crossed unit. So the
-checker refuses this move of unit 1 (`second`) into `worker.mjs`:
+For an allocating pivot Lean proves normal completion at the new position.
+An adjacent exchange can use either neighbor as that pivot. For example, a
+subclass can run ahead of an independent literal declaration when the checker
+proves the reverse move of the literal. The subclass still evaluates its
+heritage. The same rule covers an enum IIFE even when its assignment calls an
+inherited setter. [Completion proof](../EsmSplit/CoreJS/ReadyCompletion.lean)
+and [adjacent exchange tests](adjacent_exchange_test.mjs).
+
+If each unit can throw, reordering them can change which exception escapes.
+The checker refuses this move of unit 1 (`second`) into `worker.mjs`:
 
 ```js
 const first = first;
@@ -1057,8 +1063,8 @@ export const result = second;
 The original throws a `ReferenceError` naming `first`. Running `second` first
 would throw one naming `second`.
 
-Initializers outside the completion fragment keep their order when they would
-cross a unit, for example `!binding`, an object literal with duplicate keys, or
+Without a completing pivot on either side, initializers keep their order.
+Examples outside the completion fragment include `!binding`, an object literal with duplicate keys, or
 a class whose static field reads a binding.
 
 ## Reference run

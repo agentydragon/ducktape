@@ -120,8 +120,8 @@ for (const [name, declaration, between] of [
   ["a missing own property", "const variants = { large: { other: 'loud' } };", ""],
 ]) {
   test(`refuse a two-hop read with ${name}`, () => {
-    const source = `const setup = [1]; ${declaration} ${between} ${labels}`;
-    assert.equal(checkMove(source, [1, between ? 3 : 2], 1).status, "rejected");
+    const source = `${declaration} report("setup"); ${between} ${labels}`;
+    assert.equal(checkMove(source, [0, between ? 3 : 2], 1).status, "rejected");
   });
 }
 
@@ -138,6 +138,6 @@ test("refuse to move a two-hop read ahead of a call that mutates the child", () 
 });
 
 test("refuse an inherited property on the child", () => {
-  const source = `const setup = [1]; ${variants} const labels = ['plain', variants.large.toString]; export { labels };`;
-  assert.equal(checkMove(source, [1, 2], 1).status, "rejected");
+  const source = `${variants} report("setup"); const labels = ['plain', variants.large.toString]; export { labels };`;
+  assert.equal(checkMove(source, [0, 2], 1).status, "rejected");
 });

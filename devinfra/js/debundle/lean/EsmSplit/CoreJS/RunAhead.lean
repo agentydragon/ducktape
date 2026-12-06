@@ -1,9 +1,8 @@
 import EsmSplit.CoreJS.LinkedPivotReads
 import EsmSplit.CoreJS.PrefixProjection
 
-/-! Which units the linked pivot check has an arm for when they run ahead of
-units they followed in the source. A caller may refuse other units early: the
-check would refuse them as pivots (`not a local allocating declaration`). -/
+/-! Which units the linked move check can use as a pivot. An adjacent exchange
+can use either unit as its pivot. -/
 
 namespace CoreJS
 
