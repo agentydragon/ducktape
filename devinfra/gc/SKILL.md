@@ -138,8 +138,8 @@ consider worktree cleanup in the same run.
   `all --prune` removes an eligible worktree before pruning its branch. Before deleting
   the branch, cleanup rechecks worktree checkouts and requires the ref to still point
   to the inspected commit. It also removes the branch's local Git configuration.
-- `keep`: the default branch, a branch with an open PR, or a branch checked out in a
-  retained worktree.
+- `keep`: the default branch, branches with open PRs, branches checked out in
+  retained worktrees, and symbolic branch aliases with their targets.
 - `review`: a branch whose tip cannot be proven landed or whose PR status is unknown.
   Inspect the commits and PR before deciding its fate.
 

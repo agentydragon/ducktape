@@ -248,11 +248,12 @@ func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- gitEvent) {
 		}
 		events <- gitInventory{kind: gitBranches, total: len(branches)}
 	}
+	keptBranches := keptGitBranches(repo, branches)
 
 	var batches <-chan pullRequestBatch
 	var refs []string
 	if plan.lookup != nil && ctx.Err() == nil {
-		refs = gitLookupRefs(repo, trees, branches, plan.worktrees, use)
+		refs = gitLookupRefs(keptBranches, trees, branches, plan.worktrees, use)
 	}
 	if len(refs) != 0 {
 		results := make(chan pullRequestBatch)
@@ -273,16 +274,32 @@ func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- gitEvent) {
 		defer close(ancestryResults)
 		ancestryResults <- batchGitAncestry(ancestryCtx, repo, trees, branches, plan.worktrees)
 	}()
-	runGitPipeline(ctx, repo, plan.prune, trees, branches, ancestryResults, inspections, batches, events)
+	runGitPipeline(ctx, repo, plan.prune, trees, branches, keptBranches, ancestryResults, inspections, batches, events)
 	cancelAncestry()
 	// The optional walk can outlive the proofs that would use it.
 	for range ancestryResults {
 	}
 }
 
+func keptGitBranches(repo gitRepository, branches []gitBranch) map[string]string {
+	kept := make(map[string]string)
+	// Git lists the resolved branch for a worktree whose HEAD goes through an
+	// alias. Preserve the alias and its target so the checkout still has a HEAD.
+	for _, branch := range branches {
+		if branch.symbolicTarget != "" {
+			kept[branch.ref] = "symbolic branch alias"
+			if _, exists := kept[branch.symbolicTarget]; !exists {
+				kept[branch.symbolicTarget] = "target of a symbolic branch alias"
+			}
+		}
+	}
+	kept["refs/heads/"+repo.name()] = "default branch"
+	return kept
+}
+
 // Worktree refs come first because proving a checkout can free disk space.
-func gitLookupRefs(repo gitRepository, trees []gitWorktree, branches []gitBranch, scanWorktrees bool, use worktreeUse) []string {
-	protected := map[string]bool{"refs/heads/" + repo.name(): true}
+func gitLookupRefs(keptBranches map[string]string, trees []gitWorktree, branches []gitBranch, scanWorktrees bool, use worktreeUse) []string {
+	protected := map[string]bool{}
 	for i, tree := range trees {
 		if !scanWorktrees || i == 0 || tree.bare || use.blocks(tree) != "" {
 			protected[tree.ref] = true
@@ -304,7 +321,7 @@ func gitLookupRefs(repo gitRepository, trees []gitWorktree, branches []gitBranch
 		}
 	}
 	for _, branch := range branches {
-		if !protected[branch.ref] {
+		if !protected[branch.ref] && keptBranches[branch.ref] == "" {
 			add(branch.ref)
 		}
 	}
@@ -387,7 +404,7 @@ type gitRemovalResult struct {
 }
 
 func runGitPipeline(
-	ctx context.Context, repo gitRepository, prune bool, trees []gitWorktree, branches []gitBranch,
+	ctx context.Context, repo gitRepository, prune bool, trees []gitWorktree, branches []gitBranch, keptBranches map[string]string,
 	ancestryResults <-chan map[string]bool, inspections <-chan gitInspection, batches <-chan pullRequestBatch, events chan<- gitEvent,
 ) {
 	// The coordinator owns queue state and ref dependencies. The workers
@@ -447,8 +464,8 @@ func runGitPipeline(
 	for _, branch := range branches {
 		target := gitTarget{branch: branch}
 		switch {
-		case branch.ref == "refs/heads/"+repo.name():
-			events <- target.finding(keep, "default branch")
+		case keptBranches[branch.ref] != "":
+			events <- target.finding(keep, keptBranches[branch.ref])
 		case holders[branch.ref] != 0 && inspections == nil:
 			events <- target.finding(keep, "checked out in a retained worktree")
 		case holders[branch.ref] != 0:
