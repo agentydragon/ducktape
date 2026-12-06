@@ -71,7 +71,7 @@ private def updateOperatorLabel : UpdateOperator → String
   | .increment => "++"
   | .decrement => "--"
 
-private def isKeyword (name keyword : String) : Bool :=
+def isKeyword (name keyword : String) : Bool :=
   name == keyword || name.startsWith (keyword ++ "_")
 
 /-- The template parser permits these holes as bare `const` declarators. -/

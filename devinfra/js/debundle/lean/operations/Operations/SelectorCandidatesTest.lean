@@ -164,7 +164,7 @@ def main : IO Unit := do
       moduleSpec "c" { sourceMatches := #[bindingMatch "const result = consume(zeta, alpha);" "result"] }
     ]
   let sortedReferences ← onlyChunk sortedReferencesInput
-  check (sortedReferences.entities[2]!.entity.references.map (·.name) == #["alpha", "zeta"])
+  check (sortedReferences.entities[2]!.entity.references.map (·.name) == #["alpha", "consume", "zeta"])
     "template references should follow Rust's sorted free-name order"
 
   -- Top-level sequence enumeration must retain all claim sites so the later

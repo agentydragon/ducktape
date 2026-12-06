@@ -72,7 +72,7 @@ private def pushAll (into : Array Feature) (source : Array Feature) : Array Feat
   source.foldl pushUnique into
 
 private def isAnythingName (name : String) : Bool :=
-  name == "ANYTHING" || name.startsWith "ANYTHING_"
+  Selector.Project.isKeyword name "ANYTHING"
 
 private def topLevelKind : ESTree.ModuleItem → TopLevelKind
   | .import_ _ => .importDeclaration
@@ -203,7 +203,7 @@ private def isHoleStatement (kind : String) (children : Array Selector.Match.Sub
   if kind != "ExpressionStatement" then false
   else match child? children 0 with
     | some (.identifier .reference name) =>
-      name == "STMT" || name.startsWith "STMT_" || name == "ANYTHING" || name.startsWith "ANYTHING_"
+      Selector.Project.isKeyword name "STMT" || isAnythingName name
     | _ => false
 
 private def isObjectPropertyRun (children : Array Selector.Match.Subject) : Bool :=
