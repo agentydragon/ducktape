@@ -28,8 +28,7 @@ def astCensus (source : ESTree.Program) (profile : CoreJS.HostProfile) :
   for unit in units do
     let i := unit.ordinal
     if let some why := unit.concreteRefusal then
-      concreteRefusals :=
-        concreteRefusals.push (Lean.Json.mkObj [("unit", Lean.toJson i), ("reason", .str why)])
+      concreteRefusals := concreteRefusals.push (CoreJS.LinkedInputCensus.refusalJson i why)
     let (kind, isOpaque, structuralRefusal) ←
       match unit.statement with
       | .error why =>
@@ -57,7 +56,8 @@ def astCensus (source : ESTree.Program) (profile : CoreJS.HostProfile) :
       details.push
         (Lean.Json.mkObj
           [("unit", Lean.toJson i), ("kind", .str kind), ("opaque", Lean.toJson isOpaque),
-            ("concrete_refusal", Lean.toJson unit.concreteRefusal),
+            ("concrete_refusal",
+              Lean.toJson (unit.concreteRefusal.map CoreJS.LinkedBehavior.StructuralRefusal.reason)),
             ("structural_refusal", Lean.toJson structuralRefusal)])
   return Lean.Json.mkObj
       [("hostProfile", Lean.toJson profile.label), ("units", Lean.toJson units.size),
