@@ -1,3 +1,4 @@
+import Lean.Util.SCC
 import Operations.Graph
 import EsmSplit.Bundle
 import EsmSplit.ResolverExport
@@ -101,42 +102,13 @@ private def memberNames (unit : Json) : Except String (List (String × String)) 
 private def directory (file : String) : String :=
   String.join ((file.splitOn "/").dropLast.map (· ++ "/"))
 
-private structure Tarjan where
-  index : Array (Option Nat)
-  low : Array Nat
-  onStack : Array Bool
-  stack : List Nat := []
-  next : Nat := 0
-  out : Array (List Nat) := #[]
-
-private partial def Tarjan.visit (succ : Nat → List Nat) (v : Nat) : StateM Tarjan Unit := do
-  modify fun t => { t with index := t.index.set! v (some t.next), low := t.low.set! v t.next,
-                           onStack := t.onStack.set! v true, stack := v :: t.stack, next := t.next + 1 }
-  for w in succ v do
-    match (← get).index[w]! with
-    | none =>
-      Tarjan.visit succ w
-      modify fun t => { t with low := t.low.set! v (min t.low[v]! t.low[w]!) }
-    | some i => if (← get).onStack[w]! then modify fun t => { t with low := t.low.set! v (min t.low[v]! i) }
-  let t ← get
-  if t.low[v]! == (t.index[v]!).getD 0 then
-    let (scc, rest) := (t.stack.takeWhile (· != v) ++ [v], (t.stack.dropWhile (· != v)).drop 1)
-    set { t with stack := rest, onStack := scc.foldl (fun a w => a.set! w false) t.onStack,
-                 out := t.out.push scc.mergeSort }
-
 /-- The steps of owners `[0, n)` in `import_order`, where owner `k` reads `reads k`: the
 strongly connected components of the reads, so only owners in an import cycle move together.
 Each step follows the steps it reads (an owner read from a later position moves first and
 DFS evaluates it first); within one, owners keep `import_order`. -/
 def stepOrder (n : Nat) (reads : Nat → List Nat) : List (List Nat) :=
-  let reads := (Array.range n).map reads
-  let succ (k : Nat) := reads[k]!
-  let init : Tarjan := { index := .replicate n none, low := .replicate n 0, onStack := .replicate n false }
-  let visitAll : StateM Tarjan Unit := (List.range n).forM fun v => do
-    let t ← get
-    if t.index[v]!.isNone then Tarjan.visit succ v
-  let ((), t) := visitAll.run init
-  t.out.toList
+  let adjacency := (Array.range n).map reads
+  (Lean.SCC.scc (List.range n) fun k => adjacency[k]!).map List.mergeSort
 
 /-- An authored `imports:` entry as a graph module path. -/
 private def importPath (chunk file : String) (chunkModules : List (String × String)) (entry : Json) :
