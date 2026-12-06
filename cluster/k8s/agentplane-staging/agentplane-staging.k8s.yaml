@@ -2547,6 +2547,13 @@ spec:
         paths:
           - /proxy-golang-org-prod/**
         type: egress
+      - hosts:
+          - storage.googleapis.com
+        methods:
+          - GET
+        paths:
+          - /chrome-for-testing-public/*/linux64/chrome-headless-shell-linux64.zip
+        type: egress
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
