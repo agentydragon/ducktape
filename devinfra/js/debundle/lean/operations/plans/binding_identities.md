@@ -33,13 +33,13 @@ The two synthetic runtime witnesses in
 [`fixtures/binding_rename_witnesses/`](../fixtures/binding_rename_witnesses/)
 show concrete failures a new operation must prevent:
 
-- `eval_before.mjs` returns `7`; changing its parameter from `value` to
+- `eval_before.mjs.txt` returns `7`; changing its parameter from `value` to
   `amount` while leaving `eval("value")` intact throws `ReferenceError`.
   Current lowering refuses direct `eval` because it resolves names from source
   spellings. It must remain a refusal unless an operation proves the target
   callable cannot execute direct eval, or evaluates it through binding
   identities.
-- `reflection_before.mjs` and `reflection_after.mjs` show both a capture and
+- `reflection_before.mjs.txt` and `reflection_after.mjs.txt` show both a capture and
   source-text change. Renaming the outer `value` parameter to `other` captures
   the reference in `inner`'s `other` parameter (`7` becomes `4`). The rewrite
   also changes `make.toString()` and `inner.toString()`: the enclosing

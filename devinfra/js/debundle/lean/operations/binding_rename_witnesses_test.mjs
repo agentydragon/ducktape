@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
+import { copyFileSync, mkdtempSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 const fixtures = path.join(import.meta.dirname, "fixtures", "binding_rename_witnesses");
 
+// These programs are Node witness inputs, including direct eval and unreachable
+// reads used to expose TDZ messages. Materialize the source as modules for Node.
+const work = mkdtempSync(path.join(process.env.TEST_TMPDIR, "binding-rename-witnesses-"));
+
 async function load(name) {
-  return import(path.join(fixtures, name));
+  const module = path.join(work, name);
+  copyFileSync(path.join(fixtures, name + ".txt"), module);
+  return import(pathToFileURL(module));
 }
 
 test("direct eval resolves a renamed parameter by its source spelling", async () => {
