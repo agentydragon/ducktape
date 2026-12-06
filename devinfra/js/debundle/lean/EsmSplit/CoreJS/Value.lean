@@ -931,18 +931,47 @@ hands the object to the world as a handle, whose answers are the world's. -/
 def collectionObject (k : CollectionKind) : Obj :=
   { proto := some (collectionProto k), props := [] }
 
-/-- Construct the host value `name` as its own new target. `new X()` of an
-intrinsic collection constructor with no iterable reads only `%X%.prototype`,
-which is non-writable and non-configurable (ECMA-262 § 24.1.1.1), so it creates
-`collectionObject`. Every other host construct is `other`, the world's. -/
+/-- An Array constructor result. A numeric single argument sets the length
+without creating an indexed property; all other arguments create dense data
+properties. Keeping length separate avoids allocating billions of holes. -/
+def constructedArrayObject (length : Nat) (values : List Val) : Obj :=
+  { proto := some arrayProto, array := true,
+    props :=
+      (values.zipIdx.map fun (v, i) =>
+        (PropertyKey.str (toString i), Property.data v true true true)) ++
+        [(PropertyKey.str "length",
+            Property.data (.num (Float.ofNat length)) true false false)] }
+
+/-- `%Array%` as a function or as its own new target. The one-number form
+accepts exactly a uint32 length, including negative zero. -/
+def constructArray (args : List Val) : M W Val :=
+  match args with
+  | [.num n] =>
+    let length := (Num.truncInt n).toNat
+    if n == Float.ofNat length && length ≤ 4294967295 then
+      .obj <$> alloc (constructedArrayObject length [])
+    else
+      throwErr .range "invalid array length"
+  | _ =>
+    if args.length ≤ 4294967295 then
+      .obj <$> alloc (constructedArrayObject args.length args)
+    else
+      throwErr .range "invalid array length"
+
+/-- Construct the intrinsic Array or a supported collection as its own new
+target. `%Array%.prototype` and the collection constructors' `prototype`
+properties are fixed; a different new target goes to the world. -/
 def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
-  match CollectionKind.ofIdentity? name, newTarget, args with
-  | some k, .host target, [] =>
-    if target == name then do
-      let a ← alloc (collectionObject k)
-      pure (.obj a)
-    else other
-  | _, _, _ => other
+  if name == "intrinsic.Array" && newTarget == .host "intrinsic.Array" then
+    constructArray args
+  else
+    match CollectionKind.ofIdentity? name, newTarget, args with
+    | some k, .host target, [] =>
+      if target == name then do
+        let a ← alloc (collectionObject k)
+        pure (.obj a)
+      else other
+    | _, _, _ => other
 
 /-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
 made, a host value, or an engine error. -/
@@ -1032,6 +1061,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Symbol" then symbolCreate (args.headD .undef)
   else if name == "intrinsic.Symbol.for" then symbolFor (args.headD .undef)
   else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
+  else if name == "intrinsic.Array" then constructArray args
   else
     match worldArgs name this args with
     | none => unknown s!"host function {name} is called"
@@ -1044,6 +1074,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
 def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
   name == "%ThrowTypeError%" || name == "intrinsic.Symbol" ||
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
+    name == "intrinsic.Array" ||
     (worldArgs name this args).isSome
 
 def isCallable (s : State W) : Val → Bool
@@ -1310,16 +1341,16 @@ def arrayIndex? (key : String) : Option Nat := do
   else
     none
 
-/-- An existing index can be redefined in place. A new index must be
-exactly at a writable length; writes that create or fill holes and changes
-to the length property itself are outside this fragment. -/
+/-- An existing index can be redefined in place. A new index below length
+fills a hole without changing length. An append grows a writable length.
+Changing length itself and skipping past it remain outside this fragment. -/
 def arrayIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) := do
   let i ← k.string? >>= arrayIndex?
   let .data (.num n) writable false false ← o.props.lookup (.str "length") | none
   let len := (Num.truncInt n).toNat
   if n != Float.ofNat len || len > 4294967295 then
     none
-  else if i < len && (o.props.lookup k).isSome then
+  else if i < len then
     some none
   else if i == len && writable && (o.props.lookup k).isNone then
     some (some (len + 1))
@@ -1334,15 +1365,20 @@ def defineOwnProps (growth : Option Nat) (o : Obj) (k : PropertyKey) (p : Proper
   | some len => setOwn props (.str "length") (.data (.num (Float.ofNat len)) true false false)
   | none => props
 
-/-- Non-array definitions never update a length property. -/
+/-- Non-array definitions never update a length property. An array's existing
+length descriptor may be made non-writable without changing its value. -/
 def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
-  if o.array && !o.frozen && k.string?.isSome then arrayIndexWrite o k else some none
+  if o.array && !o.frozen && k == .str "length" then some none
+  else if o.array && !o.frozen && k.string?.isSome then arrayIndexWrite o k
+  else some none
 
 /-- `DefinePropertyOrThrow` on the object at `a`. -/
 def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit := do
   let original ← getObj a
   if original.frozen && (original.props.lookup k).isNone then
     throwErr .type "cannot add property to a frozen object"
+  else if original.array && k == .str "length" && d.value.isSome then
+    unknown "array length value is changed"
   else
     if (ownIndexWrite original k).isNone then
       unknown "a property is defined on an array"
