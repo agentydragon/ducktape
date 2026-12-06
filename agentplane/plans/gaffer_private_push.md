@@ -125,6 +125,29 @@ does not override a wider one. Any change to the shared policy must preserve the
 workflows in other repos and account for alternate REST, GraphQL, Git and Action paths. Test the
 actual clients and both allowed and refused requests before claiming the gate works.
 
+## Repository ownership option
+
+An organization could own the private repo instead of the personal account. Organization ownership
+is an option alongside the access models above, not a decision to transfer the repo. GitHub Free for
+organizations allows private repos and collaborator roles; GitHub Team adds private branch
+protection, required reviews, and code owners. As of 2026-12-05, Team is listed at $4 per user per
+month: the owner and shared bot as a private-repo collaborator would be about $8/month before tax
+and other usage. The organization's billing is separate from the personal plan. See
+[GitHub pricing](https://github.com/pricing) and [billable users](https://docs.github.com/en/billing/reference/github-license-users#organizations-on-github-team).
+
+Organization roles grant repo-level access, and a protected-branch rule can further restrict which
+people, teams, or Apps can push to `main`; other writers can still work on unprotected branches.
+For a private organization repo, GitHub documents this branch restriction for Team or Enterprise.
+Restricting who may push also affects who may merge PRs to that branch. See
+[GitHub branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/managing-a-branch-protection-rule).
+This is separate from a PR approval requirement, which can allow a writer to merge after review.
+The standard Write role still permits managing other people's PRs, so moving the repo alone does not
+enforce bot-authored-only PR updates.
+
+Before considering a transfer, inventory repo URLs, GitHub App installations, credentials, Flux,
+Terraform, Actions, webhooks, and other integrations; verify privacy, access, and protection at
+the destination. See [GitHub's transfer documentation](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository).
+
 ## Main branch merge policy
 
 The operator accepts either of these; the choice is open:
@@ -171,6 +194,7 @@ Independent PRs; 1 and 2 don't wait on each other.
 - Branch prefix: `agent/` proposed.
 - Whether to use the existing shared bot or a separate App, given all agents may have access.
 - Whether to enforce bot-authored-only PR updates now, and through which Action or service.
+- Whether the private repo should remain personally owned or move to an organization.
 - Which accepted `main` merge policy to use and which automation requires bypass.
 
 ## Acceptance for the dedicated-App candidate
