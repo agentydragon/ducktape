@@ -12,6 +12,12 @@ the send fails `PERMISSION_DENIED`; ask whoever grants your access.
 agentplane notifications send THEIR_SESSION_ID --body 'The change is ready for review.'
 ```
 
+Use this command to return a worker result to a parent Session. It appends an
+inbox entry under the sender's inbox grant. `session-dispatcher submit-input`
+and the `sessions/submit_input` Action queue a Session command and require
+access to the target Session under the caller's Identity. A cross-Identity
+inbox grant does not authorize those commands.
+
 `--body-file FILE` takes longer text, `-` from stdin. The command names your own Session from
 `AGENTPLANE_SESSION_ID` as `fromSession`; `--from-session` replaces it. Use the Session ID you were given; nothing lists other agents' Sessions. The service resolves the
 Session's current exact Sandbox target through its Dispatcher Session and pins the UID in the answer.
