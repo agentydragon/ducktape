@@ -59,8 +59,7 @@ private def next (t : Traversal) : Next :=
 /-- SameValueZero for primitives and canonical CoreJS object handles. Host and
 error values whose JavaScript identity is unknown keep the comparison partial. -/
 private def sameValueZero : WVal → WVal → Option Bool
-  | .prim (.num a), .prim (.num b) => some (a == b || (a.isNaN && b.isNaN))
-  | .prim a, .prim b => (strictEq a.val b.val).toOption
+  | .prim a, .prim b => some (a.sameValueZero b)
   | .handle a, .handle b => some (a == b)
   | .prim _, .handle _ | .handle _, .prim _ => some false
   | _, _ => none

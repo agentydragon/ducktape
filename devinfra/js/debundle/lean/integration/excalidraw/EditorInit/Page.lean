@@ -238,7 +238,8 @@ def page (origin : String) (deployment : Deployment) : World where
     else if ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
     else none
   hostObject := fun name =>
-    if ["window", "document", "root", "location", "navigator", "intrinsic.Object"].contains name then some { identity := name } else none
+    if ["window", "document", "root", "location", "navigator", "intrinsic.Object",
+        CollectionKind.set.identity].contains name then some { identity := name } else none
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root","navigator"].contains n || n.startsWith "object proxy " then some "object" else none
@@ -269,6 +270,12 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "intrinsic.Object.assign" _ (dst@(.handle _) :: sources) false => copySources dst s sources
     -- The deployment checks String.prototype has no own Symbol.split before entry.
     -- The evaluator stops on writes it cannot model to the opaque String.prototype.
+    | .host "%Set%" (.host "%Set%") args true =>
+      (.prim .constructPrimitiveSet [args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
+    | .host "Set.prototype.has" receiver args false =>
+      (.prim .setHas [receiver, args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
+    | .host "get Set.prototype.size" receiver _ false =>
+      (.prim .setSize [receiver], {s with pending := .forward :: s.pending})
     | .host "String.prototype.split" receiver args false =>
       (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)],
         {s with pending := .forward :: s.pending})

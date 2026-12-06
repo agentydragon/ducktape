@@ -37,10 +37,11 @@ private theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R
     | exact reachFrame_pure r R cells A () trivial
     | exact reachFrame_unknown r R cells A _ _
 
-theorem reachFrame_readNumericArray {r R cells A} (away : Away r R A)
-    (root : A (.obj arrayIteratorProto)) (v : Val) (safe : SafeVal A v) :
-    ReachFrame G r R cells A (fun _ => True) (readNumericArray v : M W (List Float)) := by
-  cases v <;> simp only [readNumericArray] <;>
+theorem reachFrame_readDenseArray {r R cells A α} (away : Away r R A)
+    (root : A (.obj arrayIteratorProto)) (convert : Val → Option α) (bound : Nat)
+    (why : String) (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (fun _ => True) (readDenseArray convert bound why v : M W (List α)) := by
+  cases v <;> simp only [readDenseArray] <;>
     try exact reachFrame_unknown r R cells A _ _
   case obj address =>
     have ha := safeVal_obj.1 safe
@@ -50,6 +51,11 @@ theorem reachFrame_readNumericArray {r R cells A} (away : Away r R A)
     | exact reachFrame_unknown r R cells A _ _
     | exact (reachFrame_checkArrayIteratorNext away root).bind fun _ _ =>
         (reachFrame_getObj away ha).bind fun _ _ => reachFrame_lift _ (fun _ _ => trivial)
+
+theorem reachFrame_readNumericArray {r R cells A} (away : Away r R A)
+    (root : A (.obj arrayIteratorProto)) (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (fun _ => True) (readNumericArray v : M W (List Float)) :=
+  reachFrame_readDenseArray away root _ _ _ v safe
 
 theorem getIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))

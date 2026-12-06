@@ -185,6 +185,9 @@ inductive Prim where
   /-- Split a primitive string with a string separator. The host establishes
   that the intrinsic String.prototype has no own Symbol.split. -/
   | stringSplit
+  | constructPrimitiveSet
+  | setHas
+  | setSize
   | checkArrayFrom
   | templateIterable
   | forInKeys

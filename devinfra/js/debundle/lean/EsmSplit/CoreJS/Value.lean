@@ -191,6 +191,15 @@ theorem ofIdentity?_identity (k : CollectionKind) : ofIdentity? k.identity = som
 
 end CollectionKind
 
+/-- A primitive value: what the program and the host hand each other. -/
+inductive Primitive where
+  | undef
+  | null
+  | bool (b : Bool)
+  | num (n : Float)
+  | str (s : JSString)
+  deriving DecidableEq
+
 structure Obj where
   proto : Option Addr
   props : List (PropertyKey × Property)
@@ -201,6 +210,8 @@ structure Obj where
   frozen : Bool := false
   /-- Internal Promise state, independent of ordinary properties. -/
   promise : Option PromiseSlot := none
+  /-- Present only on Sets. These entries contain no references to the heap. -/
+  setData : Option (List Primitive) := none
   /-- Once enumerated, record changes to the prototype, own keys or their enumerability. -/
   forInRevision : Option Nat := none
   /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
@@ -234,14 +245,6 @@ structure Binding where
   value : Option Val
   mutable : Bool
   deriving DecidableEq
-
-/-- A primitive value: what the program and the host hand each other. -/
-inductive Primitive where
-  | undef
-  | null
-  | bool (b : Bool)
-  | num (n : Float)
-  | str (s : JSString)
 
 def Primitive.val : Primitive → Val
   | .undef => .undef
@@ -969,14 +972,10 @@ def fromWorld (s : State W) : HostResult → Res W Val
   | .error kind msg => .throw (.error kind msg) s
   | .unknown why => .unknown why s
 
-/-- The object `new X()` creates for the intrinsic collection constructor `%X%`
-with no arguments: empty, with the intrinsic prototype. Its internal slot is
-not represented. That is sound only because every operation that could tell it
-from an ordinary object with the same prototype (the collection methods, brand
-checks such as `Object.prototype.toString`) is a host call that ends unknown or
-hands the object to the world as a handle, whose answers are the world's. -/
+/-- The empty intrinsic collection has no own properties. A Set carries its
+entries in a private slot. The other collection brands remain opaque. -/
 def collectionObject (k : CollectionKind) : Obj :=
-  { proto := some (collectionProto k), props := [] }
+  { proto := some (collectionProto k), props := [], setData := if k == .set then some [] else none }
 
 /-- An Array constructor result. A numeric single argument sets the length
 without creating an indexed property; all other arguments create dense data
@@ -1176,6 +1175,11 @@ def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := f
   | .obj a, .obj b => pure (a == b)
   | _, _ => pure false
 
+/-- SameValueZero on primitives whose values are represented directly. -/
+def Primitive.sameValueZero : Primitive → Primitive → Bool
+  | .num a, .num b => a == b || (a.isNaN && b.isNaN)
+  | a, b => (strictEq a.val b.val).toOption.getD false
+
 /-- `SameValue`: as `===`, but a NaN is itself and the two zeros differ. -/
 def sameValue : Val → Val → Except Abort Bool
   | .num a, .num b =>
@@ -1334,6 +1338,39 @@ def State.objectCount (s : State W) : Nat :=
 def lookupProp (a : Addr) (k : PropertyKey) : M W (Option Property) := do
   let s ← getState
   pure (findProp s s.objectCount a k)
+
+def checkArrayIteratorNext : M W Unit := do
+  let proto ← getObj arrayIteratorProto
+  match proto.props.lookup (.str "next") with
+  | some (.data (.host "ArrayIterator.prototype.next") ..) =>
+    pure ()
+  | _ =>
+    unknown "array iterator next differs from the modeled intrinsic"
+
+/-- Read a dense array as its intrinsic iterator would. Reject holes,
+accessors, and values outside the caller's supported domain. -/
+def denseArrayElements (convert : Val → Option α) (bound : Nat) (why : String)
+    (o : Obj) : Except Abort (List α) := do
+  let reason := Abort.unknown why
+  unless o.array do throw reason
+  let some (.data (.num size) ..) := o.props.lookup (.str "length") | throw reason
+  let length := size.toUInt64.toNat
+  unless size == Float.ofNat length && length ≤ bound do throw reason
+  (List.range length).mapM fun i =>
+    match o.props.lookup (.str (toString i)) with
+    | some (.data value ..) => do
+      let some item := convert value | throw reason
+      pure item
+    | _ => throw reason
+
+def readDenseArray (convert : Val → Option α) (bound : Nat) (why : String)
+    (v : Val) : M W (List α) := do
+  let .obj address := v | unknown "expected a modeled Array"
+  let iterator ← lookupProp address (.wellKnownSymbol .iterator)
+  unless iterator matches some (.data (.host "Array.prototype.values") ..) do
+    unknown "expected the intrinsic Array iterator"
+  checkArrayIteratorNext
+  lift (denseArrayElements convert bound why (← getObj address))
 
 /-- Preserve symbol identities. Other supported keys use `ToString`. -/
 def toKey (k : Val) : M W PropertyKey :=
@@ -2083,6 +2120,41 @@ def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
       call method separator [receiver, limit]
   | _, _ => unknown "String.prototype.split requires primitive string receiver and separator"
 
+/-- The intrinsic Set constructor for its own new target. With an iterable
+it reads `add` first, then snapshots the ordinary dense Array iterator only
+when each insertion uses the native implementation. -/
+def constructPrimitiveSet (iterable : Val) : M W Val := do
+  let entries ← if isNullish iterable then pure [] else do
+    let prototype ← getObj (collectionProto .set)
+    unless prototype.props.lookup (.str "add") matches some (.data (.host "Set.prototype.add") ..) do
+      unknown "Set constructor requires the intrinsic Set.prototype.add"
+    let values ← readDenseArray Val.primitive? 4096 "Set requires a small dense array of primitive data" iterable
+    let reversed := values.foldl (init := []) fun (entries : List Primitive) value =>
+      if entries.any (·.sameValueZero value) then entries
+      else
+        let key := match value with
+          | .num n => .num (if n == 0 then 0 else n)
+          | _ => value
+        key :: entries
+    pure reversed.reverse
+  .obj <$> alloc { collectionObject .set with setData := some entries }
+
+def readPrimitiveSet : Val → M W (List Primitive)
+  | .obj address => do
+    let some entries := (← getObj address).setData | throwErr .type "incompatible Set receiver"
+    pure entries
+  | .host name => unknown s!"cannot determine the Set brand of host value {name}"
+  | _ => throwErr .type "incompatible Set receiver"
+
+def setHas (receiver value : Val) : M W Val := do
+  let entries ← readPrimitiveSet receiver
+  let some key := value.primitive? | unknown "Set.has requires a represented primitive key"
+  pure (.bool (entries.any (·.sameValueZero key)))
+
+def setSize (receiver : Val) : M W Val := do
+  let entries ← readPrimitiveSet receiver
+  pure (.num (Float.ofNat entries.length))
+
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
@@ -2148,6 +2220,9 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
   | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
+  | .constructPrimitiveSet => constructPrimitiveSet (arg 0)
+  | .setHas => setHas (arg 0) (arg 1)
+  | .setSize => setSize (arg 0)
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
     let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }

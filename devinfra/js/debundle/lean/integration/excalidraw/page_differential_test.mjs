@@ -146,6 +146,59 @@ const apply = run(
 );
 assertNormalObservations(apply, ["L01:AB"]);
 
+const sets = run(
+  "primitive-sets",
+  `
+  const input = ["iframe", "embeddable", "image"];
+  const editor = new Set(input);
+  input[0] = "changed";
+  const mixed = new Set([NaN, NaN, -0, 0, false, "0", undefined, null]);
+  const empty = new Set();
+  const proto = Object.getPrototypeOf(empty);
+  if (editor !== empty && Object.getPrototypeOf(editor) === proto && proto.constructor === Set &&
+      editor.size === 3 && editor.has("iframe") && editor.has("image") && !editor.has("changed")) {
+    window.addEventListener("editor set", () => {});
+  }
+  if (mixed.size === 6 && mixed.has(NaN) && mixed.has(-0) && mixed.has(+0) &&
+      mixed.has(false) && mixed.has("0") && mixed.has(null) && mixed.has(undefined)) {
+    window.addEventListener("same value zero", () => {});
+  }
+  try { proto.has.call(Object.create(proto), "image"); }
+  catch { window.addEventListener("set brand", () => {}); }
+  proto.add = () => { throw "empty constructor read add"; };
+  if (empty.size === 0 && new Set(null).size === 0 && new Set(undefined).size === 0) {
+    window.addEventListener("empty set", () => {});
+  }
+`
+);
+assertNormalObservations(sets, ["editor set", "same value zero", "set brand", "empty set"]);
+
+const replacedSetAdd = run(
+  "replaced-set-add",
+  `
+  let observed = "";
+  Object.getPrototypeOf(new Set()).add = function (value) { observed += value; };
+  const set = new Set(["a", "b"]);
+  window.addEventListener(observed + ":" + set.size, () => {});
+`
+);
+assert.deepEqual(replacedSetAdd.native, [{ target: "window", type: "ab:0" }]);
+assert.equal(replacedSetAdd.modeled.end, "unknown", JSON.stringify(replacedSetAdd.modeled));
+assert.match(replacedSetAdd.modeled.reason, /intrinsic Set\.prototype\.add/);
+
+const customSetIterator = run(
+  "custom-set-iterator",
+  `
+  const input = ["ignored"];
+  input[Symbol.iterator] = () => ({ next: () => ({ done: true }) });
+  const set = new Set(input);
+  window.addEventListener("empty:" + set.size, () => {});
+`
+);
+assert.deepEqual(customSetIterator.native, [{ target: "window", type: "empty:0" }]);
+assert.equal(customSetIterator.modeled.end, "unknown", JSON.stringify(customSetIterator.modeled));
+assert.match(customSetIterator.modeled.reason, /intrinsic Array iterator/);
+
 const alias = run(
   "aliased",
   `
