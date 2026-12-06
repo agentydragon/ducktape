@@ -63,6 +63,11 @@ the fingerprint, assignment and its own execution and emission semantics.
 This path does not build a dependency graph, apply vendor swaps, compute
 residual groups, schedule the modules, emit JavaScript, or run the Rust gate.
 
+The selector census records source-unit kinds and declarations. Placement
+resolution collects binding references only for chunks with newly proposed
+owners or a requested spec-gap report. Both use the same source-unit
+ordinals.
+
 ## Placement-only resolution
 
 `Chunk::resolve_placement` is a separate resolver scope for a new ownership

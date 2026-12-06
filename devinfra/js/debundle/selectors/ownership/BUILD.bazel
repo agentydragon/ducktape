@@ -13,6 +13,7 @@ rust_library(
         "//devinfra/js/debundle/resolver:source_layout",
         "//devinfra/js/debundle/resolver:spec_resolution",
         "//devinfra/js/debundle/selectors/resolution:selector_outcome",
+        "//devinfra/js/debundle/selectors/resolution:source_unit_census",
         "//devinfra/js/debundle/selectors/resolution/selector_resolve",
         "//devinfra/js/debundle/source:binding_targets",
         "//devinfra/js/debundle/source:js_ast",

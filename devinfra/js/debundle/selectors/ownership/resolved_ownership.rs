@@ -5,6 +5,7 @@ use super::chunk_preparation::solve_selectors;
 use anyhow::{Context, Result, ensure};
 use selector_outcome::SelectorOutcome;
 use source_identity::SourceUnitOrdinal;
+use source_unit_census::collect_source_unit_references;
 use spec::{ModulePath, PlacementSpec};
 use std::collections::{BTreeMap, BTreeSet};
 use swc_ecma_ast::{ModuleDecl, ModuleItem};
@@ -30,8 +31,8 @@ pub struct UnitReferences {
 pub struct CanonicalOwnership {
     pub unit_count: usize,
     pub claims: Vec<OwnershipClaim>,
-    /// One entry per source unit, in ordinal order.
-    pub references: Vec<UnitReferences>,
+    /// For requested chunks, one entry per source unit in ordinal order.
+    pub references: Option<Vec<UnitReferences>>,
 }
 
 /// Solve before selecting any owners: other modules and chunks are anchors.
@@ -40,6 +41,7 @@ pub struct CanonicalOwnership {
 pub fn resolve_ownership(
     inputs: Vec<FrontendChunkInput<'_>>,
     spec: &PlacementSpec,
+    reference_chunks: &BTreeSet<&str>,
     outcomes: &mut Vec<SelectorOutcome>,
 ) -> Result<BTreeMap<String, CanonicalOwnership>> {
     let solved = solve_selectors(
@@ -98,13 +100,7 @@ pub fn resolve_ownership(
         let mut canonical = CanonicalOwnership {
             unit_count: facts.len(),
             claims: Vec::new(),
-            references: facts
-                .iter()
-                .map(|unit| UnitReferences {
-                    declared: unit.declared.iter().map(|id| id.0.to_string()).collect(),
-                    referenced: unit.referenced.iter().map(|id| id.0.to_string()).collect(),
-                })
-                .collect(),
+            references: None,
         };
         let mut module_paths = BTreeSet::new();
         for (r, request) in chunk.explicit_requests.iter().enumerate() {
@@ -175,6 +171,19 @@ pub fn resolve_ownership(
                 );
                 record(units[0], ClaimSelector::Anonymous(i))?;
             }
+        }
+        if reference_chunks.contains(chunk.chunk_id.as_str()) {
+            let references = collect_source_unit_references(&chunk.runtime_ast.module.body, facts);
+            canonical.references = Some(
+                facts
+                    .iter()
+                    .zip(references)
+                    .map(|(unit, referenced)| UnitReferences {
+                        declared: unit.declared.iter().map(|id| id.0.to_string()).collect(),
+                        referenced: referenced.into_iter().map(|id| id.0.to_string()).collect(),
+                    })
+                    .collect(),
+            );
         }
         result.insert(chunk.chunk_id, canonical);
     }
