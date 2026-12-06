@@ -222,6 +222,50 @@ async def test_reported_rollout_overview(reported_rollout: VisualPage) -> None:
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])
+async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.build(Scene.AUTOSUSPEND_COUNTDOWN)
+    await app.mount_thread(IDLE_THREAD)
+    page = view.page
+    composer = page.get_by_role("textbox", name="Message", exact=True)
+    drafts = page.get_by_role("button", name=re.compile(r"^Drafts"))
+    await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
+    await composer.fill("Compare the rollout plans, including a restart mid-deploy.")
+    await expect(drafts).to_contain_text("(1)")
+    await drafts.click()
+    await page.get_by_role("menuitem", name="+ New draft").click()
+    await composer.fill("Check the staging logs before we merge.")
+    await expect(drafts).to_contain_text("(2)")
+    await view.capture("composer")
+
+    await drafts.click()
+    await expect(page.get_by_role("menuitem", name=re.compile("Check the staging logs.*Open here"))).to_be_visible()
+    await view.capture("picker")
+    await page.get_by_role("menuitem", name=re.compile("Compare the rollout")).click()
+    await expect(composer).to_have_value("Compare the rollout plans, including a restart mid-deploy.")
+
+    await page.context.set_offline(True)
+    try:
+        await composer.fill("Preserve this offline edit to the rollout draft.")
+        await expect(page.get_by_text("Draft sync unavailable", exact=False)).to_be_visible()
+        await view.capture("offline")
+        await composer.fill("")
+        await expect(page.get_by_text("Draft discarded", exact=True)).to_be_visible()
+        await expect(drafts).to_contain_text("(1)")
+        await view.capture("discarded")
+        await page.get_by_role("button", name="Undo", exact=True).click()
+        await expect(composer).to_have_value("Preserve this offline edit to the rollout draft.")
+    finally:
+        await page.context.set_offline(False)
+
+    await expect(page.get_by_text("Draft sync unavailable", exact=False)).to_have_count(0)
+    await app.mount_thread(RUNNING_THREAD)
+    await expect(composer).to_have_value("")
+    await app.mount_thread(IDLE_THREAD)
+    await expect(composer).to_have_value("Preserve this offline edit to the rollout draft.")
+    await expect(drafts).to_contain_text("(2)")
+
+
+@pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])
 async def test_composer_autosuspend_countdown(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.AUTOSUSPEND_COUNTDOWN)
     await app.mount_thread(IDLE_THREAD)

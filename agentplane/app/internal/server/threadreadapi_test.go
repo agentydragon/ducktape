@@ -29,6 +29,7 @@ import (
 
 type threadReadStoreFake struct {
 	threadhttp.NoticeStore
+	threadhttp.DraftStore
 	rows []threads.Thread
 }
 

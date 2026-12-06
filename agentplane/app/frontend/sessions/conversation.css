@@ -329,3 +329,37 @@
 .agentplane-control-command-bubble:has(> .transcript-inspection-toggle) {
   padding-right: 2.25rem;
 }
+
+.agentplane-drafts-mobile {
+  display: none;
+}
+
+.agentplane-drafts-desktop {
+  flex-shrink: 0;
+  margin-right: auto;
+}
+
+@media (max-width: 760px) {
+  .agentplane-drafts-mobile {
+    display: inline-flex;
+    align-self: flex-start;
+  }
+
+  .agentplane-drafts-desktop {
+    display: none;
+  }
+}
+
+.agentplane-drafts-dropdown {
+  max-width: calc(100vw - 24px);
+  max-height: min(45vh, 24rem);
+  overflow-y: auto;
+}
+
+.agentplane-drafts-dropdown .mantine-Menu-itemLabel {
+  min-width: 0;
+}
+
+.agentplane-draft-item-state {
+  white-space: nowrap;
+}

@@ -1320,6 +1320,36 @@ function pendingActions(): ActionRequest[] {
 
 // Only what a page still asks for: the sandboxes, their bindings and their threads arrive on the
 // live streams above.
+const visualDrafts = new Map<string, Map<string, { revisionId: string; text: string; updatedAt: string }>>();
+const visualDraftAccount = "visual-draft-account";
+routes.push(
+  [
+    "GET",
+    /^\/upstream\/app\/v1\/threads\/([^/]+)\/drafts$/,
+    (match) => {
+      if (!navigator.onLine) throw new TypeError("Offline");
+      return { accountKey: visualDraftAccount, drafts: [...(visualDrafts.get(match[1])?.values() ?? [])] };
+    },
+  ],
+  [
+    "POST",
+    /^\/upstream\/app\/v1\/threads\/([^/]+)\/drafts$/,
+    (match, _query, _signal, body) => {
+      if (!navigator.onLine) throw new TypeError("Offline");
+      const { revisionId, baseRevisionId, text } = JSON.parse(body ?? "{}") as {
+        revisionId: string;
+        baseRevisionId: string;
+        text: string;
+      };
+      const drafts = visualDrafts.get(match[1]) ?? new Map();
+      const separated = !!baseRevisionId && !drafts.delete(baseRevisionId);
+      if (text) drafts.set(revisionId, { revisionId, text, updatedAt: new Date().toISOString() });
+      visualDrafts.set(match[1], drafts);
+      return { separated };
+    },
+  ]
+);
+
 routes.push(
   [
     "GET",

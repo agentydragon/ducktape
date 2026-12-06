@@ -77,6 +77,14 @@ service AppService {
     option (google.api.http) = {get: "/v1/threads/{thread_id}/notice-acknowledgements"};
   }
 
+  // Private composer drafts for the authenticated operator.
+  rpc ListThreadDrafts(ThreadMetadataTarget) returns (ThreadDrafts) {
+    option (google.api.http) = {get: "/v1/threads/{thread_id}/drafts"};
+  }
+  rpc WriteThreadDraft(WriteThreadDraftRequest) returns (WriteThreadDraftResponse) {
+    option (google.api.http) = {post: "/v1/threads/{thread_id}/drafts" body: "*"};
+  }
+
   // List App-owned titles and archived state by metadata creation time, newest first.
   // Session membership and Environment placement come from Dispatcher, not this list.
   rpc ListThreadMetadata(ListThreadMetadataRequest) returns (ListThreadMetadataResponse) {
@@ -312,4 +320,32 @@ message CreateSessionRequest {
 
 message CreateSessionResponse {
   agentplane.runner_gateway.dispatcher.Session session = 1;
+}
+
+// A draft is a visible revision. Editing it replaces that revision; two edits from the same
+// revision leave two visible successors. A tab opening a draft pins the revision it saw.
+message ThreadDraft {
+  string revision_id = 1;
+  string text = 2;
+  google.protobuf.Timestamp updated_at = 3;
+}
+
+message ThreadDrafts {
+  repeated ThreadDraft drafts = 1;
+  // Stable browser storage namespace, scoped to the authenticated operator.
+  string account_key = 2;
+}
+
+message WriteThreadDraftRequest {
+  string thread_id = 1;
+  // Compare with the current authenticated operator before applying queued offline work.
+  string account_key = 2;
+  string base_revision_id = 3;
+  // An empty text retires only base_revision_id. Nonempty text creates revision_id exactly once.
+  string revision_id = 4;
+  string text = 5;
+}
+
+message WriteThreadDraftResponse {
+  bool separated = 1;
 }

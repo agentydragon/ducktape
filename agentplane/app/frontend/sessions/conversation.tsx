@@ -61,7 +61,7 @@ import { NotificationStatus } from "../notifications/notification_status";
 import { DeliveryHistoryFallback } from "./command_delivery_history";
 import { TopbarActions } from "../shell/topbar";
 
-import { ThreadComposer } from "./composer";
+import { DraftOnlyComposer, ThreadComposer, type ThreadComposerProps } from "./composer";
 import { VirtualizedHistory } from "./virtualized_history";
 
 /** The app's event-derived hint, not a measured provider send or cache hit. */
@@ -209,6 +209,7 @@ function AutosuspendHint({
 }
 
 interface ConversationBodyProps {
+  drafts: ThreadComposerProps["drafts"];
   threadId: string;
   entities: ThreadEntity[];
   thread: ThreadView;
@@ -227,6 +228,7 @@ interface ConversationBodyProps {
 
 function ConversationBody({
   threadId,
+  drafts,
   entities,
   thread,
   history,
@@ -521,6 +523,7 @@ function ConversationBody({
           </Text>
         )}
         <ThreadComposer
+          drafts={drafts}
           canSend={canSend}
           running={running}
           activeTurn={activeTurn}
@@ -529,6 +532,21 @@ function ConversationBody({
           onResumeSandbox={onResumeSandbox}
           onSubmit={commands.submitInput}
           onInterrupt={commands.interruptTurn}
+          activity={
+            <Stack className="agentplane-composer-activity" align="flex-end" gap={0}>
+              <AutosuspendHint
+                threadId={threadId}
+                hint={sandboxAutosuspend}
+                className="agentplane-composer-autosuspend"
+              />
+              <ModelActivityHint
+                at={lastModelActivityAt}
+                age={activityAge}
+                idleSince={confirmedIdle ? idleSince : null}
+                className="agentplane-composer-model-activity"
+              />
+            </Stack>
+          }
         >
           <Group className="agentplane-composer-settings" gap="xs" wrap="nowrap">
             <Select
@@ -640,19 +658,6 @@ function ConversationBody({
               </Menu.Dropdown>
             </Menu>
           </TopbarActions>
-          <Stack className="agentplane-composer-activity" align="flex-end" gap={0}>
-            <AutosuspendHint
-              threadId={threadId}
-              hint={sandboxAutosuspend}
-              className="agentplane-composer-autosuspend"
-            />
-            <ModelActivityHint
-              at={lastModelActivityAt}
-              age={activityAge}
-              idleSince={confirmedIdle ? idleSince : null}
-              className="agentplane-composer-model-activity"
-            />
-          </Stack>
         </ThreadComposer>
       </Stack>
     </RetainedDisclosureProvider>
@@ -660,6 +665,7 @@ function ConversationBody({
 }
 
 export interface ThreadConversationProps {
+  drafts: ThreadComposerProps["drafts"];
   threadId: string;
   thread: ThreadView;
   available: boolean;
@@ -676,6 +682,7 @@ export interface ThreadConversationProps {
 
 export function ThreadConversation({
   threadId,
+  drafts,
   thread,
   available,
   canQueueCommands,
@@ -701,6 +708,7 @@ export function ThreadConversation({
           items={inlineDispatches(delivery)}
           onOpenDeliveryHistory={onOpenDeliveryHistory}
         />
+        <DraftOnlyComposer drafts={drafts} />
       </>
     );
   }
@@ -715,6 +723,7 @@ export function ThreadConversation({
       )}
       <ConversationBody
         threadId={threadId}
+        drafts={drafts}
         entities={shown.rows}
         thread={thread}
         history={shown}
