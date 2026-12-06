@@ -17,7 +17,10 @@ private def mkInput (chunk js : String) (modules : Array ModuleSpec) : IO ChunkP
   return { chunk, modules, program := ← parseProgram js }
 
 private def bindingMatch (source localName : String) : SourceMatch :=
-  { matchSource := source, bindings := #[.local localName] }
+  { matchSource := source, kind := .bindings ⟨.local localName, #[]⟩ }
+
+private def claimMatch (source : String) (exact := false) : SourceMatch :=
+  { matchSource := source, kind := .claimStatement exact none none }
 
 private def onlyChunk (input : ChunkProgram) (useIndex := true) : IO ChunkCandidates := do
   let chunks ← IO.ofExcept (generate #[input] 100000 useIndex)
@@ -73,7 +76,7 @@ def main : IO Unit := do
     #[moduleSpec "grouped-free" {
       sourceMatches := #[{
         matchSource := "var selected = (fontSize, lineHeight) => getLineHeightInPx(fontSize, lineHeight) + EXPR * 2;"
-        bindings := #[.local "selected", .local "getLineHeightInPx"]
+        kind := .bindings ⟨.local "selected", #[.local "getLineHeightInPx"]⟩
       }]
     }]
   let groupedFreeChunk ← onlyChunk groupedFreeInput
@@ -87,7 +90,7 @@ def main : IO Unit := do
   -- columns through candidate projection.
   let grouped : SourceMatch := {
     matchSource := "const left = 1; const right = left;"
-    bindings := #[.local "left", .local "right"]
+    kind := .bindings ⟨.local "left", #[.local "right"]⟩
   }
   let groupedInput ← mkInput "main" "const first = 1; const second = first;" #[moduleSpec "group" {
     sourceMatches := #[grouped]
@@ -102,28 +105,6 @@ def main : IO Unit := do
   check (groupedCandidate.entity.rows.size == 1) "grouped selector should have one shared row"
   check (groupedCandidate.entity.rows[0]!.places.map (·.binding) == #[some "first", some "second"])
     "grouped targets should map in authored order"
-
-  -- Exact-mode target locals do not enter Alpha's frame map. They still pin
-  -- by their literal name after declaration membership is verified. This
-  -- typed input exercises the matcher boundary; the YAML reader separately
-  -- rejects `exact` on a binding-bearing source match.
-  let exactMatch : SourceMatch := {
-    matchSource := "const selected = 1;"
-    bindings := #[.local "selected"]
-    exact := true
-  }
-  let exactInput ← mkInput "main" "const selected = 1;" #[moduleSpec "exact" {
-    sourceMatches := #[exactMatch]
-  }]
-  let exactChunk ← onlyChunk exactInput
-  check (exactChunk.entities[0]!.entity.rows[0]!.places[0]!.binding == some "selected")
-    "exact-mode target should resolve its literal declared name"
-  let exactMissInput ← mkInput "main" "const renamed = 1;" #[moduleSpec "exact" {
-    sourceMatches := #[exactMatch]
-  }]
-  let exactMissChunk ← onlyChunk exactMissInput
-  check exactMissChunk.entities[0]!.entity.rows.isEmpty
-    "exact-mode selector should not alpha-match a renamed declaration"
 
   -- Regex selectors use search semantics: the required pattern may occur in
   -- the middle of a decoded string. The index must retain all string-literal
@@ -144,7 +125,7 @@ def main : IO Unit := do
   let sourceModule : Module := {
     sourceMatches := #[{
       matchSource := "const value = 1;"
-      bindings := #[.detailed "value" (some "selected")]
+      kind := .bindings ⟨.detailed "value" (some "selected"), #[]⟩
     }]
   }
   let consumerModule : Module := {
@@ -179,7 +160,7 @@ def main : IO Unit := do
 
   -- Top-level sequence enumeration must retain all claim sites so the later
   -- ambiguity decision sees both units.
-  let claim : SourceMatch := { matchSource := "initialize();", claimStatement := true, exact := true }
+  let claim : SourceMatch := claimMatch "initialize();" true
   let claimInput ← mkInput "main" "initialize(); initialize();" #[moduleSpec "claims" {
     sourceMatches := #[claim]
   }]
@@ -197,11 +178,7 @@ def main : IO Unit := do
 
   -- A run hole is an unconstrained sibling run; its indexed path must retain
   -- every complete alignment and the same claim target positions.
-  let runHole : SourceMatch := {
-    matchSource := "if (true) { before(); STMT_LIST; after(); }"
-    claimStatement := true
-    exact := true
-  }
+  let runHole : SourceMatch := claimMatch "if (true) { before(); STMT_LIST; after(); }" true
   let runHoleInput ← mkInput "main"
     "if (true) { before(); middle(); after(); } if (true) { before(); after(); }" #[moduleSpec "run-hole" {
       sourceMatches := #[runHole]
@@ -218,7 +195,7 @@ def main : IO Unit := do
   let afterBindingInput ← mkInput "main" "const x = 1; initialize();" #[moduleSpec "mixed-claims" {
     sourceMatches := #[
       bindingMatch "const selected = 1;" "selected",
-      { matchSource := "initialize();", claimStatement := true, exact := true }
+      claimMatch "initialize();" true
     ]
   }]
   let afterBindingChunk ← onlyChunk afterBindingInput

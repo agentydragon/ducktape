@@ -369,13 +369,11 @@ private def freeTargetBinding (state : Selector.Alpha.State) (name : String) : O
   (Selector.Alpha.freeBindings state).lookup name
 
 private def targetPlaceOptions (context : SourceContext) (state : Selector.Alpha.State)
-    (mode : Selector.Alpha.Mode) (target : Target) : Array Selector.Resolution.Place := Id.run do
+    (target : Target) : Array Selector.Resolution.Place := Id.run do
   let some localName := target.binding | return #[]
-  let binding := if mode == .exact && (context.index.declarations.getD localName #[]).size > 0 then
-      some localName
-    else match bindingInRoot state localName with
-      | some value => some value
-      | none => freeTargetBinding state localName
+  let binding := match bindingInRoot state localName with
+    | some value => some value
+    | none => freeTargetBinding state localName
   let some binding := binding | return #[]
   let some unit := firstDeclaration context.index binding | return #[]
   return #[{ unit, binding := some binding }]
@@ -408,7 +406,7 @@ private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.
   return true
 
 private def appendRowsForState (context : SourceContext) (targets : Array Target)
-    (mode : Selector.Alpha.Mode) (claim : Bool) (positions : Array (Option Nat)) (replacement : Option (Nat × Nat))
+    (claim : Bool) (positions : Array (Option Nat)) (replacement : Option (Nat × Nat))
     (state : Selector.Alpha.State) (targetPatternIndex : Option Nat)
     (rows : Array Selector.Resolution.Row) : Except String (Array Selector.Resolution.Row) := do
   let placeRows ← if claim then do
@@ -417,7 +415,7 @@ private def appendRowsForState (context : SourceContext) (targets : Array Target
     let some unit := claimUnit context statement replacement | throw "claim_statement target has no source unit"
     pure #[#[{ unit, binding := none }]]
   else do
-    let placesByTarget := targets.map (targetPlaceOptions context state mode)
+    let placesByTarget := targets.map (targetPlaceOptions context state)
     pure (targetCombinations placesByTarget)
   let mut result := rows
   for placeRow in placeRows do
@@ -483,7 +481,7 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
         | some state =>
           let positions := (Array.replicate normalized.parts.size none).set!
             normalized.originalOffset (some statement)
-          rows ← appendRowsForState context targets mode false positions none state targetPatternIndex rows
+          rows ← appendRowsForState context targets false positions none state targetPatternIndex rows
       else
         for ordinal in matchingUnitsByStatement.getD statement #[] do
           if work >= budget then throw "selector single-declarator match budget exhausted"
@@ -493,7 +491,7 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
           | some state =>
             let positions := (Array.replicate normalized.parts.size none).set!
               normalized.originalOffset (some statement)
-            rows ← appendRowsForState context targets mode false positions (some (statement, ordinal))
+            rows ← appendRowsForState context targets false positions (some (statement, ordinal))
               state targetPatternIndex rows
   else
     let matchItem := fun pattern subject state => Selector.Match.matchTree pattern subject mode state
@@ -505,21 +503,19 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
       Selector.Align.alignAllM matchItem normalized.parts context.subjects initial budget
         "selector top-level alignment budget exhausted"
     for alignment in alignments do
-      rows ← appendRowsForState context targets mode claim alignment.positions none
+      rows ← appendRowsForState context targets claim alignment.positions none
         alignment.state targetPatternIndex rows
   return rows
 
 private def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
     (selectorIndex : Nat) (sourceMatch : SourceMatch) (budget : Nat) (useIndex : Bool) : Except String (Option Draft) := do
-  if sourceMatch.claimStatement && !sourceMatch.bindings.isEmpty then
-    throw s!"{module.path}: source_matches[{selectorIndex}] claim has bindings"
-  if sourceMatch.claimStatement then pure ()
-  else if sourceMatch.bindings.isEmpty then
-    throw s!"{module.path}: source_matches[{selectorIndex}] has no bindings or claim_statement"
+  let claimStatement := match sourceMatch.kind with
+    | .bindings _ => false
+    | .claimStatement .. => true
   let template ← (NativeJs.parse sourceMatch.matchSource
     (allowUninitializedDeclarator := Selector.Project.allowsUninitializedDeclarator)).mapError (fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] match parse: {why}")
-  if sourceMatch.claimStatement && template.body.size > 1 &&
+  if claimStatement && template.body.size > 1 &&
       !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
     throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
   let pattern ← (Selector.Project.patternWindow template.body).mapError (fun why =>
@@ -529,8 +525,9 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   -- Rust collects template free identifiers in a sorted set. Preserve that
   -- order in diagnostics as well as reference classification.
   let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray
-  let targets ← if sourceMatch.claimStatement then pure #[] else do
-    sourceMatch.bindings.mapM fun binding => do
+  let targets ← match sourceMatch.kind with
+    | .claimStatement .. => pure #[]
+    | .bindings bindings => bindings.toArray.mapM fun binding => do
       let (localName, exportName) := match binding with
         | .local name => (name, name)
         | .detailed localName name => (localName, name.getD localName)
@@ -539,7 +536,10 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     if (targets.filter (·.binding == target.binding)).size > 1 then
       throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding.getD ""}"
   let referenceNames := freeNames.filter fun name => !(targets.any fun target => target.binding == some name)
-  let mode := if sourceMatch.exact then .exact else .alpha
+  let mode := match sourceMatch.kind with
+    | .bindings _ => .alpha
+    | .claimStatement true .. => .exact
+    | .claimStatement false .. => .alpha
   let anchors := Selector.Project.bindingAnchors pattern
   let deferred := if anchors.isEmpty then none else some {
     anchors
@@ -550,18 +550,21 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     mode
     budget
     useIndex
-    claim := sourceMatch.claimStatement
+    claim := claimStatement
   }
   let rows ← if anchors.isEmpty then
-    makeRows context template targets freeNames parts mode budget sourceMatch.claimStatement useIndex
+    makeRows context template targets freeNames parts mode budget claimStatement useIndex
   else pure #[]
-  let targets := if sourceMatch.claimStatement then
+  let targets := if claimStatement then
     #[{ exportName := String.singleton '\u0000' ++ s!"claim:{chunk}:{module.path}:{selectorIndex}", binding := none }]
   else targets
-  let anonymousStatementIndex := if sourceMatch.claimStatement then
-    some ((module.spec.sourceMatches.take selectorIndex).filter (·.claimStatement) |>.size)
+  let anonymousStatementIndex := if claimStatement then
+    some (((module.spec.sourceMatches.take selectorIndex).filter fun sourceMatch =>
+      match sourceMatch.kind with
+      | .bindings .. => false
+      | .claimStatement .. => true).size)
   else none
-  let kind := if sourceMatch.claimStatement then .claimStatement else .sourceMatch
+  let kind := if claimStatement then .claimStatement else .sourceMatch
   let identity : Identity := {
     chunk
     modulePath := module.path
@@ -573,8 +576,12 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     selectorPreview := sourceMatch.matchSource
     targets
     note := sourceMatch.note
-    comment := sourceMatch.comment
-    noReentryCall := sourceMatch.noReentryCall
+    comment := match sourceMatch.kind with
+      | .bindings _ => none
+      | .claimStatement _ _ comment => comment
+    noReentryCall := match sourceMatch.kind with
+      | .bindings _ => none
+      | .claimStatement _ noReentryCall _ => noReentryCall
   }
   let entity : Selector.Resolution.Entity := {
     exports := targets.map (·.exportName)

@@ -44,14 +44,22 @@ private def testModule : IO Unit := do
     "member binding kind was not decoded into its typed variant"
   check (module.sourceMatches.size == 3) "module did not read all source_matches entries"
   check (module.sourceMatches[0]!.matchSource == "var local = 1;\n") "literal selector block scalar changed"
-  check (module.sourceMatches[0]!.bindings == #[.detailed "local" (some "selectedLocal")])
-    "source binding mapping was decoded incorrectly"
-  check (module.sourceMatches[1]!.claimStatement && module.sourceMatches[1]!.exact)
-    "anonymous statement flags were not retained"
-  check (module.sourceMatches[1]!.noReentryCall == some ⟨#[0, 1]⟩)
-    "no_reentry_call callback positions were not read"
-  check (module.sourceMatches[2]!.bindings == #[.local "alpha", .local "beta", .local "gamma"])
-    "multiline flow bindings were not read in order"
+  match module.sourceMatches[0]!.kind with
+  | .bindings bindings =>
+    check (bindings.toArray == #[.detailed "local" (some "selectedLocal")])
+      "source binding mapping was decoded incorrectly"
+  | .claimStatement .. => throw (IO.userError "binding selector was decoded as an anonymous claim")
+  match module.sourceMatches[1]!.kind with
+  | .claimStatement exact noReentryCall comment => do
+    check exact "anonymous statement exact flag was not retained"
+    check (noReentryCall == some ⟨#[0, 1]⟩) "no_reentry_call callback positions were not read"
+    check (comment == some "Registration call.") "anonymous statement comment was not retained"
+  | .bindings .. => throw (IO.userError "anonymous claim was decoded as a binding selector")
+  match module.sourceMatches[2]!.kind with
+  | .bindings bindings =>
+    check (bindings.toArray == #[.local "alpha", .local "beta", .local "gamma"])
+      "multiline flow bindings were not read in order"
+  | .claimStatement .. => throw (IO.userError "binding selector was decoded as an anonymous claim")
   check (module.imports == some #[.module "helpers/invoke", .chunk "vendor"])
     "module imports were not canonicalized while chunk imports stayed unchanged"
   let annotation ← IO.ofExcept (Yaml.find module.annotations "selectedLocal")
@@ -185,6 +193,15 @@ private def testFailures : IO Unit := do
   match parseModule "source_matches:\n  - match: 'register();'\n    mystery: true\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unsupported source_matches field")
+  match parseModule "source_matches:\n  - match: 'register();'\n    bindings: [register]\n    claim_statement: true\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted a statement claim with bindings")
+  match parseModule "source_matches:\n  - match: 'register();'\n    bindings: []\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted an empty binding selector")
+  match parseModule "source_matches:\n  - match: 'register();'\n    bindings: [register]\n    exact: true\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted exact matching without a statement claim")
   match parseModule "author_metadata: true\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unknown module YAML field")
