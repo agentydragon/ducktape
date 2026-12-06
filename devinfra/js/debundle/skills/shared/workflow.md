@@ -26,14 +26,14 @@ commands, conventions, and gates.
 - `debundle_mint_names`: [binding naming](../../docs/naming.md) only.
 - `debundle_stabilize`: [selector review](../../docs/selectors.md#review-one-selector)
   without renaming or moving modules.
-- `debundle_explain`: [trace behavior](../../docs/cli.md#explain-behavior-with-a-partial-spec)
+- `debundle_explain`: [trace behavior](../../rust_pipeline/docs/cli.md#explain-behavior-with-a-partial-spec)
   and close only the coverage gaps needed for the question.
 
 ## Adapter Contract
 
 The CLI guide's ["Delegating with an input
-snapshot"](../../docs/cli.md#delegating-with-an-input-snapshot) and ["Resolved
-invocation records"](../../docs/cli.md#resolved-invocation-records) sections define
+snapshot"](../../rust_pipeline/docs/cli.md#delegating-with-an-input-snapshot) and ["Resolved
+invocation records"](../../rust_pipeline/docs/cli.md#resolved-invocation-records) sections define
 command semantics. This contract defines what the adapter and each role must
 exchange.
 
@@ -58,7 +58,7 @@ For each snapshot-backed lane worker, also supply:
   captured source, YAML and package inputs, engine digest verified against that
   provenance, and the spec tree/version they describe;
 - the copied engine path, copied graph and spec/source roots, tree config,
-  modules path, [graph relocation options](../../docs/cli.md#delegating-with-an-input-snapshot), and the exact regeneration
+  modules path, [graph relocation options](../../rust_pipeline/docs/cli.md#delegating-with-an-input-snapshot), and the exact regeneration
   `argv`; record the working directory, environment entry command, and local or
   remote execution boundary for every preflight and regeneration command;
 - the worker's permitted YAML subtree and exact commands for the proposed
@@ -88,7 +88,7 @@ it is an example of that edit flow, not a generic adapter framework. Supply the
 complete final nonentry priority as a JSON array with `--import-order`; the
 recipe saves it in the evidence directory and passes it to `modules merge`.
 
-For residual extraction, use [unseeded placement](../../docs/module_proposals.md)
+For residual extraction, use [unseeded placement](../../rust_pipeline/docs/module_proposals.md)
 and the shipped [peel-more recipe](examples/peel_more.py). Keep the complete
 snapshot-bound plan together through check, preview, apply and regeneration.
 Review source and destination before applying it and retain the adapter's
@@ -111,7 +111,7 @@ resolved `argv` and `cwd`, then separately save its actual exit status,
 For native replay of Bazel analysis artifacts, materialize the complete input
 closure with the `native_inputs` output group, then preflight generated source
 and package-root inputs using the
-[Bazel replay procedure](../../docs/bazel_integration.md#preserve-the-pipeline-cli-from-rbe).
+[Bazel replay procedure](../../rust_pipeline/docs/bazel_integration.md#preserve-the-pipeline-cli-from-rbe).
 
 Public skills must not encode private project names or fixed app taxonomies.
 
@@ -140,7 +140,7 @@ when its inputs still match.
    Select one coherent addition or repair by its expected downstream payoff.
    Reduce a broad rejection before committing to an uncertain semantic project.
 3. Resolve edited selectors with the complete joint context. Use the adapter's
-   [source-only preflight](../../docs/cli.md#running-the-pipeline) when it supports
+   [source-only preflight](../../rust_pipeline/docs/cli.md#running-the-pipeline) when it supports
    that context; otherwise use full validation and record the missing capability.
    Reuse matching analysis and keep routine queries bounded.
 4. Run the normal gate on the candidate. If it rejects, follow
@@ -192,20 +192,20 @@ cheap iteration loop.
 ### Diagnose a rejected assignment
 
 Read the actual candidate's complete structured reports and the
-[rejection kinds](../../docs/cli.md#rejection-diagnostics). Trace the source units,
+[rejection kinds](../../rust_pipeline/docs/cli.md#rejection-diagnostics). Trace the source units,
 both directions of a blocking cycle, and the initialization effects behind each
 edge. A module import cycle alone does not establish a read before initialization.
 `tdz_after_collapsing_pass_one` concerns a hypothetical co-location; first resolve
 the actual mutual/direct blockers and rerun the gate on that assignment.
 
-| Established cause                                                                          | Next action                                                                                                                                                                                                                                                                                         |
-| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Invalid selectors, missing anchors, stale inputs or incomplete probe context               | Repair the probe before drawing semantic conclusions. Ownership reduction must preserve the full selector and assertion context.                                                                                                                                                                    |
-| A source-unit assignment splits a structural atom                                          | Inspect the complete group and its edge evidence. The atom is a co-location rule under the current analysis; it does not by itself prove that a separate atom is extractable. See [structural atoms and extraction candidates](../../docs/cli.md#structural-atoms-and-extraction-candidates).       |
-| Concrete initialization reads, writes or ordering make the requested split unsafe          | Repair the spec around the complete indivisible group, including anonymous statements and later mutations. Try one coherent owner or retain initialization in residual, then rerun the gate.                                                                                                        |
-| A constraint represents possible behavior of opaque calls, getters, callbacks or providers | Establish the actual implementation and runtime premises, then choose [inference, sound recognition or an audited annotation](#choose-the-solution-depth). Conservative rejection can be correct under the existing contract. The [contract chooser](initialization_contracts.md) routes the audit. |
-| The analysis or validator contradicts established facts under the current contract         | Follow the [bug reproduction workflow](../../docs/bug_reproductions.md): isolate the stage, minimize a neutral case that fails for the same reason, and verify the repair against the original blocker.                                                                                             |
-| Input admission or reconstruction fails even with the residual-only baseline               | Investigate the input/tool failure before changing extraction boundaries.                                                                                                                                                                                                                           |
+| Established cause                                                                          | Next action                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Invalid selectors, missing anchors, stale inputs or incomplete probe context               | Repair the probe before drawing semantic conclusions. Ownership reduction must preserve the full selector and assertion context.                                                                                                                                                                            |
+| A source-unit assignment splits a structural atom                                          | Inspect the complete group and its edge evidence. The atom is a co-location rule under the current analysis; it does not by itself prove that a separate atom is extractable. See [structural atoms and extraction candidates](../../rust_pipeline/docs/cli.md#structural-atoms-and-extraction-candidates). |
+| Concrete initialization reads, writes or ordering make the requested split unsafe          | Repair the spec around the complete indivisible group, including anonymous statements and later mutations. Try one coherent owner or retain initialization in residual, then rerun the gate.                                                                                                                |
+| A constraint represents possible behavior of opaque calls, getters, callbacks or providers | Establish the actual implementation and runtime premises, then choose [inference, sound recognition or an audited annotation](#choose-the-solution-depth). Conservative rejection can be correct under the existing contract. The [contract chooser](initialization_contracts.md) routes the audit.         |
+| The analysis or validator contradicts established facts under the current contract         | Follow the [bug reproduction workflow](../../docs/bug_reproductions.md): isolate the stage, minimize a neutral case that fails for the same reason, and verify the repair against the original blocker.                                                                                                     |
+| Input admission or reconstruction fails even with the residual-only baseline               | Investigate the input/tool failure before changing extraction boundaries.                                                                                                                                                                                                                                   |
 
 If the cause is unresolved, retain that uncertainty. A passing residual repair
 establishes a useful lower bound; it does not prove the original split impossible.
@@ -228,7 +228,7 @@ has an uncertain payoff. Work in a scratch spec, preserving the authored target:
 
 For ownership-only probes with `inline_in_entry`, `catchall_file`,
 `per_atomic_group`, or `coarse_atomic_groups`, prefer
-[`run --ownership-subset`](../../docs/cli.md#ownership-subsets-with-full-selector-context)
+[`run --ownership-subset`](../../rust_pipeline/docs/cli.md#ownership-subsets-with-full-selector-context)
 with the complete canonical tree and its matching analysis. This retains joint
 selector anchors and assertions while returning omitted claims to the selected
 residual policy. Coarse mode may first complete atoms for listed retained
@@ -254,7 +254,7 @@ statement claims, including the bindings those statements declare. Identify
 source units by `(chunk_id, unit:N)` when combining chunk reports. To retain only
 some anonymous claims, use their zero-based positions among the module's
 `claim_statement` entries; an empty list retains none. The
-[CLI contract](../../docs/cli.md#ownership-subsets-with-full-selector-context)
+[CLI contract](../../rust_pipeline/docs/cli.md#ownership-subsets-with-full-selector-context)
 and [spec contract](../../SPEC.md#ownership-subsets) describe the input and
 limits. Keep full selectors, assertions, anchors and matching analysis in
 place, and require the ordinary gate for each actual selected union.
@@ -277,7 +277,7 @@ are not additional authored claims; report unmatched labels separately.
    establish incoherence. A complete group is not automatically an extraction
    candidate: rerun the normal gate on the full assignment, since module cycles,
    order, exports, or interaction with entry co-location may still reject it.
-   See [structural atoms and extraction candidates](../../docs/cli.md#structural-atoms-and-extraction-candidates).
+   See [structural atoms and extraction candidates](../../rust_pipeline/docs/cli.md#structural-atoms-and-extraction-candidates).
 2. Restore groups, run the normal gate, and split failing additions against
    the same passing base. Keep passing groups and continue on rejected
    combinations. If both halves
@@ -320,7 +320,7 @@ helper, keep it as unclaimed context in that helper's contiguous
 `source_matches[].match` and list only the helper in `bindings[]`; see [keeping an
 adjacent declaration as local selector context](../../docs/selectors.md#keep-an-adjacent-declaration-as-local-selector-context).
 That local context does not create an anchor entity for other selectors.
-Before running the gate, inspect [`spec validate`'s template classifications](../../docs/cli.md#selector-outcomes)
+Before running the gate, inspect [`spec validate`'s template classifications](../../rust_pipeline/docs/cli.md#selector-outcomes)
 and check that an intended `reference` has not become a `wildcard` after its
 anchor was removed. A unique successful match alone does not establish that
 the original binding relationship is preserved.
@@ -415,7 +415,7 @@ gate and retention checks on the actual candidate.
 
 ### Keep the iteration loop cheap and informative
 
-- Use the command's [name-resolution view](../../docs/cli.md#name-and-identifier-resolution).
+- Use the command's [name-resolution view](../../rust_pipeline/docs/cli.md#name-and-identifier-resolution).
   Raw source lookup takes input names; `describe` and `inspect-source --id`
   resolve readable graph names. `bindings list` labels direct selector
   identifiers, source-match captures, and structural member selectors
@@ -474,7 +474,7 @@ gate and retention checks on the actual candidate.
   optimization contingent on a separate benchmarking project or claim
   unmeasured aggregate savings.
 - For Debundle measurements, use the
-  [public Excalidraw benchmark](../../docs/bazel_integration.md#public-performance-workflow).
+  [public Excalidraw benchmark](../../rust_pipeline/docs/bazel_integration.md#public-performance-workflow).
   Cite the BuildBuddy invocation and inspect its raw timing/profiling outputs.
   Run revisions separately for comparisons; analysis is a separate task.
 - Record confusing output, failed assumptions and avoidable rabbit holes in
@@ -526,7 +526,7 @@ For each executed command retain resolved `argv` and `cwd`, actual exit status,
 pipeline, proposed assignment, regeneration, selector uniqueness, runtime, or CI.
 Keep those outcomes distinct and explain inapplicable checks. A command plan or
 pre-dispatch invocation record does not prove execution or success; the
-[invocation-record contract](../../docs/cli.md#resolved-invocation-records) defines
+[invocation-record contract](../../rust_pipeline/docs/cli.md#resolved-invocation-records) defines
 those fields.
 
 ## Isolation

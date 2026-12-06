@@ -58,7 +58,7 @@ fn ordinary_own_property_names_preserve_order_and_do_not_read_values() {
     assert_own_name_extraction(&fixture);
 }
 
-/// `docs/inference.md` documents this consumed-certificate receipt separately
+/// `rust_pipeline/docs/inference.md` documents this consumed-certificate receipt separately
 /// from the runtime property-name and getter behavior above.
 #[test]
 fn own_name_projection_reports_its_documented_inference_receipt() {

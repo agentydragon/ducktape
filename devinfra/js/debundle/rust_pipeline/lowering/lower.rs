@@ -257,7 +257,7 @@ pub(super) fn prepare_candidate_emission_plan<'output>(
     // ECMA-262's depth-first traversal evaluates dependencies first.
     // Plan-order disambiguation + shared-order placement keeps
     // the import-collision contract while satisfying Lemma 2's
-    // emit-side constraint. See docs/design.md "Module dep graphs"
+    // emit-side constraint. See rust_pipeline/docs/design.md "Module dep graphs"
     // and "Lemma 2".
     // Entry-side renames flow through ONE per-chunk ledger sealed once:
     // the chunk_renames entries staying in entry (Explicit, Chunk scope),
@@ -318,7 +318,7 @@ pub(super) fn prepare_candidate_emission_plan<'output>(
     // peel whose body happens to read a top-level binding that
     // the upstream source didn't already `export {...}`.
     // Emitting the export makes the assignment importable
-    // by construction (see docs/design.md "Valid peels and atomic
+    // by construction (see rust_pipeline/docs/design.md "Valid peels and atomic
     // modules", importability clause). The grow set excludes
     // names already in entry's source-level exports.
     //

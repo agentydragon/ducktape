@@ -66,7 +66,7 @@ the test log. The [historical structural report](https://github.com/agentydragon
 1. `acorn` parses the case's one chunk and `eslint-scope` supplies scope annotations. For placement proposals, the adapter numbers the top-level source units, counting each declarator in a top-level list separately. A block's unit includes the names its nested `var` declarations bind.
 2. The debundle spec becomes a `lowersplit` spec. The standalone Rust resolver solves the authored selectors. The adapter checks its source digest, chunk ID and unit census before using the returned owners. `import_order` becomes the import priority (`Spec.order`).
 3. Unclaimed statements follow `unassigned_mode`. With `inline_in_entry` they stay in the entry. With `catchall_file` the catchall module takes the unclaimed declarations, the unclaimed anonymous statements before its last statement, and everything when it is the only module.
-   Later anonymous statements stay in the entry (debundle's rule: [`docs/design.md`](../../docs/design.md)). An `export { … }` without a declaration always stays in the entry.
+   Later anonymous statements stay in the entry (debundle's rule: [`rust_pipeline/docs/design.md`](../../rust_pipeline/docs/design.md)). An `export { … }` without a declaration always stays in the entry.
 4. `split_diagnostic … --force` derives its own source units from the annotated Program, checks the split, and writes an uncertified preview even when a check rejects it. This corpus compares diagnostic checker results with debundle's expected results; it does not certify the emitted files.
 5. The adapter copies declared runtime files for the current chunk beside the emitted entry, without replacing emitted files. Node runs the original chunk and the emitted entry. The adapter compares verdict and stdout with the entry's expectation.
 6. What the adapter cannot translate is `unsupported:<cause>` and is not forced.
@@ -134,7 +134,7 @@ The corpus found two accepted splits that do not run. Both were front-end gaps. 
 ## How debundle's gate and `Valid` relate
 
 debundle decides realizability on a dependency graph of source units (statements, or the declarators of a comma list), quotiented by the requested modules.
-Import edges, at-init read edges and side-effect order edges must leave an order that ES evaluation can follow ([`docs/design.md`](../../docs/design.md)).
+Import edges, at-init read edges and side-effect order edges must leave an order that ES evaluation can follow ([`rust_pipeline/docs/design.md`](../../rust_pipeline/docs/design.md)).
 `Valid` asks for the same of a concrete plan. `OrderOk` is the order condition. `ReadsClosed`, `Linkable` and `Hygienic` are the import conditions.
 `UniqueDefs`, `Faithful` and `Permutes` say that the plan is the spec applied to the bundle.
 

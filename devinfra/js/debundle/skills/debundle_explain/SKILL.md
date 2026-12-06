@@ -13,7 +13,7 @@ Answer a software-behavior question from its source and debundled modules.
 Find the target's spec, captured source, adapter, and tests. If the source/spec
 is unavailable, state the evidence limit and answer from what is available.
 
-Read [explain behavior with a partial spec](references/docs/cli.md#explain-behavior-with-a-partial-spec).
+Read [explain behavior with a partial spec](references/rust_pipeline/docs/cli.md#explain-behavior-with-a-partial-spec).
 Use the [task chooser](references/README.md#choose-a-task) for inspection,
 extraction, naming, and selector recipes. Extend coverage only for code required
 by the question; keep unrelated cleanup out of scope and preserve upstream source.

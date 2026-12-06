@@ -1,6 +1,6 @@
 //! Module analysis core for `materialize_logical_modules`.
 //!
-//! Background: see <docs/design.md>. This crate holds the structural layer
+//! Background: see <rust_pipeline/docs/design.md>. This crate holds the structural layer
 //! of per-chunk analysis: top-level source-unit facts (declarations, at-init
 //! reads/writes, lazy reads/writes, side effects, imports, source locations,
 //! top-level await) and the fact-level evidence reports (`facts`,

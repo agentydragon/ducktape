@@ -170,7 +170,7 @@ pub fn build_dependency_graph_with(
         &mut raw_edges,
     );
 
-    // At-init call promotion (docs/design.md "At-init call promotion").
+    // At-init call promotion (rust_pipeline/docs/design.md "At-init call promotion").
     //
     // A function body's lazy reads/rebinds fire at-init from the
     // perspective of any caller that invokes the function at-init.

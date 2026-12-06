@@ -1,6 +1,6 @@
 //! `spec lint` decides `host_behavior` loader keys and the loader
 //! `program_premises` key from the export-reentry loader closures' recorded
-//! uses (docs/premise_provenance.md): a key no closure consumed is `inferable`;
+//! uses (rust_pipeline/docs/premise_provenance.md): a key no closure consumed is `inferable`;
 //! a consumed one is `inconclusive` until `--probe-analysis` reruns without it.
 
 use super::fixture::*;

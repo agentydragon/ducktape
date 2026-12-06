@@ -11,10 +11,10 @@ is read-only. Return the input identity, checked plan, source evidence,
 destinations, selector anchors and unresolved questions.
 
 - For an accepted partial spec, start with unseeded
-  [residual placement](references/docs/module_proposals.md). Keep each chunk's
+  [residual placement](references/rust_pipeline/docs/module_proposals.md). Keep each chunk's
   outcome and the scope of a completed negative. Send the whole plan to intake
   for semantic review, or directly to a worker if the destinations are reviewed.
-- For a proposed move, check the complete [destination batch](references/docs/cli.md#checking-explicit-destination-batches-modules-check).
+- For a proposed move, check the complete [destination batch](references/rust_pipeline/docs/cli.md#checking-explicit-destination-batches-modules-check).
   A worker needs an executable plan. Recheck changed destinations or combined
   batches before handing them off.
 - For a broadly rejecting spec, plan [passing-baseline probes](references/skills/shared/workflow.md#start-from-passing-residual-output-and-isolate-failing-assignments).

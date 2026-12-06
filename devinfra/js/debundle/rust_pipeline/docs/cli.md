@@ -2,7 +2,7 @@
 
 Cross-command semantics of the `debundle` CLI: conventions, pipelines, and
 interactions that span commands. The per-command and per-flag reference is
-available through `debundle <command> --help`. See the [task chooser](../README.md#choose-a-task)
+available through `debundle <command> --help`. See the [task chooser](../../README.md#choose-a-task)
 for authoring workflows and `TODO.md` for open requests.
 
 The source-built CLI target is `@ducktape//devinfra/js/debundle/rust_pipeline:debundle` in
@@ -31,7 +31,7 @@ Add `--include-host-loader-candidates` for conditional direct literal
 `import.meta.require(...)` edges, including calls in deferred functions.
 Use `--interop-census` to see loader forms outside that graph and
 `--max-interop-sites` to bound the detail. See the
-[query contract](../SPEC.md#static-import-and-host-loader-queries) for what
+[query contract](../../SPEC.md#static-import-and-host-loader-queries) for what
 a missing path establishes.
 
 ## Delegating with an input snapshot
@@ -55,7 +55,7 @@ authoring CLI in `engine` and these global options from the create/verify result
 | `--graph-ownership-subset-root` | `graph_ownership_subset_root`, when present                     |
 | `--graph-package-root NAME=DIR` | Each `graph_package_roots` entry, including `__packages_root__` |
 
-The shipped [graph command helper](../skills/shared/examples/isolated_edit.py)
+The shipped [graph command helper](../../skills/shared/examples/isolated_edit.py)
 assembles these options. Use the returned `graph`, `source_root`, `modules`
 and `tree_config` for the selected command. After editing, run
 `regeneration_argv` directly (its executable is the copied `runner`) and use the new graph for further graph-backed
@@ -66,9 +66,9 @@ jq -r '.regeneration_argv | @sh' "$scratch/worker-one.json"
 ```
 
 `snapshot verify` checks the **starting** inputs. See the
-[snapshot contract](../SPEC.md#delegated-input-snapshots) for input and
-relocation guarantees, the [adapter contract](../skills/shared/workflow.md#adapter-contract)
-for the worker handoff and the [integration procedure](integration.md) for
+[snapshot contract](../../SPEC.md#delegated-input-snapshots) for input and
+relocation guarantees, the [adapter contract](../../skills/shared/workflow.md#adapter-contract)
+for the worker handoff and the [integration procedure](../../docs/integration.md) for
 checking the combined edits.
 
 ## Common arguments and env vars
@@ -91,7 +91,7 @@ Graph-backed spec queries and edits compare the saved graph's transform runner d
 captured input bytes and YAML path membership with the installed runner and current roots before
 using the graph. Logical `source_path` versus physical `input_file` identity,
 the `--source-root` lookup boundary and `--graph-source-root` relocation:
-[SPEC § Querying a saved graph](../SPEC.md#querying-a-saved-graph). Example: a
+[SPEC § Querying a saved graph](../../SPEC.md#querying-a-saved-graph). Example: a
 JS-list alias `virtual/chunk.js` backed by `snapshot/provider.js` resolves, an
 unrelated same-byte copy does not.
 
@@ -176,7 +176,7 @@ DEBUNDLE_GRAPH='reports/tree/main/dependency_graph.json.gz' \
 Replay `argv` from the recorded `cwd`, or use `shell_command`, which includes
 the directory change and shell quoting. Preserve the inputs and executable for
 repeatability. Save the actual exit status and output alongside the record
-when reporting a check. See the [invocation contract](../SPEC.md#resolved-cli-invocations)
+when reporting a check. See the [invocation contract](../../SPEC.md#resolved-cli-invocations)
 for argument provenance, requested proof and possible writes.
 
 With minimal remote downloads, request `--remote_download_outputs=all` to bring
@@ -208,14 +208,14 @@ Read-only commands default to `text` on a terminal and `json` when piped.
 Use `--format ndjson` for one value per line on multirow queries, such as
 `debundle scc --format ndjson`. An output failure can occur after an edit
 has been applied. Inspect the files before retrying a mutation. See
-[output and diagnostic failures](../SPEC.md#diagnostic-ownership).
+[output and diagnostic failures](../../SPEC.md#diagnostic-ownership).
 
 ### Runtime failures from top-level queries
 
 Check the exit status before consuming query results. In JSON modes a runtime
 query failure supplies a typed reason and message. A `graph_compatibility`
 rejection includes `mismatch.reason` and the regeneration command. Argument
-parse failures go to stderr. The [query failure contract](../SPEC.md#read-only-query-failures)
+parse failures go to stderr. The [query failure contract](../../SPEC.md#read-only-query-failures)
 lists covered commands, reason codes and stream behavior.
 
 ### Spec edit outcomes
@@ -387,7 +387,7 @@ For a bounded neighborhood, use `describe <id> --direction incoming --limit N`.
 Repeat `--reason KIND` to retain any of several `edge_kind` values from the
 graph. Inspect `limits.sections` for truncation or use `--all` for complete
 results. `cluster <binding>` bounds module neighbors per direction. See the
-[saved graph query contract](../SPEC.md#querying-a-saved-graph) for selection
+[saved graph query contract](../../SPEC.md#querying-a-saved-graph) for selection
 order, default limits, filter semantics and counts.
 
 ## Validate-by-default (mutating commands)
@@ -450,7 +450,7 @@ assessed against the full candidate.
 
 ## Running the pipeline
 
-Use the [tree spec invocation](../README.md#getting-started) for authored module
+Use the [tree spec invocation](../../README.md#getting-started) for authored module
 YAML. For a flat transform spec named `transform-spec.yaml`, run
 `debundle-run --spec transform-spec.yaml`.
 
@@ -486,7 +486,7 @@ each rejected chunk's entry opens with a banner comment saying the same. No
 browser harness or vendor assets are written. Exit status 3 means the gate's
 rejection was the only failure and the tree is complete; any other failure
 exits 1. The contract is
-<../SPEC.md> § Reading-only output on gate rejection; the tree is not runnable.
+<../../SPEC.md> § Reading-only output on gate rejection; the tree is not runnable.
 
 `translation_validation.json` keeps exact gate/TV verdicts and category totals,
 with at most twenty deterministic examples per category. Each evidence field
@@ -540,7 +540,7 @@ atom was split. Splitting the residual across destinations or extracting a
 coherent batch can change that quotient and may pass; each resulting assignment
 still needs its own gate verdict. Passing one ownership subset does not imply
 that adding or removing claims will pass, because that changes the destinations
-and their quotient. See [the design distinction](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/design.md#two-classes-of-atom)
+and their quotient. See [the design distinction](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/rust_pipeline/docs/design.md#two-classes-of-atom)
 for structural atoms, conservative effects, and the accepted lazy-cycle case.
 
 ### Assemble selector proposals for an independent checker
@@ -582,7 +582,7 @@ chunk, or `debundle_resolve_placements(chunks = [...], proposal_fragments =
 {...})` for a batch; fragment values are `OWNER` and `CHUNK::OWNER`,
 respectively. The unfiltered output filename is set with `canonical_out`.
 `--outcomes-out FILE` (rule attribute `outcomes_out`) also writes every
-selector's outcome record (<../SPEC.md> § Outcomes, `resolved_by` included) as
+selector's outcome record (<../../SPEC.md> § Outcomes, `resolved_by` included) as
 one JSON array in selector-identity order, even when a claim then fails the
 command. Diff it before and after a spec rewrite that must not move anything.
 The normal Rust emitter uses its own authored tree and gate.
@@ -736,7 +736,7 @@ debundle-run <full tree args> --analysis analysis.dba \
 The full joint selector solve and all analysis assertions remain unchanged.
 Residual routing of omitted claims under each policy, coarse-group merging,
 `complete_partial_atomic_groups_for`, reported `ownership_subset` fields and the
-scope of acceptance are specified in [SPEC § Ownership subsets](../SPEC.md#ownership-subsets).
+scope of acceptance are specified in [SPEC § Ownership subsets](../../SPEC.md#ownership-subsets).
 Invalid full-spec selectors or duplicate/unmatched claims still fail even when
 their modules are omitted. Full graph export is available with `--graphs`.
 For a passing `inline_in_entry` selected baseline, `modules propose/check/apply`
@@ -822,7 +822,7 @@ can concern another chunk, so inspect the selected chunk's native report and
 check report-set completeness separately.
 
 Selector failures follow the keep-going (default) and `--fail-fast` modes of
-<../SPEC.md> § Modes, in the order of `docs/selector_resolution.md` § Order. Bulk
+<../../SPEC.md> § Modes, in the order of `docs/selector_resolution.md` § Order. Bulk
 selector edits keep going, reporting every failure of a pass in each chunk's
 `selector_diagnostics.json`; use `--fail-fast` only when the first failing
 selector or claim is the useful debugging target (its outcome line is the
@@ -830,9 +830,9 @@ error).
 
 Selectors for every chunk resolve as one program, each entity scoped to the
 chunk its spec tree names, and no two entities claim the same place
-(<../SPEC.md> § Input and spec scope). In a tree spec several module trees can
+(<../../SPEC.md> § Input and spec scope). In a tree spec several module trees can
 scope to one chunk; see
-[tree spec configuration](spec_editing.md#tree-spec-configuration).
+[tree spec configuration](../../docs/spec_editing.md#tree-spec-configuration).
 
 `debundle spec validate` is `debundle-run` in dry-run keep-going mode
 reporting every selector problem: it takes the **same inputs** (`--spec` /
@@ -841,7 +841,7 @@ modules tree. Its source-only
 preflight mode (`--modules` plus `--source-file` or `--source-root
 --chunk`) needs no pipeline build and resolves the module files with the same
 resolve as `run`. How its outcomes differ from the pipeline's:
-<../SPEC.md> § Outcomes; also, a name pin on a binding the chunk does not
+<../../SPEC.md> § Outcomes; also, a name pin on a binding the chunk does not
 declare is `no_match` in this mode but an unmatched claim in `run`.
 `validate` prints the complete report, then exits nonzero if any outcome has
 error severity. Pass `--report-only` to keep the report but exit zero for
@@ -850,7 +850,7 @@ selector errors, for example when collecting diagnostics across several chunks.
 To list annotations the engine may already infer, run `debundle spec lint`
 with the same inputs as `spec validate`. It costs one validate pass, whatever
 the number of annotations: each finding's signal comes from that pass. JSON
-gives `findings[]` (typed per [SPEC](../SPEC.md#spec-lint)) and
+gives `findings[]` (typed per [SPEC](../../SPEC.md#spec-lint)) and
 `unlinted_chunks`, plus `pass_error` when the pass failed after linting
 (text prints it as a `note:` line); text prints one `warning[inferable_annotation]:` line per
 `inferable` finding and a `note[...]` line per `inconclusive` one, naming the
@@ -859,7 +859,7 @@ module/member or spec location. It exits 0 whenever the pass produced reports.
 at no extra cost (<premise_provenance.md>). `--probe-analysis` additionally
 decides `purity: pure` hints and consumed operation entries by rerunning the
 whole program once per annotation with that annotation withheld
-([SPEC](../SPEC.md#spec-lint)); `--probe-chunk <chunk>` and `--max-probes <n>`
+([SPEC](../../SPEC.md#spec-lint)); `--probe-chunk <chunk>` and `--max-probes <n>`
 bound it, and `probes[]` gives each run's outcome and `millis`. Budget it as one
 `debundle-run --dry-run` per hint.
 
@@ -885,7 +885,7 @@ parsed source, preparation indexes, and read-only vendor resolution; each probe
 gets its own mutable AST and recomputes contract-dependent analysis, assignment,
 lowering, and final reconstruction checks. The captured inputs are reverified
 before and after probes; input changes abort the audit. See the
-[measurements and profiling recipe](../rust_pipeline/perf/contract_audit.md). Results beyond
+[measurements and profiling recipe](../perf/contract_audit.md). Results beyond
 `--max-probes` are explicitly `budget_skipped`. `removable_under_remaining_assumptions` is
 conditional on every other authored contract and runtime premise, for this
 source and assignment only; it neither proves independent purity nor permits
@@ -1007,7 +1007,7 @@ Text is the interactive default; pipes default to JSON.
 `debundle-run --dry-run` (per chunk, `reports/tree/<chunk-id>/selector_diagnostics.json`),
 `spec validate` and `spec match-selector` all report selectors as
 `SelectorOutcome` records (`selectors/resolution/selector_outcome.rs`; kinds and severities in
-<../SPEC.md> § Outcomes). JSON is `{counts, outcomes}`; `run` and
+<../../SPEC.md> § Outcomes). JSON is `{counts, outcomes}`; `run` and
 `validate` list only selectors that did not resolve plus warnings,
 `match-selector` its one probe (with `slack`). Text is one line per record:
 
@@ -1068,7 +1068,7 @@ ownership witness was found within its limits.
 
 `validate` also lists, under `templates`, what each free identifier of every
 matched template (member, `source_matches[]` entry or anonymous statement)
-means (<../SPEC.md> § Matching): a `reference` with its `entity`, a `global`,
+means (<../../SPEC.md> § Matching): a `reference` with its `entity`, a `global`,
 an `ambiguous` name with the `modules` exporting it, or a `wildcard`. The text
 output counts them, then prints one line per reference and ambiguous name:
 
@@ -1125,7 +1125,7 @@ Aliases resolve anew on every invocation: after a chain or swap, replaying the
 same readable names can select different bindings or become ambiguous. There is
 no replay-idempotence promise. Names-only validation does not prove selector or
 free-reference identities. Run the separate source-only validation and compare
-its outcomes and templates. See [Naming](naming.md).
+its outcomes and templates. See [Naming](../../docs/naming.md).
 
 ## Batch atomicity (`bindings assign`)
 
@@ -1301,7 +1301,7 @@ chunk's tree.
 
 Start with the reported source and constraint. If the investigation establishes
 an author assertion's premises, use the [initialization contract
-chooser](../skills/shared/initialization_contracts.md#choose-the-contract-for-the-established-fact)
+chooser](../../skills/shared/initialization_contracts.md#choose-the-contract-for-the-established-fact)
 to select its scope and audit obligations. A rejection alone does not establish
 purity, callback timing, or a host/runtime premise.
 
@@ -1326,15 +1326,15 @@ gate treats it as constraining — the at-init read position for `eager_use`, or
 the retained emission rule (`strict_chain`, `cell_order` with both endpoints'
 effect classes and the conflicting cells, …) and the target side's impure
 initializer for `sequenced`; the bail summary prints it under each binding-pair
-row ([SPEC](../SPEC.md#realizability-cut-explanations)). When a
+row ([SPEC](../../SPEC.md#realizability-cut-explanations)). When a
 `commuting_statements` premise made `sequenced` edges between the SCC's members
 inert, the summary adds an `Inert:` count line and up to three of those edges
 with both endpoints, the premise's spec location and the retained cause; they
-are never in the cut ([SPEC](../SPEC.md#commuting-statements)).
+are never in the cut ([SPEC](../../SPEC.md#commuting-statements)).
 Unknown calls and constructors direct authors to synchronous precision losses
 and the callee's source before choosing an audited initialization contract.
 Purity assertions supply no missing call result, instance shape or heap
-identity. Use the [contract chooser](../skills/shared/initialization_contracts.md#choose-the-contract-for-the-established-fact)
+identity. Use the [contract chooser](../../skills/shared/initialization_contracts.md#choose-the-contract-for-the-established-fact)
 after establishing the required source fact.
 The diagnostic does **not** auto-compute a minimal extra-moves completion —
 it names the source units, destinations and one connecting witness so the author
@@ -1374,7 +1374,7 @@ A preflight error leaves the last completed gate result intact. `debundle-run`
 which is the same sibling-of-`dependency_graph.json.gz` layout.
 
 A `commuting_statements` entry contradicted by a source fact
-([SPEC](../SPEC.md#commuting-statements)) fails `run` with its diagnostic on
+([SPEC](../../SPEC.md#commuting-statements)) fails `run` with its diagnostic on
 stderr; an entry inerting no edge is a `warning:` line instead and the run
 continues unchanged. Whenever a report directory is written (`run`, `run
 --dry-run`, `spec validate`), either lands in the chunk's
@@ -1478,7 +1478,7 @@ wrong promoted callback.
 ## Proposing commutations (`spec propose-commutations`)
 
 For a blocking SCC whose cut is `sequenced` edges with opaque effects, the
-remedy may be a `commuting_statements` entry ([SPEC](../SPEC.md#commuting-statements))
+remedy may be a `commuting_statements` entry ([SPEC](../../SPEC.md#commuting-statements))
 rather than co-location. `spec propose-commutations` drafts those entries
 mechanically from the rejection the pipeline or an edit gate wrote:
 
@@ -1596,8 +1596,8 @@ and graph evidence. Coverage counts alone do not establish behavior.
 
 When answering requires missing coverage and spec edits are in scope, claim only
 the complete atomic groups needed for the question, using the
-[extraction recipes](spec_editing.md). Choose coherent module boundaries,
-[descriptive names](naming.md), and [purpose-bearing selectors](selectors.md).
+[extraction recipes](../../docs/spec_editing.md). Choose coherent module boundaries,
+[descriptive names](../../docs/naming.md), and [purpose-bearing selectors](../../docs/selectors.md).
 A current unique match cannot prove future rebuild stability. Record factual
 module/binding comments through `modules comment` / `bindings comment` when they
 clarify behavior; YAML `#` comments do not emit into the generated JS.
@@ -1611,7 +1611,7 @@ debundled tree covers it.
 Explain the observed control/data flow and cite the generated paths/functions
 that demonstrate it. Report spec additions, actual gate/runtime results, and
 remaining uncertainty. Keep a focused question scoped to the code needed for its
-answer; [specialist roles](../skills/shared/workflow.md#roles) handle substantial
+answer; [specialist roles](../../skills/shared/workflow.md#roles) handle substantial
 source discovery, architecture, naming, or multi-lane extraction.
 
 ## Evidence files
@@ -1657,7 +1657,7 @@ site. An `unsupported_operation` / `opaque_execution` loss may also carry
 `ordered_call_admission_refusal`, which distinguishes a declined unknown,
 multiple, or non-local target from an unsupported
 receiver. This evidence is separate from purity reasons and does not certify
-author contracts. See [the report contract](../SPEC.md#synchronous-execution-diagnostics).
+author contracts. See [the report contract](../../SPEC.md#synchronous-execution-diagnostics).
 
 For a directly called imported bare callback factory, read the node's
 `synchronous_execution.callback_factory_uses`, then resolve each `summary_ref`
@@ -1667,7 +1667,7 @@ The table preserves asserted and inferred evidence without requiring
 `modules.json`. Use records show where the callback-factory capability was
 applied. Alias and joined-value calls are not attributed; absence does not
 establish an unused annotation. See the
-[report contract](../SPEC.md#synchronous-execution-diagnostics).
+[report contract](../../SPEC.md#synchronous-execution-diagnostics).
 
 ### Native integrity guards
 
@@ -1732,7 +1732,7 @@ For `set_from_primitive_array`, a dense array may contain primitive literals
 and earlier direct top-level primitive-literal `var`/`let`/`const` bindings
 whose canonical identities have no other declaration or write. The exact
 constructor site still needs its native protocol input; see
-[the source proof](../SPEC.md#native-integrity-inputs).
+[the source proof](../../SPEC.md#native-integrity-inputs).
 
 `--limit` bounds precision-loss examples **per source unit** and witness rows
 **per slot**. Under `--at`, the line filter is applied before the per-unit
@@ -1765,7 +1765,7 @@ regen command, not by hand-editing generated output.
 ## Comments
 
 The `comment:` / `note:` schema, emission and move semantics, and editing
-workflow are in <spec_editing.md> § Comments and notes. The CLI surface is
+workflow are in <../../docs/spec_editing.md> § Comments and notes. The CLI surface is
 `bindings comment` / `modules comment` — binding edits address
 `annotations.<name>.comment` for
 both member and source-match bindings; module edits address the top-level
@@ -1778,7 +1778,7 @@ both member and source-match bindings; module edits address the top-level
 
 ## See also
 
-- `docs/design.md` describes the realizability theorem and assignment assembly inside `debundle-run`.
+- `rust_pipeline/docs/design.md` describes the realizability theorem and assignment assembly inside `debundle-run`.
 - `wire_format.md` — JSON sidecar conventions readers of these commands
   consume.
 - `selectors.md` / `spec_editing.md` — selector authoring and spec-editing
@@ -1791,4 +1791,4 @@ structural comparison using the labels from `inspect-source`. Supply `--match`
 inline or `--selector 'modules/file.yaml#/source_matches/0'` to read an authored
 entry. This mode does not run the whole-spec solver, establish uniqueness, or
 check external reference identities. The debugging workflow and address syntax
-are in <debugging_selectors.md>.
+are in <../../docs/debugging_selectors.md>.

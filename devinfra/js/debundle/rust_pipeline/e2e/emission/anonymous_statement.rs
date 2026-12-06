@@ -492,7 +492,7 @@ export { keep };
 // and named members within the same logical module.
 //
 // Within a module's body, statements emit in their original
-// chunk source order (Invariant #2 in docs/design.md). Anonymous
+// chunk source order (Invariant #2 in rust_pipeline/docs/design.md). Anonymous
 // statements claimed by the module must interleave naturally
 // with named members — there's no separate "anon section" or
 // reordering pass.

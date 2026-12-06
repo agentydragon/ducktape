@@ -1,4 +1,4 @@
-//! Dataflow-aware S-chain (`dataflow_aware_s_chain`, docs/design.md
+//! Dataflow-aware S-chain (`dataflow_aware_s_chain`, rust_pipeline/docs/design.md
 //! "Emission modes"): a `Sequenced` dependency edge joins two consecutive impure
 //! top-level statements only when the earlier one writes a cell the later
 //! one reads or writes.

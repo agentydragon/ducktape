@@ -193,7 +193,7 @@ wall-slowdown guard. "Ratio" is the median paired wall ratio, metrics off / on.
 
 Excalidraw pipeline wall fell from ~16 s to ~13 s across the November 17 rows;
 no single row establishes a speedup beyond its guard. Algorithms and bounds
-live in <../../docs/inference.md>.
+live in <../docs/inference.md>.
 
 **Rejected: cell-ID arena** (`edb9bb19ad`: interned solver keys, reverse reader
 vectors, per-cell `Option<Fact>` slots). Ratio 1.159 / 1.188 and max RSS

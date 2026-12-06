@@ -717,5 +717,5 @@ stripping or string surgery.
 
 ## Related documents
 
-- `docs/design.md` §"Two classes of atom" — the realizability theorem
+- `rust_pipeline/docs/design.md` §"Two classes of atom" — the realizability theorem
   these wire formats serialize evidence for.

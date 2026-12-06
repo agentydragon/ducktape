@@ -106,7 +106,7 @@ pub struct StatementFacts {
     pub havoc: BTreeSet<DataflowOpacityCause>,
     /// Causes `trusted_dataflow_summaries` removed from `havoc`, including an
     /// opaque at-init call it kept out. Empty when the premise changed nothing
-    /// for this statement (docs/premise_provenance.md).
+    /// for this statement (rust_pipeline/docs/premise_provenance.md).
     pub trusted_summary_discharged: BTreeSet<DataflowOpacityCause>,
     /// Heap-content cells of the statement's own at-init syntax. These are
     /// distinct from binding effects: mutating an array changes its contents,
@@ -565,7 +565,7 @@ pub struct ChunkFactAnalysis {
     /// Author-declared `purity: pure` hints no statement of this chunk reads
     /// by name. The classifier consults a hint only at a direct call of the
     /// name, and the code graph only at a read of the name as an import, so
-    /// these hints changed no fact (docs/premise_provenance.md).
+    /// these hints changed no fact (rust_pipeline/docs/premise_provenance.md).
     pub unconsulted_purity_hints: BTreeSet<String>,
 }
 

@@ -4,7 +4,7 @@ What `debundle` guarantees to spec authors and CLI users: invocations, reports,
 selector resolution, assignment and the author assertions the analysis trusts.
 How to write selectors: <docs/selectors.md>. Selector-resolution implementation:
 [selector_resolution.md](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/selector_resolution.md). Design and correctness
-proof: [design.md](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/design.md).
+proof: [design.md](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/rust_pipeline/docs/design.md).
 
 The experimental Lean-certified splitter has a separate
 [import guarantees specification](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/docs/import_guarantees.md).
@@ -321,7 +321,7 @@ gate/TV checks and final reconstructed-program validation.
 
 Every `final_module_contents` row in the per-chunk `modules.json` report pairs
 each input binding name with the source units that declare it; see
-[wire format § Module binding source-unit associations](docs/wire_format.md#module-binding-source-unit-associations).
+[wire format § Module binding source-unit associations](rust_pipeline/docs/wire_format.md#module-binding-source-unit-associations).
 
 For a rejected assignment, `atomic_group_conflicts.json` and `cycles.json` are
 each emitted when their corresponding evidence is nonempty, and may coexist.
@@ -357,7 +357,7 @@ rejection. It writes no JavaScript. Other failures still fail the action.
 The public `debundle_cli` macro binds a graph-consuming CLI runner to that output
 group and resolves generated graph, source, and package roots through Bazel
 runfiles. Its input paths and invocation are documented in
-<docs/bazel_integration.md>.
+<rust_pipeline/docs/bazel_integration.md>.
 
 The Bazel `native_inputs` output group exposes the rule's declared source,
 package, spec and ownership-subset inputs for native replay. Requesting it alone
@@ -412,8 +412,8 @@ projections have no cross-version compatibility guarantee and must be
 regenerated with the consuming engine. The hidden `spec project-apply` and
 `run --apply-projection` commands are an internal Bazel action interface, and
 projected input cannot export full graphs. Action inputs, path binding and
-sharing: [Bazel integration](docs/bazel_integration.md#explicit-analysis-and-apply-stages);
-saved formats: [design § Pipeline split](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/design.md#pipeline-split-frontend-elaboration--chunk-analysis--materialization).
+sharing: [Bazel integration](rust_pipeline/docs/bazel_integration.md#explicit-analysis-and-apply-stages);
+saved formats: [design § Pipeline split](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/rust_pipeline/docs/design.md#pipeline-split-frontend-elaboration--chunk-analysis--materialization).
 
 ### Reading-only output on gate rejection
 
@@ -445,7 +445,7 @@ The rejected program never reaches final program validation, and no browser
 harness, bootstrap or rewritten HTML, vendor replacement asset or vendor
 manifest is written: those describe a runnable bundle. The emitted modules are
 for reading, naming and review; by construction their module graph has the
-TDZ or side-effect-ordering hazard the gate reported (<docs/design.md> § Why a
+TDZ or side-effect-ordering hazard the gate reported (<rust_pipeline/docs/design.md> § Why a
 static gate, not a runtime check), so nothing may load them as a program.
 Without `write_js_tree` or a browser harness configured the flag writes nothing
 extra.
@@ -641,7 +641,7 @@ does not enumerate arbitrary partitions or existing-owner moves. The
 `residual_atomic_groups` report remains an inventory of the actual assignment,
 and `atoms`, `describe`, and `inspect-source` provide current-assignment and
 source inspection without validating hypothetical moves. See
-[`docs/module_proposals.md`](docs/module_proposals.md).
+[`rust_pipeline/docs/module_proposals.md`](rust_pipeline/docs/module_proposals.md).
 
 Every final candidate is assessed against its exact emitted order and structural
 placement, including runs that suppress reports. Report selection controls the
@@ -693,7 +693,7 @@ field, not a per-chunk completeness verdict; interpret each chunk through its
 unknown-coverage and refusal counts and its conflict rows. Candidate assessment
 and normal lowering share one checked source/destination projection, so their
 placement decisions agree. Field semantics:
-[wire format § Translation validation](docs/wire_format.md#translation-validation).
+[wire format § Translation validation](rust_pipeline/docs/wire_format.md#translation-validation).
 
 `bindings assign` and `bindings unassign` can return this assessment for their
 exact in-memory post-edit candidates with `--dry-run --analysis <artifact>`.
@@ -748,7 +748,7 @@ reports that the effect assessment was unavailable.
 decision before writing. Its ordinary graph-only path remains available.
 
 Whole-initialization proof refusals explain uncovered owners. The
-[translation-validation report format](docs/wire_format.md#translation-validation)
+[translation-validation report format](rust_pipeline/docs/wire_format.md#translation-validation)
 defines `coverage.owner_coverage_refusals` and its bounded and JSONL evidence.
 
 Canonical runtime transfers additionally compose static global-property
@@ -826,7 +826,7 @@ proof applies. A property used as a call target also retains its independent
 callee and invocation proof obligations.
 `RegExp(...)` and `new RegExp(...)` remain unsupported because they evaluate a
 mutable constructor binding and can invoke user code. Under the existing
-[A6 input contract](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/design.md) that the original chunk runs to
+[A6 input contract](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/rust_pipeline/docs/design.md) that the original chunk runs to
 completion, its literals satisfy ECMAScript's early-error rules and use the
 non-abrupt `RegExpCreate` completion. This does not assert that our input parser
 independently validates every regexp grammar or flag restriction.
@@ -1154,8 +1154,8 @@ residual moves are outside the initial policy. A completed negative covers that
 family only. Errors, interruption and unsupported chunks never establish no
 peel. Graph-feasibility inventory is distinct from an executable plan: the
 latter also passes selector-writer preflight. Runtime evidence remains a
-separate check. See [residual proposals](docs/module_proposals.md) and
-[algorithm and proof](docs/placement_algorithm.md).
+separate check. See [residual proposals](rust_pipeline/docs/module_proposals.md) and
+[algorithm and proof](rust_pipeline/docs/placement_algorithm.md).
 
 In configured corpus proposals, compatible selected-view rows share one
 command-scoped source and full-base selector preparation. Compatibility binds
@@ -1932,7 +1932,7 @@ all of the following hold:
   synchronous loader site: ECMA-262 evaluates its target in a later job
   (`ContinueDynamicImport`), never on the requester's stack. Whether it names
   a debundled internal module stays the A3 admission check
-  (<docs/design.md> § Conditions on the input chunk), which resolves every
+  (<rust_pipeline/docs/design.md> § Conditions on the input chunk), which resolves every
   string-literal specifier, parenthesized or not, at any depth.
 - Each literal request names a `reentry_free_builtin_modules` or
   `reentry_free_bun_modules` entry, resolves to an analyzed chunk's entry
@@ -2069,10 +2069,10 @@ counted there. Every incomplete statement of the target still gets ordering
 edges to the named exports; the analysis does not decide whether a load runs
 before it.
 
-The derivation is a judgment of the shared inference (<docs/inference.md>);
+The derivation is a judgment of the shared inference (<rust_pipeline/docs/inference.md>);
 `export_reentry.json` names its rule, the keys a closed certificate consumed,
 the resolved requests and loaded chunks, and the first witness and count of
-each failure kind (<docs/wire_format.md#export-reentry-diagnostics>).
+each failure kind (<rust_pipeline/docs/wire_format.md#export-reentry-diagnostics>).
 
 ### Reentry-free operations
 
@@ -2233,7 +2233,7 @@ diagnostic evidence only: it does not change the analyzer's proof or emitted
 JavaScript. `Full` reports include accepted and rejected chunks; rejection-only
 reports include it on rejection, while accepted dry runs remain silent. The
 typed wire schema and blocker fields are described in
-<docs/wire_format.md#export-reentry-diagnostics>.
+<rust_pipeline/docs/wire_format.md#export-reentry-diagnostics>.
 
 The default is an output-only borrowed summary with exact collection/site
 counts and at most twenty deterministic examples per blocker, builtin, request,
@@ -2273,7 +2273,7 @@ syntax, lowered decorators, another bundler's helpers) or a wrong version pin
 can break it without any visible change to the spec. The promise covers the
 replacement's behavior as the bundled code exhibits it; global or intrinsic
 changes a replacement package makes while initializing remain the author's A11
-obligation (<docs/design.md> § Conditions on the input chunk).
+obligation (<rust_pipeline/docs/design.md> § Conditions on the input chunk).
 
 A swapped export's derived foreign call summary names the replacement in
 `modules.json` as `imported_callables.*.foreign_call.replacement_package`, so
@@ -2680,7 +2680,7 @@ The per-chunk `modules.json.redundant_purity_hints` report disables each tested
 `without_purity_hints` from `with_other_purity_hints`; the latter is conditional
 on retaining other chunk-local purity hints. These diagnostics do not change
 acceptance or edit the spec. Remove hints individually and revalidate. A missing
-entry is inconclusive. Probe scope: <docs/purity_soundness.md#redundant-purity-hints>.
+entry is inconclusive. Probe scope: <rust_pipeline/docs/purity_soundness.md#redundant-purity-hints>.
 `spec lint` lists these hints as `inconclusive` (§ Spec lint).
 
 ## Spec lint
@@ -2705,7 +2705,7 @@ Verdicts are:
 - `inferable` (`never_consumed`): a `host_behavior.reentry_free_operations`
   entry no chunk's analysis consumed. Its only reader records every use it
   grants, so an absent record means no fact used it
-  (<docs/premise_provenance.md>). These findings are program-wide (no `chunk`). Likewise `chunk_analysis_options.<chunk>.trusted_dataflow_summaries` is `inferable` when it discharged no statement's havoc in that chunk. The loader keys (`loader_result_for_evaluating_module`, `synchronous_load_runs_app_callbacks`, `synchronous_load_drains_microtasks`, each `reentry_free_embedded_loaders` entry and `program_premises.non_literal_loader_calls`) are `inferable` when no target's export-reentry loader closure consumed them; a closure that sets a `reentry_through` policy marks every loader key consumed, and `non_literal_loader_calls` beside an `napi` loader is always consumed.
+  (<rust_pipeline/docs/premise_provenance.md>). These findings are program-wide (no `chunk`). Likewise `chunk_analysis_options.<chunk>.trusted_dataflow_summaries` is `inferable` when it discharged no statement's havoc in that chunk. The loader keys (`loader_result_for_evaluating_module`, `synchronous_load_runs_app_callbacks`, `synchronous_load_drains_microtasks`, each `reentry_free_embedded_loaders` entry and `program_premises.non_literal_loader_calls`) are `inferable` when no target's export-reentry loader closure consumed them; a closure that sets a `reentry_through` policy marks every loader key consumed, and `non_literal_loader_calls` beside an `napi` loader is always consumed.
 - `inconclusive`: a probe suggests the annotation is unnecessary but does not
   establish that. A consumed `reentry_free_operations` entry or `trusted_dataflow_summaries` option is `consumed`:
   the fact it supported may have another derivation. While any chunk is
@@ -2975,7 +2975,7 @@ counts in `precision_loss_limit` or `witness_limit`; `--all` shows every row.
 These bounds affect only the query output: saved graph precision losses and
 census witnesses remain complete. A witness's `possible_discharges` names
 candidate contracts for author audit; it does not record configured or
-consumed premise evidence. Details: <docs/cli.md#native-integrity-guards>.
+consumed premise evidence. Details: <rust_pipeline/docs/cli.md#native-integrity-guards>.
 
 A `%Set%` or `%Object.freeze%` slot is an own data property of the global
 object or of a census constructor or namespace. A property write, update,
@@ -4141,7 +4141,7 @@ purity or permission to reorder argument evaluation.
 `debundle gate diagnose <binding>` gives a bounded, source-backed local witness
 for a namespace-member factory signature rejected by a supported write or
 publication guard; other guard families stay inconclusive. Supported shapes and
-output: [CLI § Gate queries](docs/cli.md#gate-queries).
+output: [CLI § Gate queries](rust_pipeline/docs/cli.md#gate-queries).
 
 ### Retaining callbacks in constructed instances
 
@@ -4348,7 +4348,7 @@ lookups, namespace exports, dynamic scope, or incomplete member lists retain the
 ordinary conservative proof. Member results may be called, chained, constructed,
 or used as superclasses with their ordinary execution effects. Callback deferral
 still requires `callback_factory_members`; export/reentry and early callback
-invocation checks remain active. See the [source-privacy proof](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/design.md#namespace-capability-privacy).
+invocation checks remain active. See the [source-privacy proof](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/rust_pipeline/docs/design.md#namespace-capability-privacy).
 
 Explicit member writes nested in object or array destructuring, including nested,
 default, rest, and loop-head targets, retain the same conservative namespace
@@ -4420,7 +4420,7 @@ be inert or declared local reads; `__proto__`, `stack`, and intervening
 expressions end the proof. Every matching write in that source unit and callable must
 be proved. Calls, argument evaluation, and namespace publication through assigned
 values retain their ordinary checks. Shadowed or visibly replaced `Error` and
-dynamic scope remain conservative; see [design details](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/design.md#conditions-on-the-input-chunk-assumptions-a1a11).
+dynamic scope remain conservative; see [design details](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/rust_pipeline/docs/design.md#conditions-on-the-input-chunk-assumptions-a1a11).
 
 Within a literal traversed inside an admitted inline callback, a direct static
 namespace member used as a call callee is analyzed as the callee expression,
@@ -4593,7 +4593,7 @@ The local-class chain includes `native_integrity`, `native_call_identity`,
 fields are present; a source-only class has no unrelated native premises.
 Primitive Set iteration composes `native_integrity` with
 `primitive_set_iteration`. These diagnostics do not replace the purity or heap
-dependency fields. Internal context and scheduling: <docs/inference.md>.
+dependency fields. Internal context and scheduling: <rust_pipeline/docs/inference.md>.
 
 Dependency-graph source units carry `synchronous_execution` when synchronous
 analysis ran. `complete` is the analyzer's existing effect-completeness verdict,
@@ -4768,7 +4768,7 @@ ordering does not certify that later read. Descriptor, native-array and ordinary
 object proofs also reject those unsettled objects. Intrinsic-integrity premises
 do not exempt ordinary objects from these checks. The existing closed-enum
 certificate retains its stronger whole-lifetime `PlainData` guarantee; later
-mutation or publication disqualifies it (<docs/purity_soundness.md> § Settled
+mutation or publication disqualifies it (<rust_pipeline/docs/purity_soundness.md> § Settled
 heap taint).
 
 Property-specific Object prototype premises appear in
@@ -4824,7 +4824,7 @@ reading-only tree under that same rejected priority; that rejected tree is
 not a certified schedule or an accepted program.
 
 The verifier checks the full concrete witness without solving schedule
-existence. The [construction proof](docs/placement_algorithm.md) separately
+existence. The [construction proof](rust_pipeline/docs/placement_algorithm.md) separately
 states the complete family supported by residual proposals.
 
 Each `cycles.json` entry names its `rejection`. `mutual_constraining_cycle`
@@ -4997,7 +4997,7 @@ writes, coercions and publication are observed effects of the statement.
   intrinsic change, an unsupported operation in the callback, or exhausted
   invocation limits also keep conservative effects.
 
-See [the proof and fallback conditions](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/purity_soundness.md#retained-dense-array-iteration-effects).
+See [the proof and fallback conditions](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/rust_pipeline/docs/purity_soundness.md#retained-dense-array-iteration-effects).
 
 A direct static `binding.push(...)` with non-spread primitive arguments may
 also use a call-timing no-reentry proof when the binding resolves at

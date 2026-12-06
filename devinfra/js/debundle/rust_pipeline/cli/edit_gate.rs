@@ -12,7 +12,7 @@
 //!    the dependency graph) maps to a single destination module under the
 //!    post-edit assignment. Splitting a member off into a different
 //!    module is unrealizable by construction (see
-//!    `docs/design.md` §"Two classes of atom").
+//!    `rust_pipeline/docs/design.md` §"Two classes of atom").
 //!
 //! Both checks share the same `PostEditSpec` view: a list of surviving
 //! module paths, each with the binding names and anonymous source unit ids

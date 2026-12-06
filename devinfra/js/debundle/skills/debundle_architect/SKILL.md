@@ -23,7 +23,7 @@ notes plus worker-ready proposals, and route pure symbol naming to the
 for seam and layer criteria and the [shared workflow](references/skills/shared/workflow.md)
 when coordinating a round.
 
-Use planning's [checked placements](references/docs/module_proposals.md) and
+Use planning's [checked placements](references/rust_pipeline/docs/module_proposals.md) and
 `atoms` inventory to distinguish required co-location from proposed semantic
 ownership. An atom is not necessarily independently extractable. Small generated
 fragments need not be good modules; large groups may reflect conservative

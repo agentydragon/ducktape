@@ -102,7 +102,7 @@ enum BindingsNsCommand {
     /// carries the source template and its claim note; moving only part
     /// of a claim splits that claim across modules. The post-batch gate
     /// rejects any split of a source statement's atomic source_unit.
-    /// Contract details: docs/cli.md § "Batch atomicity".
+    /// Contract details: rust_pipeline/docs/cli.md § "Batch atomicity".
     Assign(Box<BindingsAssignArgs>),
     /// Remove one or more bindings from their current modules
     /// atomically; they fall through to residual.
@@ -210,7 +210,7 @@ struct BindingsAssignArgs {
     ///
     /// Moves are deduplicated on resolved member identity (duplicates
     /// collapse with a stderr warning); contradictory destinations or
-    /// readable names for one member are rejected. See docs/cli.md § "Batch atomicity".
+    /// readable names for one member are rejected. See rust_pipeline/docs/cli.md § "Batch atomicity".
     #[arg(long)]
     pub batch: Option<String>,
 }

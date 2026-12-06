@@ -247,7 +247,7 @@ pub fn assert_generated_module_after_entry_script(
 /// Append a marker print to each listed emitted module file, run the
 /// entry under Node, and return the order in which the instrumented
 /// module bodies finished evaluating — the observable ECMA-262
-/// Phase-2 evaluation post-order (docs/design.md "Lemma 1").
+/// Phase-2 evaluation post-order (rust_pipeline/docs/design.md "Lemma 1").
 ///
 /// `modules` are logical-module paths under the chunk's `modules/`
 /// directory; the special name `"entry"` resolves to the chunk's

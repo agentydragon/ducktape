@@ -3,7 +3,7 @@ use std::io::IsTerminal;
 use clap::ValueEnum;
 
 /// Uniform output format selector for every read-only query command,
-/// per docs/cli.md § "Output format". `text` is the default when
+/// per rust_pipeline/docs/cli.md § "Output format". `text` is the default when
 /// stdout is a tty; `json` is the default when stdout is piped.
 /// `ndjson` emits one JSON value per line so streaming consumers
 /// (`jq -c`, downstream pipes) don't have to buffer.

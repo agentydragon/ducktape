@@ -109,7 +109,7 @@ The sections below hold details, not competing priority queues.
   <rust_pipeline/debug/2026_11_14_cyclic_export_cells.md> records the reproduction,
   exact checks, policy blockers and witness. The remaining global-call case
   is accepted by the ordinary gate on `devel` at `fc6336654b` without author
-  premises; see <docs/design.md#soundness-boundary-and-regressions>. Next lane:
+  premises; see <rust_pipeline/docs/design.md#soundness-boundary-and-regressions>. Next lane:
   establish loader reachability or transport the missing cell-access
   obligations without weakening the gate. Close when the opaque observer counterexample is
   rejected and the unchanged canonical reconstruction passes.
@@ -192,7 +192,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
 - **AR2 — Bound opaque callback analysis with composable summaries.**
   Complete read-only lexical-observer pools use shared source certificates
   and current-prefix primitive-return checks without replay
-  (<docs/inference.md>). Remaining families include writers, source calls,
+  (<rust_pipeline/docs/inference.md>). Remaining families include writers, source calls,
   foreign callbacks, captured environments and heap operations.
   `invoke_callback_pool_once` in <rust_pipeline/facts/sync_effects/interpreter/callback_promotion.rs> supplies
   other callbacks as possible arguments, evaluates against evolving state, and
@@ -213,14 +213,14 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   controls around the current limits, callback order and reentry, plus a real
   profiler comparison on identical inputs. Exhaustion must retain conservative effects, dependencies
   and precision-loss evidence. Increasing limits alone is not a resolution; the
-  rejected global-prefix fixpoint in <docs/design.md> needs new evidence before
+  rejected global-prefix fixpoint in <rust_pipeline/docs/design.md> needs new evidence before
   reconsideration.
 
 - **AR3 — Compose callable capabilities and initialization availability.**
   `CallableSummary` in <rust_pipeline/analysis_vocabulary/inputs.rs> and <rust_pipeline/cross_module_purity> still
   distribute return, callback, capture and availability proofs across
   specialized paths. Source initialization sites and summary eligibility share
-  the flow census (<docs/inference.md>); reached-prefix readiness remains
+  the flow census (<rust_pipeline/docs/inference.md>); reached-prefix readiness remains
   separate ordered evidence.
   Closed passive providers admit multiple inert declarations; providers with
   imports or active initialization still lack a reached-prefix readiness proof.
@@ -270,10 +270,10 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   partitions, or specify another strategy's TDZ, live-binding, initialization,
   reentry and abrupt-completion obligations before implementing it. Any new
   strategy needs ordinary-gate and original/emitted differential controls under
-  <docs/design.md>; weakening constraints cannot supply missing emitter behavior.
+  <rust_pipeline/docs/design.md>; weakening constraints cannot supply missing emitter behavior.
 
 - **AR7 — Finish the conditional soundness contract audit.**
-  <docs/design.md#soundness-boundary-and-regressions> now separates false author
+  <rust_pipeline/docs/design.md#soundness-boundary-and-regressions> now separates false author
   premises from independent engine defects. The former can change behavior;
   <rust_pipeline/e2e/commuting_statements_gate_test.rs> demonstrates an intentionally false
   commutation promise and a modeled contradiction the gate rejects. The latter
@@ -376,7 +376,7 @@ to one exact source/spec pair and held to the interactive budget in
 ### Encountered tooling friction
 
 - **F5 — Decide the remaining premise kinds from provenance.**
-  <docs/premise_provenance.md> lists where each premise is consumed, whether
+  <rust_pipeline/docs/premise_provenance.md> lists where each premise is consumed, whether
   every read records its use, and what the default `spec lint` decides. Paused
   behind the architecture convergence; resume one kind per change, outside
   `facts/sync_effects/`, linting each the same way (never consumed →
@@ -385,7 +385,7 @@ to one exact source/spec pair and held to the interactive budget in
     `purity: pure` hints and `pure_new` / `pure_members` (never a
     `ProofDependencies` field); unread `purity: pure` hints are already linted;
   - `predefined_globals`: three blockers and a structural alternative in
-    <docs/premise_provenance.md#predefined_globals>;
+    <rust_pipeline/docs/premise_provenance.md#predefined_globals>;
   - per-chunk or parallel `--probe-analysis` runs, to bound probe cost on
     large inputs;
   - the hot-path kinds (`reentry_free_builtin_modules` / `_bun_modules` static
@@ -699,7 +699,7 @@ reuse before removing raw YAML from graph export inputs.
   `InitializerExternalEffects` before removing their Strum `Display` derives.
 - **Whole-chunk intrinsic integrity.** The census guards exact slots for migrated
   consumers. Hidden writes and host mutations remain the author's
-  [A11 obligation](docs/design.md#conditions-on-the-input-chunk-assumptions-a1a11).
+  [A11 obligation](rust_pipeline/docs/design.md#conditions-on-the-input-chunk-assumptions-a1a11).
   Measure the cost and reach of a mandatory whole-chunk check before changing
   that contract. Purity consumers follow <rust_pipeline/plans/abstract_interpreter.md>.
 - **Above-chunk-root import paths.** `lowering/imports/imports_runtime.rs:198-203`

@@ -187,7 +187,7 @@ the anchor; a note for a pattern it covers is stale.
 4. Probe an independent template with `spec match-selector` and inspect over-pin
    slack. For references to other entities, use source-only `spec validate` and
    inspect the reported reference identities. Full validation uses the
-   [adapter's pipeline inputs](cli.md#running-the-pipeline).
+   [adapter's pipeline inputs](../rust_pipeline/docs/cli.md#running-the-pipeline).
 5. If no purpose-bearing anchor is expressible, keep the name pin and record
    the missing capability as [selector debt](#selector-debt).
 

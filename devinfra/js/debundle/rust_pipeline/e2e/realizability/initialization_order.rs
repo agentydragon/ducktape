@@ -40,7 +40,7 @@ console.log(JSON.stringify({
     );
     // This is the graph-report contract: a hoisted factory reference is a
     // visible HoistedUse, but the edge does not constrain initialization
-    // order (docs/design.md § G_atomic).
+    // order (rust_pipeline/docs/design.md § G_atomic).
     let graph = fixture.dependency_graph();
     let command_source_unit = source_unit_for_binding(&graph, "command");
     let factory_source_unit = source_unit_for_binding(&graph, "factory");

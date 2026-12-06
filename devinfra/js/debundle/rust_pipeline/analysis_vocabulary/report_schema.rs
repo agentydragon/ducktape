@@ -827,7 +827,7 @@ pub struct ReentryFreeOperationUse {
 
 /// Serializable projection of `facts::EffectCell`: binding cells carry the
 /// name only (the hygiene context is dropped, as everywhere on the
-/// wire; see docs/wire_format.md).
+/// wire; see rust_pipeline/docs/wire_format.md).
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize, strum::Display)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EffectCellReport {

@@ -380,7 +380,7 @@ impl<I: Invalidations> IntrinsicRootRead for RootRead<'_, '_, I> {
             .cloned()
             .unwrap_or_default();
         // Concrete native identities and emptiness are fixed by preparation;
-        // only an opaque alternative can grow (docs/inference.md).
+        // only an opaque alternative can grow (rust_pipeline/docs/inference.md).
         if roots.contains(&NativeReceiverRoot::BundleGlobal)
             && !roots.contains(&NativeReceiverRoot::Intrinsic(
                 NativeIntrinsic::UnknownGlobalValue,

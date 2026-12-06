@@ -1,4 +1,4 @@
-//! Pins docs/design.md "Lemma 1 (Linker order is post-order over
+//! Pins rust_pipeline/docs/design.md "Lemma 1 (Linker order is post-order over
 //! `I`)": ECMA-262's `InnerModuleEvaluation` evaluates the emitted
 //! modules in a post-order DFS linearization of the imports graph
 //! `I`, rooted at the entry.

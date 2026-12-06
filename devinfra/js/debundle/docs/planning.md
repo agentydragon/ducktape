@@ -12,7 +12,7 @@ residual-only baseline needs a tool/input investigation.
 ## Plan an assignment
 
 For “what can leave the residual?”, begin with unseeded
-[`modules propose`](module_proposals.md). Review each chunk's proposed ownership
+[`modules propose`](../rust_pipeline/docs/module_proposals.md). Review each chunk's proposed ownership
 map, source meaning, destinations and final import priority. Hand the complete
 checked plan to intake or a worker. The worker previews, applies and tests it.
 
@@ -26,7 +26,7 @@ then `promotion.source_owner` when the promotion kind is `lazy_owner`. A promote
 binding read does not make that binding an accessor. `raw_callbacks` identifies
 no single body, and a witness need not enumerate every contributor. Check all
 reasons and reciprocal paths before claiming a lookup change breaks a cycle;
-see [effect provenance](wire_format.md#binding-ordering-effect-provenance).
+see [effect provenance](../rust_pipeline/docs/wire_format.md#binding-ordering-effect-provenance).
 
 For a reviewed explicit assignment, use `modules check --batch changes.json`.
 Include anonymous units, required companions and the actual existing or new

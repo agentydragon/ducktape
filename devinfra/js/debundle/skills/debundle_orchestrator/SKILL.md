@@ -27,7 +27,7 @@ to retain useful passing extractions and isolate conflicting additions before
 committing to a long semantic repair.
 
 For an accepted partial spec, dispatch unseeded
-[residual placement](references/docs/module_proposals.md). Require source review,
+[residual placement](references/rust_pipeline/docs/module_proposals.md). Require source review,
 one complete plan per worker and emitted behavior checks. Use each chunk's
 reported outcome and supported family when deciding whether to keep searching.
 

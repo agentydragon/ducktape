@@ -35,7 +35,7 @@ pub struct ChunkSpecLint {
     pub loader_key_uses: LoaderKeyUses,
 }
 
-/// What the program's loader closures consumed (docs/premise_provenance.md).
+/// What the program's loader closures consumed (rust_pipeline/docs/premise_provenance.md).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "uses", rename_all = "snake_case")]
 pub enum LoaderKeyUses {
@@ -166,7 +166,7 @@ pub enum InferableReason {
     /// graphs, atomic groups, precision losses, module contents).
     WithheldRunUnchanged,
     /// No analysis consumed the annotation: every read of it records the use,
-    /// and none was recorded (docs/premise_provenance.md).
+    /// and none was recorded (rust_pipeline/docs/premise_provenance.md).
     NeverConsumed,
 }
 

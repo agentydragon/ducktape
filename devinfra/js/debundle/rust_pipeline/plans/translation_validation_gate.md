@@ -13,7 +13,7 @@ validation of the candidate emit:
 Neither pass survives as a verdict. The author-supplied chunk import priority
 remains required; this migration adds no schedule-existence search and
 revives no retired refinement/decomposition command (residual extraction stays
-the bounded constructive workflow in <../../docs/module_proposals.md>).
+the bounded constructive workflow in <../docs/module_proposals.md>).
 The ESM loader model becomes a plain, exact component: it
 evaluates the emitted import lists as ECMA-262 does, cyclic or not, and it
 always runs on the real emitted order, never on a fallback order.
@@ -196,7 +196,7 @@ swapped conflicting pairs, not only the first.
     not to every `Sequenced` edge.
   - The purity migration preserves one per-chunk context. TV reads the
     settled per-statement result and adds no constraint on it.
-- **Staged pipeline** (<../../docs/bazel_integration.md>):
+- **Staged pipeline** (<../docs/bazel_integration.md>):
   - TV runs in `debundle_apply` on the saved `debundle_analysis` facts,
     which must carry the effect sets. They already carry `StatementFacts`.
   - Commuting resolution already sits in `debundle_apply`.

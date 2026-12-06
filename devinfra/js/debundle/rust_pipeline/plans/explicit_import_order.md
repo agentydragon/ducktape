@@ -11,10 +11,10 @@ shared corpus preparation are on `devel`. This plan owns the remaining adoption,
 resource, consumer and final-surface acceptance work. Remove completed items;
 keep contracts and proofs in maintained docs:
 
-- <../../docs/module_proposals.md>: supported CLI workflow and refusal semantics.
-- <../../docs/placement_algorithm.md>: constructive proposal family and proof.
-- <../../docs/polynomial_esm_scheduling.md>: ordering complexity and rejected reductions.
-- <../../docs/design.md>: realizability and emitted-program correctness.
+- <../docs/module_proposals.md>: supported CLI workflow and refusal semantics.
+- <../docs/placement_algorithm.md>: constructive proposal family and proof.
+- <../docs/polynomial_esm_scheduling.md>: ordering complexity and rejected reductions.
+- <../docs/design.md>: realizability and emitted-program correctness.
 
 ## Remaining landing sequence
 

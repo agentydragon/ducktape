@@ -9,7 +9,7 @@ gate cannot establish that an author assertion is true.
 
 1. Refresh the graph and read the exact cycle/cut evidence. Record the source unit,
    location, constraint kind, and called binding. Use the CLI's
-   [gate queries](../../docs/cli.md#gate-queries) for the supported source-backed
+   [gate queries](../../rust_pipeline/docs/cli.md#gate-queries) for the supported source-backed
    diagnostics; an inconclusive result leaves the cause unresolved.
 2. Follow aliases and imports to the defining implementation. Separate eager
    effects, retained callbacks, and reads before the first `await`. Include

@@ -69,7 +69,7 @@ chunk_renames:
   Run full-tree `debundle spec validate` to check entry renames and lowering.
   The source-only preflight reads module YAML and source. See the
   [entry rename contract](../SPEC.md#entities) and
-  [pipeline validation](cli.md#running-the-pipeline).
+  [pipeline validation](../rust_pipeline/docs/cli.md#running-the-pipeline).
 
 ## References to logical members
 
@@ -154,7 +154,7 @@ first query over a high-fanout family.
 Use `describe`, `coverage`, `atoms` and source inspection to choose destinations.
 For existing claims and anonymous statements together, follow the
 [reviewed source-unit assignment workflow](#workflow-applying-a-reviewed-source-unit-assignment).
-For unclaimed entry code, the [residual proposal workflow](module_proposals.md#workflow)
+For unclaimed entry code, the [residual proposal workflow](../rust_pipeline/docs/module_proposals.md#workflow)
 discovers whole groups and takes a checked plan through preview, apply and runtime checks.
 
 ## Workflow: moving a binding from one module to another
@@ -171,11 +171,11 @@ debundle bindings assign --dry-run \
 
 Apply the reviewed command by removing `--dry-run`. To create a destination,
 include `--import-order final-order.json` with the complete final nonentry
-priority. The [batch contract](cli.md#batch-atomicity-bindings-assign)
+priority. The [batch contract](../rust_pipeline/docs/cli.md#batch-atomicity-bindings-assign)
 covers JSON file and stdin input, duplicate moves, and when a drained source
-module is deleted. See [name resolution](cli.md#name-and-identifier-resolution)
+module is deleted. See [name resolution](../rust_pipeline/docs/cli.md#name-and-identifier-resolution)
 for accepted selector and readable names and
-[validation modes](cli.md#validate-by-default-mutating-commands) for unchecked edits.
+[validation modes](../rust_pipeline/docs/cli.md#validate-by-default-mutating-commands) for unchecked edits.
 
 ## Workflow: renaming a binding without moving
 
@@ -184,7 +184,7 @@ debundle bindings rename XOe PluginSettingsAccessor
 ```
 
 Resolve names against one chunk's modules tree. See the
-[names-only batch contract](cli.md#names-only-batches-bindings-rename) for
+[names-only batch contract](../rust_pipeline/docs/cli.md#names-only-batches-bindings-rename) for
 swaps, collisions, annotation ownership and dry runs.
 
 A rename can change other templates: a free identifier naming the old export
@@ -195,7 +195,7 @@ check its outcomes and `templates` listing.
 
 ## Workflow: fixing an atom-split rejection
 
-Use the [rejection diagnostics](cli.md#rejection-diagnostics) to find both
+Use the [rejection diagnostics](../rust_pipeline/docs/cli.md#rejection-diagnostics) to find both
 claims and the edge witness. Inspect the complete atom and its source, using
 its reported ID in place of `atomic:1`:
 
@@ -212,7 +212,7 @@ boundary or investigate the blocking proof. Run the normal gate on the candidate
 
 ## Workflow: proposing commutations
 
-1. **Draft.** Use [the commutation proposal command](cli.md#proposing-commutations-spec-propose-commutations)
+1. **Draft.** Use [the commutation proposal command](../rust_pipeline/docs/cli.md#proposing-commutations-spec-propose-commutations)
    on a blocking SCC with opaque sequenced effects. Review the ranked YAML
    and check whether dataflow edges or preserved ordering still block the split.
 2. **Audit.** Read both statements at the reported locations. Keep an entry
@@ -221,14 +221,14 @@ boundary or investigate the blocking proof. Run the normal gate on the candidate
 3. **Apply.** Copy the audited entries into
    `chunk_analysis_options.<chunk>.commuting_statements` and write each rationale
    in its `note`.
-4. **Validate.** Use the [pipeline](cli.md#running-the-pipeline) and review
+4. **Validate.** Use the [pipeline](../rust_pipeline/docs/cli.md#running-the-pipeline) and review
    `inert_commuting_edges` in the rejection report for the affected SCC.
 
 ## Workflow: applying a reviewed source-unit assignment
 
-[Check the complete destination batch](cli.md#checking-explicit-destination-batches-modules-check)
+[Check the complete destination batch](../rust_pipeline/docs/cli.md#checking-explicit-destination-batches-modules-check)
 and save its accepted `.plan` with its graph identity and import priority.
-[Preview and apply the saved plan](cli.md#applying-explicit-assignments-modules-apply---assignments),
+[Preview and apply the saved plan](../rust_pipeline/docs/cli.md#applying-explicit-assignments-modules-apply---assignments),
 then regenerate and run the relevant behavior checks.
 
 Both `modules apply` and `modules merge` consolidate compatible source-match
@@ -333,8 +333,8 @@ Source-module comments and notes are composed as described in
 § Comments and notes below.
 
 For a new target, supply the complete final nonentry priority with
-`--import-order final-order.json`. See [whole-module merge batches](cli.md#whole-module-merge-batches)
-for the graph and source arguments and [edit validation](cli.md#validate-by-default-mutating-commands)
+`--import-order final-order.json`. See [whole-module merge batches](../rust_pipeline/docs/cli.md#whole-module-merge-batches)
+for the graph and source arguments and [edit validation](../rust_pipeline/docs/cli.md#validate-by-default-mutating-commands)
 for what the edit gate checks. Run `debundle-run` to validate reconstruction.
 
 ## Declaring a module's imports
@@ -378,7 +378,7 @@ On `modules merge`, non-empty source-module comments join the target comment
 with `--- from <source>:` dividers. The command adds `merged from: <sources>`
 provenance to the target's module-level `note:`, composing with any existing
 note. For binding moves and automatic cleanup of drained sources, see the
-[batch contract](cli.md#batch-atomicity-bindings-assign).
+[batch contract](../rust_pipeline/docs/cli.md#batch-atomicity-bindings-assign).
 
 ### Workflow: authoring `comment:` fields
 

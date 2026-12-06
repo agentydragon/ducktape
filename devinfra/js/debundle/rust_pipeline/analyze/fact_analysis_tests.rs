@@ -151,7 +151,7 @@ fn parsed_async_and_class_heap_content_boundaries_are_preserved() {
 
 /// A direct call `f()` at the chunk top level records `f` in the
 /// statement's `calls.eager` set. Drives at-init call promotion
-/// per docs/design.md "At-init call promotion".
+/// per rust_pipeline/docs/design.md "At-init call promotion".
 #[test]
 fn at_init_call_recorded() {
     let module = parse("function f() {} f();");
