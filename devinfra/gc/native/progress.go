@@ -157,8 +157,10 @@ func (f progressFrame) render(width int) string {
 			t.Headers(append(headers, "")...)
 		}
 		for _, row := range f.rows {
-			cells := []string{string(row.kind), fmt.Sprintf("%d/%d", row.scanned(), row.total),
-				strconv.Itoa(row.eligible), strconv.Itoa(row.kept), strconv.Itoa(row.needsReview)}
+			cells := []string{
+				string(row.kind), fmt.Sprintf("%d/%d", row.scanned(), row.total),
+				strconv.Itoa(row.eligible), strconv.Itoa(row.kept), strconv.Itoa(row.needsReview),
+			}
 			if f.prune {
 				cells = append(cells, strconv.Itoa(row.removed))
 			}
