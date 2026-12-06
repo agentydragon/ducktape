@@ -344,9 +344,9 @@ private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R 
 private theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (fun _ => True) (readPrimitiveSet receiver : M W (List Primitive)) := by
-  cases receiver <;> simp only [readPrimitiveSet] <;>
-    try exact reachFrame_unknown r R cells A _ _ <;>
-    try exact reachFrame_errorValue (.error .type _) (by simp [SafeVal, Val.nodes])
+  cases receiver <;> simp only [readPrimitiveSet]
+  case host =>
+    exact reachFrame_unknown r R cells A _ _
   case obj address =>
     apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
     intro obj _
@@ -354,6 +354,7 @@ private theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
       first
       | exact reachFrame_pure r R cells A _ trivial
       | exact reachFrame_errorValue (.error .type _) (by simp [SafeVal, Val.nodes])
+  all_goals exact reachFrame_errorValue (.error .type _) (by simp [SafeVal, Val.nodes])
 
 theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
