@@ -72,13 +72,13 @@ def RefSafe (A : HeapNode → Prop) : Ref → Prop
 
 theorem reachFrame_getRef {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (root : A (.obj objectProto))
-    (arrayRoot : A (.obj arrayProto)) (env : Env)
+    (arrayRoot : A (.obj arrayProto)) (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (env : Env)
     (safe : ∀ node ∈ env.nodes, A node) (ref : Ref) (hr : RefSafe A ref) :
     ReachFrame G r R cells A (SafeVal A) (getRef call env ref) := by
   cases ref with
   | name x
   | frozen x => exact reachFrame_readVar away env x safe
-  | prop o k => exact reachFrame_getProp away call framed.getter root arrayRoot o k hr.1
+  | prop o k => exact reachFrame_getProp away call framed.getter root arrayRoot intrinsic o k hr.1
   | superProp home parent receiver k =>
     cases parent with
     | none => exact reachFrame_typeError "cannot read properties of null super base"
@@ -192,6 +192,7 @@ private theorem reachFrame_getSuperProp {r R cells A} (away : Away r R A) (call 
 
 theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
     (safe : ∀ node ∈ env.nodes, A node) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (primitive :
       ∀ p vs,
         (∀ v ∈ vs, SafeVal A v) →
@@ -224,8 +225,8 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
         ReachFrame G r R cells A (SafeVal A)
           (evalExpr (n + 1) env (.derived name self base members ctor) : M W Val))
     (e : Expr) : ReachFrame G r R cells A (SafeVal A) (evalExpr (n + 1) env e : M W Val) := by
-  have get := reachFrame_getProp away (callFn n) call.getter root arrayRoot
-  have getRef' := reachFrame_getRef away (callFn n) call root arrayRoot env safe
+  have get := reachFrame_getProp away (callFn n) call.getter root arrayRoot intrinsic
+  have getRef' := reachFrame_getRef away (callFn n) call root arrayRoot intrinsic env safe
   have putRef' := reachFrame_putRef away (callFn n) call env safe
   have undef : ReachFrame G r R cells A (SafeVal A) (pure Val.undef : M W Val) :=
     reachFrame_pure r R cells A Val.undef (fun _ hn => by cases hn)

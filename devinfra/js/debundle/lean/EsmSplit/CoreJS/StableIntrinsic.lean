@@ -47,30 +47,19 @@ private theorem pureRead {w : World} {ref value} (h : w.StableRead ref value) :
   simp only [readHostRef, World.observeRef, h]
   rfl
 
-private theorem pureGlobalRead {w : World} {d : StableIntrinsic} (hw : d.Satisfied w)
-    (notError : d.owner ≠ "%Error%") (notDOMException : d.owner ≠ "%DOMException%") :
-    (readGlobalRef d.binding : M w Val) = pure (.host d.owner) := by
-  unfold readGlobalRef
-  split
-  · rw [pureRead hw.1, M.pure_bind]
-    simp [HostValue.val, notError]
-  · rw [pureRead hw.1, M.pure_bind]
-    simp [HostValue.val, notDOMException]
-  · exact pureRead hw.1
-
-private theorem routedBinding {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (route : d.dispatched = true) : (readGlobalRef d.binding : M w Val) = pure (.host d.owner) := by
-  apply pureGlobalRead hw <;> intro eq <;>
-    simp [dispatched, constant, eq, hostNamespaces, observedHostProperty, intrinsicConstant?] at route
+private theorem pureObservedRead {w : World} {ref value} (h : w.StableRead ref value)
+    (plain : errorRealmAddr? value.val = none) :
+    (readObservedRef ref : M w Val) = pure value.val := by
+  simp only [readObservedRef, pureRead h, M.pure_bind, plain, Option.elim, ite_self]
 
 private theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (route : d.dispatched = true) :
+    (route : d.dispatched = true) (plain : errorRealmAddr? d.value.val = none) :
     (hostMember d.owner d.key : M w Val) = pure d.value.val := by
   simp only [dispatched, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true] at route
   obtain ⟨notMethod, observed | isConstant⟩ := route
   · have notConstant : d.constant = false := by simp [constant, observed]
     simp only [hostMember, notMethod, observed, Bool.false_eq_true, ↓reduceIte,
-      pureRead (hw.2 notConstant)]
+      pureObservedRead (hw.2 notConstant) plain]
   · have parts := isConstant
     simp only [constant, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq,
       beq_iff_eq] at parts
@@ -79,24 +68,26 @@ private theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
       Bool.false_eq_true, ↓reduceIte]
 
 private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (route : d.dispatched = true) (env : Env) (n : Nat) :
+    (route : d.dispatched = true)
+    (owner : errorRealmAddr? (.host d.owner) = none) (value : errorRealmAddr? d.value.val = none) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env d.readExpr = pure d.value.val := by
-    have binding := routedBinding hw route
+    have binding := pureObservedRead hw.1 owner
     change
-      (readGlobalRef d.binding >>= fun base => getProp (callFn _) base (.str d.key) :
+      (readObservedRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str d.key) :
           M w Val) =
         _
     rw [binding, M.pure_bind]
     change hostMember d.owner d.key = _
-    exact member_ok hw route
+    exact member_ok hw route value
 
 private theorem evalRead {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (route : d.dispatched = true) (env : Env) (fuel : Nat) :
+    (route : d.dispatched = true)
+    (owner : errorRealmAddr? (.host d.owner) = none) (value : errorRealmAddr? d.value.val = none) (env : Env) (fuel : Nat) :
     (evalExpr fuel env d.readExpr : M w Val) = outOfFuel ∨
       evalExpr (W := w) fuel env d.readExpr = pure d.value.val := by
   match fuel with
   | 0 | 1 | 2 => exact Or.inl rfl
-  | n + 3 => exact Or.inr (evalRead_ok hw route env n)
+  | n + 3 => exact Or.inr (evalRead_ok hw route owner value env n)
 
 private def readMatch (d : StableIntrinsic) : (e : Expr) → Option (PLift (e = d.readExpr))
   | .get (.prim (.globalRef name) []) (.str key) =>
@@ -114,19 +105,12 @@ def memberExpr (d : StableIntrinsic) (key : String) : Expr :=
   .get (.prim (.globalRef d.binding) []) (.str key)
 
 private theorem evalMember_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w) {key : String}
-    (method : ((hostNamespaces.lookup d.owner).getD []).contains key = true) (env : Env) (n : Nat) :
+    (method : ((hostNamespaces.lookup d.owner).getD []).contains key = true)
+    (owner : errorRealmAddr? (.host d.owner) = none) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env (d.memberExpr key) = pure (.host s!"{d.owner}.{key}") := by
-  have binding := pureGlobalRead hw
-    (by
-      intro eq
-      rw [eq, show hostNamespaces.lookup "%Error%" = none by decide] at method
-      simp at method)
-    (by
-      intro eq
-      rw [eq, show hostNamespaces.lookup "%DOMException%" = none by decide] at method
-      simp at method)
+  have binding := pureObservedRead hw.1 owner
   change
-    (readGlobalRef d.binding >>= fun base => getProp (callFn _) base (.str key) :
+    (readObservedRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str key) :
         M w Val) =
       _
   rw [binding, M.pure_bind]
@@ -162,12 +146,14 @@ theorem hostCall_symbolFor {w : World} (this : Val) (text : JSString) :
 /-- Through a premised `Symbol.for`, a call with a string literal is the registered symbol for that string, with no
 effects: the registry is not state (`Val.registeredSymbol`). -/
 private theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (route : d.dispatched = true) (registry : d.value = .identity "intrinsic.Symbol.for") (text : JSString)
+    (route : d.dispatched = true)
+    (owner : errorRealmAddr? (.host d.owner) = none) (value : errorRealmAddr? d.value.val = none)
+    (registry : d.value = .identity "intrinsic.Symbol.for") (text : JSString)
     (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env (d.registryExpr text) = pure (.registeredSymbol text) := by
-  have binding := routedBinding hw route
+  have binding := pureObservedRead hw.1 owner
   change
-    (readGlobalRef d.binding >>= fun base =>
+    (readObservedRef (.binding d.binding) >>= fun base =>
         getProp (callFn (n + 2)) base (.str d.key) >>= fun callee =>
           callFn (n + 2) callee base [.str text] :
         M w Val) =
@@ -177,7 +163,7 @@ private theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisf
     (hostMember d.owner d.key >>= fun callee => callFn (n + 2) callee (.host d.owner) [.str text] :
         M w Val) =
       _
-  rw [member_ok hw route, M.pure_bind, registry]
+  rw [member_ok hw route value, M.pure_bind, registry]
   exact hostCall_symbolFor (.host d.owner) text
 
 private def registryMatch (d : StableIntrinsic) :
@@ -203,35 +189,39 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
           ∀ w, d.Satisfied w → ∀ fuel env, 4 ≤ fuel →
             ∃ value : Val, evalExpr (W := w) fuel env e = pure value)) :=
   do
+  let ⟨owner⟩ ←
+    if h : errorRealmAddr? (.host d.owner) = none then some (PLift.up h) else none
   if let some ⟨key, eq, method⟩ := d.memberMatch e then
     return ⟨⟨fun w hw fuel env => by
         rw [eq]
         match fuel with
         | 0 | 1 | 2 => exact Or.inl rfl
-        | n + 3 => exact Or.inr ⟨_, evalMember_ok hw method env n⟩,
+        | n + 3 => exact Or.inr ⟨_, evalMember_ok hw method owner env n⟩,
       fun w hw fuel env h => by
         obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
-        exact eq ▸ ⟨_, evalMember_ok hw method env n⟩⟩⟩
+        exact eq ▸ ⟨_, evalMember_ok hw method owner env n⟩⟩⟩
   let ⟨route⟩ ←
     if h : d.dispatched = true then
       some (PLift.up h)
     else
       none
+  let ⟨value⟩ ←
+    if h : errorRealmAddr? d.value.val = none then some (PLift.up h) else none
   if registry : d.value = .identity "intrinsic.Symbol.for" then
     if let some ⟨text, eq⟩ := d.registryMatch e then
       return ⟨⟨fun w hw fuel env => by
           rw [eq]
           match fuel with
           | 0 | 1 | 2 => exact Or.inl rfl
-          | n + 3 => exact Or.inr ⟨_, evalRegistry_ok hw route registry text env n⟩,
+          | n + 3 => exact Or.inr ⟨_, evalRegistry_ok hw route owner value registry text env n⟩,
         fun w hw fuel env h => by
           obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
-          exact eq ▸ ⟨_, evalRegistry_ok hw route registry text env n⟩⟩⟩
+          exact eq ▸ ⟨_, evalRegistry_ok hw route owner value registry text env n⟩⟩⟩
   if let some ⟨eq⟩ := d.readMatch e then
-    return ⟨⟨fun w hw fuel env => eq ▸ (evalRead hw route env fuel).imp_right (fun h => ⟨_, h⟩),
+    return ⟨⟨fun w hw fuel env => eq ▸ (evalRead hw route owner value env fuel).imp_right (fun h => ⟨_, h⟩),
       fun w hw fuel env h => by
         obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
-        exact eq ▸ ⟨_, evalRead_ok hw route env n⟩⟩⟩
+        exact eq ▸ ⟨_, evalRead_ok hw route owner value env n⟩⟩⟩
   match he : e with
   | .binary .div left (.num denominator) =>
     match kind : d.value with
@@ -249,14 +239,14 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
             | zero => exact Or.inl rfl
             | succ n =>
               rw [evalExpr]
-              rcases evalRead hw route env (n + 1) with out | number
+              rcases evalRead hw route owner value env (n + 1) with out | number
               · rw [out]; exact Or.inl rfl
               · rw [number, kind]; exact Or.inr ⟨_, rfl⟩,
         by
           intro w hw fuel env h
           rw [he, eq]
           obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 4 := ⟨fuel - 4, by omega⟩
-          rw [show n + 4 = (n + 3) + 1 from rfl, evalExpr, evalRead_ok hw route env n, kind]
+          rw [show n + 4 = (n + 3) + 1 from rfl, evalExpr, evalRead_ok hw route owner value env n, kind]
           exact ⟨_, rfl⟩⟩⟩
   | _ =>
     none

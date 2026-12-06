@@ -13,6 +13,9 @@ function dataIs(object, key, value, writable, enumerable, configurable) {
 const method = Object.getOwnPropertyDescriptor(Error.prototype, "toString");
 class EditorError extends Error {}
 class AbortedRequest extends DOMException {}
+const window = globalThis;
+class WindowError extends window.Error {}
+class WindowDOMException extends window.DOMException {}
 function heritage(derived, base) {
   return (
     Object.getPrototypeOf(derived) === base &&
@@ -29,6 +32,15 @@ function invalidHeritage(name) {
     return error.name;
   } finally {
     globalThis[name] = saved;
+  }
+}
+function aliasWrite() {
+  const saved = Error.stackTraceLimit;
+  try {
+    window.Error.stackTraceLimit = 17;
+    return Error.stackTraceLimit === 17;
+  } finally {
+    Error.stackTraceLimit = saved;
   }
 }
 const node = [
@@ -49,6 +61,13 @@ const node = [
   DOMException.ABORT_ERR === 20,
   DOMException.prototype.ABORT_ERR === 20,
   DOMException.prototype[Symbol.toStringTag] === "DOMException",
+  window.Error === Error,
+  window.DOMException === DOMException,
+  heritage(WindowError, window.Error),
+  heritage(WindowDOMException, window.DOMException),
+  Error.stackTraceLimit === 10,
+  typeof Error.captureStackTrace === "function",
+  aliasWrite(),
   invalidHeritage("Error"),
   invalidHeritage("DOMException"),
 ].map(String);
