@@ -101,6 +101,18 @@ let
             "tests/test_test_utils.py::test_test_server_hostnames[::1-::1]"
           ];
         });
+        eventlet = pyprev.eventlet.overridePythonAttrs (old: {
+          # The TestUdp IPv6 cases open AF_INET6 sockets, which raise
+          # EAFNOSUPPORT in build containers whose kernel has no IPv6.
+          disabledTests = (old.disabledTests or [ ]) ++ [ "test_udp_ipv6" ];
+        });
+        websockets = pyprev.websockets.overridePythonAttrs (old: {
+          # test_af_inet6 opens an AF_INET6 socket (EAFNOSUPPORT without IPv6);
+          # the suite runs under unittest, so disabledTests cannot reach it.
+          preCheck = (old.preCheck or "") + ''
+            sed -i 's/def test_af_inet6(/def _skipped_test_af_inet6(/' tests/test_utils.py
+          '';
+        });
         uvloop = pyprev.uvloop.overridePythonAttrs {
           # uvloop/_testbase.py opens an AF_INET6 socket outside any try block at
           # import time, so every test module fails collection with EAFNOSUPPORT in
