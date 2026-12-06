@@ -50,6 +50,8 @@ type baseReport struct {
 	activeRemovals      int
 	deleteForeignClones bool
 	warnings            []string
+	logOpenFailure      string
+	cleanupFallback     []string
 }
 
 func newReport(out, progress io.Writer, prune, showAll, sizes bool, locations []baseLocation) *baseReport {
@@ -79,10 +81,12 @@ func stateDirectory(home string) string {
 func (r *baseReport) openLog(home string) (*os.File, error) {
 	dir := stateDirectory(home)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		r.logUnavailable(err)
 		return nil, err
 	}
 	file, err := os.CreateTemp(dir, "run-*.log")
 	if err != nil {
+		r.logUnavailable(err)
 		return nil, err
 	}
 	r.logPath = file.Name()
@@ -151,6 +155,20 @@ func (r *baseReport) warn(message string) {
 	}
 }
 
+func (r *baseReport) logUnavailable(err error) {
+	message := "Cannot open detail log: " + err.Error()
+	r.logOpenFailure = message
+	r.warn(message)
+}
+
+// Keep overflowed cleanup outcomes visible when their detail log could not be created.
+func (r *baseReport) warnCleanup(message string) {
+	if r.logOpenFailure != "" && len(r.warnings) >= 3 {
+		r.cleanupFallback = append(r.cleanupFallback, message)
+	}
+	r.warn(message)
+}
+
 func (r *baseReport) inspected(ctx context.Context, finding baseFinding) {
 	r.rows[bazelBases].verdicts[finding.verdict]++
 	r.log.Info("inspected output base", "path", finding.location.path, "workspace", finding.workspace,
@@ -184,7 +202,7 @@ func (r *baseReport) finished(result removalResult) {
 		if result.trash != "" {
 			message += fmt.Sprintf(" (%q)", result.trash)
 		}
-		r.warn(message)
+		r.warnCleanup(message)
 	}
 	if r.showAll {
 		fmt.Fprintf(r.out, "%s %q\n", result.status, result.path)
@@ -241,7 +259,7 @@ func (r *baseReport) gitFinished(item gitOutcome) {
 	r.rows[item.kind].removals[item.status]++
 	r.log.Info("Git cleanup", "kind", item.kind, "item", item.item, "status", item.status, "reason", item.reason)
 	if item.status != removed || item.reason != "" {
-		r.warn(fmt.Sprintf("%s %q: %s", item.status, item.item, item.reason))
+		r.warnCleanup(fmt.Sprintf("%s %q: %s", item.status, item.item, item.reason))
 	}
 	if r.showAll {
 		fmt.Fprintf(r.out, "%s %s %q\n", item.kind, item.status, item.item)
@@ -276,7 +294,7 @@ func (r *baseReport) cacheFinished(result repoCacheOutcome) {
 		if result.trash != "" {
 			message += fmt.Sprintf(" (%q)", result.trash)
 		}
-		r.warn(message)
+		r.warnCleanup(message)
 	}
 	if r.showAll {
 		fmt.Fprintf(r.out, "Repo cache %s %q\n", result.status, result.path)
@@ -357,8 +375,21 @@ func (r *baseReport) printDetails() {
 	if r.cacheLockSkips > 0 {
 		fmt.Fprintf(r.out, "Bazel's repo cache was busy. Skipped %d entries.\n", r.cacheLockSkips)
 	}
+	logFailureShown := false
 	for _, warning := range r.warnings {
 		fmt.Fprintln(r.out, warning)
+		if warning == r.logOpenFailure {
+			logFailureShown = true
+		}
+	}
+	if r.logOpenFailure != "" && !logFailureShown {
+		fmt.Fprintln(r.out, r.logOpenFailure)
+	}
+	if len(r.cleanupFallback) > 0 {
+		fmt.Fprintln(r.out, "Cleanup details (detail log unavailable):")
+		for _, detail := range r.cleanupFallback {
+			fmt.Fprintln(r.out, detail)
+		}
 	}
 	if r.logPath != "" {
 		fmt.Fprintf(r.out, "Details in %s\n", r.logPath)
