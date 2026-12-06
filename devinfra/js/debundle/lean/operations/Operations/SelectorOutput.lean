@@ -319,7 +319,8 @@ that need executable placement must use `resolveOutput` or `resolveChunk`,
 which reject that same report before returning placement. -/
 def resolveReport (input : ChunkProgram) : Except String Selector.Export.OutcomeReport := do
   let settled ← settleChunk input
-  let report ← Selector.Export.buildOutcomeReport settled.candidates.sourceIndex
+  let report ← Selector.Export.buildOutcomeReport settled.candidates.program
+    settled.candidates.sourceIndex
     (settledEntities settled) (settledInfos settled) (settledResults settled)
   match ← duplicateClaimRow? settled with
   | none => pure report
@@ -331,7 +332,7 @@ that produced the parsed program. -/
 def resolveOutput (input : ChunkProgram) : Except String Selector.Export.Output := do
   let settled ← settleChunk input
   rejectDuplicateBindingClaims settled
-  Selector.Export.buildOutput settled.candidates.chunk settled.sourceSha256
+  Selector.Export.buildOutput settled.candidates.program settled.candidates.chunk settled.sourceSha256
     settled.candidates.importOrder (settled.candidates.modules.map owner)
     settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
     (settledResults settled)

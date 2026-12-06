@@ -9,9 +9,19 @@ lean_library(
 )
 
 lean_library(
+    name = "diagnostics",
+    srcs = ["Selector/Diagnostics.lean"],
+    deps = [
+        ":project",
+        "//devinfra/js/debundle/lean:estree_syntax",
+    ],
+)
+
+lean_library(
     name = "export",
     srcs = ["Selector/Export.lean"],
     deps = [
+        ":diagnostics",
         ":resolution",
         ":source",
     ],
@@ -24,6 +34,7 @@ executable_test(
         ":export",
         ":resolution",
         ":source",
+        "//devinfra/js/debundle/lean:estree_syntax",
     ],
 )
 

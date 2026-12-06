@@ -1,4 +1,5 @@
 import Selector.Export
+import EsmSplit.ESTree.Syntax
 
 open Lean (Json)
 open Selector.Export
@@ -8,12 +9,58 @@ open Selector.Source
 private def check (condition : Bool) (message : String) : IO Unit := do
   unless condition do throw (IO.userError message)
 
+private def callStatement (callee argument : String) : ESTree.TopLevel := {
+  span := none
+  item := .statement (.expression
+    (.call (.identifier { name := callee }) #[.expr (.literal { value := some (.string argument) })] false)
+    none)
+}
+
+private def memberCallStatement (property argument : String) : ESTree.TopLevel := {
+  span := none
+  item := .statement (.expression
+    (.call (.member {
+      object := .identifier { name := "api" }
+      property := .identifier { name := property }
+      optional := false
+    }) #[.expr (.literal { value := some (.string argument) })] false)
+    none)
+}
+
+private def functionStatement : ESTree.TopLevel := {
+  span := none
+  item := .statement (.declaration (.function_ {
+    span := none
+    id := none
+    params := #[]
+    body := .block #[]
+    generator := false
+    async := false
+    opaqueCaptures := none
+  }))
+}
+
+private def constStatement : ESTree.TopLevel := {
+  span := none
+  item := .statement (.declaration (.variable {
+    kind := .const
+    declarations := #[]
+  }))
+}
+
+private def diagnosticProgram (body : Array ESTree.TopLevel) : ESTree.Program := {
+  body
+  sourceType := .module
+}
+
 def main : IO Unit := do
   let source : Index := {
     units := #[{ statement := 4, declared := ["minified"] }, { statement := 6, declared := [] }]
     declarations := {}
     shadowed := {}
   }
+  let program := diagnosticProgram <| Array.replicate 7
+    ({ span := none, item := .statement .empty } : ESTree.TopLevel)
   let entity : Selector.Resolution.Entity := {
     exports := #["Readable"]
     rows := #[{ places := #[{ unit := 0, binding := some "minified" }] }]
@@ -27,7 +74,7 @@ def main : IO Unit := do
     selectorPreview := some "function local() { return local; }"
   }
   let owners := #[{ path := "packages/demo", imports := some #[.module "packages/dependency"] }]
-  let output ← IO.ofExcept <| buildOutput "editor" "0123456789abcdef" #["packages/demo", "unused"]
+  let output ← IO.ofExcept <| buildOutput program "editor" "0123456789abcdef" #["packages/demo", "unused"]
     owners source #[entity] #[info] (Selector.Resolution.settle #[entity])
   let expectedPlacement := Json.mkObj [
     ("chunk_id", .str "editor"),
@@ -76,7 +123,7 @@ def main : IO Unit := do
       { places := #[{ unit := 1, binding := some "second" }] }]
     unreferencedRows := 2
   }
-  let report ← IO.ofExcept <| buildOutcomeReport source #[ambiguousEntity] #[ambiguousInfo] #[ambiguousResult]
+  let report ← IO.ofExcept <| buildOutcomeReport program source #[ambiguousEntity] #[ambiguousInfo] #[ambiguousResult]
   check ((report.toJson.compress.contains "ambiguous") &&
     (report.toJson.compress.contains "body_index") ) "ambiguous selector outcome was not reportable"
   let diagnosticReport : OutcomeReport := { outcomes := #[
@@ -135,3 +182,144 @@ def main : IO Unit := do
     | .error _ => true
     | .ok _ => false
   check rejectedCanonical "ambiguous outcomes must not produce a partial canonical placement"
+
+  let sharedSiteProgram := diagnosticProgram #[
+    callStatement "before" "alpha",
+    callStatement "render" "same",
+    callStatement "before" "beta",
+    callStatement "render" "same",
+    callStatement "before" "gamma",
+    callStatement "render" "same"]
+  let sharedSiteSource : Index := {
+    units := #[
+      { statement := 1, declared := ["first"] },
+      { statement := 1, declared := ["second"] },
+      { statement := 3, declared := ["third"] },
+      { statement := 5, declared := ["fourth"] }]
+    declarations := {}
+    shadowed := {}
+  }
+  let sharedSiteEntity : Entity := {
+    exports := #["SharedSite"]
+    rows := #[
+      { places := #[{ unit := 0, binding := some "first" }] },
+      { places := #[{ unit := 1, binding := some "second" }] },
+      { places := #[{ unit := 2, binding := some "third" }] },
+      { places := #[{ unit := 3, binding := some "fourth" }] }]
+  }
+  let sharedSiteResult : Selector.Resolution.Result := .ok {
+    rows := #[
+      { places := #[{ unit := 0, binding := some "first" }] },
+      { places := #[{ unit := 1, binding := some "second" }] },
+      { places := #[{ unit := 2, binding := some "third" }] },
+      { places := #[{ unit := 3, binding := some "fourth" }] }]
+    unreferencedRows := 4
+  }
+  let sharedSiteReport ← IO.ofExcept <| buildOutcomeReport sharedSiteProgram sharedSiteSource
+    #[sharedSiteEntity] #[{ ambiguousInfo with targets := #[{ entity := .export "SharedSite" }] }]
+    #[sharedSiteResult]
+  let sharedSiteHints := match sharedSiteReport.outcomes[0]?.map (·.outcome) with
+    | some (.ambiguous _ false hints) => hints
+    | _ => #[]
+  check (sharedSiteHints.map (·.candidateBodyIndex) == #[3, 5] &&
+    sharedSiteHints.map (·.anchorBodyIndex) == #[2, 4])
+    "Rust differentiators must skip shared candidate sites and use the nearest preceding statements"
+  check (sharedSiteHints.map (·.anchor) == #[
+    Json.mkObj [("kind", .str "string_literal"), ("value", .str "beta")],
+    Json.mkObj [("kind", .str "string_literal"), ("value", .str "gamma")]])
+    "preceding-statement differentiators must use Rust's serialized feature shape"
+
+  let followingProgram := diagnosticProgram #[
+    callStatement "before" "neighbor",
+    callStatement "render" "same",
+    callStatement "before" "neighbor",
+    callStatement "render" "same",
+    callStatement "after" "different"]
+  let followingSource : Index := {
+    units := #[{ statement := 1, declared := ["one"] }, { statement := 3, declared := ["two"] }]
+    declarations := {}
+    shadowed := {}
+  }
+  let followingEntity : Entity := {
+    exports := #["Following"]
+    rows := #[
+      { places := #[{ unit := 0, binding := some "one" }] },
+      { places := #[{ unit := 1, binding := some "two" }] }]
+  }
+  let followingResult : Selector.Resolution.Result := .ok {
+    rows := #[
+      { places := #[{ unit := 0, binding := some "one" }] },
+      { places := #[{ unit := 1, binding := some "two" }] }]
+    unreferencedRows := 2
+  }
+  let followingReport ← IO.ofExcept <| buildOutcomeReport followingProgram followingSource
+    #[followingEntity] #[{ ambiguousInfo with targets := #[{ entity := .export "Following" }] }]
+    #[followingResult]
+  let followingHints := match followingReport.outcomes[0]?.map (·.outcome) with
+    | some (.ambiguous _ false hints) => hints
+    | _ => #[]
+  check (followingHints.map (·.candidateBodyIndex) == #[1, 3] &&
+    followingHints.map (·.anchorBodyIndex) == #[2, 4] &&
+    followingHints[0]?.map (·.anchor) == some
+      (Json.mkObj [("kind", .str "string_literal"), ("value", .str "neighbor")]))
+    "Rust differentiators must fall through to following statements after preceding features tie"
+
+  let rankedProgram := diagnosticProgram #[
+    memberCallStatement "left" "a long stable semantic payload",
+    memberCallStatement "right" "another stable semantic payload"]
+  let rankedSource : Index := {
+    units := #[{ statement := 0, declared := ["left"] }, { statement := 1, declared := ["right"] }]
+    declarations := {}
+    shadowed := {}
+  }
+  let rankedEntity : Entity := {
+    exports := #["Ranked"]
+    rows := #[
+      { places := #[{ unit := 0, binding := some "left" }] },
+      { places := #[{ unit := 1, binding := some "right" }] }]
+  }
+  let rankedResult : Selector.Resolution.Result := .ok {
+    rows := #[
+      { places := #[{ unit := 0, binding := some "left" }] },
+      { places := #[{ unit := 1, binding := some "right" }] }]
+    unreferencedRows := 2
+  }
+  let rankedReport ← IO.ofExcept <| buildOutcomeReport rankedProgram rankedSource
+    #[rankedEntity] #[{ ambiguousInfo with targets := #[{ entity := .export "Ranked" }] }]
+    #[rankedResult]
+  let rankedHints := match rankedReport.outcomes[0]?.map (·.outcome) with
+    | some (.ambiguous _ false hints) => hints
+    | _ => #[]
+  check (rankedHints.map (·.anchor) == #[
+    Json.mkObj [("kind", .str "string_literal"), ("value", .str "a long stable semantic payload")],
+    Json.mkObj [("kind", .str "string_literal"), ("value", .str "another stable semantic payload")]])
+    "Rust ranking must prefer semantic literal values over unique member and callee names"
+
+  let volatileProgram := diagnosticProgram #[
+    memberCallStatement "left" "asset-a1b2",
+    memberCallStatement "right" "asset-c3d4"]
+  let volatileReport ← IO.ofExcept <| buildOutcomeReport volatileProgram rankedSource
+    #[rankedEntity] #[{ ambiguousInfo with targets := #[{ entity := .export "Ranked" }] }]
+    #[rankedResult]
+  let volatileHints := match volatileReport.outcomes[0]?.map (·.outcome) with
+    | some (.ambiguous _ false hints) => hints
+    | _ => #[]
+  check (volatileHints.map (·.anchor) == #[
+    Json.mkObj [("kind", .str "member_property"), ("value", .str "left")],
+    Json.mkObj [("kind", .str "member_property"), ("value", .str "right")]])
+    "Rust ranking must discard volatile literal suffixes and prefer the cheaper stable member name"
+
+  let structuralHints ← IO.ofExcept <| Selector.Diagnostics.differentiators
+    (diagnosticProgram #[functionStatement, constStatement]) #[0, 1]
+  check (structuralHints.map (·.anchor) == #[
+    Json.mkObj [("kind", .str "top_level_kind"), ("value", .str "function_declaration")],
+    Json.mkObj [("kind", .str "top_level_kind"), ("value", .str "variable_declaration")]])
+    "Rust feature enum ordering must prefer top-level kind over arity and variable kind on ties"
+
+  let unsupportedProgram := diagnosticProgram #[
+    { span := none, item := .statement (.unknown "FutureStatement" none #[]) },
+    callStatement "render" "same"]
+  let unsupportedRefused := match Selector.Diagnostics.differentiators unsupportedProgram #[0, 1] with
+    | .error message => message.contains "unsupported ESTree statement type"
+    | .ok _ => false
+  check unsupportedRefused "unsupported AST forms must fail closed during differentiator extraction"

@@ -1,4 +1,5 @@
 import Lean.Data.Json
+import Selector.Diagnostics
 import Selector.Resolution
 import Selector.Source
 
@@ -343,7 +344,8 @@ private def rejectedValue (info : EntityInfo) (reason : Resolution.Rejection) : 
       message,
       cause := Json.mkObj [("cause", .str "unsupported"), ("reason", .str message)] }
 
-private def decisionValue (source : Source.Index) (info : EntityInfo) (target : Target)
+private def decisionValue (program : ESTree.Program) (source : Source.Index)
+    (info : EntityInfo) (target : Target)
     (decision : Resolution.Decision) (colliding : Bool) (collisionGroup : EntityReference) :
     Except String OutcomeValue := do
   if colliding then return .unsatisfiable collisionGroup none
@@ -358,7 +360,15 @@ private def decisionValue (source : Source.Index) (info : EntityInfo) (target : 
       if !candidates.contains candidate then candidates := candidates.push candidate
     let orderedCandidates := candidates.toList.mergeSort (fun left right => compare left right == .lt)
     let truncated := orderedCandidates.length > 5
-    return .ambiguous (orderedCandidates.take 5 |>.toArray) truncated #[]
+    let differentiators ← if truncated then pure #[] else do
+      let hints ← Selector.Diagnostics.differentiators program
+        ((orderedCandidates.toArray).map (·.bodyIndex))
+      pure <| hints.map fun hint => {
+        candidateBodyIndex := hint.candidateBodyIndex
+        anchorBodyIndex := hint.anchorBodyIndex
+        anchor := hint.anchor
+      }
+    return .ambiguous (orderedCandidates.take 5 |>.toArray) truncated differentiators
   | .rejected reason => return rejectedValue info reason
 
 private def collisionReference (info : EntityInfo) : Except String EntityReference := do
@@ -381,7 +391,8 @@ private def collisionGroupIndex (entities : Array Resolution.Entity)
           if otherPlace.unit == ownPlace.unit then return otherIndex
   return entityIndex
 
-private def buildOutcomeRows (source : Source.Index) (entities : Array Resolution.Entity)
+private def buildOutcomeRows (program : ESTree.Program) (source : Source.Index)
+    (entities : Array Resolution.Entity)
     (infos : Array EntityInfo) (results : Array Resolution.Result) :
     Except String (Array OutcomeRow) := do
   unless entities.size == infos.size && entities.size == results.size do
@@ -404,7 +415,7 @@ private def buildOutcomeRows (source : Source.Index) (entities : Array Resolutio
         pure { logicalModule := info.logicalModule, entity := info.targets[0]?.map (·.entity) }
     for (decision, position) in entityDecisions.zipIdx do
       let target := info.targets[position]!
-      let outcome ← decisionValue source info target decision colliding collisionGroup
+      let outcome ← decisionValue program source info target decision colliding collisionGroup
       rows := rows.push {
         chunk := info.chunk
         logicalModule := info.logicalModule
@@ -416,10 +427,11 @@ private def buildOutcomeRows (source : Source.Index) (entities : Array Resolutio
       }
   return rows
 
-def buildOutcomeReport (source : Source.Index) (entities : Array Resolution.Entity)
+def buildOutcomeReport (program : ESTree.Program) (source : Source.Index)
+    (entities : Array Resolution.Entity)
     (infos : Array EntityInfo) (results : Array Resolution.Result) :
     Except String OutcomeReport := do
-  return { outcomes := ← buildOutcomeRows source entities infos results }
+  return { outcomes := ← buildOutcomeRows program source entities infos results }
 
 def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
     (owners : Array Owner) (source : Source.Index) (entities : Array Resolution.Entity)
@@ -477,10 +489,11 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
 /-- Project settled decisions into Rust-compatible source-match outcomes and
 canonical placement. `source.units` maps every split ordinal back to its
 original ESTree top-level statement index. -/
-def buildOutput (chunkId sourceSha256 : String) (importOrder : Array String) (owners : Array Owner)
+def buildOutput (program : ESTree.Program) (chunkId sourceSha256 : String)
+    (importOrder : Array String) (owners : Array Owner)
     (source : Source.Index) (entities : Array Resolution.Entity) (infos : Array EntityInfo)
     (results : Array Resolution.Result) : Except String Output := do
-  let outcomes ← buildOutcomeReport source entities infos results
+  let outcomes ← buildOutcomeReport program source entities infos results
   let placement ← buildPlacement chunkId sourceSha256 importOrder owners source entities infos results
   return { placement, outcomes }
 
