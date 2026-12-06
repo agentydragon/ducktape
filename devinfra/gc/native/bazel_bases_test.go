@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/procfs"
 	"golang.org/x/sys/unix"
 )
 
@@ -71,6 +73,139 @@ func TestOutputBaseEvidence(t *testing.T) {
 	writeFixture(t, filepath.Join(item.path, "DO_NOT_BUILD_HERE"), []byte(workspace+"-other"))
 	if finding := inspectBase(item, hostState{}); finding.verdict != review {
 		t.Fatalf("conflicting provenance should require review, got %+v", finding)
+	}
+}
+
+func TestMalformedOutputBaseProvenanceRequiresReview(t *testing.T) {
+	root := canonicalTemp(t)
+	t.Run("missing provenance", func(t *testing.T) {
+		item := createBase(t, root, filepath.Join(root, "missing-record"))
+		if err := os.Remove(filepath.Join(item.path, "README")); err != nil {
+			t.Fatal(err)
+		}
+		if finding := inspectBase(item, hostState{}); finding.verdict != review {
+			t.Fatalf("missing provenance accepted: %+v", finding)
+		}
+	})
+	t.Run("FIFO alongside a valid record", func(t *testing.T) {
+		item := createBase(t, root, filepath.Join(root, "fifo-record"))
+		if err := unix.Mkfifo(filepath.Join(item.path, "DO_NOT_BUILD_HERE"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if finding := inspectBase(item, hostState{}); finding.verdict != review {
+			t.Fatalf("FIFO metadata accepted: %+v", finding)
+		}
+	})
+	t.Run("wrong hash", func(t *testing.T) {
+		item := createBase(t, root, filepath.Join(root, "mismatched-record"))
+		writeFixture(t, filepath.Join(item.path, "README"), []byte("WORKSPACE: "+filepath.Join(root, "elsewhere")+"\n"))
+		if finding := inspectBase(item, hostState{}); finding.verdict != review {
+			t.Fatalf("misnamed output base accepted: %+v", finding)
+		}
+	})
+}
+
+func fakeOutputBaseProc(t *testing.T) (procfs.FS, string) {
+	t.Helper()
+	root := canonicalTemp(t)
+	if err := os.Mkdir(filepath.Join(root, "self"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(root, "self", "mountinfo"), nil)
+	proc, err := procfs.NewFS(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return proc, root
+}
+
+func TestOutputBaseProcessEvidence(t *testing.T) {
+	root := canonicalTemp(t)
+	item := createBase(t, root, filepath.Join(root, "gone"))
+	server := filepath.Join(item.path, "server")
+	if err := os.Mkdir(server, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(server, "server.pid.txt"), []byte("42\n"))
+
+	for _, test := range []struct {
+		name string
+		argv map[string]string
+		want verdict
+	}{
+		{"recycled PID", map[string]string{"42": "java\x00--output_base=" + item.path + "-other\x00"}, candidate},
+		{"server under different host PID", map[string]string{"42": "bash\x00", "7777": "java\x00--output_base=" + item.path + "\x00"}, keep},
+		{"unreadable recorded PID", map[string]string{"42": ""}, review},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			proc, procRoot := fakeOutputBaseProc(t)
+			for pid, argv := range test.argv {
+				cmdline := filepath.Join(procRoot, pid, "cmdline")
+				if err := os.Mkdir(filepath.Dir(cmdline), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if argv == "" {
+					// Reading a directory fails even when the test runs as root.
+					if err := os.Mkdir(cmdline, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					writeFixture(t, cmdline, []byte(argv))
+				}
+			}
+			host, err := readHost(t.Context(), proc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if finding := inspectBase(item, host); finding.verdict != test.want {
+				t.Fatalf("got %+v, want %s", finding, test.want)
+			}
+		})
+	}
+}
+
+func TestRemovalRechecksMounts(t *testing.T) {
+	root := canonicalTemp(t)
+	item := createBase(t, root, filepath.Join(root, "gone"))
+	proc, procRoot := fakeOutputBaseProc(t)
+	read := func(ctx context.Context) (hostState, error) { return readHost(ctx, proc) }
+	host, err := read(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding := inspectBase(item, host)
+	if finding.verdict != candidate {
+		t.Fatalf("expected a candidate before adding a mount: %+v", finding)
+	}
+	line := fmt.Sprintf("36 25 0:32 / %s/nested\\040mount rw - ext4 /dev/root rw\n", item.path)
+	writeFixture(t, filepath.Join(procRoot, "self", "mountinfo"), []byte(line))
+	if result := removeBase(t.Context(), finding, read, nil); result.status != skipped || !strings.Contains(result.reason, "nested mount") {
+		t.Fatalf("new mount should have prevented detach: %+v", result)
+	}
+	if _, err := os.Stat(item.path); err != nil {
+		t.Fatalf("mounted base was not preserved: %v", err)
+	}
+}
+
+func TestRemovalRejectsLockReplacedAfterAcquisition(t *testing.T) {
+	root := canonicalTemp(t)
+	item := createBase(t, root, filepath.Join(root, "gone"))
+	finding := inspectBase(item, hostState{})
+	lock := filepath.Join(item.path, "lock")
+	result := removeBase(t.Context(), finding, func(context.Context) (hostState, error) {
+		// readHost runs with the first lock held. Keep the old inode linked
+		// so this exercises the path identity check independently of Nlink.
+		if err := os.Rename(lock, lock+".old"); err != nil {
+			t.Fatal(err)
+		}
+		writeFixture(t, lock, []byte("replacement"))
+		return hostState{}, nil
+	}, nil)
+	if result.status != skipped || !strings.Contains(result.reason, "lock changed") {
+		t.Fatalf("replaced lock should have prevented detach: %+v", result)
+	}
+	if contents, err := os.ReadFile(lock); err != nil || string(contents) != "replacement" {
+		t.Fatalf("replacement lock was not preserved: %q, %v", contents, err)
 	}
 }
 
@@ -183,6 +318,51 @@ func TestRemovalRechecksDirectoryIdentity(t *testing.T) {
 	}
 	if _, err := os.Stat(location.path); err != nil {
 		t.Fatalf("replacement was not preserved: %v", err)
+	}
+}
+
+func TestRecoveryAfterDetachWithOldLock(t *testing.T) {
+	root := canonicalTemp(t)
+	workspace := filepath.Join(root, "gone")
+	item := createBase(t, root, workspace)
+	finding := inspectBase(item, hostState{})
+	path, err := os.MkdirTemp(root, trashPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := json.Marshal(trashRecord{Original: item.path, Identity: finding.identity})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(path, trashRecordName), record)
+	payload := filepath.Join(path, trashPayload)
+	if err := os.Rename(item.path, payload); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an interruption after the rename and before the old lock is unlinked.
+	recovery := inspectBase(baseLocation{path: path, hashed: true}, hostState{})
+	if recovery.verdict != candidate {
+		t.Fatalf("expected a recovery candidate: %+v", recovery)
+	}
+	result := removeBase(t.Context(), recovery, func(context.Context) (hostState, error) {
+		return hostState{liveBases: map[string]bool{item.path: true}}, nil
+	}, nil)
+	if result.status != pending {
+		t.Fatalf("live process should have deferred recovery: %+v", result)
+	}
+	if _, err := os.Stat(filepath.Join(payload, "lock")); err != nil {
+		t.Fatalf("old lock was not preserved: %v", err)
+	}
+	createBase(t, root, workspace)
+	result = removeBase(t.Context(), recovery, absentHost, nil)
+	if result.status != removed {
+		t.Fatalf("idle quarantine could not be recovered: %+v", result)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("quarantine still exists: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(item.path, "lock")); err != nil {
+		t.Fatalf("replacement base was not preserved: %v", err)
 	}
 }
 

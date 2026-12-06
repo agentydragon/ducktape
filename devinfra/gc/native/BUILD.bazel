@@ -63,6 +63,7 @@ go_test(
     embed = [":native_lib"],
     deps = [
         "@com_github_cli_go_gh_v2//pkg/api",
+        "@com_github_prometheus_procfs//:procfs",
         "@land_charm_bubbletea_v2//:bubbletea",
         "@land_charm_lipgloss_v2//:lipgloss",
         "@org_golang_x_sys//unix",
