@@ -31,7 +31,7 @@ type gitSnapshot struct {
 type gitRepository struct {
 	gitSnapshot
 	proofs     *gitProofCache
-	events     chan<- any
+	events     chan<- gitEvent
 	mergeBatch *mergeProofBatch
 }
 

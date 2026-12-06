@@ -375,7 +375,7 @@ type clonePRCache struct {
 
 // Each worker claims only the names it introduces. A different clone can use
 // a shared name as soon as its batch arrives, even if other batches are slow.
-func (cache *clonePRCache) check(ctx context.Context, repo gitRepository, refs []gitBranch, lookup pullRequests, events chan<- any) map[string]pullRequestStatus {
+func (cache *clonePRCache) check(ctx context.Context, repo gitRepository, refs []gitBranch, lookup pullRequests, events chan<- gitEvent) map[string]pullRequestStatus {
 	if lookup == nil {
 		return nil
 	}
@@ -412,7 +412,7 @@ func (cache *clonePRCache) check(ctx context.Context, repo gitRepository, refs [
 }
 
 func fetchClonePRs(ctx context.Context, repo gitRepository, claimed []string, results map[string]*clonePRResult,
-	lookup pullRequests, events chan<- any,
+	lookup pullRequests, events chan<- gitEvent,
 ) {
 	batches := make(chan pullRequestBatch)
 	go func() {
@@ -459,7 +459,7 @@ type cloneRemovalJob struct {
 	prs      map[string]pullRequestStatus
 }
 
-func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktree, plan gitPlan, events chan<- any) {
+func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktree, plan gitPlan, events chan<- gitEvent) {
 	source := trees[0].path
 	detached, receiptErr := loadDetachedClones(plan.cloneRecoveryDir, source)
 	if receiptErr != nil {
@@ -558,7 +558,7 @@ func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktr
 	_ = scans.Wait()
 }
 
-func removeForeignClone(ctx context.Context, repo gitRepository, job cloneRemovalJob, recoveryDir, source string, events chan<- any) {
+func removeForeignClone(ctx context.Context, repo gitRepository, job cloneRemovalJob, recoveryDir, source string, events chan<- gitEvent) {
 	outcome := gitRemoval(job.finding, job.clone.remove(ctx, repo, job.snapshot, job.prs, recoveryDir, source))
 	events <- outcome
 	if outcome.status == removed {

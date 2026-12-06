@@ -262,7 +262,7 @@ func TestRepoCacheDetachesPromotedEntryWhileAnotherIsErasing(t *testing.T) {
 		return result
 	}
 
-	events := make(chan any, 64)
+	events := make(chan cacheEvent, 64)
 	removedBases := make(chan string, 1)
 	done := make(chan struct{})
 	go func() {
@@ -333,7 +333,7 @@ func TestRepoCacheRecoveryErasureDoesNotBlockLiveDetach(t *testing.T) {
 		}
 		return result
 	}
-	events := make(chan any, 64)
+	events := make(chan cacheEvent, 64)
 	done := make(chan struct{})
 	go func() {
 		runRepoCache(t.Context(), plan, true, nil, events)
