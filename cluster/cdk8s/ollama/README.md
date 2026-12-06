@@ -53,9 +53,8 @@ opencode run --model 'atlas-inference/tabbyapi/oai-chat/qwen3.8-flash-next-exl3-
 
 The `atlas-inference-wyrm2` virtual key permits only the three TabbyAPI routes.
 Flux and wyrm2 read its SOPS Secret; OpenCode reads the decrypted file at runtime.
-When rotating it, increment that key's version in `crossplane_keys.py` so
-Crossplane updates the write-only value. Other machines can get their own keys
-with the same model policy. The routes share a generation slot, and switching
+For rotation, see the [LiteLLM key procedures](../litellm/README.md#rotating-client-supplied-keys).
+Other machines can get their own keys with the same model policy. The routes share a generation slot, and switching
 checkpoints reloads weights and can disrupt concurrent requests.
 
 The static local volumes mount the [staged checkpoints](#tabbyapi-checkpoint-staging)
