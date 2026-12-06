@@ -7,7 +7,7 @@ on `IterativeInference` does not establish that its work is incremental.
 
 ## Ownership
 
-Ownership and dispatch: <../TODO.md#active-work-queue>. Task IDs below are
+Ownership and dispatch: <../../TODO.md#active-work-queue>. Task IDs below are
 stable references, not a second ordered queue. Remove closed tasks after their
 remaining limitations have explicit owners; keep measurements in `perf/` or the
 existing performance report, not in a completion log here.
@@ -26,7 +26,7 @@ is outside this performance target. The clock includes the fresh shared analysis
 and passing-subset application, even though analysis also serves other specs.
 Keep proprietary captures and source witnesses in the private repository.
 
-Preserve the [guarded-snapshot certificate conditions and effect gates](../docs/inference.md#guarded-snapshot-read-certificates),
+Preserve the [guarded-snapshot certificate conditions and effect gates](../../docs/inference.md#guarded-snapshot-read-certificates),
 including their neutral CLI and unsafe-cut controls. Admission of an exact use
 or a synthetic cut does not establish unchanged passing-subset acceptance.
 
@@ -37,7 +37,7 @@ Remaining work, in order:
    primitive, and copy it through another local before a property write. Its
    flow-insensitive binding union must not make that later exact read carry
    the earlier function origin. Validate the bounded sequence-local proof in
-   [Scalar local overwrites](../docs/inference.md#scalar-local-overwrites-in-comma-expressions)
+   [Scalar local overwrites](../../docs/inference.md#scalar-local-overwrites-in-comma-expressions)
    against the observed path, retaining capture/dynamic-scope barriers, Top,
    Proxy, ordinary effects and dependency subscriptions. This is a bounded
    may-flow experiment, not a purity rule or a claim that the gate rejection
@@ -98,7 +98,7 @@ Remaining work, in order:
 
 The indexed production transfer and its source-order/proof/work-count contract
 are maintained in
-[Source invocation origin deltas](../docs/inference.md#source-invocation-origin-deltas).
+[Source invocation origin deltas](../../docs/inference.md#source-invocation-origin-deltas).
 It removes unchanged callee walks, old-target replay, full formal-origin joins
 and cached-read replay from the invocation path. Deterministic controls vary
 targets, origins, shared consumers and cycles, and separately charge exact-result
@@ -125,7 +125,7 @@ those results are recorded in the existing performance report.
 
 ### PF5 — Dependency-driven callback propagation
 
-The [sealed callback source-effect index](../docs/inference.md#sealed-callback-source-effects)
+The [sealed callback source-effect index](../../docs/inference.md#sealed-callback-source-effects)
 serves deferred-callback and class-member promotion. Remaining work is to
 replace whole-pool replay, broad world comparisons and dynamic reach discovery
 for bounded callback families with shared capability/effect facts at explicit
@@ -147,7 +147,7 @@ with a whole-world revision cache or raise limits to imply progress.
 ### PF6 — Complete polynomial namespace provenance
 
 Class-provenance preparation uses the bounded Boolean binding closure in
-<../docs/inference.md#local-class-provenance>. Its shared false diamonds and
+<../../docs/inference.md#local-class-provenance>. Its shared false diamonds and
 seeded/unseeded cycles have deterministic work controls; a public conditional
 chain without classes or namespace contracts runs through fresh and saved CLI
 analysis and emitted Node execution.
@@ -172,14 +172,14 @@ receiver once, and skips unchanged operand walks. RHS growth still proposes the
 shared full current result; newly reached receivers receive the current exact
 RHS, including its current missing-property behavior. Immutable fields and Empty
 RHS transfers retain no cache. The maintained contract and bounds are in
-<../docs/inference.md#source-invocation-origin-deltas>.
+<../../docs/inference.md#source-invocation-origin-deltas>.
 
 Remaining costs include complete changed-expression evaluation, exact-set
 comparisons, full-RHS destination joins, and binding/return transfers. The Tana
 profile identifies property-update/subset paths but does not quantify how much
 time belongs to each replay family.
 
-The [combined slice measurements](../rust_pipeline/perf/analysis_serial_phases.md#class-provenance-property-reuse-and-dependency-storage-2026-11-17)
+The [combined slice measurements](../perf/analysis_serial_phases.md#class-provenance-property-reuse-and-dependency-storage-2026-11-17)
 establish no aggregate runtime gain and observe higher RSS on both corpora.
 Isolate the responsible slice and its retained state before claiming a memory
 improvement; Tana's capped runs may have reached different propagation progress.
@@ -214,7 +214,7 @@ changes with PF8; either slice can land independently when its contract is clear
 ### PF8 — Dependency registration, storage and useful wakeups
 
 Measure remaining registration and wakeup costs against the
-[compact cell representation](../docs/inference.md#value-subscriptions).
+[compact cell representation](../../docs/inference.md#value-subscriptions).
 Each repeated read still looks up its semantic key, records a cell ID and checks
 forward membership. Each changed cell traverses its consumers and inserts dirty
 IDs even when evaluation is already queued. Historical subscriptions can wake
@@ -224,9 +224,9 @@ Work counters distinguish accesses from distinct edges, no-op from changing
 proposals, and wake attempts from schedules. They do not account for all retained
 key/payload capacity or the rest of the process's peak memory.
 
-Use the closed source [property-producer census](../docs/inference.md#source-property-producer-census)
+Use the closed source [property-producer census](../../docs/inference.md#source-property-producer-census)
 when measuring the remaining dependency relation. The bounded corpus
-[checkpoint](../rust_pipeline/perf/analysis_serial_phases.md#property-producer-census-checkpoint-2026-11-17)
+[checkpoint](../perf/analysis_serial_phases.md#property-producer-census-checkpoint-2026-11-17)
 ends at different partial states; quantify completed memory/runtime and remaining
 potential-writer subscriptions before attributing a full-consumer improvement.
 
@@ -334,7 +334,7 @@ pipeline framework or require every pass to use notification-driven evaluation.
 ### PS1 — Explicit pass contracts and dependency stages
 
 Graduate the existing owner inventory into one maintained pass contract table in
-<../docs/inference.md>, replacing migrated inventory entries with a pointer.
+<../../docs/inference.md>, replacing migrated inventory entries with a pointer.
 For each production pass, name its semantic owner,
 required/produced facts, complete policy/premise inputs, completion boundary,
 downstream consumers and data lifetime. Classify its dependencies and transfers
@@ -348,7 +348,7 @@ boundary has a concrete producer/consumer contract and no unowned duplicate
 producer. Preserve separate execution-order facts. Initial source-ordered sweep
 behavior that still affects answers belongs to the owning pass contract. The
 invocation activation and snapshot compatibility are now maintained in
-[the invocation contract](../docs/inference.md#source-invocation-origin-deltas). A fixed
+[the invocation contract](../../docs/inference.md#source-invocation-origin-deltas). A fixed
 per-producer expression DAG may evaluate bottom-up during the existing sweep
 while cross-producer cycles settle through shared closure; non-monotone internal
 values must be recomputed exactly even when the producer's published fact
@@ -360,7 +360,7 @@ The runtime prefix, general request/result, purity and invocation-memo families
 still use `FactContext::read_final` / `take_final` with caller guarantees about
 immutability and future readers/producers. The sealed source-semantic boundary
 and owned own-property transfer contracts are in
-<../docs/inference.md#sealed-inputs-and-completed-transfers>.
+<../../docs/inference.md#sealed-inputs-and-completed-transfers>.
 
 Continue bounded migrations of the remaining runtime families. Make growing,
 sealed shared and completed single-consumer inputs distinct capabilities at the
@@ -389,7 +389,7 @@ test framework, stage mocks, or the same execution algorithm for every family.
 
 ## Measurement and secondary opportunities
 
-The [integrated Tana checkpoint](../rust_pipeline/perf/analysis_serial_phases.md#integrated-devel-checkpoint-2026-11-17)
+The [integrated Tana checkpoint](../perf/analysis_serial_phases.md#integrated-devel-checkpoint-2026-11-17)
 spends about 54% of analysis CPU in fact-table/dependency operations and 19% in
 subset checks, reaching 16.3 GiB RSS before cutoff. PF7/PF8 own the corresponding
 algorithm and representation work. PF6 and PF9–PF12 are source-audit findings;
@@ -420,11 +420,11 @@ adding an owner-local pool memo, a counted fallback ledger or a parallel replay
 loop. Source-level sharing must reach effect consumers; a faster heap walk
 alone does not eliminate repeated source promotion.
 
-Existing phase measurements are in <../rust_pipeline/perf/analysis_serial_phases.md>; the
+Existing phase measurements are in <../perf/analysis_serial_phases.md>; the
 production Excalidraw investigation is in
-<../rust_pipeline/debug/excalidraw_pipeline_performance/README.md>. The prototype's
+<../debug/excalidraw_pipeline_performance/README.md>. The prototype's
 measurements and limitations are in
-<../rust_pipeline/debug/summary_effects/README.md>. They establish mechanisms for
+<../debug/summary_effects/README.md>. They establish mechanisms for
 their exact inputs, not a current canonical completion time. Compare candidates
 to frozen devel; an unmerged implementation is an optional third comparison.
 Do not use historical percentage ceilings to rank a changed implementation.
@@ -470,7 +470,7 @@ For profiling and comparisons:
 
 - When attribution or a cost claim calls for profiling, use an optimized
   binary, pre-staged inputs, and a real profiler as described in
-  <../README.md#bazel-integration-and-profiling>.
+  <../../README.md#bazel-integration-and-profiling>.
 - For a representation-only change, preserve semantic facts and external
   outcomes. For a domain/comparator correction, review every fact, precision and
   verdict difference against causal CLI evidence; byte identity is not the

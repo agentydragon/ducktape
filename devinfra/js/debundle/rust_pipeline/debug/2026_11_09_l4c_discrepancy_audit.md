@@ -191,7 +191,7 @@ the _assembled_ candidate, not of the authored split.
 validation gate's definition accepts a swapped pair "covered by a
 `commuting_statements` premise". Decided 2026-11-09: the premise is an axiom
 and discharges the pair; L4d makes this arm an acceptance
-(<../../plans/convergence_landing.md> § Wave 4, L4d).
+(<../plans/convergence_landing.md> § Wave 4, L4d).
 
 ### Uncovered havoc, by missing rule (350 e2e)
 

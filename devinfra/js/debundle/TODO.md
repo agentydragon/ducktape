@@ -10,23 +10,23 @@ plans and evidence live here:
 - <plans/selector_language.md> — the remaining selector-language work.
 - <plans/automated_spec_workflows.md> — single-input selector authoring and
   diagnostic workflows.
-- <plans/explicit_import_order.md> — explicit-order delivery contract, residual
+- <rust_pipeline/plans/explicit_import_order.md> — explicit-order delivery contract, residual
   proof and the remaining downstream and selected-view work in W9 below.
-- <plans/native_receiver_identity.md> — native receiver identity and its
+- <rust_pipeline/plans/native_receiver_identity.md> — native receiver identity and its
   descriptor, alias, method-receiver and initialization proof obligations.
-- <plans/convergence_landing.md> — gate-migration debt, discrepancy controls
+- <rust_pipeline/plans/convergence_landing.md> — gate-migration debt, discrepancy controls
   and exit gates; closed #14552 is optional reference material.
-- <plans/analysis_consolidation.md> — devel-based keep/extend/delete decisions
+- <rust_pipeline/plans/analysis_consolidation.md> — devel-based keep/extend/delete decisions
   for existing analyses; shared dataflow/effects, bounded cross-chunk propagation,
   ordered proof refinement and polynomial cost obligations. No dependency on #16762.
-- <plans/analysis_performance.md> — open impact-profile, callback, provenance,
+- <rust_pipeline/plans/analysis_performance.md> — open impact-profile, callback, provenance,
   relation/dependency and preparation-reuse cost tasks and completion evidence,
   plus PS1, PS2 and PS4 pass contracts and
   shared infrastructure;
   algorithm design stays in the consolidation plan.
-- <plans/abstract_interpreter.md> — migrate the bespoke semantic certificates
+- <rust_pipeline/plans/abstract_interpreter.md> — migrate the bespoke semantic certificates
   onto one abstract interpreter, domain and builtin summary table.
-- <plans/synchronous_execution_fallback.md> — make modeled effects authoritative
+- <rust_pipeline/plans/synchronous_execution_fallback.md> — make modeled effects authoritative
   for incomplete at-init calls before removing the graph builder's conservative
   read-closure fallback; reported havoc reach is not yet consumed.
 - `perf/` — measured performance notes. Update from real
@@ -60,7 +60,7 @@ The sections below hold details, not competing priority queues.
    throughout the work below. Use the cyclic export-cell item and AR7 for
    concrete soundness gaps, with causal CLI evidence and canonical controls.
 2. **Shared analysis and bounded propagation.** Follow
-   <plans/analysis_consolidation.md> and the [performance tasks](plans/analysis_performance.md#open-analysis-tasks).
+   <rust_pipeline/plans/analysis_consolidation.md> and the [performance tasks](rust_pipeline/plans/analysis_performance.md#open-analysis-tasks).
    Restore bounded private-consumer completion (PF0), including the Excalidraw
    10% regression bound. Finish namespace provenance (PF6) and address measured
    Tana costs through source transfers and dependency registration together
@@ -74,7 +74,7 @@ The sections below hold details, not competing priority queues.
    facts and operation semantics above. Delete each superseded decision path
    with its last consumer; name any remaining legacy authority and removal
    gate. Additional coverage and the effect-gate flip retain the independent
-   obligations in <plans/convergence_landing.md>. Neither closed #14552 nor
+   obligations in <rust_pipeline/plans/convergence_landing.md>. Neither closed #14552 nor
    #16762 is a prerequisite.
 4. **Single-input spec assistance.** Keep selector synthesis and repair
    diagnostics scoped to one configured input program and one exact spec.
@@ -182,7 +182,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   Extend the shared operation transfers to compose effects, unresolved
   obligations and proof dependencies through calls and owner finalization;
   audit purity, graph, heap and imported-summary consumers together. Follow
-  <plans/abstract_interpreter.md> and <plans/synchronous_execution_fallback.md>.
+  <rust_pipeline/plans/abstract_interpreter.md> and <rust_pipeline/plans/synchronous_execution_fallback.md>.
   Close when a real blocked extraction gains ordinary-gate acceptance and
   original/emitted runtime parity, with exact dependency and staged-replay
   controls across every affected consumer. Empty ledgers or timing completion
@@ -202,10 +202,10 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   primitive argument from its collection receiver
   (`e2e/callbacks/iteration_receiver.rs`): the receiver-preservation proof, its
   consumers and acceptance criteria are in
-  <plans/analysis_consolidation.md#next-bounded-callback-slice> and
+  <rust_pipeline/plans/analysis_consolidation.md#next-bounded-callback-slice> and
   <rust_pipeline/debug/2026_11_17_receiver_confinement.md>. Capability and effect-authority
-  work also follows <plans/abstract_interpreter.md> and
-  <plans/synchronous_execution_fallback.md>. Close with that slice's positive
+  work also follows <rust_pipeline/plans/abstract_interpreter.md> and
+  <rust_pipeline/plans/synchronous_execution_fallback.md>. Close with that slice's positive
   CLI case and adversarial negatives (receiver escape or writes, changed
   descriptors or prototype, replaced callback-producing methods, getters or
   proxies, recursion, dynamic scope,
@@ -230,7 +230,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   with local/imported equivalent-shape controls, initialized providers beyond
   closed passive groups, and mutation, capture and early-cycle negatives, preserving
   exact dependencies through saved analysis. Extend the lifetime obligations in
-  <plans/native_receiver_identity.md>; new recognizers need explicit checked
+  <rust_pipeline/plans/native_receiver_identity.md>; new recognizers need explicit checked
   preconditions rather than declaration-form shortcuts.
 
 - **AR4 — Give execution data, runtime state and orchestration separate owners.**
@@ -245,7 +245,7 @@ shared import order, explicit saved DTOs, and validated writer boundary.
   those interfaces without reverse ownership, with unchanged semantic facts,
   report/saved fields, proof provenance, gate results and staged replay. File
   moves alone do not establish that boundary. PS1/PS2 in
-  <plans/analysis_performance.md#pass-standardization-tasks> track the concrete
+  <rust_pipeline/plans/analysis_performance.md#pass-standardization-tasks> track the concrete
   pass-contract and sealed-input handoffs.
 
 - **AR5 — Reuse one prepared source/index across analysis phases.**
@@ -469,7 +469,7 @@ closure`, conflating unresolved host requests, missing captured chunks,
 ### Pipeline performance and architecture cleanup
 
 Open analysis cost tasks and their completion criteria live in
-[the analysis performance tracker](plans/analysis_performance.md#open-analysis-tasks).
+[the analysis performance tracker](rust_pipeline/plans/analysis_performance.md#open-analysis-tasks).
 Their priority stays in the dispatch order above.
 
 - **Keep resolved operation references out of semantic analysis identity.**
@@ -550,7 +550,7 @@ alone do not establish heap independence, and commuting with one barrier preserv
 ordering through earlier statements. Compose precise heap/call effects
 and native proof dependencies so those promises can be removed; retain fallback
 for shadowing, replacement, accessors and coercing arguments. Follow
-<plans/native_receiver_identity.md> and verify a real extraction gain before
+<rust_pipeline/plans/native_receiver_identity.md> and verify a real extraction gain before
 changing gate behavior.
 
 Infer result-owned private metadata effects where source execution can prove
@@ -667,7 +667,7 @@ paths and source-unit IDs belong in the consuming repo.
   is intrinsically impossible or hide it with purity assertions.
 
 - **W9 — Complete downstream explicit-order adoption and extraction acceptance.**
-  Follow <plans/explicit_import_order.md>.
+  Follow <rust_pipeline/plans/explicit_import_order.md>.
 
 - **W10 — Prove additional useful residual families.** The first complete
   constructor only moves true-entry atoms to one fresh owner while retaining the
@@ -701,7 +701,7 @@ reuse before removing raw YAML from graph export inputs.
   consumers. Hidden writes and host mutations remain the author's
   [A11 obligation](docs/design.md#conditions-on-the-input-chunk-assumptions-a1a11).
   Measure the cost and reach of a mandatory whole-chunk check before changing
-  that contract. Purity consumers follow <plans/abstract_interpreter.md>.
+  that contract. Purity consumers follow <rust_pipeline/plans/abstract_interpreter.md>.
 - **Above-chunk-root import paths.** `lowering/imports/imports_runtime.rs:198-203`
   rebases an unresolved relative specifier (extra-file asset) with
   `"../".repeat(depth)` + `normalize_relative_module_specifier`, not an artifact

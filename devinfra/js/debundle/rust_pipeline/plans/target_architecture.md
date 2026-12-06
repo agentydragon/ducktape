@@ -35,7 +35,7 @@ variables split, are the units (`prepare_chunks.rs`, `js_ast.rs`).
 
 Analysis runs in source order and never reads the assignment. It is cached by
 source, analysis projection and engine (`analysis_projection.rs`,
-<../docs/bazel_integration.md>).
+<../../docs/bazel_integration.md>).
 
 - **One effect producer.** One domain and one builtin table
   (`analysis_vocabulary/`, `analysis_domain/`, `facts/sync_effects/`) produce a per-statement
@@ -56,7 +56,7 @@ source, analysis projection and engine (`analysis_projection.rs`,
   `chunk_export_purity`, the `chunk_analysis_options` premise lists and member
   annotations. The engine generates an audit list for each premise: the sites
   and facts the premise discharged. Today the list is complete only for
-  `reentry_free_operations` (<../docs/premise_provenance.md>), where
+  `reentry_free_operations` (<../../docs/premise_provenance.md>), where
   `spec lint` reads it. Each premise also has a runtime probe
   where one is possible. Probes back premises; they never decide a verdict.
 - **Refusals for constructs neither target needs** (`chunk_analysis/chunk_admission.rs`: A1,
@@ -104,7 +104,7 @@ with structural placement obligations.
 ### 6. Agent tooling
 
 - **Fast loop.** An assignment edit reruns stages 3–5 against cached analysis,
-  in seconds (<../docs/bazel_integration.md>).
+  in seconds (<../../docs/bazel_integration.md>).
 - **Explain and propose commands.** `explain-*` commands answer why a pair
   conflicts and what a premise discharged. `propose-*` commands suggest
   co-locations, premises and module splits (`cli/`, `peel/`).
@@ -130,7 +130,7 @@ removing placement, loader, replacement or privacy checks. Unsupported cases
 can retain explicit havoc/refusal; precision is justified by real boundaries.
 
 The statement-class prototype's low cost does not establish soundness; its
-[independent audit](../rust_pipeline/debug/summary_effects/2026_11_10_statement_class_independent_audit.md)
+[independent audit](../debug/summary_effects/2026_11_10_statement_class_independent_audit.md)
 contains counterexamples. Preserve those behavioral controls. Do not revive a
 prototype solely because it is fast or assume that a generic summary solver
 will be near-linear. The new plan requires an input-size bound and completed
@@ -187,15 +187,15 @@ empty at the end.
   host premises and their effect on export reentry.
 - <analysis_consolidation.md>: stage 2 analysis algorithm, bounds and migration.
 - <analysis_performance.md>: stage 2 cost and the CI budgets.
-- <native_receiver_identity.md> and <../TODO.md#purity-classifier>: stage 2
+- <native_receiver_identity.md> and <../../TODO.md#purity-classifier>: stage 2
   analysis precision.
-- <selector_language.md>, <automated_spec_workflows.md>,
+- <../../plans/selector_language.md>, <../../plans/automated_spec_workflows.md>,
   <explicit_import_order.md>: the spec surface and stage 6.
 
 ## Known open problems
 
-Historical evidence: <../rust_pipeline/debug/tana_scc/README.md> and
-<../rust_pipeline/debug/tana_scc/2026_10_31_pure_call_heap_frontier.md>. Current gate outcomes require
+Historical evidence: <../debug/tana_scc/README.md> and
+<../debug/tana_scc/2026_10_31_pure_call_heap_frontier.md>. Current gate outcomes require
 replay of the canonical inputs in gaffer-private.
 
 - **Heap locality for vendor callees.** Opaque write-capable callees retain
@@ -230,5 +230,5 @@ replay of the canonical inputs in gaffer-private.
   is fixed; the separate dense-array callback-promotion route is still an
   unproven candidate. Canonical attribution needs per-call target/contributor
   evidence that the batch report does not retain. See
-  <../docs/lessons_learned/effect_coverage_and_calls.md> § Calls; the old batch
+  <../../docs/lessons_learned/effect_coverage_and_calls.md> § Calls; the old batch
   counts do not establish membership in current residual components.
