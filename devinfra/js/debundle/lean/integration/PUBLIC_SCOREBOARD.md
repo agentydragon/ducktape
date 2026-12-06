@@ -321,10 +321,12 @@ any projected fixture below.
 
 ### Saved and small cases
 
-The [122 saved corpus placements](../debundle_cases/README.md) are individual
-authored specs, not one program; source bytes, unit counts and owner totals
-vary by row. The saved diagnostic baseline has 207 entries and selects 122
-`agree-accept` requests without changing them. [Current six-shard ledger](https://app.buildbuddy.io/invocation/a9d998ed-7b90-4361-bf98-61b965acda69):
+The saved corpus placements are individual authored specs, not one program; source
+bytes, unit counts and owner totals vary by row. The saved diagnostic baseline is
+[`results/cases.jsonl`](../debundle_cases/results/cases.jsonl); it selects
+`agree-accept` requests without changing them, and, per the corpus convention, its
+counts derive from that file and are never restated here.
+[Current six-shard ledger](https://app.buildbuddy.io/invocation/a9d998ed-7b90-4361-bf98-61b965acda69):
 **1/122** emitted and certified, disk checked, and passed every applicable
 authored observation; **121/122** refused without output. The winner is
 `catchall_exports/unclaimed`: #0 in residual, #1 export row in entry, two
@@ -349,7 +351,7 @@ The public pinned editor has 1,787 source units, SHA-256
 `fa1cfc7930fe3c0e2b4d95e6cb14ebde21068014cd92db303622509d9a0d455c`;
 its byte count is not recorded here. The authored full editor replay has 272
 units outside entry and 35 nonentry owners; main has 1,628 outside entry and
-43 nonentry owners. Those are [historical diagnostic replays](excalidraw/README.md#building-and-replaying-the-authored-excalidraw-specs),
+43 nonentry owners. Those are [historical diagnostic replays](excalidraw/README.md#replaying-the-authored-excalidraw-placements),
 not current whole-tree constructor certificates.
 
 The independently resolved [owner-cluster ledger](excalidraw/audits/owner_clusters/README.md)
