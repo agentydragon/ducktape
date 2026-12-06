@@ -7,8 +7,8 @@ This is a small, fail-closed YAML reader for the subset used by Debundle's
 authoring files. It keeps generic YAML values so that callers can retain
 metadata they do not interpret, and gives typed access to module selectors,
 declared imports, chunk roots, and import order. It is not a general YAML
-implementation: anchors, aliases, tags, multiline flow collections, and
-unsupported selector fields are rejected.
+implementation: anchors, aliases, tags, and unsupported selector fields are
+rejected. Flow collections may span lines and use YAML's folded flow whitespace.
 -/
 
 open Lean (Json)
@@ -140,7 +140,13 @@ private def parseQuoted (value : String) : Except String (String × String) := d
         if escaped then takeDouble tail (char :: accumulated) false
         else if char == '\\' then takeDouble tail (char :: accumulated) true
         else if char == '"' then
-          let raw := String.ofList ('"' :: accumulated.reverse ++ ['"'])
+          let escaped := accumulated.reverse.flatMap fun char =>
+            match char with
+            | '\n' => ['\\', 'n']
+            | '\r' => ['\\', 'r']
+            | '\t' => ['\\', 't']
+            | _ => [char]
+          let raw := String.ofList ('"' :: escaped ++ ['"'])
           match Json.parse raw with
           | .ok (.str result) => pure (result, tail)
           | .ok _ => throw "double-quoted scalar did not parse as a string"
@@ -226,6 +232,89 @@ private def parseInline (raw : String) : Except String Yaml := do
     throw "YAML anchors, aliases, and tags are unsupported"
   else pure (.scalar value)
 
+private structure FlowScanState where
+  closers : List Char := []
+  quote : Option Char := none
+  escaped : Bool := false
+
+/-- Scan one physical line of an open flow collection. This only finds the
+collection boundary and removes YAML comments; `parseFlowValue` remains the
+single parser for flow values. Quote state crosses physical lines so comment
+markers and closing delimiters inside quoted scalars remain data. -/
+private def scanFlowLine (raw : String) (initial : FlowScanState) :
+    FlowScanState × String × Bool := Id.run do
+  let chars := raw.toList.toArray
+  let mut state := initial
+  let mut result : List Char := []
+  let mut index := 0
+  let mut comment := false
+  let mut complete := false
+  while index < chars.size && !comment do
+    let char := chars[index]!
+    let next := chars[index + 1]?.getD '\u0000'
+    if complete then
+      result := char :: result
+    else
+      match state.quote with
+      | some '"' =>
+        result := char :: result
+        if state.escaped then state := { state with escaped := false }
+        else if char == '\\' then state := { state with escaped := true }
+        else if char == '"' then state := { state with quote := none }
+      | some '\'' =>
+        result := char :: result
+        if char == '\'' then
+          if next == '\'' then
+            result := next :: result
+            index := index + 1
+          else state := { state with quote := none }
+      | _ =>
+        if char == '#' && (index == 0 || chars[index - 1]! == ' ' || chars[index - 1]! == '\t') then
+          comment := true
+        else
+          result := char :: result
+          if char == '"' || char == '\'' then
+            state := { state with quote := some char, escaped := false }
+          else if char == '[' then
+            state := { state with closers := ']' :: state.closers }
+          else if char == '{' then
+            state := { state with closers := '}' :: state.closers }
+          else if (char == ']' || char == '}') && state.closers.head? == some char then
+            let closers := state.closers.tail!
+            state := { state with closers }
+            complete := closers.isEmpty
+    index := index + 1
+  return (state, String.ofList result.reverse, complete)
+
+/-- Read a flow collection starting on this line, folding its continuation
+lines with YAML's flow whitespace rule. The result goes through the existing
+inline/flow parser, so nested collection and scalar validation stay shared. -/
+private def parseFlowContinuation (lines : Array String) (start : Nat) (raw : String) :
+    Except String (Yaml × Nat) := do
+  let (initialState, initialText, initialComplete) := scanFlowLine raw {}
+  let mut state := initialState
+  let mut value := trim initialText
+  let mut complete := initialComplete
+  let mut previousQuotedBlank := false
+  let mut index := start
+  while !complete do
+    if index >= lines.size then
+      throw (lineError lines (index - 1) "unterminated multiline flow collection")
+    let wasQuoted := state.quote.isSome
+    let (nextState, lineText, lineComplete) := scanFlowLine lines[index]! state
+    let text := trim lineText
+    if wasQuoted && text.isEmpty && (trim lines[index]!).isEmpty then
+      value := value ++ "\n"
+      previousQuotedBlank := true
+    else
+      value := value ++ (if previousQuotedBlank then "" else " ") ++ text
+      previousQuotedBlank := false
+    state := nextState
+    complete := lineComplete
+    index := index + 1
+  let parsed ← (parseInline value).mapError (lineError lines (index - 1))
+  return (parsed, index)
+
 private def parseQuotedContinuation
     (lines : Array String) (start parentIndent : Nat) (raw : String) : Except String (Yaml × Nat) := do
   let mut value := raw
@@ -308,8 +397,12 @@ private partial def parseBlock
   else if (splitPair body).isSome then
     parseMapping lines start indent #[]
   else
-    let value ← parseInline body |>.mapError (lineError lines start)
-    pure (value, start + 1)
+    if body.startsWith "[" || body.startsWith "{" then
+      parseFlowContinuation lines (start + 1) body
+        |>.mapError (lineError lines start)
+    else
+      let value ← parseInline body |>.mapError (lineError lines start)
+      pure (value, start + 1)
 where
   parseMapping (lines : Array String) (index indent : Nat) (items : Array (String × Yaml)) :
       Except String (Yaml × Nat) := do
@@ -374,8 +467,13 @@ where
               fields := fields.push pair
             parseSequence lines afterFields indent (items.push (.mapping fields))
           else
-            let value ← parseInline rest |>.mapError (lineError lines index)
-            parseSequence lines (index + 1) indent (items.push value)
+            if rest.startsWith "[" || rest.startsWith "{" then
+              let (value, next) ← parseFlowContinuation lines (index + 1) rest
+                |>.mapError (lineError lines index)
+              parseSequence lines next indent (items.push value)
+            else
+              let value ← parseInline rest |>.mapError (lineError lines index)
+              parseSequence lines (index + 1) indent (items.push value)
 
   parsePairValue (lines : Array String) (afterLine parentIndent : Nat) (raw : String) :
       Except String (Yaml × Nat) := do
@@ -387,7 +485,7 @@ where
         if raw.startsWith "\"" || raw.startsWith "'" then
           parseQuotedContinuation lines afterLine parentIndent raw
         else if raw.startsWith "[" || raw.startsWith "{" then
-          pure (← parseInline raw, afterLine)
+          parseFlowContinuation lines afterLine raw
         else parsePlainContinuation lines afterLine parentIndent raw
       else
         let nested := skipIgnorable lines afterLine

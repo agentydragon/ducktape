@@ -26,6 +26,9 @@ private def testModule : IO Unit := do
     "    no_reentry_call:",
     "      callback_arguments: [0, 1]",
     "    comment: Registration call.",
+    "  - match: 'use(alpha, beta, gamma);'",
+    "    bindings: [alpha,",
+    "      beta, gamma]",
     "annotations:",
     "  selectedLocal:",
     "    note: author metadata is retained as YAML data",
@@ -35,7 +38,7 @@ private def testModule : IO Unit := do
     "  - chunk: vendor"]
   let module ← IO.ofExcept (parseModule moduleYaml)
   check (module.members.size == 1) "module did not retain its member selector"
-  check (module.sourceMatches.size == 2) "module did not read both source_matches entries"
+  check (module.sourceMatches.size == 3) "module did not read all source_matches entries"
   check (module.sourceMatches[0]!.matchSource == "var local = 1;\n") "literal selector block scalar changed"
   check (module.sourceMatches[0]!.bindings == #[.detailed "local" (some "selectedLocal")])
     "source binding mapping was decoded incorrectly"
@@ -43,6 +46,8 @@ private def testModule : IO Unit := do
     "anonymous statement flags were not retained"
   check (module.sourceMatches[1]!.noReentryCall == some ⟨#[0, 1]⟩)
     "no_reentry_call callback positions were not read"
+  check (module.sourceMatches[2]!.bindings == #[.local "alpha", .local "beta", .local "gamma"])
+    "multiline flow bindings were not read in order"
   check (module.imports == some #[.module "helpers/invoke", .chunk "vendor"])
     "module imports were not canonicalized while chunk imports stayed unchanged"
   let annotation ← IO.ofExcept (Yaml.find module.annotations "selectedLocal")
@@ -64,6 +69,40 @@ private def testModule : IO Unit := do
   let emptyCollections ← IO.ofExcept <| parseModule "members:\nsource_matches:\n"
   check (emptyCollections.members.isEmpty && emptyCollections.sourceMatches.isEmpty)
     "empty authored module collections were not accepted"
+
+private def testMultilineFlow : IO Unit := do
+  let parsed ← IO.ofExcept <| Yaml.parse <| String.intercalate "\n" [
+    "values: [",
+    "  alpha, # comment outside a quoted scalar",
+    "  \"beta",
+    "    # hash inside double quotes\",",
+    "  'it''s",
+    "    # hash inside single quotes',",
+    "  \"line one",
+    "",
+    "    line two\",",
+    "  {label: \"gamma, # nested quoted data\", nested: [one,",
+    "    two]},",
+    "  final",
+    "]"]
+  let values ← IO.ofExcept <| Yaml.find parsed "values"
+  check (values == .sequence #[
+    .scalar "alpha",
+    .scalar "beta # hash inside double quotes",
+    .scalar "it's # hash inside single quotes",
+    .scalar "line one\nline two",
+    .mapping #[
+      ("label", .scalar "gamma, # nested quoted data"),
+      ("nested", .sequence #[.scalar "one", .scalar "two"])],
+    .scalar "final"])
+    "multiline flow comments, quoted scalars, or nested collections parsed incorrectly"
+  let root ← IO.ofExcept <| Yaml.parse "[alpha,\n  beta]"
+  check (root == .sequence #[.scalar "alpha", .scalar "beta"])
+    "a root-level multiline flow sequence was not parsed"
+  let sequenceItem ← IO.ofExcept <| Yaml.parse "values:\n  - [alpha,\n    beta]\n"
+  let items ← IO.ofExcept <| Yaml.find sequenceItem "values"
+  check (items == .sequence #[.sequence #[.scalar "alpha", .scalar "beta"]])
+    "a multiline flow collection in a block sequence item was not parsed"
 
 private def testConfig : IO Unit := do
   let asciiOnly ← IO.ofExcept <| canonicalModulePath "/Ä/Widgets/"
@@ -126,6 +165,12 @@ private def testConfig : IO Unit := do
   check (emptyRoots.moduleRoots == #[("", "main")]) "empty module_roots default changed"
 
 private def testFailures : IO Unit := do
+  match Yaml.parse "value: [alpha,\n  beta\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted an unterminated multiline flow collection")
+  match Yaml.parse "value: [alpha,\n  , beta]\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted an empty item in a multiline flow collection")
   match parseModule "source_matches:\n  - match: 'register();'\n    mystery: true\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unsupported source_matches field")
@@ -171,6 +216,7 @@ private def checkPath (kind path : String) : IO (Option String) := do
 
 def test (args : List String) : IO Unit := do
   testModule
+  testMultilineFlow
   testConfig
   testFailures
   let mut index := 0
