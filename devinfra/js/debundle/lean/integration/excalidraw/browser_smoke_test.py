@@ -128,10 +128,12 @@ async def smoke(
                 const randomBytes = new DataView(new ArrayBuffer(8));
                 const randomValues = [];
                 const nowValues = [];
-                const replayRandom = replay?.random.map(bits => {
+                const numberToString = Number.prototype.toString;
+                const decodeRandom = bits => {
                     randomBytes.setBigUint64(0, BigInt('0x' + bits));
                     return randomBytes.getFloat64(0);
-                });
+                };
+                const replayRandom = replay?.random.map(decodeRandom);
                 let randomOverran = false;
                 let nowOverran = false;
                 let recording = true;
@@ -246,22 +248,23 @@ async def smoke(
                     }
                     globalThis.__debundleStartupInputs = {random: randomValues, now: nowValues};
                     const root = document.getElementById('root');
-                    const keys = (owner, prefix) => Object.getOwnPropertyNames(owner)
-                        .filter(key => key.startsWith(prefix));
-                    const marker = (owner, key) => {
-                        const d = Object.getOwnPropertyDescriptor(owner, key);
+                    // React DOM derives these two property names from its first two random draws.
+                    if (randomValues.length < 2) throw new Error('Missing random inputs for the React root markers');
+                    const suffix = index => apply(numberToString, decodeRandom(randomValues[index]), [36]).slice(2);
+                    const containerKey = '__reactContainer$' + suffix(0);
+                    const listeningKey = '_reactListening' + suffix(1);
+                    const marker = (owner, prefix, expected) => {
+                        const keys = Object.getOwnPropertyNames(owner).filter(key => key.startsWith(prefix));
+                        if (keys.length !== 1 || keys[0] !== expected) return undefined;
+                        const d = Object.getOwnPropertyDescriptor(owner, expected);
                         return d?.enumerable && d.configurable && d.writable ? d.value : undefined;
                     };
-                    const containers = keys(root, '__reactContainer$');
-                    const rootKeys = keys(root, '_reactListening');
-                    const documentKeys = keys(document, '_reactListening');
-                    const container = containers.length === 1 ? marker(root, containers[0]) : undefined;
+                    const container = marker(root, '__reactContainer$', containerKey);
                     globalThis.__debundleStartupRoot = {
                         childElements: root.childElementCount,
                         containerObject: container !== null && typeof container === 'object',
-                        rootListening: rootKeys.length === 1 && marker(root, rootKeys[0]) === true,
-                        documentListening: documentKeys.length === 1 && documentKeys[0] === rootKeys[0]
-                            && marker(document, documentKeys[0]) === true,
+                        rootListening: marker(root, '_reactListening', listeningKey) === true,
+                        documentListening: marker(document, '_reactListening', listeningKey) === true,
                     };
                 };
                 const observe = (method, rows) => {
