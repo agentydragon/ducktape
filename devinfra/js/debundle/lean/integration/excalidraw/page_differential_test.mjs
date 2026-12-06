@@ -588,6 +588,17 @@ const includes = run(
 );
 assertNormalObservations(includes, ["truetruetruetruefalse"]);
 
+const reactVersion = run(
+  "react-version",
+  `const version = "19.3.0";
+  if (Number(version.split(".")[0]) > 17 && Number() === 0 && Number(null) === 0 &&
+      Number(false) === 0 && Number(true) === 1 && Number("12", 99) === 12 &&
+      Number(undefined) !== Number(undefined) && 1 / Number("-0") < 0) {
+    window.addEventListener("react-version", () => {});
+  }`
+);
+assertNormalObservations(reactVersion, ["react-version"]);
+
 const clz32 = run(
   "math-clz32",
   `window.addEventListener("clz32:" + typeof Math.clz32 + ":" + !!Math.clz32 + ":" + Math.clz32() + ":" +

@@ -264,6 +264,12 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     match deployment.random[s.randomConsumed]? with
     | some draw => (.ret (.num (Float.ofBits draw.bits)), {s with randomConsumed := s.randomConsumed + 1})
     | none => (.unknown "Math.random exhausted the deployment input", s)
+  | "Number", _, [] => (.ret (.num 0.0), s)
+  | "Number", _, first :: _ =>
+    match toNumber first.val with
+    | .ok n => (.ret (.num n), s)
+    | .error (.error kind msg) => (.error kind msg, s)
+    | .error (.unknown why) => (.unknown why, s)
   | "Math.clz32", _, args =>
     let value := match args with
       | [] => Except.ok (0.0 : Float)
