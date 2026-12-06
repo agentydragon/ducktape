@@ -2,8 +2,6 @@
 
 Status: open — owner decisions P1–P5, items D and nix-attic-push undiagnosed. Sample: 34 Bazel CI PR jobs of debundle/Lean PRs (#21494–#22063), 2026-12-04 10:29 → 2026-12-05 01:41 UTC; Nix check jobs and `bb remote` invocations over 2026-12-04 00:13 → 2026-12-05 02:18 UTC. Bazel CI job p50/p90 then: 267/557 s (Lean 208/302, Rust 323/699, full sweep 477/697, docs 176/273), down from p50 9.4 min on 2026-11-30.
 
-Landed: bazel-diff 81 `bazel mod` bisection removed (#22125; 37 → 6 Bazel commands, ~21 s → ~6 s per warm selection pass), manual generated files no longer selected (#22122), Rust tools in the target configuration at opt-level 1 (#22192; rationale and numbers in `.bazelrc`; gaffer-private carries the same line), Nix wheel check no longer compiles codex (#22031).
-
 ## Open owner decisions
 
 | #   | Proposal                                                                                                                                                         | Why                                                                                                                                                                                                                                                       |
