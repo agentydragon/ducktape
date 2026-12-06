@@ -77,15 +77,41 @@ structure Candidate where
   binding : Option String := none
   deriving Repr, BEq, Ord, Inhabited
 
+structure NearMiss where
+  bodyIndex : Nat
+  bindings : Array String
+  score : Nat
+  reason : Json
+  deriving Inhabited
+
+structure Differentiator where
+  candidateBodyIndex : Nat
+  anchorBodyIndex : Nat
+  anchor : Json
+  deriving Inhabited
+
+structure Declaration where
+  bodyIndex : Nat
+  kind : String
+  deriving Repr, Inhabited
+
+structure InvalidDiagnostic where
+  message : String
+  /-- Flattened `InvalidSelectorCause` fields, including the `cause` tag. -/
+  cause : Json
+  deriving Inhabited
+
 inductive OutcomeValue where
   | resolved (bodyIndex : Nat) (binding : Option String) (references : Array EntityReference)
-  | noMatch
-  | unsatisfiable (group : EntityReference)
+  | noMatch (nearestUnclaimed : Array NearMiss)
+  | unsatisfiable (group : EntityReference) (witness : Option Json)
   | ambiguous (candidates : Array Candidate) (truncated : Bool)
+      (differentiators : Array Differentiator)
   | conflict (references : Array EntityReference)
   | tooBroad (count : Nat) (limit : Nat)
-  | invalid (message : String)
-  deriving Repr, Inhabited
+  | duplicateClaim (binding : String) (declaration : Declaration) (claimedBy : EntityReference)
+  | invalid (diagnostic : InvalidDiagnostic)
+  deriving Inhabited
 
 structure OutcomeRow where
   chunk : String
@@ -95,7 +121,7 @@ structure OutcomeRow where
   targetBinding : Option String
   selectorPreview : Option String
   outcome : OutcomeValue
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 private structure OutcomeIdentity where
   chunk : String
@@ -107,7 +133,7 @@ private structure OutcomeIdentity where
 
 structure OutcomeReport where
   outcomes : Array OutcomeRow
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 structure PlacementUnit where
   ordinal : Nat
@@ -126,7 +152,7 @@ structure Placement where
 structure Output where
   placement : Placement
   outcomes : OutcomeReport
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 private def entityJson : EntityName → Json
   | .export name => Json.mkObj [("export", .str name)]
@@ -146,6 +172,17 @@ private def candidateJson (candidate : Candidate) : Json :=
   Json.mkObj <| [("body_index", Lean.toJson candidate.bodyIndex)] ++
     candidate.binding.toList.map fun binding => ("binding", .str binding)
 
+private def nearMissJson (nearMiss : NearMiss) : Json := Json.mkObj [
+  ("body_index", Lean.toJson nearMiss.bodyIndex),
+  ("bindings", Lean.toJson nearMiss.bindings),
+  ("score", Lean.toJson nearMiss.score),
+  ("reason", nearMiss.reason)]
+
+private def differentiatorJson (differentiator : Differentiator) : Json := Json.mkObj [
+  ("candidate_body_index", Lean.toJson differentiator.candidateBodyIndex),
+  ("anchor_body_index", Lean.toJson differentiator.anchorBodyIndex),
+  ("anchor", differentiator.anchor)]
+
 private def outcomeJson : OutcomeValue → Json
   | .resolved bodyIndex binding references =>
     let resolvedBy := if references.isEmpty then
@@ -155,22 +192,37 @@ private def outcomeJson : OutcomeValue → Json
       ("references", .arr <| references.map entityReferenceJson)]
     Json.mkObj <| [("kind", .str "resolved"), ("body_index", Lean.toJson bodyIndex)] ++
       binding.toList.map (fun name => ("binding", .str name)) ++ [("resolved_by", resolvedBy)]
-  | .noMatch => Json.mkObj [("kind", .str "no_match")]
-  | .unsatisfiable group => Json.mkObj [
-      ("kind", .str "unsatisfiable"), ("group", entityReferenceJson group)]
-  | .ambiguous candidates truncated => Json.mkObj [
+  | .noMatch nearestUnclaimed => Json.mkObj <| [("kind", .str "no_match")] ++
+      if nearestUnclaimed.isEmpty then [] else
+        [("nearest_unclaimed", .arr <| nearestUnclaimed.map nearMissJson)]
+  | .unsatisfiable group witness => Json.mkObj <| [
+      ("kind", .str "unsatisfiable"), ("group", entityReferenceJson group)] ++
+      witness.toList.map fun value => ("witness", value)
+  | .ambiguous candidates truncated differentiators => Json.mkObj <| [
       ("kind", .str "ambiguous"),
       ("candidates", .arr <| candidates.map candidateJson),
-      ("truncated", Lean.toJson truncated)]
+      ("truncated", Lean.toJson truncated)] ++
+      if differentiators.isEmpty then [] else
+        [("differentiators", .arr <| differentiators.map differentiatorJson)]
   | .conflict references => Json.mkObj [
       ("kind", .str "conflict"),
       ("with", .arr <| references.map entityReferenceJson)]
   | .tooBroad count limit => Json.mkObj [
       ("kind", .str "too_broad"), ("count", Lean.toJson count), ("limit", Lean.toJson limit)]
-  | .invalid message => Json.mkObj [
+  | .duplicateClaim binding declaration claimedBy => Json.mkObj [
+      ("kind", .str "duplicate_claim"),
+      ("binding", .str binding),
+      ("declaration", Json.mkObj [
+        ("body_index", Lean.toJson declaration.bodyIndex),
+        ("kind", .str declaration.kind)]),
+      ("claimed_by", entityReferenceJson claimedBy)]
+  | .invalid diagnostic =>
+    let causeFields := match diagnostic.cause.getObj? with
+      | .ok fields => fields.toList
+      | .error _ => []
+    Json.mkObj [
       ("kind", .str "invalid"),
-      ("error", Json.mkObj [
-        ("message", .str message), ("cause", .str "unsupported"), ("reason", .str message)])]
+      ("error", Json.mkObj <| [("message", .str diagnostic.message)] ++ causeFields)]
 
 private def optionalStringJson : Option String → Json
   | none => .null
@@ -185,11 +237,12 @@ private def outcomeRowJson (row : OutcomeRow) : Json := Json.mkObj [
 
 private def outcomeKind : OutcomeValue → String
   | .resolved .. => "resolved"
-  | .noMatch => "no_match"
+  | .noMatch .. => "no_match"
   | .unsatisfiable .. => "unsatisfiable"
   | .ambiguous .. => "ambiguous"
   | .conflict .. => "conflict"
   | .tooBroad .. => "too_broad"
+  | .duplicateClaim .. => "duplicate_claim"
   | .invalid .. => "invalid"
 
 private def outcomeIdentity (row : OutcomeRow) :
@@ -266,15 +319,17 @@ private def placeCandidate (source : Source.Index) (target : Target) (place : Re
 
 private def rejectedValue (info : EntityInfo) (reason : Resolution.Rejection) : OutcomeValue :=
   match reason with
-  | .noMatch => .noMatch
+  | .noMatch => .noMatch #[]
   | .tooBroad count => .tooBroad count 100
   | .conflict names => .conflict (referenceTargets info names)
-  | .invalid message => .invalid message
+  | .invalid message => .invalid {
+      message,
+      cause := Json.mkObj [("cause", .str "unsupported"), ("reason", .str message)] }
 
 private def decisionValue (source : Source.Index) (info : EntityInfo) (target : Target)
     (decision : Resolution.Decision) (colliding : Bool) (collisionGroup : EntityReference) :
     Except String OutcomeValue := do
-  if colliding then return .unsatisfiable collisionGroup
+  if colliding then return .unsatisfiable collisionGroup none
   match decision with
   | .resolved place byReferences =>
     let references := if byReferences then info.references.map (·.target) else #[]
@@ -286,13 +341,28 @@ private def decisionValue (source : Source.Index) (info : EntityInfo) (target : 
       if !candidates.contains candidate then candidates := candidates.push candidate
     let orderedCandidates := candidates.toList.mergeSort (fun left right => compare left right == .lt)
     let truncated := orderedCandidates.length > 5
-    return .ambiguous (orderedCandidates.take 5 |>.toArray) truncated
+    return .ambiguous (orderedCandidates.take 5 |>.toArray) truncated #[]
   | .rejected reason => return rejectedValue info reason
 
 private def collisionReference (info : EntityInfo) : Except String EntityReference := do
   match info.targets[0]? with
   | some target => pure { logicalModule := info.logicalModule, entity := some target.entity }
   | none => throw "a colliding selector entity has no exported targets"
+
+private def firstResolvedPlace (decisions : Array Resolution.Decision) : Option Resolution.Place := do
+  match decisions[0]? with
+  | some (Resolution.Decision.resolved place _) => some place
+  | _ => none
+
+private def collisionGroupIndex (entities : Array Resolution.Entity)
+    (decisions : Array (Array Resolution.Decision)) (entityIndex : Nat) : Nat := Id.run do
+  let some ownPlace := firstResolvedPlace (decisions[entityIndex]?.getD #[]) | return entityIndex
+  for otherIndex in [0:entityIndex] do
+    if let some otherEntity := entities[otherIndex]? then
+      if otherEntity.distinct then
+        if let some otherPlace := firstResolvedPlace (decisions[otherIndex]?.getD #[]) then
+          if otherPlace.unit == ownPlace.unit then return otherIndex
+  return entityIndex
 
 private def buildOutcomeRows (source : Source.Index) (entities : Array Resolution.Entity)
     (infos : Array EntityInfo) (results : Array Resolution.Result) :
@@ -311,7 +381,7 @@ private def buildOutcomeRows (source : Source.Index) (entities : Array Resolutio
     let colliding := collisions.contains entityIndex
     let collisionGroup : EntityReference ←
       if colliding then do
-        let priorIndex := (collisions.toList.filter (· < entityIndex)).headD entityIndex
+        let priorIndex := collisionGroupIndex entities decisions entityIndex
         collisionReference (infos[priorIndex]!)
       else
         pure { logicalModule := info.logicalModule, entity := info.targets[0]?.map (·.entity) }
@@ -329,7 +399,12 @@ private def buildOutcomeRows (source : Source.Index) (entities : Array Resolutio
       }
   return rows
 
-private def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
+def buildOutcomeReport (source : Source.Index) (entities : Array Resolution.Entity)
+    (infos : Array EntityInfo) (results : Array Resolution.Result) :
+    Except String OutcomeReport := do
+  return { outcomes := ← buildOutcomeRows source entities infos results }
+
+def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
     (owners : Array Owner) (source : Source.Index) (entities : Array Resolution.Entity)
     (infos : Array EntityInfo) (results : Array Resolution.Result) : Except String Placement := do
   unless entities.size == infos.size && entities.size == results.size do
@@ -342,9 +417,12 @@ private def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array 
     let info := infos[entityIndex]!
     unless info.targets.size == entity.exports.size && info.targets.size == decisions[entityIndex]!.size do
       throw s!"selector placement metadata cardinality differs for entity {entityIndex}"
-    if collisions.contains entityIndex then continue
+    if collisions.contains entityIndex then
+      let collisionIndex := collisionGroupIndex entities decisions entityIndex
+      throw s!"selector entity {entityIndex} shares a resolved source unit with selector entity {collisionIndex}; cannot export canonical placement"
     for (decision, position) in decisions[entityIndex]!.zipIdx do
-      if let .resolved place _ := decision then
+      match decision with
+      | .resolved place _ =>
         let target := info.targets[position]!
         let mut unit ← match units[place.unit]? with
           | some unit => pure unit
@@ -361,6 +439,10 @@ private def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array 
             throw s!"duplicate resolved member binding {binding} on source-unit ordinal {place.unit}"
           unit := { unit with members := unit.members.push (binding, readable) }
         units := units.set! place.unit unit
+      | .ambiguous _ =>
+        throw s!"selector entity {entityIndex} target {position} is ambiguous; cannot export canonical placement"
+      | .rejected reason =>
+        throw s!"selector entity {entityIndex} target {position} was rejected ({repr reason}); cannot export canonical placement"
   let retainedOwners := units.foldl (fun names unit => match unit.owner with
     | some owner => if names.contains owner then names else names.push owner
     | none => names) (#[] : Array String)
@@ -381,8 +463,8 @@ original ESTree top-level statement index. -/
 def buildOutput (chunkId sourceSha256 : String) (importOrder : Array String) (owners : Array Owner)
     (source : Source.Index) (entities : Array Resolution.Entity) (infos : Array EntityInfo)
     (results : Array Resolution.Result) : Except String Output := do
-  let outcomes ← buildOutcomeRows source entities infos results
+  let outcomes ← buildOutcomeReport source entities infos results
   let placement ← buildPlacement chunkId sourceSha256 importOrder owners source entities infos results
-  return { placement, outcomes := { outcomes } }
+  return { placement, outcomes }
 
 end Selector.Export

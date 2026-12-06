@@ -58,3 +58,58 @@ def main : IO Unit := do
       ("outcomes", .arr #[expectedOutcome])])]
   check (output.toJson == expected) "export JSON differs from the Rust resolver report shape"
 
+  let ambiguousEntity : Selector.Resolution.Entity := {
+    exports := #["Ambiguous"]
+    rows := #[
+      { places := #[{ unit := 0, binding := some "first" }] },
+      { places := #[{ unit := 1, binding := some "second" }] }]
+  }
+  let ambiguousInfo := { info with
+    targets := #[{ entity := .export "Ambiguous", targetBinding := some "local" }] }
+  let ambiguousResult : Selector.Resolution.Result := .ok {
+    rows := #[
+      { places := #[{ unit := 0, binding := some "first" }] },
+      { places := #[{ unit := 1, binding := some "second" }] }]
+    unreferencedRows := 2
+  }
+  let report ← IO.ofExcept <| buildOutcomeReport source #[ambiguousEntity] #[ambiguousInfo] #[ambiguousResult]
+  check ((report.toJson.compress.contains "ambiguous") &&
+    (report.toJson.compress.contains "body_index") ) "ambiguous selector outcome was not reportable"
+  let diagnosticReport : OutcomeReport := { outcomes := #[
+    {
+      chunk := "editor"
+      logicalModule := "packages/demo"
+      entity := .export "Widget"
+      selectorKind := .sourceMatches
+      targetBinding := none
+      selectorPreview := some "class Widget { open() { STMT_LIST; } }"
+      outcome := .noMatch #[{
+        bodyIndex := 0
+        bindings := #["a"]
+        score := 3
+        reason := Json.mkObj [("kind", .str "shape")]
+      }]
+    },
+    {
+      chunk := "editor"
+      logicalModule := "packages/demo"
+      entity := .export "AnyFormatter"
+      selectorKind := .binding
+      targetBinding := none
+      selectorPreview := some "function f() { return format(EXPR); }"
+      outcome := .ambiguous #[{ bodyIndex := 0 }, { bodyIndex := 1 }] false #[{
+        candidateBodyIndex := 0
+        anchorBodyIndex := 0
+        anchor := Json.mkObj [("kind", .str "string_literal"), ("value", .str "first")]
+      }]
+    }] }
+  let diagnosticJson := diagnosticReport.toJson.compress
+  check (diagnosticJson.contains "nearest_unclaimed" && diagnosticJson.contains "differentiators" &&
+    diagnosticJson.contains "string_literal") "selector diagnostic payloads did not survive JSON export"
+  let canonical ← pure <| buildPlacement "editor" "0123456789abcdef" #["packages/demo"]
+    owners source #[ambiguousEntity] #[ambiguousInfo] #[ambiguousResult]
+  let rejectedCanonical := match canonical with
+    | .error _ => true
+    | .ok _ => false
+  check rejectedCanonical "ambiguous outcomes must not produce a partial canonical placement"
+
