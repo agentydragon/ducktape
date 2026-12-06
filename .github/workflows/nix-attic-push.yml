@@ -39,10 +39,11 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v7
 
-      # nix-images.yml builds the Nix images for this same push, sharing much of this closure
-      # (tools.nix, nix/packages). Let it go first and substitute its uploads instead of building
-      # the same derivations side by side.
+      # The main cache shares much of its closure with nix-images.yml. Wait so it can substitute
+      # the image build's uploads. Let public bootstrap start independently because an older
+      # Forgejo publish can keep this commit's image build queued. Both caches can substitute from main.
       - name: Wait for this commit's Nix image build
+        if: matrix.cache == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m devinfra.ci.nix_images wait-build --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --max-minutes 90
