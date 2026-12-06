@@ -4,6 +4,7 @@
 
 import json
 import os
+import subprocess
 from pathlib import Path, PurePosixPath
 
 import httpx
@@ -45,18 +46,21 @@ def editor_source(runfiles: Runfiles) -> Path:
     return bundle / name
 
 
-def serve_file(url: str, file: Path) -> Route:
+def serve_file(url: str, file: Path, *, headers: dict[str, str] | None = None) -> Route:
     assert file.is_file(), file
 
     async def get(_: Request) -> FileResponse:
-        return FileResponse(file)
+        return FileResponse(file, headers=headers)
 
     return Route(f"/{url}", get)
 
 
-def install_editor_overlay(app: Starlette, source: Path, files: dict[str, Path]) -> None:
+def install_editor_overlay(
+    app: Starlette, source: Path, files: dict[str, Path], *, replacements: set[str] | None = None
+) -> None:
+    replacements = replacements or {source.name}
     for name in files:
-        if name != source.name and (source.parent / name).exists(follow_symlinks=False):
+        if name not in replacements and (source.parent / name).exists(follow_symlinks=False):
             raise ValueError(f"the emitted route shadows an original public asset ({name})")
     app.router.routes[:0] = [serve_file(name, path) for name, path in files.items()]
 
@@ -64,7 +68,7 @@ def install_editor_overlay(app: Starlette, source: Path, files: dict[str, Path])
 def replay_app(bundle: Path, index: Path, fonts: Path) -> Starlette:
     return Starlette(
         routes=[
-            serve_file("", index),
+            serve_file("", index, headers={"Permissions-Policy": "unload=(self)"}),
             Mount("/fonts", app=StaticFiles(directory=fonts)),
             Mount("/", app=StaticFiles(directory=bundle, follow_symlink=True)),
         ]
@@ -93,12 +97,43 @@ def editor_providers(runfiles: Runfiles, editor_source: Path) -> list[str]:
     ]
 
 
-async def smoke(playwright_driver: Playwright, origin: str, source: Path, providers: list[str]) -> None:
+async def smoke(
+    playwright_driver: Playwright,
+    origin: str,
+    source: Path,
+    providers: list[str],
+    *,
+    served_files: dict[str, Path] | None = None,
+    trace_startup: bool = False,
+) -> dict[str, object]:
     editor = source.name
     async with deterministic_browser_context(
         playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
     ) as context:
         page = await context.new_page()
+        if trace_startup:
+            await page.add_init_script(
+                """(() => {
+                const rows = globalThis.__debundleStartupRegistrations = [];
+                const original = EventTarget.prototype.addEventListener;
+                let recording = true;
+                globalThis.__stopDebundleStartupRegistrations = () => { recording = false; };
+                EventTarget.prototype.addEventListener = function(type, listener, options) {
+                    if (recording) {
+                        const root = document.getElementById('root');
+                        const target = this === window ? 'window' : this === document ? 'document' :
+                            this === root ? 'root' : this instanceof Element ? 'other-element' : 'other-target';
+                        // Do not inspect an options object: native listeners may use
+                        // accessors or proxies, and reading them here would add effects.
+                        const option = arguments.length < 3 ? 'omitted' : options === undefined ? 'undefined' :
+                            options === null ? 'null' : typeof options === 'boolean' ? options : typeof options;
+                        rows.push({target, type: typeof type === 'string' ? type : '<non-string>',
+                            listenerKind: typeof listener, option});
+                    }
+                    return Reflect.apply(original, this, arguments);
+                };
+            })();"""
+            )
         errors: list[str] = []
         responses: dict[str, Response] = {}
 
@@ -122,6 +157,16 @@ async def smoke(playwright_driver: Playwright, origin: str, source: Path, provid
         await page.goto(origin)
         assert await page.evaluate("location.origin") == origin
         await expect(page.locator(".App-toolbar")).to_be_visible()
+        startup = await page.evaluate(
+            """async () => ({
+                registrations: globalThis.__debundleStartupRegistrations ?? null,
+                mainExports: Object.keys(await import('/main.js')).sort(),
+                rootChildren: document.querySelector('#root').childElementCount,
+                toolbarControls: [...document.querySelectorAll('.App-toolbar [data-testid]')]
+                    .map(node => [node.getAttribute('data-testid'), !!node.disabled]).sort(),
+                interactiveCanvasCount: document.querySelectorAll('canvas.excalidraw__canvas.interactive').length,
+            })"""
+        )
 
         # Exercise the editor through its normal entry, then call its scroll export.
         rectangle = page.get_by_test_id("toolbar-rectangle")
@@ -151,8 +196,13 @@ async def smoke(playwright_driver: Playwright, origin: str, source: Path, provid
         await page.wait_for_load_state("networkidle")
         assert errors == []
         assert [url for url, response in responses.items() if response.status >= 400] == []
-        expected_files = {name: source.parent / name for name in ["main.js", editor, *providers]}
+        required_files = {name: source.parent / name for name in ["main.js", editor, *providers]}
+        expected_files = required_files | (served_files or {})
+        for name in required_files:
+            assert f"{origin}/{name}" in responses, name
         for name, file in expected_files.items():
+            if f"{origin}/{name}" not in responses:
+                continue
             assert await responses[f"{origin}/{name}"].body() == file.read_bytes(), name
         probe = await page.evaluate(
             """async entry => {
@@ -172,6 +222,7 @@ async def smoke(playwright_driver: Playwright, origin: str, source: Path, provid
             f"/{editor}",
         )
         assert probe == [True, True, True, 8, 8, "nw", True, True, "nw", False, "e", "e", True]
+        return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
 
 
 async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
@@ -217,6 +268,108 @@ async def test_original_editor(
 ) -> None:
     async with serve_app_in_loop(editor_app) as origin:
         await smoke(playwright_driver, origin, editor_source, editor_providers)
+
+
+def build_operations_split(editor_source: Path, runfiles: Runfiles, tmp_path: Path) -> dict[str, Path]:
+    """Run the real CLI and collect only routes that differ from the pinned input."""
+    bundle = editor_source.parent
+    placements = resolve(runfiles, os.environ["EXCALIDRAW_PLACEMENTS"])
+    operations = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS"])
+    output = tmp_path / "split"
+    result = subprocess.run(
+        [
+            str(operations),
+            "--keep-going",
+            "--host-promise",
+            "standard-globals",
+            "--host-promise",
+            "import-meta-absent-env",
+            "--placements",
+            str(placements),
+            "--chunk",
+            "main=main.js",
+            "--chunk",
+            f"editor={editor_source.name}",
+            str(bundle / "main.js"),
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    assert result.returncode == 2, result.stderr + result.stdout[-4000:]
+    verdict = json.loads(result.stdout)
+    assert verdict["status"] == "partial"
+    assert len(verdict["moves"]) == 25
+    assert sum(len(move["units"]) for move in verdict["moves"]) == 238
+    assert any(move["chunk"] == "editor" for move in verdict["moves"])
+
+    emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
+    assert {"main.js", editor_source.name} <= emitted.keys()
+    assert emitted[editor_source.name].read_bytes() != editor_source.read_bytes()
+    # The CLI publishes a complete graph; unchanged original providers can stay
+    # on the original static routes. Every changed route is served from its output.
+    overlay = {
+        name: file
+        for name, file in emitted.items()
+        if file.suffix in {".js", ".mjs"}
+        and (not (bundle / name).exists() or file.read_bytes() != (bundle / name).read_bytes())
+    }
+    assert {"main.js", editor_source.name} <= overlay.keys()
+    for name in overlay:
+        if name not in {"main.js", editor_source.name}:
+            assert not (bundle / name).exists(), name
+    return overlay
+
+
+def save_startup_observations(original: object, split: object) -> None:
+    output = Path(os.environ["TEST_UNDECLARED_OUTPUTS_DIR"]) / "startup-observations.json"
+    output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
+
+
+def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) -> None:
+    """Stop the recorder immediately after main's static import graph evaluates."""
+    index = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "chunks") / "index.html"
+    html = index.read_text()
+    original_script = '<script type="module" src="./main.js"></script>'
+    assert html.count(original_script) == 1
+    wrapper = tmp_path / "index.html"
+    wrapper.write_text(
+        html.replace(
+            original_script,
+            '<script type="module">import "./main.js"; globalThis.__stopDebundleStartupRegistrations();</script>',
+        )
+    )
+    app.router.routes[0] = serve_file("", wrapper, headers={"Permissions-Policy": "unload=(self)"})
+
+
+async def test_operations_split_editor(
+    playwright_driver: Playwright,
+    editor_app: Starlette,
+    editor_source: Path,
+    editor_providers: list[str],
+    runfiles: Runfiles,
+    tmp_path: Path,
+) -> None:
+    """Compare the actual 25-owner CLI output with the original on one origin."""
+    overlay = build_operations_split(editor_source, runfiles, tmp_path)
+    install_startup_wrapper(editor_app, runfiles, tmp_path)
+
+    async with serve_app_in_loop(editor_app) as origin:
+        original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
+        install_editor_overlay(editor_app, editor_source, overlay, replacements={"main.js", editor_source.name})
+        split = await smoke(
+            playwright_driver, origin, editor_source, editor_providers, served_files=overlay, trace_startup=True
+        )
+    assert split["namespace"] == original["namespace"]
+    assert split["probe"] == original["probe"]
+    save_startup_observations(original["startup"], split["startup"])
+    assert split["startup"] == original["startup"]
+    # This comparison is evidence about the emitted files, not only a CLI verdict.
+    fetched = split["fetched"]
+    assert isinstance(fetched, list)
+    assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
 
 
 async def test_bare_import(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:

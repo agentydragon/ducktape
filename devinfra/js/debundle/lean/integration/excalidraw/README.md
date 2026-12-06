@@ -307,6 +307,18 @@ actual production output and report that contract.
 The browser suite checks the original editor, bare dynamic imports, and native
 `import.meta` behavior.
 
+`excalidraw_operations_split_browser_smoke` runs the full-spec Operations CLI
+on this pinned bundle, overlays the CLI's changed `main.js`, editor chunk and
+new owner files at their original routes, and compares fresh Chromium contexts
+on one origin. It checks the actual fetched bytes, the editor's initial UI,
+drawing, namespace and geometry behavior. An entry wrapper stops an
+`addEventListener` recorder immediately after the `main.js` static import
+graph evaluates; the ordered original and split registration records are saved
+as `startup-observations.json` in the test outputs. On devel `898cfb7081`,
+the CLI accepted 25 owners / 238 units and both graphs made the same 145
+registrations. The CLI's guarantee remains `up-to-stop`, so this browser test
+is native evidence for those observations, not a full initialization proof.
+
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:{excalidraw_original_editor_browser_smoke,bare_import_browser_test,native_metadata_browser_test}
 ```
