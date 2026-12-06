@@ -162,8 +162,9 @@
   font-weight: bold;
 }
 
-.quota-popup-window-heading {
-  spacing: 12px;
+.quota-popup-window-heading,
+.quota-popup-grant-columns {
+  spacing: 8px;
 }
 
 .quota-popup-timing,
@@ -171,8 +172,8 @@
   color: #bebebe;
 }
 
-.quota-popup-spend-active {
-  color: #fff;
+.quota-popup-exhausted {
+  color: #ff999c;
   font-weight: bold;
 }
 

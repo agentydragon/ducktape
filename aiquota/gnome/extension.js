@@ -54,7 +54,10 @@ function escapeMarkup(value) {
 }
 
 function quotaRowText(row) {
-  return `${row._summaryLabel.get_text()}  ${row._timingLabel.get_text()}`.trim();
+  return [row._summaryLabel, row._resetLabel, row._forecastLabel]
+    .map((label) => label.get_text())
+    .filter(Boolean)
+    .join("  ");
 }
 
 function decodeBytes(bytes) {
@@ -341,7 +344,7 @@ const QuotaIndicator = GObject.registerClass(
               ?.readingSections.map((section) => ({
                 header: section.header?.label.get_text() ?? "",
                 balance: section.balanceRow.visible ? section.balanceRow._summaryLabel.get_text() : "",
-                grants: section.grantRow.visible ? section.grantRow._summaryLabel.get_text() : "",
+                grants: section.grantRow.visible ? section.grantRow._lines.join("\n") : "",
               })) ?? []
           ),
         GetStatusText: (provider) =>
@@ -401,6 +404,28 @@ const QuotaIndicator = GObject.registerClass(
             ?.windowRows.filter((row) => row.visible)
             .map((row) => quotaRowText(row));
           return JSON.stringify(rows ?? []);
+        },
+        GetWindowColumnPositions: (provider) => {
+          const rows = this._providers.find(({ id }) => id === provider)?.windowRows ?? [];
+          return JSON.stringify(
+            rows
+              .filter((row) => row.visible)
+              .map((row) => ({
+                reset: row._resetLabel.get_transformed_position()[0],
+                forecast: row._forecastLabel.get_transformed_position()[0],
+              }))
+          );
+        },
+        GetGrantColumnPositions: (provider) => {
+          const sections = this._providers.find(({ id }) => id === provider)?.readingSections ?? [];
+          return JSON.stringify(
+            sections
+              .flatMap((section) => section.grantRow._grantRows)
+              .map((row) => ({
+                amount: row._amount.get_transformed_position()[0],
+                context: row._context.get_transformed_position()[0],
+              }))
+          );
         },
         GetMeterAccessibility: (provider) =>
           JSON.stringify(
@@ -610,7 +635,7 @@ const QuotaIndicator = GObject.registerClass(
           .find(({ id }) => id === provider)
           ?.readingSections.map((section) => section[key])
           .filter((row) => row.visible)
-          .map((row) => row._summaryLabel.get_text())
+          .map((row) => (key === "grantRow" ? row._lines.join("\n") : row._summaryLabel.get_text()))
           .join("\n") ?? ""
       );
     }
@@ -674,13 +699,13 @@ const QuotaIndicator = GObject.registerClass(
           name: group.name,
           header: groups.length > 1 && group.name ? new PopupMenu.PopupSeparatorMenuItem(group.name) : null,
           balanceRow: this._makeTextRow(),
-          grantRow: this._makeTextRow(),
+          grantRow: this._makeGrantRow(),
         }));
         p.resetRow = this._makeTextRow();
         p.statusRow = this._makeTextRow();
         p.burnRow = this._makeTextRow();
         p.spendRow = this._makeTextRow();
-        for (const row of [p.resetRow, p.burnRow, p.spendRow, ...p.readingSections.map((section) => section.grantRow)])
+        for (const row of [p.resetRow, p.burnRow, p.spendRow])
           row._summaryLabel.add_style_class_name("quota-popup-secondary");
         p.windowRows = Array.from({ length: Math.max(1, effectiveState(p.state).windows.length) }, () =>
           this._makeQuotaRow("quota")
@@ -753,6 +778,17 @@ const QuotaIndicator = GObject.registerClass(
       return item;
     }
 
+    _makeGrantRow() {
+      const item = new PopupMenu.PopupBaseMenuItem({ reactive: false, can_focus: false });
+      item.add_style_class_name("quota-popup-read-only");
+      item.add_style_class_name("quota-popup-bar-item");
+      item._box = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, x_expand: true });
+      item._grantRows = [];
+      item._lines = [];
+      item.add_child(item._box);
+      return item;
+    }
+
     _makeQuotaRow(label) {
       const item = new St.BoxLayout({
         style_class: "quota-popup-bar-content quota-popup-bar-item",
@@ -767,19 +803,21 @@ const QuotaIndicator = GObject.registerClass(
       item._summaryLabel.clutter_text.line_wrap = true;
       item._summaryLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
       item._summaryLabel.clutter_text.ellipsize = 0;
-      item._timingLabel = new St.Label({
+      item._resetLabel = new St.Label({ text: "", style_class: "quota-popup-row quota-popup-timing" });
+      item._forecastLabel = new St.Label({
         text: "",
         style_class: "quota-popup-row quota-popup-timing",
         x_expand: true,
-        x_align: Clutter.ActorAlign.END,
       });
-      item._timingLabel.clutter_text.line_wrap = true;
-      item._timingLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
-      item._timingLabel.clutter_text.ellipsize = 0;
-      item._timingLabel.clutter_text.set_line_alignment(Pango.Alignment.RIGHT);
+      for (const label of [item._resetLabel, item._forecastLabel]) {
+        label.clutter_text.line_wrap = true;
+        label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        label.clutter_text.ellipsize = 0;
+      }
       item._heading = new St.BoxLayout({ style_class: "quota-popup-window-heading", x_expand: true });
       item._heading.add_child(item._summaryLabel);
-      item._heading.add_child(item._timingLabel);
+      item._heading.add_child(item._resetLabel);
+      item._heading.add_child(item._forecastLabel);
       item._bars = new St.BoxLayout({
         style_class: "quota-bar-container",
         orientation: Clutter.Orientation.VERTICAL,
@@ -1071,6 +1109,34 @@ const QuotaIndicator = GObject.registerClass(
           : "Details";
         this._renderProviderDetails(p.detailsItem, p.state);
       }
+      const rows = this._providers.flatMap((p) => p.windowRows.filter((row) => row.visible));
+      this._alignColumns(rows, [
+        ["_summaryLabel", 145],
+        ["_resetLabel", 90],
+      ]);
+      const grants = this._providers.flatMap((p) =>
+        p.readingSections.flatMap((section) => section.grantRow._grantRows)
+      );
+      this._alignColumns(grants, [
+        ["_name", 110],
+        ["_amount", 80],
+      ]);
+    }
+
+    _alignColumns(rows, columns) {
+      // Bound labels so long names wrap without squeezing the following fields off-screen.
+      for (const [key, maxWidth] of columns) {
+        const width = Math.min(
+          maxWidth,
+          Math.ceil(Math.max(0, ...rows.map((row) => row[key].clutter_text.get_preferred_width(-1)[1])))
+        );
+        for (const row of rows) {
+          if (row[key]._columnWidth !== width) {
+            row[key]._columnWidth = width;
+            row[key].set_width(width);
+          }
+        }
+      }
     }
 
     _renderProviderHeader(item, title, group, includeGroup, inlineBalance) {
@@ -1092,9 +1158,32 @@ const QuotaIndicator = GObject.registerClass(
     }
 
     _renderGrantRow(item, group) {
-      const lines = group.grants.map((grant) => formatGrant(grant));
-      item.visible = lines.length > 0;
-      item._summaryLabel.set_text(lines.join("\n"));
+      item._lines = group.grants.map((grant) => formatGrant(grant));
+      item.visible = item._lines.length > 0;
+      item.accessible_name = item._lines.join("; ");
+      while (item._grantRows.length > group.grants.length) item._grantRows.pop().box.destroy();
+      while (item._grantRows.length < group.grants.length) {
+        const box = new St.BoxLayout({ style_class: "quota-popup-grant-columns", x_expand: true });
+        const labels = [0, 1, 2].map((index) => {
+          const label = new St.Label({ style_class: "quota-popup-row quota-popup-secondary", x_expand: index === 2 });
+          label.clutter_text.line_wrap = true;
+          label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+          label.clutter_text.ellipsize = 0;
+          box.add_child(label);
+          return label;
+        });
+        item._box.add_child(box);
+        item._grantRows.push({ box, _name: labels[0], _amount: labels[1], _context: labels[2] });
+      }
+      group.grants.forEach((grant, index) => {
+        const row = item._grantRows[index];
+        row._name.set_text(`${grant.label}:`);
+        row._amount.set_text(`${grant.remaining} left`);
+        const context = [formatExpiry(grant.expires_at)];
+        if (grant.scope) context.push(`scope: ${grant.scope}`);
+        if (grant.status) context.push(grant.status);
+        row._context.set_text(context.join(" · "));
+      });
     }
 
     _renderResetRow(item, state) {
@@ -1151,11 +1240,11 @@ const QuotaIndicator = GObject.registerClass(
         state.paidCreditsActive,
         state.monthlyExtraSpend != null
       );
-      const spend = formatExtraSpend(state.monthlyExtraSpend, overPlan);
+      const spend = formatExtraSpend(state.monthlyExtraSpend);
       item.visible = spend != null;
-      item._summaryLabel.set_text(spend ?? "");
-      if (overPlan) item._summaryLabel.add_style_class_name("quota-popup-spend-active");
-      else item._summaryLabel.remove_style_class_name("quota-popup-spend-active");
+      item._summaryLabel.clutter_text.set_markup(
+        `${escapeMarkup(spend ?? "")}${overPlan ? ' · <span foreground="#ffffff" weight="bold">extra usage enabled</span>' : ""}`
+      );
     }
 
     _renderBurnRow(item, state) {
@@ -1216,16 +1305,12 @@ const QuotaIndicator = GObject.registerClass(
       const reading = `${escapeMarkup(state.label)}: <b>${escapeMarkup(liveState.used)}%</b>`;
       item._summaryLabel.clutter_text.set_markup(reading);
       const reset = liveState.reset === "awaiting update" ? liveState.reset : `↻ in ${liveState.reset}`;
-      const parts = [escapeMarkup(reset)];
-      if (staleAgeSeconds == null && liveState.forecast) {
-        const forecast = escapeMarkup(liveState.forecast);
-        parts.push(
-          liveState.exhausted && !liveState.resetPending
-            ? `<span foreground="#ff999c" weight="bold">${forecast}</span>`
-            : forecast
-        );
-      }
-      item._timingLabel.clutter_text.set_markup(parts.join("  "));
+      item._resetLabel.set_text(reset);
+      const forecast = staleAgeSeconds == null ? (liveState.forecast ?? "") : "";
+      item._forecastLabel.set_text(forecast);
+      if (forecast && liveState.exhausted && !liveState.resetPending)
+        item._forecastLabel.add_style_class_name("quota-popup-exhausted");
+      else item._forecastLabel.remove_style_class_name("quota-popup-exhausted");
       const bar = item._quotaBar;
       bar.track.accessible_name = `${state.label} quota usage`;
       const accessible = bar.track.get_accessible();

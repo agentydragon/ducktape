@@ -295,6 +295,14 @@ def test_claude_reset_grants(session: GnomeSession) -> None:
     assert "Fable resets: 2 left" in grants
     assert "Full resets: 1 left" in grants
     assert "paused" in grants
+    session.open_menu()
+    try:
+        rows = json.loads(string_reply(session.call("GetGrantColumnPositions", "claude")))
+        assert len(rows) == 2
+        for column in ("amount", "context"):
+            assert abs(rows[0][column] - rows[1][column]) <= 1
+    finally:
+        session.close_menu()
 
 
 def test_claude_prepaid_balance_unavailable(session: GnomeSession) -> None:
@@ -490,6 +498,22 @@ def test_binding_summary(session: GnomeSession) -> None:
     assert "Forecasts use average usage since the window started." in _ProviderPopup(session, "claude").details
 
 
+def test_reset_and_forecast_columns_align_across_providers(session: GnomeSession) -> None:
+    _reload_fixture(session, "binding_summary")
+    session.open_menu()
+    try:
+        positions = [
+            position
+            for provider in ("claude", "codex", "zai")
+            for position in json.loads(string_reply(session.call("GetWindowColumnPositions", provider)))
+        ]
+        assert len(positions) == 6
+        for column in ("reset", "forecast"):
+            assert max(row[column] for row in positions) - min(row[column] for row in positions) <= 1
+    finally:
+        session.close_menu()
+
+
 def test_peak_burn_identifies_affected_models_in_compact_menu(session: GnomeSession) -> None:
     _reload_fixture(session, "zai_peak")
     popup = _ProviderPopup(session, "zai")
@@ -681,16 +705,23 @@ def test_disconnected_fallback_uses_provider_and_balance_age_deadlines(
     assert "Stale" in popup.status
 
 
-def test_quota_row_escapes_markup_and_keeps_plain_text(session: GnomeSession, fixture_json_dir: Path) -> None:
+def test_quota_row_escapes_markup_and_keeps_plain_text(
+    session: GnomeSession, fixture_json_dir: Path, capture_menu: GnomeMenuCapture
+) -> None:
     _reload_fixture(session, "hot")
     data = json.loads((fixture_json_dir / "hot.json").read_text())
     claude = next(provider for provider in data["providers"] if provider["provider"] == "claude")
-    claude["display_windows"][0]["label"] = "5h <work & test>"
+    claude["display_windows"][0]["label"] = "Very long window <work & test>"
     claude["display_windows"][0]["forecast"] = "0% left in ~1h <estimate>"
     session.call("SetViewForTest", json.dumps(data))
     row = _ProviderPopup(session, "claude").windows[0]
-    assert "5h <work & test>: 50%" in row
+    assert "Very long window <work & test>: 50%" in row
     assert "0% left in ~1h <estimate>" in row
+    menu = session.open_menu()
+    try:
+        capture_menu.capture(menu, label="Long quota label", checkpoint="long-label")
+    finally:
+        session.close_menu()
 
 
 def test_first_window_moves_above_balance_and_back(session: GnomeSession, fixture_json_dir: Path) -> None:
