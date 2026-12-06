@@ -295,7 +295,7 @@ def page (origin : String) (deployment : Deployment) : World where
     else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
   hostObject := fun name =>
     if ["window", "document", "root", "location", "navigator", "performance", "intrinsic.Object",
-        CollectionKind.set.identity].contains name then
+        CollectionKind.set.identity, CollectionKind.map.identity].contains name then
       some { identity := name }
     else (Channels.identity? name).orElse fun _ => Dom.hostObject name
   hostTypeof := fun n =>
@@ -348,12 +348,12 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "intrinsic.Object.assign" _ (dst@(.handle _) :: sources) false => copySources dst s sources
     -- The deployment checks String.prototype has no own Symbol.split before entry.
     -- The evaluator stops on writes it cannot model to the opaque String.prototype.
-    | .host "%Set%" (.host "%Set%") args true =>
-      (.prim .constructPrimitiveSet [args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
-    | .host "Set.prototype.has" receiver args false =>
-      (.prim .setHas [receiver, args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
-    | .host "get Set.prototype.size" receiver _ false =>
-      (.prim .setSize [receiver], {s with pending := .forward :: s.pending})
+    | .host "%WeakMap%" (.host "%WeakMap%") args true =>
+      (.prim .constructEmptyWeakMap [args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
+    | .host "%Map%" (.host "%Map%") args true =>
+      (.prim .constructPrimitiveMap [args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
+    | .host "Map.prototype.get" receiver args false =>
+      (.prim .mapGet [receiver, args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
     | .host "String.prototype.split" receiver args false =>
       (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)],
         {s with pending := .forward :: s.pending})

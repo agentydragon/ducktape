@@ -14,7 +14,7 @@ private def PlainShape (proto : Option Addr) (o : Obj) : Prop :=
   o.proto = proto ∧
     o.props = [] ∧
     o.code = none ∧ o.array = false ∧ o.frozen = false ∧ o.regexp = none ∧ o.promise = none ∧
-    o.setData = none ∧ o.forInRevision = none ∧ o.forInSnapshot = []
+    o.setData = none ∧ o.mapData = none ∧ o.forInRevision = none ∧ o.forInSnapshot = []
 
 /-- No brand observation based on these object records alone can accept the
 native receiver while rejecting the ordinary one. This is a statement about
