@@ -81,8 +81,8 @@ def discoverAll (root work : System.FilePath) (entry : GraphModule) (lowered : O
 
 /-- The module and local ordinal of a global unit id. -/
 def locate (state : GraphState) (id : Nat) : String :=
-  match state.parts.toList.find? fun p => p.base ≤ id && id < p.base + p.file.nodes.size with
-  | some p => s!"{p.file.name}#{id - p.base}"
+  match state.locateUnit (GraphUnitId.ofNat id) with
+  | some (source, ordinal) => s!"{source}#{ordinal.toNat}"
   | none => s!"unit {id} (no source module)"
 
 def describe {W : World} (state : GraphState) (r : Res W Unit) : Json :=
@@ -108,7 +108,7 @@ def run (path : System.FilePath) (fuel : Nat) (lowered : Option (List String)) :
   let program := state.installed
   return Json.mkObj [
     ("input", .str path.toString),
-    ("modules", Lean.toJson (state.parts.toList.map fun p => (p.file.name, p.base, p.file.nodes.size, p.standIn))),
+    ("modules", Lean.toJson (state.parts.toList.map fun p => (p.file.name, p.base.toNat, p.file.nodes.size, p.standIn))),
     ("evalOrder", Lean.toJson program.evalOrder),
     ("probe", describe state (runProgram World.probe [] fuel program)),
     ("quiet", describe state (runProgram quiet [] fuel program)),

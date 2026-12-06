@@ -294,7 +294,9 @@ private def wrapperFactoryShape (input : Json) : Except String Json := do
   let ordinal ← input.getObjValAs? Nat "ordinal"
   let nodes ← ESTreeUnits.checkedNodes ast (← textOf ast)
   let some node := nodes[ordinal]? | throw "no such factory unit"
-  let lowered ← CoreJS.LinkedInput.lowerLinkedStatement .empty [] ordinal node.item false
+  let lowered ←
+    (CoreJS.LinkedInput.lowerLinkedStatement .empty [] ordinal node.item false).mapError
+      CoreJS.LinkedBehavior.StructuralRefusal.reason
   let expected := CoreJS.WrapperLoader.factory "n" "a" "b"
   let some _ :=
     CoreJS.SyntaxMatch.stmtEq lowered
@@ -310,10 +312,12 @@ private def wrapperCrossingShape (input : Json) : Except String Json := do
   let some caller := nodes[5]? | throw "no caller unit"
   let some arrow := nodes[1337]? | throw "no arrow unit"
   let .decl .var target (.call (.var callee) [.func callback]) ←
-    CoreJS.LinkedInput.lowerLinkedStatement .empty [factoryAlias] 5 caller.item false |
+    (CoreJS.LinkedInput.lowerLinkedStatement .empty [factoryAlias] 5 caller.item false).mapError
+      CoreJS.LinkedBehavior.StructuralRefusal.reason |
     throw "expected one arrow argument to a bare wrapper call"
   let .decl .var moved (.func closure) ←
-    CoreJS.LinkedInput.lowerLinkedStatement .empty [factoryAlias] 1337 arrow.item false |
+    (CoreJS.LinkedInput.lowerLinkedStatement .empty [factoryAlias] 1337 arrow.item false).mapError
+      CoreJS.LinkedBehavior.StructuralRefusal.reason |
     throw "expected an arrow initializer"
   unless callee == factoryAlias && callback.kind == .arrow && !callback.self &&
     closure.kind == .arrow && !closure.self do
@@ -482,7 +486,7 @@ private def moduleDiagnostic (input : Json) : Except String Json := do
         u.statement.toOption.bind outerCallableRefusal
       Json.mkObj
         [("unit", toJson u.ordinal), ("kind", toJson kind),
-          ("loweringRefusal", toJson u.concreteRefusal),
+          ("loweringRefusal", toJson (u.concreteRefusal.map CoreJS.LinkedBehavior.StructuralRefusal.reason)),
           ("outerCallableRefusal", toJson (callable u)),
           ("ecmaOuterCallableRefusal", toJson (callable e))]
   let ids := units.toList.map (·.ordinal)
@@ -580,7 +584,7 @@ private def namespaceLinks (input : Json) : Except String Json := do
 
 private def labelUnit (input : Json) : Except String Json := do
   let .statement s := (← ESTree.Decode.topLevel input).item | throw "expected a statement"
-  (CoreJS.FromESTree.linkedUnit [] {} s).map fun _ => Json.null
+  (CoreJS.FromESTree.linkedUnit [] {} s).mapError CoreJS.LoweringError.reason |>.map fun _ => Json.null
 
 private def fixtures (input : Json) : Except String Json := do
   let cases ← input.getArr?

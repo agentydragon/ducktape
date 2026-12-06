@@ -2,6 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library")
 
 package(
     default_testonly = True,
@@ -9,6 +10,19 @@ package(
         "//devinfra/js/debundle/lean:__pkg__",
         "//devinfra/js/debundle/lean:__subpackages__",
     ],
+)
+
+py_library(
+    name = "materialize",
+    testonly = False,
+    srcs = ["materialize.py"],
+)
+
+py_binary(
+    name = "materialize_bin",
+    testonly = False,
+    main_module = "devinfra.js.debundle.lean.operations.materialize",
+    deps = [":materialize"],
 )
 
 js_test(
@@ -774,6 +788,19 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "control_flow_move_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "module_control_flow_lowering_test",
+    data = [
+        "fixtures/module_control_flow/consumer.mjs",
+        "fixtures/module_control_flow/entry.mjs",
+        "fixtures/module_control_flow/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "module_control_flow_lowering_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 

@@ -16,6 +16,9 @@ import (
 	"github.com/google/go-github/v93/github"
 )
 
+// GitHub requires a User-Agent on the proxy's own author lookup.
+const protocolUserAgent = "Agentplane-Egress"
+
 // FeatureGates enable the corresponding protocol rule types.
 type FeatureGates struct {
 	GitSmartHTTP bool `mapstructure:"git_smart_http"`
@@ -53,6 +56,9 @@ func prepareProtocolRequest(req *http.Request, admitted policy.Allowed, transpor
 
 	headers := make(http.Header)
 	headers.Set("Authorization", auth)
+	if userAgent := req.UserAgent(); userAgent != "" {
+		headers.Set("User-Agent", userAgent)
+	}
 	if git := admitted.ProtocolRule.GitSmartHTTP; git != nil {
 		body, err := git.Authorize(req, nil)
 		if err != nil {
@@ -92,6 +98,7 @@ func lookupPRAuthor(ctx context.Context, target url.URL, transport http.RoundTri
 		return 0, err
 	}
 	req.Header.Set("Authorization", auth)
+	req.Header.Set("User-Agent", protocolUserAgent)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	// RoundTrip uses the admission's TLS roots and pinned address and never follows redirects.
 	resp, err := transport.RoundTrip(req)

@@ -31,6 +31,9 @@ func TestProtocolFeatureGates(t *testing.T) {
 			var hits, lookups atomic.Int64
 			git, _ := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hits.Add(1)
+				if r.UserAgent() != "fixture-client" {
+					t.Errorf("Git upstream User-Agent = %q, want the client value", r.UserAgent())
+				}
 				_, pass, ok := r.BasicAuth()
 				if !ok || pass != "fixture-token" {
 					t.Error("Git server did not receive the substituted credential")
@@ -50,6 +53,9 @@ func TestProtocolFeatureGates(t *testing.T) {
 					t.Error("GitHub server did not receive the expected authorization and sanitized headers")
 				}
 				if r.Method == http.MethodGet {
+					if r.UserAgent() != "Agentplane-Egress" {
+						t.Errorf("GitHub author lookup User-Agent = %q, want the proxy value", r.UserAgent())
+					}
 					lookups.Add(1)
 					id := 42
 					if r.URL.Path == prPath+"2" {
@@ -57,6 +63,9 @@ func TestProtocolFeatureGates(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"user":{"id":%d}}`, id)
 					return
+				}
+				if r.UserAgent() != "fixture-client" {
+					t.Errorf("GitHub mutation User-Agent = %q, want the client value", r.UserAgent())
 				}
 				if r.Method != http.MethodPatch || r.URL.Path != prPath+"1" {
 					t.Error("unauthorized API operation reached the upstream")
@@ -119,6 +128,7 @@ func TestProtocolFeatureGates(t *testing.T) {
 					req.Header.Set("Content-Type", "application/json")
 				}
 				req.Header.Set("X-HTTP-Method-Override", "DELETE")
+				req.Header.Set("User-Agent", "fixture-client")
 				resp, err := client.RoundTrip(req)
 				if err != nil {
 					t.Fatal(err)

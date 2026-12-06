@@ -741,6 +741,24 @@ theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
           (framed _ _ _ hs safeReceiver safeValue).bind fun _ _ =>
             reachFrame_pure r R cells A () trivial
 
+private theorem reachFrame_setHostProperty {r R cells A} (away : Away r R A)
+    (owner key : String) (value : Val) (safe : SafeVal A value) :
+    ReachFrame G r R cells A (fun _ => True) (setHostProperty owner key value : M W Unit) := by
+  cases value <;> simp only [setHostProperty, Val.primitive?] <;>
+    try first
+    | exact reachFrame_unknown r R cells A _ _
+    | exact (reachFrame_writeHostProperty r R cells A owner key _).bind fun _ _ =>
+        reachFrame_pure r R cells A (P := fun _ => True) () trivial
+  case obj addr =>
+    apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+    intro object _
+    apply (reachFrame_toW r R cells A (.obj addr) safe).bind
+    intro value _
+    cases value <;> try exact reachFrame_unknown r R cells A _ _
+    case handle handle =>
+      exact (reachFrame_writeHostHandle r R cells A owner key handle object.code.isSome).bind fun _ _ =>
+        reachFrame_pure r R cells A (P := fun _ => True) () trivial
+
 theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
       ∀ f base v,
@@ -767,12 +785,7 @@ theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
     apply (reachFrame_toKey r R cells A key).bind
     intro prop _
     cases prop <;> try exact reachFrame_unknown r R cells A _ _
-    case str key =>
-      cases value.primitive? with
-      | none => exact reachFrame_unknown r R cells A _ _
-      | some primitive =>
-        exact (reachFrame_writeHostProperty r R cells A owner key primitive).bind fun _ _ =>
-          reachFrame_pure r R cells A (P := fun _ => True) () trivial
+    case str key => exact reachFrame_setHostProperty away owner key value safeValue
 
 /-- Setting a property keeps reachable edges local, provided invoking an accessible setter does. -/
 theorem perform_set {r R cells A} (away : Away r R A) (call : Call W)
