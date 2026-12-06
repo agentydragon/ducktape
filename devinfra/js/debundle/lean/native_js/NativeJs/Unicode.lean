@@ -3,10 +3,9 @@
 
 These inclusive ranges represent Unicode 18.0 `ID_Start` and
 `ID_Continue − ID_Start`, matching the repository's pinned Acorn 8.19.0.
-To regenerate, enumerate 0x80 through 0x10FFFF using Acorn's
-`isIdentifierStart(cp, true)` and `isIdentifierChar(cp, true)`, omitting
-U+200C / U+200D from the latter and grouping adjacent matches. ECMAScript's
-extra identifier characters are handled below.
+The pinned Acorn generates the tables; see `native_js/README.md` for the update command.
+The CI check compares all non-ASCII code points. ECMAScript's extra identifier characters
+are handled below.
 -/
 
 namespace NativeJs.Unicode

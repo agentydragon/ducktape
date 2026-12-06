@@ -34,6 +34,14 @@ typed syntax by default. This covers entry modules and full dependency reads.
 Resolved placements check the SHA-256 of the bytes being parsed. Set
 `DEBUNDLE_LEAN_JS_FRONTEND=acorn` to use Acorn for source loading.
 
+The Unicode identifier ranges are generated from the pinned Acorn. After
+changing that pin, regenerate and check them from the repository root:
+
+```sh
+bb run //devinfra/js/debundle/lean/native_js:update_unicode_tables -- --write "$PWD/devinfra/js/debundle/lean/native_js/NativeJs/Unicode.lean"
+bbr test //devinfra/js/debundle/lean/native_js:unicode_tables_test
+```
+
 Both modes accept annotated ESTree JSON snapshots where the splitter accepts
 them today. The Node frontend also handles printing, output checks, and
 opaque stand-in summaries. The native parser targets the project's module
