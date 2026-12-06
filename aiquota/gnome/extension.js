@@ -676,6 +676,7 @@ const QuotaIndicator = GObject.registerClass(
           this._makeQuotaRow("quota")
         );
         p.detailsItem = this._makeDetailsSubmenu("Details");
+        p.detailsItem._windowsFirst = effectiveState(p.state).windows.length > 0;
         p.detailsItem._windows = new St.BoxLayout({
           orientation: Clutter.Orientation.VERTICAL,
           x_expand: true,
@@ -685,6 +686,7 @@ const QuotaIndicator = GObject.registerClass(
         p.header.add_style_class_name("quota-popup-provider-header");
         this.menu.addMenuItem(p.header);
         this.menu.addMenuItem(p.statusRow);
+        if (p.detailsItem._windowsFirst) this.menu.addMenuItem(p.detailsItem);
         for (const section of p.readingSections) {
           if (section.header) {
             section.header.label.add_style_class_name("quota-popup-header");
@@ -697,7 +699,7 @@ const QuotaIndicator = GObject.registerClass(
         this.menu.addMenuItem(p.resetRow);
         this.menu.addMenuItem(p.burnRow);
         this.menu.addMenuItem(p.spendRow);
-        this.menu.addMenuItem(p.detailsItem);
+        if (!p.detailsItem._windowsFirst) this.menu.addMenuItem(p.detailsItem);
         p.header.label.add_style_class_name("quota-popup-header");
         p.header.label.clutter_text.line_wrap = true;
       }
@@ -909,6 +911,7 @@ const QuotaIndicator = GObject.registerClass(
         const groups = readingGroups(p.state);
         return (
           p.windowRows.length !== Math.max(1, p.state.windows.length) ||
+          p.detailsItem._windowsFirst !== p.state.windows.length > 0 ||
           p.readingSections.length !== groups.length ||
           p.readingSections.some((section, index) => section.name !== groups[index].name)
         );
@@ -1128,6 +1131,8 @@ const QuotaIndicator = GObject.registerClass(
       const spend = formatExtraSpend(state.monthlyExtraSpend, overPlan);
       item.visible = spend != null;
       item._summaryLabel.set_text(spend ?? "");
+      if (overPlan) item._summaryLabel.add_style_class_name("quota-popup-spend-active");
+      else item._summaryLabel.remove_style_class_name("quota-popup-spend-active");
     }
 
     _renderBurnRow(item, state) {

@@ -171,6 +171,7 @@ describe("QuotaBoard", () => {
     const card = container.querySelector('.aiquota-card[aria-label="Codex quota"]')!;
     expect(card.querySelector(".aiquota-status-row")).toBeNull();
     expect(card.textContent).toContain("Extra spend this month: $26 of $100 limit · extra usage enabled");
+    expect(card.querySelector(".aiquota-extra-enabled")?.textContent).toBe("extra usage enabled");
     expect(card.textContent).toContain("exhausted");
     expect(card.textContent).not.toContain("Included quota exhausted");
   });

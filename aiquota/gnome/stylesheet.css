@@ -159,6 +159,15 @@
 
 .quota-popup-header {
   font-size: 0.9em;
+  font-weight: bold;
+}
+
+.quota-popup-bar-content .quota-popup-row {
+  font-weight: bold;
+}
+
+.quota-popup-spend-active {
+  font-weight: bold;
 }
 
 .quota-popup-status-warning {

@@ -681,6 +681,28 @@ def test_disconnected_fallback_uses_provider_and_balance_age_deadlines(
     assert "Stale" in popup.status
 
 
+def test_first_window_moves_above_balance_and_back(session: GnomeSession, fixture_json_dir: Path) -> None:
+    _reload_fixture(session, "claude_prepaid_balance_stale")
+    data = json.loads((fixture_json_dir / "claude_prepaid_balance_stale.json").read_text())
+    claude = next(provider for provider in data["providers"] if provider["provider"] == "claude")
+    windows = claude["display_windows"][:1]
+    assert len(windows) == 1
+    claude["display_windows"] = []
+    session.close_menu()
+    session.call("SetViewForTest", json.dumps(data))
+    claude["display_windows"] = windows
+    session.call("SetViewForTest", json.dumps(data))
+    session.open_menu()
+    try:
+        positions = json.loads(_ProviderPopup(session, "claude").text("GetRowPositions"))
+        assert positions["window"] < positions["balance"]
+    finally:
+        session.close_menu()
+    claude["display_windows"] = []
+    session.call("SetViewForTest", json.dumps(data))
+    assert _ProviderPopup(session, "claude").windows == []
+
+
 def test_render_distinct_prepaid_and_quota_staleness(
     session: GnomeSession, fixture_json_dir: Path, capture_menu: GnomeMenuCapture
 ) -> None:
@@ -701,7 +723,7 @@ def test_render_distinct_prepaid_and_quota_staleness(
     geometry = session.open_menu()
     try:
         positions = json.loads(popup.text("GetRowPositions"))
-        assert positions["status"] < positions["balance"] < positions["window"]
+        assert positions["status"] < positions["window"] < positions["balance"]
         capture_menu.capture(geometry, label="Claude distinct staleness")
     finally:
         session.close_menu()
@@ -819,7 +841,7 @@ def test_client_freshness_deadline_suppresses_cached_projections(session: GnomeS
     session.call("SetViewForTest", json.dumps(data))
     codex = _ProviderPopup(session, "codex")
     rows = "\n".join(codex.windows)
-    assert "0% in" not in rows
+    assert "0% left in" not in rows
     assert "on pace" not in rows
     assert " pace:" not in codex.details
 
