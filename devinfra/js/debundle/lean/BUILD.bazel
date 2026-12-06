@@ -280,6 +280,7 @@ lean_library(
     visibility = [
         "//devinfra/js/debundle/lean/mutants:__subpackages__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
+        "//devinfra/js/debundle/lean/selectors:__pkg__",
         "//devinfra/js/debundle/lean/x/corejs_research:__pkg__",
     ],
     deps = [":estree_node"],

@@ -14,7 +14,7 @@ namespace Selector.Resolution
 structure Place where
   unit : Nat
   binding : Option String := none
-  deriving Repr, BEq, Inhabited
+  deriving Repr, BEq, Hashable, Inhabited
 
 structure Row where
   places : Array Place
@@ -61,8 +61,14 @@ structure Narrowed where
 
 abbrev Result := Except Rejection Narrowed
 
-private def unique [BEq α] (items : Array α) : Array α :=
-  items.foldl (fun acc item => if acc.contains item then acc else acc.push item) #[]
+private def unique [BEq α] [Hashable α] (items : Array α) : Array α := Id.run do
+  let mut seen : Std.HashSet α := {}
+  let mut result := #[]
+  for item in items do
+    if !seen.contains item then
+      seen := seen.insert item
+      result := result.push item
+  return result
 
 private def freeBinding (row : Row) (name : String) : Option String :=
   row.free.lookup name

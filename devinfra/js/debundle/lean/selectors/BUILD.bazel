@@ -58,3 +58,21 @@ lean_library(
     name = "globals",
     srcs = ["Selector/Globals.lean"],
 )
+
+lean_library(
+    name = "source",
+    srcs = ["Selector/Source.lean"],
+    deps = [
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean:lower_module",
+    ],
+)
+
+executable_test(
+    name = "source_test",
+    src = "Selector/SourceTest.lean",
+    deps = [
+        ":source",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
+)
