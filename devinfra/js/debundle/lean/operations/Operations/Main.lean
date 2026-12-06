@@ -348,11 +348,23 @@ private structure KeepGoingReport where
   /-- What the check of each accepted move or batch established, by operation number. -/
   levels : List (Nat × Level) := []
 
-/-- Resolved-mode options: resolver outputs, `ID=MODULE` bindings of each chunk ID
-to its module path relative to the entry, `(chunk ID, owner)` pairs to leave
-unmoved, and whether to check each owner's move on its own instead of all as
-one batch. -/
+private inductive ResolvedInput where
+  | placements (files : Array String)
+  | authoredSpec (config modulesRoot : String) (ownershipSubset : Option String)
+  deriving Inhabited
+
+/-- Validated resolved-mode options shared by both input paths. -/
 private structure ResolvedArgs where
+  input : ResolvedInput
+  /-- `ID=MODULE` bindings of each chunk ID to its module path relative to the entry. -/
+  chunks : Array String := #[]
+  /-- `(chunk ID, owner)` pairs to leave unmoved. -/
+  excluded : Array (String × String) := #[]
+  /-- Whether to check each owner's move on its own instead of all as one batch. -/
+  sequential : Bool := false
+
+/-- Raw command-line options before the input mode has been validated. -/
+private structure RawResolvedArgs where
   placements : Array String := #[]
   specConfig : Option String := none
   modulesRoot : Option String := none
@@ -360,6 +372,26 @@ private structure ResolvedArgs where
   chunks : Array String := #[]
   excluded : Array (String × String) := #[]
   sequential : Bool := false
+
+private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String ResolvedArgs := do
+  if raw.ownershipSubset.isSome && raw.specConfig.isNone then
+    throw "--ownership-subset requires --spec-config"
+  if raw.specConfig.isSome && !raw.placements.isEmpty then
+    throw "--spec-config and --placements cannot be combined"
+  let input ← match raw.specConfig with
+    | some config =>
+      let some modulesRoot := raw.modulesRoot | throw "--spec-config requires --modules-root"
+      pure (.authoredSpec config modulesRoot raw.ownershipSubset)
+    | none =>
+      if raw.modulesRoot.isSome then throw "--modules-root requires --spec-config"
+      if raw.placements.isEmpty then throw "expected --placements or --spec-config"
+      pure (.placements raw.placements)
+  pure {
+    input
+    chunks := raw.chunks
+    excluded := raw.excluded
+    sequential := raw.sequential
+  }
 
 /-- Apply placements derived from the exact `GraphInput` the caller supplies.
 The external-placement adapter authenticates source bytes before this point. -/
@@ -558,7 +590,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (path out work : Sy
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
 
-private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except String (ResolvedArgs × List String)
+private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
   | "--placements" :: file :: rest => resolvedArgs { acc with placements := acc.placements.push file } rest
   | "--spec-config" :: file :: rest => resolvedArgs { acc with specConfig := some file } rest
@@ -670,36 +702,24 @@ def main (args : List String) : IO UInt32 := do
     return if refusedAny then 2 else 0
   try
     if args.head? == some "--placements" || args.head? == some "--spec-config" then
-      let (options, rest) ← IO.ofExcept (resolvedArgs {} args)
+      let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)
-      if options.ownershipSubset.isSome && options.specConfig.isNone then
-        throw (IO.userError "--ownership-subset requires --spec-config")
+      let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
       let mut bound : Std.HashMap String String := {}
       for pair in options.chunks do
         let [id, file] := pair.splitOn "=" | throw (IO.userError s!"expected --chunk ID=MODULE, got {pair}")
         if bound.contains id then throw (IO.userError s!"chunk {id} is bound twice")
         bound := bound.insert id file
-      if options.specConfig.isSome && !options.placements.isEmpty then
-        throw (IO.userError "--spec-config and --placements cannot be combined")
-      let mut chunks := #[]
-      for file in options.placements do
-        let json ← IO.ofExcept ((Lean.Json.parse (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
-        for placement in (← IO.ofExcept (Resolved.exports file json)) do
-          let id := placement.ownership.chunk
-          let some module := bound[id]? | throw (IO.userError s!"{file}: chunk {id} has no --chunk binding")
-          if chunks.any (·.1 == module) then throw (IO.userError s!"chunk {id} is resolved twice")
-          chunks := chunks.push (module, placement)
       -- A binding without a placement only names its chunk's module for `chunk:` import entries.
       let outDir ← IO.ofExcept (outputDirectory out)
       -- Strict runs rename only on request: `RenameOperation.check` refuses
       -- function and class names, which resolver members routinely include.
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work => do
-        match options.specConfig with
-        | some config =>
-          let some modules := options.modulesRoot | throw (IO.userError "--spec-config requires --modules-root")
+        match options.input with
+        | .authoredSpec config modules subsetFile => do
           let tree ← AuthoredSpec.loadTree config modules
-          let ownershipSubset ← match options.ownershipSubset with
+          let ownershipSubset ← match subsetFile with
             | none => pure none
             | some file => do
               let json ← IO.ofExcept ((Lean.Json.parse (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
@@ -711,8 +731,15 @@ def main (args : List String) : IO UInt32 := do
               pure (some subset)
           runAuthored promises entry outDir work tree bound.toList options ownershipSubset standIns keepGoing
             flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
-        | none =>
-          if options.modulesRoot.isSome then throw (IO.userError "--modules-root requires --spec-config")
+        | .placements files => do
+          let mut chunks := #[]
+          for file in files do
+            let json ← IO.ofExcept ((Lean.Json.parse (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
+            for placement in (← IO.ofExcept (Resolved.exports file json)) do
+              let id := placement.ownership.chunk
+              let some module := bound[id]? | throw (IO.userError s!"{file}: chunk {id} has no --chunk binding")
+              if chunks.any (·.1 == module) then throw (IO.userError s!"chunk {id} is resolved twice")
+              chunks := chunks.push (module, placement)
           runResolved promises entry outDir work chunks.toList bound.toList options standIns keepGoing
             flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
