@@ -277,6 +277,16 @@ private theorem reachFrame_initDerivedFields {r R cells A n}
   · cases receiver <;> try exact reachFrame_unknown r R cells A _ _
     exact run _ _ _ (Env.nodes_setThis safe hr) (safeVal_obj.1 hr)
 
+private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj regexpProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr)) (args : List Val) :
+    ReachFrame G r R cells A (SafeVal A) (constructRegExp args : M W Val) := by
+  unfold constructRegExp
+  split <;> try exact reachFrame_unknown r R cells A _ _
+  apply (allocate _ ?_).bind
+  · exact fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  · simpa [regexpObject, Obj.nodes, Property.nodes, Val.nodes] using regexpRoot
+
 private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R A)
     (setRoot : A (.obj (collectionProto .set))) (iteratorRoot : A (.obj arrayIteratorProto))
     (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
