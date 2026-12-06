@@ -305,6 +305,30 @@ assert.deepEqual(
 const hostSources = [
   'console.log("a", 1 + 2, true);',
   "const proto = { x: 1 }; const made = Object.create(proto); console.log(made.x, Object.getPrototypeOf(made) === proto);",
+  `const key = Symbol("key"), value = {}, proto = { inherited: 1 };
+   const obj = Object.create(proto);
+   Object.defineProperty(obj, key, { value, configurable: true });
+   const data = Object.getOwnPropertyDescriptor(obj, key);
+   const field = Object.getOwnPropertyDescriptor(data, "value");
+   console.log(data.value === value, data.writable, data.enumerable, data.configurable,
+     field.writable, field.enumerable, field.configurable);
+   console.log(Object.getOwnPropertyDescriptor(obj, "inherited") === undefined,
+     Object.getOwnPropertyDescriptor(obj, "absent") === undefined,
+     Object.getOwnPropertyDescriptor(obj, key) !== data);
+   let calls = 0;
+   const getter = () => ++calls;
+   Object.defineProperty(obj, "accessor", { get: getter, enumerable: true });
+   const accessor = Object.getOwnPropertyDescriptor(obj, "accessor");
+   console.log(accessor.get === getter, accessor.set, accessor.enumerable, accessor.configurable,
+     Object.getOwnPropertyDescriptor(accessor, "value") === undefined, calls);
+   const name = Object.getOwnPropertyDescriptor(getter, "name");
+   console.log(name.value, name.writable, name.enumerable, name.configurable);
+   const index = Object.getOwnPropertyDescriptor("abc", 1);
+   const length = Object.getOwnPropertyDescriptor("abc", "length");
+   console.log(index.value, index.writable, index.enumerable, index.configurable,
+     length.value, length.writable, length.enumerable, length.configurable);
+   console.log(Object.getOwnPropertyDescriptor(true, "valueOf") === undefined);
+   Object.getOwnPropertyDescriptor(null, "key");`,
   'const tag = Symbol("tag"); console.log(typeof tag, tag === Symbol("tag")); missing;',
   'try { missing = 1; } catch (e) { console.log("assignment"); } missing;',
 ];

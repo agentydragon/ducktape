@@ -87,6 +87,7 @@ const PRIMS = {
   console: { log: "log" },
   Object: {
     defineProperty: "defineProperty",
+    getOwnPropertyDescriptor: "getOwnPropertyDescriptor",
     create: "create",
     getPrototypeOf: "getPrototypeOf",
     setPrototypeOf: "setPrototypeOf",
