@@ -30,6 +30,29 @@ records it. `UNAVAILABLE` is temporary:
 retry later with the same key. `RESOURCE_EXHAUSTED` means too many of your messages in that inbox (128
 by default) await acknowledgement: wait for the recipient to catch up rather than sending more.
 
+## Worker handoffs
+
+Give a worker the parent **Session ID** and verify that the worker Identity can
+send to the parent's current Sandbox. The orchestrator's launch grants provide
+the orchestrator access to the worker; a reply to the parent has its own
+authorization check.
+
+If a worker gets `NOT_FOUND: dispatch not found` from `notifications send`,
+the send did not return a receipt. The error alone does not identify which
+lookup failed. Check the recipient Session ID, its Dispatcher record, and the
+matching Sandbox incarnation in History. If the send outcome is uncertain,
+retry the same body with the original key so an accepted send cannot be
+duplicated.
+
+A completed worker should put its artifact commit or branch and check results
+in its final reply whether or not it could send the message. If the reply
+could not be delivered through the inbox, the orchestrator can recover it by
+reading the worker's retained turn, for example with
+[`orchestration_v1/read_turns`](../../../action_service/orchestration_v1/README.md)
+for a broker-launched worker it is allowed to read. Check the artifact itself
+before integrating it. This works independently of whether an inbox message
+woke the parent.
+
 ## Follow a message
 
 `agentplane notifications message ID` answers for your own messages, with
