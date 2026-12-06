@@ -16,7 +16,7 @@ from agentplane.app.settings import FrontendConfig, LangfuseSearchSettings, Sett
 from agentplane.env.runtime.harness import Harness
 from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
 from cluster.cdk8s import agent_access_profiles
-from cluster.cdk8s.agentplane import kubernetes_account_ref
+from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref
 from cluster.cdk8s.agentplane.actions_staging_policies import (
     ASSIGNABLE_EGRESS_RULES,
     COMMON_GITHUB_READ_SET,
@@ -120,6 +120,7 @@ def config(
             COMMON_GITHUB_READ_SET,
             GITHUB_IDENTITY_READS_SET,
             SSH_READS_SET,
+            gaffer_archive.NAME,
             # This preset explicitly grants its Sandbox Identity the reviewed egress and Action sets,
             # including the write-capable agentydragon-agent GitHub token (operator, 2026-10-24).
             SANDBOX_SELF_SET,

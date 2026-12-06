@@ -361,7 +361,7 @@ theorem evalClass_reachFrame_step {r R cells A n} (away : Away r R A)
 
 private theorem reachFrame_classParentsNonNull {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (root : A (.obj objectProto))
-    (arrayRoot : A (.obj arrayProto)) (base : Val)
+    (arrayRoot : A (.obj arrayProto)) (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (base : Val)
     (safe : SafeVal A base) :
     ReachFrame G r R cells A (fun p => A (.obj p.1) ∧ ∀ a ∈ p.2, A (.obj a))
       (classParentsNonNull call base) := by
@@ -370,7 +370,7 @@ private theorem reachFrame_classParentsNonNull {r R cells A} (away : Away r R A)
   intro succeeds _
   cases succeeds
   · exact reachFrame_typeError _
-  · apply (reachFrame_getProp away call framed.getter root arrayRoot base (.str "prototype") safe).bind
+  · apply (reachFrame_getProp away call framed.getter root arrayRoot intrinsic base (.str "prototype") safe).bind
     intro proto hproto
     let coerceParent : Val → M W (Option Addr)
       | .null => pure none
@@ -400,10 +400,11 @@ private theorem reachFrame_classParentsNonNull {r R cells A} (away : Away r R A)
 
 private theorem reachFrame_classParents {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))
-    (arrayRoot : A (.obj arrayProto)) (functionRoot : A (.obj functionProto)) (base : Val) (safe : SafeVal A base) :
+    (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (functionRoot : A (.obj functionProto)) (base : Val) (safe : SafeVal A base) :
     ReachFrame G r R cells A (fun p => A (.obj p.1) ∧ ∀ a ∈ p.2, A (.obj a))
       (classParents call base) := by
-  have nonNull := reachFrame_classParentsNonNull away call framed objectRoot arrayRoot base safe
+  have nonNull := reachFrame_classParentsNonNull away call framed objectRoot arrayRoot intrinsic base safe
   cases base
   case null =>
     exact
@@ -475,7 +476,8 @@ private theorem reachFrame_finishDerived {r R cells A} (away : Away r R A)
 theorem evalDerived_reachFrame_step {r R cells A n} (away : Away r R A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (bindings : ∀ a : Addr, Runs G r a.region → A (.cell a)) (objectRoot : A (.obj objectProto))
-    (arrayRoot : A (.obj arrayProto)) (functionRoot : A (.obj functionProto))
+    (arrayRoot : A (.obj arrayProto))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (functionRoot : A (.obj functionProto))
     (env : Env) (safe : ∀ node ∈ env.nodes, A node)
     (call : CallFramed G r R cells A (callFn n : Call W))
     (eval :
@@ -496,7 +498,7 @@ theorem evalDerived_reachFrame_step {r R cells A n} (away : Away r R A)
   intro localEnv hlocal
   apply (eval localEnv base hlocal).bind
   intro proto hp
-  apply (reachFrame_classParents away (callFn n) call objectRoot arrayRoot functionRoot proto hp).bind
+  apply (reachFrame_classParents away (callFn n) call objectRoot arrayRoot intrinsic functionRoot proto hp).bind
   intro parents guard
   refine
     reachFrame_finishDerived away objects localEnv hlocal name self members parents ctor guard

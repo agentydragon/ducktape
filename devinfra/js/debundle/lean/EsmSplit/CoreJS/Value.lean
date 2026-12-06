@@ -352,6 +352,10 @@ structure HostObjectIdentity where
   identity : String
   htmlDda : Bool := false
 
+/-- A supported initial snapshot for the host Error and DOMException constructors. -/
+inductive ErrorRealmSnapshot where
+  | chromium
+
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
 state, ends as `step` says and leaves the next state. The model says which functions it asks the world about
@@ -391,6 +395,11 @@ structure World where
   /-- Observe a host property that may contain a handed object. Used when the
   ordinary ambient-reference observation has no answer. -/
   hostGetValue : String → String → σ → Option (WVal × σ) := fun _ _ _ => none
+  /-- `%Error%` and `%DOMException%` observations name the constructors of
+  the same realm, with the initial own properties and prototype links of
+  the pinned Chromium snapshot modeled below. Those objects use the CoreJS
+  heap for property operations and still delegate calls and construction. -/
+  errorRealm : Option ErrorRealmSnapshot := none
 
 /-- The promise a modification of the object at `a` breaks. Sealed objects are in region 0. -/
 def World.sealedBy (W : World) (a : Addr) : Option String :=
@@ -782,12 +791,17 @@ inductive RealmSlot where
   | globalObject
   | promisePrototype
   | collectionPrototype (k : CollectionKind)
+  | chromiumErrorPrototype
+  | chromiumErrorConstructor
+  | domExceptionPrototype
+  | domExceptionConstructor
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
 def realmSlots : List RealmSlot :=
   [.errorPrototype, .errorConstructor, .globalObject, .promisePrototype] ++
-    CollectionKind.all.map .collectionPrototype
+    CollectionKind.all.map .collectionPrototype ++
+    [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -807,6 +821,18 @@ def promiseProto : Addr :=
 
 def collectionProto (k : CollectionKind) : Addr :=
   realmSlotAddr (.collectionPrototype k) (by cases k <;> decide)
+
+def chromiumErrorProto : Addr :=
+  realmSlotAddr .chromiumErrorPrototype (by decide)
+
+def chromiumErrorConstructor : Addr :=
+  realmSlotAddr .chromiumErrorConstructor (by decide)
+
+def domExceptionProto : Addr :=
+  realmSlotAddr .domExceptionPrototype (by decide)
+
+def domExceptionConstructor : Addr :=
+  realmSlotAddr .domExceptionConstructor (by decide)
 
 def arrayIteratorPrototype : Obj :=
   { proto := some iteratorProto,
@@ -835,23 +861,55 @@ def regexpObject (data : RegExpData) : Obj :=
   { proto := some regexpProto, regexp := some data,
     props := [("lastIndex", .data (.num 0) true false false)] }
 
-/-- The standard own properties of %Error.prototype%. `toString` is still opaque.
-The host must supply any additional properties of its actual realm. -/
-def errorPrototype : Obj :=
+def errorPrototypeFor (constructor : Addr) : Obj :=
   { proto := some objectProto,
     props :=
-      [("constructor", .data (.obj errorConstructor) true false true),
+      [("constructor", .data (.obj constructor) true false true),
         ("name", .data (.str "Error") true false true),
         ("message", .data (.str "") true false true),
         ("toString", .data (.host "Error.prototype.toString") true false true)] }
 
-/-- Until Error construction is modeled, a call or construct ends in unknown.
-The host must supply any nonstandard own properties before exposing this object. -/
-def errorConstructorObject : Obj :=
+def errorConstructorFor (prototype : Addr) : Obj :=
   { proto := some functionProto, code := some (.host "%Error%"),
     props :=
-      [("length", .data (.num 1) false false true), ("name", .data (.str "Error") false false true),
-        ("prototype", .data (.obj errorProto) false false false)] }
+      [(.str "length", .data (.num 1) false false true), (.str "name", .data (.str "Error") false false true),
+        (.str "prototype", .data (.obj prototype) false false false)] }
+
+/-- The standard own properties of %Error.prototype%. `toString` is opaque. -/
+def errorPrototype : Obj := errorPrototypeFor errorConstructor
+
+/-- The standard own properties of %Error%. Calling or constructing it uses its opaque host function. -/
+def errorConstructorObject : Obj := errorConstructorFor errorProto
+
+/-- Additional own properties in the pinned Chromium realm. -/
+def chromiumErrorConstructorObject : Obj :=
+  let ctor := errorConstructorFor chromiumErrorProto
+  { ctor with props := ctor.props ++ hostMembers "Error" ["captureStackTrace", "isError"] ++
+    [(.str "stackTraceLimit", .data (.num 10) true true true)] }
+
+/-- Web IDL legacy constants, installed in the same order on both DOMException objects. -/
+def domExceptionConstants : List (PropertyKey × Property) :=
+  ["INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR", "WRONG_DOCUMENT_ERR",
+    "INVALID_CHARACTER_ERR", "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR", "NOT_FOUND_ERR",
+    "NOT_SUPPORTED_ERR", "INUSE_ATTRIBUTE_ERR", "INVALID_STATE_ERR", "SYNTAX_ERR",
+    "INVALID_MODIFICATION_ERR", "NAMESPACE_ERR", "INVALID_ACCESS_ERR", "VALIDATION_ERR",
+    "TYPE_MISMATCH_ERR", "SECURITY_ERR", "NETWORK_ERR", "ABORT_ERR", "URL_MISMATCH_ERR",
+    "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR", "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR"].zipIdx.map
+    fun (key, i) => (.str key, .data (.num (Float.ofNat (i + 1))) false true false)
+
+def domExceptionPrototype : Obj :=
+  let getters := ["code", "name", "message"].map fun key =>
+    (PropertyKey.str key, Property.accessor (.host s!"get DOMException.prototype.{key}") .undef true true)
+  { proto := some chromiumErrorProto,
+    props := getters ++ domExceptionConstants ++
+      [(PropertyKey.str "constructor", .data (.obj domExceptionConstructor) true false true), stringTag "DOMException"] }
+
+def domExceptionConstructorObject : Obj :=
+  { proto := some functionProto, code := some (.host "%DOMException%"),
+    props :=
+      [(PropertyKey.str "length", Property.data (.num 0) false false true),
+        (.str "name", .data (.str "DOMException") false false true),
+        (.str "prototype", .data (.obj domExceptionProto) false false false)] ++ domExceptionConstants }
 
 /-- The intrinsic prototype exists even without a global Promise binding.
 Its methods cannot run until the Promise jobs are modeled. -/
@@ -895,6 +953,10 @@ def realmSlotObject : RealmSlot → Obj
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => promisePrototype
   | .collectionPrototype k => collectionPrototype k
+  | .chromiumErrorPrototype => errorPrototypeFor chromiumErrorConstructor
+  | .chromiumErrorConstructor => chromiumErrorConstructorObject
+  | .domExceptionPrototype => domExceptionPrototype
+  | .domExceptionConstructor => domExceptionConstructorObject
 
 /-- The intrinsic prototypes, with every member a value of the host. `Function.prototype` is itself callable. -/
 def builtins : Array Obj :=
@@ -1864,6 +1926,18 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
   | some (.inr value, state) => fromW value { s with world := { s.world with state } }
   | none => .unknown (.unansweredHostRef ref) s
 
+/-- Addresses of the modeled realm constructors, keyed by observed identity. -/
+def errorRealmAddr? (value : Val) : Option Addr :=
+  if value = .host "%Error%" then some chromiumErrorConstructor
+  else if value = .host "%DOMException%" then some domExceptionConstructor
+  else none
+
+/-- Global bindings and host properties can both name the same realm object.
+Raw observations are also used to check host premises and keep their original form. -/
+def readObservedRef (ref : HostRef) : M W Val := do
+  let value ← readHostRef ref
+  return if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value
+
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
 def observeHostIn (name key : String) : M W Val := fun s =>
@@ -1905,7 +1979,7 @@ an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the 
 def hostMember (name k : String) : M W Val :=
   if ((hostNamespaces.lookup name).getD []).contains k then pure (.host s!"{name}.{k}")
   else
-    if observedHostProperty name k then readHostRef (.property name k)
+    if observedHostProperty name k then readObservedRef (.property name k)
     else
       if name == "intrinsic.Symbol" then symbolMember k
       else
@@ -1917,7 +1991,7 @@ def hostMember (name k : String) : M W Val :=
               pure (.obj arrayProto)
             else
               unknown "ambient Array.prototype has an unsupported identity"
-          else readHostRef (.property name k)
+          else readObservedRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
 can re-enter the evaluator; its result flows out with that effect intact. -/
@@ -1972,6 +2046,66 @@ def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
           configurable := some true }
   | _ =>
     unknown "a property is set on a primitive receiver"
+
+/-- Accept only the comparator form used by the pinned locale selector. Its
+body is pure and always returns a nonzero result, so the engine's measured
+permutation is needed to preserve that engine's behavior. -/
+def sortComparatorKey (fn : Obj) : Except Abort String := do
+  let refusal := Abort.unknown "Array.sort requires a pure two-parameter string-key comparator"
+  let some (.closure (.mk _ .arrow false [left, right]
+      [.ret (.cond (.binary .gt (.get (.var a) (.str first)) (.get (.var b) (.str second)))
+        (.num positive) (.unary .neg (.num negative)))]) _ _) := fn.code | throw refusal
+  unless left != right && left == a && right == b && first == second && positive == 1 && negative == 1 do
+    throw refusal
+  let some property := first.toString? | throw refusal
+  pure property
+
+/-- Snapshot own string data keys only. Accessors, inherited indices, and
+non-object values can run code or change the sort inputs. -/
+def arraySortKey (array : Obj) (property : String) (index : Nat) : M W JSString := do
+  match array.props.lookup (.str (toString index)) with
+  | some (.data (.obj address) ..) =>
+    let obj ← getObj address
+    match obj.props.lookup (.str property) with
+    | some (.data (.str key) ..) => pure key
+    | _ => unknown "Array.sort requires each comparison key to be an own string data property"
+  | _ => unknown "Array.sort requires a dense array of modeled objects in own data properties"
+
+def checkArraySortOrder (observedKeys : List (List Nat)) (order : List Nat) (keys : List JSString) :
+    Except Abort Unit := do
+  let units := keys.map fun key => key.units.map UInt16.toNat
+  unless units == observedKeys do
+    throw (.unknown "Array.sort input keys differ from the host observation")
+  unless units.Nodup do
+    throw (.unknown "Array.sort comparison keys are repeated")
+  let invalid := Abort.unknown "Array.sort observation is not an ascending UTF-16 permutation"
+  let some output := order.mapM (keys[·]?) | throw invalid
+  let ascending := (output.zip (output.drop 1)).all fun (left, right) => compare left right == .lt
+  unless output.length == keys.length && ascending do throw invalid
+
+def writeArraySortItem (receiver : Val) (snapshot : Obj) (source destination : Nat) : M W Unit :=
+  match snapshot.props.lookup (.str (toString source)) with
+  | some (.data value ..) => setOnReceiver receiver (.str (toString destination)) value
+  | _ => unknown "Array.sort observation names a missing data property"
+
+/-- Replay a witnessed order only after checking the exact comparator, dense
+array, own string keys, and the native engine's ascending UTF-16 permutation.
+Indexed writes run in order and use strict OrdinarySet semantics. -/
+def replayArraySort (property : String) (observedKeys : List (List Nat)) (order : List Nat)
+    (receiver comparator : Val) : M W Val := do
+  let .obj target := receiver | unknown "Array.sort requires a modeled array receiver"
+  let .obj compareFn := comparator | unknown "Array.sort requires a modeled comparator"
+  let key ← lift (sortComparatorKey (← getObj compareFn))
+  if key != property then
+    unknown "Array.sort property differs from the host observation"
+  else
+    let snapshot ← getObj target
+    let indices ← lift (denseArrayIndices (min snapshot.props.length 4294967295)
+      "Array.sort requires an ordinary array length" snapshot)
+    let keys ← indices.mapM (arraySortKey snapshot key)
+    lift (checkArraySortOrder observedKeys order keys)
+    let _ ← order.zipIdx.mapM fun (source, destination) => writeArraySortItem receiver snapshot source destination
+    pure receiver
 
 /-- OrdinarySet in strict code: look `k` up from `a`. An inherited setter runs with `receiver`
 as `this`; otherwise `receiver` gets the property. A plain assignment passes `a` itself. -/
@@ -2399,6 +2533,27 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
     let _ ← toKey key
     pure .undef
 
+def stringSplitLimit : Val → M W Nat
+  | .undef => pure (2 ^ 32 - 1)
+  | .num value => pure (Num.toUint32 value)
+  | _ => unknown "String.prototype.split limit requires a Number or undefined"
+
+/-- The host selects this primitive for the intrinsic method, with no own
+String.prototype[Symbol.split]. The inherited lookup can still reach a getter
+or a hook installed on the modeled Object.prototype. Read and call the hook
+before inspecting the limit; the hook receives its original value. -/
+def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
+  match receiver, separator with
+  | .str text, .str delim =>
+    let method ← getProp call separator (.wellKnownSymbol .split)
+    if method = .undef ∨ method = .null then
+      let max ← stringSplitLimit limit
+      let parts := ((text.split delim).take max).map Val.str
+      .obj <$> alloc (sparseArrayObject [] parts)
+    else
+      call method separator [receiver, limit]
+  | _, _ => unknown "String.prototype.split requires primitive string receiver and separator"
+
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
@@ -2408,7 +2563,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .globalTypeof name =>
     observeGlobalTypeof name
   | .globalRef name =>
-    readHostRef (.binding name)
+    readObservedRef (.binding name)
   | .importMeta key =>
     readHostRef (.importMeta key)
   | .wellKnownSymbol sym =>
@@ -2438,6 +2593,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     privateSlot call op (arg 0) (arg 1) (arg 2) (arg 3)
   | .callWithReceiver =>
     call (arg 0) (arg 1) (args.drop 2)
+  | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
   | .checkArrayFrom =>
     let .host "intrinsic.Array" ←
       readHostRef (.binding "Array") | unknown "Array.from requires the intrinsic Array constructor"
@@ -2461,6 +2617,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let values := if cooked then args.drop 1 else args
     let raw := if cooked then args.head? else none
     return .obj (← alloc (templateArrayObject values raw))
+  | .replayArraySort property keys order => replayArraySort property keys order (arg 0) (arg 1)
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
   | .dynamicImport target => do

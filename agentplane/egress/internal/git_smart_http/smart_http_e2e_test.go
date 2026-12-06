@@ -51,7 +51,8 @@ func TestSmartHTTPCloneAndPush(t *testing.T) {
 			"commit", "--allow-empty", "-m", message)
 		return git("-C", dir, "rev-parse", "HEAD")
 	}
-	main := commit("seed", "initial")
+	commit("seed", "initial")
+	main := commit("seed", "main tip")
 	git("-C", "seed", "push", filepath.Join(root, repo), "HEAD:refs/heads/main")
 
 	backend := httptest.NewServer(&cgi.Handler{
@@ -70,7 +71,7 @@ func TestSmartHTTPCloneAndPush(t *testing.T) {
 	policy := SmartHTTPPolicy{
 		RepositoryURL: "https://" + origin + "/" + repo,
 		Fetch:         true,
-		Push:          []PushPermission{{Refs: "refs/heads/agent/*", Create: true, ForcePush: true}},
+		Push:          []PushPermission{{Refs: "refs/heads/agent/*", Create: true, ForcePush: true, Delete: true}},
 	}
 	frontend.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		forward := req.Clone(req.Context())
@@ -94,9 +95,13 @@ func TestSmartHTTPCloneAndPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	https := []string{"-c", "http.proxy=", "-c", "http.sslCAInfo=" + ca}
-	git(append(https, "clone", frontend.URL+"/"+repo, "clone")...)
+	git(append(https, "clone", "--depth=1", frontend.URL+"/"+repo, "clone")...)
 	if got := git("-C", "clone", "rev-parse", "HEAD"); got != main {
 		t.Fatalf("cloned HEAD = %s, want %s", got, main)
+	}
+
+	if got := git("-C", "clone", "rev-parse", "--is-shallow-repository"); got != "true" {
+		t.Fatalf("expected a shallow clone, got %s", got)
 	}
 
 	const agentRef = "refs/heads/agent/team/test"
@@ -129,5 +134,9 @@ func TestSmartHTTPCloneAndPush(t *testing.T) {
 	}
 	if got := git("-C", repo, "rev-parse", "refs/heads/main"); got != main {
 		t.Fatalf("mixed push advanced main to %s, want %s", got, main)
+	}
+	git(push(":" + agentRef)...)
+	if got := git("-C", repo, "for-each-ref", "--format=%(refname)", agentRef); got != "" {
+		t.Fatalf("deleted ref still exists: %s", got)
 	}
 }
