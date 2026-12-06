@@ -152,7 +152,9 @@ private def structuralSparseHole (input : Json) : Except String Json := do
   return match
       CoreJS.LinkedInput.decodeStructuralSingleton source {} files plan [] with
     | .error refusal =>
-      Json.mkObj [("reason", toJson refusal.reason), ("reason_code", toJson refusal.reasonCode)]
+      Json.mkObj [
+        ("reason", toJson refusal.reason),
+        ("reason_code", toJson (refusal.reasonCode.map CoreJS.LinkedBehavior.StructuralRefusalCode.label))]
     | .ok _ => Json.mkObj [("accepted", toJson true)]
 
 private def constructorContexts (input : Json) : Except String Json := do

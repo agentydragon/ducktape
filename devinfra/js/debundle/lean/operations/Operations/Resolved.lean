@@ -299,32 +299,6 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
             lists := lists.insert k derived
           for (k, list) in redeclared do lists := lists.insert k list
 
-/-- Where the owner of a unit left in its chunk stands when a check finds a
-back edge to it. -/
-inductive Standing where
-  /-- No owner claims the unit: a spec gap. -/
-  | unclaimed
-  /-- Left in the chunk by `--exclude`. -/
-  | excluded (owner : String)
-  /-- The owner's own move was refused earlier, so this refusal cascades from it. -/
-  | refused (owner reason : String)
-  /-- The owner's move is in the checked layout. -/
-  | owned (owner : String)
-
-def Standing.status : Standing → String
-  | .unclaimed => "unclaimed"
-  | .excluded _ => "excluded"
-  | .refused .. => "refused"
-  | .owned _ => "owned"
-
-def Standing.describe : Standing → String
-  | .unclaimed => "unclaimed"
-  | .excluded owner => s!"owned by {owner}, excluded"
-  | .refused owner reason =>
-    let reason := if reason.length ≤ 160 then reason else (reason.take 160).toString ++ "…"
-    s!"owned by {owner}, whose move was refused: {reason}"
-  | .owned owner => s!"owned by {owner}"
-
 /-- What the operation log has done with owners that did not move: `(chunk ID, owner)`
 pairs, with the refusal reason for `refused`. -/
 structure Progress where
@@ -336,7 +310,7 @@ ownership: for each reading module, its owner, the binding's readable name,
 the declaring unit and where its owner stands. Returns the structured form
 and a sentence per reading owner. Diagnostics only: nothing here is checked. -/
 def explain (chunks : List (String × String × Placement)) (moves : List Move) (progress : Progress)
-    (edges : List BackEdge) : Except String (List Json × List String) := do
+    (edges : List BackEdge) : Except String (List DependencyRow × List String) := do
   let mut rows := #[]
   let mut sentences : Array (String × Array String) := #[]
   for edge in edges do
@@ -360,20 +334,16 @@ def explain (chunks : List (String × String × Placement)) (moves : List Move) 
       sentences := match sentences.findIdx? (·.1 == label) with
         | some i => sentences.modify i fun (l, xs) => (l, xs.push sentence)
         | none => sentences.push (label, #[sentence])
-      let owner : Standing → Option String
-        | .unclaimed => none
-        | .excluded o | .refused o _ | .owned o => some o
-      rows := rows.push <| Json.mkObj <|
-        [("readerModule", .str reader)] ++
-        (move.map fun m => [("readerChunk", .str m.chunk), ("readerOwner", .str m.owner)]).getD [] ++
-        [("readerUnits", Lean.toJson readers), ("binding", .str edge.binding)] ++
-        (readable.map fun r => [("readable", .str r)]).getD [] ++
-        [("chunk", .str chunk), ("module", .str edge.module), ("declaringUnit", Lean.toJson declaring),
-         ("status", .str standing.status)] ++
-        ((owner standing).map fun o => [("owner", .str o)]).getD [] ++
-        (match standing with
-          | .refused _ reason => [("ownerRefusal", .str reason)]
-          | _ => [])
+      rows := rows.push {
+        readerModule := reader,
+        readerOwner := move.map fun m => { chunk := m.chunk, owner := m.owner },
+        readerUnits := readers,
+        binding := edge.binding,
+        readable,
+        chunk,
+        module := edge.module,
+        declaringUnit := declaring,
+        standing }
   return (rows.toList, sentences.toList.map fun (label, xs) =>
     s!"{label} reads {xs.size} binding(s) left in its chunk: {"; ".intercalate xs.toList}")
 
