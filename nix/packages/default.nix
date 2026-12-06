@@ -76,8 +76,7 @@ let
         # The upstream xdist test intermittently fails with strict XPASS.
         syrupy = pyprev.syrupy.overridePythonAttrs { doCheck = false; };
 
-        # The upstream linkcheck test races under build load. Sphinx 9.1.0 also fails its
-        # C++ template AST test reproducibly on Python 3.14.
+        # The upstream linkcheck test races under build load.
         sphinx = pyprev.sphinx.overridePythonAttrs { doCheck = false; };
         # The upstream strict-rekey assertion races the client/server exchange.
         paramiko = pyprev.paramiko.overridePythonAttrs { doCheck = false; };
