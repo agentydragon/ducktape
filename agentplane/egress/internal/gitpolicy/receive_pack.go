@@ -20,6 +20,7 @@ type PushPermission struct {
 	Refs        string
 	Create      bool
 	FastForward bool
+	ForcePush   bool // Allows any update to an existing branch, but not deletion.
 }
 
 // ConfirmFastForward verifies that an update cannot be applied as a non-fast-forward.
@@ -84,17 +85,22 @@ func AuthorizeReceivePack(ctx context.Context, body io.Reader, permissions []Pus
 			return nil, errors.New("ref deletion is not allowed")
 		}
 		create := zeroOID(oldID)
-		allowed := false
+		allowed, unrestricted := false, false
 		for _, permission := range permissions {
-			if MatchBranch(permission.Refs, ref) && ((create && permission.Create) || (!create && permission.FastForward)) {
-				allowed = true
-				break
+			if !MatchBranch(permission.Refs, ref) {
+				continue
+			}
+			if create {
+				allowed = allowed || permission.Create
+			} else {
+				allowed = allowed || permission.FastForward || permission.ForcePush
+				unrestricted = unrestricted || permission.ForcePush
 			}
 		}
 		if !allowed {
 			return nil, errors.New("ref operation is not allowed")
 		}
-		if !create {
+		if !create && !unrestricted {
 			updates = append(updates, update{ref, oldID, newID})
 		}
 	}

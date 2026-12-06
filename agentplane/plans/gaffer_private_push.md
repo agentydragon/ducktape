@@ -156,7 +156,7 @@ spec:
         fetch: true
         push:
           - refs: "refs/heads/agent/*"
-            operations: [create, fastForward]
+            operations: [create, forcePush]
       - type: githubApi
         repository: agentydragon/gaffer-private
         credentialRef: gaffer-private-bot
@@ -186,7 +186,8 @@ The pilot supports only the `pullRequests` section of `githubApi`. Future versio
 separate sections for features such as issues or stacks, with explicit permissions for each.
 Reject unsupported sections and operations in policy configuration. Omitted permissions do
 not grant API access. The reader references a separate read-only credential. The
-contributor set grants no force-push, branch deletion, tag writes, or merges. Keep merge
+contributor set allows force pushes to matching agent branches and grants no branch deletion, tag
+writes, or merges. Keep merge
 authorization separate pending the [merge policy decision](#main-branch-merge-policy).
 
 ### Upstream URLs
@@ -212,9 +213,9 @@ behavior.
   `/`. Thus `refs/heads/agent/*` matches both `agent/fix` and `agent/finance/fix`. Do not accept
   the full `[+]<src>:<dst>` grammar in policy. Parse every ref command in `git-receive-pack` and
   reject the whole push before forwarding if any command is disallowed. Old and new object IDs
-  distinguish creates and deletes; enforcing `fastForward` requires checking ancestry or relying
-  on a verified GitHub rule that blocks non-fast-forward updates for the App. The client's `+`
-  isn't sent to the server.
+  distinguish creates and deletes. `forcePush` allows any update to an existing matching branch.
+  A `fastForward`-only rule requires checking ancestry or relying on a verified upstream rule
+  that blocks non-fast-forward updates. The client's `+` isn't sent to the server.
 - **PR creation:** Validate that the head belongs to the configured repo and matches `headRefs`
   using the same ref pattern syntax. The base can be any branch in that repo, including `main` or
   another agent branch for a stacked PR. There is no base allowlist in the pilot. Opening or
@@ -390,7 +391,8 @@ as needed so a bypass of the update restriction does not accidentally bypass unr
    clients and refusal cases with a disposable repo before binding the production credential.
 3. **Rulesets:** Configure independent branch and tag safeguards where they fit the merge policy.
    Verify the App can't bypass them, and test both shallow and nested agent branches; GitHub's
-   ruleset patterns need not use Git's refspec semantics. Inventory Flux and other trusted writers
+   ruleset patterns need not use Git's refspec semantics. Allow force pushes on pilot agent branches.
+   Inventory Flux and other trusted writers
    before changing protection on `main`.
 4. **Before binding:** Review workflow triggers, scripts, token permissions, and secret access.
    Agent pushes can trigger workflows that run agent-controlled code with credentials. Verify
@@ -406,7 +408,8 @@ as needed so a bypass of the update restriction does not accidentally bypass unr
 - TODO: Consider whether the PR author selector should accept a GitHub username or another
   explicit principal instead of or in addition to `credentialPrincipal`. Preserve numeric account
   ID comparison at enforcement time.
-- How to enforce fast-forward-only pushes: GitHub rulesets, proxy ancestry checks, or both.
+- If a future grant needs fast-forward-only pushes, decide between upstream rulesets and proxy
+  ancestry checks.
 - Which `main` merge policy to use and which trusted automation needs write access.
 - Which CI credentials and effects to allow when workflows run agent branch code.
 
@@ -414,9 +417,9 @@ as needed so a bypass of the update restriction does not accidentally bypass unr
 
 From a bound Sandbox, verify end to end:
 
-- Clone and fetch the private repo, create and fast-forward both shallow and nested `agent/`
-  branches, and open PRs to `main` and to another agent branch. GitHub attributes PRs to the App.
-- Reject direct pushes outside `agent/`, tag writes, force-pushes, branch deletions, and changes
+- Clone and fetch the private repo, create and rewrite both shallow and nested `agent/` branches,
+  and open PRs to `main` and to another agent branch. GitHub attributes PRs to the App.
+- Reject direct pushes outside `agent/`, tag writes, branch deletions, and changes
   touching `.github/workflows/`. A mixed allowed/disallowed push changes no refs.
 - Edit and close App-authored PRs; reject the same operations on operator-authored PRs.
 - Refuse merges, alternate REST/GraphQL writes, and writes to other repos with the pilot credential.

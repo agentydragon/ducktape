@@ -14,6 +14,9 @@ go_library(
 
 go_test(
     name = "gitpolicy_test",
-    srcs = ["gitpolicy_test.go"],
+    srcs = [
+        "gitpolicy_test.go",
+        "smart_http_e2e_test.go",
+    ],
     embed = [":gitpolicy"],
 )
