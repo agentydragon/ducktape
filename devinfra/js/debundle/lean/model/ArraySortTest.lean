@@ -27,7 +27,7 @@ private def unsupportedComparator : Expr :=
   .func (.mk (.fixed "compare") .arrow false ["left", "right"] [.ret (.num 0)])
 
 private def arrayExpr (values : List String) : Expr :=
-  .arr (values.map fun value => .obj [.init (.str "rank") (.str value)])
+  .arr (values.map fun value => .obj [.init (.str "rank") (.str (JSString.text value))])
 
 private def sortScenario (keys : List (List Nat)) (order : List Nat) (values : List String)
     (compare : Expr) (hole : Bool) : M (sortWorld keys order) (List String) := do
