@@ -164,6 +164,7 @@ async def smoke(
                 """(replay => {
                 if (globalThis !== globalThis.top) return;
                 const rows = globalThis.__debundleStartupRegistrations = [];
+                const calls = globalThis.__debundleStartupCalls = [];
                 const random = [];
                 const now = [];
                 const api = navigator.clipboard;
@@ -181,6 +182,7 @@ async def smoke(
                 const getContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
                 Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {...getContext, value: function(...args) {
                     const result = Reflect.apply(getContext.value, this, args);
+                    calls.push('getContext');
                     contexts.push({canvas: canvases.indexOf(this), kind: args[0], filter: !!result && 'filter' in result});
                     return result;
                 }});
@@ -210,6 +212,7 @@ async def smoke(
                         if (recording) microtasks.delivered++;
                         return apply(callback, this, args);
                     }]);
+                    calls.push('queueMicrotask');
                     microtasks.queued++;
                     return result;
                 }});
@@ -221,6 +224,7 @@ async def smoke(
                         throw new Error('Date.now exhausted the startup input');
                     }
                     const value = replay ? replay.now[now.length] : apply(nowDescriptor.value, this, arguments);
+                    calls.push('Date.now');
                     now.push(value);
                     return value;
                 }});
@@ -240,6 +244,7 @@ async def smoke(
                         const channel = Reflect.construct(target, args, newTarget);
                         if (recording) {
                             knownChannels.add(channel);
+                            calls.push('MessageChannel');
                             channelTrace.created++;
                         }
                         return channel;
@@ -249,6 +254,7 @@ async def smoke(
                         const port = apply(descriptor.get, this, []);
                         if (recording && knownChannels.has(this)) {
                             knownPorts.add(port);
+                            calls.push(key);
                             channelTrace.portReads.push(key);
                         }
                         return port;
@@ -257,6 +263,7 @@ async def smoke(
                 Object.defineProperty(portPrototype, 'onmessage', {...handlerDescriptor, set(handler) {
                     apply(handlerDescriptor.set, this, arguments);
                     if (recording && knownPorts.has(this)) {
+                        calls.push('onmessage');
                         channelTrace.handlers.push(typeof handler);
                         if (!startedPorts.has(this)) {
                             startedPorts.add(this);
@@ -265,7 +272,10 @@ async def smoke(
                     }
                 }});
                 Object.defineProperty(portPrototype, 'postMessage', {...postDescriptor, value: function() {
-                    if (recording && knownPorts.has(this)) channelTrace.posts++;
+                    if (recording && knownPorts.has(this)) {
+                        calls.push('postMessage');
+                        channelTrace.posts++;
+                    }
                     return apply(postDescriptor.value, this, arguments);
                 }});
                 let overran = false;
@@ -277,6 +287,7 @@ async def smoke(
                     }
                     const value = replayValues ? replayValues[random.length] : apply(nativeRandom, this, arguments);
                     bytes.setFloat64(0, value);
+                    calls.push('Math.random');
                     random.push({bits: bytes.getBigUint64(0).toString(16).padStart(16, '0'),
                         radix36: apply(numberToString, value, [36])});
                     return value;
@@ -331,6 +342,7 @@ async def smoke(
                         // accessors or proxies, and reading them here would add effects.
                         const option = arguments.length < 3 ? 'omitted' : options === undefined ? 'undefined' :
                             options === null ? 'null' : typeof options === 'boolean' ? options : typeof options;
+                        calls.push('addEventListener');
                         rows.push({target, type: typeof type === 'string' ? type : '<non-string>',
                             listenerKind: typeof listener, option});
                     }
@@ -365,6 +377,7 @@ async def smoke(
         await expect(page.locator(".App-toolbar")).to_be_visible()
         startup = await page.evaluate(
             """async () => ({
+                calls: globalThis.__debundleStartupCalls ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 deployment: globalThis.__debundleStartupDeployment ?? null,
                 microtasks: globalThis.__debundleStartupMicrotasks ?? null,
@@ -666,6 +679,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             || Set.prototype.constructor !== Set || typeof Object.getOwnPropertyDescriptor(Set.prototype, "add").value !== "function"
             || new Set(["a", "a"]).size !== 1
             || Array.prototype.constructor !== Array || Array[Symbol.species] !== Array
+            || typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ !== "undefined"
             || typeof setImmediate !== "undefined" || typeof MessageChannel !== "function"
             || typeof setTimeout !== "function" || typeof clearTimeout !== "function"
             || typeof performance !== "object" || typeof performance.now !== "function"
@@ -708,6 +722,7 @@ async def test_operations_split_editor(
             "handlers": ["function"],
             "posts": 0,
         }
+        assert original_startup["microtasks"] == {"queued": 1, "delivered": 0}
         assert original_startup["rootChildrenAtReturn"] == 0
         assert original_startup["rootChildrenAfterReady"] > 0
         deployment: BrowserDeployment = original_startup["deployment"]
