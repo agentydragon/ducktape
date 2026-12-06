@@ -1,4 +1,4 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "storagecodec",
@@ -15,4 +15,10 @@ go_library(
         "//agentplane/notification_service/model",
         "//agentplane/proto:identity_go_proto",
     ],
+)
+
+go_test(
+    name = "unit_test",
+    srcs = ["json_test.go"],
+    embed = [":storagecodec"],
 )
