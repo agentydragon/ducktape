@@ -1,4 +1,4 @@
-import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.ThrowEquivalent
 
 open CoreJS CoreJS.LinkedBehavior
 
@@ -52,5 +52,23 @@ theorem traceProgram_normal {p w display fuel count final} (link : CheckedLink p
     runProgram w display fuel p = .ok () final := by
   rw [run_after_link fuel link]
   exact (traceUnits_normal h).2
+
+/-- A completed baseline trace supplies the termination premise for the Operations
+certificate, including at up-to-stop strength. Its certified candidate reaches the
+same full normal state and cannot stop unknown at any evaluator bound. -/
+theorem certified_normal_of_trace {worlds : World → Prop} {strength : Strength}
+    {baseline candidate w display fuel count final}
+    (accepted : strength.Holds worlds baseline candidate) (hw : worlds w)
+    (link : CheckedLink baseline w display)
+    (trace : traceUnits fuel 0 (unitsOf link.linked) link.ready = .normal count final) :
+    Ends w display candidate (.ok () final) ∧
+      ∀ n why s, runProgram w display n candidate ≠ .unknown why s := by
+  have hn : Ends w display baseline (.ok () final) :=
+    ⟨fuel, traceProgram_normal link trace, by intro h; cases h⟩
+  have hc := (accepted.preserves.1 w hw display final).mp hn
+  refine ⟨hc, ?_⟩
+  intro n why s stopped
+  have hu : Ends w display candidate (.unknown why s) := ⟨n, stopped, by intro h; cases h⟩
+  cases hc.unique hu
 
 end EditorInit

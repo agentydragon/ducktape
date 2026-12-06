@@ -593,7 +593,7 @@ lean_library(
 lean_library(
     name = "editor_init_trace",
     srcs = ["EditorInit/Trace.lean"],
-    deps = ["//devinfra/js/debundle/lean:corejs_linked_behavior"],
+    deps = ["//devinfra/js/debundle/lean:corejs_throw_equivalent"],
 )
 
 lean_library(

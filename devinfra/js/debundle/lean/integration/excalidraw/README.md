@@ -333,6 +333,8 @@ Startup constructs the editor’s bidi expression from two BMP range classes. Co
 
 An unsupported request, exhausted evaluation budget, throw, or violated promise fails the normal-completion gate. The reports give the module and ordinal of the first failing unit. With the primitive-array Set constructor, both runs reached the editor’s bidirectional-text expression. The original evaluated 689 units, including 141 moved declarations and 12 complete groups. The emitted graph evaluated 752 units, including 204 moved declarations and 21 complete groups.
 
+For the certified pair of CoreJS programs, `certified_normal_of_trace` combines a normal baseline trace with the Operations proof. Under its host promises, the certified candidate reaches the same full final state and cannot exit `unknown` at any evaluator bound. The loader must identify the baseline and candidate with the programs in that certificate to apply the theorem to a pair of files.
+
 The CLI’s accepted placement still carries its general up-to-stop guarantee. The concrete deployment regression separately requires two normal runs and compares their recorded effects with Chromium. Neither a successful CLI acceptance nor a matching pair of early stops satisfies this regression.
 
 ```sh
