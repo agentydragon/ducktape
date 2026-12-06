@@ -1,8 +1,36 @@
 # Setup-time initializers that "may throw ahead"
 
-Goal: move common setup-time initializers that the operations CLI refuses with `unit N may throw ahead of units it follows in the source`. Owner-approved design and estimate; nothing here is implemented. Host promises below still need owner approval one by one.
+Goal: move common setup-time initializers that the operations CLI refuses with `unit N may throw ahead of units it follows in the source`. Owner-approved design; partly implemented (Status). Parked 2026-12-05.
 
 Paths relative to `devinfra/js/debundle/lean/`.
+
+## Status (parked 2026-12-05)
+
+**Landed:**
+
+| Item                                                                                          | PR     | Effect                                                                        |
+| --------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------- |
+| A: pre-filter derived from `checkMove`'s arms (`RunAhead.runsAhead`)                          | #22294 | no behaviour change                                                           |
+| D0: `Math` method reads (`var x = Math.min`) pure under `unreplaced-Math`                     | #22306 | no claimed Excalidraw owner blocked on it                                     |
+| `const x = <call \| member \| chain>` lowered concretely, not retained opaque                 | #22324 | Excalidraw unchanged (esbuild emits `var`); Tana slices: no attributable gain |
+| (1a): pivot checks take `List HostPromise`                                                    | #22326 | plumbing                                                                      |
+| D: `new WeakMap/Map/Set/WeakSet()` (no arguments) under `standard-globals`                    | #22343 | Excalidraw 24/211 → 25/238 owners/units; jotai vanilla accepted               |
+| (2) first layer: `Res.violated`, `World.sealed` write guard, verdict cause `promise-violated` | #22367 | no behaviour change (no world sealed yet)                                     |
+
+**Remaining, in order:**
+
+1. (2) second layer: declarable `unmodified-{Object,Function,Array}-prototype` promises plus bundle `unmodified-builtin-prototypes` (separate from `standard-globals`), each setting `World.sealed`; syntactic refusal of visible bundle writes to a built-in prototype while declared; fixtures (no promise; visible write). Known gap: a write replacing a host-valued prototype member (`Object.prototype.toString = 1`) ends `unknown` before the guard.
+2. C on (2): TS enum IIFEs, `new LocalClass()`, side-effect-free bundle calls, closed IIFEs, `var`-record field reads (Tana `infra/config/env` + 5 readers), `Object.defineProperty` alias read. Callee shape for later reuse by vendor summaries: inline `.func` or a cell holding a known closure.
+3. E on (2): `__publicField` fresh-key branch (`key in C`, then `C[k] = v`); `boundsCache` chain (getElementBounds, scroll, collision, sizeHelpers, resizeElements, snapping, linearElementEditor).
+4. D2 (approved): `new Set/Map([…])`, needs array-iteration and `add`/`set` facts under `standard-globals`.
+5. H (approved): `String.prototype` purity (`toLocaleUpperCase`, `DUMMY_TEXT`) under `standard-globals`; `navigator`/`devicePixelRatio` in a separate browser-host bundle. `Symbol.for` landed separately (`unreplaced-Symbol`).
+
+**Blocked on owner decisions:**
+
+- F (cached `__toESM`, Card/PickerHeading/HotkeyLabel/ExcalidrawLogo and every React component owner) and G (React factories): not approved. Proving them from bundle code instead of promising: G ~1,500–2,500 lines on top of B and C (needs a fact table on React's exports object); F needs `unreplaced-Object` (now in `standard-globals`) plus the same facts, ~2,000–3,000 lines on top of B.
+- B (pinned esbuild runtime exports): deferred; unblocks 1 owner (es6-promise-pool). Kept as infrastructure for G; `vendor-proofs-design`'s "lowered stand-in exports" would subsume it.
+- `utils` / `scene/Scene`: blocked by a first call of a vendor require thunk (`ns=ra(i1())`, `is=ra(t1())`), which reorders the vendor body if moved. Lazy back edges into the chunk are refused (§ No back edges); needs an owner policy decision or a small owner at `ns`'s position.
+- Not planned: `new Random(Date.now())`, `Y(...)` registrations (shared-array order), DOM construction.
 
 ## Where it stops
 
@@ -113,10 +141,6 @@ theorem closedCall_total (h : e.closedCall) : ∃ bound, ∀ w n env s, bound �
 
 Plug into `localPivotOk`/`completionChecked` (enum reads its own `var`: `varPivot` path). Fuel: per-unit fuel is unchanged by moves (`runUnits` gives each unit the same `n`); below `bound` the result is `.fuel` in both orders. Size: ~400 lines, 4 files. Excalidraw editor: `Dn` (`charWidth`), `O8`, enum `H8`, memoizers `DM`, `K_`; `nn` (`self`/`top`) and main `hw` (React version) read the host and stay out.
 
-### D0. Intrinsic member identities (proof-internal on approved premises)
-
-With `unreplaced-Math` (flat model, #22248/#22270), `Math.min` reads `.host "Math.min"` (`hostNamespaces`). Add `StableIntrinsic`-style descriptors for member identities so `pureInitializer?` covers `Hi=Math.min` and `{min:oi,PI:Y5}=Math`. ~120 lines, 2 files. Same for `Object.prototype.toString` once `unreplaced-Object` is approved (needed by F anyway).
-
 ### D2. Intrinsic collections with an array-literal argument (host promises)
 
 No-argument `new X()` runs ahead under `standard-globals` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicCollection.lean`](../../../EsmSplit/CoreJS/IntrinsicCollection.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.
@@ -153,27 +177,9 @@ Size: ~1,500 lines, ~10 files. Biggest unblock, highest cost; components also ne
 - G `react-pure-factories`: `createContext`, `forwardRef`, `memo`, `jsx`, `jsxs` return fresh objects, read arguments only, never throw. Through the namespace getters, so after F. World-talk summary premise, a new premise kind (today's premises are `StableRead`s); ~400 lines.
 - H: `stable-navigator` (`navigator.platform`, `.userAgent`, `"clipboard" in navigator`), `stable-devicePixelRatio`, `pure-string-methods` (world `String.prototype` steps are total and stateless on string receivers; `toLocaleUpperCase` joins `worldMethodNames`), `unreplaced-Symbol` + registered-symbol model (`Symbol.for`). `HostRef.property` reads fit the existing `StableRead` premise shape. `/re/.test(s)` (`isAndroid`) also needs `RegExp.prototype.test` on literals: model or promise. ~150 lines per promise, `Symbol.for` ~300.
 
-## Order
+## Pre-filter
 
-Biggest unblock per cost first; parallel unless a dependency is named.
-
-1. **A. Derive the pre-filter** from the proof's dispatch predicates (see below). ~80 lines, 2 files, no behavior change. Lands first so B–H each extend one predicate.
-2. **B.** Pinned runtime exports + `__commonJS` creation → `utils` (+ readers), `Scene`.
-3. **C.** Closed IIFEs/enums/local constructors → `charWidth`; Tana enum, `new Pge()`. Add `var`-record projection (Tana `infra/config/env` + 5 readers) alongside.
-4. **D0**, then **D** (owner approval) → jotai store, collections.
-5. **E** (after B) → getElementBounds cascade (~7 owners).
-6. **H** (owner approval per promise) → transformHandles, resizeTest, appState, constants, textMeasurements, textWrapping.
-7. **F**, then **G** (owner approval) → React component owners.
-
-Out of scope: first-call `__toESM` sites, `Y(...)` registrations (shared-array order), `Date.now`, DOM construction.
-
-## Keep the pre-filter?
-
-Recommendation: keep it, derived. It saves ~10% per refused move on `main.js` and gives a clearer refusal than `not a local allocating declaration`. It made 0 false refusals on 77 firings. It can lag (refuse what the proof accepts) or lead (admit more and pay for a proof refusal); each of #22059–#22115 had to edit it by hand.
-
-- `Stmt.runAheadShape (intrinsics) : Stmt → Bool` in `LinkedPivotCheck.lean`: disjunction of the predicates `checkMove` dispatches on (`quietAhead`, `allocs`, `pureDecl`, projection shapes, and each new arm from B–H).
-- `throwingAdvance?` calls it; `checkMove` uses the same predicate to choose its arm. Soundness stays with the proof.
-- Coordinate with `lean-perf` (same files).
+Kept and derived (A, #22294): `throwingAdvance?` asks `RunAhead.runsAhead`, built from `checkMove`'s arms. 0 false refusals in 77 firings on Excalidraw; ~10% faster per refused move on `main.js`. A new `checkMove` arm needs no filter edit.
 
 ## Risks
 
