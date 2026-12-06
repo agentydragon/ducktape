@@ -69,6 +69,7 @@ class CoreJSRun(TypedDict):
     imports: list[str]
     randomConsumed: int
     nowConsumed: int
+    queuedMicrotasks: int
     messageChannels: dict[str, int]
 
 
@@ -199,6 +200,17 @@ async def smoke(
                     return bytes.getFloat64(0);
                 });
                 let recording = true;
+                const microtasks = {queued: 0, delivered: 0};
+                const queue = Object.getOwnPropertyDescriptor(globalThis, 'queueMicrotask');
+                Object.defineProperty(globalThis, 'queueMicrotask', {...queue, value: function(callback) {
+                    if (!recording || typeof callback !== 'function') return apply(queue.value, this, arguments);
+                    const result = apply(queue.value, this, [function(...args) {
+                        if (recording) microtasks.delivered++;
+                        return apply(callback, this, args);
+                    }]);
+                    microtasks.queued++;
+                    return result;
+                }});
                 const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
                 Object.defineProperty(Date, 'now', {...nowDescriptor, value: function() {
                     if (!recording) return apply(nowDescriptor.value, this, arguments);
@@ -270,6 +282,8 @@ async def smoke(
                 Object.defineProperty(Math, 'random', {...randomDescriptor, value: observedRandom});
                 globalThis.__stopDebundleStartupTrace = () => {
                     recording = false;
+                    Object.defineProperty(globalThis, 'queueMicrotask', queue);
+                    globalThis.__debundleStartupMicrotasks = microtasks;
                     if (Object.getOwnPropertyDescriptor(Math, 'random')?.value !== observedRandom) {
                         throw new Error('The startup graph replaced Math.random');
                     }
@@ -351,6 +365,7 @@ async def smoke(
             """async () => ({
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 deployment: globalThis.__debundleStartupDeployment ?? null,
+                microtasks: globalThis.__debundleStartupMicrotasks ?? null,
                 messageChannels: globalThis.__debundleStartupChannels ?? null,
                 reactRoot: globalThis.__debundleStartupReactRoot ?? null,
                 contexts: globalThis.__debundleStartupContexts ?? null,
@@ -590,6 +605,7 @@ def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: obje
         == startup["reactRoot"]
         == dict.fromkeys(("containerObject", "rootListening", "documentListening"), True)
     )
+    assert startup["microtasks"] == {"queued": model["queuedMicrotasks"], "delivered": 0}
     assert model["imageSources"] == startup["imageSources"]
     assert model["nowConsumed"] == len(startup["deployment"]["now"])
     assert model["randomConsumed"] == len(startup["deployment"]["random"])

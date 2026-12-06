@@ -633,6 +633,18 @@ const extrema = run(
 assertNormalObservations(extrema, ["numeric extrema"]);
 assert.equal(runModel("coercing-max", "Math.max({valueOf(){ return 1; }});").modeled.end, "unknown");
 
+const queued = run(
+  "queue-microtask",
+  `
+  const callback = () => {};
+  if (typeof queueMicrotask === "function" && queueMicrotask(callback) === undefined) {
+    queueMicrotask(callback);
+    window.addEventListener("two queued", () => {});
+  }`
+);
+assertNormalObservations(queued, ["two queued"]);
+assert.equal(queued.modeled.queuedMicrotasks, 2);
+
 const intrinsicEquality = run(
   "react-intrinsic-equality",
   `

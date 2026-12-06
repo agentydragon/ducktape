@@ -33,7 +33,7 @@ def pageBinding : String → Option String
   | "RegExp" => some "intrinsic.RegExp"
   | "Error" => some "%Error%"
   | "DOMException" => some "%DOMException%"
-  | name => if ["String", "Number", "Proxy", "reportError", "parseInt", "encodeURIComponent", "setTimeout", "clearTimeout", "MessageChannel"].contains name ||
+  | name => if ["String", "Number", "Proxy", "reportError", "parseInt", "encodeURIComponent", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel"].contains name ||
       (TypedArrays.Kind.ofName? name).isSome then some name
     else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
 
@@ -65,7 +65,7 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
     | .property "root" "ownerDocument" => return .identity "document"
     | .binding n => return .identity (← pageBinding n)
     | .property owner key =>
-      if owner == "window" && ["window","self","globalThis","document","location","navigator","Object"].contains key then
+      if owner == "window" && ["window","self","globalThis","document","location","navigator","Object","queueMicrotask"].contains key then
         return .identity (← pageBinding key)
       if ["window","root","document"].contains owner && ["addEventListener","removeEventListener"].contains key then
         return .identity s!"EventTarget.prototype.{key}"
@@ -108,6 +108,7 @@ structure Enumeration where
   collected : List WVal := []
 
 inductive Continuation where
+  | enqueueMicrotask (handle : Nat)
   | listenerKind (receiver : WVal) (args : List WVal)
   | optionKind (receiver : WVal) (args : List WVal) (kind : String)
   | enumerateKeys (e : Enumeration)
@@ -137,6 +138,7 @@ structure PageState where
   dom : Dom.State := {}
   memory : TypedArrays.Memory := { littleEndian := true }
   channels : Channels.State := {}
+  microtasks : Array Nat := #[]
   randomConsumed : Nat := 0
   nowConsumed : Nat := 0
   imports : Array String := #[]
@@ -303,7 +305,7 @@ def page (origin : String) (deployment : Deployment) : World where
     if ["window","self","globalThis","document","navigator","performance"].contains n then some (.ret (.str "object"), s)
     else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global", "setImmediate"].contains n then
       some (.ret (.str "undefined"), s)
-    else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "MessageChannel", "Error", "DOMException"].contains n ||
+    else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel", "Error", "DOMException"].contains n ||
         (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
     else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
   hostObject := fun name =>
@@ -312,7 +314,7 @@ def page (origin : String) (deployment : Deployment) : World where
       some { identity := name }
     else (Channels.identity? name).orElse fun _ => Dom.hostObject name
   hostTypeof := fun n =>
-    if n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "MessageChannel",
+    if n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
         "Performance.prototype.now", "intrinsic.Object.is", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
         "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
@@ -331,6 +333,9 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "MessageChannel" (.host "MessageChannel") [] true =>
       let (request, channels) := Channels.create s.channels
       (request, {s with channels})
+    | .host "queueMicrotask" (.prim .undef) [.handle handle] false
+    | .host "queueMicrotask" (.host "window") [.handle handle] false =>
+      (.prim .valueTypeof [.handle handle], {s with pending := .enqueueMicrotask handle :: s.pending})
     | .host "Math.max" _ args false => (mathExtremum true args, s)
     | .host "Math.min" _ args false => (mathExtremum false args, s)
     | .host "intrinsic.Object.is" _ args false =>
@@ -400,6 +405,12 @@ def page (origin : String) (deployment : Deployment) : World where
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
       match s.pending with
+      | .enqueueMicrotask handle :: rest =>
+        let callable := match v with
+          | .prim (.str kind) => kind == "function"
+          | _ => false
+        if callable then (.done (.prim .undef), {s with microtasks := s.microtasks.push handle, pending := rest})
+        else (.unknown "queueMicrotask needs a callable", {s with pending := rest})
       | .listenerKind self args :: rest =>
         match v with
         | .prim (.str name) =>

@@ -57,6 +57,7 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
       ("containerObject", Lean.toJson (s.world.state.dom.rootContainer.any fun (_, callable) => !callable)),
       ("rootListening", Lean.toJson (s.world.state.dom.rootListening == some (.bool true))),
       ("documentListening", Lean.toJson (s.world.state.dom.documentListening == some (.bool true)))]),
+    ("queuedMicrotasks", Lean.toJson s.world.state.microtasks.size),
     ("canvas2d", Lean.toJson s.world.state.dom.contexts),
     ("imageSources", Lean.toJson s.world.state.dom.images),
     ("imports", Lean.toJson s.world.state.imports),
