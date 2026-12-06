@@ -1625,6 +1625,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_message_channels",
+    srcs = ["EsmSplit/CoreJS/MessageChannels.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_set_methods",
     srcs = ["EsmSplit/CoreJS/SetMethods.lean"],
     deps = [":corejs_value"],

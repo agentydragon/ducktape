@@ -141,6 +141,15 @@ executable_test(
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
+executable_test(
+    name = "message_channels_test",
+    src = "MessageChannelsTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_message_channels",
+    ],
+)
+
 test_runner(
     name = "primitive_set_test_runner",
     src = "PrimitiveSetTest.lean",
