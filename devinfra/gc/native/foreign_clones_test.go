@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,21 +12,6 @@ import (
 	"testing"
 	"time"
 )
-
-func fixtureClone(t *testing.T, source, remote string) string {
-	t.Helper()
-	clone := filepath.Join(canonicalTemp(t), "clone")
-	fixtureCloneAt(t, source, remote, clone)
-	return clone
-}
-
-func fixtureCloneAt(t *testing.T, source, remote, clone string) {
-	t.Helper()
-	fixtureGit(t, source, "clone", "--no-local", "--", source, clone)
-	fixtureGit(t, clone, "remote", "set-url", "origin", remote)
-	fixtureGit(t, clone, "config", "user.name", "workspace-gc Test")
-	fixtureGit(t, clone, "config", "user.email", "workspace-gc-test@example.invalid")
-}
 
 func fixtureCloneDiscovery(t *testing.T, source, clone string) ([]foreignClone, error) {
 	t.Helper()
@@ -48,28 +31,16 @@ func fixtureCloneDiscovery(t *testing.T, source, clone string) ([]foreignClone, 
 
 func installRemoteLookupWrapper(t *testing.T, clone, mode string) {
 	t.Helper()
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	wrapper := filepath.Join(dir, "git")
-	writeFixture(t, wrapper, []byte(`#!/bin/sh
+	installGitWrapper(t, t.TempDir(), `
 if [ "$1" = "-C" ] && [ "$2" = "$GC_REMOTE_LOOKUP_PATH" ] && [ "$3" = "remote" ] && [ "$4" = "get-url" ]; then
   case "$GC_REMOTE_LOOKUP_MODE" in
     failed) exit 1 ;;
     malformed) printf 'https://\n'; exit 0 ;;
   esac
 fi
-exec "$GC_REAL_GIT" "$@"
-`))
-	if err := os.Chmod(wrapper, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GC_REAL_GIT", git)
+`)
 	t.Setenv("GC_REMOTE_LOOKUP_PATH", clone)
 	t.Setenv("GC_REMOTE_LOOKUP_MODE", mode)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func TestForeignCloneDiscoveryUsesEffectiveFetchURLs(t *testing.T) {
@@ -170,8 +141,6 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 	run := func(args ...string) (string, string) {
 		t.Helper()
 		plan := newCacheFixture(t)
-		t.Setenv("HOME", plan.outputRoot)
-		t.Setenv("XDG_STATE_HOME", filepath.Join(plan.outputRoot, "state"))
 		for _, workspace := range []string{nestedWorkspace, dirty, unique, stashed, unrelated, outer, inner, source} {
 			createBase(t, plan.outputRoot, workspace)
 		}
@@ -180,18 +149,11 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 		safeBase := createBase(t, plan.outputRoot, nestedWorkspace)
 		cacheEntry := createCacheEntry(t, plan, 1)
 		linkCacheEntry(t, safeBase.path, "cache", cacheEntry)
-		var output bytes.Buffer
-		cmd := newCommand()
-		cmd.SetOut(&output)
-		cmd.SetErr(&output)
-		cmd.SetArgs(append(args, "--repo", source, "--no-prs", "--bazel-output-user-root", plan.outputRoot))
-		if err := cmd.ExecuteContext(t.Context()); err != nil {
-			t.Fatalf("workspace-gc %v: %v\n%s", args, err, &output)
+		output := runWorkspaceGC(t, t.Context(), plan.outputRoot, append(args, "--repo", source, "--no-prs", "--bazel-output-user-root", plan.outputRoot)...)
+		if !strings.Contains(output, "Foreign clones 5/5 inspected · 1 eligible · 2 kept · 2 review") {
+			t.Fatalf("unexpected clone report: %s", output)
 		}
-		if !strings.Contains(output.String(), "Foreign clones 5/5 inspected · 1 eligible · 2 kept · 2 review") {
-			t.Fatalf("unexpected clone report: %s", &output)
-		}
-		return output.String(), cacheEntry
+		return output, cacheEntry
 	}
 
 	output, _ := run("all", "--delete-foreign-clones")
@@ -240,19 +202,10 @@ func TestForeignCloneCleanupPreservesBrokenRef(t *testing.T) {
 	}
 
 	plan := newCacheFixture(t)
-	t.Setenv("HOME", plan.outputRoot)
-	t.Setenv("XDG_STATE_HOME", filepath.Join(plan.outputRoot, "state"))
 	createBase(t, plan.outputRoot, clone)
-	var output bytes.Buffer
-	cmd := newCommand()
-	cmd.SetOut(&output)
-	cmd.SetErr(&output)
-	cmd.SetArgs([]string{"all", "--repo", source, "--no-prs", "--all", "--prune", "--delete-foreign-clones", "--bazel-output-user-root", plan.outputRoot})
-	if err := cmd.ExecuteContext(t.Context()); err != nil {
-		t.Fatalf("workspace-gc: %v\n%s", err, &output)
-	}
-	if !strings.Contains(output.String(), "Foreign clones 1/1 inspected · 0 eligible · 0 kept · 1 review") {
-		t.Fatalf("broken ref was not classified for review: %s", &output)
+	output := runWorkspaceGC(t, t.Context(), plan.outputRoot, "all", "--repo", source, "--no-prs", "--all", "--prune", "--delete-foreign-clones", "--bazel-output-user-root", plan.outputRoot)
+	if !strings.Contains(output, "Foreign clones 1/1 inspected · 0 eligible · 0 kept · 1 review") {
+		t.Fatalf("broken ref was not classified for review: %s", output)
 	}
 	assertClonePath(t, clone, true)
 	fixtureGit(t, clone, "cat-file", "-e", tip+"^{commit}")
@@ -874,16 +827,9 @@ func TestForeignCloneResumesInterruptedEraseWithoutBazelBase(t *testing.T) {
 
 	run := func(flags ...string) {
 		t.Helper()
-		var output bytes.Buffer
-		cmd := newCommand()
-		cmd.SetOut(&output)
-		cmd.SetErr(&output)
-		cmd.SetArgs(append([]string{"--repo", source, "--no-prs", "--bazel-output-user-root", plan.outputRoot}, flags...))
-		if err := cmd.ExecuteContext(t.Context()); err != nil {
-			t.Fatalf("workspace-gc %v: %v\n%s", flags, err, &output)
-		}
-		if !strings.Contains(output.String(), "Foreign clones 1/1 inspected · 1 eligible") {
-			t.Fatalf("missing recovery in summary: %s", &output)
+		output := runWorkspaceGC(t, t.Context(), plan.outputRoot, append([]string{"--repo", source, "--no-prs", "--bazel-output-user-root", plan.outputRoot}, flags...)...)
+		if !strings.Contains(output, "Foreign clones 1/1 inspected · 1 eligible") {
+			t.Fatalf("missing recovery in summary: %s", output)
 		}
 	}
 	run("--prune")

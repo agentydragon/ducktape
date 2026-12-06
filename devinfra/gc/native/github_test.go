@@ -3,12 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -203,17 +199,12 @@ func TestLookupPullRequestsMarksOriginURLFailureUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrapperDir := t.TempDir()
-	wrapper := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"-C\" ]; then shift 2; fi\nif [ \"$1\" = \"remote\" ] && [ \"$2\" = \"get-url\" ]; then\n  echo 'simulated remote URL failure' >&2\n  exit 1\nfi\nexec %q -C %q \"$@\"\n", gitPath, path)
-	if err := os.WriteFile(filepath.Join(wrapperDir, "git"), []byte(wrapper), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	originalPath := os.Getenv("PATH")
-	t.Setenv("PATH", wrapperDir+string(os.PathListSeparator)+originalPath)
+	installGitWrapper(t, t.TempDir(), `
+if [ "$3" = "remote" ] && [ "$4" = "get-url" ]; then
+  echo 'simulated remote URL failure' >&2
+  exit 1
+fi
+`)
 	results := make(chan pullRequestBatch, 1)
 	lookupPullRequests(t.Context(), repo, []string{"refs/heads/feature"}, results)
 	var batch pullRequestBatch

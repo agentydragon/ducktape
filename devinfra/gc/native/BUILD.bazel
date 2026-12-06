@@ -55,6 +55,7 @@ go_test(
     name = "native_test",
     srcs = [
         "bazel_bases_test.go",
+        "fixtures_test.go",
         "foreign_clones_test.go",
         "git_test.go",
         "github_test.go",

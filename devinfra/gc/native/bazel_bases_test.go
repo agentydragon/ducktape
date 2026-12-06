@@ -2,9 +2,7 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
-	"crypto/md5"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,43 +17,6 @@ import (
 	"github.com/prometheus/procfs"
 	"golang.org/x/sys/unix"
 )
-
-func canonicalTemp(t *testing.T) string {
-	t.Helper()
-	path, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func writeFixture(t *testing.T, path string, contents []byte) {
-	t.Helper()
-	if err := os.WriteFile(path, contents, 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func createBase(t *testing.T, root, workspace string) baseLocation {
-	t.Helper()
-	path := filepath.Join(root, fmt.Sprintf("%x", md5.Sum([]byte(workspace))))
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, filepath.Join(path, "README"), []byte("WORKSPACE: "+workspace+"\n"))
-	writeFixture(t, filepath.Join(path, "lock"), nil)
-	return baseLocation{path: path, hashed: true}
-}
-
-func prepareTestBases(locations []baseLocation, operations baseOperations) baseStartup {
-	paths := make([]string, 0, len(locations))
-	for _, location := range locations {
-		paths = append(paths, location.path)
-	}
-	return baseStartup{locations: locations, operations: operations, filesystems: measureFilesystems(paths)}
-}
-
-func absentHost(context.Context) (hostState, error) { return hostState{}, nil }
 
 func TestOutputBaseEvidence(t *testing.T) {
 	root := canonicalTemp(t)
@@ -416,18 +377,9 @@ func TestBusyBazelLockDoesNotBlockOtherRemoval(t *testing.T) {
 	defer cancel()
 	defer holdBazelTestLock(t, ctx, "WORKSPACE_GC_TEST_LOCK_BASE="+busy.path)()
 
-	var output bytes.Buffer
-	command := newCommand()
-	command.SetArgs([]string{"bazel-bases", "--bazel-output-user-root", root, "--delete"})
-	command.SetOut(&output)
-	command.SetErr(&output)
-	t.Setenv("HOME", root)
-	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
-	if err := command.ExecuteContext(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), "1 removed · 1 skipped") {
-		t.Fatalf("unexpected output: %s", &output)
+	output := runWorkspaceGC(t, ctx, root, "bazel-bases", "--bazel-output-user-root", root, "--delete")
+	if !strings.Contains(output, "1 removed · 1 skipped") {
+		t.Fatalf("unexpected output: %s", output)
 	}
 	if _, err := os.Stat(busy.path); err != nil {
 		t.Fatalf("busy base was not preserved: %v", err)
