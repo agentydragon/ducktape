@@ -211,13 +211,71 @@ def CheckedLink.forWorld {p : Program} (checked : CheckedLink p World.probe []) 
     (display : Display) : CheckedLink p w display :=
   ⟨checked.linked, linkState w display checked.ready, link_from_probe checked w display⟩
 
-def checkLink (p : Program) : Except String (CheckedLink p World.probe []) :=
-  match h : link p (initialState World.probe p.regions []) with
-  | .ok linked ready => .ok ⟨linked, ready, h⟩
+/-- Ordered declarations from one statement, without any allocated cells. -/
+structure CachedBindings where
+  stmt : Stmt
+  bindings : List (Name × Binding)
+  exact : bindings = stmt.bindings
+
+abbrev BindingCache := Std.HashMap Nat CachedBindings
+
+def BindingCache.ofProgram (p : Program) : BindingCache :=
+  p.modules.foldl (fun cache m => m.body.foldl (fun cache (id, stmt) =>
+    cache.insert id ⟨stmt, stmt.bindings, rfl⟩) cache) {}
+
+private def CachedBindings.forStmt (entry : CachedBindings) (stmt : Stmt) :
+    {bindings : List (Name × Binding) // bindings = stmt.bindings} :=
+  -- Moves share the original statement objects. Even when an ID is reused for
+  -- different syntax, this shortcut can return only the actual bindings.
+  if same : withPtrEq entry.stmt stmt
+      (fun _ => decide (entry.bindings = stmt.bindings))
+      (fun h => by simp [entry.exact, h]) then
+    ⟨entry.bindings, of_decide_eq_true (by simpa only [withPtrEq] using same)⟩
+  else
+    ⟨stmt.bindings, rfl⟩
+
+private def BindingCache.lookupBindings (cache : BindingCache) (id : Nat) (stmt : Stmt) :
+    {bindings : List (Name × Binding) // bindings = stmt.bindings} :=
+  match cache[id]? with
+  | some entry => entry.forStmt stmt
+  | none => ⟨stmt.bindings, rfl⟩
+
+private def declareTopsCached {W : World} (cache : BindingCache) :
+    List (Nat × Stmt) → M W (List (Nat × List (Name × Addr)))
+  | [] => pure []
+  | (id, stmt) :: rest => do
+    let frame ← inRegion id (newCells (cache.lookupBindings id stmt).val)
+    let frames ← declareTopsCached cache rest
+    pure ((id, frame) :: frames)
+
+private theorem declareTopsCached_eq {W : World} (cache : BindingCache) (tops : List (Nat × Stmt)) :
+    declareTopsCached (W := W) cache tops = declareTops tops := by
+  induction tops with
+  | nil => rfl
+  | cons top rest ih =>
+    rcases top with ⟨id, stmt⟩
+    simp only [declareTopsCached, declareTops, (cache.lookupBindings id stmt).property, ih]
+
+private def checkLinkUsing (p : Program) (run : M World.probe (List (Module × Env)))
+    (same : run = link p) : Except String (CheckedLink p World.probe []) :=
+  match h : run (initialState World.probe p.regions []) with
+  | .ok linked ready => .ok ⟨linked, ready, by rw [← same]; exact h⟩
   | .unknown reason _ => .error reason
   | .throw _ _ => .error "the module graph threw during linking"
   | .fuel => .error "linking exhausted fuel"
   | .violated promise => .error s!"linking violated the promise {promise}"
+
+def checkLink (p : Program) : Except String (CheckedLink p World.probe []) :=
+  checkLinkUsing p (link p) rfl
+
+/-- Link the actual candidate, reusing only the syntax-derived declarations.
+Cell allocation, import resolution and hoisted captures still use its layout. -/
+def checkLinkCached (p : Program) (cache : BindingCache) : Except String (CheckedLink p World.probe []) :=
+  checkLinkUsing p
+    (linkUsingScopes p (fun frames => lift (p.scopes frames p.loaded)) (declareTopsCached cache)) (by
+      have h : declareTopsCached (W := World.probe) cache = declareTops :=
+        funext (declareTopsCached_eq cache)
+      simp only [h, link])
 
 /-- Checked links for two programs in the same probe world. -/
 structure CheckedProbePair (source candidate : Program) where

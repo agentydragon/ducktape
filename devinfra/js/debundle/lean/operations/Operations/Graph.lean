@@ -402,6 +402,8 @@ structure GraphState where
   installed : Program
   /-- The link of `installed`, shared by every check: each links the same program. -/
   originalLink : Except String (OriginalLink installed)
+  /-- Source declarations shared by candidate links. Each link allocates its own cells. -/
+  bindings : Thunk BindingCache
   layout : CheckedLayout promises installed
 
 /-- Every accepted operation, a batch included, preserves the original graph. -/
@@ -441,6 +443,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed
            originalLink := (checkLink installed).map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
+           bindings := Thunk.mk fun _ => BindingCache.ofProgram before
            layout := { installed, strength := .runs, holds := Strength.Holds.refl .runs _ installed } }
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
@@ -519,7 +522,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
   -- `checkProbePair state.installed candidate`, with the original side shared.
   let shared ← named (state.originalLink.mapError ("original linker: " ++ ·))
   let pair : CheckedProbePair state.installed candidate :=
-    ⟨shared.link, ← named ((checkLink candidate).mapError ("candidate linker: " ++ ·))⟩
+    ⟨shared.link, ← named ((checkLinkCached candidate state.bindings.get).mapError ("candidate linker: " ++ ·))⟩
   -- The schedule check may refuse first while public names also differ.
   let edges : Unit → List BackEdge := fun _ => state.before.modules.flatMap fun original =>
     let resolve := (EntryExports.resolve original.name ·)
