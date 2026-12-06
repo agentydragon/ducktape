@@ -15,15 +15,12 @@ theorem evalNew {w : World} {k : CollectionKind}
     (h : w.StableRead (.binding k.global) (.identity k.identity)) (n : Nat) (env : Env) :
     evalExpr (W := w) (n + 3) env k.newExpr =
       (alloc (collectionObject k) >>= fun a => pure (.obj a)) := by
-  have binding : (readHostRef (.binding k.global) : M w Val) = pure (.host k.identity) := by
-    funext s
-    simp only [readHostRef, World.observeRef, h]
-    rfl
   change
-    (readHostRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] :
+    (readObservedRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] :
         M w Val) =
       _
-  rw [binding, M.pure_bind]
+  have noRealmAddr : errorRealmAddr? (.host k.identity) = none := by cases k <;> decide
+  rw [h.readObservedRef_eq_pure noRealmAddr, M.pure_bind]
   change constructHost _ k.identity (.host k.identity) [] = _
   unfold constructHost
   have notArray : (k.identity == "intrinsic.Array") = false := by cases k <;> decide
@@ -95,14 +92,10 @@ private def symbolExpr (text : JSString) : Expr :=
 private theorem evalSymbol {w : World}
     (h : w.StableRead (.binding "Symbol") (.identity "intrinsic.Symbol")) (n : Nat) (env : Env) :
     evalExpr (W := w) (n + 3) env (symbolExpr text) = allocSymbol := by
-  have binding : (readHostRef (.binding "Symbol") : M w Val) = pure (.host "intrinsic.Symbol") := by
-    funext s
-    simp only [readHostRef, World.observeRef, h]
-    rfl
   change
-    (readHostRef (.binding "Symbol") >>= fun f => callFn (n + 2) f .undef [.str text] : M w Val)
+    (readObservedRef (.binding "Symbol") >>= fun f => callFn (n + 2) f .undef [.str text] : M w Val)
       = _
-  rw [binding, M.pure_bind]
+  rw [h.readObservedRef_eq_pure (by decide), M.pure_bind]
   rfl
 
 /-- Only the direct ambient `Symbol` call with a string literal is a candidate.

@@ -349,6 +349,26 @@ theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
     rcases result with ⟨value, state⟩
     cases value <;> rfl
 
+theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
+    (ref : HostRef) : ReachFrame G r R cells A (SafeVal A) (readObservedRef ref : M W Val) := by
+  unfold readObservedRef
+  apply (reachFrame_readHostRef r R cells A ref).bind
+  intro value safe
+  split
+  · cases found : errorRealmAddr? value with
+    | none => exact reachFrame_pure r R cells A value safe
+    | some addr =>
+      simp only [Option.elim]
+      unfold errorRealmAddr? at found
+      split at found
+      · cases found
+        exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
+      · split at found
+        · cases found
+          exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
+        · cases found
+  · exact reachFrame_pure r R cells A value safe
+
 /-- A classified host object's `in` observation has no CoreJS heap handle or edge. -/
 theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
     ReachFrame G r R cells A (SafeVal A) (observeHostIn name key : M W Val) := by
