@@ -219,6 +219,36 @@ for (const [name, source] of [
   assert.equal(modeled.ordinal, name === "domexception-brand-accessor" ? 0 : 1, JSON.stringify(modeled));
 }
 
+const workerPool = run(
+  "pinned-worker-pool-class",
+  `
+  var WorkerPool = class Pool {
+    constructor(value) { this.value = value; }
+    static create(url, options = {}) {
+      if (!import.meta.url || url === import.meta.url) return null;
+      return new Pool(options.value);
+    }
+    async dispatch(value, options) { return await this.message(value, options); }
+    reply(value) { return this.value + value; }
+  };
+  const create = Object.getOwnPropertyDescriptor(WorkerPool, "create");
+  const dispatch = Object.getOwnPropertyDescriptor(WorkerPool.prototype, "dispatch");
+  const described = create.writable && !create.enumerable && create.configurable &&
+    dispatch.writable && !dispatch.enumerable && dispatch.configurable;
+  const receiver = new WorkerPool(6);
+  window.addEventListener(WorkerPool.name + ":" + create.value.name + ":" + create.value.length + ":" +
+    dispatch.value.name + ":" + dispatch.value.length + ":" + described + ":" + receiver.reply(3), () => {});
+`
+);
+assertNormalObservations(workerPool, ["Pool:create:1:dispatch:2:true:9"]);
+
+const { modeled: eagerClassLocation } = runModel(
+  "class-eager-module-location",
+  "var Pool = class { static url = import.meta.url; };"
+);
+assert.equal(eagerClassLocation.end, "unknown", JSON.stringify(eagerClassLocation));
+assert.match(eagerClassLocation.reason, /opaque unit/);
+
 const prototype = run(
   "object-prototype",
   `

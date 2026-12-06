@@ -113,6 +113,41 @@ for (const [name, entry, move, refusal] of [
   });
 }
 
+test("evaluate a class with a pinned module URL while relocating a neighboring declaration", async () => {
+  const input = path.join(tmp, "pinned-class-input");
+  mkdirSync(input);
+  const entry = path.join(input, "entry.mjs");
+  const operations = path.join(input, "operations.json");
+  writeFileSync(
+    entry,
+    `const limit = 3;
+var WorkerPool = class Pool {
+  static path() { return import.meta.url; }
+};
+export {limit, WorkerPool};
+`
+  );
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "limit.mjs", units: [0] }]));
+  const out = path.join(tmp, "pinned-class-output");
+  const result = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "limit.mjs"]);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const url = pathToFileURL(file).href;
+    const { WorkerPool, limit } = await import(url);
+    assert.equal(limit, 3);
+    assert.equal(WorkerPool.name, "Pool");
+    assert.equal(WorkerPool.path(), url);
+  }
+
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [1] }]));
+  const refused = path.join(tmp, "pinned-class-refusal");
+  const relocation = spawnSync(process.env.OPERATIONS, [entry, operations, refused], { encoding: "utf8" });
+  assert.equal(relocation.status, 1, relocation.stdout + relocation.stderr);
+  assert.match(JSON.parse(relocation.stdout).reason, /unit 1 uses import\(\) or import\.meta and must stay/);
+  assert.equal(existsSync(refused), false);
+});
+
 test("move and rename a binding captured only by dynamic import options", async () => {
   const input = path.join(tmp, "import-options-input");
   mkdirSync(input);
