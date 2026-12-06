@@ -24,6 +24,7 @@
 - Reference-run budget (audit B): wall-clock `--reference-budget-ms` (today) vs a deterministic bound.
 - Dev-loop proposals P1–P5 ([dev-loop speed](../../../../../debug/2026_12_05_dev_loop_speed/README.md)).
 - The Rust deletion gate.
+- Selector language: adopt [§ 2](../../../plans/selector_language.md#2-one-template-language-for-owner-review) (holes, labels, `@Name`, migration) as proposed.
 
 **Decided, not open:** Excalidraw `utils`/`Scene` (first calls of the `ns`/`is` CommonJS require thunks) stay in the chunk, with notes that our modeling of them is imperfect.
 
