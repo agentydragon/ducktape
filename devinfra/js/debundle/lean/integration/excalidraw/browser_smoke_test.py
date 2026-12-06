@@ -500,7 +500,8 @@ async def test_operations_split_editor(
         original_startup = original["startup"]
         assert isinstance(original_startup, dict)
         deployment: BrowserDeployment = original_startup["deployment"]
-        assert deployment["random"]
+        # React DOM samples once for its internal property keys and once for the root listener marker.
+        assert len(deployment["random"]) == 2
         inputs = undeclared_outputs_dir() / "deployment.json"
         inputs.write_text(json.dumps(deployment, indent=2) + "\n")
         install_editor_overlay(editor_app, editor_source, overlay, replacements={"main.js", editor_source.name})
