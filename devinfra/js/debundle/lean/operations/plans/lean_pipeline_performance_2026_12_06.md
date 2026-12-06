@@ -1,9 +1,8 @@
 # Lean pipeline performance opportunities (2026-12-06)
 
 This report ranks potential improvements to the in-process Lean Debundle path.
-The immediate targets are reusable move-checker data and selector source
-projection. The impact estimates below are hypotheses, not benchmark results;
-they overlap and must not be added together.
+It tracks implementation separately from measured impact. The estimates below
+are hypotheses; they overlap and must not be added together.
 
 ## Measurements
 
@@ -54,14 +53,13 @@ baseline unless stated otherwise. They express uncertainty, not guaranteed
 minimum savings. An improvement that helps one component can reduce the value of
 another; measure each change on the actual workload with output comparison.
 
-1. **Cache syntax-derived names and scopes across move checks — 5–15%.**
-   Reuse variable names, lexical declarations and scope indexes for unchanged
-   statements instead of rebuilding them for candidate layouts. Prior
-   [performance notes](../PLAN.md#reach-production-scale-application-bundles)
-   found those calculations expensive; the current
-   [graph checker](../Operations/Graph.lean) remains a sampled hotspot. Keep
-   prefix- and state-dependent move checks intact. Medium effort; medium-low
-   confidence.
+1. **Cache syntax-derived bindings across move checks — implemented.**
+   [`GraphState.check`](../Operations/Graph.lean) reuses the ordered initial
+   bindings of unchanged source statements. The checked linker proves that
+   the cached declarations agree with the candidate syntax; it still
+   allocates cells, resolves imports, and checks the schedule for each
+   candidate. Reusing linked scopes across candidates is outside this change.
+   End-to-end timing is pending.
 2. **Reuse selector projections for unsplit statements — 3–8%.**
    [`sourceContext`](../Operations/SelectorCandidates.lean) projects a whole
    statement and then its units. When the single unit is the same statement,
@@ -122,6 +120,6 @@ containing `checkSchedule` includes work called beneath it; it does not by itsel
 establish the schedule algorithm's exclusive cost. Measure the real workload
 and refusal deltas before adopting that architecture.
 
-Start with #1 and #2 as separate measured changes, then revisit #3 if checking
-still dominates. Direct printing did not appear to be a leading sampled cost;
+Measure #1 and #2 separately and together, then revisit #3 if checking still
+dominates. Direct printing did not appear to be a leading sampled cost;
 do not remove emitted-output readback or certification to optimize it.

@@ -1864,11 +1864,12 @@ def checkIdentities (tops : List (Nat × Stmt)) : M W Unit :=
 
 /-- Install scopes after declarations have cells but before hoisted functions capture them. -/
 def linkUsingScopes (P : Program)
-    (scopes : List (Nat × List (Name × Addr)) → M W (List (Module × Env))) :
+    (scopes : List (Nat × List (Name × Addr)) → M W (List (Module × Env)))
+    (declare : List (Nat × Stmt) → M W (List (Nat × List (Name × Addr))) := declareTops) :
     M W (List (Module × Env)) := do
   let tops := P.tops
   checkIdentities tops
-  let frames ← declareTops tops
+  let frames ← declare tops
   let linked ← scopes frames
   initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.id ≤ b.id))
   pure linked

@@ -183,7 +183,16 @@ private def testRegistryAhead : IO Unit := do
     | .ok _ => pure ()
     | .error why => throw (IO.userError s!"refused registration {unit} ahead of the prologue: {why}")
 
+private def testChangedCachedBindings : IO Unit := do
+  let before := source [.decl .const "stale" (.num 1)]
+  let after := source [.decl .const "result" (.num 7)]
+  let checked ← IO.ofExcept (checkLinkCached after (BindingCache.ofProgram before))
+  let [(_, env)] := checked.linked | throw (IO.userError "expected one linked module")
+  unless (env.vars.lookup "result").isSome && (env.vars.lookup "stale").isNone do
+    throw (IO.userError "candidate link used the cached declarations for different syntax")
+
 def test : IO Unit := do
+  testChangedCachedBindings
   testRegistryAhead
   testReversedStartupImports
   testChain
