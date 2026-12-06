@@ -28,8 +28,13 @@ SCROLL = "packages/excalidraw/scene/scroll.mjs"
 FILE_SYSTEM_FAMILIES = ("file-open-", "directory-open-", "file-save-")
 
 
+class RandomDraw(TypedDict):
+    bits: str
+    radix36: str
+
+
 class StartupInputs(TypedDict):
-    random: list[str]
+    random: list[RandomDraw]
     now: list[int]
 
 
@@ -134,7 +139,7 @@ async def smoke(
                     randomBytes.setBigUint64(0, BigInt('0x' + bits));
                     return randomBytes.getFloat64(0);
                 };
-                const replayRandom = replay?.random.map(decodeRandom);
+                const replayRandom = replay?.random.map(draw => decodeRandom(draw.bits));
                 let randomOverran = false;
                 let nowOverran = false;
                 let recording = true;
@@ -229,7 +234,10 @@ async def smoke(
                     const value = replayRandom ? replayRandom[sample] : apply(target, receiver, args);
                     randomBytes.setFloat64(0, value);
                     calls.push('Math.random');
-                    randomValues.push(randomBytes.getBigUint64(0).toString(16).padStart(16, '0'));
+                    randomValues.push({
+                        bits: randomBytes.getBigUint64(0).toString(16).padStart(16, '0'),
+                        radix36: apply(numberToString, value, [36]),
+                    });
                     return value;
                 }});
                 const observedNow = wrap(Date, 'now', 'value', {apply(target, receiver, args) {
@@ -280,7 +288,7 @@ async def smoke(
                     const root = document.getElementById('root');
                     // React DOM derives these two property names from its first two random draws.
                     if (randomValues.length < 2) throw new Error('Missing random inputs for the React root markers');
-                    const suffix = index => apply(numberToString, decodeRandom(randomValues[index]), [36]).slice(2);
+                    const suffix = index => randomValues[index].radix36.slice(2);
                     const containerKey = '__reactContainer$' + suffix(0);
                     const listeningKey = '_reactListening' + suffix(1);
                     const marker = (owner, prefix, expected) => {
@@ -552,7 +560,11 @@ async def test_operations_split_editor(
         startup_inputs = original_startup["inputs"]
         assert isinstance(startup_inputs, dict)
         assert isinstance(startup_inputs.get("random"), list)
-        assert all(isinstance(value, str) for value in startup_inputs["random"])
+        for draw in startup_inputs["random"]:
+            assert isinstance(draw, dict)
+            assert isinstance(draw.get("bits"), str)
+            assert len(draw["bits"]) == 16
+            assert isinstance(draw.get("radix36"), str)
         assert isinstance(startup_inputs.get("now"), list)
         assert all(isinstance(value, int) for value in startup_inputs["now"])
         startup_inputs = cast(StartupInputs, startup_inputs)
