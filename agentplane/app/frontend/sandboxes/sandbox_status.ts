@@ -231,29 +231,21 @@ export function containerStatuses(status: RawObject | null | undefined): Contain
   });
 }
 
-/** Keep unhealthy diagnostics explicit. Healthy checks that changed together share one line. */
 type StatusRow = { text: string; value?: string; message?: string; age?: string; heading?: boolean };
 function conditionLines(conditions: RawCondition[]): StatusRow[] {
-  const healthy = new Map<string, string[]>();
-  const lines: StatusRow[] = [];
-  for (const condition of conditions) {
+  return conditions.map((condition) => {
     const stamp = condition.lastTransitionTime;
     const age = stamp && Number.isFinite(Date.parse(stamp)) ? timeAgo(stamp) : "";
-    if (condition.status === "True") {
-      const names = healthy.get(age) ?? [];
-      names.push(condition.type);
-      healthy.set(age, names);
-    } else {
-      lines.push({
-        text: condition.type,
-        value: [condition.status, condition.reason].filter(Boolean).join(" · "),
-        message: condition.message !== condition.reason ? (condition.message ?? undefined) : undefined,
-        age,
-      });
-    }
-  }
-  for (const [age, names] of healthy) lines.push({ text: names.join(", "), value: "True", age });
-  return lines;
+    return {
+      text: condition.type,
+      value: [condition.status, condition.status === "True" ? null : condition.reason].filter(Boolean).join(" · "),
+      message:
+        condition.status !== "True" && condition.message !== condition.reason
+          ? (condition.message ?? undefined)
+          : undefined,
+      age,
+    };
+  });
 }
 
 export function sandboxStatusRows(sandbox: EnvironmentDescriptor): StatusRow[] {
