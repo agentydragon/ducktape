@@ -14,6 +14,7 @@
 - Define the end-to-end guarantee. The owner noted on 2026-12-06 that it is still weaker than the original. Plan the target statement, how it is given, the delta from today (stops, stand-in reading, world talk), and how bad that delta is. A planning task for a later agent; not started.
 - C/E: [setup-time initializers](plans/setup_time_initializers.md).
 - [Schedule-check scaling](plans/schedule_check_scaling.md).
+- [Lean pipeline performance opportunities](plans/lean_pipeline_performance_2026_12_06.md): measured selector migration baseline and ranked experiments.
 - Proven function facts over app and vendor code together, with no new promise: #22315, design only, awaiting review.
 - Rust deletion gate: not yet defined concretely. Remaining Lean/skill consumers of `rust_pipeline/` carry `CLEANUP` tombstones at their edges (`debundle_cases`, `integration/library_splits`, `rust_pipeline/skills/shared/{defs.bzl,examples}`); the skill examples need porting to Operations or deleting.
 - [Code structure](../plans/code_structure.md): remaining renames and moves from the 2026-12-05 review.
