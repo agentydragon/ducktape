@@ -24,7 +24,7 @@ structure Index where
   shadowed : Std.HashSet String
   deriving Inhabited
 
-private def importName : ESTree.ImportSpecifier → String
+def importName : ESTree.ImportSpecifier → String
   | .default id | .namespace id => id.name
   | .named _ id => id.name
 

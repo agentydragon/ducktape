@@ -572,10 +572,6 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   }
   return some { identity, entity, freeNames := referenceNames, deferred }
 
-private def importLocal (specifier : ImportSpecifier) : String :=
-  match specifier with
-  | .default id | .namespace id | .named _ id => id.name
-
 private def pinPlace (context : SourceContext) (name : String) (requestedKind : Option String) : Option Selector.Resolution.Place := Id.run do
   let some declarationUnits := context.index.declarations.get? name | return none
   let kindMatches := fun unit => match context.units[unit]? with
@@ -598,7 +594,7 @@ private def importPinPlace (context : SourceContext) (program : Program) (name :
   for (topLevel, statement) in program.body.zipIdx do
     let pieces := (ESTreeUnits.nodes { program with body := #[topLevel] }).toOption.getD #[]
     if let .import_ declaration := topLevel.item then
-      if declaration.specifiers.any (fun specifier => importLocal specifier == name) then
+      if declaration.specifiers.any (fun specifier => Selector.Source.importName specifier == name) then
         return some { unit := unitOrdinal, binding := some name }
     unitOrdinal := unitOrdinal + pieces.size
   none

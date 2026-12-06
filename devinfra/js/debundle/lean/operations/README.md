@@ -724,7 +724,8 @@ binds those chunk IDs to files relative to the entry. The Lean spec reader
 accepts the YAML forms used by the current specs and rejects unsupported forms.
 Selectors that cannot be resolved refuse the run before any output is
 published. `--exclude`, `--sequential`, and `--renames` work as with resolved
-placements. Rust-versus-Lean corpus parity is still being verified.
+placements. Regex selectors support the syntax used by the current specs;
+other regex constructs are rejected.
 
 Alternatively, the CLI can take the Rust selector resolver's ownership export
 ([format](../../docs/selector_resolution.md#exporting-resolved-ownership)):

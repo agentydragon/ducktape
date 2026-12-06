@@ -199,10 +199,6 @@ private def bindingClaims (chunk : ChunkCandidates) (pinEntities : Array Selecto
       }
   return claims.toList.mergeSort claimBefore |>.toArray
 
-private def importLocal : ESTree.ImportSpecifier → String
-  | .default id | .namespace id => id.name
-  | .named _ id => id.name
-
 private def declarationKind : ESTree.Declaration → String
   | .variable declaration => declaration.kind.toString
   | .function_ _ => "function"
@@ -232,7 +228,7 @@ private def declarationForBinding (program : ESTree.Program) (source : Selector.
     return { bodyIndex := statement, kind }
   for (item, statement) in program.body.zipIdx do
     if let .import_ declaration := item.item then
-      if declaration.specifiers.any (fun specifier => importLocal specifier == binding) then
+      if declaration.specifiers.any (fun specifier => Selector.Source.importName specifier == binding) then
         return { bodyIndex := statement, kind := "import" }
   throw s!"no source declaration found for resolved binding `{binding}`"
 
@@ -326,21 +322,27 @@ def resolveReport (input : ChunkProgram) : Except String Selector.Export.Outcome
   | none => pure report
   | some duplicate => return { report with outcomes := report.outcomes.push duplicate }
 
+private def exportPlacement (settled : SettledChunk) : Except String Selector.Export.Placement :=
+  Selector.Export.buildPlacement settled.candidates.chunk settled.sourceSha256
+    settled.candidates.importOrder (settled.candidates.modules.map owner)
+    settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
+    (settledResults settled)
+
 /-- Resolve candidates and construct the resolver-compatible typed output.
 `sourceSha256` is required because placements must fingerprint the exact bytes
 that produced the parsed program. -/
 def resolveOutput (input : ChunkProgram) : Except String Selector.Export.Output := do
   let settled ← settleChunk input
   rejectDuplicateBindingClaims settled
-  Selector.Export.buildOutput settled.candidates.program settled.candidates.chunk settled.sourceSha256
-    settled.candidates.importOrder (settled.candidates.modules.map owner)
-    settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
-    (settledResults settled)
+  let outcomes ← Selector.Export.buildOutcomeReport settled.candidates.program settled.candidates.sourceIndex
+    (settledEntities settled) (settledInfos settled) (settledResults settled)
+  return { outcomes, placement := ← exportPlacement settled }
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :
     Except String EsmSplit.Approaches.Operations.Resolved.Placement := do
-  let output ← resolveOutput input
-  return EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector output.placement
+  let settled ← settleChunk input
+  rejectDuplicateBindingClaims settled
+  return EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector (← exportPlacement settled)
 
 end EsmSplit.Approaches.Operations.SelectorOutput
