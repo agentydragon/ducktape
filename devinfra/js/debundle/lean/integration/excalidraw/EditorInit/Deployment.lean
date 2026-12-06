@@ -15,6 +15,7 @@ structure NavigatorData where
 /-- Observations of one browser deployment. The two model runs start with the same inputs. -/
 structure Deployment where
   random : Array RandomDraw := #[]
+  now : Array Nat := #[]
   navigator : Option NavigatorData := none
 
 private def digit36 (c : Char) : Bool :=
@@ -51,6 +52,12 @@ def Deployment.parse (input : String) : Except String Deployment := do
     seen := seen.insert draw.bits draw.radix36
   let platform ← (← json.getObjVal? "platform").getStr?
   let userAgent ← (← json.getObjVal? "userAgent").getStr?
-  return { random, navigator := some { platform, userAgent } }
+  let now ← match json.getObjVal? "now" with
+    | .ok value => do
+      let times ← (← value.getArr?).mapM Json.getNat?
+      unless times.all (· ≤ 8640000000000000) do throw "Date.now outside the supported ECMAScript date range"
+      pure times
+    | .error _ => pure #[]
+  return { random, now, navigator := some { platform, userAgent } }
 
 end EditorInit

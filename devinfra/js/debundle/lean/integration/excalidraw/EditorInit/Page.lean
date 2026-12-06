@@ -25,6 +25,7 @@ def pageBinding : String → Option String
   | "top" => some "window"
   | "navigator" => some "navigator"
   | "performance" => some "performance"
+  | "Date" => some "Date"
   | "Math" => some "Math"
   | "Symbol" => some "intrinsic.Symbol"
   | "Object" => some "intrinsic.Object"
@@ -39,6 +40,7 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
     | .binding "devicePixelRatio" | .property "window" "devicePixelRatio" => return .number 0x3ff0000000000000
     | .property "Symbol" "split" => return .identity "Symbol.split"
     | .property "intrinsic.Symbol" "for" => return .identity "intrinsic.Symbol.for"
+    | .property "Date" "now" => return .identity "Date.now"
     | .property "Math" "PI" => return .number 0x400921fb54442d18
     | .property "document" "getElementById" => return .identity "Document.prototype.getElementById"
     | .property "root" "nodeType" => return .number 0x3ff0000000000000
@@ -127,6 +129,7 @@ structure PageState where
   memory : TypedArrays.Memory := { littleEndian := true }
   channels : Channels.State := {}
   randomConsumed : Nat := 0
+  nowConsumed : Nat := 0
   imports : Array String := #[]
   /-- Each allocated proxy is distinct and keeps its target and handler alive. -/
   proxies : Array (WVal × WVal) := #[]
@@ -290,6 +293,10 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "MessageChannel" (.host "MessageChannel") [] true =>
       let (request, channels) := Channels.create s.channels
       (request, {s with channels})
+    | .host "Date.now" _ [] false =>
+      match deployment.now[s.nowConsumed]? with
+      | none => (.unknown "Date.now exhausted the deployment input", s)
+      | some ms => (.done (.prim (.num (Float.ofNat ms))), {s with nowConsumed := s.nowConsumed + 1})
     | .host "encodeURIComponent" _ [.prim (.str input)] false => (encodeComponent input, s)
     | .host "RegExp.prototype.test" self@(.handle _) [.prim (.str text)] false =>
       match text.toString? with

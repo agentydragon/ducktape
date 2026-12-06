@@ -31,7 +31,9 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
     return (part.file.name, ordinal, Lower.topDefs node.item)
   let (count, s, ending) ← match traceUnits referenceFuel 0 units link.ready with
     | .normal count s =>
-      if s.world.state.randomConsumed == deployment.random.size then
+      if s.world.state.nowConsumed != deployment.now.size then
+        pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")])
+      else if s.world.state.randomConsumed == deployment.random.size then
         pure (count, s, [("end", Json.str "normal")])
       else
         pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")])
@@ -55,6 +57,7 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
     ("imports", Lean.toJson s.world.state.imports),
     ("registrations", Lean.toJson s.world.state.events.calls),
     ("listenerArguments", Lean.toJson s.world.state.events.arguments),
+    ("nowConsumed", Lean.toJson s.world.state.nowConsumed),
     ("randomConsumed", Lean.toJson s.world.state.randomConsumed),
     ("declarations", Json.mkObj (declarations.toList.map fun (name, entries) => (name, Json.mkObj entries))),
     ("messageChannels", Json.mkObj [

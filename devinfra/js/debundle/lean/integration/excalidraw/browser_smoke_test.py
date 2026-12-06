@@ -47,6 +47,7 @@ class RandomDraw(TypedDict):
 
 class BrowserDeployment(TypedDict):
     random: list[RandomDraw]
+    now: list[int]
     platform: str
     userAgent: str
 
@@ -64,6 +65,7 @@ class CoreJSRun(TypedDict):
     imageSources: list[str | None]
     imports: list[str]
     randomConsumed: int
+    nowConsumed: int
     messageChannels: dict[str, int]
 
 
@@ -145,7 +147,7 @@ async def smoke(
     *,
     served_files: dict[str, Path] | None = None,
     trace_startup: bool = False,
-    replay_random: list[RandomDraw] | None = None,
+    replay_deployment: BrowserDeployment | None = None,
 ) -> dict[str, object]:
     editor = source.name
     async with deterministic_browser_context(
@@ -158,7 +160,8 @@ async def smoke(
                 if (globalThis !== globalThis.top) return;
                 const rows = globalThis.__debundleStartupRegistrations = [];
                 const random = [];
-                const deployment = {random, platform: navigator.platform, userAgent: navigator.userAgent};
+                const now = [];
+                const deployment = {random, now, platform: navigator.platform, userAgent: navigator.userAgent};
                 const original = EventTarget.prototype.addEventListener;
                 const images = [];
                 const create = Object.getOwnPropertyDescriptor(Document.prototype, 'createElement');
@@ -173,11 +176,22 @@ async def smoke(
                 const numberToString = Number.prototype.toString;
                 const apply = Reflect.apply;
                 const bytes = new DataView(new ArrayBuffer(8));
-                const replayValues = replay?.map(({bits}) => {
+                const replayValues = replay?.random.map(({bits}) => {
                     bytes.setBigUint64(0, BigInt('0x' + bits));
                     return bytes.getFloat64(0);
                 });
                 let recording = true;
+                const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
+                Object.defineProperty(Date, 'now', {...nowDescriptor, value: function() {
+                    if (!recording) return apply(nowDescriptor.value, this, arguments);
+                    if (replay && now.length >= replay.now.length) {
+                        overran = true;
+                        throw new Error('Date.now exhausted the startup input');
+                    }
+                    const value = replay ? replay.now[now.length] : apply(nowDescriptor.value, this, arguments);
+                    now.push(value);
+                    return value;
+                }});
                 const channelTrace = {created: 0, portReads: [], startedPorts: 0, handlers: [], posts: 0};
                 const knownChannels = new WeakSet();
                 const knownPorts = new WeakSet();
@@ -242,6 +256,7 @@ async def smoke(
                         throw new Error('The startup graph replaced Math.random');
                     }
                     Object.defineProperty(Math, 'random', randomDescriptor);
+                    Object.defineProperty(Date, 'now', nowDescriptor);
                     Object.defineProperty(Document.prototype, 'createElement', create);
                     globalThis.__debundleStartupImageSources = images.map(img => apply(getAttribute, img, ['src']));
                     Object.defineProperty(globalThis, 'MessageChannel', channelDescriptor);
@@ -252,6 +267,7 @@ async def smoke(
                     Object.defineProperty(portPrototype, 'postMessage', postDescriptor);
                     globalThis.__debundleStartupDeployment = deployment;
                     globalThis.__debundleStartupChannels = channelTrace;
+                    if (replay && now.length !== replay.now.length) throw new Error('unused Date.now startup inputs');
                     if (overran || (replayValues && random.length !== replayValues.length)) {
                         throw new Error('Math.random did not consume the exact startup input');
                     }
@@ -271,7 +287,7 @@ async def smoke(
                     return apply(original, this, arguments);
                 };
             })("""
-                + json.dumps(replay_random)
+                + json.dumps(replay_deployment)
                 + ");"
             )
         errors: list[str] = []
@@ -529,6 +545,7 @@ def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: obje
         {"listenerKind": row["listenerKind"], "option": row["option"]} for row in registrations
     ]
     assert model["imageSources"] == startup["imageSources"]
+    assert model["nowConsumed"] == len(startup["deployment"]["now"])
     assert model["randomConsumed"] == len(startup["deployment"]["random"])
     assert model["messageChannels"] == {key: startup["messageChannels"][key] for key in ("created", "startedPorts")}
     return model
@@ -609,7 +626,7 @@ async def test_operations_split_editor(
             editor_providers,
             served_files=overlay,
             trace_startup=True,
-            replay_random=deployment["random"],
+            replay_deployment=deployment,
         )
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]

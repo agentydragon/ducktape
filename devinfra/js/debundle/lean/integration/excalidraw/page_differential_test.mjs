@@ -30,10 +30,12 @@ function run(name, source, deployment) {
         const registrations = [];
         globalThis.window = {addEventListener: (type) => registrations.push({target: 'window', type})};
         if (process.argv[2]) {
-          const {random, platform, userAgent} = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          const {random, now, platform, userAgent} = JSON.parse(readFileSync(process.argv[2], 'utf8'));
           Object.defineProperty(globalThis, 'navigator', {value: {platform, userAgent}, configurable: true});
           const bytes = new DataView(new ArrayBuffer(8));
           let index = 0;
+          let clock = 0;
+          if (now) Date.now = () => now[clock++];
           Math.random = () => {
             const {bits} = random[index++];
             bytes.setBigUint64(0, BigInt('0x' + bits));
@@ -279,6 +281,19 @@ const deployment = {
     { bits: "3fd0000000000000", radix36: "0.9" },
   ],
 };
+const clockDeployment = { ...deployment, random: [], now: [1700000000001, 1700000000007] };
+const clock = run(
+  "date-now",
+  `window.addEventListener(Date.now() + 6 === Date.now() ? 'clock' : 'wrong');`,
+  clockDeployment
+);
+assertNormalObservations(clock, ["clock"]);
+assert.equal(clock.modeled.nowConsumed, 2);
+assert.equal(runModel("date-clock-unused", "Date.now();", clockDeployment).modeled.end, "unknown");
+assert.equal(
+  runModel("date-clock-exhausted", "Date.now(); Date.now(); Date.now();", clockDeployment).modeled.end,
+  "unknown"
+);
 const random = run(
   "random-input",
   `
