@@ -375,8 +375,7 @@ async def _apply(command: _Command, options: _Options, findings: _Findings, *, s
             else scan.bases
         )
         outcome = await apply_base_deletions(
-            [item for item in bases if isinstance(item, PrunableBase)],
-            workers=options.workers,
+            [item for item in bases if isinstance(item, PrunableBase)], workers=options.workers
         )
         oks.append(outcome.ok)
         bases_removed = outcome.removed

@@ -185,9 +185,7 @@ def apply_branch_deletions(repo: Path, branches: list[BranchClassification]) -> 
     return _report_removals(results, _BRANCH_LABELS)
 
 
-async def apply_base_deletions(
-    candidates: Sequence[PrunableBase], *, workers: int
-) -> _RemovalOutcome[Path]:
+async def apply_base_deletions(candidates: Sequence[PrunableBase], *, workers: int) -> _RemovalOutcome[Path]:
     """Delete the given prunable output bases; `delete_prunable_bases` revalidates each one under
     its Bazel lock, so the caller's scan needs no refresh beyond what it already knows."""
     if not candidates:
