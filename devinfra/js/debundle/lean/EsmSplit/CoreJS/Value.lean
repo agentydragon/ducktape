@@ -282,6 +282,7 @@ inductive Told where
   | value (v : WVal)
   | threw (v : WVal)
   | keys (ks : List String)
+  | numbers (values : List Float)
 
 /-- What the world asks of the model while it runs opaque code. `readVar`, `writeVar` and `initVar` name a binding by
 its position in the names of the code (`opaqueNames`); every other request names objects by handle. -/
@@ -300,6 +301,8 @@ inductive Request where
   | has (k o : WVal)
   /-- The names of the own properties of an object, in order. -/
   | keys (o : WVal)
+  /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
+  | numericArray (o : WVal)
   | call (f this : WVal) (args : List WVal)
   | construct (f : WVal) (args : List WVal)
   /-- A new object whose prototype is `proto`, or `Object.prototype`. -/
@@ -361,6 +364,8 @@ structure World where
   /-- Classify a host object handle without running JavaScript or changing state.
   Return `none` when the handle's value is unknown or is not a host-owned object. -/
   hostObject : String → Option HostObjectIdentity := fun _ => none
+  /-- Assign a primitive to a string property of a host-owned identity. -/
+  hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
   next request. It sees the program's objects only through what it was handed, and its own state. -/
   talk : Told → σ → Request × σ
@@ -1795,6 +1800,11 @@ def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : V
   | _ =>
     setOnReceiver receiver k v
 
+def writeHostProperty (owner key : String) (value : Primitive) : M W Val := fun s =>
+  match W.hostSet owner key value s.world.state with
+  | some (result, state) => fromWorld { s with world := { s.world with state } } result
+  | none => .unknown s!"a property of host value {owner} is written" s
+
 /-- `base[key] = v` in strict code. A setter runs with `base` as `this`. -/
 def setProp (call : Call W) (base key v : Val) : M W Unit := do
   match base with
@@ -1813,7 +1823,9 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
   | .error .. =>
     unknown "a property of an engine error"
   | .host name =>
-    unknown s!"a property of host value {name}"
+    let .str key ← toKey key | unknown s!"a symbol property of host value {name} is written"
+    let some v := v.primitive? | unknown "a nonprimitive value is written to a host property"
+    discard (writeHostProperty name key v)
 
 /-- `delete base[key]` in strict code. -/
 def deleteProp (base key : Val) : M W Val := do

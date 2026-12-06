@@ -89,6 +89,7 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .delete o k => .delete (v o) (v k)
   | .has k o => .has (v k) (v o)
   | .keys o => .keys (v o)
+  | .numericArray o => .numericArray (v o)
   | .call f this args => .call (v f) (v this) (args.map v)
   | .construct f args => .construct (v f) (args.map v)
   | .newObject proto => .newObject (proto.map v)
@@ -147,6 +148,7 @@ def Replay.told (told : Told) (st : Replay) : Request × Replay :=
       else (.unknown s!"model: own keys {repr keys}, expected {repr expected}", st)
     | [] => (.unknown "model: own keys have no Node expectation", st)
   | .threw v, _ :: rest => (.throw v, { st with talks := rest })
+  | .numbers _, _ => (.unknown "model: a numeric array snapshot has no Node expectation", st)
   | _, [] => (.unknown "world: no conversation is under way", st)
 
 def samePrimitive : Primitive → Primitive → Bool
