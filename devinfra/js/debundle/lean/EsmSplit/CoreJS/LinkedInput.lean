@@ -304,7 +304,7 @@ private def constCallInitializer : ESTree.Stmt → Bool
 
 /-- `declaring` is as for `FromESTree.linkedUnit`. -/
 private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
-    (declaring : List (Name × Nat)) (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
+    (declaring : Std.HashMap Name Nat) (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
     Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
   -- The scope-annotated unit, lowered by `FromESTree` at `located`.
   let lowerConcrete' (located : Option String) : Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
@@ -421,7 +421,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
 declaration uses the same checked captures and execution as the corresponding
 ordinary declaration. Anonymous defaults still require concrete lowering. -/
 private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile)
-    (imports : List Name) (declaring : List (Name × Nat)) (origin : Nat) (providerSite : Option (String × Nat)) (d : ESTree.DefaultExport) :
+    (imports : List Name) (declaring : Std.HashMap Name Nat) (origin : Nat) (providerSite : Option (String × Nat)) (d : ESTree.DefaultExport) :
     Except StructuralRefusal (Stmt × Name × List TemplateSite) := do
   if let .structural pivots _ _ := format then
     unless pivots.contains origin do
@@ -460,11 +460,11 @@ def lowerLinkedStatement (profile : HostProfile) (imports : List Name) (ordinal 
   match item with
   | .exportDefault d =>
     return (←
-          (BodyFormat.lowerDefault .linked profile imports [] ordinal none d).mapError
+          (BodyFormat.lowerDefault .linked profile imports {} ordinal none d).mapError
               StructuralRefusal.reason).1
   | .statement s =>
     return (←
-          (BodyFormat.lower .linked profile imports [] ordinal none s namedExport).mapError
+          (BodyFormat.lower .linked profile imports {} ordinal none s namedExport).mapError
               StructuralRefusal.reason).1
   | item => throw s!"unsupported statement {(ESTree.Node.ofModuleItem item).type}"
 
@@ -509,8 +509,8 @@ private def namespaceCaptures (captures : List (Name × List Name)) (stmt : Stmt
 /-- The least original unit ordinal that declares each module-scope binding of `nodes`, numbered as `parse`
 numbers its executable units. -/
 private def declaringUnits (nodes : Array ESTree.TopLevel) (base : Nat) (origins : Option (Array Nat)) :
-    List (Name × Nat) := Id.run do
-  let mut table : List (Name × Nat) := []
+    Std.HashMap Name Nat := Id.run do
+  let mut table : Std.HashMap Name Nat := {}
   let mut executables := 0
   for (j, i) in nodes.zipIdx do
     let executable :=
@@ -527,8 +527,8 @@ private def declaringUnits (nodes : Array ESTree.TopLevel) (base : Nat) (origins
     executables := executables + 1
     let some origin := origin | continue
     for x in Lower.topDefs j.item do
-      if (table.lookup x).all (origin < ·) then
-        table := (x, origin) :: table.filter (·.1 != x)
+      if (table[x]?).all (origin < ·) then
+        table := table.insert x origin
   return table
 
 private def parse (format : BodyFormat) (profile : HostProfile) (path : String) (nodes : Array ESTree.TopLevel)
