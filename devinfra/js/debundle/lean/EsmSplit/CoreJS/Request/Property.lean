@@ -286,6 +286,12 @@ theorem reachFrame_hasProp {r R cells A} (away : Away r R A) (key base : Val)
         (reachFrame_lookupProp away (safeVal_obj.1 hb) k).bind fun found _ =>
           reachFrame_pure r R cells A (P := SafeVal A) (Val.bool found.isSome)
             (by simp [SafeVal, Val.nodes])
+  case host name =>
+    exact
+      (reachFrame_toKey r R cells A key).bind fun k _ => by
+        cases k
+        case str text => exact reachFrame_observeHostIn r R cells A name text
+        all_goals exact reachFrame_unknown r R cells A _ _
 
 theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R A)
     (root : A (.obj arrayIteratorProto)) :
@@ -405,7 +411,20 @@ private theorem reachFrame_symbolMember {r R cells A} (key : String) :
       · exact reachFrame_unknown r R cells A _ _
   · exact reachFrame_unknown r R cells A _ _
 
-private theorem reachFrame_hostMember {r R cells A} (name key : String) :
+private theorem reachFrame_inheritedApplyIntact {r R cells A} (away : Away r R A) (root : A (.obj objectProto)) :
+    ReachFrame G r R cells A (fun _ => True) (inheritedApplyIntact : M W Bool) := by
+  constructor
+  · intro s H C _ _
+    have ha : functionProto.region ≠ r := by
+      simpa [HeapNode.addr, functionProto, objectProto] using away.region _ root
+    simp only [inheritedApplyIntact, M.bind_apply, getState, State.objAt_put, ite_eq_right ha] <;> rfl
+  · intro s _ _
+    exact Preserves.refl r R s
+  · intro s hs _
+    exact ⟨trivial, hs⟩
+
+private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : A (.obj objectProto))
+    (name key : String) :
     ReachFrame G r R cells A (SafeVal A) (hostMember name key : M W Val) := by
   unfold hostMember
   split
@@ -415,9 +434,21 @@ private theorem reachFrame_hostMember {r R cells A} (name key : String) :
     · split
       · exact reachFrame_symbolMember key
       · split
-        · rename_i value _
-          cases value <;> exact reachFrame_pure r R cells A _ (by simp [HostValue.val, SafeVal, Val.nodes])
-        · exact reachFrame_readHostRef r R cells A (.property name key)
+        · apply (reachFrame_inheritedApplyIntact away root).bind
+          intro intact _
+          split
+          · exact reachFrame_readHostRef r R cells A (.property name key)
+          · exact reachFrame_unknown r R cells A _ _
+        · split
+          · rename_i value _
+            cases value <;> exact reachFrame_pure r R cells A _ (by simp [HostValue.val, SafeVal, Val.nodes])
+          · split
+            · apply (reachFrame_readHostRef r R cells A (.property name key)).bind
+              intro value _
+              split
+              · exact reachFrame_pure r R cells A _ (safeVal_obj.2 root)
+              · exact reachFrame_unknown r R cells A _ _
+            · exact reachFrame_readHostRef r R cells A (.property name key)
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
@@ -470,7 +501,7 @@ theorem reachFrame_getProp {r R cells A} (away : Away r R A) (call : Call W)
     apply (reachFrame_toKey r R cells A key).bind
     intro k _
     cases k with
-    | str k => exact reachFrame_hostMember name k
+    | str k => exact reachFrame_hostMember away root name k
     | wellKnownSymbol _
     | symbol _
     | registeredSymbol _ => exact reachFrame_unknown r R cells A _ _
@@ -728,6 +759,24 @@ theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
           (framed _ _ _ hs safeReceiver safeValue).bind fun _ _ =>
             reachFrame_pure r R cells A () trivial
 
+private theorem reachFrame_setHostProperty {r R cells A} (away : Away r R A)
+    (owner key : String) (value : Val) (safe : SafeVal A value) :
+    ReachFrame G r R cells A (fun _ => True) (setHostProperty owner key value : M W Unit) := by
+  cases value <;> simp only [setHostProperty, Val.primitive?] <;>
+    try first
+    | exact reachFrame_unknown r R cells A _ _
+    | exact (reachFrame_writeHostProperty r R cells A owner key _).bind fun _ _ =>
+        reachFrame_pure r R cells A (P := fun _ => True) () trivial
+  case obj addr =>
+    apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+    intro object _
+    apply (reachFrame_toW r R cells A (.obj addr) safe).bind
+    intro value _
+    cases value <;> try exact reachFrame_unknown r R cells A _ _
+    case handle handle =>
+      exact (reachFrame_writeHostHandle r R cells A owner key handle object.code.isSome).bind fun _ _ =>
+        reachFrame_pure r R cells A (P := fun _ => True) () trivial
+
 theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
       ∀ f base v,
@@ -750,6 +799,11 @@ theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
     split
     · exact reachFrame_throwErr r R cells A _ _ _
     · exact reachFrame_unknown r R cells A _ _
+  case host owner =>
+    apply (reachFrame_toKey r R cells A key).bind
+    intro prop _
+    cases prop <;> try exact reachFrame_unknown r R cells A _ _
+    case str key => exact reachFrame_setHostProperty away owner key value safeValue
 
 /-- Setting a property keeps reachable edges local, provided invoking an accessible setter does. -/
 theorem perform_set {r R cells A} (away : Away r R A) (call : Call W)
@@ -826,7 +880,7 @@ private theorem reachFrame_descFlag {r R cells A} {m : M W (Option Val)}
       (do
         match ← m with
         | some x =>
-          some <$> lift (toBoolean x)
+          some <$> lift (toBoolean x W.hostObject)
         | none =>
           pure none) := by
   apply frame.bind
@@ -835,9 +889,9 @@ private theorem reachFrame_descFlag {r R cells A} {m : M W (Option Val)}
   | none => exact reachFrame_pure r R cells A none trivial
   | some
     x =>
-    change ReachFrame G r R cells A _ ((lift (toBoolean x)) >>= fun flag => pure (some flag))
+    change ReachFrame G r R cells A _ ((lift (toBoolean x W.hostObject)) >>= fun flag => pure (some flag))
     exact
-      (reachFrame_lift (P := fun _ => True) (toBoolean x) (fun _ _ => trivial)).bind fun b _ =>
+      (reachFrame_lift (P := fun _ => True) (toBoolean x W.hostObject) (fun _ _ => trivial)).bind fun b _ =>
         reachFrame_pure r R cells A (some b) trivial
 
 private theorem reachFrame_descCallable {r R cells A} (away : Away r R A) {m : M W (Option Val)}

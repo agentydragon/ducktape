@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Number
-public import EsmSplit.CoreJS.Syntax
+public import EsmSplit.CoreJS.RegExp
 
 @[expose] public section
 
@@ -282,6 +282,7 @@ inductive Told where
   | value (v : WVal)
   | threw (v : WVal)
   | keys (ks : List String)
+  | numbers (values : List Float)
 
 /-- What the world asks of the model while it runs opaque code. `readVar`, `writeVar` and `initVar` name a binding by
 its position in the names of the code (`opaqueNames`); every other request names objects by handle. -/
@@ -300,6 +301,8 @@ inductive Request where
   | has (k o : WVal)
   /-- The names of the own properties of an object, in order. -/
   | keys (o : WVal)
+  /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
+  | numericArray (o : WVal)
   | call (f this : WVal) (args : List WVal)
   | construct (f : WVal) (args : List WVal)
   /-- A new object whose prototype is `proto`, or `Object.prototype`. -/
@@ -325,18 +328,26 @@ inductive HostRef where
   | importMeta (key : String)
   deriving DecidableEq, Repr
 
-/-- A direct host read can return an opaque identity or the exact bits of a Number.
-Neither result grants a handle to a CoreJS heap object. -/
+/-- A direct host read can return an opaque identity or primitive data, without granting access to the CoreJS heap. -/
 inductive HostValue where
   | identity (name : String)
   | number (bits : UInt64)
+  | string (value : String)
   | undef
   deriving DecidableEq
 
 def HostValue.val : HostValue → Val
   | .identity name => .host name
   | .number bits => .num (Float.ofBits bits)
+  | .string value => .str value
   | .undef => .undef
+
+/-- An object owned by the host, distinct from objects represented in the CoreJS
+heap. Aliases for the same object use the same identity. An HTMLDDA object has
+false truthiness (HTML's `document.all`) despite being an object. -/
+structure HostObjectIdentity where
+  identity : String
+  htmlDda : Bool := false
 
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
@@ -351,6 +362,10 @@ structure World where
   globalTypeof : String → σ → Option (HostResult × σ) := fun _ _ => none
   /-- Read a host-owned identity and the resulting state. -/
   hostRef : HostRef → σ → Option (HostValue × σ) := fun _ _ => none
+  /-- Assign a primitive to a string property of a host-owned identity. -/
+  hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
+  /-- Classify an opaque identity without evaluating user code or changing state. -/
+  hostObject : String → Option HostObjectIdentity := fun _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
   next request. It sees the program's objects only through what it was handed, and its own state. -/
   talk : Told → σ → Request × σ
@@ -360,6 +375,18 @@ structure World where
   /-- `typeof` of the host value with this name, if the world says. ECMAScript `typeof` runs no code and an object's
   type never changes, so the answer depends on the value alone; a value whose type would change is another value. -/
   hostTypeof : String → Option String := fun _ => none
+  /-- Classify host identities whose `in` operation the world explicitly models.
+  A predicate permits identities allocated during evaluation. -/
+  hostInObject : String → Bool := fun _ => false
+  /-- The actual `in` result and next private host state for a classified object.
+  An absent answer is unknown; it does not mean the property is absent. -/
+  hostIn : String → String → σ → Option (Bool × σ) := fun _ _ _ => none
+  /-- Store a handed object in a string property of a host-owned object. The
+  handle is canonical and the flag records whether the object is callable. -/
+  hostSetHandle : String → String → Nat → Bool → σ → Option (HostResult × σ) := fun _ _ _ _ _ => none
+  /-- Observe a host property that may contain a handed object. Used when the
+  ordinary ambient-reference observation has no answer. -/
+  hostGetValue : String → String → σ → Option (WVal × σ) := fun _ _ _ => none
 
 /-- The promise a modification of the object at `a` breaks. Sealed objects are in region 0. -/
 def World.sealedBy (W : World) (a : Addr) : Option String :=
@@ -731,12 +758,14 @@ inductive RealmSlot where
   | globalObject
   | promisePrototype
   | collectionPrototype (k : CollectionKind)
+  | domExceptionPrototype
+  | domExceptionConstructor
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
 def realmSlots : List RealmSlot :=
   [.errorPrototype, .errorConstructor, .globalObject, .promisePrototype] ++
-    CollectionKind.all.map .collectionPrototype
+    CollectionKind.all.map .collectionPrototype ++ [.domExceptionPrototype, .domExceptionConstructor]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -756,6 +785,12 @@ def promiseProto : Addr :=
 
 def collectionProto (k : CollectionKind) : Addr :=
   realmSlotAddr (.collectionPrototype k) (by cases k <;> decide)
+
+def domExceptionProto : Addr :=
+  realmSlotAddr .domExceptionPrototype (by decide)
+
+def domExceptionConstructor : Addr :=
+  realmSlotAddr .domExceptionConstructor (by decide)
 
 def arrayIteratorPrototype : Obj :=
   { proto := some iteratorProto,
@@ -792,13 +827,40 @@ def errorPrototype : Obj :=
         ("message", .data (.str "") true false true),
         ("toString", .data (.host "Error.prototype.toString") true false true)] }
 
-/-- Until Error construction is modeled, a call or construct ends in unknown.
-The host must supply any nonstandard own properties before exposing this object. -/
+/-- The pinned Chromium Error constructor's own properties. Construction and
+stack capture remain host operations. -/
 def errorConstructorObject : Obj :=
   { proto := some functionProto, code := some (.host "%Error%"),
     props :=
-      [("length", .data (.num 1) false false true), ("name", .data (.str "Error") false false true),
-        ("prototype", .data (.obj errorProto) false false false)] }
+      [(PropertyKey.str "length", Property.data (.num 1) false false true),
+        (.str "name", .data (.str "Error") false false true),
+        (.str "prototype", .data (.obj errorProto) false false false)] ++
+      hostMembers "Error" ["captureStackTrace", "isError"] ++
+      [(PropertyKey.str "stackTraceLimit", Property.data (.num 10) true true true)] }
+
+/-- Web IDL legacy constants, installed in the same order on both DOMException objects. -/
+def domExceptionConstants : List (PropertyKey × Property) :=
+  ["INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR", "WRONG_DOCUMENT_ERR",
+    "INVALID_CHARACTER_ERR", "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR", "NOT_FOUND_ERR",
+    "NOT_SUPPORTED_ERR", "INUSE_ATTRIBUTE_ERR", "INVALID_STATE_ERR", "SYNTAX_ERR",
+    "INVALID_MODIFICATION_ERR", "NAMESPACE_ERR", "INVALID_ACCESS_ERR", "VALIDATION_ERR",
+    "TYPE_MISMATCH_ERR", "SECURITY_ERR", "NETWORK_ERR", "ABORT_ERR", "URL_MISMATCH_ERR",
+    "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR", "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR"].zipIdx.map
+    fun (key, i) => (.str key, .data (.num (Float.ofNat (i + 1))) false true false)
+
+def domExceptionPrototype : Obj :=
+  let getters := ["code", "name", "message"].map fun key =>
+    (PropertyKey.str key, Property.accessor (.host s!"get DOMException.prototype.{key}") .undef true true)
+  { proto := some errorProto,
+    props := getters ++ domExceptionConstants ++
+      [(PropertyKey.str "constructor", .data (.obj domExceptionConstructor) true false true), stringTag "DOMException"] }
+
+def domExceptionConstructorObject : Obj :=
+  { proto := some functionProto, code := some (.host "%DOMException%"),
+    props :=
+      [(PropertyKey.str "length", Property.data (.num 0) false false true),
+        (.str "name", .data (.str "DOMException") false false true),
+        (.str "prototype", .data (.obj domExceptionProto) false false false)] ++ domExceptionConstants }
 
 /-- The intrinsic prototype exists even without a global Promise binding.
 Its methods cannot run until the Promise jobs are modeled. -/
@@ -842,6 +904,8 @@ def realmSlotObject : RealmSlot → Obj
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => promisePrototype
   | .collectionPrototype k => collectionPrototype k
+  | .domExceptionPrototype => domExceptionPrototype
+  | .domExceptionConstructor => domExceptionConstructorObject
 
 /-- The intrinsic prototypes, with every member a value of the host. `Function.prototype` is itself callable. -/
 def builtins : Array Obj :=
@@ -988,6 +1052,16 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
+/-- The supported flagless pattern fragments use ordinary RegExp instance slots.
+Neither contains delimiters or line terminators that `EscapeRegExpPattern` would
+need to escape. -/
+def constructRegExp (args : List Val) : M W Val := do
+  let [.str input] := args | unknown "RegExp constructor requires one primitive source string"
+  let some source := input.toString? | unknown "ill-formed RegExp source"
+  unless (AnchoredClassPattern.parse source).isSome || isAnchoredClassSequence source do
+    unknown "unsupported or invalid RegExp constructor pattern"
+  .obj <$> alloc (regexpObject ⟨source, ""⟩)
+
 /-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
 made, a host value, or an engine error. -/
 def hostConstructed (name : String) : Val → M W Val
@@ -1016,13 +1090,17 @@ def needsPrimitive {α : Type} : Except Abort α :=
 def inspectsHost {α : Type} (name : String) : Except Abort α :=
   .error (.unknown s!"host value {name} is inspected")
 
-def toBoolean : Val → Except Abort Bool
+def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) : Except Abort Bool :=
+  match v with
   | .undef | .null => pure false
   | .bool b => pure b
   | .num n => pure (!(n == 0.0 || n.isNaN))
   | .str s => pure (!s.isEmpty)
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. => pure true
-  | .host name => inspectsHost name
+  | .host name =>
+    match hostObject name with
+    | some object => pure (!object.htmlDda)
+    | none => inspectsHost name
 
 def toNumber : Val → Except Abort Float
   | .undef => pure Num.nan
@@ -1069,6 +1147,14 @@ def symbolKeyFor : Val → M W Val
   | .undef | .null | .bool _ | .num _ | .str _ | .obj _ | .error .. =>
     throwErr .type "Symbol.keyFor needs a symbol"
 
+/-- IsArray reads the modeled array brand. An opaque object may be a Proxy
+whose target and revocation state belong to the host. -/
+def arrayIsArray : Val → M W Val
+  | .obj a => do
+    return .bool (← getObj a).array
+  | .host name => unknown s!"cannot determine the array brand of host value {name}"
+  | _ => pure (.bool false)
+
 /-- SameValueZero on primitives whose values are represented directly. -/
 def Primitive.sameValueZero : Primitive → Primitive → Bool
   | .undef, .undef | .null, .null => true
@@ -1076,10 +1162,6 @@ def Primitive.sameValueZero : Primitive → Primitive → Bool
   | .num a, .num b => a == b || (a.isNaN && b.isNaN)
   | .str a, .str b => a == b
   | _, _ => false
-
-def isNullish : Val → Bool
-  | .undef | .null => true
-  | _ => false
 
 def readPrimitiveSet : Val → M W (List Primitive)
   | .obj address => do
@@ -1119,9 +1201,11 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Symbol.for" then symbolFor (args.headD .undef)
   else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
   else if name == "intrinsic.Array" then constructArray args
+  else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
   else if name == "Set.prototype.has" then setHas this (args.headD .undef)
   else if name == "get Set.prototype.size" then setSize this
   else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
+  else if name == "intrinsic.RegExp" then constructRegExp args
   else
     match worldArgs name this args with
     | none => unknown s!"host function {name} is called"
@@ -1135,8 +1219,10 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
   name == "%ThrowTypeError%" || name == "intrinsic.Symbol" ||
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     name == "intrinsic.Array" ||
+    (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
     (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
       !(this matches .host _)) ||
+    name == "intrinsic.RegExp" ||
     (worldArgs name this args).isSome
 
 def isCallable (s : State W) : Val → Bool
@@ -1158,8 +1244,14 @@ def typeOf (s : State W) : Val → Except Abort String
     | none => inspectsHost name
 
 /-- `===`. Whether two error objects of the engine are one object is not recorded. -/
-def strictEq : Val → Val → Except Abort Bool
-  | .host name, _ | _, .host name => inspectsHost name
+def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) : Except Abort Bool :=
+  match a, b with
+  | .host a, .host b =>
+    match hostObject a, hostObject b with
+    | some left, some right => pure (left.identity == right.identity)
+    | _, _ => inspectsHost a
+  | .host name, _ | _, .host name =>
+    if (hostObject name).isSome then pure false else inspectsHost name
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
   | .undef, .undef | .null, .null => pure true
   | .wellKnownSymbol a, .wellKnownSymbol b => pure (a == b)
@@ -1176,6 +1268,10 @@ def sameValue : Val → Val → Except Abort Bool
   | .num a, .num b =>
     pure (if a.isNaN then b.isNaN else a == b && Num.isNegZero a == Num.isNegZero b)
   | a, b => strictEq a b
+
+def isNullish : Val → Bool
+  | .undef | .null => true
+  | _ => false
 
 /-- `==`. -/
 def looseEq (a b : Val) : Except Abort Bool :=
@@ -1219,7 +1315,8 @@ def int32Of (u : Nat) : Int :=
 def ofInt32 (i : Int) : Val :=
   .num (Float.ofInt i)
 
-def binop (op : BinOp) (a b : Val) : Except Abort Val :=
+def binop (op : BinOp) (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
+    Except Abort Val :=
   let arith (f : Float → Float → Float) : Except Abort Val := do
     let x ← toNumber a
     pure (.num (f x (← toNumber b)))
@@ -1255,12 +1352,25 @@ def binop (op : BinOp) (a b : Val) : Except Abort Val :=
     pure (.num (Float.ofNat (Num.toUint32 x >>> (Num.toUint32 (← toNumber b) % 32))))
   | .eq => .bool <$> looseEq a b
   | .ne => (fun r => .bool !r) <$> looseEq a b
-  | .strictEq => .bool <$> strictEq a b
-  | .strictNe => (fun r => .bool !r) <$> strictEq a b
+  | .strictEq => .bool <$> strictEq a b hostObject
+  | .strictNe => (fun r => .bool !r) <$> strictEq a b hostObject
   | .lt => .bool <$> relational (fun x y => decide (x < y)) (· == .lt) a b
   | .le => .bool <$> relational (fun x y => decide (x ≤ y)) (· != .gt) a b
   | .gt => .bool <$> relational (fun x y => decide (x > y)) (· == .gt) a b
   | .ge => .bool <$> relational (fun x y => decide (x ≥ y)) (· != .lt) a b
+
+/-- Number operands do not consult opaque object identities, including for strict equality. -/
+theorem binop_onNumbers (op : BinOp) (a b : Float) (hostObject : String → Option HostObjectIdentity) :
+    binop op (.num a) (.num b) hostObject = binop op (.num a) (.num b) := by cases op <;> rfl
+
+/-- A numeric result cannot come from the host-aware comparison cases. -/
+theorem binop_numericResult (op : BinOp) (a b : Val) (n : Float)
+    (result : binop op a b = .ok (.num n)) (hostObject : String → Option HostObjectIdentity) :
+    binop op a b hostObject = .ok (.num n) := by
+  cases op <;> try exact result
+  all_goals
+    simp only [binop, Functor.map, Except.map] at result
+    split at result <;> cases result
 
 /-- String operands of loose inequality compare their contents without coercion. -/
 theorem binop_ne_strings (a b : JSString) : binop .ne (.str a) (.str b) = .ok (.bool (!(a == b))) :=
@@ -1270,20 +1380,22 @@ def unop (s : State W) (op : UnOp) (v : Val) : Except Abort Val :=
   match op with
   | .neg => (fun x => .num (-x)) <$> toNumber v
   | .pos => .num <$> toNumber v
-  | .not => (fun b => .bool !b) <$> toBoolean v
+  | .not => (fun b => .bool !b) <$> toBoolean v W.hostObject
   | .bitNot => (fun x => ofInt32 (-(Num.toInt32 x) - 1)) <$> toNumber v
   | .typeof => (fun name => .str name) <$> typeOf s v
   | .void => pure .undef
   | .toString => .str <$> toStr v
 
 /-- Does `&&`, `||` or `??` stop at its left operand? -/
-def shortCircuits (op : LogOp) (v : Val) : Except Abort Bool :=
+def shortCircuits (op : LogOp) (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
+    Except Abort Bool :=
   match op, v with
   | .nullish, .undef | .nullish, .null => pure false
-  | .nullish, .host name => inspectsHost name
+  | .nullish, .host name =>
+    if (hostObject name).isSome then pure true else inspectsHost name
   | .nullish, _ => pure true
-  | .and, _ => (!·) <$> toBoolean v
-  | .or, _ => toBoolean v
+  | .and, _ => (!·) <$> toBoolean v hostObject
+  | .or, _ => toBoolean v hostObject
 
 /-! ## Properties -/
 
@@ -1418,6 +1530,8 @@ properties are fixed; a different new target goes to the world. -/
 def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
   if name == "intrinsic.Array" && newTarget == .host "intrinsic.Array" then
     constructArray args
+  else if name == "intrinsic.RegExp" && newTarget == .host "intrinsic.RegExp" then
+    constructRegExp args
   else
     match CollectionKind.ofIdentity? name, newTarget, args with
     | some k, .host target, [] =>
@@ -1627,9 +1741,49 @@ def protoProp (call : Call W) (owner : String) (names : List String) (base : Val
     (key : PropertyKey) : M W Val :=
   protoPropWith (fun x => x) call owner names base key
 
+/-- The world's name for a value. An object the world has not been handed before goes on the end of its list. -/
+def toW (v : Val) : M W WVal :=
+  match v with
+  | .obj a => fun s =>
+    match s.world.handed.findIdx? (· == a) with
+    | some k => .ok (.handle k) s
+    | none =>
+      .ok (.handle s.world.handed.size)
+        { s with world := { s.world with handed := s.world.handed.push a } }
+  | .error kind msg => pure (.error kind msg)
+  | .host name => pure (.host name)
+  | .undef => pure (.prim .undef)
+  | .null => pure (.prim .null)
+  | .bool b => pure (.prim (.bool b))
+  | .num n => pure (.prim (.num n))
+  | .str x => pure (.prim (.str x))
+  | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"
+  | .symbol _ => unknown "a fresh symbol crosses the opaque host boundary"
+  | .registeredSymbol _ => unknown "a registered symbol crosses the opaque host boundary"
+
+/-- The value the world names. -/
+def fromW : WVal → M W Val
+  | .prim p => pure p.val
+  | .handle k => fun s =>
+    match s.world.handed[k]? with
+    | some a => .ok (.obj a) s
+    | none => .unknown "the world names an object it was not handed" s
+  | .error kind msg => pure (.error kind msg)
+  | .host name => pure (.host name)
+
+def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
+    Option ((HostValue ⊕ WVal) × w.σ) :=
+  match w.hostRef ref state with
+  | some (value, next) => some (.inl value, next)
+  | none =>
+    match ref with
+    | .property owner key => (w.hostGetValue owner key state).map fun (value, next) => (.inr value, next)
+    | _ => none
+
 def readHostRef (ref : HostRef) : M W Val := fun s =>
-  match W.hostRef ref s.world.state with
-  | some (value, state) => .ok value.val { s with world := { s.world with state } }
+  match W.observeRef ref s.world.state with
+  | some (.inl value, state) => .ok value.val {s with world := {s.world with state}}
+  | some (.inr value, state) => fromW value {s with world := {s.world with state}}
   | none =>
     let name :=
       match ref with
@@ -1637,6 +1791,29 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
       | .property receiver key => s!"{receiver}.{key}"
       | .importMeta key => s!"import.meta.{key}"
     .unknown s!"unsupported host reference {name}" s
+
+/-- Expose the canonical objects when the world identifies the page's
+Error or DOMException constructor. A different binding keeps its own value. -/
+def readGlobalRef (name : String) : M W Val :=
+  let observe := readHostRef (.binding name)
+  match name with
+  | "Error" => do
+    let value ← observe
+    return if value = .host "%Error%" then .obj errorConstructor else value
+  | "DOMException" => do
+    let value ← observe
+    return if value = .host "%DOMException%" then .obj domExceptionConstructor else value
+  | _ => observe
+
+/-- A world observation for `key in host`, available only for explicitly classified identities.
+`in` tests presence through the prototype chain without reading a property value. -/
+def World.inObservation (W : World) (name key : String) (state : W.σ) : Option (Bool × W.σ) :=
+  if W.hostInObject name then W.hostIn name key state else none
+
+def observeHostIn (name key : String) : M W Val := fun s =>
+  match W.inObservation name key s.world.state with
+  | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
+  | none => .unknown s!"unsupported host in {key} in {name}" s
 
 /-- Receivers whose property lookup can be answered by a host observation.
 The portable Object contract exposes only the saved method reference. -/
@@ -1664,6 +1841,14 @@ value `Math` is `%Math%`, the receiver of the `hostNamespaces` functions. -/
 def intrinsicConstant? (owner key : String) : Option HostValue :=
   if owner == "Math" && key == "PI" then some (.number 0x400921fb54442d18) else none
 
+/-- A host function may inherit the interpreter's own Function.prototype.
+The known inherited `apply` remains a valid host observation while the modeled
+prototype still has the original data property. -/
+def inheritedApplyIntact : M W Bool := do
+  let s ← getState
+  return ((s.objAt functionProto).bind (fun o => o.props.lookup (.str "apply"))
+    matches some (.data (.host "Function.prototype.apply") ..))
+
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
@@ -1672,10 +1857,20 @@ def hostMember (name k : String) : M W Val :=
     if observedHostProperty name k then readHostRef (.property name k)
     else
       if name == "intrinsic.Symbol" then symbolMember k
+      else if name == "intrinsic.Object.assign" && k == "apply" then do
+        if ← inheritedApplyIntact then readHostRef (.property name k)
+        else unknown "Object.assign inherits a modified Function.prototype.apply"
       else
         match intrinsicConstant? name k with
         | some value => pure value.val
-        | none => readHostRef (.property name k)
+        | none =>
+          if name == "intrinsic.Object" && k == "prototype" then do
+            -- This observed value participates in modeled prototype traversal and mutation.
+            if (← readHostRef (.property name k)) == .host "intrinsic.Object.prototype" then
+              pure (.obj objectProto)
+            else
+              unknown "ambient Object.prototype has an unsupported identity"
+          else readHostRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
 can re-enter the evaluator; its result flows out with that effect intact. -/
@@ -1745,6 +1940,28 @@ def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : V
   | _ =>
     setOnReceiver receiver k v
 
+def writeHostProperty (owner key : String) (value : Primitive) : M W Val := fun s =>
+  match W.hostSet owner key value s.world.state with
+  | some (result, state) => fromWorld { s with world := { s.world with state } } result
+  | none => .unknown s!"a property of host value {owner} is written" s
+
+def writeHostHandle (owner key : String) (handle : Nat) (callable : Bool) : M W Val := fun s =>
+  match W.hostSetHandle owner key handle callable s.world.state with
+  | some (result, state) => fromWorld {s with world := {s.world with state}} result
+  | none => .unknown s!"an object is written to a property of host value {owner}" s
+
+def setHostProperty (owner key : String) (value : Val) : M W Unit := do
+  match value with
+  | .obj addr =>
+    let callable := (← getObj addr).code.isSome
+    match ← toW (.obj addr) with
+    | .handle handle => discard (writeHostHandle owner key handle callable)
+    | _ => unknown "a modeled object crosses the host property boundary without a handle"
+  | value =>
+    match value.primitive? with
+    | some primitive => discard (writeHostProperty owner key primitive)
+    | none => unknown "a nonprimitive value is written to a host property"
+
 /-- `base[key] = v` in strict code. A setter runs with `base` as `this`. -/
 def setProp (call : Call W) (base key v : Val) : M W Unit := do
   match base with
@@ -1763,7 +1980,9 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
   | .error .. =>
     unknown "a property of an engine error"
   | .host name =>
-    unknown s!"a property of host value {name}"
+    match ← toKey key with
+    | .str key => setHostProperty name key v
+    | _ => unknown s!"a symbol property of host value {name} is written"
 
 /-- `delete base[key]` in strict code. -/
 def deleteProp (base key : Val) : M W Val := do
@@ -1802,7 +2021,9 @@ def hasProp (key base : Val) : M W Val := do
   | .error .. =>
     unknown "a property of an engine error"
   | .host name =>
-    unknown s!"a property of host value {name}"
+    match ← toKey key with
+    | .str k => observeHostIn name k
+    | _ => unknown s!"a symbol property of host value {name}"
   | _ =>
     throwErr .type "cannot use 'in' to search in a primitive"
 
@@ -1824,7 +2045,7 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
   let flag (k : String) : M W (Option Bool) := do
     match ← field k with
     | some x =>
-      some <$> lift (toBoolean x)
+      some <$> lift (toBoolean x W.hostObject)
     | none =>
       pure none
   let callable (k : String) : M W (Option Val) := do
@@ -1910,7 +2131,7 @@ def instanceOf (call : Call W) (value ctor : Val) : M W Val := do
       throwErr .type "right-hand side of instanceof is not callable"
   else
     let result ← call method ctor [value]
-    return .bool (← lift (toBoolean result))
+    return .bool (← lift (toBoolean result W.hostObject))
 
 def observeGlobalTypeof (name : String) : M W Val := fun s =>
   match W.globalTypeof name s.world.state with
@@ -1925,7 +2146,7 @@ def regexpFlagOrder : List (String × String) :=
 def regexpFlags (call : Call W) (receiver : Val) : List (String × String) → M W JSString
   | [] => pure ""
   | (key, letter) :: rest => do
-    let enabled ← lift (toBoolean (← getProp call receiver (.str key)))
+    let enabled ← lift (toBoolean (← getProp call receiver (.str key)) W.hostObject)
     let tail ← regexpFlags call receiver rest
     return if enabled then (letter : JSString) ++ tail else tail
 
@@ -2131,15 +2352,48 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
     let _ ← toKey key
     pure .undef
 
+def stringSplitLimit : Val → M W Nat
+  | .undef => pure (2 ^ 32 - 1)
+  | .num value => pure (Num.toUint32 value)
+  | _ => unknown "String.prototype.split limit requires a Number or undefined"
+
+/-- The host selects this primitive for the intrinsic method, with no own
+String.prototype[Symbol.split]. The inherited lookup can still reach a getter
+or a hook installed on the modeled Object.prototype. Read and call the hook
+before inspecting the limit; the hook receives its original value. -/
+def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
+  match receiver, separator with
+  | .str text, .str delim =>
+    let method ← getProp call separator (.wellKnownSymbol .split)
+    if method = .undef ∨ method = .null then
+      let max ← stringSplitLimit limit
+      let parts := ((text.split delim).take max).map Val.str
+      .obj <$> alloc (sparseArrayObject [] parts)
+    else
+      call method separator [receiver, limit]
+  | _, _ => unknown "String.prototype.split requires primitive string receiver and separator"
+
+/-- IsConcatSpreadable reads the hook before falling back to the array brand.
+The heap models ordinary objects. Opaque objects may be Proxies or have unmodeled prototypes. -/
+def concatSpreadable (call : Call W) : Val → M W Val
+  | .obj a => do
+    let hook ← getProp call (.obj a) (.wellKnownSymbol .isConcatSpreadable)
+    if hook == .undef then arrayIsArray (.obj a)
+    else return .bool (← lift (toBoolean hook W.hostObject))
+  | .host _ | .error .. => unknown "unrepresented object in Array.concat spreadability"
+  | _ => pure (.bool false)
+
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
+  | .valueTypeof => lift (unop (← getState) .typeof (arg 0))
+  | .isConcatSpreadable => concatSpreadable call (arg 0)
   | .regExpGet getter =>
     readRegExp call getter (arg 0)
   | .globalTypeof name =>
     observeGlobalTypeof name
   | .globalRef name =>
-    readHostRef (.binding name)
+    readGlobalRef name
   | .importMeta key =>
     readHostRef (.importMeta key)
   | .wellKnownSymbol sym =>
@@ -2194,6 +2448,8 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     return .obj (← alloc (templateArrayObject values raw))
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
+  | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
+  | .unresolvedImport importer specifier => unknown s!"unresolved dynamic import {specifier} from {importer}"
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
     let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }
@@ -2285,36 +2541,6 @@ and tells it how it ended. The model keeps the list of objects the world was han
 an object only by its position there, so it can reach only what it was handed and what it reads from that. A request
 that throws is told to the world as a throw, which it may catch.
 -/
-
-/-- The world's name for a value. An object the world has not been handed before goes on the end of its list. -/
-def toW (v : Val) : M W WVal :=
-  match v with
-  | .obj a => fun s =>
-    match s.world.handed.findIdx? (· == a) with
-    | some k => .ok (.handle k) s
-    | none =>
-      .ok (.handle s.world.handed.size)
-        { s with world := { s.world with handed := s.world.handed.push a } }
-  | .error kind msg => pure (.error kind msg)
-  | .host name => pure (.host name)
-  | .undef => pure (.prim .undef)
-  | .null => pure (.prim .null)
-  | .bool b => pure (.prim (.bool b))
-  | .num n => pure (.prim (.num n))
-  | .str x => pure (.prim (.str x))
-  | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"
-  | .symbol _ => unknown "a fresh symbol crosses the opaque host boundary"
-  | .registeredSymbol _ => unknown "a registered symbol crosses the opaque host boundary"
-
-/-- The value the world names. -/
-def fromW : WVal → M W Val
-  | .prim p => pure p.val
-  | .handle k => fun s =>
-    match s.world.handed[k]? with
-    | some a => .ok (.obj a) s
-    | none => .unknown "the world names an object it was not handed" s
-  | .error kind msg => pure (.error kind msg)
-  | .host name => pure (.host name)
 
 /-- One step of the world. -/
 def talk (told : Told) : M W Request := fun s =>

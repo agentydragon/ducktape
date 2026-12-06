@@ -918,7 +918,9 @@ lean_library(
     name = "corejs_request_dispatch",
     srcs = ["EsmSplit/CoreJS/Request/Dispatch.lean"],
     deps = [
+        ":corejs_expression_frame",
         ":corejs_invocation_frame",
+        ":corejs_iterator_frame",
         ":corejs_request_allocation",
     ],
 )
@@ -1452,7 +1454,7 @@ lean_cli_binary(
 lean_binary(
     name = "operations_core",
     visibility = ["//visibility:public"],
-    deps = ["//devinfra/js/debundle/lean/operations:operations_main"],
+    deps = ["//devinfra/js/debundle/lean/operations:operations_cli_main"],
 )
 
 executable_test(
@@ -1604,13 +1606,26 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_regexp",
+    srcs = ["EsmSplit/CoreJS/RegExp.lean"],
+    module_system = True,
+    deps = [":corejs_syntax"],
+)
+
+lean_library(
     name = "corejs_value",
     srcs = ["EsmSplit/CoreJS/Value.lean"],
     module_system = True,
     deps = [
         ":corejs_number",
-        ":corejs_syntax",
+        ":corejs_regexp",
     ],
+)
+
+lean_library(
+    name = "corejs_typed_arrays",
+    srcs = ["EsmSplit/CoreJS/TypedArrays.lean"],
+    deps = [":corejs_value"],
 )
 
 lean_library(

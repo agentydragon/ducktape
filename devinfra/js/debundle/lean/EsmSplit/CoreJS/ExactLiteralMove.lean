@@ -45,7 +45,7 @@ theorem eval_logical_literal {W : World} (n : Nat) (env : Env) (op : LogOp) (lef
           pure left.value
         else
           evalExpr (n + 1) env right) := by
-  cases left <;> simp only [Literal.expr, Literal.value, evalExpr, M.pure_bind]
+  cases left <;> cases op <;> simp only [Literal.expr, Literal.value, evalExpr, M.pure_bind] <;> rfl
 
 /-- When the literal short-circuits, the original right-hand syntax cannot
 read a binding, throw, allocate or make a world request. -/

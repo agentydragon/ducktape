@@ -46,7 +46,7 @@ theorem inert_logical (fuel : Nat) (env : Env) (op : LogOp) (left right : Expr)
     Inert (evalExpr (fuel + 1) env (.logical op left right) : M W Val) := by
   exact
     inert_bind leftInert fun value =>
-      inert_bind (inert_lift (shortCircuits op value)) fun stop => by
+      inert_bind (inert_lift (shortCircuits op value W.hostObject)) fun stop => by
         cases stop
         · exact rightInert
         · exact inert_pure value
@@ -74,12 +74,12 @@ theorem eval_inert {allows : Name → Bool} {expr : Expr} (shape : Rhs allows ex
     | binary left right =>
       exact
         inert_bind (ih left env)
-          (fun a => inert_bind (ih right env) (fun b => inert_lift (binop _ a b)))
+          (fun a => inert_bind (ih right env) (fun b => inert_lift (binop _ a b W.hostObject)))
     | logical left right => exact inert_logical fuel env _ _ _ (ih left env) (ih right env)
     | cond test yes no =>
       exact
         inert_bind (ih test env) fun value =>
-          inert_bind (inert_lift (toBoolean value)) fun selected => by
+          inert_bind (inert_lift (toBoolean value W.hostObject)) fun selected => by
             cases selected
             · exact ih no env
             · exact ih yes env

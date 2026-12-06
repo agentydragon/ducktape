@@ -94,7 +94,7 @@ inductive LogOp where
   | nullish
   deriving DecidableEq, Repr
 
-/-- [[OriginalSource]] and [[OriginalFlags]] of a parsed literal. -/
+/-- [[OriginalSource]] and [[OriginalFlags]] of a validated RegExp pattern. -/
 structure RegExpData where
   pattern : String
   flags : String
@@ -115,12 +115,14 @@ inductive WellKnownSymbol where
   | toStringTag
   | hasInstance
   | toPrimitive
+  | split
+  | isConcatSpreadable
   | dispose
   | asyncDispose
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .toStringTag, .hasInstance, .toPrimitive, .dispose, .asyncDispose]
+  [.iterator, .asyncIterator, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable, .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
   | .hasInstance => "hasInstance"
@@ -128,6 +130,8 @@ def WellKnownSymbol.member : WellKnownSymbol → String
   | .asyncIterator => "asyncIterator"
   | .toStringTag => "toStringTag"
   | .toPrimitive => "toPrimitive"
+  | .split => "split"
+  | .isConcatSpreadable => "isConcatSpreadable"
   | .dispose => "dispose"
   | .asyncDispose => "asyncDispose"
 
@@ -158,6 +162,10 @@ inductive PrivateOp where
 
 /-- Primitive operations and opaque ambient references used by the interpreter. -/
 inductive Prim where
+  /-- The typeof of a value already passed to the host. A proxy inherits callability from its target. -/
+  | valueTypeof
+  /-- The array concat query, including an inherited spreadability hook. -/
+  | isConcatSpreadable
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
   | globalRef (binding : String)
@@ -178,6 +186,9 @@ inductive Prim where
   | templateArray (cooked : Bool)
   /-- Allocate an array whose listed indices have no own property. -/
   | sparseArray (holes : List Nat)
+  /-- Split a primitive string with a string separator. The host establishes
+  that the intrinsic String.prototype has no own Symbol.split. -/
+  | stringSplit
   | checkArrayFrom
   | templateIterable
   | forInKeys
@@ -193,6 +204,9 @@ inductive Prim where
   the world to start the load. The model runs no load or reaction job, so the Promise
   stays pending for the rest of the evaluated run. -/
   | dynamicImport (target : String)
+  /-- A literal request outside the linked module tree needs deployment-specific resolution.
+  It can occur in an uncalled method. Reaching the request stops the evaluator. -/
+  | unresolvedImport (importer specifier : String)
   deriving DecidableEq, Repr
 
 /-- `normal` can be called and constructed, `methods and arrows only called, `classCtor` only constructed. -/

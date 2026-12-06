@@ -236,18 +236,7 @@ schedules and all crossed code preserves those cell values, including code
 with previously captured or published handles. Moving a template ahead of
 `var text = "a"` can otherwise substitute `"undefined"`.
 
-The browser-page profile currently stops at the ambient `RegExp` callee,
-before evaluating the argument. Even a stable binding identity would need
-a separate construction rule: given the actual intrinsic as callee and new
-target, compile the established string, throw on an invalid pattern, or
-allocate a **fresh** object with the intrinsic prototype, matcher data and
-its own writable `lastIndex` initialized to zero. The object's `.source`
-must use the escaped pattern representation (including `(?:)` for the
-empty pattern). CoreJS already allocates that object for a _parsed literal_;
-copying an arbitrary constructor argument into its literal data would skip
-both syntax errors and escaping. A replacement constructor or callee getter
-can run code before or instead of native construction. The RTL placement
-does not justify treating the global name as a built-in.
+In the measured page world, the shared evaluator now constructs the bidi pattern from the two actual strings. The differential checks its prototype, source, flags, `lastIndex` descriptor and matching behavior. That covers executing the initializer at this point in the schedule. Moving it still requires the cell-value proof above. A replacement global constructor or callee getter can run arbitrary code.
 
 The [linked record-prefix rule](https://github.com/agentydragon/ducktape/pull/19813)
 now establishes that the `FONT_FAMILY.Excalifont` own data property has the

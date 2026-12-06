@@ -45,19 +45,20 @@ def literalDeclaration (stmt : Stmt) : Prop :=
   ∃ kind name init, stmt = .decl kind name init ∧ primitiveLiteral init
 
 mutual
-def noClassExpr : Expr → Prop
+def replayExprShape : Expr → Prop
   | .cls .. => False
-  | .obj props => noClassProps props
-  | .arr elems => noClassAll elems
-  | .unary _ operand => noClassExpr operand
+  | .obj props => replayPropsShape props
+  | .arr elems => replayAllShape elems
+  -- An unrestricted operand can carry a host identity across the two worlds.
+  | .unary op operand => (op != .not || operand.isLiteral) = true ∧ replayExprShape operand
   | _ => True
-def noClassAll : List Expr → Prop
+def replayAllShape : List Expr → Prop
   | [] => True
-  | expr :: rest => noClassExpr expr ∧ noClassAll rest
-def noClassProps : List PropDef → Prop
+  | expr :: rest => replayExprShape expr ∧ replayAllShape rest
+def replayPropsShape : List PropDef → Prop
   | [] => True
-  | .init _ value :: rest => noClassExpr value ∧ noClassProps rest
-  | _ :: rest => noClassProps rest
+  | .init _ value :: rest => replayExprShape value ∧ replayPropsShape rest
+  | _ :: rest => replayPropsShape rest
 end
 
 private def NamesResolved (env : Env) : List Name → Prop
@@ -85,53 +86,52 @@ private def andDecidable (p q : Prop) (hp : Decidable p) (hq : Decidable q) : De
   | _, isFalse hn => isFalse (fun h => hn h.2)
 
 mutual
-private def noClassExprDecidable : (expr : Expr) → Decidable (noClassExpr expr)
-  | .cls .. => isFalse (by simp [noClassExpr])
+private def replayExprShapeDecidable : (expr : Expr) → Decidable (replayExprShape expr)
+  | .cls .. => isFalse (by simp [replayExprShape])
   | .obj props =>
-    match noClassPropsDecidable props with
-    | isTrue h => isTrue (by simpa [noClassExpr] using h)
-    | isFalse h => isFalse (by simpa [noClassExpr] using h)
+    match replayPropsShapeDecidable props with
+    | isTrue h => isTrue (by simpa [replayExprShape] using h)
+    | isFalse h => isFalse (by simpa [replayExprShape] using h)
   | .arr exprs =>
-    match noClassAllDecidable exprs with
-    | isTrue h => isTrue (by simpa [noClassExpr] using h)
-    | isFalse h => isFalse (by simpa [noClassExpr] using h)
-  | .unary _ expr =>
-    match noClassExprDecidable expr with
-    | isTrue h => isTrue (by simpa [noClassExpr] using h)
-    | isFalse h => isFalse (by simpa [noClassExpr] using h)
+    match replayAllShapeDecidable exprs with
+    | isTrue h => isTrue (by simpa [replayExprShape] using h)
+    | isFalse h => isFalse (by simpa [replayExprShape] using h)
+  | .unary op expr =>
+    andDecidable ((op != .not || expr.isLiteral) = true) (replayExprShape expr)
+      inferInstance (replayExprShapeDecidable expr)
   | .undef | .null | .bool _ | .num _ | .str _ | .regexp _ | .var _ | .host _ | .this | .func _ |
     .spreadArg _ | .derived .. | .get .. | .getSuper _ | .getOptional .. | .getOptionalThen .. |
     .hasProp .. | .delete .. | .assign .. | .assignOp .. | .assignLogical .. | .update .. |
     .call .. | .callMethod .. | .callSuper .. | .callOptionalReceiver .. | .callOptionalCallee .. |
     .new .. | .prim .. | .binary .. | .logical .. | .cond .. | .seq .. => isTrue trivial
-private def noClassAllDecidable : (exprs : List Expr) → Decidable (noClassAll exprs)
+private def replayAllShapeDecidable : (exprs : List Expr) → Decidable (replayAllShape exprs)
   | [] => isTrue trivial
   | expr :: exprs =>
-    andDecidable (noClassExpr expr) (noClassAll exprs) (noClassExprDecidable expr)
-      (noClassAllDecidable exprs)
-private def noClassPropsDecidable : (props : List PropDef) → Decidable (noClassProps props)
+    andDecidable (replayExprShape expr) (replayAllShape exprs) (replayExprShapeDecidable expr)
+      (replayAllShapeDecidable exprs)
+private def replayPropsShapeDecidable : (props : List PropDef) → Decidable (replayPropsShape props)
   | [] => isTrue trivial
   | .init _ expr :: props =>
-    andDecidable (noClassExpr expr) (noClassProps props) (noClassExprDecidable expr)
-      (noClassPropsDecidable props)
+    andDecidable (replayExprShape expr) (replayPropsShape props) (replayExprShapeDecidable expr)
+      (replayPropsShapeDecidable props)
   | .method _ _ :: props | .getter _ _ :: props | .setter _ _ :: props | .proto _ :: props |
     .spread _ _ :: props =>
-    match noClassPropsDecidable props with
-    | isTrue h => isTrue (by simpa [noClassProps] using h)
-    | isFalse h => isFalse (by simpa [noClassProps] using h)
+    match replayPropsShapeDecidable props with
+    | isTrue h => isTrue (by simpa [replayPropsShape] using h)
+    | isFalse h => isFalse (by simpa [replayPropsShape] using h)
 end
 
-private instance instDecidableNoClassExpr (expr : Expr) : Decidable (noClassExpr expr) :=
-  noClassExprDecidable expr
+private instance instDecidableReplayExprShape (expr : Expr) : Decidable (replayExprShape expr) :=
+  replayExprShapeDecidable expr
 
 def replayableExpr (env : Env) (expr : Expr) : Prop :=
-  expr.allocOnly = true ∧ noClassExpr expr ∧ NamesResolved env expr.readsNow
+  expr.allocOnly = true ∧ replayExprShape expr ∧ NamesResolved env expr.readsNow
 
 private def replayableExprDecidable (env : Env) (expr : Expr) :
     Decidable (replayableExpr env expr) :=
-  andDecidable (expr.allocOnly = true) (noClassExpr expr ∧ NamesResolved env expr.readsNow)
+  andDecidable (expr.allocOnly = true) (replayExprShape expr ∧ NamesResolved env expr.readsNow)
     inferInstance
-    (andDecidable (noClassExpr expr) (NamesResolved env expr.readsNow) (noClassExprDecidable expr)
+    (andDecidable (replayExprShape expr) (NamesResolved env expr.readsNow) (replayExprShapeDecidable expr)
       (namesResolvedDecidable env expr.readsNow))
 
 private instance instDecidableReplayableExpr (env : Env) (expr : Expr) :
@@ -916,11 +916,16 @@ private theorem replay_literalArithmetic {source target : World} :
       right =>
       simp only [Expr.literalArithmetic, Bool.and_eq_true] at literal
       unfold evalExpr
-      rcases literal with ⟨⟨_, leftLiteral⟩, rightLiteral⟩
+      rcases literal with ⟨⟨arithmetic, leftLiteral⟩, rightLiteral⟩
       apply replay_bind (ih env left leftLiteral)
       intro leftValue
       apply replay_bind (ih env right rightLiteral)
       intro rightValue
+      have independent (observe : String → Option HostObjectIdentity) :
+          binop op leftValue rightValue observe = binop op leftValue rightValue := by
+        cases op <;> try rfl
+        all_goals simp [BinOp.numberArithmetic] at arithmetic
+      rw [independent source.hostObject, independent target.hostObject]
       exact replay_lift (binop op leftValue rightValue)
     | _ => simp only [Expr.literalArithmetic, Bool.false_eq_true] at literal
 
@@ -959,20 +964,20 @@ private theorem replay_allocOnly {source target : World} :
     ∀ (fuel : Nat),
       (∀ env expr,
           expr.allocOnly = true →
-            noClassExpr expr →
+            replayExprShape expr →
             NamesResolved env expr.readsNow →
             ReplayIn (evalExpr fuel env expr : M source Val)
               (evalExpr fuel env expr : M target Val)) ∧
         (∀ env exprs,
           allocOnlyAll exprs = true →
-            noClassAll exprs →
+            replayAllShape exprs →
             NamesResolved env (readsNowAll exprs) →
             ReplayIn (evalArgs fuel env exprs : M source (List Val))
               (evalArgs fuel env exprs : M target (List Val))) ∧
         (∀ env (addr : Addr) props,
           addr.region ≠ 0 →
           allocOnlyProps props = true →
-            noClassProps props →
+            replayPropsShape props →
             NamesResolved env (readsNowProps props) →
             ReplayIn (evalProps fuel env addr props : M source Unit)
               (evalProps fuel env addr props : M target Unit)) := by
@@ -1021,41 +1026,53 @@ private theorem replay_allocOnly {source target : World} :
         exact replay_padded (fuel + 1) env _ (by simpa [Expr.allocOnly] using allocOnly)
       | unary op operand =>
         simp only [Expr.allocOnly, Bool.and_eq_true] at allocOnly
-        have noClassOperand : noClassExpr operand := by simpa [noClassExpr] using noClass
+        simp only [replayExprShape] at noClass
         have resolvedOperand : NamesResolved env operand.readsNow := by
           simpa [Expr.readsNow] using resolved
-        rw [evalExpr_localUnary (W := source) allocOnly.1 fuel env]
-        rw [evalExpr_localUnary (W := target) allocOnly.1 fuel env]
-        apply replayIn_bind' (ihExpr env operand allocOnly.2 noClassOperand resolvedOperand)
-        intro value
-        have same :
-          unop (initialState source 0 []) op value = unop (initialState target 0 []) op value := by
-          rcases localUnaryOperand_ops allocOnly.1 with h | h | h <;> cases h <;> simp [unop]
-        rw [same]
-        exact replay_lift _
+        rcases localUnaryOperand_ops allocOnly.1 with rfl | rfl | rfl
+        · rw [evalExpr_localUnary (W := source) allocOnly.1 fuel env]
+          rw [evalExpr_localUnary (W := target) allocOnly.1 fuel env]
+          apply replayIn_bind' (ihExpr env operand allocOnly.2 noClass.2 resolvedOperand)
+          intro value
+          exact replay_lift _
+        · rw [evalExpr_localUnary (W := source) allocOnly.1 fuel env]
+          rw [evalExpr_localUnary (W := target) allocOnly.1 fuel env]
+          have literal : operand.isLiteral = true := by simpa using noClass.1
+          cases operand <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
+          all_goals
+            cases fuel with
+            | zero => exact replay_outOfFuel.toIn
+            | succ n =>
+              simp only [evalExpr, M.pure_bind]
+              exact (replay_lift _).toIn
+        · rw [evalExpr_localUnary (W := source) allocOnly.1 fuel env]
+          rw [evalExpr_localUnary (W := target) allocOnly.1 fuel env]
+          apply replayIn_bind' (ihExpr env operand allocOnly.2 noClass.2 resolvedOperand)
+          intro value
+          exact replay_lift _
       | obj props =>
         simp only [Expr.allocOnly] at allocOnly
-        have noClassProps' : noClassProps props := by simpa [noClassExpr] using noClass
+        have replayPropsShape' : replayPropsShape props := by simpa [replayExprShape] using noClass
         have resolvedProps : NamesResolved env (readsNowProps props) := by
           simpa [Expr.readsNow] using resolved
         simp only [evalExpr]
         apply replayIn_alloc_bind { proto := some objectProto, props := [] }
         intro addr fresh
-        apply replayIn_bind' (ihProps env addr props fresh allocOnly noClassProps' resolvedProps)
+        apply replayIn_bind' (ihProps env addr props fresh allocOnly replayPropsShape' resolvedProps)
         intro _
         exact replay_pure (Val.obj addr)
       | arr exprs =>
         simp only [Expr.allocOnly] at allocOnly
-        have noClassExprs : noClassAll exprs := by simpa [noClassExpr] using noClass
+        have replayExprShapes : replayAllShape exprs := by simpa [replayExprShape] using noClass
         have resolvedExprs : NamesResolved env (readsNowAll exprs) := by
           simpa [Expr.readsNow] using resolved
         simp only [evalExpr]
-        apply replayIn_bind' (ihArgs env exprs allocOnly noClassExprs resolvedExprs)
+        apply replayIn_bind' (ihArgs env exprs allocOnly replayExprShapes resolvedExprs)
         intro values
         apply replay_bind (replay_alloc (arrayObject values))
         intro addr
         exact replay_pure (Val.obj addr)
-      | cls name self ctor members => simp [noClassExpr] at noClass
+      | cls name self ctor members => simp [replayExprShape] at noClass
       | _ => simp only [Expr.allocOnly, Bool.false_eq_true] at allocOnly
     · intro env exprs allocOnly noClass resolved
       cases exprs with
@@ -1064,7 +1081,7 @@ private theorem replay_allocOnly {source target : World} :
         exact (replay_pure ([] : List Val)).toIn
       | cons expr rest =>
         simp only [allocOnlyAll, Bool.and_eq_true] at allocOnly
-        rcases noClass with ⟨noClassExpr', noClassRest⟩
+        rcases noClass with ⟨replayExprShape', noClassRest⟩
         have resolvedExpr : NamesResolved env expr.readsNow := by
           apply NamesResolved.of_subset resolved
           intro name member
@@ -1074,7 +1091,7 @@ private theorem replay_allocOnly {source target : World} :
           intro name member
           simp [readsNowAll, member]
         simp only [evalArgs, Expr.argument_of_allocOnly allocOnly.1, pure]
-        apply replayIn_bind (ihExpr env expr allocOnly.1 noClassExpr' resolvedExpr)
+        apply replayIn_bind (ihExpr env expr allocOnly.1 replayExprShape' resolvedExpr)
           (keepsRegion_evalExpr _ env allocOnly.1)
         intro value
         apply replayIn_bind' (ihArgs env rest allocOnly.2 noClassRest resolvedRest)
@@ -1093,8 +1110,8 @@ private theorem replay_allocOnly {source target : World} :
           | succ fuel =>
             simp only [allocOnlyProps, Bool.and_eq_true] at allocOnly
             rcases noClass with ⟨noClassValue, noClassRest⟩
-            have noClassKey : noClassExpr key := by
-              cases key <;> simp_all [Expr.propertyKey, noClassExpr]
+            have noClassKey : replayExprShape key := by
+              cases key <;> simp_all [Expr.propertyKey, replayExprShape]
             have resolvedKey : NamesResolved env key.readsNow := by
               apply NamesResolved.of_subset resolved
               intro name member
@@ -1129,7 +1146,7 @@ private theorem replay_allocOnly {source target : World} :
               simp only [evalProps, evalExpr]
               exact replay_outOfFuel.toIn
             | succ fuel =>
-              simp only [allocOnlyProps, noClassProps] at allocOnly noClass
+              simp only [allocOnlyProps, replayPropsShape] at allocOnly noClass
               simp only [evalProps, evalExpr, M.pure_bind]
               apply replayIn_bind (replay_toKey_string name).toIn (keepsRegion_toKey _)
               intro key
@@ -1450,10 +1467,16 @@ private def checkReplayExpr {source : World} (allowLogical : Bool) :
       | .logical op left right => do
         guard allowLogical
         let leftRun ← checkReplayExpr allowLogical n env left s
-        guard (primitiveReplayValue leftRun.value)
-        let decision ←
-          replaySuccessOfEquivalent (fun w => lift (W := w) (shortCircuits op leftRun.value))
-              leftRun.next (fun _ => replay_lift (shortCircuits op leftRun.value))
+        let decision ← if primitive : primitiveReplayValue leftRun.value then
+          replaySuccessOfEquivalent (fun w => lift (W := w) (shortCircuits op leftRun.value w.hostObject))
+              leftRun.next (fun target => by
+                have independent (observe : String → Option HostObjectIdentity) :
+                    shortCircuits op leftRun.value observe = shortCircuits op leftRun.value := by
+                  cases h : leftRun.value <;> cases op <;> try rfl
+                  all_goals simp [h, primitiveReplayValue] at primitive
+                rw [independent source.hostObject, independent target.hostObject]
+                exact replay_lift (shortCircuits op leftRun.value))
+          else none
         let selected :
           ReplaySuccess
             (fun w =>
@@ -1475,7 +1498,7 @@ private def checkReplayExpr {source : World} (allowLogical : Bool) :
             if stop then (pure leftRun.value : M w Val) else evalExpr n env right) decision selected
         let result :=
           replaySuccessBind (f := fun w value => do
-            if ← lift (W := w) (shortCircuits op value) then
+            if ← lift (W := w) (shortCircuits op value w.hostObject) then
               pure value
             else
               evalExpr n env right)

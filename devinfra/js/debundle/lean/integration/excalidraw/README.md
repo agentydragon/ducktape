@@ -297,19 +297,48 @@ supports one declaration source chunk.
 The stock `//devinfra/js/debundle/lean:operations` binary takes the pinned JS, authored YAML and deployment promises. It emits ordinary JavaScript. The integration package supplies fixtures and checks the result. The [older deployment replay](joint.md) used a [selected ownership subset](../../../excalidraw/deployment_smoke_subset.json).
 
 `excalidraw_operations_split_browser_smoke` runs the full-spec Operations CLI
-on this pinned bundle, overlays the CLI's changed `main.js`, editor chunk and
-new owner files at their original routes, and compares fresh Chromium contexts
-on one origin. It checks the actual fetched bytes, the editor's initial UI,
-drawing, namespace and geometry behavior. An entry wrapper stops an
-`addEventListener` recorder immediately after the `main.js` static import
-graph evaluates; the ordered original and split registration records are saved
-as `startup-observations.json` in the test outputs. On devel `898cfb7081`,
-the CLI accepted 25 owners / 238 units and both graphs made the same 145
-registrations. The CLI's guarantee remains `up-to-stop`, so this browser test
-is native evidence for those observations, not a full initialization proof.
+from the authored YAML config and owner modules on this pinned bundle and checks the
+[25 accepted owners and their 238 source units](operations_accepted_placements.json).
+It overlays the CLI's changed `main.js`, editor chunk and new owner files at
+their original routes. Fresh Chromium contexts on one origin check the fetched
+bytes, initial UI, drawing, namespace and geometry behavior. An entry wrapper
+stops an `addEventListener` recorder after the `main.js` static import graph
+evaluates. The baseline Chromium replay recorded 145 registrations per graph.
+
+The stock CLI produces the deployable split. The separate [EditorInit runner](EditorInit/Runner.lean) uses the same parser, linker, evaluator and Operations certificate. It runs the full-lowering path with a test observer and compares its accepted moves and output bytes to the stock invocation. It also reparses the original and emitted files. [Page](EditorInit/Page.lean) supplies the browser world under which the test asks whether initialization finishes. [Trace](EditorInit/Trace.lean) records what executed. These files are dependencies of the test runner. An application consuming the emitted JavaScript only needs the ordinary deployment inputs.
+
+The regression requires all 238 declarations in all 25 groups to run on both sides, normal completion and matching synchronous observations. It saves CoreJS reports and Chromium startup observations for comparison. A successful Chromium replay exercises the browser implementation. The normal-completion theorem also needs a successful trace in the stated CoreJS world.
+
+**Deployment assumptions.** The entry is the pinned browser `main.js`. Its static imports share one ES-module registry and one ECMAScript realm initialized with the deployment’s standard intrinsics. The Operations check uses `--lower-all` and the `standard-globals` and `import-meta-absent-env` promises. The former covers the Math, Symbol and collection bindings it lists. The latter says that reading `import.meta.env` gives `undefined` throughout initialization. The [page model](EditorInit/Page.lean) specifies each additional host binding and method it answers. Its `page_satisfies` theorem checks the two CLI promises for every state of that world.
+
+The native comparison uses the pinned page with an empty `div#root`, its original assets, and `window.EXCALIDRAW_ASSET_PATH = "/"`. Each run gets a fresh Chromium context at the same origin. Before loading the entry, the harness checks the root, global aliases, little-endian typed arrays, device scale, intrinsic array species, and the absence of CommonJS, AMD, Buffer and CRC override globals. It records the actual navigator strings, the clipboard feature checks, the milliseconds returned by synchronous `Date.now()` calls, and the original browser’s two synchronous `Math.random()` results as binary64 bits with their native radix-36 spellings. The emitted browser replays those clock and random values and checks its own clipboard features. Both CoreJS runs consume the same inputs. An exhausted input stream or leftover values fail the test.
+
+An entry wrapper stops the recorder when the static graph finishes evaluating. The model reads listener option getters through CoreJS, including React’s passive-event probe. The test compares the ordered registration targets, event types, listener types and option argument shapes against Chromium, the resolved dynamic import requests and modeled output across graphs, and the selected file-system import alternatives against the browser’s fetched modules. The gate also compares the ordered `src` content attributes of detached images created during initialization. The browser also records the root’s child element count at the exact synchronous return and again once the toolbar is ready. Both [pinned browser runs](https://app.buildbuddy.io/invocation/7ca777f1-56f7-4e4c-9cae-046d3c4d31c8) went from zero children to one. The native UI check subsequently draws a rectangle and checks the module namespace and geometry export. Promise reactions, module-load completion and rendering occur after the synchronous boundary.
+
+Chromium selects React's `MessageChannel` scheduler. Initialization constructs one channel, reads `port2` and `port1` in that order, and attaches the scheduler function to `port1.onmessage`, which enables that port. The browser comparison observes those native operations through static module return. Message delivery occurs in a later task, and the pinned startup trace contains zero `postMessage` calls. [Chromium scheduler trace](https://app.buildbuddy.io/invocation/435f9db0-6f56-4b5a-8462-484c7018ee17)
+
+Startup constructs the editor’s bidi expression from two BMP range classes. CoreJS allocates it with the standard RegExp prototype, source and flag slots, and the initial `lastIndex` descriptor. The constructor and boolean matcher recognize the flagless `^[^ranges]*[ranges]` grammar, and matching uses UTF-16 code units. The editor’s no-argument locale uppercase initializer uses ASCII letters and digits. The page model declines explicit locales, non-ASCII strings and lowercase `i`, whose uppercase form can depend on the locale.
+
+Six editor classes extend `Error` and one extends `DOMException` during initialization. The model uses the checked Chromium constructor and prototype descriptors, including the `DOMException.prototype` link to `Error.prototype`. The seven constructor bodies are deferred. Constructing an error instance or invoking a native DOMException getter ends the model run as unknown. [Chromium descriptor probe](https://app.buildbuddy.io/invocation/8cf78d51-5edd-4f5e-b5ce-f5a59db9ffed)
+
+The worker-pool class defines fixed-key methods during initialization. Only its deferred `create` body reads `import.meta.url`. The browser records the adjacent `typeof Worker` feature probe as a shared deployment input for both model runs. The linked lowerer keeps that class in the editor chunk and resolves the reads against that chunk’s path while constructing the ordinary class and method objects.
+
+Chromium enqueues one microtask before static module return. The root still has zero child elements at return. React’s callback runs later and the toolbar becomes visible. The native comparison records the order of listener registrations, clock and random reads, channel operations, canvas context requests, and microtask scheduling across those API boundaries. [Browser microtask capture](https://app.buildbuddy.io/invocation/a460523d-b9fa-468a-91f4-f13e635ee64e)
+
+The paired model run passed the end of the editor chunk and stopped in the main entry at the layout-effect feature check (`window.document != null`). CoreJS reported `host value document is inspected` at original unit 585 and emitted unit 560. The original reached 233 moved declarations in 23 complete owners across 2,488 total units. The split reached 238 in all 25 across 2,493 units. The normal-completion and full-coverage gate remains open. [Paired run](https://app.buildbuddy.io/invocation/021ccf2b-1198-4e8d-b8b6-7787873a0382)
+
+For the certified pair of CoreJS programs, `certified_normal_of_trace` combines a normal baseline trace with the Operations proof. Under its host promises, the certified candidate reaches the same full final state and cannot exit `unknown` at any evaluator bound. The fully lowered CLI invocation traces its own `originalLink` under the
+recorded page deployment. It checks the exact host promises and verifies that
+installing the published layout's template registry gives the certificate's
+candidate. The successful verdict records that the theorem applies after the
+CLI's independent readback has checked the published syntax with its original
+ordinal identities. The browser gate also reparses and runs the
+actual emitted files.
+
+The CLI’s accepted placement still carries its general up-to-stop guarantee. The concrete deployment regression separately requires two normal runs and compares their recorded effects with Chromium. Neither a successful CLI acceptance nor a matching pair of early stops satisfies this regression.
 
 ```sh
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:{excalidraw_original_editor_browser_smoke,bare_import_browser_test,native_metadata_browser_test}
+bbr test //devinfra/js/debundle/lean/integration/excalidraw:{excalidraw_operations_split_browser_smoke,excalidraw_original_editor_browser_smoke,bare_import_browser_test,native_metadata_browser_test}
 ```
 
 ### Direct AST lowering for negated initializers

@@ -43,8 +43,8 @@ theorem execStmts_reachFrame_step {r R cells A n}
     all_goals exact reachFrame_pure r R cells A _ safe
 
 private theorem reachFrame_truth {r R cells A} (v : Val) :
-    ReachFrame G r R cells A (fun _ => True) (lift (toBoolean v) : M W Bool) :=
-  reachFrame_lift (toBoolean v) (fun _ _ => trivial)
+    ReachFrame G r R cells A (fun _ => True) (lift (toBoolean v W.hostObject) : M W Bool) :=
+  reachFrame_lift (toBoolean v W.hostObject) (fun _ _ => trivial)
 
 theorem loop_reachFrame_step {r R cells A n} (away : Away r R A)
     (outside : ∀ a, Runs G r a.region → A (.cell a))

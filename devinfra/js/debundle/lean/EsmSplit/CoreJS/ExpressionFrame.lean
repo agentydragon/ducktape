@@ -6,7 +6,8 @@ namespace CoreJS
 
 variable {W : World}
 
-private theorem binop_nodes (op : BinOp) (a b v : Val) (h : binop op a b = .ok v) :
+private theorem binop_nodes (op : BinOp) (a b v : Val) (hostObject : String → Option HostObjectIdentity)
+    (h : binop op a b hostObject = .ok v) :
     v.nodes = [] := by
   cases op <;> simp only [binop, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at h
   all_goals
@@ -15,9 +16,9 @@ private theorem binop_nodes (op : BinOp) (a b v : Val) (h : binop op a b = .ok v
 
 /-- The primitive binary operators cannot return an object. -/
 theorem reachFrame_binop {r R cells A} (op : BinOp) (left right : Val) :
-    ReachFrame G r R cells A (SafeVal A) (lift (binop op left right) : M W Val) :=
+    ReachFrame G r R cells A (SafeVal A) (lift (binop op left right W.hostObject) : M W Val) :=
   reachFrame_lift _ fun value result node edge => by
-    rw [binop_nodes op left right value result] at edge; cases edge
+    rw [binop_nodes op left right value W.hostObject result] at edge; cases edge
 
 private theorem unop_nodes (s : State W) (op : UnOp) (a v : Val) (h : unop s op a = .ok v) :
     v.nodes = [] := by
@@ -164,7 +165,7 @@ theorem evalTarget_reachFrame_step {r R cells A n} (away : Away r R A) {env : En
     · exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_shortCircuits {r R cells A} (op : LogOp) (v : Val) :
-    ReachFrame G r R cells A (fun _ => True) (lift (shortCircuits op v) : M W Bool) :=
+    ReachFrame G r R cells A (fun _ => True) (lift (shortCircuits op v W.hostObject) : M W Bool) :=
   reachFrame_lift _ (fun _ _ => trivial)
 
 private theorem reachFrame_toNumber {r R cells A} (v : Val) :
@@ -393,7 +394,7 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
     simp only [evalExpr]
     apply (eval c).bind
     intro v _
-    apply (reachFrame_lift (toBoolean v) (P := fun _ => True) fun _ _ => trivial).bind
+    apply (reachFrame_lift (toBoolean v W.hostObject) (P := fun _ => True) fun _ _ => trivial).bind
     intro test _
     cases test
     · exact eval e

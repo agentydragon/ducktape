@@ -25,6 +25,7 @@ def assumption (d : StableIntrinsic) : String :=
     match d.value with
     | .identity name => s!"the stable host reference {name}"
     | .number bits => s!"the Number with binary64 bits {bits.toNat}"
+    | .string value => s!"the String {repr value}"
     | .undef => "undefined"
   if d.constant then
     s!"{d.id}: Throughout initialization, reading the global binding {d.binding} returns the unreplaced intrinsic %{d.owner}% and has no observable effects. (%{d.owner}%.{d.key} is {result} by ECMAScript, which CoreJS models, so it is not a premise.)"
@@ -44,8 +45,24 @@ def dispatched (d : StableIntrinsic) : Bool :=
 private theorem pureRead {w : World} {ref value} (h : w.StableRead ref value) :
     (readHostRef ref : M w Val) = pure value.val := by
   funext s
-  simp only [readHostRef, h]
+  simp only [readHostRef, World.observeRef, h]
   rfl
+
+private theorem pureGlobalRead {w : World} {d : StableIntrinsic} (hw : d.Satisfied w)
+    (notError : d.owner ≠ "%Error%") (notDOMException : d.owner ≠ "%DOMException%") :
+    (readGlobalRef d.binding : M w Val) = pure (.host d.owner) := by
+  unfold readGlobalRef
+  split
+  · rw [pureRead hw.1, M.pure_bind]
+    simp [HostValue.val, notError]
+  · rw [pureRead hw.1, M.pure_bind]
+    simp [HostValue.val, notDOMException]
+  · exact pureRead hw.1
+
+private theorem routedBinding {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
+    (route : d.dispatched = true) : (readGlobalRef d.binding : M w Val) = pure (.host d.owner) := by
+  apply pureGlobalRead hw <;> intro eq <;>
+    simp [dispatched, constant, eq, hostNamespaces, observedHostProperty, intrinsicConstant?] at route
 
 private theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true) :
@@ -59,16 +76,19 @@ private theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     simp only [constant, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq,
       beq_iff_eq] at parts
     obtain ⟨⟨notObserved, notSymbol⟩, found⟩ := parts
-    simp only [hostMember, notMethod, notObserved, beq_iff_eq, notSymbol, found,
-      Bool.false_eq_true, ↓reduceIte]
+    have notAssign : d.owner ≠ "intrinsic.Object.assign" := by
+      intro h
+      simp [h, intrinsicConstant?] at found
+    have notApply : (d.owner == "intrinsic.Object.assign") = false := beq_eq_false_iff_ne.mpr notAssign
+    simp only [hostMember, notMethod, notObserved, beq_iff_eq, notSymbol, notApply,
+      Bool.false_and, found, Bool.false_eq_true, ↓reduceIte]
 
 private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env d.readExpr = pure d.value.val := by
-    have binding : (readHostRef (.binding d.binding) : M w Val) = pure (.host d.owner) :=
-      pureRead hw.1
+    have binding := routedBinding hw route
     change
-      (readHostRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str d.key) :
+      (readGlobalRef d.binding >>= fun base => getProp (callFn _) base (.str d.key) :
           M w Val) =
         _
     rw [binding, M.pure_bind]
@@ -101,10 +121,17 @@ def memberExpr (d : StableIntrinsic) (key : String) : Expr :=
 private theorem evalMember_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w) {key : String}
     (method : ((hostNamespaces.lookup d.owner).getD []).contains key = true) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env (d.memberExpr key) = pure (.host s!"{d.owner}.{key}") := by
-  have binding : (readHostRef (.binding d.binding) : M w Val) = pure (.host d.owner) :=
-    pureRead hw.1
+  have binding := pureGlobalRead hw
+    (by
+      intro eq
+      rw [eq, show hostNamespaces.lookup "%Error%" = none by decide] at method
+      simp at method)
+    (by
+      intro eq
+      rw [eq, show hostNamespaces.lookup "%DOMException%" = none by decide] at method
+      simp at method)
   change
-    (readHostRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str key) :
+    (readGlobalRef d.binding >>= fun base => getProp (callFn _) base (.str key) :
         M w Val) =
       _
   rw [binding, M.pure_bind]
@@ -143,10 +170,9 @@ private theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisf
     (route : d.dispatched = true) (registry : d.value = .identity "intrinsic.Symbol.for") (text : JSString)
     (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env (d.registryExpr text) = pure (.registeredSymbol text) := by
-  have binding : (readHostRef (.binding d.binding) : M w Val) = pure (.host d.owner) :=
-    pureRead hw.1
+  have binding := routedBinding hw route
   change
-    (readHostRef (.binding d.binding) >>= fun base =>
+    (readGlobalRef d.binding >>= fun base =>
         getProp (callFn (n + 2)) base (.str d.key) >>= fun callee =>
           callFn (n + 2) callee base [.str text] :
         M w Val) =
@@ -214,7 +240,7 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
   match he : e with
   | .binary .div left (.num denominator) =>
     match kind : d.value with
-    | .identity _ | .undef =>
+    | .identity _ | .string _ | .undef =>
       none
     | .number bits =>
       let ⟨eq⟩ ← d.readMatch left

@@ -21,6 +21,10 @@ def requireIteratorObject (message : String) : Val → M W Addr
   | .host _ | .error .. => unknown "iterator protocol needs a modeled object"
   | _ => throwErr .type message
 
+def readNumericArray (v : Val) : M W (List Float) :=
+  readDenseArray (fun | .num n => some n | _ => none) 1048576
+    "expected a dense array of own numeric data properties" v
+
 def getIterator (call : Call W) (value : Val) : M W IteratorCursor := do
   let method ← getProp call value (.wellKnownSymbol .iterator)
   if let .host "Array.prototype.values" := method then
@@ -52,7 +56,7 @@ def iteratorStep (call : Call W) (cursor : IteratorCursor) (readValue : Bool := 
   | .object receiver next =>
     let result ←
       requireIteratorObject "iterator result is not an object" (← call next (.obj receiver) [])
-    if ← lift (toBoolean (← getProp call (.obj result) (.str "done"))) then
+    if ← lift (toBoolean (← getProp call (.obj result) (.str "done")) W.hostObject) then
       return none
     let v ←
       if readValue then

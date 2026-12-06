@@ -1,4 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
 
@@ -389,6 +390,7 @@ _EXCALIDRAW_BROWSER_ENV = {
 
 _EXCALIDRAW_BROWSER_DEPS = [
     "//:conftest",
+    "//devinfra/testing:undeclared_outputs",
     "//testing:asgi",
     "//testing/frontend_visual:context",
     "//testing/frontend_visual:fixtures",
@@ -415,6 +417,54 @@ py_test(
 )
 
 py_test(
+    name = "pinned_dom_style_helper_browser_test",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_pinned_dom_style_helper",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA + [":editor_init_runner"],
+    env = dict(
+        _EXCALIDRAW_BROWSER_ENV,
+        EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
+    ),
+    main = _EXCALIDRAW_BROWSER_PY,
+    tags = ["manual"],
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
+    name = "pinned_react_root_expando_browser_test",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_pinned_react_root_expandos",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA,
+    env = _EXCALIDRAW_BROWSER_ENV,
+    main = _EXCALIDRAW_BROWSER_PY,
+    tags = ["manual"],
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
+    name = "pinned_react_startup_browser_test",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_pinned_react_startup_isolated",
+    ],
+    data = _EXCALIDRAW_BROWSER_DATA + [":editor_init_runner"],
+    env = dict(
+        _EXCALIDRAW_BROWSER_ENV,
+        EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
+    ),
+    main = _EXCALIDRAW_BROWSER_PY,
+    tags = ["manual"],
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
     name = "excalidraw_operations_split_browser_smoke",
     size = "medium",
     srcs = [_EXCALIDRAW_BROWSER_PY],
@@ -423,11 +473,15 @@ py_test(
         "test_operations_split_editor",
     ],
     data = _EXCALIDRAW_BROWSER_DATA + [
+        "operations_accepted_placements.json",
+        ":editor_init_runner",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
         "//devinfra/js/debundle/lean:operations",
     ],
     env = dict(
         _EXCALIDRAW_BROWSER_ENV,
+        EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
+        EXCALIDRAW_ACCEPTED_PLACEMENTS = "$(rlocationpath operations_accepted_placements.json)",
         EXCALIDRAW_OPERATIONS = "$(rlocationpath //devinfra/js/debundle/lean:operations)",
         EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
     ),
@@ -519,4 +573,96 @@ js_test(
     data = _FONT_SUBSET_DATA,
     entry_point = "operations_font_subset.mjs",
     env = _FONT_SUBSET_ENV,
+)
+
+lean_library(
+    name = "editor_init_channels",
+    srcs = ["EditorInit/Channels.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+lean_library(
+    name = "editor_init_deployment",
+    srcs = ["EditorInit/Deployment.lean"],
+)
+
+lean_library(
+    name = "editor_init_listeners",
+    srcs = ["EditorInit/Listeners.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+lean_library(
+    name = "editor_init_array_methods",
+    srcs = ["EditorInit/ArrayMethods.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+lean_library(
+    name = "editor_init_dom",
+    srcs = ["EditorInit/Dom.lean"],
+    deps = [
+        ":editor_init_deployment",
+        "//devinfra/js/debundle/lean:corejs_value",
+    ],
+)
+
+lean_library(
+    name = "editor_init_text",
+    srcs = ["EditorInit/Text.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_value"],
+)
+
+lean_library(
+    name = "editor_init_page",
+    srcs = ["EditorInit/Page.lean"],
+    deps = [
+        ":editor_init_array_methods",
+        ":editor_init_channels",
+        ":editor_init_deployment",
+        ":editor_init_dom",
+        ":editor_init_listeners",
+        ":editor_init_text",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_typed_arrays",
+    ],
+)
+
+lean_library(
+    name = "editor_init_trace",
+    srcs = ["EditorInit/Trace.lean"],
+    deps = ["//devinfra/js/debundle/lean:corejs_throw_equivalent"],
+)
+
+lean_library(
+    name = "editor_init_modules",
+    srcs = ["EditorInit/Runner.lean"],
+    deps = [
+        ":editor_init_page",
+        ":editor_init_trace",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean/operations:operations_discover",
+        "//devinfra/js/debundle/lean/operations:operations_main",
+        "//devinfra/js/debundle/lean/operations:operations_reference",
+    ],
+)
+
+lean_binary(
+    name = "editor_init_runner",
+    deps = [":editor_init_modules"],
+)
+
+js_test(
+    name = "page_differential_test",
+    data = [":editor_init_runner"],
+    entry_point = "page_differential_test.mjs",
+    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
+)
+
+js_test(
+    name = "react_expando_differential_test",
+    data = [":editor_init_runner"],
+    entry_point = "react_expando_differential_test.mjs",
+    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
 )
