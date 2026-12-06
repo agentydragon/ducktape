@@ -916,11 +916,15 @@ private theorem replay_literalArithmetic {source target : World} :
       right =>
       simp only [Expr.literalArithmetic, Bool.and_eq_true] at literal
       unfold evalExpr
-      rcases literal with ⟨⟨_, leftLiteral⟩, rightLiteral⟩
+      rcases literal with ⟨⟨arithmetic, leftLiteral⟩, rightLiteral⟩
       apply replay_bind (ih env left leftLiteral)
       intro leftValue
       apply replay_bind (ih env right rightLiteral)
       intro rightValue
+      have independent (hostObject : String → Option HostObjectIdentity) :
+          binop op leftValue rightValue hostObject = binop op leftValue rightValue := by
+        cases op <;> first | rfl | simp [BinOp.numberArithmetic] at arithmetic
+      rw [independent source.hostObject, independent target.hostObject]
       exact replay_lift (binop op leftValue rightValue)
     | _ => simp only [Expr.literalArithmetic, Bool.false_eq_true] at literal
 

@@ -278,10 +278,10 @@ private theorem exprBindingFootprintAt {W : World} (fuel : Nat) :
           have hsecondFootprint :
             ∀ x,
               CellFootprint (secondSummary.readCells env) (secondSummary.writeCells env)
-                (evalExpr fuel env second >>= fun y => lift (binop op x y) : M W Val) := by
+                (evalExpr fuel env second >>= fun y => lift (binop op x y W.hostObject) : M W Val) := by
             intro x
             exact
-              (hs'.bind fun y => cellFootprint_lift (binop op x y)).mono
+              (hs'.bind fun y => cellFootprint_lift (binop op x y W.hostObject)).mono
                 (fun _ h => h.elim id False.elim) (fun _ h => h.elim id False.elim)
           have hc :=
             bindBindingFootprints env firstSummary.reads firstSummary.writes secondSummary.reads

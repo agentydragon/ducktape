@@ -760,7 +760,7 @@ def evalExpr : Nat → Env → Expr → M W Val
     | .assignOp t op rhs => do
       let r ← evalTarget n env t
       let old ← getRef (callFn n) env r
-      let v ← lift (binop op old (← evalExpr n env rhs))
+      let v ← lift (binop op old (← evalExpr n env rhs) W.hostObject)
       putRef (callFn n) env r v
       pure v
     | .assignLogical t op rhs => do
@@ -828,7 +828,7 @@ def evalExpr : Nat → Env → Expr → M W Val
       lift (unop (← getState) op v)
     | .binary op a b => do
       let x ← evalExpr n env a
-      lift (binop op x (← evalExpr n env b))
+      lift (binop op x (← evalExpr n env b) W.hostObject)
     | .logical op a b => do
       let x ← evalExpr n env a
       if ← lift (shortCircuits op x) then
