@@ -381,6 +381,12 @@ structure World where
   /-- The actual `in` result and next private host state for a classified object.
   An absent answer is unknown; it does not mean the property is absent. -/
   hostIn : String → String → σ → Option (Bool × σ) := fun _ _ _ => none
+  /-- Store a handed object in a string property of a host-owned object. The
+  handle is canonical and the flag records whether the object is callable. -/
+  hostSetHandle : String → String → Nat → Bool → σ → Option (HostResult × σ) := fun _ _ _ _ _ => none
+  /-- Observe a host property that may contain a handed object. Used when the
+  ordinary ambient-reference observation has no answer. -/
+  hostGetValue : String → String → σ → Option (WVal × σ) := fun _ _ _ => none
 
 /-- The promise a modification of the object at `a` breaks. Sealed objects are in region 0. -/
 def World.sealedBy (W : World) (a : Addr) : Option String :=
@@ -1740,9 +1746,51 @@ def protoProp (call : Call W) (owner : String) (names : List String) (base : Val
     (key : PropertyKey) : M W Val :=
   protoPropWith (fun x => x) call owner names base key
 
+/-- The world's name for a value. An object the world has not been handed before goes on the end of its list. -/
+def toW (v : Val) : M W WVal :=
+  match v with
+  | .obj a => fun s =>
+    match s.world.handed.findIdx? (· == a) with
+    | some k => .ok (.handle k) s
+    | none =>
+      .ok (.handle s.world.handed.size)
+        { s with world := { s.world with handed := s.world.handed.push a } }
+  | .error kind msg => pure (.error kind msg)
+  | .host name => pure (.host name)
+  | .undef => pure (.prim .undef)
+  | .null => pure (.prim .null)
+  | .bool b => pure (.prim (.bool b))
+  | .num n => pure (.prim (.num n))
+  | .str x => pure (.prim (.str x))
+  | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"
+  | .symbol _ => unknown "a fresh symbol crosses the opaque host boundary"
+  | .registeredSymbol _ => unknown "a registered symbol crosses the opaque host boundary"
+
+/-- The value the world names. -/
+def fromW : WVal → M W Val
+  | .prim p => pure p.val
+  | .handle k => fun s =>
+    match s.world.handed[k]? with
+    | some a => .ok (.obj a) s
+    | none => .unknown (.model "the world names an object it was not handed") s
+  | .error kind msg => pure (.error kind msg)
+  | .host name => pure (.host name)
+
+/-- A direct observation takes precedence. Only a property read can fall
+back to a represented value from the world. -/
+def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
+    Option ((HostValue ⊕ WVal) × w.σ) :=
+  match w.hostRef ref state with
+  | some (value, next) => some (.inl value, next)
+  | none =>
+    match ref with
+    | .property owner key => (w.hostGetValue owner key state).map fun (value, next) => (.inr value, next)
+    | _ => none
+
 def readHostRef (ref : HostRef) : M W Val := fun s =>
-  match W.hostRef ref s.world.state with
-  | some (value, state) => .ok value.val { s with world := { s.world with state } }
+  match W.observeRef ref s.world.state with
+  | some (.inl value, state) => .ok value.val { s with world := { s.world with state } }
+  | some (.inr value, state) => fromW value { s with world := { s.world with state } }
   | none => .unknown (.unansweredHostRef ref) s
 
 /-- A world observation for `key in host`, available only for explicitly classified identities.
@@ -1873,6 +1921,23 @@ def writeHostProperty (owner key : String) (value : Primitive) : M W Val := fun 
   | some (result, state) => fromWorld { s with world := { s.world with state } } result
   | none => .unknown (.model s!"a property of host value {owner} is written") s
 
+def writeHostHandle (owner key : String) (handle : Nat) (callable : Bool) : M W Val := fun s =>
+  match W.hostSetHandle owner key handle callable s.world.state with
+  | some (result, state) => fromWorld { s with world := { s.world with state } } result
+  | none => unknown s!"an object is written to a property of host value {owner}" s
+
+def setHostProperty (owner key : String) (value : Val) : M W Unit := do
+  match value with
+  | .obj addr =>
+    let callable := (← getObj addr).code.isSome
+    match ← toW (.obj addr) with
+    | .handle handle => discard (writeHostHandle owner key handle callable)
+    | _ => unknown "a modeled object crosses the host property boundary without a handle"
+  | value =>
+    match value.primitive? with
+    | some primitive => discard (writeHostProperty owner key primitive)
+    | none => unknown "a nonprimitive value is written to a host property"
+
 /-- `base[key] = v` in strict code. A setter runs with `base` as `this`. -/
 def setProp (call : Call W) (base key v : Val) : M W Unit := do
   match base with
@@ -1891,9 +1956,9 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
   | .error .. =>
     unknown "a property of an engine error"
   | .host name =>
-    let .str key ← toKey key | unknown s!"a symbol property of host value {name} is written"
-    let some v := v.primitive? | unknown "a nonprimitive value is written to a host property"
-    discard (writeHostProperty name key v)
+    match ← toKey key with
+    | .str key => setHostProperty name key v
+    | _ => unknown s!"a symbol property of host value {name} is written"
 
 /-- `delete base[key]` in strict code. -/
 def deleteProp (base key : Val) : M W Val := do
@@ -2419,36 +2484,6 @@ and tells it how it ended. The model keeps the list of objects the world was han
 an object only by its position there, so it can reach only what it was handed and what it reads from that. A request
 that throws is told to the world as a throw, which it may catch.
 -/
-
-/-- The world's name for a value. An object the world has not been handed before goes on the end of its list. -/
-def toW (v : Val) : M W WVal :=
-  match v with
-  | .obj a => fun s =>
-    match s.world.handed.findIdx? (· == a) with
-    | some k => .ok (.handle k) s
-    | none =>
-      .ok (.handle s.world.handed.size)
-        { s with world := { s.world with handed := s.world.handed.push a } }
-  | .error kind msg => pure (.error kind msg)
-  | .host name => pure (.host name)
-  | .undef => pure (.prim .undef)
-  | .null => pure (.prim .null)
-  | .bool b => pure (.prim (.bool b))
-  | .num n => pure (.prim (.num n))
-  | .str x => pure (.prim (.str x))
-  | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"
-  | .symbol _ => unknown "a fresh symbol crosses the opaque host boundary"
-  | .registeredSymbol _ => unknown "a registered symbol crosses the opaque host boundary"
-
-/-- The value the world names. -/
-def fromW : WVal → M W Val
-  | .prim p => pure p.val
-  | .handle k => fun s =>
-    match s.world.handed[k]? with
-    | some a => .ok (.obj a) s
-    | none => .unknown (.model "the world names an object it was not handed") s
-  | .error kind msg => pure (.error kind msg)
-  | .host name => pure (.host name)
 
 /-- One step of the world. -/
 def talk (told : Told) : M W Request := fun s =>

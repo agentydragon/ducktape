@@ -1,5 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("//devinfra/js/debundle/lean:executable_test.bzl", "test_runner")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
 js_library(
@@ -98,6 +98,12 @@ js_test(
     data = [":host_in_test_runner"],
     entry_point = "host_in_differential_test.mjs",
     env = {"HOST_IN_TEST": "$(rootpath :host_in_test_runner)"},
+)
+
+executable_test(
+    name = "host_property_assignment_test",
+    src = "HostPropertyAssignmentTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
 test_runner(
