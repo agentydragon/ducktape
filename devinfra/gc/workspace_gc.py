@@ -71,7 +71,7 @@ from devinfra.gc.foreign_clone_gc import ForeignCloneClassification, PrunableFor
 from devinfra.gc.git_repo import GitError
 from devinfra.gc.output_base_gc import PrunableBase, default_output_user_root
 from devinfra.gc.progress_reporter import ProgressReporter
-from devinfra.gc.pull_request import PrInfo
+from devinfra.gc.pull_request import PrStates
 from devinfra.gc.repo_contents_cache_gc import EntryInspection, PrunableEntry
 from devinfra.gc.scan_progress import ProgressSink
 from devinfra.gc.verdict import verdict_of
@@ -149,10 +149,10 @@ def render_foreign_clones(items: list[ForeignCloneClassification], *, include_ke
     return "\n".join(parts)
 
 
-type _PrSource = Callable[[Path, set[str]], Awaitable[dict[str, PrInfo]]]
+type _PrSource = Callable[[Path, set[str]], Awaitable[PrStates]]
 
 
-async def _without_prs(repo: Path, branches: set[str]) -> dict[str, PrInfo]:
+async def _without_prs(repo: Path, branches: set[str]) -> PrStates:
     return {}
 
 

@@ -32,8 +32,8 @@ import pygit2
 
 from devinfra.gc import git_repo
 from devinfra.gc.git_repo import content_in_main, patches_landed_in_main
-from devinfra.gc.pull_request import PrInfo, PrState, pr_phrase
-from devinfra.gc.removal import Failed, RemovalResult, Removed
+from devinfra.gc.pull_request import PrInfo, PrLookupUnavailable, PrState, pr_phrase
+from devinfra.gc.removal import Failed, RemovalResult, Removed, Skipped
 from devinfra.gc.verdict import Prunable, Retained, Review
 from devinfra.gc.worktree_gc import Classification, PrunableWorktree, RetainedWorktree, ReviewWorktree
 
@@ -63,6 +63,7 @@ class RetainedBranchReason(enum.StrEnum):
 
 class ReviewBranchReason(enum.StrEnum):
     INSPECTION_FAILED = enum.auto()
+    PR_STATUS_UNAVAILABLE = enum.auto()
     PR_HEAD_EXCEEDED = enum.auto()  # the merged PR to default does not contain the scanned tip
     UNMERGED = enum.auto()
 
@@ -73,6 +74,7 @@ class PrunableBranch(Prunable):
     reason: PrunableBranchReason
     checkout: Path | None  # the prunable worktree holding it, removed before the branch
     main: str  # the ref the verdict was judged against, e.g. `origin/devel`
+    expected_oid: str  # branch tip observed during classification; deletion uses compare-and-delete
     pr: PrInfo | None  # set for PR_HEAD_REACHED; for CONTENT_IN_MAIN when the branch has a merged or closed PR
 
 
@@ -100,6 +102,8 @@ def describe_reason(item: BranchClassification) -> str:
     match item:
         case ReviewBranch(reason=ReviewBranchReason.INSPECTION_FAILED, detail=str() as detail):
             return f"cannot inspect: {detail}"
+        case ReviewBranch(reason=ReviewBranchReason.PR_STATUS_UNAVAILABLE, detail=str() as detail):
+            return f"cannot confirm GitHub PR status: {detail}"
         case PrunableBranch(reason=PrunableBranchReason.CONTENT_IN_MAIN, main=main, pr=pr):
             return f"changes already in {main}" + (f" ({pr_phrase(pr)})" if pr is not None else "")
         case PrunableBranch(reason=PrunableBranchReason.PR_HEAD_REACHED, pr=PrInfo() as pr):
@@ -133,7 +137,13 @@ def branch_holders(repo: Path) -> dict[str, Path]:
 
 # TODO(https://github.com/agentydragon/ducktape/issues/22093): Decide branch-cleanup ownership with branch_inventory.
 def classify_branch(
-    name: str, *, pg: pygit2.Repository, main: str, default_branch: str, pr: PrInfo | None, holder: Holder
+    name: str,
+    *,
+    pg: pygit2.Repository,
+    main: str,
+    default_branch: str,
+    pr: PrInfo | PrLookupUnavailable | None,
+    holder: Holder,
 ) -> BranchClassification:
     """Classify one branch, reporting inspection failures without blocking other branches."""
     try:
@@ -145,7 +155,13 @@ def classify_branch(
 
 
 def _classify_branch(
-    name: str, *, pg: pygit2.Repository, main: str, default_branch: str, pr: PrInfo | None, holder: Holder
+    name: str,
+    *,
+    pg: pygit2.Repository,
+    main: str,
+    default_branch: str,
+    pr: PrInfo | PrLookupUnavailable | None,
+    holder: Holder,
 ) -> BranchClassification:
     if name == default_branch:
         return RetainedBranch(name, RetainedBranchReason.DEFAULT_BRANCH)
@@ -153,35 +169,74 @@ def _classify_branch(
         return RetainedBranch(name, RetainedBranchReason.MAIN_CHECKOUT)
     if isinstance(holder, RetainedWorktree | ReviewWorktree):
         return RetainedBranch(name, RetainedBranchReason.HELD_BY_WORKTREE, checkout=holder.worktree.path)
+    if isinstance(pr, PrLookupUnavailable):
+        return ReviewBranch(name, ReviewBranchReason.PR_STATUS_UNAVAILABLE, main, detail=pr.detail)
     if pr is not None and pr.state is PrState.OPEN:
         return RetainedBranch(name, RetainedBranchReason.OPEN_PR, pr=pr)
 
     # holder is None or a PrunableWorktree (removed before the branch is deleted).
     checkout = holder.worktree.path if isinstance(holder, PrunableWorktree) else None
     branch_oid = pg.branches.local[name].peel(pygit2.Commit).id
+    expected_oid = str(branch_oid)
     if content_in_main(pg, branch_oid, main):
-        return PrunableBranch(name, PrunableBranchReason.CONTENT_IN_MAIN, checkout, main, pr)
+        return PrunableBranch(name, PrunableBranchReason.CONTENT_IN_MAIN, checkout, main, expected_oid, pr)
     merged_tip_matches = None
     if pr is not None and pr.state is PrState.MERGED and pr.base_ref == default_branch:
         merged_tip_matches = git_repo.pr_head_contains_tip(pg, branch_oid, pr.head_sha)
     if merged_tip_matches is True:
-        return PrunableBranch(name, PrunableBranchReason.PR_HEAD_REACHED, checkout, main, pr)
+        return PrunableBranch(name, PrunableBranchReason.PR_HEAD_REACHED, checkout, main, expected_oid, pr)
     # Last, because it is the only check here that shells out: ~200ms, worth paying for the
     # handful of branches otherwise bound for REVIEW but not for every branch in the repo.
     # The cheaper tests above also name a more specific reason when they apply.
-    if patches_landed_in_main(Path(pg.path), name, main):
-        return PrunableBranch(name, PrunableBranchReason.PATCHES_IN_MAIN, checkout, main, None)
+    if patches_landed_in_main(Path(pg.path), expected_oid, main):
+        return PrunableBranch(name, PrunableBranchReason.PATCHES_IN_MAIN, checkout, main, expected_oid, None)
     if merged_tip_matches is False:
         return ReviewBranch(name, ReviewBranchReason.PR_HEAD_EXCEEDED, main, pr)
     return ReviewBranch(name, ReviewBranchReason.UNMERGED, main)
 
 
-def delete_branch(repo: Path, name: str) -> RemovalResult[str]:
-    """Force-delete a branch; Git refuses branches still checked out in a worktree."""
+def delete_branch(repo: Path, name: str, *, expected_oid: str) -> RemovalResult[str]:
+    """Delete the branch only if its tip still matches the scan and no worktree checks it out."""
     try:
-        outcome = git_repo.git(repo, "branch", "-D", name, check=False)
+        if any(worktree.branch == name for worktree in git_repo.list_worktrees(repo)):
+            return Skipped(name, "branch is checked out in a worktree")
+        outcome = git_repo.git(repo, "update-ref", "--no-deref", "-d", f"refs/heads/{name}", expected_oid, check=False)
     except (OSError, subprocess.SubprocessError) as error:
         return Failed(name, str(error))
     if outcome.returncode == 0:
+        try:
+            _remove_branch_config(repo, name)
+        except (OSError, subprocess.SubprocessError, git_repo.GitError) as error:
+            return Failed(name, f"branch ref deleted but its configuration could not be removed: {error}")
         return Removed(name)
+    try:
+        current = git_repo.git(repo, "show-ref", "--verify", "--hash", f"refs/heads/{name}", check=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        return Failed(name, f"compare-and-delete failed and the branch tip could not be rechecked: {error}")
+    if current.returncode == 1:
+        return Skipped(name, "branch no longer exists")
+    if current.returncode != 0:
+        return Failed(name, current.stderr.strip() or "could not recheck branch tip after compare-and-delete failed")
+    if current.stdout.strip().lower() != expected_oid.lower():
+        return Skipped(name, "branch tip changed since scan")
     return Failed(name, outcome.stderr.strip() or "git branch -D failed")
+
+
+def _remove_branch_config(repo: Path, name: str) -> None:
+    """Remove branch.<name> configuration that `git branch -D` removes with the ref."""
+    entries = git_repo.git(repo, "config", "--null", "--local", "--get-regexp", r"^branch\.", check=False)
+    if entries.returncode == 1:
+        return  # No local branch configuration.
+    if entries.returncode != 0:
+        raise git_repo.GitError(entries.stderr.strip() or "cannot inspect local branch configuration")
+    section_prefix = f"branch.{name}."
+    present = any(
+        (key := record.partition("\n")[0]).startswith(section_prefix) and "." not in key.removeprefix(section_prefix)
+        for record in entries.stdout.split("\0")
+    )
+    if not present:
+        return
+    selector = f"branch.{name}"
+    outcome = git_repo.git(repo, "config", "--local", "--remove-section", selector, check=False)
+    if outcome.returncode != 0:
+        raise git_repo.GitError(outcome.stderr.strip() or f"cannot remove {selector} configuration")

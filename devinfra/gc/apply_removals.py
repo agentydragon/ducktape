@@ -25,7 +25,7 @@ from devinfra.gc.branch_gc import BranchClassification, PrunableBranch
 from devinfra.gc.foreign_clone_gc import PrunableForeignClone
 from devinfra.gc.output_base_gc import PrunableBase
 from devinfra.gc.progress_reporter import ProgressReporter
-from devinfra.gc.pull_request import PrInfo
+from devinfra.gc.pull_request import PrStates
 from devinfra.gc.removal import Failed, RemovalResult, Removed, Skipped
 from devinfra.gc.repo_contents_cache_gc import PrunableEntry
 from devinfra.gc.scan_progress import NULL_PROGRESS
@@ -48,7 +48,7 @@ def short(path: Path) -> str:
 class RunContext:
     repo: Path
     workers: int
-    prs: dict[str, PrInfo]
+    prs: PrStates
 
 
 async def run_bounded[T, R](
@@ -184,7 +184,7 @@ def apply_branch_deletions(repo: Path, branches: list[BranchClassification]) -> 
     results = []
     for index, item in enumerate(candidates, start=1):
         logger.info("Deleting branch %d/%d %s", index, len(candidates), item.branch)
-        results.append(branch_gc.delete_branch(repo, item.branch))
+        results.append(branch_gc.delete_branch(repo, item.branch, expected_oid=item.expected_oid))
     return _report_removals(results, _BRANCH_LABELS)
 
 

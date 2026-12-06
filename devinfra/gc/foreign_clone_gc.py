@@ -34,7 +34,7 @@ import pygit2
 
 from devinfra.gc import git_repo, worktree_gc
 from devinfra.gc.git_repo import GitError, Worktree
-from devinfra.gc.pull_request import PrInfo
+from devinfra.gc.pull_request import PrStates
 from devinfra.gc.removal import Failed, RemovalResult, Removed
 from devinfra.gc.verdict import Prunable, Retained, Review
 from devinfra.gc.worktree_gc import PrunableWorktree, RetainedWorktree
@@ -130,7 +130,7 @@ def discover_foreign_clones(candidate_workspaces: set[Path], *, known_paths: set
 
 
 def classify_foreign_clone(
-    root: Path, *, pr_states: dict[str, PrInfo], active_path: Path | None = None, proc_root: Path = Path("/proc")
+    root: Path, *, pr_states: PrStates, active_path: Path | None = None, proc_root: Path = Path("/proc")
 ) -> ForeignCloneClassification:
     """Classify one clone, protecting the entire clone if any inspection fails."""
     try:
@@ -142,7 +142,7 @@ def classify_foreign_clone(
 
 
 def _classify_foreign_clone(
-    root: Path, *, pr_states: dict[str, PrInfo], active_path: Path | None, proc_root: Path
+    root: Path, *, pr_states: PrStates, active_path: Path | None, proc_root: Path
 ) -> ForeignCloneClassification:
     """Classify one foreign clone: prunable only when every worktree it holds is.
 
