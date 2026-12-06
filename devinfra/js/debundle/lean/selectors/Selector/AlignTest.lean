@@ -27,3 +27,14 @@ def main : IO Unit := do
   match alignM bad #[.gap, .item "x"] #[1, 2] () with
   | .error "unsupported" => pure ()
   | _ => throw (IO.userError "matching failure was treated as a normal non-match")
+  let enumerate : String → Nat → List (String × Nat) → Except String (Option (List (String × Nat))) :=
+    fun a b state => .ok (bind a b state)
+  let all ← IO.ofExcept (alignAllM enumerate #[.gap, .item "x", .gap] #[1, 2, 1] [] 100 "budget exhausted")
+  check (all.map (·.positions) == #[#[none, some 0, none], #[none, some 1, none], #[none, some 2, none]])
+    "top-level alignment did not enumerate all distinct sites"
+  let repeated ← IO.ofExcept (alignAllM enumerate #[.item "x", .gap, .item "x"] #[1, 2, 1] [] 100 "budget exhausted")
+  check (repeated.size == 1 && repeated[0]!.state.lookup "x" == some 1)
+    "alignment branches did not preserve independent identifier mappings"
+  match alignAllM enumerate #[.gap, .item "x", .gap] #[1, 2, 1] [] 1 "budget exhausted" with
+  | .error "budget exhausted" => pure ()
+  | _ => throw (IO.userError "exhausted alignment work budget was ignored")

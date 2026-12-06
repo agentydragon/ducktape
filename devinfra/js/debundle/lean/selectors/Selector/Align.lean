@@ -66,3 +66,45 @@ def align (matchItem : α → β → σ → Option σ)
   | .error impossible => nomatch impossible
 
 end Selector.Align
+
+namespace Selector.Align
+
+/-- Enumerate every complete top-level alignment, retaining the independent
+state of each successful branch. Unlike `alignM`, this is for selector sites:
+distinct placements must remain visible to ambiguity detection. -/
+private partial def searchAllM (matchItem : α → β → σ → Except ε (Option σ))
+    (exhausted : ε) (pattern : Array (Part α)) (subject : Array β) (p s : Nat)
+    (state : σ) (positions : Array (Option Nat)) : StateT Nat (Except ε) (Array (Match σ)) := do
+  let remaining ← get
+  if remaining == 0 then throw exhausted
+  set (remaining - 1)
+  if p == pattern.size then
+    return if s == subject.size then #[⟨state, positions⟩] else #[]
+  match pattern[p]? with
+  | none => return #[]
+  | some .gap =>
+    let mut found := #[]
+    for candidate in [s:subject.size + 1] do
+      found := found ++ (← searchAllM matchItem exhausted pattern subject (p + 1) candidate state (positions.push none))
+    return found
+  | some (.item value) =>
+    let some target := subject[s]? | return #[]
+    let some next ← liftM (matchItem value target state) | return #[]
+    searchAllM matchItem exhausted pattern subject (p + 1) (s + 1) next (positions.push (some s))
+  | some (.floating value) =>
+    let mut found := #[]
+    for candidate in [s:subject.size] do
+      if let some target := subject[candidate]? then
+        if let some next ← liftM (matchItem value target state) then
+          for nextPos in [candidate + 1:subject.size + 1] do
+            found := found ++ (← searchAllM matchItem exhausted pattern subject (p + 1) nextPos next
+              (positions.push (some candidate)))
+    return found
+
+def alignAllM (matchItem : α → β → σ → Except ε (Option σ))
+    (pattern : Array (Part α)) (subject : Array β) (initial : σ)
+    (budget : Nat) (exhausted : ε) : Except ε (Array (Match σ)) := do
+  let (result, _) ← (searchAllM matchItem exhausted pattern subject 0 0 initial #[]).run budget
+  return result
+
+end Selector.Align
