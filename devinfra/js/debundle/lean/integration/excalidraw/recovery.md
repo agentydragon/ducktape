@@ -139,27 +139,16 @@ unrelated declaration fails the local-allocation check. Concrete linked
 execution under the browser-page profile reaches “host value window.WeakMap
 is constructed”.
 
-[WeakMapBoundary.lean](../../x/corejs_research/CoreJSResearch/WeakMapBoundary.lean) proves
-that even an effect-free stable binding read returning a stipulated constructor
-identity leads to that unknown result at sufficient fuel, with the input state
-unchanged. The world has no native construct operation. A future rule would
-need to check the unshadowed binding, require it to yield the realm's intrinsic
-constructor without effects throughout initialization, and implement the
-zero-argument construct with that same new target. Its only state change should
-be allocation at a fresh address, with the realm's intrinsic WeakMap prototype
-and an empty `[[WeakMapData]]` slot. These premises do not apply to
-`new WeakMap([])`, which processes an iterable.
-
-The [runtime controls and kernel audit](https://app.buildbuddy.io/invocation/261231e7-a949-4131-ba1d-0ebdfea74647)
-distinguish a native map from an ordinary object with identical own properties
-and prototype. After removing both prototypes, the saved native `has` still
-returns false for the map and throws for the lookalike. The current object
-record cannot make that distinction from its fields alone. Supporting
-allocation requires preserving the brand independently of those properties;
-reached collection operations need corresponding semantics or an unknown
-result. A replaced or shadowed constructor can return an existing sentinel;
-even a getter returning the native constructor, or a stable constructor that
-reenters, can observe the order of initialization.
+Under `--host-promise standard-globals`, the implied fact `unreplaced-WeakMap`
+makes the binding read return `%WeakMap%` without effects. The zero-argument
+construct with that same new target allocates an empty object with the
+intrinsic prototype, and the pivot check accepts the declaration
+([IntrinsicCollection.lean](../../EsmSplit/CoreJS/IntrinsicCollection.lean)).
+[WeakMapBoundary.lean](../../x/corejs_research/CoreJSResearch/WeakMapBoundary.lean)
+proves that without the fact a stable read of any other identity still ends
+unknown, and that the object record cannot carry the native brand. That is
+sound because collection methods and brand checks are host calls that end
+unknown. `new WeakMap([])` processes an iterable and stays unknown.
 
 This boundary adds no certified editor units. The other standalone
 zero-argument declaration, `elementWithCanvasCache` (1206), is captured by

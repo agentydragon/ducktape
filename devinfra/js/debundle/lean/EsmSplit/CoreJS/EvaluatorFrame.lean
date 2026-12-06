@@ -211,7 +211,8 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
         exact callFn_reachFrame_of_steps away (intrinsic _) object convo (runBody cells)
       · intro cells
         exact
-          constructTarget_reachFrame_of_steps away (intrinsic _) objectRoot (allocate cells)
+          constructTarget_reachFrame_of_steps away (intrinsic _) objectRoot (fun _ => intrinsic _)
+            (allocate cells)
             (prev.call cells).getter convo (prev.fields cells) (enterCall cells) (prev.stmts cells)
             (prev.args cells) (prev.construct cells)
       · intro cells env kind p v safe hv

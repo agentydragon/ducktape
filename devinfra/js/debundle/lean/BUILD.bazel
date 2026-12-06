@@ -829,10 +829,20 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_intrinsic_collection",
+    srcs = ["EsmSplit/CoreJS/IntrinsicCollection.lean"],
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_ready_completion",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_check",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCheck.lean"],
     deps = [
         ":corejs_host_promise",
+        ":corejs_intrinsic_collection",
         ":corejs_linked_pivot",
         ":corejs_literal_value",
         ":corejs_request_allocation",
@@ -1812,6 +1822,7 @@ lean_proof_test(
         "OrderedPlan.CoreJS.HeritageCertificate",
         "OrderedPlan.CoreJS.HeritageMove",
         "EsmSplit.CoreJS.HostFrame",
+        "EsmSplit.CoreJS.IntrinsicCollection",
         "EsmSplit.CoreJS.InvocationFrame",
         "CoreJSResearch.JointStatic",
         "EsmSplit.CoreJS.LinkWorld",

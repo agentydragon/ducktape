@@ -10,7 +10,6 @@ Paths relative to `devinfra/js/debundle/lean/`.
 - Proof: `checkLinkedSchedules` → `checkRuns` → `checkMove` ([`LinkedPivotCertificate.lean`](../../../EsmSplit/CoreJS/LinkedPivotCertificate.lean)). A pivot needs `PivotLocal` (writes only region `id + 1`: `localPivotOk`, `checkedLocal?`) plus completion (`rowQuiet`, `checkedInit_noThrow`, `pureDecl_noThrow`, `completionChecked_sound`). `Expr.allocOnly` ([`Fragment.lean`](../../../EsmSplit/CoreJS/Fragment.lean)) has no `call`, `new` or `get`.
 - `Preserves` = `NormalEquivalent ∧ ThrowEquivalent` ([`ThrowEquivalent.lean`](../../../EsmSplit/CoreJS/ThrowEquivalent.lean)); `unknown` is unconstrained. A pivot ending `unknown` ahead of a crossed unit that throws loses that throw, so every pivot must complete normally in every admitted world.
 - Today every class below evaluates to world talk or `unknown`:
-  - `new WeakMap()` under `browser-page`: `opaqueConstructorRef` → `unknown` (`Value.lean`; `WeakMapBoundary.stableRead_newEmpty` proves a stable `WeakMap` read does not help).
   - esbuild runtime chunks (`chunk-BLPUKQJE.js`: `__commonJS`, `__toESM`; `chunk-DIC2VAWC.js`: `__publicField`) are [stand-ins](../README.md#untouched-modules-as-opaque-stand-ins): their exports are opaque functions, every call is world talk.
   - `Object.*`, `navigator`, `toLocaleUpperCase`: `hostMember` → `unknown`, or a world step with no purity premise. `Symbol.for(<string literal>)` is pure under `unreplaced-Symbol`.
 
@@ -39,7 +38,6 @@ Top-level units by outermost setup-time construct (acorn over the bbr bundle, `-
 | closed IIFE `(()=>{let e={};return{…}})()`, identity IIFE, memo factories `function(){let e=null,…}()` | 0 (1 host-reading) |  4 (+1 host-reading) | `textMeasurements` `charWidth` (after recut), `textWrapping` behind it                                                                     | proof-internal                                               | C     |
 | TS enum IIFE `X=(e=>(e.A="a",…,e))(X\|\|{})`                                                           |                  0 |                    1 | Tana `app/feature_flags/catalog`                                                                                                           | proof-internal                                               | C     |
 | `Math.min`-style member identity, `Object.prototype.toString`                                          |                  4 |                  2+2 | `{min,PI}=Math` readers                                                                                                                    | proof-internal on `unreplaced-{Math,Object}`                 | D0    |
-| `new WeakMap/Map/Set/WeakSet()`, no arguments                                                          |                6+2 |                  1+1 | jotai `Kp=new WeakMap` (next jotai blocker), `cl`                                                                                          | host promise `unreplaced-{WeakMap,Map,Set,WeakSet}`          | D     |
 | `new Set/Map/WeakMap(array literal)`                                                                   |                  3 |                5+1+1 | analytics `ALLOWED_CATEGORIES_TO_TRACK`                                                                                                    | host promise + iteration promise                             | D2    |
 | `__publicField(C,"k",v)` static fields                                                                 |                  2 | 10 (2 `new WeakMap`) | `ElementBounds.boundsCache` → getElementBounds, scroll, collision, sizeHelpers, resizeElements, snapping, linearElementEditor              | proof-internal (window writes) + B; D for the value          | E     |
 | `X=T(R())` `__toESM` of a cached require thunk                                                         |                320 |                    5 | every React component owner; only blocker of Card, PickerHeading, HotkeyLabel, ExcalidrawLogo                                              | host promise `settled-cjs-exports` + B + `unreplaced-Object` | F     |
@@ -119,21 +117,11 @@ Plug into `localPivotOk`/`completionChecked` (enum reads its own `var`: `varPivo
 
 With `unreplaced-Math` (flat model, #22248/#22270), `Math.min` reads `.host "Math.min"` (`hostNamespaces`). Add `StableIntrinsic`-style descriptors for member identities so `pureInitializer?` covers `Hi=Math.min` and `{min:oi,PI:Y5}=Math`. ~120 lines, 2 files. Same for `Object.prototype.toString` once `unreplaced-Object` is approved (needed by F anyway).
 
-### D. Intrinsic collections (host promise)
+### D2. Intrinsic collections with an array-literal argument (host promises)
 
-Promise `unreplaced-WeakMap` (and `Map`, `Set`, `WeakSet`): reading the global binding returns the unreplaced intrinsic, with no effect. No-argument `new X()` then reads only `%X%.prototype` (non-writable, non-configurable), so the promise covers construction.
+No-argument `new X()` runs ahead under `standard-globals` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicCollection.lean`](../../../EsmSplit/CoreJS/IntrinsicCollection.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.
 
-- Model: `Obj.collection : Option CollectionKind := none` (default keeps existing `{ … }` literals), `collectionProto k` intrinsic objects in region 0, `Prim.newCollection k` lowered from `new X()` only under the promise (`FromESTree`). Later method calls stay world/`unknown`; that changes nothing today since construction itself is `unknown`.
-- Proof: `Expr.allocOnly` arm for `.prim (.newCollection k) []`; `alloc` lemmas give `Local` and completion. `WeakMapBoundary.sameShape_sameObservation` is restated for the new slot.
-
-```lean
-theorem newCollection_ok (hw : HostPromise.Worlds ps w) (hk : unreplacedCollection k ∈ HostPromise.closure ps) :
-    ∃ a t, evalExpr (n + 2) env (.prim (.newCollection k) []) s = .ok (.obj a) t ∧ a.region = s.region
-```
-
-Size: ~550 lines, 9 files (`Syntax`, `Value`, `Eval`, `FromESTree`, `Fragment`, `HostPromise`, new `IntrinsicCollection.lean`, `WeakMapBoundary`, fixture + test). D2 (array-literal arguments) adds promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable): +250 lines. Owner decision.
-
-### E. `__publicField` static fields (proof-internal + B, value via D)
+### E. `__publicField` static fields (proof-internal + B)
 
 `T(Qs,"boundsCache",new WeakMap)`: pinned `__publicField` → `__defNormalProp`: `k in C ? Object.defineProperty(C,k,{…}) : C[k]=v`.
 
@@ -149,7 +137,7 @@ theorem keptPivot_moveIn (k : KeptPivot ready pre crossed pivot A) (hl : PivotLo
 theorem publicField_fresh (hfresh : ¬ HasProperty s C k) : … = .ok v (s.setOwnData C k v)
 ```
 
-Size: ~700 lines, 5 files. Unblocks the `boundsCache` cascade only together with D (its value is `new WeakMap`); alloc-only values (`rebindAffected`) need B + E alone.
+Size: ~700 lines, 5 files. Its `boundsCache` value `new WeakMap` already runs ahead under `standard-globals`; alloc-only values (`rebindAffected`) need B + E alone.
 
 ### F. `__toESM` of a cached thunk (host promises)
 
@@ -173,7 +161,7 @@ Biggest unblock per cost first; parallel unless a dependency is named.
 2. **B.** Pinned runtime exports + `__commonJS` creation → `utils` (+ readers), `Scene`.
 3. **C.** Closed IIFEs/enums/local constructors → `charWidth`; Tana enum, `new Pge()`. Add `var`-record projection (Tana `infra/config/env` + 5 readers) alongside.
 4. **D0**, then **D** (owner approval) → jotai store, collections.
-5. **E** (after B; boundsCache after D) → getElementBounds cascade (~7 owners).
+5. **E** (after B) → getElementBounds cascade (~7 owners).
 6. **H** (owner approval per promise) → transformHandles, resizeTest, appState, constants, textMeasurements, textWrapping.
 7. **F**, then **G** (owner approval) → React component owners.
 

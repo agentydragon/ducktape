@@ -34,6 +34,10 @@ const bundle = [
   { id: "standard-globals", impliedBy: null },
   { id: "unreplaced-Math", impliedBy: "standard-globals" },
   { id: "unreplaced-Symbol", impliedBy: "standard-globals" },
+  { id: "unreplaced-Map", impliedBy: "standard-globals" },
+  { id: "unreplaced-Set", impliedBy: "standard-globals" },
+  { id: "unreplaced-WeakMap", impliedBy: "standard-globals" },
+  { id: "unreplaced-WeakSet", impliedBy: "standard-globals" },
 ];
 
 /** `hostPromises` without the promise texts. */

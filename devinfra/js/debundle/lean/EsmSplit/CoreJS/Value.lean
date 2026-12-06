@@ -157,6 +157,38 @@ inductive PromiseSlot where
   | rejected (reason : Val)
   deriving DecidableEq
 
+/-- The keyed collections (ECMA-262 § 24.1–24.4). -/
+inductive CollectionKind where
+  | map
+  | set
+  | weakMap
+  | weakSet
+  deriving DecidableEq, BEq, Repr
+
+namespace CollectionKind
+
+def all : List CollectionKind :=
+  [.map, .set, .weakMap, .weakSet]
+
+/-- The standard global binding that holds the constructor. -/
+def global : CollectionKind → String
+  | .map => "Map"
+  | .set => "Set"
+  | .weakMap => "WeakMap"
+  | .weakSet => "WeakSet"
+
+/-- The host identity of the intrinsic constructor, such as `%WeakMap%`. -/
+def identity (k : CollectionKind) : String :=
+  "%" ++ k.global ++ "%"
+
+def ofIdentity? (name : String) : Option CollectionKind :=
+  all.find? (·.identity == name)
+
+theorem ofIdentity?_identity (k : CollectionKind) : ofIdentity? k.identity = some k := by
+  cases k <;> decide
+
+end CollectionKind
+
 structure Obj where
   proto : Option Addr
   props : List (PropertyKey × Property)
@@ -655,11 +687,13 @@ inductive RealmSlot where
   | errorConstructor
   | globalObject
   | promisePrototype
+  | collectionPrototype (k : CollectionKind)
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
 def realmSlots : List RealmSlot :=
-  [.errorPrototype, .errorConstructor, .globalObject, .promisePrototype]
+  [.errorPrototype, .errorConstructor, .globalObject, .promisePrototype] ++
+    CollectionKind.all.map .collectionPrototype
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -676,6 +710,9 @@ def globalObject : Addr :=
 
 def promiseProto : Addr :=
   realmSlotAddr .promisePrototype (by decide)
+
+def collectionProto (k : CollectionKind) : Addr :=
+  realmSlotAddr (.collectionPrototype k) (by cases k <;> decide)
 
 def arrayIteratorPrototype : Obj :=
   { proto := some iteratorProto,
@@ -728,12 +765,40 @@ def promisePrototype : Obj :=
       (PropertyKey.str "constructor", Property.data (.host "%Promise%") true false true) ::
         (hostMembers "Promise.prototype" ["then", "catch", "finally"] ++ [stringTag "Promise"]) }
 
+/-- An intrinsic collection prototype (ECMA-262 § 24.1.3, 24.2.4, 24.3.3, 24.4.3).
+Every method is a host value; `size` has no setter. `Map.prototype[@@iterator]`
+is `entries`, and `Set.prototype.keys` and `[@@iterator]` are `values`. -/
+def collectionPrototype (k : CollectionKind) : Obj :=
+  let owner := k.global ++ ".prototype"
+  let size : PropertyKey × Property :=
+    ("size", .accessor (.host s!"get {owner}.size") .undef false true)
+  let members :=
+    match k with
+    | .map =>
+      hostMembers owner ["clear", "delete", "entries", "forEach", "get", "has", "keys", "set"] ++
+        [size] ++ hostMembers owner ["values"] ++ [hostIterator "Map.prototype.entries"]
+    | .set =>
+      hostMembers owner
+          ["add", "clear", "delete", "difference", "entries", "forEach", "has", "intersection",
+            "isDisjointFrom", "isSubsetOf", "isSupersetOf"] ++
+        [(PropertyKey.str "keys", Property.data (.host "Set.prototype.values") true false true),
+          size] ++
+        hostMembers owner ["symmetricDifference", "union", "values"] ++
+        [hostIterator "Set.prototype.values"]
+    | .weakMap => hostMembers owner ["delete", "get", "has", "set"]
+    | .weakSet => hostMembers owner ["add", "delete", "has"]
+  { proto := some objectProto,
+    props :=
+      (PropertyKey.str "constructor", Property.data (.host k.identity) true false true) ::
+        (members ++ [stringTag k.global]) }
+
 /-- Materialize the reserved slots in the same order used by `realmSlotAddr`. -/
 def realmSlotObject : RealmSlot → Obj
   | .errorPrototype => errorPrototype
   | .errorConstructor => errorConstructorObject
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => promisePrototype
+  | .collectionPrototype k => collectionPrototype k
 
 /-- The intrinsic prototypes, with every member a value of the host. `Function.prototype` is itself callable. -/
 def builtins : Array Obj :=
@@ -845,6 +910,27 @@ def fromWorld (s : State W) : HostResult → Res W Val
   | .throw v => .throw v.val s
   | .error kind msg => .throw (.error kind msg) s
   | .unknown why => .unknown why s
+
+/-- The object `new X()` creates for the intrinsic collection constructor `%X%`
+with no arguments: empty, with the intrinsic prototype. Its internal slot is
+not represented. That is sound only because every operation that could tell it
+from an ordinary object with the same prototype (the collection methods, brand
+checks such as `Object.prototype.toString`) is a host call that ends unknown. -/
+def collectionObject (k : CollectionKind) : Obj :=
+  { proto := some (collectionProto k), props := [] }
+
+/-- Construct the host value `name` as its own new target. `new X()` of an
+intrinsic collection constructor with no iterable reads only `%X%.prototype`,
+which is non-writable and non-configurable (ECMA-262 § 24.1.1.1), so it creates
+`collectionObject`. Every other host construct is not modeled. -/
+def constructHost (name : String) (newTarget : Val) (args : List Val) : M W Val :=
+  match CollectionKind.ofIdentity? name, newTarget, args with
+  | some k, .host target, [] =>
+    if target == name then do
+      let a ← alloc (collectionObject k)
+      pure (.obj a)
+    else unknown s!"host value {name} is constructed"
+  | _, _, _ => unknown s!"host value {name} is constructed"
 
 /-- What the world answers to a dynamic import request. HostLoadImportedModule reports
 load failures through the request's Promise, never synchronously. -/
