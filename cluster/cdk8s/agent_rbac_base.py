@@ -178,6 +178,7 @@ def _add_cluster_roles(chart: Chart) -> None:
         ("apps", ("deployments", "replicasets", "statefulsets", "daemonsets")),
         ("autoscaling", ("horizontalpodautoscalers",)),
         ("autoscaling.k8s.io", ("verticalpodautoscalers",)),
+        ("barmancloud.cnpg.io", ("objectstores",)),
         ("batch", ("jobs", "cronjobs")),
         ("cert-manager.io", ("certificates", "certificaterequests", "issuers", "clusterissuers")),
         ("cilium.io", ("ciliumnetworkpolicies", "ciliumclusterwidenetworkpolicies")),
