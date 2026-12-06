@@ -4283,10 +4283,9 @@ Dispatch reviewed migrations separately, rather than coupling them to package-di
 #### Authentication: waiting on a decision
 
 - **Pod-bound checks per route** ([identity plan open question 1](identity_and_kubernetes_accounts.md#open-questions-and-tricky-bits)):
-  Dispatcher and the lifecycle manager no longer gate privilege on `IsPodBound`, which has no
-  caller left. Once every workload is an Identity SVID with a
-  per-incarnation credential, each route decides whether a Pod proof still adds anything; the
-  checks that do not are deleted then.
+  Dispatcher and the lifecycle manager no longer gate privilege on Pod proof. Once every workload
+  is an Identity SVID with a per-incarnation credential, each route decides whether Pod proof still
+  adds anything; delete checks that do not.
 
 #### `HISTORY_DATABASE_RENAME` — name the database for its owner
 
