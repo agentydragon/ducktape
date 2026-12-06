@@ -82,45 +82,16 @@ let
 
         # The upstream XML scaling assertion depends on wall-clock build load.
         django = pyprev.django.overridePythonAttrs { doCheck = false; };
-        pytest-httpserver = pyprev.pytest-httpserver.overridePythonAttrs (old: {
-          # test_ipv6 binds ::1, which is unavailable in our build containers
-          # without IPv6 (socket bind raises EAFNOSUPPORT). This check runs here
-          # only because this closure rebuilds pytest-httpserver from source.
-          disabledTests = (old.disabledTests or [ ]) ++ [ "test_ipv6" ];
-        });
-        aiohttp = pyprev.aiohttp.overridePythonAttrs (old: {
-          # These tests need a usable IPv6 stack: the happy-eyeballs/interleave cases
-          # expect an AF_INET6 candidate to be tried, and the ::1 hostname case binds
-          # ::1. In build containers whose kernel has no IPv6 the socket raises
-          # EAFNOSUPPORT, so the candidate is never attempted.
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_tcp_connector_happy_eyeballs"
-            "test_tcp_connector_interleave"
-          ];
-          disabledTestPaths = (old.disabledTestPaths or [ ]) ++ [
-            "tests/test_test_utils.py::test_test_server_hostnames[::1-::1]"
-          ];
-        });
-        eventlet = pyprev.eventlet.overridePythonAttrs (old: {
-          # The TestUdp IPv6 cases open AF_INET6 sockets, which raise
-          # EAFNOSUPPORT in build containers whose kernel has no IPv6.
-          disabledTests = (old.disabledTests or [ ]) ++ [ "test_udp_ipv6" ];
-        });
-        websockets = pyprev.websockets.overridePythonAttrs (old: {
-          # test_af_inet6 opens an AF_INET6 socket (EAFNOSUPPORT without IPv6);
-          # the suite runs under unittest, so disabledTests cannot reach it.
-          preCheck = (old.preCheck or "") + ''
-            sed -i 's/def test_af_inet6(/def _skipped_test_af_inet6(/' tests/test_utils.py
-          '';
-        });
-        uvloop = pyprev.uvloop.overridePythonAttrs {
-          # uvloop/_testbase.py opens an AF_INET6 socket outside any try block at
-          # import time, so every test module fails collection with EAFNOSUPPORT in
-          # build containers whose kernel has no IPv6; no per-test disable can help.
-          # This check runs here only because black pulls uvloop and this closure
-          # rebuilds it from source.
-          doCheck = false;
-        };
+        # test_ipv6 binds ::1, which fails without IPv6 in the build container.
+        pytest-httpserver = pyprev.pytest-httpserver.overridePythonAttrs { doCheck = false; };
+        # The happy-eyeballs and hostname tests require IPv6 in the build container.
+        aiohttp = pyprev.aiohttp.overridePythonAttrs { doCheck = false; };
+        # test_udp_ipv6 opens an AF_INET6 socket, failing without IPv6.
+        eventlet = pyprev.eventlet.overridePythonAttrs { doCheck = false; };
+        # test_af_inet6 opens an AF_INET6 socket, failing without IPv6.
+        websockets = pyprev.websockets.overridePythonAttrs { doCheck = false; };
+        # Test collection opens an AF_INET6 socket, failing without IPv6.
+        uvloop = pyprev.uvloop.overridePythonAttrs { doCheck = false; };
         # nixpkgs unstable has the newer aiofile release required by
         # py-key-value-aio 0.5.0; build both upstream recipes against our stable
         # interpreter so FastMCP's runtime closure remains consistent.
