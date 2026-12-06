@@ -35,6 +35,7 @@ class ResolvedMove(TypedDict):
     units: list[int]
     source: str
     target: str
+    members: dict[str, dict[str, str]]
 
 
 class RandomDraw(TypedDict):
@@ -54,6 +55,7 @@ class CoreJSRun(TypedDict):
     ordinal: NotRequired[int]
     reason: NotRequired[str]
     evaluated: dict[str, list[int]]
+    declarations: dict[str, dict[str, list[str]]]
     output: list[str]
     registrations: list[dict[str, str]]
     imports: list[str]
@@ -466,7 +468,10 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             || window.EXCALIDRAW_EXPORT_SOURCE !== undefined
             || [typeof require, typeof DO_NOT_EXPORT_CRC, typeof Buffer, typeof define, typeof exports,
                 typeof module, typeof global].some(t => t !== "undefined")
+            || "netscape" in window || !("ResizeObserver" in window) || !("showOpenFilePicker" in window)
             || window.devicePixelRatio !== 1
+            || Set.prototype.constructor !== Set || typeof Object.getOwnPropertyDescriptor(Set.prototype, "add").value !== "function"
+            || new Set(["a", "a"]).size !== 1
             || Array.prototype.constructor !== Array || Array[Symbol.species] !== Array
             || Object.getOwnPropertyDescriptor(String.prototype, Symbol.split) !== undefined
             || new Uint8Array(new Uint32Array([1]).buffer)[0] !== 1) {
@@ -548,6 +553,11 @@ async def test_operations_split_editor(
         assert not missing, f"{move['owner']} did not execute {source} ordinals {sorted(missing)}"
         target = move["target"]
         assert len(emitted_model["evaluated"].get(target, [])) == len(move["units"]), target
+        source_declarations = source_model["declarations"][source]
+        target_declarations = emitted_model["declarations"][target]
+        for ordinal, renames in move["members"].items():
+            assert set(renames) <= set(source_declarations[ordinal]), (source, ordinal, renames)
+            assert any(set(renames.values()) <= set(names) for names in target_declarations.values()), (target, renames)
 
 
 async def test_bare_import(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:

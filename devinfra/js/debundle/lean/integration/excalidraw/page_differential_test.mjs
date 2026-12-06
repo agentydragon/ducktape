@@ -282,7 +282,8 @@ assertNormalObservations(enumeration, ["3:later:2:7"]);
 const includes = run(
   "array-includes",
   `const marker = {};
-  const xs = [NaN, -0, , marker];
+  const xs = [NaN, -0, 8, marker];
+  delete xs[2];
   window.addEventListener("" + xs.includes(NaN) + xs.includes(0) + xs.includes(undefined) + xs.includes(marker) +
     xs.includes({}), () => {});`
 );

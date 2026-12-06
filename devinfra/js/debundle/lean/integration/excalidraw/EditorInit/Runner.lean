@@ -26,7 +26,9 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
   let location := fun (unit : LinkedUnit) => do
     let some part := state.parts.toList.find? (fun p => p.base ≤ unit.id && unit.id < p.base + p.file.nodes.size)
       | throw (IO.userError s!"no source for scheduled unit {unit.id}")
-    return (part.file.name, unit.id - part.base)
+    let ordinal := unit.id - part.base
+    let some node := part.file.nodes[ordinal]? | throw (IO.userError "invalid source ordinal")
+    return (part.file.name, ordinal, Lower.topDefs node.item)
   let (count, s, ending) ← match traceUnits referenceFuel 0 units link.ready with
     | .normal count s =>
       if s.world.state.randomConsumed == deployment.random.size then
@@ -34,7 +36,7 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
       else
         pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")])
     | .stopped count s unit stop => do
-      let (name, ordinal) ← location unit
+      let (name, ordinal, _) ← location unit
       let fields := match stop with
         | .unknown reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
         | .threw v => [("end", Json.str "throw"), ("reason", Json.str (showVal v))]
@@ -42,13 +44,17 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
         | .violated promise => [("end", Json.str "violated"), ("promise", Json.str promise)]
       pure (count, s, fields ++ [("module", Json.str name), ("ordinal", Lean.toJson ordinal)])
   let mut evaluated : Std.TreeMap String (Array Nat) := {}
+  let mut declarations : Std.TreeMap String (List (String × Json)) := {}
   for unit in units.take count do
-    let (name, ordinal) ← location unit
+    let (name, ordinal, defs) ← location unit
+    unless defs.isEmpty do
+      declarations := declarations.insert name ((toString ordinal, Lean.toJson defs) :: declarations.getD name [])
     evaluated := evaluated.insert name ((evaluated.getD name #[]).push ordinal)
   return Json.mkObj (ending ++ [("units", Lean.toJson count), ("output", Lean.toJson s.out),
     ("imports", Lean.toJson s.world.state.imports),
     ("registrations", Lean.toJson s.world.state.events.calls),
     ("randomConsumed", Lean.toJson s.world.state.randomConsumed),
+    ("declarations", Json.mkObj (declarations.toList.map fun (name, entries) => (name, Json.mkObj entries))),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
 
 end EditorInit

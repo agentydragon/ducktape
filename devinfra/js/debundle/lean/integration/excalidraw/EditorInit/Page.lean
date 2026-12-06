@@ -244,7 +244,9 @@ def page (origin : String) (deployment : Deployment) : World where
     else if ["window","document","root","navigator"].contains n || n.startsWith "object proxy " then some "object" else none
   hostInObjects := ["window"]
   hostIn := fun owner key s =>
-    if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s) else none
+    if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s)
+    else if owner == "window" && key == "netscape" then some (false, s)
+    else none
   step := deploymentCall deployment
   talk := fun msg s =>
     if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
