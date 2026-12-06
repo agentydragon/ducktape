@@ -967,3 +967,13 @@ executable_test(
     src = "Operations/SelectorSpecTreeTest.lean",
     deps = [":operations_selector_spec_tree"],
 )
+
+lean_library(
+    name = "operations_selector_placement",
+    testonly = False,
+    srcs = ["Operations/SelectorPlacement.lean"],
+    deps = [
+        ":operations_resolved",
+        "//devinfra/js/debundle/lean/selectors:export",
+    ],
+)
