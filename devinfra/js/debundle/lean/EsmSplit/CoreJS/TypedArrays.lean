@@ -13,18 +13,21 @@ namespace CoreJS.TypedArrays
 
 inductive Kind where
   | uint8
+  | uint16
   | int32
   | uint32
   deriving BEq
 
 def Kind.ofName? : String → Option Kind
   | "Uint8Array" => some .uint8
+  | "Uint16Array" => some .uint16
   | "Int32Array" => some .int32
   | "Uint32Array" => some .uint32
   | _ => none
 
 private def Kind.width : Kind → Nat
   | .uint8 => 1
+  | .uint16 => 2
   | .int32 | .uint32 => 4
 
 structure View where

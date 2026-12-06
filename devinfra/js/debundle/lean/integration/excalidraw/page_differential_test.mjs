@@ -77,10 +77,18 @@ const alias = run(
   bytes[2] = undefined;
   bytes[4] = 9;
   window.addEventListener("coercion:" + bytes[0] + ":" + bytes[1] + ":" + bytes[2] + ":" + bytes[4], () => {});
+
+  const words = new Uint16Array(bytes.buffer);
+  window.addEventListener("words:" + words.length + ":" + words[0] + ":" + words[1], () => {});
+  words[1] = 66051.9;
+  const table = new Uint16Array([258, 24577, 65537.9, -1.2]);
+  window.addEventListener(
+    "word write:" + words[1] + ":" + bytes[2] + ":" + bytes[3] + ":" + unsigned[0] +
+    ":" + table[0] + ":" + table[1] + ":" + table[2] + ":" + table[3], () => {});
 `
 );
 assert.equal(alias.modeled.end, "normal", JSON.stringify(alias.modeled));
-assert.equal(alias.native.length, 6);
+assert.equal(alias.native.length, 8);
 assert.deepEqual(alias.modeled.registrations, alias.native);
 
 const custom = run(
