@@ -44,6 +44,21 @@ executable_test(
 )
 
 lean_library(
+    name = "editor_init_dom",
+    srcs = ["EditorInit/Dom.lean"],
+    deps = [
+        ":editor_init_canvas_image",
+        "//devinfra/js/debundle/lean:corejs_value",
+    ],
+)
+
+executable_test(
+    name = "editor_init_dom_test",
+    src = "EditorInit/DomTest.lean",
+    deps = [":editor_init_dom"],
+)
+
+lean_library(
     name = "editor_init_listeners",
     srcs = ["EditorInit/Listeners.lean"],
     deps = ["//devinfra/js/debundle/lean:corejs_value"],
