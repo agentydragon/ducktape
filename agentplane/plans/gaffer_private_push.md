@@ -1,7 +1,8 @@
 # Agent pushes and PRs to `agentydragon/gaffer-private`
 
 Goal: all operator agents can read private `agentydragon/gaffer-private`, `git push` branches in an
-agent namespace, and open PRs from those branches. They cannot write `main` or tags.
+agent namespace, and open PRs from those branches. Direct writes to `main` and tags are restricted;
+an agent may merge an approved PR if the selected merge policy permits it.
 
 `gaffer-private` must remain private. The operator accepts granting access equally to all Sandboxes
 holding the shared bot credential; per-Sandbox or per-session separation is not required. The
@@ -35,7 +36,7 @@ A separate App remains an option, but per-Sandbox credential isolation is not a 
    - all branches except the agent namespace: restrict creation, update, deletion; bypass admin
      `RepositoryRole` + `ducktape-automation`. The experiment below used `refs/heads/agent/**/*`;
      verify both shallow and nested branch names before deployment.
-   - `main`: require PR (0 reviews), block force-push and deletion.
+   - `main`: choose a merge policy from the options below, and block force-push and deletion.
    - all tags: restrict creation, update, deletion; same bypass.
 3. **Egress PolicySet** (repo/route limit), credential targets `_BEARER` + `_BASIC_PASSWORD`
    (git sends `x-access-token:<token>`; covered by
@@ -109,6 +110,21 @@ one prevents a workflow from exercising its own credentials when it runs agent-c
 In particular, the existing bot policy allows unpathed GitHub API writes; adding the bot as a
 collaborator without changing that path would bypass a separate author-checking Action.
 
+## Main branch merge policy
+
+The operator accepts either of these; the choice is open:
+
+- **Operator-controlled merge:** restrict `main` updates to bypass actors. The operator merges
+  using bypass; agents cannot merge even after checks pass. Inventory any automation needing bypass.
+- **Operator-approved merge:** require a PR and an approval; allow an agent or GitHub auto-merge to
+  merge after the operator approves and the remaining checks pass. Configure stale-approval
+  dismissal and verify the permitted reviewer identities and other credentials cannot satisfy the
+  approval without the operator. Test direct pushes and merge behavior against the actual ruleset.
+
+Requiring a PR with zero approvals, allowing the agent to merge without operator involvement, is
+not one of these accepted options. If bypasses and required CI checks are combined, split rulesets
+as needed so a bypass of the update restriction does not accidentally bypass unrelated checks.
+
 ## Steps for the dedicated-App candidate
 
 Independent PRs; 1 and 2 don't wait on each other.
@@ -133,12 +149,14 @@ Independent PRs; 1 and 2 don't wait on each other.
 - Branch prefix: `agent/` proposed.
 - Whether to use the existing shared bot or a separate App, given all agents may have access.
 - Whether to enforce bot-authored-only PR updates now, and through which Action or service.
+- Which accepted `main` merge policy to use and which automation requires bypass.
 
 ## Acceptance for the dedicated-App candidate
 
 From a bound Sandbox, observed end to end:
 
 - clone, push `agent/<x>`, open PR via API: succeed; PR author is the App bot.
-- push to `main`, push a non-`agent/` branch, push a tag, change `.github/workflows/`: rejected by GitHub.
+- Direct push to `main`, push to a non-`agent/` branch, push a tag, change `.github/workflows/`:
+  rejected by GitHub. Verify the selected merge policy with an agent and the operator.
 - `PUT .../pulls/<n>/merge`, push to any other repo: refused by egress.
 - All intended agents can read the private repo and create PRs using the chosen path.
