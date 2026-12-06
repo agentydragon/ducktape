@@ -21,6 +21,7 @@ python3Packages.buildPythonPackage rec {
     typing-extensions
   ];
 
+  # The published wheel contains no test suite.
   doCheck = false;
 
   pythonImportsCheck = [ "mcp_types" ];
