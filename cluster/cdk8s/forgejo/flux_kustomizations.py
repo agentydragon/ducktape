@@ -16,6 +16,7 @@ def forgejo(
     seaweedfs_operator: Kustomization,
     monitoring_crds: Kustomization,
     valkey: Kustomization,
+    volsync: Kustomization,
 ) -> Kustomization:
     return flux_kustomization(
         chart,
@@ -31,5 +32,7 @@ def forgejo(
             monitoring_crds,
             # the cache's RedisReplication CRD and its operator
             valkey,
+            # the git backup's ReplicationSource CRD
+            volsync,
         ),
     )
