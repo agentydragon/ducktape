@@ -568,6 +568,11 @@ structure GraphState where
   bindings : Thunk BindingCache
   layout : CheckedLayout promises installed
 
+/-- The source file and its local ordinal for a graph-wide unit. -/
+def GraphState.locateUnit (state : GraphState) (unit : GraphUnitId) : Option (String × FileUnitOrdinal) :=
+  state.parts.toList.findSome? fun part =>
+    (unit.localOrdinal part.base part.file.nodes.size).map fun ordinal => (part.file.name, ordinal)
+
 /-- Every accepted operation, a batch included, preserves the original graph. -/
 theorem GraphState.preservesBaseline (state : GraphState) :
     Preserves (HostPromise.Worlds state.promises) state.installed state.layout.installed :=
