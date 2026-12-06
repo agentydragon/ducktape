@@ -114,7 +114,7 @@ func TestRunPrunesWhileInspectionIsBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ctx.Err() != nil || report.removals[removed] != 2 {
+	if ctx.Err() != nil || report.rows[bazelBases].removals[removed] != 2 {
 		t.Fatalf("the first deletion did not unblock the slow inspection: %s, %v", report.cleanupSummary(), ctx.Err())
 	}
 }

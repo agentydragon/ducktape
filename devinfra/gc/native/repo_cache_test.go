@@ -232,8 +232,8 @@ func TestRepoCachePrunesBeforeAndAfterOutputBaseDetachment(t *testing.T) {
 	if err != nil || ctx.Err() != nil {
 		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
 	}
-	if report.removals[removed] != 1 || report.rows[repoCacheEntries].removals[removed] != 2 {
-		t.Fatalf("unexpected cleanup outcomes: %v, %v", report.removals, report.rows)
+	if report.rows[bazelBases].removals[removed] != 1 || report.rows[repoCacheEntries].removals[removed] != 2 {
+		t.Fatalf("unexpected cleanup outcomes: %v, %v", report.rows[bazelBases].removals, report.rows)
 	}
 	assertCacheEntry(t, free, false)
 	assertCacheEntry(t, dependent, false)

@@ -124,7 +124,7 @@ func runCleanup(
 		removedWorkspaces[path] = reason
 		for _, base := range waitingForWorkspace[path] {
 			base.verdict, base.reason = candidate, reason
-			report.verdicts[keep]--
+			report.rows[bazelBases].verdicts[keep]--
 			report.inspected(ctx, base)
 			if prune && ctx.Err() == nil {
 				waiting = append(waiting, base)
@@ -163,7 +163,9 @@ func runCleanup(
 				continue
 			}
 			locations := prepared.locations
-			report.total = len(locations)
+			row := report.rows[bazelBases]
+			row.total = len(locations)
+			report.rows[bazelBases] = row
 			report.addFilesystems(prepared.filesystems)
 			findings = scanBases(ctx, locations, workers, prepared.operations.inspect)
 			if prune && len(locations) != 0 {
