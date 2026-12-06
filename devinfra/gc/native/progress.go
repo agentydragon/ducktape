@@ -5,12 +5,21 @@ import (
 	"image/color"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/table"
 	"golang.org/x/term"
+)
+
+const (
+	keptColor     = lipgloss.Blue
+	removedColor  = lipgloss.Green
+	eligibleColor = lipgloss.Cyan
+	reviewColor   = lipgloss.Yellow
 )
 
 type progressRow struct {
@@ -40,21 +49,18 @@ func (r progressRow) renderBar(width int, colors bool) string {
 			cell := int(math.Round(current * float64(width)))
 			switch {
 			case cell < keptEnd:
-				return lipgloss.BrightBlack
+				return keptColor
 			case cell < removedEnd:
-				return lipgloss.Green
+				return removedColor
 			case cell < eligibleEnd:
-				return lipgloss.Cyan
+				return eligibleColor
 			default:
-				return lipgloss.Yellow
+				return reviewColor
 			}
 		}),
 	)
 	bar.SetWidth(width)
 	bar.EmptyColor = nil
-	if colors {
-		bar.EmptyColor = lipgloss.BrightBlack
-	}
 
 	// Preserve the existing cumulative floor rounding: Bubbles rounds the
 	// filled width, so pass it the already-rounded number of visible cells.
@@ -107,37 +113,81 @@ func (f progressFrame) render(width int) string {
 		}
 	}
 	lines = append(lines, heading.MaxWidth(width).Render(title))
-	nameWidth := 12
+	countWidth := len("Inspected")
 	for _, row := range f.rows {
-		nameWidth = max(nameWidth, len(row.kind))
+		// Reserve room for the completed count so the columns stay put while scanning.
+		countWidth = max(countWidth, len(strconv.Itoa(row.total))*2+1, len(fmt.Sprintf("%d/%d", row.scanned(), row.total)))
 	}
-	wide := width >= nameWidth+46
-	if wide && len(f.rows) > 0 {
-		header := fmt.Sprintf("%-*s %10s %8s %6s %8s", nameWidth, "", "Inspected", "Eligible", "Kept", "Review")
-		if f.prune {
-			header += "  Removed"
-		}
-		lines = append(lines, subtle.Render(header))
+	headers := []string{"", "Inspected", "Eligible", "Kept", "Review"}
+	if f.prune {
+		headers = append(headers, "Removed")
 	}
-	for _, row := range f.rows {
-		count := fmt.Sprintf("%d/%d", row.scanned(), row.total)
-		var line string
-		if wide {
-			line = fmt.Sprintf("%-*s %10s %8d %6d %8d", nameWidth, row.kind, count, row.eligible, row.kept, row.needsReview)
-			if f.prune {
-				line += fmt.Sprintf(" %8d", row.removed)
+	makeTable := func(barWidth int) string {
+		t := table.New().Border(lipgloss.HiddenBorder()).BorderTop(false).BorderBottom(false).
+			BorderLeft(false).BorderRight(false).BorderHeader(false).BorderColumn(false).
+			Headers(headers...).StyleFunc(func(row, col int) lipgloss.Style {
+			cell := style
+			if row == table.HeaderRow {
+				cell = subtle
+				if colors && col < len(headers) {
+					switch headers[col] {
+					case "Eligible":
+						cell = style.Foreground(eligibleColor)
+					case "Kept":
+						cell = style.Foreground(keptColor)
+					case "Review":
+						cell = style.Foreground(reviewColor)
+					case "Removed":
+						cell = style.Foreground(removedColor)
+					}
+				}
 			}
+			if col > 0 {
+				cell = cell.Align(lipgloss.Right).PaddingLeft(1)
+			}
+			if col == 1 {
+				cell = cell.Width(countWidth + 1)
+			}
+			if col == len(headers) {
+				cell = cell.Align(lipgloss.Left).PaddingLeft(2)
+			}
+			return cell
+		})
+		if barWidth > 0 {
+			t.Headers(append(headers, "")...)
+		}
+		for _, row := range f.rows {
+			cells := []string{string(row.kind), fmt.Sprintf("%d/%d", row.scanned(), row.total),
+				strconv.Itoa(row.eligible), strconv.Itoa(row.kept), strconv.Itoa(row.needsReview)}
+			if f.prune {
+				cells = append(cells, strconv.Itoa(row.removed))
+			}
+			if barWidth > 0 {
+				cells = append(cells, row.renderBar(barWidth, colors))
+			}
+			t.Row(cells...)
+		}
+		return t.String()
+	}
+	if len(f.rows) > 0 {
+		content := makeTable(0)
+		barWidth := min(12, width-lipgloss.Width(content)-2)
+		if barWidth >= 4 {
+			lines = append(lines, makeTable(barWidth))
 		} else {
-			line = fmt.Sprintf("%s %s · %d eligible", row.kind, count, row.eligible)
-			if f.prune {
-				line += fmt.Sprintf(" · %d removed", row.removed)
+			for _, row := range f.rows {
+				count := fmt.Sprintf("%d/%d", row.scanned(), row.total)
+				line := fmt.Sprintf("%s %s · %d eligible", row.kind, count, row.eligible)
+				if f.prune {
+					line += fmt.Sprintf(" · %d removed", row.removed)
+				}
+				barWidth := min(12, width-lipgloss.Width(line)-2)
+				if barWidth >= 4 && row.total > 0 {
+					line += "  " + row.renderBar(barWidth, colors)
+				}
+				lines = append(lines, style.MaxWidth(width).Render(line))
 			}
 		}
-		barWidth := min(12, width-lipgloss.Width(line)-2)
-		if barWidth >= 4 && row.total > 0 {
-			line += "  " + row.renderBar(barWidth, colors)
-		}
-		lines = append(lines, style.MaxWidth(width).Render(line))
 	}
 	if f.space != "" {
 		lines = append(lines, lipgloss.NewStyle().MaxWidth(width).Render(f.space))
