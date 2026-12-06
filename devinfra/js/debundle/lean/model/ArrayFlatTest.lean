@@ -21,8 +21,10 @@ private def flatWorld : World where
     | .value value, [] => (.done value, [])
     | _, pending => (.unknown "unexpected Array.flat conversation", pending)
 
-private def eval := evalExpr 1000 ⟨[], .undef, none⟩
-private def call := callFn 1000
+private def eval (expr : Expr) : M flatWorld Val :=
+  evalExpr 1000 ⟨[], .undef, none⟩ expr
+
+private def call : Call flatWorld := callFn 1000
 
 private def flatten (array : Val) (args : List Val := []) : M flatWorld Val := do
   let method ← getProp call array (.str "flat")
