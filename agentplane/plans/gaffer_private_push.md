@@ -3,6 +3,9 @@
 Goal: selected Sandboxes `git push` branches to private `agentydragon/gaffer-private` and open PRs,
 limited to an agent branch namespace, never `main`, tags or other repos.
 
+`gaffer-private` must remain private. The operator would like agents to edit and close only PRs
+opened by their shared bot identity; distinguishing sessions using that identity is not required.
+
 ## Today
 
 - `github` Action group runs GitHub MCP as the operator's linked account
@@ -19,15 +22,16 @@ limited to an agent branch namespace, never `main`, tags or other repos.
 - gaffer-private has no branch protection: GitHub Free refused rulesets on private repos
   (`tf/gitops/github-branch-protection/README.md`). Operator is now on a paid plan.
 
-## Design: four independent limits
+## Candidate: dedicated App with four limits
 
 1. **App permissions.** New GitHub App (working name `agentplane-gaffer`), installed on
    gaffer-private only: `contents: write`, `pull_requests: write`, `metadata: read`. No
    `workflows` (GitHub rejects pushes touching `.github/workflows/`), no `administration`.
    Separate from `ducktape-automation`, which is a ruleset bypass actor and Flux's Git auth.
 2. **GitHub rulesets** (branch/tag limit; the proxy can't see refs inside `git-receive-pack`):
-   - all branches except `refs/heads/agent/**`: restrict creation, update, deletion; bypass
-     admin `RepositoryRole` + `ducktape-automation`.
+   - all branches except the agent namespace: restrict creation, update, deletion; bypass admin
+     `RepositoryRole` + `ducktape-automation`. The experiment below used `refs/heads/agent/**/*`;
+     verify both shallow and nested branch names before deployment.
    - `main`: require PR (0 reviews), block force-push and deletion.
    - all tags: restrict creation, update, deletion; same bypass.
 3. **Egress PolicySet** (repo/route limit), credential targets `_BEARER` + `_BASIC_PASSWORD`
@@ -61,13 +65,43 @@ the Sandbox must not have another route to unrestricted PR writes. This check wo
 contents of a human PR whose source branch the App can push to. The test did not exercise other PR
 operations, the proposed new App, or the egress proxy.
 
-Residual, accepted unless decided otherwise:
+Residuals to resolve or accept:
 
-- One App identity for all agents: any holder can rewrite another agent's `agent/**` branch.
-  Per-preset Apps would separate them.
-- App-token pushes trigger workflows; same-repo branches run with repo Actions secrets, and an
-  agent can edit scripts workflows call. Move sensitive secrets to Environments restricted to
-  `main` before binding (operator audits gaffer-private workflows; not visible from ducktape).
+- One App identity for all agents: any holder can rewrite another agent's branch under `agent/`.
+  Per-preset Apps with separately enforced branch namespaces could separate them.
+- The proposed PR `PATCH` route allows edits and closures of other authors' PRs. An ownership-aware
+  Action or service, with no alternate unrestricted PR-write credential, could enforce the
+  operator's preference; see the finding above.
+- App-token pushes can trigger workflows, and an agent can edit scripts they run. Those scripts may
+  receive workflow credentials and secrets. Audit gaffer-private workflows and move sensitive
+  secrets to Environments restricted to `main` before binding; the workflows are private.
+
+## Other access models
+
+These are alternatives or layers, not approved implementation decisions. All preserve repo privacy.
+
+- **Shared bot collaborator:** grant `agentydragon-agent` access and protect refs with rulesets.
+  This reuses the existing credential and proxy policy, but grants access to every Sandbox holding
+  that policy, and the bot can manage other people's PRs. Rules for `main` alone leave other
+  branches and tags writable. A private collaborator's fine-grained PAT support needs verification.
+- **Dedicated App:** the candidate above scopes a separate token to this repo and selected Sandboxes.
+  GitHub protects branches and tags; the direct PR `PATCH` route is still broad unless replaced
+  with an ownership-aware operation.
+- **Brokered writes:** keep the write credential in a trusted service and expose specific operations
+  such as opening a PR or updating an App-authored PR. This can enforce author checks and narrower
+  permissions, but adds a service or Action boundary. Decide separately how native Git pushes reach
+  GitHub and retain GitHub rulesets as a separate ref boundary.
+- **Private staging then promotion:** agents write to a private staging repo or existing Forgejo and
+  a more trusted actor publishes to GitHub. This separates agent writes from the target repo, at the
+  cost of a promotion path and synchronization. A private GitHub fork is one variant, but verify
+  its permissions and credential scope; a fork alone does not guarantee author-only PR management.
+- **Human-approved writes:** keep the existing GitHub Action path and require approval for content
+  writes, or have the operator publish a prepared change. This minimizes unattended authority but
+  costs an approval or operator action.
+
+For every model, inventory all credentials and Action policies bound to the same Sandbox: a wider
+credential can bypass a narrower path. Branch protection does not constrain PR metadata, and neither
+one prevents a workflow from exercising its own credentials when it runs agent-controlled code.
 
 ## Steps
 
@@ -93,6 +127,7 @@ Independent PRs; 1 and 2 don't wait on each other.
 - Branch prefix: `agent/` proposed.
 - Presets bound: `finance-agent` proposed (already holds the gaffer Action set).
 - One App for all presets vs per-preset Apps (see residuals).
+- Whether to enforce App-authored-only PR updates now, and through which Action or service.
 
 ## Acceptance
 
