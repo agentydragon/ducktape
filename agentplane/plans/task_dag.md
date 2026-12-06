@@ -695,10 +695,10 @@ require a new service and does not block current reliability or delegation work.
 **Direction agreed, 2026-11-14 01:10 UTC.** To the proposal "Make the Dispatcher, EnvironmentService
 and History APIs the one model, authorized as the caller's Identity, with the CLI and MCP tools as
 thin adapters, and retire orchestration_v1", the operator answered "sounds good to me to show the
-actual internal interfaces (assuming the interfaces are sane)". What remains of this decision: the
-check that those interfaces are sane (gaps are fixed in the owning API, not an adapter), and how
-agents create environments and child Identities once `orchestration_v1`'s direct Kubernetes writes
-of Identities and launcher PolicySets go. The Go plan tracks the deletion as
+actual internal interfaces (assuming the interfaces are sane)". Review the owning API interfaces
+and decide who may create environments and child Identities or grant access to them. The broker now
+writes those records through EnvironmentService and PolicyService. It still exercises its own
+service authority on an Action Decision. The Go plan tracks the deletion as
 `orchestration-v1-retirement` ([section 17](#17-two-binaries-and-the-go-layout)); it is not released.
 
 **Original request, operator, 2026-11-01 UTC.** As capabilities are implemented, compare the
@@ -714,9 +714,41 @@ Recommend one common domain tool set where the capability and authority map supp
 unique operations until a reviewed replacement and migration are verified. The review links the
 [approved delegation contract](session_delegation_workflows.md) and
 [`ORCHESTRATION_V1_BACKEND_GRANTS`](#orchestration_v1_backend_grants--orchestration_v1-operations-on-backend-grants).
-Exit with a capability/authority map, target contract and explicit retain/retire/replace proposal
-for stakeholder review. Its implementation is tracked by `SESSION_TOOL_SURFACE_CONSOLIDATION`;
-the decision does not block current receiver or tool work.
+
+#### Capability and authority review
+
+[Orchestration](../action_service/orchestration_v1/README.md) runs approved Actions with the Action
+Service's direct backend roles. [Session delegation](../action_service/session_delegation/README.md)
+forwards the authenticated caller's Identity UID and Action provenance. The owning services enforce
+their caller policies. The [Session CLI](../docs/agent_cli.md#commands) can call several of those
+APIs directly and can also submit catalogued Actions.
+
+| Workflow                      | Brokered `orchestration_v1`                                                                                                                                                                                                                                                             | Caller-privilege surface and migration gap                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discover and provision        | `list_launch_presets` returns concrete launch and Session defaults. Approved `launch_sandbox` creates a child Identity, binds chosen PolicySets, creates the Sandbox and can grant the launcher exact-UID access. [Launch implementation](../action_service/orchestration_v1/launch.go) | `environments/list`, `get` and `resume` reuse existing environments. EnvironmentService's template-name and create RPCs are for configured services. The reviewed same-Identity provisioning path still needs a published, revision-pinned catalogue and a recoverable human-approved create. Preserving distinct-Identity workers also needs reviewed launch and delegation policy. [Environment management](../environments/internal/service/management.go)                                                                                                   |
+| Open a Session                | `create_session` opens native or Central Sampler Sessions as the target Sandbox's Identity.                                                                                                                                                                                             | `sessions/create` opens a native Session on an environment acting as the caller under a current `bind_session` grant. The Dispatcher can admit a native child on a different bound Identity with an explicit grant and exact target Identity UID. The creator receives its own creation receipt and Session control belongs to the execution Identity. Delegated discovery currently supplies only same-Identity targets. [Dispatcher admission](../session_dispatcher/dispatcher/SPEC.md#session-binding)                                                      |
+| Submit or interrupt           | `submit_input` and `interrupt_turn` send Dispatcher commands for the approved Sandbox UID.                                                                                                                                                                                              | MCP and CLI use the same RPCs. Commands require the retained execution owner and matching live incarnation. A broader replacement needs destination- and operation-scoped authority, including wake and queued-work revocation. [Dispatcher command admission](../session_dispatcher/dispatcher/api.go)                                                                                                                                                                                                                                                         |
+| Change model or effort        | `change_model` and `change_reasoning_effort` return a dispatch receipt. `get_session` reports observed effects separately.                                                                                                                                                              | Dispatcher already accepts both commands under caller authority. Session MCP and CLI lack these verbs. Decide how callers observe applied, no-op or failed outcomes from History. [Dispatcher RPCs](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)                                                                                                                                                                                                                                                                                      |
+| List Sessions                 | `list_sessions` lists History summaries for the exact Sandbox UID, including deleted Sandboxes.                                                                                                                                                                                         | The CLI's Dispatcher list pages owner-scoped Session records, including waiting and failed materializations. Exposing that list in MCP also needs delegated method admission. A retained Sandbox list can use caller-scoped History `FindSessions` and summaries. [Legacy listing](../action_service/orchestration_v1/reads.go) [History read scope](../history_service/internal/rpc/service.go)                                                                                                                                                                |
+| Read retained state and turns | `get_session` includes live Sandbox readiness, recent dispatches and observed History effects. `read_turns` checks the live Sandbox and anchors a continuation to its UID.                                                                                                              | `sessions/get` returns separate Dispatcher and History facts without a live Sandbox lookup. `sessions/read_turns` shares the turn projection and exposes partial coverage and gaps. Use owning APIs for additional readiness or recent dispatch details. Preserve replaced-Sandbox protections and review any cross-Identity reads under the existing History policy hold. [Delegation read contract](../action_service/session_delegation/README.md#reviewed-operations)                                                                                       |
+| Wait or cancel                | `wait_for_turn` returns the first completion after a History cursor, including turns unrelated to a submitted command.                                                                                                                                                                  | `sessions/observe_input` correlates a caller-held input ID to its turn. A general completion wait can use History's scoped `FollowSession` with the completion filter, preserving cursor and renewal behavior. `sessions/cancel_input` adds queued-only cancellation before possible forwarding. Turn interruption and Action request cancellation remain separate operations. [Orchestration wait contract](../action_service/orchestration_v1/README.md#reading-and-waiting-for-turns) [History stream](../history_service/api/history/history_service.proto) |
+
+Keep the broker where workflows require fresh worker Identities, caller-driven Central Sampler
+creation, or cross-Identity control and History. The existing owner-authorized RPCs can support thin CLI and MCP
+clients independently. Review which legacy list, wait and command-effect views callers need, and
+preserve those capabilities when migrating entry points. Fresh provisioning and wider backend
+grants retain the decision gates in the nodes below.
+
+Before retirement, inventory staged direct tools, approval policies, stored launcher grants and
+clients. Verify replacements through workload CLI and external MCP with the app unavailable. Cover
+denied and revoked access, replaced incarnations, and lost replies. Then remove the broker's tool
+settings and direct service roles, preserve historical Action receipts and required typed inbox
+grants, and keep the delegated backend paths. [Staging tools](../../cluster/cdk8s/agentplane/staging.py)
+[Direct Dispatcher roles](../../cluster/cdk8s/agentplane/runner_gateway_workload.py)
+[History roles](../../cluster/cdk8s/agentplane/history_service.py)
+
+Exit with a reviewed common contract and an explicit decision on each remaining legacy workflow.
+Implementation is tracked by `SESSION_TOOL_SURFACE_CONSOLIDATION`.
 
 ### `SESSION_TOOL_SURFACE_CONSOLIDATION` — consolidate orchestration and Session delegation
 
@@ -4322,10 +4354,11 @@ The remaining opportunities have specific gates.
   omitted defaults, invalid nested delegation and credential-safe errors. This is a usable
   input to the settings decision. The [protocol-shapes audit](https://agentydragon.github.io/ducktape/agentplane-protocol-shapes/)
   compares 15 corresponding top-level key names. Strict YAML loading already exists.
-- For `orchestration_v1`, trace the approved launch and its rollback. It still writes Identity and
-  launcher grants directly. Review who may create the child Identity and grant lifecycle rights
-  before migrating callers and removing the adapter. The Notification split, History journals,
-  settings ownership and protobuf wire-name migration each retain their own decision.
+- For `orchestration_v1`, review the [brokered launch](../action_service/orchestration_v1/README.md#the-contract)
+  and its rollback. PolicyService owns Identity and launcher grant writes. Review who may create
+  the child Identity and grant lifecycle rights before migrating callers and removing the adapter.
+  The Notification split, History journals, settings ownership and protobuf wire-name migration each
+  retain their own decision.
 - In the [test architecture report](https://agentydragon.github.io/ducktape/agentplane-test-architecture/),
   the required KubeVirt suite still included App at the evidence revision.
   [#19148](https://github.com/agentydragon/ducktape/pull/19148) has since removed that dependency.

@@ -14,21 +14,24 @@ Actions are `list_launch_presets`, `launch_sandbox`, `create_session`, `submit_i
 
 ## The contract
 
-**The Decision is the authority.** The executor calls EnvironmentService with the Action Service's
-own account to create and read Sandboxes, and creates PolicySets and PolicyBindings itself. The Session
-Dispatcher and the History Service trust it as a caller, as they trust the app acting for its operator. A request reaches that only
-once it is decided, by the operator or by an `action_auto_approve` rule the operator wrote, so each
-Action is an act the operator delegates. No backend checks the caller itself yet.
+**The Decision is the authority.** Each Action runs after the operator approves the request or an
+`action_auto_approve` rule approves it. The executor uses the Action Service's service identity
+with EnvironmentService, PolicyService, Session Dispatcher and History. During launch it creates
+the worker Identity and grants its requested PolicySets through PolicyService, then creates the
+Sandbox through EnvironmentService.
 
 **Launcher grants.** A launch names what its caller may then do to the new Sandbox without asking
 again: `send_message` to its Session inboxes, and any of this group's Actions that take the Sandbox.
-The executor writes them as a PolicySet and a PolicyBinding named `<sandbox>.launcher`, owned
-by the Sandbox. An Identity launcher's binding also carries the `identity-uid` label, pinning its UID;
-a same-named replacement inherits neither that grant nor the launch receipt. The binding's subject is
-`ExecutionRequest.caller`, the authenticated ServiceAccount or Identity incarnation that submitted
-the launch; no argument names it. Deleting the Sandbox makes the exact-target grant inert; deleting
-the launcher Identity makes its UID-pinned binding inert. Garbage collection removes a binding after
-all its owners disappear. Approving a launch approves its grants, and a launch that names none gets none.
+The executor requests the grants from PolicyService, which persists a PolicySet and a PolicyBinding
+named `<sandbox>.launcher` in its database with the Sandbox as owner. An Identity launcher's binding
+also carries the `identity-uid` label, pinning its UID. A same-named replacement inherits neither that
+grant nor the launch receipt. The binding's subject is `ExecutionRequest.caller`, the authenticated
+ServiceAccount or Identity incarnation that submitted the launch. Approving a launch also approves
+its requested grants.
+
+After EnvironmentService reports that the exact Sandbox is gone, the Policy Controller removes its
+launcher PolicySet and PolicyBinding from the database. Deleting the launcher Identity removes its
+owned binding in the same transaction.
 
 **One incarnation.** Every Action on a Sandbox names it by name and UID, and a grant matches only
 that UID. Before each command and Session read, the executor rereads the Sandbox through
@@ -138,12 +141,11 @@ An environment offers the group with `ActionsProps.orchestration_v1`
 - has the group in its settings, with the app's presets, and the `session_dispatcher` and
   `history_service` it calls with its service SVID;
 - is a caller and waker of the Session Dispatcher and a reader of the History Service;
-- has EnvironmentService launcher and reader grants, to create Sandboxes on behalf of an Action
-  caller and read every one; may get and create PolicySets and PolicyBindings in its namespace;
-- creates grants only in the executor's shape, which a ValidatingAdmissionPolicy enforces: a
-  launcher grant owned by its Sandbox, named for it, whose rules
-  name only that incarnation and only this group's Actions. The policy cannot see who called the
-  launch, so it bounds what a grant reaches, not who holds it.
+- has EnvironmentService launcher and reader grants for brokered creation and inventory reads;
+- uses PolicyService's Identity writer RPCs and `PutSandboxLauncherGrant`. The [launcher RPC](../../policy_controller/internal/rpc/launcher.go)
+  verifies the live Sandbox UID and the subject's current Identity UID when applicable. PolicyService
+  constructs the exact-target inbox rule and Action auto-approval from the requested grant names.
+  The Action Service supplies the subject from the authenticated Action request.
 
 Offer new direct tools only after the Action Service and History images implementing them are pinned
 in the environment. Staging's `direct_tools` addition is a separate configuration change.
