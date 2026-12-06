@@ -354,7 +354,7 @@ func TestForeignClonePRLookupFailureRequiresReview(t *testing.T) {
 	lookup := func(_ context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
 		batches <- pullRequestBatch{refs: refs, err: errors.New("GitHub unavailable")}
 	}
-	events := make(chan any, 8)
+	events := make(chan gitEvent, 8)
 	statuses := cache.check(t.Context(), source, snapshot.refs, lookup, events)
 	if verdict, reason := inspectForeignClone(t.Context(), source, snapshot, statuses, nil); verdict != review || !strings.Contains(reason, "GitHub PR status is unknown") {
 		t.Fatalf("failed PR lookup was treated as no open PR: %s: %s", verdict, reason)
@@ -433,7 +433,7 @@ func TestForeignCloneRemovalReleasesWaitingBaseAndCache(t *testing.T) {
 	linkCacheEntry(t, base.path, "cache", entry)
 
 	provenance := make(chan baseFinding, 1)
-	events := make(chan any)
+	events := make(chan gitEvent)
 	go func() {
 		defer close(events)
 		select {

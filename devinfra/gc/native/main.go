@@ -118,7 +118,7 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 	if scope.foreignClones {
 		cloneBases = make(chan baseFinding)
 	}
-	var events <-chan any
+	var events <-chan gitEvent
 	if scope.worktrees || scope.branches {
 		plan := gitPlan{
 			path: opts.repo, worktrees: scope.worktrees, branches: scope.branches, prune: prune,

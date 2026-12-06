@@ -756,7 +756,7 @@ exec "$GC_REAL_GIT" "$@"
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	done := make(chan struct{})
-	events := make(chan any)
+	events := make(chan gitEvent)
 	inspections := make(chan gitInspection, 1)
 	go func() {
 		defer close(done)

@@ -12,6 +12,9 @@ import (
 
 type cleanupRemoval struct{ started bool }
 
+func (cleanupRemoval) gitEvent()   {}
+func (cleanupRemoval) cacheEvent() {}
+
 func (r *baseReport) removalActivity(event cleanupRemoval) {
 	if event.started {
 		r.activeRemovals++
@@ -90,7 +93,7 @@ func removeBases(ctx context.Context, jobs <-chan baseFinding, workers int,
 
 func runCleanup(
 	ctx context.Context, prepare func(context.Context) baseStartup, workers int, prune bool,
-	report *baseReport, gitEvents <-chan any, cache *repoCachePlan, cloneBases chan baseFinding,
+	report *baseReport, gitEvents <-chan gitEvent, cache *repoCachePlan, cloneBases chan baseFinding,
 ) error {
 	var startup <-chan baseStartup
 	if prepare != nil {
@@ -101,10 +104,10 @@ func runCleanup(
 	var findings <-chan baseFinding
 	var jobs chan baseFinding
 	var results <-chan removalResult
-	var cacheEvents <-chan any
+	var cacheEvents <-chan cacheEvent
 	var detachedBases, cacheNotifications chan string
 	if cache != nil {
-		events := make(chan any)
+		events := make(chan cacheEvent)
 		cacheEvents = events
 		notifications := make(chan string)
 		cacheNotifications = notifications

@@ -18,6 +18,10 @@ const (
 	gitForeignClones itemKind = "Foreign clones"
 )
 
+// gitEvent is emitted by the Git cleanup lane and consumed by the coordinator.
+// Only the lane owns closing the event stream.
+type gitEvent interface{ gitEvent() }
+
 type gitPlan struct {
 	path                string
 	worktrees, branches bool
@@ -56,6 +60,13 @@ type gitProblem struct {
 type gitCheckingPRs struct{ active bool }
 
 type gitRemovedCloneWorkspace string
+
+func (gitInventory) gitEvent()             {}
+func (gitFinding) gitEvent()               {}
+func (gitOutcome) gitEvent()               {}
+func (gitProblem) gitEvent()               {}
+func (gitCheckingPRs) gitEvent()           {}
+func (gitRemovedCloneWorkspace) gitEvent() {}
 
 func inspectWorktree(ctx context.Context, tree gitWorktree, primary bool, use worktreeUse) gitFinding {
 	result := func(status verdict, reason string) gitFinding {
@@ -174,8 +185,8 @@ func (r gitRepository) startRemoval() func() {
 	return func() { r.events <- cleanupRemoval{} }
 }
 
-func startGitCleanup(ctx context.Context, plan gitPlan) <-chan any {
-	events := make(chan any)
+func startGitCleanup(ctx context.Context, plan gitPlan) <-chan gitEvent {
+	events := make(chan gitEvent)
 	go func() {
 		defer close(events)
 		runGitCleanup(ctx, plan, events)
@@ -183,7 +194,7 @@ func startGitCleanup(ctx context.Context, plan gitPlan) <-chan any {
 	return events
 }
 
-func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- any) {
+func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- gitEvent) {
 	repo, err := openGitRepository(ctx, plan.path)
 	if err != nil {
 		events <- gitProblem{err, true}
@@ -360,7 +371,7 @@ type gitRemovalResult struct {
 
 func runGitPipeline(
 	ctx context.Context, repo gitRepository, prune bool, trees []gitWorktree, branches []gitBranch,
-	ancestry map[string]bool, inspections <-chan gitInspection, batches <-chan pullRequestBatch, events chan<- any,
+	ancestry map[string]bool, inspections <-chan gitInspection, batches <-chan pullRequestBatch, events chan<- gitEvent,
 ) {
 	// The coordinator owns queue state and ref dependencies. The workers
 	// return exactly one result for each dispatched job, even on cancellation.

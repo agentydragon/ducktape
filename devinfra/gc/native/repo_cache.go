@@ -28,6 +28,10 @@ var (
 	repoEntryName = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 )
 
+// cacheEvent is emitted by the repo-cache lane and consumed by the coordinator.
+// Only the lane owns closing the event stream.
+type cacheEvent interface{ cacheEvent() }
+
 type repoCachePlan struct {
 	outputRoot, sessionRoot string
 	eraseCacheEntry         func(context.Context, *os.File, removalResult) removalResult
@@ -55,6 +59,12 @@ type repoCacheInventory struct {
 }
 
 type repoCacheProblem struct{ err error }
+
+func (repoCacheActivity) cacheEvent()  {}
+func (repoCacheInventory) cacheEvent() {}
+func (repoCacheFinding) cacheEvent()   {}
+func (repoCacheOutcome) cacheEvent()   {}
+func (repoCacheProblem) cacheEvent()   {}
 
 // openRepoCache resolves configuration symlinks once. Mutation uses directory
 // descriptors rooted at the resulting cache and rechecks its identity.
@@ -306,7 +316,7 @@ type deferredRepoCacheEntry struct {
 	remaining int
 }
 
-func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBases <-chan string, events chan<- any) {
+func runRepoCache(ctx context.Context, plan repoCachePlan, prune bool, removedBases <-chan string, events chan<- cacheEvent) {
 	contents, err := openRepoCache(plan.contents())
 	if errors.Is(err, os.ErrNotExist) {
 		events <- repoCacheInventory{}

@@ -63,7 +63,7 @@ type repoCacheEraseJob struct {
 	result        removalResult
 }
 
-func (p repoCachePlan) eraseDetachedCacheEntry(ctx context.Context, contents *os.File, job repoCacheEraseJob, events chan<- any) removalResult {
+func (p repoCachePlan) eraseDetachedCacheEntry(ctx context.Context, contents *os.File, job repoCacheEraseJob, events chan<- cacheEvent) removalResult {
 	result := job.result
 	if err := ctx.Err(); err != nil {
 		result.reason = err.Error()
@@ -87,7 +87,7 @@ func (p repoCachePlan) eraseDetachedCacheEntry(ctx context.Context, contents *os
 	return p.eraseCacheEntryWithProgress(ctx, trash, result, events)
 }
 
-func (p repoCachePlan) eraseCacheEntryWithProgress(ctx context.Context, trash *os.File, result removalResult, events chan<- any) removalResult {
+func (p repoCachePlan) eraseCacheEntryWithProgress(ctx context.Context, trash *os.File, result removalResult, events chan<- cacheEvent) removalResult {
 	erase := p.eraseCacheEntry
 	if erase == nil {
 		erase = finishCacheEntry
@@ -170,7 +170,7 @@ func matchesPendingCacheEntry(stat unix.Stat_t, expected identity) bool {
 	return stat.Mode&unix.S_IFMT == unix.S_IFDIR && stat.Uid == uint32(os.Getuid()) && fileIdentity(stat) == expected
 }
 
-func (p repoCachePlan) resumeCacheEntries(ctx context.Context, contents *os.File, items []repoCacheFinding, events chan<- any) {
+func (p repoCachePlan) resumeCacheEntries(ctx context.Context, contents *os.File, items []repoCacheFinding, events chan<- cacheEvent) {
 	if len(items) == 0 || ctx.Err() != nil {
 		return
 	}
@@ -268,7 +268,7 @@ func reapCacheEntry(ctx context.Context, trash *os.File, name string) error {
 	return unlinkEntryIfPresent(trash, name, unix.AT_REMOVEDIR)
 }
 
-func (p repoCachePlan) pruneEntries(ctx context.Context, contents *os.File, items []repoCacheFinding, jobs chan<- repoCacheEraseJob, events chan<- any) {
+func (p repoCachePlan) pruneEntries(ctx context.Context, contents *os.File, items []repoCacheFinding, jobs chan<- repoCacheEraseJob, events chan<- cacheEvent) {
 	if len(items) == 0 || ctx.Err() != nil {
 		return
 	}
