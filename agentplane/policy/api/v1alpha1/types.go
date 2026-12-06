@@ -91,7 +91,7 @@ type GitPushRule struct {
 	Refs string `json:"refs" proto:"1"`
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:items:Enum=create;forcePush
+	// +kubebuilder:validation:items:Enum=create;forcePush;delete
 	Operations []string `json:"operations" proto:"2"`
 }
 

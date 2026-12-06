@@ -28,7 +28,7 @@ func (p SmartHTTPPolicy) Endpoint() (*url.URL, error) {
 		return nil, errors.New("Git policy needs a repository path and at least one operation")
 	}
 	for _, rule := range p.Push {
-		if !gitref.ValidPattern(rule.Refs) || !rule.Create && !rule.FastForward && !rule.ForcePush {
+		if !gitref.ValidPattern(rule.Refs) || !rule.Create && !rule.FastForward && !rule.ForcePush && !rule.Delete {
 			return nil, errors.New("Git push permission needs a branch pattern and at least one operation")
 		}
 	}
