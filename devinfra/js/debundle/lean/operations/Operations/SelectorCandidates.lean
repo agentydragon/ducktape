@@ -213,13 +213,12 @@ private structure SubjectPositionIndex where
   byFeature : Std.HashMap String (Array Nat) := {}
   allPositions : Array Nat := #[]
 
-private def SubjectPositionIndex.push (index : SubjectPositionIndex)
-    (features : List String) : SubjectPositionIndex := Id.run do
-  let position := index.allPositions.size
-  let mut byFeature := index.byFeature
+private def pushPostings (postings : Std.HashMap String (Array Nat))
+    (features : List String) (position : Nat) : Std.HashMap String (Array Nat) := Id.run do
+  let mut postings := postings
   for feature in features do
-    byFeature := byFeature.insert feature ((byFeature.getD feature #[]).push position)
-  return { byFeature, allPositions := index.allPositions.push position }
+    postings := postings.insert feature ((postings.getD feature #[]).push position)
+  return postings
 
 private def candidatePositions (index : SubjectPositionIndex)
     (pattern : Selector.Match.Pattern) : Array Nat := Id.run do
@@ -265,14 +264,14 @@ private def sourceContext (program : Program) : Except String SourceContext := d
   let mut units := #[]
   let mut unitSubjects := #[]
   let mut unitsByStatement := Array.replicate program.body.size (#[] : Array Nat)
-  let mut subjectPositions : SubjectPositionIndex := {}
-  let mut unitSubjectPositions : SubjectPositionIndex := {}
+  let mut statementPostings := {}
+  let mut unitPostings := {}
   for (topLevel, statement) in program.body.zipIdx do
     let projected ← (Selector.Project.subject topLevel).mapError fun why =>
       s!"top-level item {statement}: {why}"
     let features := (addSubjectFeatures projected {}).toList
     subjects := subjects.push projected
-    subjectPositions := subjectPositions.push features
+    statementPostings := pushPostings statementPostings features statement
     let pieces ← ESTreeUnits.nodes { program with body := #[topLevel] }
     for piece in pieces do
       let ordinal := units.size
@@ -283,20 +282,20 @@ private def sourceContext (program : Program) : Except String SourceContext := d
       -- Its position in the unit index can still differ from its statement position.
       if pieces.size == 1 then
         unitSubjects := unitSubjects.push projected
-        unitSubjectPositions := unitSubjectPositions.push features
+        unitPostings := pushPostings unitPostings features ordinal
       else
         let pieceSubject ← (Selector.Project.subject piece).mapError fun why =>
           s!"source unit at top-level item {statement}: {why}"
         unitSubjects := unitSubjects.push pieceSubject
-        unitSubjectPositions := unitSubjectPositions.push (addSubjectFeatures pieceSubject {}).toList
+        unitPostings := pushPostings unitPostings (addSubjectFeatures pieceSubject {}).toList ordinal
   return {
     index
     units
     subjects
     unitSubjects
     unitsByStatement
-    subjectPositions
-    unitSubjectPositions
+    subjectPositions := { byFeature := statementPostings, allPositions := subjects.mapIdx fun i _ => i }
+    unitSubjectPositions := { byFeature := unitPostings, allPositions := unitSubjects.mapIdx fun i _ => i }
   }
 
 private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Selector.Match.IdentifierRole × String) :=
