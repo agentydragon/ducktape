@@ -29,6 +29,7 @@ from agentplane.action_service.mcp_settings import McpClientMetadataSettings, Mc
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app.action_federation_settings import ExchangeFederationSettings
+from agentplane.egress.settings import FeatureGates, GitHubApi, GitSmartHttp, PushPermission, ScmScope
 from agentplane.env.config import Executor, GuestResources, ResourceLimits, SystemdExecutorOwner
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
@@ -670,6 +671,26 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
         ),
         egress=EgressProps(
+            # Roll this scope out to every proxy replica before binding the dedicated credential.
+            feature_gates=FeatureGates(git_smart_http=True, github_api=True),
+            scm_credentials={
+                "gaffer-private-contribute": ScmScope(
+                    git_smart_http=GitSmartHttp(
+                        repository_url="https://github.com/agentydragon/gaffer-private.git",
+                        fetch=True,
+                        push=[PushPermission(refs="refs/heads/agent/*", create=True, force_push=True)],
+                    ),
+                    github_api=GitHubApi(
+                        repository="agentydragon/gaffer-private",
+                        read=True,
+                        create_head_refs=["refs/heads/agent/*"],
+                        edit_own=True,
+                        close_own=True,
+                        credential_principal_id=281469510,  # ducktape-automation[bot] user ID, not App ID.
+                    ),
+                )
+            },
+            github_author_timeout_seconds=5,
             ca_secret_name=public_coder_egress.CA_BUNDLE_NAME,
             credentials_namespace=STAGING_CREDENTIALS_NAMESPACE,
             replicas=ReplicaProfile(
