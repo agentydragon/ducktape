@@ -79,7 +79,9 @@ private theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     have notAssign : d.owner ≠ "intrinsic.Object.assign" := by
       intro h
       simp [h, intrinsicConstant?] at found
-    simp [hostMember, notMethod, notObserved, notSymbol, notAssign, found]
+    have notApply : (d.owner == "intrinsic.Object.assign") = false := beq_eq_false_iff_ne.mpr notAssign
+    simp only [hostMember, notMethod, notObserved, beq_iff_eq, notSymbol, notApply,
+      Bool.false_and, found, Bool.false_eq_true, ↓reduceIte]
 
 private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true) (env : Env) (n : Nat) :
