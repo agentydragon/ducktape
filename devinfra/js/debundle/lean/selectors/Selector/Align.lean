@@ -83,6 +83,10 @@ private partial def searchAllM (matchItem : α → β → σ → Except ε (Opti
   match pattern[p]? with
   | none => return #[]
   | some .gap =>
+    -- A final gap must absorb the rest; trying every shorter suffix cannot
+    -- complete an anchored alignment and makes broad selectors quadratic.
+    if p + 1 == pattern.size then
+      return #[⟨state, positions.push none⟩]
     let mut found := #[]
     for candidate in [s:subject.size + 1] do
       found := found ++ (← searchAllM matchItem exhausted pattern subject (p + 1) candidate state (positions.push none))

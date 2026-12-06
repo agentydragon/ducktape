@@ -38,3 +38,6 @@ def main : IO Unit := do
   match alignAllM enumerate #[.gap, .item "x", .gap] #[1, 2, 1] [] 1 "budget exhausted" with
   | .error "budget exhausted" => pure ()
   | _ => throw (IO.userError "exhausted alignment work budget was ignored")
+  let broad ← IO.ofExcept (alignAllM enumerate #[.gap, .item "x", .gap]
+    (Array.range 1000) [] 2500 "budget exhausted")
+  check (broad.size == 1000) "trailing gap did not enumerate a broad selector in linear work"
