@@ -94,9 +94,9 @@ private def startup (sources : List String) : M startupWorld (List Val) := do
   let mut images := []
   for source in sources do
     let image ← createElement call document "img"
-    setProp call image (.str "src") (.str (JSString.encode source))
+    setProp call image (.str "src") (.str source)
     images := images ++ [image]
-  return [canvas, context, .bool filter] ++ images
+  return [canvas, context, filter] ++ images
 
 private def unsupportedTag : M startupWorld Val := do
   createElement (callFn 100) (.host "document") "video"
@@ -169,8 +169,7 @@ private def renderRun (sources : List String) : IO (List String × List String) 
   | .fuel => throw (IO.userError "detached canvas/image startup exhausted fuel")
   | .violated _ => throw (IO.userError "detached canvas/image startup violated a promise")
 
-def main : IO Unit := do
-  let sources := (← IO.getArgs).toList
+def main (sources : List String) : IO Unit := do
   unless sources.length == 4 && sources.all (·.startsWith "data:image/svg+xml,") &&
       sources.eraseDups.length == sources.length do
     throw (IO.userError "expected the four distinct SVG data URLs from the Chromium smoke artifact")
