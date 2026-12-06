@@ -59,17 +59,20 @@ theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
         match obj.props.lookup (.str (toString index)) with
         | some (.data value ..) => read value
         | _ => unknown why
-      have frame := ReachFrame.mapM (f := readAt) (P := fun _ => True) indices (by
+      have frame : ReachFrame G r R cells A (fun values => ∀ value ∈ values, True)
+          (indices.mapM readAt) := by
+        apply ReachFrame.mapM
         intro index _
         unfold readAt
         cases found : obj.props.lookup (.str (toString index)) with
         | none => exact reachFrame_unknown r R cells A _ _
         | some property =>
-          cases property <;> try exact reachFrame_unknown r R cells A _ _
-          case data value writable enumerable configurable =>
+          cases property with
+          | data value writable enumerable configurable =>
             apply framed
             intro node edge
-            exact ownSafe node (ownProperty_nodes found (by simpa [Property.nodes] using edge)))
+            exact ownSafe node (ownProperty_nodes found (by simpa [Property.nodes] using edge))
+          | accessor | named => exact reachFrame_unknown r R cells A _ _
       simpa only [readAt, implies_true, forall_const] using frame
     · exact reachFrame_unknown r R cells A _ _
 
