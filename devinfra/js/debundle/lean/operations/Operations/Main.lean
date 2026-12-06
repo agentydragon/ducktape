@@ -50,6 +50,11 @@ private def operation (json : Json) : Except String Operation := do
       module := ← json.getObjValAs? String "module"
       binding := ← json.getObjValAs? String "binding"
       to := ← json.getObjValAs? String "to" }
+  | some "export_alias" =>
+    return .exportAlias {
+      module := ← json.getObjValAs? String "module"
+      sourceExport := ← json.getObjValAs? String "from"
+      publicName := ← json.getObjValAs? String "as" }
   | some "batch" =>
     let moves ← json.getObjValAs? (Array Json) "moves"
     if moves.isEmpty then throw "a batch needs at least one move"
@@ -76,12 +81,13 @@ private def operations (json : Json) : Except String (List Operation) := do
     (operation item).mapError fun why => s!"operation {i + 1}: {why}"
 
 /-- The import-free constructor has no template registry and checks every
-move. A source with tagged template sites, or a log with a batch, takes the
-one-file graph route. `nodes` are the units of the input at path `name`; units
-that use `import()` or `import.meta` stay in it. -/
+move. A source with tagged template sites, an alias operation, or a log with a
+batch takes the one-file graph route. `nodes` are the units of the input at
+path `name`; units that use `import()` or `import.meta` stay in it. -/
 private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation)
     (absentKeys : List String) :
     Except String (Option (CoreJS.LinkedInput.DecodedSource × LocationUses)) := do
+  if requests.any (· matches .exportAlias ..) then return none
   let some module := requests.head?.bind (·.modules.head?) | throw "expected at least one operation"
   let uses ← LocationUses.scan [(name, nodes)]
   if uses.dependent && module != name then
@@ -108,7 +114,7 @@ private def applyOperations {σ α : Type} (keepGoing : Bool) (refusal : IO.Ref 
 private def Operation.moveOps : Operation → List MoveOperation
   | .move m => [m]
   | .batch moves _ => moves
-  | .rename _ => []
+  | .rename _ | .exportAlias _ => []
 
 /-- What the check of an accepted move or batch established against the
 original, and its moves. -/
@@ -121,7 +127,8 @@ private def leveled {σ : Type} (strength : σ → Strength) (step : σ → Oper
     σ × Array (Option Level) → Operation → Except Refusal (σ × Array (Option Level)) :=
   fun (state, levels) operation => do
     let next ← step state operation
-    return (next, levels.push (if operation matches .rename .. then none else some (strength next, operation.moveOps)))
+    return (next, levels.push
+      (if operation matches .rename .. | .exportAlias .. then none else some (strength next, operation.moveOps)))
 
 /-- Numbers (from 1) of the operations among `count` that were not refused. -/
 private def acceptedNumbers (count : Nat) (refused : List LogRefusal) : List Nat :=
@@ -193,6 +200,7 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
         (op.check facts state.2 (fun unit => current.body.any (·.1 == unit))
           (opaqueMeans state.1.program.modules)).mapError RenameRefusal.reason
       return (state.1, state.2.set identity op.to)
+    | .exportAlias _ => throw "an export alias requires the graph route"
     | .batch .. => throw "a batch takes the graph route").mapError Refusal.ofReason
 
 private def checked (promises : List CoreJS.HostPromise)
@@ -739,8 +747,12 @@ def main (args : List String) : IO UInt32 := do
         if keepGoing then throw (IO.userError "--keep-going needs an output directory")
         let ast ← readProgram sourcePath
         let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)
-        let some module := requests.head?.bind (·.modules.head?) |
-          throw (IO.userError "expected at least one operation")
+        let module ← match requests.head?.bind (·.modules.head?) with
+          | some module => pure module
+          | none =>
+            let some module := (System.FilePath.mk sourcePath).fileName |
+              throw (IO.userError "expected at least one operation")
+            pure module
         -- Without a deployment, the first operation's module names the input.
         match ← IO.ofExcept (standalone? module nodes requests (CoreJS.HostPromise.importMetaAbsentKeys promises)) with
         | some decoded => return (← checked promises decoded requests [] false refusal guarantees).1.1

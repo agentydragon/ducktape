@@ -15,6 +15,18 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
 
+/-- An opt-in public alias for an existing named export of a generated worker. -/
+structure ExportAliasOperation where
+  module : String
+  sourceExport : String
+  publicName : String
+  deriving Repr, DecidableEq
+
+structure WorkerExport where
+  module : String
+  binding : Name
+  publicName : Name
+
 /-- One entry of an operation log. A batch applies its moves, in order, as one
 checked transition: only the layout after its last move is checked. Its
 `imports` declare the import lists of modules that exist before it
@@ -22,18 +34,21 @@ checked transition: only the layout after its last move is checked. Its
 inductive Operation where
   | move (m : MoveOperation)
   | rename (r : RenameOperation)
+  | exportAlias (a : ExportAliasOperation)
   | batch (moves : List MoveOperation) (imports : List (String × List String))
 
 /-- The current modules an operation names, in order. -/
 def Operation.modules : Operation → List String
   | .move m => [m.source]
   | .rename r => [r.module]
+  | .exportAlias _ => []
   | .batch moves _ => moves.map (·.source)
 
 /-- The modules an operation creates. -/
 def Operation.targets : Operation → List String
   | .move m => [m.target]
   | .rename _ => []
+  | .exportAlias _ => []
   | .batch moves _ => moves.map (·.target)
 
 /-- A binding that stays in original module `module` while modules split from
@@ -225,6 +240,8 @@ structure GraphPart where
   standIn : Bool := false
   /-- Display names of the original module's bindings, shared by every module split from it. -/
   renames : Renames := []
+  /-- Extra export names attached to a generated worker's existing local binding. -/
+  workerExports : List WorkerExport := []
   /-- Declared import lists of this part's modules: each module's static imports, in order.
   An entry the module does not read is a bare import. Planning keeps them, and
   `GraphState.settle` refuses a layout whose dependencies a list does not cover. -/
@@ -287,7 +304,11 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
     for (id, _) in m.body do
       if let some name := (rowsOf.getD id default).assigns.find? imported.contains then
         throw s!"unit {id} would introduce an assignment to imported binding {name}"
-    return { m with imports, body := m.body.map fun (i, stmt) => (part.base + i, stmt) }
+    let aliases := part.workerExports.filterMap fun alias =>
+      if alias.module == m.name then some (alias.publicName, alias.binding) else none
+    let m := { m with imports := imports }
+    let m := { m with body := m.body.map fun (i, stmt) => (part.base + i, stmt) }
+    return { m with exports := m.exports ++ aliases }
   -- Keep every other unit that uses `import()` or `import.meta` at its original module path.
   for m in modules do
     if m.name != part.file.name then
@@ -483,6 +504,8 @@ def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts)
     refuse s!"the rename module `{op.module}` was read as an opaque stand-in"
   let some current := part.modules.find? (·.name == op.module) |
     refuse s!"the rename module `{op.module}` does not name a current module"
+  if part.workerExports.any (·.publicName == op.to) then
+    throw { category := .collision, reason := s!"`{op.to}` is an existing worker export alias" }
   let identity ← op.check (facts part.file) part.renames
     (fun unit => current.body.any (·.1 == part.base + unit)) (opaqueMeans part.modules)
   return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
@@ -564,6 +587,41 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
       throw { reason := s!"{original.name}: {EntryExports.mismatch a b}", units := exportUnits original after a b
               backEdges := backEdges parts original after a b }
   return { installed := candidate, strength, holds }
+
+/-- Add a public alias for an existing export of a generated worker. The
+existing export identifies the cell, so an alias never changes or rewrites its
+declaration. Later moves keep the alias attached to that worker and are
+accepted only if the linked cell remains there. -/
+def GraphState.exportAlias (state : GraphState) (op : ExportAliasOperation) : Except Refusal GraphState := do
+  let refuse {α : Type} (reason : String) : Except Refusal α := throw (Refusal.ofReason reason)
+  let some (part, index) := state.parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
+      pair.1.modules.any (·.name == op.module)) |
+    refuse s!"the export alias module `{op.module}` does not name a current module"
+  if part.standIn then
+    refuse s!"the export alias module `{op.module}` was read as an opaque stand-in"
+  if op.module == part.file.name then
+    refuse "an extra export alias must target a generated worker"
+  let some current := part.modules.find? (·.name == op.module) |
+    refuse s!"the export alias module `{op.module}` does not name a current module"
+  let some (_, binding) := current.exports.find? fun (publicName, _) =>
+      part.renames.display publicName == op.sourceExport |
+    refuse s!"`{op.sourceExport}` is not an existing generated export of `{op.module}`"
+  unless EsmSplit.ESTreeEmit.printableBinding op.publicName do
+    refuse s!"`{op.publicName}` is not a valid export alias name"
+  if current.exports.any (·.1 == op.publicName) ||
+      part.workerExports.any (fun alias => alias.module == op.module && alias.publicName == op.publicName) then
+    refuse s!"worker `{op.module}` already exports `{op.publicName}`"
+  if part.renames.any (·.2 == op.publicName) then
+    refuse s!"worker export alias `{op.publicName}` collides with a renamed binding"
+  let alias : WorkerExport := { module := op.module, binding, publicName := op.publicName }
+  let updated := { current with exports := current.exports ++ [(op.publicName, binding)] }
+  let part := { part with workerExports := part.workerExports ++ [alias] }
+  let part := { part with modules := part.modules.map fun module =>
+    if module.name == op.module then updated else module }
+  let parts := state.parts.set! index part
+  let layout ← (state.check parts).mapError fun refused =>
+    { reason := refused.reason, backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure }
+  return { state with parts, layout }
 
 /-- Apply `request` to `parts` without checking the layout. Also returns the
 graph-wide units it selects. `existing` is as for `GraphState.apply`. -/
@@ -711,6 +769,7 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     Except Refusal GraphState := do
   match operation with
   | .rename op => (state.rename (RenameFacts.ofNodes ·.nodes) op).mapError (Refusal.ofReason ·.reason)
+  | .exportAlias op => state.exportAlias op
   | .batch moves imports => state.batch existing moves imports
   | .move request =>
     let attempt (retainRequests : Bool) : Except Refusal GraphState := do

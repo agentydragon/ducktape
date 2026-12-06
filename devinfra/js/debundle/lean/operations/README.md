@@ -1348,6 +1348,30 @@ Direct `eval` refuses the module before any operation, and modules cannot use
 `with`. CoreJS engine error text (`cannot access 'b' before initialization`)
 keeps the identity, so the thrown values the guarantee compares do not show
 the new spelling; the model already lets no program read that text.
+
+## Worker export aliases
+
+After moving a unit, an operation can add a readable public name to an existing
+named export of its generated worker:
+
+```json
+{ "op": "export_alias", "module": "counter.mjs", "from": "count", "as": "currentCount" }
+```
+
+`from` must already be an export of that worker. The checker resolves it to
+the local binding and adds `as` as another export of the same cell. This is an
+opt-in addition to the worker's public interface; the original module's
+exports and the moved declaration text stay unchanged. Names use the same
+printable identifier rule as generated import and export specifiers and must
+be unique in the worker. Later moves keep the alias attached to that worker
+and relink the graph; a move that would leave its binding unresolved or split
+the binding from a writer is refused. Renaming the binding keeps the alias on
+the same cell, while renaming another binding to the alias's public name is
+refused to keep output readback unambiguous. The
+[export alias fixture](fixtures/export_alias/) checks live identity, callable
+identity, name and source text in Node, and refuses a later move that would
+separate the cell from its writer.
+
 [Remaining work](plans/binding_identities.md)
 
 ## Certificates for expensive transitions
