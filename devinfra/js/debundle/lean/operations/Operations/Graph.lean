@@ -136,6 +136,12 @@ def PrimaryCause.label : PrimaryCause → String
   | .ownedDependency => "owned-dependency"
   | .direct => "direct"
 
+/-- The checker phase that determines whether an authored-import hint would be redundant. -/
+inductive RefusalKind where
+  | importList
+  | other
+  deriving BEq
+
 /-- Why an operation was refused. `implicated` lists the positions (from 1) of
 the batch moves that select a unit the refusal names; `none` when the
 operation is not a batch or the refusal names no such unit. `backEdges`
@@ -144,6 +150,7 @@ explains an export mismatch that bindings left behind caused;
 (`Resolved.explain`). Neither affects whether the operation is refused. -/
 structure Refusal where
   reason : String
+  kind : RefusalKind := .other
   implicated : Option (List Nat) := none
   /-- A batch move (`implicated`) could not be planned: refused before any layout was
   checked, from the state before the batch and that move's predecessors. -/
@@ -566,6 +573,9 @@ private structure Refused where
   backEdges : List BackEdge := []
   scheduleFailure : Option ScheduleFailure := none
 
+private def Refused.toRefusal (refused : Refused) (kind : RefusalKind) : Refusal :=
+  { reason := refused.reason, kind, backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure }
+
 /-- The units an export mismatch of `original` implicates: those declaring a
 public binding whose cell differs, and, for a public name only `after` has
 (a binding left behind for a worker to import), the units elsewhere that read it. -/
@@ -757,18 +767,17 @@ plain one is refused and evaluates modules in another order. -/
 private def GraphState.batch (state : GraphState) (existing : List String) (moves : List MoveOperation)
     (imports : List (String × List String)) : Except Refusal GraphState := do
   let declared ← (declare state.parts imports).mapError Refusal.ofReason
-  let implicate (selected : List (List Nat)) (refused : Refused) : Refusal :=
+  let implicate (selected : List (List Nat)) (kind : RefusalKind) (refused : Refused) : Refusal :=
     let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
-    { reason := refused.reason, implicated := if implicated.isEmpty then none else some implicated
-      backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure }
+    { refused.toRefusal kind with implicated := if implicated.isEmpty then none else some implicated }
   let attempt (retainRequests : Bool) : Except Refusal (Array GraphPart × List (List Nat)) := do
     let (parts, selected) ← (state.planAll declared existing moves retainRequests).mapError
       fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k], planned := true } : Refusal)
-    return (← (state.settle parts).mapError (implicate selected), selected)
+    return (← (state.settle parts).mapError (implicate selected .importList), selected)
   let (plain, selected) ← attempt false
   let refusal ← match state.check plain with
     | .ok layout => return { state with parts := plain, layout }
-    | .error refused => pure (implicate selected refused)
+    | .error refused => pure (implicate selected .other refused)
   let some (kept, _) := (attempt true).toOption | throw refusal
   if (state.together kept).evalOrder == (state.together plain).evalOrder then throw refusal
   match state.check kept with
@@ -787,9 +796,8 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
   | .move request =>
     let attempt (retainRequests : Bool) : Except Refusal GraphState := do
       let (next, _) ← (state.plan state.parts existing request retainRequests).mapError Refusal.ofReason
-      let next ← (state.settle next).mapError fun refused => Refusal.ofReason refused.reason
-      let layout ← (state.check next).mapError fun refused =>
-        ({ reason := refused.reason, backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure } : Refusal)
+      let next ← (state.settle next).mapError (·.toRefusal .importList)
+      let layout ← (state.check next).mapError (·.toRefusal .other)
       return { state with parts := next, layout }
     match attempt false with
     | .ok next => pure next

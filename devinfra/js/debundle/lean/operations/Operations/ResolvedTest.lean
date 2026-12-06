@@ -24,3 +24,16 @@ private def cycleWithIndependentVertices : Nat → List Nat
 
 -- Owners within an SCC keep import order; disconnected SCCs retain deterministic root order.
 #guard stepOrder 5 cycleWithIndependentVertices == [[0, 1, 2], [3], [4]]
+
+private def authoredStep : Step :=
+  { moves := [{ chunk := "main", owner := "worker"
+                operation := { source := "main.mjs", target := "worker.mjs", units := [0]
+                               importOrder := .declared ["authored.mjs"] }
+                members := [], derived := ["derived.mjs"], authored := true }]
+    imports := [] }
+
+-- A module name can contain `: imports: ` even when its import list passed.
+#guard (authoredStep.hint { reason := "export mismatch in module : imports: worker.mjs" }).reason.startsWith
+  "main::worker: authored imports"
+#guard (authoredStep.hint { reason := "the module lists itself", kind := .importList }).reason ==
+  "the module lists itself"
