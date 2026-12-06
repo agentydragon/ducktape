@@ -46,6 +46,42 @@ func setFixtureDefault(t *testing.T, path string) {
 	fixtureGit(t, path, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/devel")
 }
 
+func TestGitRefsRejectMalformedOutput(t *testing.T) {
+	path := createGitRepository(t)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	wrapper := filepath.Join(dir, "git")
+	writeFixture(t, wrapper, []byte(`#!/bin/sh
+if [ "$3" = "for-each-ref" ]; then
+  printf '%b' "$GC_FAKE_REFS"
+  exit 0
+fi
+exec "$GC_REAL_GIT" "$@"
+`))
+	if err := os.Chmod(wrapper, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GC_REAL_GIT", git)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for name, output := range map[string]string{
+		"empty record":    `\n`,
+		"missing tip":     `refs/heads/topic\0000\n`,
+		"extra field":     `refs/heads/topic\0000123\0000extra\n`,
+		"missing newline": `refs/heads/topic\0000123`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("GC_FAKE_REFS", output)
+			repo := gitRepository{gitSnapshot: gitSnapshot{path: path}}
+			if refs, err := repo.refs(t.Context()); err == nil {
+				t.Fatalf("malformed output accepted as refs: %+v", refs)
+			}
+		})
+	}
+}
+
 func fixtureWorktree(t *testing.T, repository, branch string) string {
 	t.Helper()
 	path := filepath.Join(canonicalTemp(t), "worktree")

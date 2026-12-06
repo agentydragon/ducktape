@@ -143,15 +143,30 @@ func (r gitRepository) branches(ctx context.Context) ([]gitBranch, error) {
 }
 
 func (r gitRepository) refs(ctx context.Context, prefix ...string) ([]gitBranch, error) {
-	raw, err := r.read(ctx, append([]string{"for-each-ref", "--sort=refname", "--format=%(refname)%00%(objectname)"}, prefix...)...)
+	cmd := gitCommand(ctx, r.path, append([]string{"for-each-ref", "--sort=refname", "--format=%(refname)%00%(objectname)"}, prefix...)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("git for-each-ref: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	// Git can warn and omit broken refs while still exiting successfully.
+	if stderr.Len() != 0 {
+		return nil, fmt.Errorf("git for-each-ref: %s", strings.TrimSpace(stderr.String()))
+	}
+	if len(output) == 0 {
+		return nil, nil
+	}
+	if output[len(output)-1] != '\n' {
+		return nil, errors.New("git for-each-ref returned an incomplete record")
 	}
 	var branches []gitBranch
-	for _, line := range strings.Split(strings.TrimSuffix(raw, "\n"), "\n") {
-		if ref, tip, ok := strings.Cut(line, "\x00"); ok {
-			branches = append(branches, gitBranch{ref: ref, tip: tip})
+	for line := range strings.SplitSeq(string(output[:len(output)-1]), "\n") {
+		ref, tip, ok := strings.Cut(line, "\x00")
+		if !ok || ref == "" || tip == "" || strings.Contains(tip, "\x00") {
+			return nil, fmt.Errorf("git for-each-ref returned a malformed record: %q", line)
 		}
+		branches = append(branches, gitBranch{ref: ref, tip: tip})
 	}
 	return branches, nil
 }

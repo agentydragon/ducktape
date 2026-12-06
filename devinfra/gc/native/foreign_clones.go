@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -427,19 +426,12 @@ func (r gitRepository) provesCloneBranch(ctx context.Context, branch gitBranch) 
 	if _, err := r.read(ctx, "cat-file", "-e", branch.tip+"^{commit}"); err != nil {
 		return false, fmt.Errorf("cannot verify the tip in the source checkout: %w", err)
 	}
-	cmd := gitCommand(ctx, r.path, "for-each-ref", "--format=%(refname)%00%(objectname)", branch.ref)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	output, err := cmd.Output()
+	refs, err := r.refs(ctx, branch.ref)
 	if err != nil {
-		return false, fmt.Errorf("cannot inspect source ref: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return false, fmt.Errorf("cannot inspect source ref: %w", err)
 	}
-	// Git can warn and omit a broken ref while still exiting successfully.
-	if stderr.Len() != 0 {
-		return false, fmt.Errorf("cannot inspect source ref: %s", strings.TrimSpace(stderr.String()))
-	}
-	for line := range strings.SplitSeq(string(output), "\n") {
-		if line == branch.ref+"\x00"+branch.tip {
+	for _, ref := range refs {
+		if ref == branch {
 			return true, nil
 		}
 	}
