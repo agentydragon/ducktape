@@ -40,9 +40,14 @@ structure Target where
 
 structure Identity where
   chunk : String
+  /-- Authored spelling retained in Rust-compatible selector diagnostics. -/
   modulePath : String
+  /-- Canonical identity used to classify references and construct placement. -/
+  canonicalModulePath : String
   kind : SelectorKind
   selectorIndex : Nat
+  /-- Index among this module's anonymous claims, matching Rust `EntityName`. -/
+  anonymousStatementIndex : Option Nat := none
   groupIndex : Nat
   selectorPreview : String
   targets : Array Target
@@ -78,6 +83,7 @@ structure Candidate where
 structure PinnedMember where
   chunk : String
   modulePath : String
+  canonicalModulePath : String
   memberIndex : Nat
   exportName : String
   binding : String
@@ -86,7 +92,10 @@ structure PinnedMember where
   deriving Repr, Inhabited
 
 structure ModuleSpec where
+  /-- Authored spelling of the logical module path. -/
   path : String
+  /-- Canonical path from the spec reader, when available. -/
+  canonicalPath : Option String := none
   spec : Module
   deriving Inhabited
 
@@ -103,6 +112,7 @@ structure ChunkProgram where
 
 structure ModuleMetadata where
   path : String
+  canonicalPath : String
   imports : Option (Array DeclaredImport)
   annotations : Yaml
   comment : Option String
@@ -535,12 +545,17 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   let targets := if sourceMatch.claimStatement then
     #[{ exportName := String.singleton '\u0000' ++ s!"claim:{chunk}:{module.path}:{selectorIndex}", binding := none }]
   else targets
+  let anonymousStatementIndex := if sourceMatch.claimStatement then
+    some ((module.spec.sourceMatches.take selectorIndex).filter (·.claimStatement) |>.size)
+  else none
   let kind := if sourceMatch.claimStatement then .claimStatement else .sourceMatch
   let identity : Identity := {
     chunk
     modulePath := module.path
+    canonicalModulePath := module.canonicalPath.getD module.path
     kind
     selectorIndex
+    anonymousStatementIndex
     groupIndex := selectorIndex
     selectorPreview := sourceMatch.matchSource
     targets
@@ -600,6 +615,7 @@ private def pinCandidates (chunk : String) (context : SourceContext) (program : 
     pins := pins.push {
       chunk
       modulePath := module.path
+      canonicalModulePath := module.canonicalPath.getD module.path
       memberIndex
       exportName := member.name.getD binding.name
       binding := binding.name
@@ -615,13 +631,13 @@ private def generatedExports (drafts : Array Draft) (pins : Array PinnedMember) 
       if target.binding.isSome then
         result := result.push {
           name := target.exportName
-          module := draft.identity.modulePath
+          module := draft.identity.canonicalModulePath
           referent := .projected entityIndex position
         }
   for pin in pins do
     result := result.push {
       name := pin.exportName
-      module := pin.modulePath
+      module := pin.canonicalModulePath
       referent := .fixed pin.binding
     }
   return result
@@ -637,7 +653,7 @@ private def classifyReferences (drafts : Array Draft)
     let mut globals := #[]
     let mut ambiguous := #[]
     for name in draft.freeNames do
-      match Selector.Resolution.classifyIndexed name draft.identity.modulePath exportIndex
+      match Selector.Resolution.classifyIndexed name draft.identity.canonicalModulePath exportIndex
           globalSet shadowed with
       | .reference entry =>
         match entry.referent with
@@ -663,8 +679,14 @@ private def classifyReferences (drafts : Array Draft)
 
 private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool) : Except String ChunkCandidates := do
   if input.modules.isEmpty then throw s!"chunk {input.chunk} has no modules"
+  let input ← do
+    let modules ← input.modules.mapM fun module => do
+      let canonicalPath ← canonicalModulePath (module.canonicalPath.getD module.path)
+      pure { module with canonicalPath := some canonicalPath }
+    let importOrder ← input.importOrder.mapM canonicalModulePath
+    pure { input with modules, importOrder }
   for (module, index) in input.modules.zipIdx do
-    if input.modules.take index |>.any (·.path == module.path) then
+    if input.modules.take index |>.any (·.canonicalPath == module.canonicalPath) then
       throw s!"chunk {input.chunk} repeats logical module path {module.path}"
   let context ← sourceContext input.program
   let mut drafts := #[]
@@ -679,6 +701,7 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
   let entities := classifyReferences drafts exports context
   let modules := input.modules.map fun module => {
     path := module.path
+    canonicalPath := module.canonicalPath.getD module.path
     imports := module.spec.imports
     annotations := module.spec.annotations
     comment := module.spec.comment
@@ -717,13 +740,13 @@ def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.R
       if target.binding.isSome then
         exports := exports.push {
           name := target.exportName
-          module := candidate.identity.modulePath
+          module := candidate.identity.canonicalModulePath
           referent := .projected entityIndex position
         }
   for pin in chunk.pins do
     exports := exports.push {
       name := pin.exportName
-      module := pin.modulePath
+      module := pin.canonicalModulePath
       referent := .fixed pin.binding
     }
   let exportIndex := Selector.Resolution.ExportIndex.of exports
@@ -733,7 +756,7 @@ def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.R
     candidate.deferred.map fun replay => ⟨entityIndex, replay.anchors⟩
   let resolveAnchor := fun entityIndex anchor results => do
     let candidate ← chunk.entities[entityIndex]?
-    match Selector.Resolution.classifyIndexed anchor candidate.identity.modulePath exportIndex
+    match Selector.Resolution.classifyIndexed anchor candidate.identity.canonicalModulePath exportIndex
         globalSet shadowed with
     | .reference exported =>
       match exported.referent with

@@ -31,7 +31,7 @@ private def testModule : IO Unit := do
     "    note: author metadata is retained as YAML data",
     "    purity: pure",
     "imports:",
-    "  - module: helpers/invoke",
+    "  - module: /Helpers/Invoke/",
     "  - chunk: vendor"]
   let module ← IO.ofExcept (parseModule moduleYaml)
   check (module.members.size == 1) "module did not retain its member selector"
@@ -44,7 +44,7 @@ private def testModule : IO Unit := do
   check (module.sourceMatches[1]!.noReentryCall == some ⟨#[0, 1]⟩)
     "no_reentry_call callback positions were not read"
   check (module.imports == some #[.module "helpers/invoke", .chunk "vendor"])
-    "declared module and chunk imports were not read in order"
+    "module imports were not canonicalized while chunk imports stayed unchanged"
   let annotation ← IO.ofExcept (Yaml.find module.annotations "selectedLocal")
   check (annotation != .mapping #[]) "binding annotations were not retained"
   check (module.comment.isSome && module.note == some "module rationale")
@@ -66,6 +66,11 @@ private def testModule : IO Unit := do
     "empty authored module collections were not accepted"
 
 private def testConfig : IO Unit := do
+  let asciiOnly ← IO.ofExcept <| canonicalModulePath "/Ä/Widgets/"
+  check (asciiOnly == "Ä/widgets") "module paths did not use ASCII-only lowercasing and slash trimming"
+  match canonicalModulePath "bad\\path" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted a backslash in a logical module path")
   let configYaml := String.intercalate "\n" [
     "main_chunk_id: static/app",
     "module_roots:",
@@ -75,7 +80,7 @@ private def testConfig : IO Unit := do
     "unassigned_mode:",
     "  static/app: { kind: inline_in_entry }",
     "import_order:",
-    "  static/app: [modules/runtime, modules/helpers]",
+    "  static/app: [/Modules/Runtime/, Modules/Helpers]",
     "host_behavior:",
     "  reentry_free_builtin_modules: [buffer, path]",
     "  note: retained config metadata",
@@ -88,14 +93,14 @@ private def testConfig : IO Unit := do
   check (config.moduleRoots == #[("chunks/entry", "static/app"), ("chunks/vendor", "vendor")])
     "module_roots chunk mapping was not read in authoring order"
   check (config.importOrder == #[("static/app", #["modules/runtime", "modules/helpers"])])
-    "authored import_order was not read in order"
+    "authored import_order paths were not canonicalized in order"
   let generatedConfig ← IO.ofExcept <| parseAuthoringConfig <| String.intercalate "\n" [
     "main_chunk_id: main",
     "inputs: { root: extracted, js_list_path: extracted/js-files.txt }",
     "unassigned_mode: { main: { kind: inline_in_entry } }",
     "import_order:",
     "  editor:",
-    "  - packages/excalidraw/colors",
+    "  - Packages/Excalidraw/Colors",
     "  - packages/math/vector",
     "  main:",
     "  - vendor/jotai/esm/vanilla"]
@@ -130,6 +135,12 @@ private def testFailures : IO Unit := do
   match parseModule "annotations:\n  selected:\n    unknown: true\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unknown binding annotation field")
+  match parseModule "imports:\n  - module: Helpers/Invoke\n  - module: helpers/invoke\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted duplicate module imports after path canonicalization")
+  match parseModule "imports:\n  - module: helpers/../invoke\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted traversal in a declared module import")
   match parseAuthoringConfig "main_chunk_id: main\nunknown_config: true\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unknown authoring config field")
@@ -139,6 +150,9 @@ private def testFailures : IO Unit := do
   match parseAuthoringConfig "main_chunk_id: main\ninputs: {root: snapshot, js_list_path: list}\nunassigned_mode: {main: {kind: unknown}}\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unknown unassigned_mode kind")
+  match parseAuthoringConfig "main_chunk_id: main\ninputs: {root: snapshot, js_list_path: list}\nunassigned_mode: {}\nimport_order: {main: [helpers/../invoke]}\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted traversal in authored import_order")
   match Yaml.parse "value: *outside\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unresolved YAML alias")

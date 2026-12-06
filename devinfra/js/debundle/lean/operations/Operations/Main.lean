@@ -599,7 +599,11 @@ private def runAuthored (promises : List CoreJS.HostPromise) (path out work : Sy
       | throw (IO.userError s!"chunk {chunk}: module {file} is not reached from the entry")
     if files.standIns.contains file then throw (IO.userError s!"chunk {chunk}: module {file} is an opaque stand-in")
     let modules := tree.modules.filterMap fun module =>
-      if module.chunk == chunk then some ({ path := module.path, spec := module.contents } : SelectorCandidates.ModuleSpec)
+      if module.chunk == chunk then some ({
+        path := module.path
+        canonicalPath := some module.canonicalPath
+        spec := module.contents
+      } : SelectorCandidates.ModuleSpec)
       else none
     let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.source.toUTF8)
     let priority := (tree.config.importOrder.find? fun (id, _) => id == chunk).map (·.2) |>.getD #[]

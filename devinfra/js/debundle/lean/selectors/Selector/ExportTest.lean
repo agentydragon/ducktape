@@ -20,7 +20,8 @@ def main : IO Unit := do
   }
   let info : EntityInfo := {
     chunk := "editor"
-    logicalModule := "packages/demo"
+    logicalModule := "packages/Demo"
+    placementModule := "packages/demo"
     selectorKind := .sourceMatches
     targets := #[{ entity := .export "Readable", targetBinding := some "local" }]
     selectorPreview := some "function local() { return local; }"
@@ -42,7 +43,7 @@ def main : IO Unit := do
   let expectedOutcome := Json.mkObj [
     ("chunk", .str "editor"),
     ("placement", Json.mkObj [
-      ("logical_module", .str "packages/demo"),
+      ("logical_module", .str "packages/Demo"),
       ("entity", Json.mkObj [("export", .str "Readable")]),
       ("selector_kind", .str "source_matches")]),
     ("target_binding", .str "local"),

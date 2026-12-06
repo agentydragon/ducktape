@@ -193,6 +193,20 @@ def main : IO Unit := do
   check (runHoleChunk.entities[0]!.entity.rows.size == 2)
     "indexed run-hole matching lost one complete anonymous claim site"
 
+  -- Rust reports anonymous claims by their index among claim selectors, not
+  -- by their position among all source_matches entries.
+  let afterBindingInput ← mkInput "main" "const x = 1; initialize();" #[moduleSpec "mixed-claims" {
+    sourceMatches := #[
+      bindingMatch "const selected = 1;" "selected",
+      { matchSource := "initialize();", claimStatement := true, exact := true }
+    ]
+  }]
+  let afterBindingChunk ← onlyChunk afterBindingInput
+  check (afterBindingChunk.entities[1]!.identity.selectorIndex == 1)
+    "anonymous selector should retain its source_matches index"
+  check (afterBindingChunk.entities[1]!.identity.anonymousStatementIndex == some 0)
+    "anonymous selector outcome should use its anonymous-claim ordinal"
+
   -- A guarded entity stays at its stable index with no provisional rows until
   -- its named source-match anchor settles, then replays against that binding.
   let guardedInput ← mkInput "main"

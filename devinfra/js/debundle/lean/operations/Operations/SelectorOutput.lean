@@ -8,6 +8,7 @@ import Selector.Resolution
 namespace EsmSplit.Approaches.Operations.SelectorOutput
 
 open EsmSplit.Approaches.Operations.SelectorCandidates
+open EsmSplit.Approaches.Operations.AuthoredSpec
 
 private def selectorKind : SelectorCandidates.SelectorKind → Selector.Export.SelectorKind
   | .memberBinding => .binding
@@ -58,7 +59,8 @@ private def referenceEntity (chunk : ChunkCandidates) (sourceIndex position : Na
 private def fixedReferenceEntity (chunk : ChunkCandidates) (module name binding : String) :
     Except String Selector.Export.EntityReference := do
   let named := chunk.pins.filter (·.exportName == name)
-  let pin := match named.find? (·.modulePath == module) with
+  let canonicalModule ← canonicalModulePath module
+  let pin := match named.find? (·.canonicalModulePath == canonicalModule) with
     | some pin => some pin
     | none => if named.size == 1 then named[0]? else none
   let pin ← match pin with
@@ -84,13 +86,14 @@ private def sourceEntityInfo (chunk : ChunkCandidates) (candidate : Candidate) :
   let references ← candidate.entity.references.filterMapM (referenceInfo chunk candidate)
   let targets := candidate.identity.targets.map fun target => {
     entity := if candidate.identity.kind == .claimStatement then
-      .anonymousStatement candidate.identity.selectorIndex
+      .anonymousStatement (candidate.identity.anonymousStatementIndex.getD 0)
     else .export target.exportName
     targetBinding := target.binding
   }
   return {
     chunk := chunk.chunk
     logicalModule := candidate.identity.modulePath
+    placementModule := candidate.identity.canonicalModulePath
     selectorKind := selectorKind candidate.identity.kind
     targets
     selectorPreview := some (sourceMatchPreview candidate.identity.selectorPreview)
@@ -107,13 +110,14 @@ private def pinEntity (chunk : ChunkCandidates) (pin : PinnedMember) :
     {
       chunk := chunk.chunk
       logicalModule := pin.modulePath
+      placementModule := pin.canonicalModulePath
       selectorKind := .binding
       targets := #[{ entity := .export pin.exportName }]
       selectorPreview := some (pinPreview pin)
     })
 
 private def owner (module : ModuleMetadata) : Selector.Export.Owner := {
-  path := module.path
+  path := module.canonicalPath
   imports := module.imports.map fun imports => imports.map fun
     | .module path => .module path
     | .chunk id => .chunk id

@@ -6,7 +6,10 @@ namespace EsmSplit.Approaches.Operations.AuthoredSpec
 
 structure TreeModule where
   chunk : String
+  /-- Authored spelling retained for selector outcome diagnostics. -/
   path : String
+  /-- Canonical identity used for ownership and path comparisons. -/
+  canonicalPath : String
   contents : Module
   deriving Repr
 
@@ -50,11 +53,12 @@ def loadTree (configPath modulesRoot : System.FilePath) : IO Tree := do
   for (root, chunk) in config.moduleRoots do
     let directory := if root.isEmpty then modulesRoot else modulesRoot / root
     for (relative, file) in ← yamlFiles directory "" do
-      let name := (relative.dropEnd 5).toString
-      if modules.any (fun old => old.chunk == chunk && old.path == name) then
-        throw (IO.userError s!"duplicate logical module {chunk}::{name}")
+      let rawName := (relative.dropEnd 5).toString
+      let canonicalPath ← IO.ofExcept ((canonicalModulePath rawName).mapError fun why => s!"{file}: {why}")
+      if modules.any (fun old => old.chunk == chunk && old.canonicalPath == canonicalPath) then
+        throw (IO.userError s!"duplicate logical module {chunk}::{canonicalPath}")
       let contents ← IO.ofExcept ((parseModule (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
-      modules := modules.push { chunk, path := name, contents }
+      modules := modules.push { chunk, path := rawName, canonicalPath, contents }
   let sorted := modules.toList.mergeSort fun a b =>
     a.chunk < b.chunk || (a.chunk == b.chunk && a.path ≤ b.path)
   return { config, modules := sorted.toArray }

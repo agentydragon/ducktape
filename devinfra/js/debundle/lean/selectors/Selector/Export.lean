@@ -55,7 +55,10 @@ structure Target where
 readable export, sharing the parsed-template preview and references. -/
 structure EntityInfo where
   chunk : String
+  /-- Authored spelling used by Rust's outcome diagnostics. -/
   logicalModule : String
+  /-- Canonical path used for ownership and placement identity. -/
+  placementModule : String
   selectorKind : SelectorKind
   targets : Array Target
   selectorPreview : Option String
@@ -442,13 +445,13 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
           | some unit => pure unit
           | none => throw s!"selector place references missing source-unit ordinal {place.unit}"
         match unit.owner with
-        | none => unit := { unit with owner := some info.logicalModule }
+        | none => unit := { unit with owner := some info.placementModule }
         | some previous =>
-          unless previous == info.logicalModule do
-            throw s!"source-unit ordinal {place.unit} has claims from {previous} and {info.logicalModule}"
+          unless previous == info.placementModule do
+            throw s!"source-unit ordinal {place.unit} has claims from {previous} and {info.placementModule}"
         if let some readable := targetOutcomeName target.entity then
           let some binding := place.binding
-            | throw s!"member {info.logicalModule}::{readable} resolved without a binding"
+            | throw s!"member {info.placementModule}::{readable} resolved without a binding"
           if unit.members.any (·.1 == binding) then
             throw s!"duplicate resolved member binding {binding} on source-unit ordinal {place.unit}"
           unit := { unit with members := unit.members.push (binding, readable) }

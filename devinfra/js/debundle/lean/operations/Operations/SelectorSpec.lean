@@ -15,6 +15,22 @@ open Lean (Json)
 
 namespace EsmSplit.Approaches.Operations.AuthoredSpec
 
+private def asciiLower (value : String) : String :=
+  String.ofList (value.toList.map fun char =>
+    if 'A' ≤ char && char ≤ 'Z' then Char.ofNat (char.toNat + 32) else char)
+
+/-- Match Rust's `ModulePath::parse`: module identities are ASCII lowercase,
+relative slash-separated paths, with surrounding slashes trimmed. -/
+def canonicalModulePath (raw : String) : Except String String := do
+  if raw.toList.contains '\\' then
+    throw s!"not a valid relative module path: {repr raw}"
+  let trimmed := raw.toList.dropWhile (· == '/') |>.reverse.dropWhile (· == '/') |>.reverse
+  let normalized := asciiLower (String.ofList trimmed)
+  if normalized.isEmpty || (normalized.splitOn "/").any fun part =>
+      part.isEmpty || part == "." || part == ".." then
+    throw s!"not a valid relative module path: {repr raw}"
+  pure normalized
+
 inductive Yaml where
   | scalar (value : String)
   | sequence (values : Array Yaml)
@@ -616,7 +632,9 @@ private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
 private def parseImport (value : Yaml) : Except String DeclaredImport := do
   knownKeys value "imports[]" ["module", "chunk"]
   match (← Yaml.find? value "module"), (← Yaml.find? value "chunk") with
-  | some module, none => .module <$> Yaml.string module
+  | some module, none => do
+    let path ← Yaml.string module
+    .module <$> canonicalModulePath path
   | none, some chunk => .chunk <$> Yaml.string chunk
   | _, _ => throw "imports[]: expected exactly one of `module` or `chunk`"
 
@@ -667,7 +685,9 @@ private def parseStringMap (value : Yaml) : Except String (Array (String × Stri
   (← Yaml.entries value).mapM fun (key, item) => return (key, ← Yaml.string item)
 
 private def parseStringListMap (value : Yaml) : Except String (Array (String × Array String)) := do
-  (← Yaml.entries value).mapM fun (key, item) => return (key, ← Yaml.strings item)
+  (← Yaml.entries value).mapM fun (key, item) => do
+    let paths ← Yaml.strings item
+    return (key, ← paths.mapM canonicalModulePath)
 
 private def validateUnassignedModes (value : Yaml) : Except String Unit := do
   for (_, mode) in (← Yaml.entries value) do
