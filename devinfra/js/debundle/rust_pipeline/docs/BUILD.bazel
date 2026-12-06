@@ -9,7 +9,4 @@ exports_files(
         "polynomial_esm_scheduling.md",
         "wire_format.md",
     ],
-    # CLEANUP(added 2026-12-06): Delete together with `rust_pipeline/`; the
-    #   debundle skill archives (skills/shared/defs.bzl) ship these references.
-    visibility = ["//devinfra/js/debundle/skills:__subpackages__"],
 )

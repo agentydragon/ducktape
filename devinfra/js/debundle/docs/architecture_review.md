@@ -3,7 +3,7 @@
 Use this guide to review whether an in-progress spec and its emitted JavaScript
 form a coherent application tree. Shape criteria (seams, tiny-module folds,
 directory shapes, layer ownership, anti-patterns) live in
-[module shape](../skills/shared/module_shape.md); this guide is the review
+[module shape](../rust_pipeline/skills/shared/module_shape.md); this guide is the review
 procedure, metrics and outputs.
 
 ## Inputs, scope, and outputs
@@ -26,7 +26,7 @@ The architect updates the current-state architecture notes and proposes
 concrete work for workers. Do not edit module YAML, run extraction gates, or
 regenerate emitted JavaScript. Do not read large minified residual bodies; ask
 intake to ground them. Route pure symbol naming to the [naming task
-guide](naming.md). Use the [shared workflow](../skills/shared/workflow.md) when
+guide](naming.md). Use the [shared workflow](../rust_pipeline/skills/shared/workflow.md) when
 this review is part of a coordinated round.
 
 ## Review sequence
@@ -40,7 +40,7 @@ substitute a few familiar prefixes. Then inspect source bodies and graph
 neighborhoods behind suspicious paths; the tree alone does not establish an
 architecture.
 
-Look for the [module-shape anti-patterns](../skills/shared/module_shape.md#anti-patterns),
+Look for the [module-shape anti-patterns](../rust_pipeline/skills/shared/module_shape.md#anti-patterns),
 plus modules named after a callable or implementation step instead of a durable
 concept, unrelated behavior glued into one module, unsupported layer direction,
 source behavior that contradicts the assigned name or path, and
@@ -55,7 +55,7 @@ parser, and propose a merge or co-peel with that owner.
 ### 2. Audit directory boundaries
 
 Review hierarchy as a system, not only as isolated files, using the
-[directory-shape criteria](../skills/shared/module_shape.md#directory-shape).
+[directory-shape criteria](../rust_pipeline/skills/shared/module_shape.md#directory-shape).
 If the adapter provides directory reports, inspect
 `reports/tree/<emitted-dir>/index.json` before recommending hierarchy changes,
 and read the source and graph behind the highest attribution entries before
