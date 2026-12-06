@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/facts"
 	githubfixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing" // Golden vector loader shared with webhook tests.
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -541,6 +542,10 @@ func sameText(got sql.NullString, want *string) bool {
 // pythonStored writes a delivery through a peer implementation that supplies the required compact fact.
 func (g githubFixture) pythonStored(t *testing.T, ingest githubstate.Ingest) {
 	t.Helper()
+	fact, err := facts.Project(ingest.Event, ingest.Payload)
+	if err != nil {
+		t.Fatal("project compact fact:", err)
+	}
 	g.exec(t, `INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`, ingest.AppID, ingest.InstallationID)
 	var repository sql.NullInt64
 	if ingest.Repository != nil {
@@ -551,7 +556,7 @@ func (g githubFixture) pythonStored(t *testing.T, ingest githubstate.Ingest) {
 		INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, head_sha, digest, payload, fact)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb)`,
 		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repository, ingest.Event, ingest.Action, ingest.HeadSHA, ingest.Digest,
-		string(ingest.Payload), string(ingest.Fact))
+		string(ingest.Payload), string(fact))
 }
 
 func TestDeliveriesPythonStoredAreRecognisedAsRedeliveries(t *testing.T) {
