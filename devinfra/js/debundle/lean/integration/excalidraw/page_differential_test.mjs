@@ -158,6 +158,30 @@ const { modeled: unsupportedConcatSpecies } = runModel(
 assert.equal(unsupportedConcatSpecies.end, "unknown", JSON.stringify(unsupportedConcatSpecies));
 assert.match(unsupportedConcatSpecies.reason, /requires the intrinsic array species/);
 
+const objectAssign = run(
+  "object-assign-fallback",
+  `
+  var assign = function() {
+    return assign = Object.assign || function() { throw "unexpected fallback"; }, assign.apply(this, arguments);
+  };
+  const defaults = {async: true, ssr: false};
+  const options = assign(defaults, {get ssr() { return true; }}, undefined);
+  if (assign === Object.assign && typeof assign === "function" && options === defaults && options.async && options.ssr) {
+    window.addEventListener("sidecar assign", () => {});
+  }
+`
+);
+assertNormalObservations(objectAssign, ["sidecar assign"]);
+const { modeled: modifiedApply } = runModel(
+  "changed-assign-apply",
+  `const proto = Object.getPrototypeOf(() => {});
+  delete proto.apply;
+  proto.apply = function() { return true; };
+  const result = Object.assign.apply(null, [{}, {}]);`
+);
+assert.equal(modifiedApply.end, "unknown", JSON.stringify(modifiedApply));
+assert.match(modifiedApply.reason, /inherits a modified Function.prototype.apply/);
+
 const { modeled: unsupportedSplit } = runModel("split-number-separator", `const parts = "a0b".split(0);`);
 assert.equal(unsupportedSplit.end, "unknown", JSON.stringify(unsupportedSplit));
 assert.match(unsupportedSplit.reason, /requires primitive string receiver and separator/);

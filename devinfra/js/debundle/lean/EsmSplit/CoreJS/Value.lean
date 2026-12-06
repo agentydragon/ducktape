@@ -1741,6 +1741,14 @@ value `Math` is `%Math%`, the receiver of the `hostNamespaces` functions. -/
 def intrinsicConstant? (owner key : String) : Option HostValue :=
   if owner == "Math" && key == "PI" then some (.number 0x400921fb54442d18) else none
 
+/-- A host function may inherit the interpreter's own Function.prototype.
+The known inherited `apply` remains a valid host observation while the modeled
+prototype still has the original data property. -/
+def inheritedApplyIntact : M W Bool := do
+  let s ← getState
+  return ((s.objAt functionProto).bind (fun o => o.props.lookup (.str "apply"))
+    matches some (.data (.host "Function.prototype.apply") ..))
+
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
@@ -1749,6 +1757,9 @@ def hostMember (name k : String) : M W Val :=
     if observedHostProperty name k then readHostRef (.property name k)
     else
       if name == "intrinsic.Symbol" then symbolMember k
+      else if name == "intrinsic.Object.assign" && k == "apply" then do
+        if ← inheritedApplyIntact then readHostRef (.property name k)
+        else unknown "Object.assign inherits a modified Function.prototype.apply"
       else
         match intrinsicConstant? name k with
         | some value => pure value.val

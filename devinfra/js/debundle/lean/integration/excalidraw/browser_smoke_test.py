@@ -691,6 +691,8 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             || Set.prototype.constructor !== Set || typeof Object.getOwnPropertyDescriptor(Set.prototype, "add").value !== "function"
             || new Set(["a", "a"]).size !== 1
             || Array.prototype.constructor !== Array || Array[Symbol.species] !== Array
+            || typeof Object.assign !== "function" || Object.getPrototypeOf(Object.assign) !== Function.prototype
+            || Object.hasOwn(Object.assign, "apply") || typeof Function.prototype.apply !== "function"
             || typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ !== "undefined"
             || typeof setImmediate !== "undefined" || typeof MessageChannel !== "function"
             || typeof setTimeout !== "function" || typeof clearTimeout !== "function"

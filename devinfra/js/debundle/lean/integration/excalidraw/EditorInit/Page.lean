@@ -51,7 +51,8 @@ def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option 
     | .property "document" "getElementById" => return .identity "Document.prototype.getElementById"
     | .property "root" "nodeType" => return .number 0x3ff0000000000000
     | .property "document" "nodeType" => return .number 0x4022000000000000
-    | .property "String.fromCharCode" "apply" => return .identity "Function.prototype.apply"
+    | .property "String.fromCharCode" "apply" | .property "intrinsic.Object.assign" "apply" =>
+      return .identity "Function.prototype.apply"
     | .property "window" "EXCALIDRAW_EXPORT_SOURCE" => return .undef
     | .property "window" "EXCALIDRAW_ASSET_PATH" => return .string "/"
     | .property "location" "origin" => return .string origin
@@ -337,13 +338,13 @@ def page (origin : String) (deployment : Deployment) : World where
         (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
     else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
   hostObject := fun name =>
-    if ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object",
+    if ["window", "document", "root", "location", "navigator", "performance", "Math.clz32", "intrinsic.Object", "intrinsic.Object.assign",
         CollectionKind.set.identity, CollectionKind.map.identity].contains name then
       some { identity := name }
     else (Channels.identity? name).orElse fun _ => Dom.hostObject name
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "queueMicrotask", "MessageChannel",
-        "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
+        "Math.clz32", "Performance.prototype.now", "intrinsic.Object.is", "intrinsic.Object.assign", "Error.captureStackTrace", "Error.isError", "Error.prototype.toString",
         "get DOMException.prototype.code", "get DOMException.prototype.name", "get DOMException.prototype.message"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
         (Channels.identity? n).isSome then some "object"

@@ -411,7 +411,19 @@ private theorem reachFrame_symbolMember {r R cells A} (key : String) :
       · exact reachFrame_unknown r R cells A _ _
   · exact reachFrame_unknown r R cells A _ _
 
-private theorem reachFrame_hostMember {r R cells A} (root : A (.obj objectProto)) (name key : String) :
+private theorem reachFrame_inheritedApplyIntact {r R cells A} (away : Away r R A) (root : A (.obj objectProto)) :
+    ReachFrame G r R cells A (fun _ => True) (inheritedApplyIntact : M W Bool) := by
+  constructor
+  · intro s H C _ _
+    have ha : functionProto.region ≠ r := by simpa [functionProto, objectProto] using away.region _ root
+    simp only [inheritedApplyIntact, M.bind_apply, getState, State.objAt_put, ite_eq_right ha] <;> rfl
+  · intro s _ _
+    exact Preserves.refl r R s
+  · intro s hs _
+    exact ⟨trivial, hs⟩
+
+private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : A (.obj objectProto))
+    (name key : String) :
     ReachFrame G r R cells A (SafeVal A) (hostMember name key : M W Val) := by
   unfold hostMember
   split
@@ -421,15 +433,21 @@ private theorem reachFrame_hostMember {r R cells A} (root : A (.obj objectProto)
     · split
       · exact reachFrame_symbolMember key
       · split
-        · rename_i value _
-          cases value <;> exact reachFrame_pure r R cells A _ (by simp [HostValue.val, SafeVal, Val.nodes])
-        · split
-          · apply (reachFrame_readHostRef r R cells A (.property name key)).bind
-            intro value _
-            split
-            · exact reachFrame_pure r R cells A _ (safeVal_obj.2 root)
-            · exact reachFrame_unknown r R cells A _ _
+        · apply (reachFrame_inheritedApplyIntact away root).bind
+          intro intact _
+          split
           · exact reachFrame_readHostRef r R cells A (.property name key)
+          · exact reachFrame_unknown r R cells A _ _
+        · split
+          · rename_i value _
+            cases value <;> exact reachFrame_pure r R cells A _ (by simp [HostValue.val, SafeVal, Val.nodes])
+          · split
+            · apply (reachFrame_readHostRef r R cells A (.property name key)).bind
+              intro value _
+              split
+              · exact reachFrame_pure r R cells A _ (safeVal_obj.2 root)
+              · exact reachFrame_unknown r R cells A _ _
+            · exact reachFrame_readHostRef r R cells A (.property name key)
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
@@ -482,7 +500,7 @@ theorem reachFrame_getProp {r R cells A} (away : Away r R A) (call : Call W)
     apply (reachFrame_toKey r R cells A key).bind
     intro k _
     cases k with
-    | str k => exact reachFrame_hostMember root name k
+    | str k => exact reachFrame_hostMember away root name k
     | wellKnownSymbol _
     | symbol _
     | registeredSymbol _ => exact reachFrame_unknown r R cells A _ _
