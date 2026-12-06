@@ -706,6 +706,8 @@ async def test_operations_split_editor(
             "handlers": ["function"],
             "posts": 0,
         }
+        assert original_startup["rootChildrenAtReturn"] == 0
+        assert original_startup["rootChildrenAfterReady"] > 0
         deployment: BrowserDeployment = original_startup["deployment"]
         # React DOM samples once for its internal property keys and once for the root listener marker.
         assert len(deployment["random"]) == 2
