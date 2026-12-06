@@ -8,7 +8,7 @@
 //! purity-completion disagreements and redundant purity hints, the top-level
 //! `await` bail (the realizability
 //! theorem does not cover it), and the input-chunk admission scan
-//! (docs/design.md A1/A3/A5; see `chunk_admission`).
+//! (rust_pipeline/docs/design.md A1/A3/A5; see `chunk_admission`).
 //!
 //! [`build_chunk_graph`] derives the dependency graph and its structural atomic
 //! groups (source-unit SCCs of `G_atomic`, which every valid factorization keeps
@@ -47,7 +47,7 @@ use spec::{AdmissionCheck, AdmissionOverrides};
 /// resolution uses the same structural layer before semantic member
 /// annotations are projected to concrete bindings.
 ///
-/// Returns `Err` for top-level `await` (docs/design.md A2) or a
+/// Returns `Err` for top-level `await` (rust_pipeline/docs/design.md A2) or a
 /// non-overridden admission violation (A1/A3/A5). `resolve_dynamic_import`
 /// supplies where a dynamic-import specifier lands, for the A3 check; the
 /// analysis itself stays artifact-free.
@@ -109,7 +109,7 @@ pub fn check_chunk_facts(
         bail!(
             "materialize_logical_modules: chunk {chunk_id} has top-level `await` \
              at statement #{ordinal} (TLA); the debundler's realizability theorem \
-             does not cover async modules (docs/design.md A2). Wrap the awaited code \
+             does not cover async modules (rust_pipeline/docs/design.md A2). Wrap the awaited code \
              in an async function or rewrite as a synchronous initialization.",
             ordinal = ord.0,
         );

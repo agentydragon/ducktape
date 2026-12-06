@@ -529,7 +529,7 @@ fn validate_surfaces_linker_order_for_acyclic_spec() {
 fn validate_retains_the_supplied_traversal_for_cyclic_constraints() {
     // Genuine cross-module constraining cycle: `A = B + 1` and
     // `B = A + 1` both read at-init. After the relaxed-predicate
-    // routing of the validator (docs/design.md "Realizability
+    // routing of the validator (rust_pipeline/docs/design.md "Realizability
     // primitive"), the case has to actually produce a cycle in
     // the constraining-edge subgraph — mutual at-init reads do.
     let assignment_analysis = assignment_analysis_for(

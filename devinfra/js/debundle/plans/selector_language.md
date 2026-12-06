@@ -136,7 +136,7 @@ Consumers: Ducktape (Excalidraw, e2e fixtures, lean integration proposals) and
 gaffer-private (Tana web, Claude web, Claude CLI; pinned by
 `DUCKTAPE_COMMIT`). Usage per feature: § Census.
 
-1. **Oracle:** `debundle_resolve_placement --outcomes-out` (<../docs/cli.md>).
+1. **Oracle:** `debundle_resolve_placement --outcomes-out` (<../rust_pipeline/docs/cli.md>).
    Equivalence = canonical `resolve_placement` JSON and outcome JSON
    byte-identical before/after, every spec; plus Excalidraw
    `spec_output_test` and gaffer `regen_js` byte-identical.

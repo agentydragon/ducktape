@@ -139,7 +139,7 @@ A reading-only target sets `emit_on_rejection = True`: it passes
 rejection is the only failure — with a `GATE_REJECTED` marker, as well as 0.
 Every other failure still fails
 the build. A gate-rejected output is marked by `GATE_REJECTED` at its
-`write_js_tree` root and is never a runnable bundle (<../SPEC.md> § Reading-only
+`write_js_tree` root and is never a runnable bundle (<../../SPEC.md> § Reading-only
 output on gate rejection); name such targets `<name>_readable`.
 
 Set `split_dependency_graphs = True` on an apply target to register a separate
@@ -262,7 +262,7 @@ solver subtree described below does not optimize the surrounding Rust pipeline;
 optimized executable when running the CLI outside a Bazel pipeline action.
 
 Stage the project's generated source/vendor targets and package-root mappings
-through its [adapter](../skills/shared/workflow.md#adapter-contract). Source-only
+through its [adapter](../../skills/shared/workflow.md#adapter-contract). Source-only
 validation checks selectors; full runs and audit baselines also resolve vendor
 and package inputs. For finer baseline phase markers, set
 `DUCKTAPE_DEBUNDLE_PROGRESS=1` on the standalone invocation.

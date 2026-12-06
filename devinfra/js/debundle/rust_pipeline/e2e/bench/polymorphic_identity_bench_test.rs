@@ -1,5 +1,5 @@
 //! Repeated independent identity calls expose shared-return projection fanout.
-//! Bodies the call-return recognizer does not admit (docs/inference.md
+//! Bodies the call-return recognizer does not admit (rust_pipeline/docs/inference.md
 //! "Bounded call-return relationships") still read one pooled return cell, so N
 //! independent projections repeat the receiver walk (N^2); the recognizer keeps
 //! this family linear.

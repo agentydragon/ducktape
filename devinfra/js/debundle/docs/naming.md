@@ -75,7 +75,7 @@ typed spec identity and optional explicit readable name. A direct selector
 identifier and source-match capture local are separate identity kinds; a
 capture local names the selector template and need not match the input binding.
 Structural members are addressed by their explicit readable name. The
-[identifier reference](cli.md#name-and-identifier-resolution) distinguishes
+[identifier reference](../rust_pipeline/docs/cli.md#name-and-identifier-resolution) distinguishes
 these spec identities from graph input names. Then rename that spec entry:
 
 ```sh
@@ -84,7 +84,7 @@ debundle bindings rename --modules <modules-dir> <current-name> <new-name>
 
 For a coherent map, use `bindings rename --modules <modules-dir> --batch names.json`
 (or `--batch -` for stdin), with rows `{ "sym": "currentName", "readable": "newName" }`.
-The [names-only batch contract](cli.md#names-only-batches-bindings-rename) allows
+The [names-only batch contract](../rust_pipeline/docs/cli.md#names-only-batches-bindings-rename) allows
 chains and swaps resolved against the pre-edit spec. Aliases resolve anew on a
 retry; replaying a successful map can select different bindings.
 

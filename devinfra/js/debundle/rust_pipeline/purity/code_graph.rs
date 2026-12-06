@@ -31,7 +31,7 @@ pub struct ChunkCodeGraph {
     /// classifier when it sees `<recv>.<prop>(args)` — if `recv` is a
     /// non-shadowed key here and `<prop>` is in the set, the call is
     /// admitted as pure with args evaluated normally. Author-trust
-    /// contract; see <docs/purity_soundness.md> "Declared purity".
+    /// contract; see <rust_pipeline/docs/purity_soundness.md> "Declared purity".
     declared_pure_members: BTreeMap<String, BTreeSet<String>>,
     /// Primitive types of chunk-top consts and stable top-level numeric vars,
     /// read by operator classification. See `collect_binding_prims`.
@@ -79,7 +79,7 @@ pub struct ChunkCodeGraph {
     /// `AnalysisInputs::fluent_bindings` and closed over chunk-top
     /// `const X = <fluent chain>` declarations
     /// (`collect_fluent_const_bindings`). Author-trust contract: see
-    /// docs/design.md A9.
+    /// rust_pipeline/docs/design.md A9.
     fluent_bindings: BTreeSet<String>,
     /// During bottom-up transfer extraction, inferred calls are recorded as
     /// obligations instead of consulting an optimistic Pure placeholder.
@@ -134,7 +134,7 @@ pub(crate) enum ChunkBinding {
     /// (see `is_ts_enum_iife_init_for_binding`) — whose allocations stay
     /// private and unwritten (`purity/heap.rs`), so
     /// property reads `X.k` / `X[k]` are pure.
-    /// Full soundness write-up: <docs/purity_soundness.md> §
+    /// Full soundness write-up: <rust_pipeline/docs/purity_soundness.md> §
     /// "ChunkBinding::PlainData".
     PlainData,
 }

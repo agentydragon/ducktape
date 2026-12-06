@@ -289,7 +289,7 @@ Slices are independent within a wave unless a `needs` is stated. `src` names
 the #14552 code to port by reference (tag `debundle-reference-14552`; the PR
 is closed, never merged).
 
-Waves 0–2 are on `devel`. The [synchronous execution kernel](../../docs/design.md#the-synchronous-execution-kernel)
+Waves 0–2 are on `devel`. The [synchronous execution kernel](../docs/design.md#the-synchronous-execution-kernel)
 owns the context traits, world state, observations and fork/join contracts.
 [kernel_design.md](kernel_design.md) tracks the remaining fork and provider work.
 The dependencies carried into the later waves are:
@@ -413,7 +413,7 @@ parity tests green.
   no attribution (edges come from purity and effect summaries; proof
   dependencies never reach `graph/` or `gate.rs`), so
   "was this annotation needed for this acceptance" has no answer today beyond
-  recorded uses (<../../docs/premise_provenance.md>). The effect verdict already
+  recorded uses (<../docs/premise_provenance.md>). The effect verdict already
   records `covered_owner_dependencies` and `relocation_dependencies`; once it
   decides, `spec lint` reports from them which premises an accepted candidate
   rests on, and an annotation that no accepted relocation depends on is
@@ -428,7 +428,7 @@ parity tests green.
 
 - L4e. Delete the legacy gate, `legacy/`, dead `#[serde(default)]` options; move
   `CallableSummary` to a DTO; graduate contracts into `SPEC.md` and
-  `docs/design.md`; delete this plan and the burned-down parts of the others.
+  `rust_pipeline/docs/design.md`; delete this plan and the burned-down parts of the others.
 
 **Interpreter split (parallel to Waves 3 and 4).** `interpreter.rs` is 2.2k
 lines, under the exit gate's 3k; its `interpreter/` children hold 12k. Legacy `Executor` method groups that read
@@ -489,7 +489,7 @@ either a deliberate stricter policy that needs a design-doc entry and a
   (`peeled_method_reassigning_top_level_let_executes_under_node`) and
   rebind-only atomic folding
   (`folds_unclaimed_assigner_with_extracted_mutable_binding`), both landing
-  with L1c and documented in `docs/design.md`.
+  with L1c and documented in `rust_pipeline/docs/design.md`.
 - Regressions until proved otherwise: `descriptor_capture_accepts_an_assignment_of_a_fresh_ordinary_source`,
   `selected_original_object_read_removes_the_heap_frontier_cycle`,
   `intact_object_read_has_an_independent_source_certificate`,

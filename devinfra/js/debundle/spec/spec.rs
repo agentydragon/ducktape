@@ -513,7 +513,7 @@ pub struct ChunkExportPurity {
     /// derived-value methods are all side-effect-free when invoked at
     /// module top level, and whose values the program does not
     /// monkey-patch. Same author-trust contract as `pure_exports`
-    /// (docs/design.md A9).
+    /// (rust_pipeline/docs/design.md A9).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub fluent_exports: BTreeSet<String>,
     /// Export names whose calls accept one inline callback without invoking
@@ -666,7 +666,7 @@ pub struct DependencyGraphOptions {
     /// The author audits the ordinary initial global binding and every
     /// synchronous initialization schedule admitted by emission. This is
     /// neither a source inference nor a whole-lifetime integrity claim. See
-    /// docs/purity_soundness.md.
+    /// rust_pipeline/docs/purity_soundness.md.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub native_operation_inputs: Vec<NativeOperationInputContract>,
     /// Exact direct imported-call initializers whose provider invocation has
@@ -750,7 +750,7 @@ pub struct DependencyGraphOptions {
     /// conservative barriers regardless of this flag.
     #[serde(default)]
     pub trusted_dataflow_summaries: bool,
-    /// Input-chunk admission checks (docs/design.md A1/A3/A5) the
+    /// Input-chunk admission checks (rust_pipeline/docs/design.md A1/A3/A5) the
     /// spec author has audited and explicitly disabled for this
     /// chunk. YAML surface is a list of check names
     /// (`admission_overrides: [a1_eval, a5_import_meta]`). Every configured
@@ -804,7 +804,7 @@ pub use spec_wire_proto::debundle::spec::CapturedValueKind;
 pub use spec_wire_proto::debundle::spec::BuiltinGlobalRoot;
 
 /// One named input-chunk admission check, identified by the
-/// docs/design.md assumption it enforces. Used both as the
+/// rust_pipeline/docs/design.md assumption it enforces. Used both as the
 /// spec-override list-element type and as the violation tag in
 /// admission diagnostics.
 ///
@@ -1084,7 +1084,7 @@ pub enum UnassignedMode {
     /// One synthetic atomic-group module per unclaimed atomic factor group.
     /// The residual catch-all collapses to whatever truly cannot
     /// be peeled (typically empty for clean chunks). See
-    /// `docs/design.md` §"Layered mental model" + §"Two classes of atom".
+    /// `rust_pipeline/docs/design.md` §"Layered mental model" + §"Two classes of atom".
     PerAtomicGroup,
     /// Merge wholly-unclaimed atomic groups with equal reachable fixed-owner
     /// sets in the strict constraining module projection. Output paths use

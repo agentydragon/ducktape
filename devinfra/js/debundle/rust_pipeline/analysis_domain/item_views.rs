@@ -14,7 +14,7 @@ use js_ast::{TopLevelItemView, collect_declared_names, item_var_decl};
 /// `const Math = …` and `import { Math } from "./userland"` both
 /// make `Math.PI` an Unknown read, and `const Map = class { … }`
 /// makes `new Map()` an Unknown construction, not the built-in.
-/// See docs/design.md A8.
+/// See rust_pipeline/docs/design.md A8.
 pub fn compute_shadowed_globals(body: &[TopLevelItemView<'_>]) -> BTreeSet<&'static str> {
     let mut shadowed = BTreeSet::new();
     let try_shadow = |name: &str, into: &mut BTreeSet<&'static str>| {

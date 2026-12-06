@@ -11,7 +11,7 @@
 //! "rejected"`) carrying the canonical rejection projections — the
 //! same `BlockingSccEntry` / `AtomicGroupConflictReport` wire shapes
 //! `cycles.json` / `atomic_group_conflicts.json` use — and exit
-//! non-zero. See docs/cli.md § "Rejection diagnostics".
+//! non-zero. See rust_pipeline/docs/cli.md § "Rejection diagnostics".
 
 use anyhow::Result;
 use peel::output_format::OutputFormat;

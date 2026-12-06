@@ -119,7 +119,7 @@ cross-module purity oracle classified `peek` as `Pure` because its body
 writes nothing, and the importer's graph has no node for `count`, so nothing
 ordered `second` against `first`. The same held for a direct read of an
 imported live binding (`import { count }`), which the classifier treats as a
-pure identifier read. Rule and fixtures: <../../docs/design.md> § Reads of
+pure identifier read. Rule and fixtures: <../docs/design.md> § Reads of
 another chunk's cells, `e2e/foreign_cell_read_order_test.rs`.
 
 Shapes the legacy gate accepted unsoundly before that rule, each with a Node

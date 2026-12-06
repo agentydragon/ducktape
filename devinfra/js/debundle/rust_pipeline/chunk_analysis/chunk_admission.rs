@@ -1,5 +1,5 @@
 //! Input-chunk admission scan for the statically-checkable
-//! assumptions of docs/design.md §"Conditions on the input chunk"
+//! assumptions of rust_pipeline/docs/design.md §"Conditions on the input chunk"
 //! (A1 `eval`, A3 internal dynamic `import()`, A5 cheap
 //! `import.meta` reflection shapes). Runs during chunk analysis
 //! ([`crate::compute_chunk_facts`]) right next to the A2
@@ -7,7 +7,7 @@
 //!
 //! The scan is deliberately partial — it enforces the cheap,
 //! low-false-positive sub-shapes of each assumption and leaves the
-//! rest as documented input-shape contracts (see docs/design.md
+//! rest as documented input-shape contracts (see rust_pipeline/docs/design.md
 //! §"Coverage gaps"). Per-check escape hatch:
 //! `chunk_analysis_options.<chunk>.admission_overrides` in the spec
 //! ([`spec::AdmissionOverrides`]) for chunks the author has audited.
@@ -61,7 +61,7 @@ pub enum DynamicImportTarget {
     SameChunk,
     /// Resolves to another chunk in the artifact (vendor / route
     /// chunk). Allowed: the realizability proof treats these as
-    /// black-box leaves with their own evaluation (docs/design.md A3).
+    /// black-box leaves with their own evaluation (rust_pipeline/docs/design.md A3).
     OtherChunk,
     /// Does not resolve inside the artifact (external URL, bare
     /// package specifier, missing file). Allowed.
@@ -171,7 +171,7 @@ fn refuse(chunk_id: &str, fatal: &[AdmissionViolation]) -> Result<()> {
         .join("\n");
     bail!(
         "materialize_logical_modules: chunk {chunk_id} fails input-chunk admission \
-         (docs/design.md §\"Conditions on the input chunk\"):\n{rendered}\n\
+         (rust_pipeline/docs/design.md §\"Conditions on the input chunk\"):\n{rendered}\n\
          The realizability theorem does not cover these shapes. Rework the chunk, or — \
          after auditing that the shape is benign here — opt out per check via \
          `chunk_analysis_options.{chunk_id}.admission_overrides` (e.g. `[{first}]`).",

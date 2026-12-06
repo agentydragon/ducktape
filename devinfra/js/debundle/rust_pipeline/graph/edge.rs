@@ -265,7 +265,7 @@ pub enum CellEffectClass {
 }
 
 /// One disjunct of the heap-content opacity test in
-/// `emit_heap_content_order` (docs/design.md "Emission modes").
+/// `emit_heap_content_order` (rust_pipeline/docs/design.md "Emission modes").
 #[derive(
     Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize, strum::Display,
 )]
@@ -300,7 +300,7 @@ impl HeapBarrierCause {
 }
 
 /// One dependence the cell timeline found between `from` (later) and
-/// `to` (earlier). Read/write vocabulary follows docs/design.md
+/// `to` (earlier). Read/write vocabulary follows rust_pipeline/docs/design.md
 /// "Emission modes".
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

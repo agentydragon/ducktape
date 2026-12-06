@@ -1,4 +1,4 @@
-//! Input-chunk admission checks (docs/design.md A1/A3/A5): chunks
+//! Input-chunk admission checks (rust_pipeline/docs/design.md A1/A3/A5): chunks
 //! containing shapes outside the realizability theorem's input subset
 //! are rejected before any quotient or lowering work, with the
 //! offending statement ordinal in the diagnostic; audited chunks can

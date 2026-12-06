@@ -567,7 +567,7 @@ fn emit_reports_and_resolve_gate<'a>(
             },
             ATOMIC_GROUP_CONFLICTS_REPORT,
             format!(
-                "materialize_logical_modules: chunk {chunk_id} has {n} atomic-group conflict(s) — the spec assigns members of one atomic group to different destination modules, forming a cycle in the module dependency graph that the constraining-edge SCC analysis says is unrealizable. Atomic groups come from `G_atomic` SCCs over the dependency graph (docs/design.md §\"Two classes of atom\"); every member must co-locate. {causes}Resolve by reconciling each group's claims into one destination.{evidence} Summary:\n{summary}",
+                "materialize_logical_modules: chunk {chunk_id} has {n} atomic-group conflict(s) — the spec assigns members of one atomic group to different destination modules, forming a cycle in the module dependency graph that the constraining-edge SCC analysis says is unrealizable. Atomic groups come from `G_atomic` SCCs over the dependency graph (rust_pipeline/docs/design.md §\"Two classes of atom\"); every member must co-locate. {causes}Resolve by reconciling each group's claims into one destination.{evidence} Summary:\n{summary}",
                 n = assignment_report.atomic_group_conflicts.len(),
             ),
         ))
@@ -578,7 +578,7 @@ fn emit_reports_and_resolve_gate<'a>(
             // recomputable from `dependency_graph.json.gz` + this entry's
             // `modules` set via `debundle gate describe <id>`. See
             // `validation.rs` `BlockingSccEntry` for the schema and
-            // `docs/cli.md` § "Gate queries" for the CLI surface.
+            // `rust_pipeline/docs/cli.md` § "Gate queries" for the CLI surface.
             let wire = ::gate::BlockingSccEntry::from_cycle_reports(&assignment_report.cycles);
             write_chunk_report_json(report_out_dir, chunk_id, CYCLES_REPORT, &wire)?;
         }

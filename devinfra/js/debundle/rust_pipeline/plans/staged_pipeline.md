@@ -2,10 +2,10 @@
 
 ## Current boundary
 
-The [Bazel integration guide](../../docs/bazel_integration.md#explicit-analysis-and-apply-stages)
+The [Bazel integration guide](../docs/bazel_integration.md#explicit-analysis-and-apply-stages)
 owns the existing reuse rules. Native-premise identity is specified in the
 [spec](../../SPEC.md#native-integrity-inputs) and
-[wire format](../../docs/wire_format.md#native-input-identity-in-saved-analysis).
+[wire format](../docs/wire_format.md#native-input-identity-in-saved-analysis).
 
 [`analyze_program`](../staged_analysis/mod.rs) already separates source preparation,
 the static-import closure and program join, and per-chunk facts. The apply path

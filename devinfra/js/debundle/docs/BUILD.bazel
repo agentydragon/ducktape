@@ -2,16 +2,10 @@ package(default_visibility = ["//visibility:public"])
 
 exports_files([
     "architecture_review.md",
-    "bazel_integration.md",
     "bug_reproductions.md",
-    "cli.md",
     "integration.md",
-    "module_proposals.md",
     "naming.md",
-    "placement_algorithm.md",
     "planning.md",
-    "polynomial_esm_scheduling.md",
     "selectors.md",
     "spec_editing.md",
-    "wire_format.md",
 ])

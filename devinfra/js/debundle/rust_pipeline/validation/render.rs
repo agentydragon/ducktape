@@ -105,7 +105,7 @@ pub fn render_cycle_summary(cycles: &[CycleReport]) -> String {
 
         if !cycle.lazy_closure.is_empty() {
             out.push_str(
-                "  Constraining subgraph alone is acyclic; the I-cycle closes through nonconstraining imports below, and the ESM evaluation simulator proved the at-init pair(s) above evaluate under TDZ (docs/design.md \"Lemma 2\"):\n",
+                "  Constraining subgraph alone is acyclic; the I-cycle closes through nonconstraining imports below, and the ESM evaluation simulator proved the at-init pair(s) above evaluate under TDZ (rust_pipeline/docs/design.md \"Lemma 2\"):\n",
             );
             let mut lazy_groups: HashMap<BindingPairKey<'_>, usize> = HashMap::new();
             for edge in &cycle.lazy_closure {

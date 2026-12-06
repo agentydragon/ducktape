@@ -43,7 +43,7 @@ impl SpecNs {
     }
 
     /// The output format of the verbs whose runtime failures are reported
-    /// as typed query failures (docs/cli.md § Runtime failures).
+    /// as typed query failures (rust_pipeline/docs/cli.md § Runtime failures).
     pub(super) fn query_format(&self) -> Option<OutputFormat> {
         match &self.command {
             SpecNsCommand::ProposeCommutations(args) => Some(OutputFormat::resolve(args.format)),

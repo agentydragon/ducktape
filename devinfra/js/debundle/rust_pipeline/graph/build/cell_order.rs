@@ -285,7 +285,7 @@ impl CellOrderBarrier {
     }
 }
 
-/// Side-effect ordering edges (`S` per docs/design.md "Module dep graphs").
+/// Side-effect ordering edges (`S` per rust_pipeline/docs/design.md "Module dep graphs").
 /// At source unit level, links impure top-level statements so any realizable
 /// schedule preserves their observable order.
 ///

@@ -2,7 +2,7 @@
 
 Lessons from extending original-owner initializer coverage, ordered call
 admission and commuting-statement premises (2026-11-02 to 2026-11-07). The
-contracts are in <../../SPEC.md> and <../design.md>; this records what broke or
+contracts are in <../../../SPEC.md> and <../design.md>; this records what broke or
 misled along the way.
 
 ## Ordering

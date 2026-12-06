@@ -13,7 +13,7 @@
 //!
 //! The per-command contract lives in the clap doc-comments
 //! (`cli/bindings_commands.rs`); cross-command semantics (batch atomicity, rejection
-//! diagnostics) in `docs/cli.md`.
+//! diagnostics) in `rust_pipeline/docs/cli.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

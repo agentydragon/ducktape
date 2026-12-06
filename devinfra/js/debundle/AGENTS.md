@@ -2,7 +2,7 @@
 
 # Debundler Implementation Constraints
 
-Read <docs/design.md> (problem, correct emit strategies, the realizability theorem
+Read <rust_pipeline/docs/design.md> (problem, correct emit strategies, the realizability theorem
 the validator enforces) before working on the splitting pipeline.
 
 ## Spec authoring
@@ -20,15 +20,15 @@ the validator enforces) before working on the splitting pipeline.
   upstream snapshot, follow the task table in <README.md> and
   <docs/selectors.md> § Bulk conversion loop: inspect that source, review
   diagnostics and candidate selectors, apply only justified edits, validate the
-  exact source/spec pair (<docs/cli.md> § Running the pipeline), and report
+  exact source/spec pair (<rust_pipeline/docs/cli.md> § Running the pipeline), and report
   remaining mismatches.
 - Heuristics produce diagnostics and candidate sets only; the spec author decides.
-- Follow <docs/module_proposals.md> for residual discovery and explicit batches.
+- Follow <rust_pipeline/docs/module_proposals.md> for residual discovery and explicit batches.
   Start discovery unseeded. Review destinations in source, check and preview the
   complete plan, materialize, and run behavior checks. `--graph-only` returns
   no executable plan. Only a completed negative excludes the advertised
   baseline-preserving, append-one-owner family.
-- Preserve the complexity bound in <docs/placement_algorithm.md>. Prepare the
+- Preserve the complexity bound in <rust_pipeline/docs/placement_algorithm.md>. Prepare the
   finest quotient once, derive feasibility for all seeds from closure SCCs and
   event bounds, then expand and certify one selected closure. Keep full graph
   copies, per-seed global checks and arbitrary partition/order searches out of
@@ -50,13 +50,13 @@ the validator enforces) before working on the splitting pipeline.
 
 ## Profiling
 
-`-c opt` binary, pre-staged inputs, `perf_wrapper.sh` (<docs/bazel_integration.md>
+`-c opt` binary, pre-staged inputs, `perf_wrapper.sh` (<rust_pipeline/docs/bazel_integration.md>
 § Profiling). Progress markers: `perf_record_stderr.txt`; self-cost:
 `perf_report_flat_symbols.txt`; callgraphs: the children report. Keep production
 telemetry coarse.
 
 For measurements, use the public Excalidraw benchmark in
-<docs/bazel_integration.md#public-performance-workflow>. Cite the BuildBuddy
+<rust_pipeline/docs/bazel_integration.md#public-performance-workflow>. Cite the BuildBuddy
 invocation and inspect its raw tool outputs; analysis is a separate task.
 
 ## Parallel workers
@@ -102,8 +102,8 @@ is acceptable, under-restriction is a soundness bug. Conditionally-correct analy
 check their precondition and fall back conservatively — never widen a rule because
 the common case is fine. Choose general inference, sound specific recognition or
 an audited annotation using <skills/shared/workflow.md#choose-the-solution-depth>.
-A sound scoped solution can be the lasting choice. Theorem: <docs/design.md>
-§ Soundness over completeness. Read <docs/purity_soundness.md> before touching
+A sound scoped solution can be the lasting choice. Theorem: <rust_pipeline/docs/design.md>
+§ Soundness over completeness. Read <rust_pipeline/docs/purity_soundness.md> before touching
 <rust_pipeline/analysis_domain/builtins.rs> or adding a purity annotation to a spec.
 
 ## Testing

@@ -131,7 +131,7 @@ pub(super) fn offer_binding_timeline(
 /// every statement that at-init-calls the function. Transitive over
 /// the call graph among chunk-declared functions: a top-level
 /// `f()` whose `f` calls `g` in its body promotes through `g`'s lazy
-/// reads/rebinds too. See docs/design.md "At-init call promotion".
+/// reads/rebinds too. See rust_pipeline/docs/design.md "At-init call promotion".
 ///
 /// Per-statement dedup: at most one promoted eager edge per
 /// (caller, target-source unit) pair. Rebind targets are also promoted as
@@ -262,7 +262,7 @@ pub(super) fn promote_at_init_calls(
     //    such root expands through the full source-unit read graph; every
     //    reachable unit contributes its lazy reads and rebinds at any depth.
     //    Values from other chunks and dynamic global/property stashes may not
-    //    resolve to one callable (see docs/design.md, "At-init call promotion").
+    //    resolve to one callable (see rust_pipeline/docs/design.md, "At-init call promotion").
     //    Fallback edges use the caller as their callee source unit, so neither
     //    projection drops them for a precisely known callee in another module.
     let mut fallback: Option<SourceUnitReadClosure> = None;
@@ -313,7 +313,7 @@ pub(super) fn promote_at_init_calls(
             let Some(callee_source_unit) = resolvable_callee(callee_id) else {
                 // A bare-Ident callee that isn't chunk-declared is a
                 // global/import — out of single-chunk analysis scope
-                // (documented precondition in docs/design.md). A
+                // (documented precondition in rust_pipeline/docs/design.md). A
                 // chunk-declared but unresolvable callee falls back
                 // through the read closure of its own source unit.
                 if let Some(&callee_source_unit) = binding_source_unit.get(callee_id) {
@@ -552,7 +552,7 @@ fn close_over_call_graph(
     //    Nested-closure calls (e.g. inside an arrow returned by the
     //    body) don't fire when the body is invoked synchronously, so
     //    they don't belong on the promotion call graph — see
-    //    docs/design.md "At-init call promotion" and the e2e test
+    //    rust_pipeline/docs/design.md "At-init call promotion" and the e2e test
     //    `cases/initialization/nested_closure_{read,rebind}`.
     //
     //    Add every source unit whose body has any first-order lazy reads /
