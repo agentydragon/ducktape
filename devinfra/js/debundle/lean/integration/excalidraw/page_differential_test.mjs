@@ -163,7 +163,7 @@ const sets = run(
       mixed.has(false) && mixed.has("0") && mixed.has(null) && mixed.has(undefined)) {
     window.addEventListener("same value zero", () => {});
   }
-  try { proto.has.call(Object.create(proto), "image"); }
+  try { Object.create(proto).has("image"); }
   catch { window.addEventListener("set brand", () => {}); }
   proto.add = () => { throw "empty constructor read add"; };
   if (empty.size === 0 && new Set(null).size === 0 && new Set(undefined).size === 0) {
@@ -259,6 +259,17 @@ const custom = run(
 assert.deepEqual(custom.native, [{ target: "window", type: "custom:0" }]);
 assert.equal(custom.modeled.end, "unknown", JSON.stringify(custom.modeled));
 assert.match(custom.modeled.reason, /intrinsic Array iterator/);
+
+const typedStringElement = run(
+  "numeric-typed-array-domain",
+  `
+  const bytes = new Uint8Array(["257"]);
+  window.addEventListener("converted:" + bytes[0], () => {});
+`
+);
+assert.deepEqual(typedStringElement.native, [{ target: "window", type: "converted:1" }]);
+assert.equal(typedStringElement.modeled.end, "unknown", JSON.stringify(typedStringElement.modeled));
+assert.match(typedStringElement.modeled.reason, /own numeric data properties/);
 
 const deployment = {
   platform: "Linux x86_64",
