@@ -35,31 +35,30 @@ const (
 //
 // policy_service is where every Identity read goes: workload authentication and the rules watch.
 type config struct {
-	RulesNamespace                  string                    `mapstructure:"rules_namespace"`
-	CredentialsNamespace            string                    `mapstructure:"credentials_namespace"`
-	AllowedServiceAccountNamespaces []string                  `mapstructure:"allowed_service_account_namespaces"`
-	Forward                         listener.Config           `mapstructure:"forward"`
-	IdleTimeoutSeconds              int64                     `mapstructure:"idle_timeout_seconds"`
-	ReadHeaderTimeoutSeconds        int64                     `mapstructure:"read_header_timeout_seconds"`
-	FeatureGates                    proxy.FeatureGates        `mapstructure:"feature_gates"`
-	SCMCredentials                  map[string]proxy.SCMScope `mapstructure:"scm_credentials"`
-	GitHubAuthorTimeoutSeconds      int64                     `mapstructure:"github_author_timeout_seconds"`
-	TLSPassthroughTargets           []string                  `mapstructure:"tls_passthrough_targets"`
-	AdminListenAddress              string                    `mapstructure:"admin_listen_address"`
-	AdminGRPCServiceCallers         []string                  `mapstructure:"admin_grpc_service_callers"`
-	CACert                          string                    `mapstructure:"ca_cert"`
-	CAKey                           string                    `mapstructure:"ca_key"`
-	UpstreamCAFile                  string                    `mapstructure:"upstream_ca_file"`
-	Kubeconfig                      string                    `mapstructure:"kubeconfig"`
-	LogLevels                       map[string]string         `mapstructure:"log_levels"`
-	DatabaseURL                     string                    `mapstructure:"-"`
-	DecisionHistorySize             int                       `mapstructure:"decision_history_size"`
-	DecisionRetentionDays           int                       `mapstructure:"decision_retention_days"`
-	DecisionQueueSize               int                       `mapstructure:"decision_queue_size"`
-	DecisionBatchSize               int                       `mapstructure:"decision_batch_size"`
-	ExemptNetworks                  []netip.Prefix            `mapstructure:"exempt_networks"`
-	LocalAPIServer                  *apiServerConfig          `mapstructure:"local_api_server"`
-	PolicyService                   identitycache.Peer        `mapstructure:"policy_service"`
+	RulesNamespace                  string             `mapstructure:"rules_namespace"`
+	CredentialsNamespace            string             `mapstructure:"credentials_namespace"`
+	AllowedServiceAccountNamespaces []string           `mapstructure:"allowed_service_account_namespaces"`
+	Forward                         listener.Config    `mapstructure:"forward"`
+	IdleTimeoutSeconds              int64              `mapstructure:"idle_timeout_seconds"`
+	ReadHeaderTimeoutSeconds        int64              `mapstructure:"read_header_timeout_seconds"`
+	FeatureGates                    proxy.FeatureGates `mapstructure:"feature_gates"`
+	GitHubAuthorTimeoutSeconds      int64              `mapstructure:"github_author_timeout_seconds"`
+	TLSPassthroughTargets           []string           `mapstructure:"tls_passthrough_targets"`
+	AdminListenAddress              string             `mapstructure:"admin_listen_address"`
+	AdminGRPCServiceCallers         []string           `mapstructure:"admin_grpc_service_callers"`
+	CACert                          string             `mapstructure:"ca_cert"`
+	CAKey                           string             `mapstructure:"ca_key"`
+	UpstreamCAFile                  string             `mapstructure:"upstream_ca_file"`
+	Kubeconfig                      string             `mapstructure:"kubeconfig"`
+	LogLevels                       map[string]string  `mapstructure:"log_levels"`
+	DatabaseURL                     string             `mapstructure:"-"`
+	DecisionHistorySize             int                `mapstructure:"decision_history_size"`
+	DecisionRetentionDays           int                `mapstructure:"decision_retention_days"`
+	DecisionQueueSize               int                `mapstructure:"decision_queue_size"`
+	DecisionBatchSize               int                `mapstructure:"decision_batch_size"`
+	ExemptNetworks                  []netip.Prefix     `mapstructure:"exempt_networks"`
+	LocalAPIServer                  *apiServerConfig   `mapstructure:"local_api_server"`
+	PolicyService                   identitycache.Peer `mapstructure:"policy_service"`
 }
 
 // apiServerConfig is an API server the proxy impersonates ServiceAccounts on: the host and port

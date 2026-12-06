@@ -18,6 +18,7 @@ import (
 var types = []string{
 	"RoleRef", "Rule", "SandboxTargets", "SandboxTarget", "EnvironmentSelector", "BoundIdentitySelector", "CredentialRef", "ActionPolicy", "PolicySetSpec", "MissingRole", "Status", "IdentityRef", "Subject", "PolicyBindingSpec",
 	"KubernetesRule", "KubernetesRoleSetSpec", "ServiceAccountTarget",
+	"GitSmartHTTPRule", "GitPushRule", "GitHubAPIRule", "GitHubPullRequestRule", "GitHubPRCreate", "GitHubPRAuthor",
 	"ServiceAccountGrantSpec", "ServiceAccountGrantStatus", "ManagedServiceAccountSpec", "CreatedServiceAccount",
 	"ManagedServiceAccountStatus",
 }

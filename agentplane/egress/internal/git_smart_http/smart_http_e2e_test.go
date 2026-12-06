@@ -1,4 +1,4 @@
-package gitpolicy
+package gitsmarthttp
 
 import (
 	"context"

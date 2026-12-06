@@ -1,4 +1,4 @@
-package gitpolicy
+package httpsendpoint
 
 import (
 	"errors"
@@ -7,7 +7,8 @@ import (
 	"strings"
 )
 
-func parseEndpoint(raw string) (*url.URL, error) {
+// Parse validates a configured HTTPS endpoint.
+func Parse(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
 		u.Opaque != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||

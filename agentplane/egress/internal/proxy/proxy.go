@@ -40,7 +40,6 @@ import (
 type Options struct {
 	TLSPassthroughTargets []string
 	FeatureGates          FeatureGates
-	SCMCredentials        map[string]SCMScope
 	GitHubAuthorTimeout   time.Duration
 	// IdleTimeout closes client connections and intercepted tunnels idle between requests.
 	IdleTimeout time.Duration
@@ -68,7 +67,6 @@ type Proxy struct {
 	tunnels  tunnels
 	// upstreams pools upstream connections by the pin they were dialed for.
 	upstreams *upstreams
-	scmScopes map[string]scmScope
 	server    *http.Server
 }
 
@@ -85,22 +83,13 @@ func New(options Options) (*Proxy, error) {
 	if err := validatePassthroughTargets(options.TLSPassthroughTargets); err != nil {
 		return nil, err
 	}
-	scmScopes, err := compileSCMScopes(options.SCMCredentials)
-	if err != nil {
-		return nil, err
-	}
-	for _, scope := range scmScopes {
-		if scope.GitHub != nil && (scope.GitHub.EditOwn || scope.GitHub.CloseOwn) && options.GitHubAuthorTimeout <= 0 {
-			return nil, errors.New("GitHub author lookup timeout is required for PR edits or closures")
-		}
-	}
 	leaves, err := newLeafIssuer(options.CA)
 	if err != nil {
 		return nil, err
 	}
 	p := &Proxy{
 		options: options, leaves: leaves, producer: uuid.New(), flights: newFlights(),
-		upstreams: newUpstreams(options.UpstreamRoots), scmScopes: scmScopes,
+		upstreams: newUpstreams(options.UpstreamRoots),
 	}
 	p.server = &http.Server{
 		Handler: observability.HTTPHandler(http.HandlerFunc(p.serve)), ReadHeaderTimeout: options.ReadHeaderTimeout,
@@ -350,11 +339,10 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 		// An upgrade (WebSocket) is HTTP/1.1 only.
 		attemptHTTP2: req.Header.Get("Upgrade") == "",
 	})
-	scope, scoped := p.scmScopes[admitted.Credential]
+	scoped := admitted.ProtocolRule != nil
 	if scoped {
-		protocol := scope.protocol(req, p.options.FeatureGates)
-		if err := scope.prepare(req, protocol, admitted, transport, p.options.GitHubAuthorTimeout); err != nil {
-			deny(w, decision.SCMForbidden)
+		if err := prepareProtocolRequest(req, admitted, transport, p.options.GitHubAuthorTimeout); err != nil {
+			deny(w, decision.ProtocolRuleForbidden)
 			return
 		}
 		if req.Context().Err() != nil || !authorized(false) {
@@ -376,7 +364,7 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 		Rewrite: func(out *httputil.ProxyRequest) { out.Out.Host = "" },
 		ModifyResponse: func(resp *http.Response) error {
 			if scoped && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
-				return errors.New("SCM upstream redirects are not supported")
+				return errors.New("protocol upstream redirects are not supported")
 			}
 			return nil
 		},

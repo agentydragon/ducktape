@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
@@ -42,7 +43,8 @@ type Allowed struct {
 	Policy  string
 	Rule    int
 	// Credential is the credential actually substituted; empty on uncredentialed requests.
-	Credential string
+	Credential   string
+	ProtocolRule *resources.Rule
 	// Rewrites are the headers to forward with the real credential in place of its placeholder.
 	Rewrites []presentation.HeaderRewrite
 	// BodyRewrite is the JSON body to forward in place of the one sent, or nil.
@@ -118,10 +120,14 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 		presented = i.presentedCredentials(request, body)
 	}
 	if len(presented) == 0 {
-		first := matches[0]
-		return Allowed{
-			Binding: first.binding, Policy: first.policy, Rule: first.number, ClusterInternal: first.rule.ClusterInternal,
+		for _, first := range matches {
+			if first.rule.Endpoint == nil || request.isConnect() {
+				return Allowed{
+					Binding: first.binding, Policy: first.policy, Rule: first.number, ClusterInternal: first.rule.ClusterInternal,
+				}
+			}
 		}
+		return Denied{decision.PlaceholderUnresolved}
 	}
 	resolving := -1
 	for index, candidate := range matches {
@@ -159,6 +165,9 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 		Rewrites:        presented[name].Rewrites(value),
 		BodyRewrite:     bodyRewrite,
 		ClusterInternal: decided.rule.ClusterInternal,
+	}
+	if decided.rule.Endpoint != nil {
+		allowed.ProtocolRule = &decided.rule
 	}
 	if impersonating {
 		// One decision carries the bearer and the header naming the account, so the proxy's own
@@ -295,6 +304,15 @@ func ruleMatches(rule resources.Rule, request Request) bool {
 	}
 	if !hostMatched {
 		return false
+	}
+	if rule.Endpoint != nil {
+		port := rule.Endpoint.Port()
+		if port == "" {
+			port = "443"
+		}
+		if port != strconv.Itoa(request.Port) || !request.isConnect() && !request.TLS {
+			return false
+		}
 	}
 	if request.isConnect() {
 		return true

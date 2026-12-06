@@ -91,8 +91,8 @@ func (p *Proxy) decide(
 	if !ok {
 		return outcome{decision: first, caller: who}
 	}
-	if scope, scoped := p.scmScopes[admitted.Credential]; scoped && scope.protocol(req, p.options.FeatureGates) == scmDenied {
-		return refused(decision.SCMForbidden)
+	if admitted.ProtocolRule != nil && !p.options.FeatureGates.admits(admitted.ProtocolRule, p.options.GitHubAuthorTimeout) {
+		return refused(decision.ProtocolRuleForbidden)
 	}
 	pin, err := p.options.Upstream.Pin(ctx, host, port, admitted.ClusterInternal)
 	switch {
@@ -117,6 +117,7 @@ func (p *Proxy) decide(
 		}
 		next, ok := verdict.(policy.Allowed)
 		return ok && admitted.Credential == next.Credential && p.options.Upstream.AllowsPin(pin, next.ClusterInternal) &&
+			reflect.DeepEqual(admitted.ProtocolRule, next.ProtocolRule) &&
 			reflect.DeepEqual(admitted.Rewrites, next.Rewrites) &&
 			reflect.DeepEqual(admitted.BodyRewrite, next.BodyRewrite) &&
 			reflect.DeepEqual(admitted.Impersonated, next.Impersonated)

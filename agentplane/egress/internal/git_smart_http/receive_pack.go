@@ -1,4 +1,4 @@
-package gitpolicy
+package gitsmarthttp
 
 import (
 	"bytes"
@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/gitref"
 )
 
 const (
@@ -17,10 +19,10 @@ const (
 
 // PushPermission grants operations on a Git destination pattern.
 type PushPermission struct {
-	Refs        string `mapstructure:"refs"`
-	Create      bool   `mapstructure:"create"`
-	FastForward bool   `mapstructure:"fast_forward"`
-	ForcePush   bool   `mapstructure:"force_push"` // Allows any update to an existing branch, but not deletion.
+	Refs        string
+	Create      bool
+	FastForward bool
+	ForcePush   bool // Allows any update to an existing branch, but not deletion.
 }
 
 // ConfirmFastForward verifies that an update cannot be applied as a non-fast-forward.
@@ -71,7 +73,7 @@ func AuthorizeReceivePack(ctx context.Context, body io.Reader, permissions []Pus
 		}
 		oldID, rest, ok := strings.Cut(line, " ")
 		newID, ref, hasRef := strings.Cut(rest, " ")
-		if !ok || !hasRef || !ValidBranch(ref) || !validOID(oldID) ||
+		if !ok || !hasRef || !gitref.ValidBranch(ref) || !validOID(oldID) ||
 			len(newID) != len(oldID) || !validOID(newID) ||
 			(oidSize != 0 && oidSize != len(oldID)) {
 			return nil, errors.New("unsupported receive-pack command")
@@ -87,7 +89,7 @@ func AuthorizeReceivePack(ctx context.Context, body io.Reader, permissions []Pus
 		create := zeroOID(oldID)
 		allowed, unrestricted := false, false
 		for _, permission := range permissions {
-			if !MatchBranch(permission.Refs, ref) {
+			if !gitref.MatchBranch(permission.Refs, ref) {
 				continue
 			}
 			if create {

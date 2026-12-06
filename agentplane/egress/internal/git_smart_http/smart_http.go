@@ -1,4 +1,4 @@
-package gitpolicy
+package gitsmarthttp
 
 import (
 	"errors"
@@ -6,18 +6,21 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/gitref"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/httpsendpoint"
 )
 
 // SmartHTTPPolicy authorizes Git smart HTTP on one HTTPS clone URL.
 type SmartHTTPPolicy struct {
-	RepositoryURL string           `mapstructure:"repository_url"`
-	Fetch         bool             `mapstructure:"fetch"`
-	Push          []PushPermission `mapstructure:"push"`
+	RepositoryURL string
+	Fetch         bool
+	Push          []PushPermission
 }
 
 // Endpoint validates the policy and returns its clone URL.
 func (p SmartHTTPPolicy) Endpoint() (*url.URL, error) {
-	u, err := parseEndpoint(p.RepositoryURL)
+	u, err := httpsendpoint.Parse(p.RepositoryURL)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +28,7 @@ func (p SmartHTTPPolicy) Endpoint() (*url.URL, error) {
 		return nil, errors.New("Git policy needs a repository path and at least one operation")
 	}
 	for _, rule := range p.Push {
-		if !validPattern(rule.Refs) || !rule.Create && !rule.FastForward && !rule.ForcePush {
+		if !gitref.ValidPattern(rule.Refs) || !rule.Create && !rule.FastForward && !rule.ForcePush {
 			return nil, errors.New("Git push permission needs a branch pattern and at least one operation")
 		}
 	}
@@ -39,7 +42,7 @@ func (p SmartHTTPPolicy) Authorize(req *http.Request, confirm ConfirmFastForward
 	if err != nil {
 		return nil, err
 	}
-	if !MatchesOrigin(u, req.URL) {
+	if !httpsendpoint.MatchesOrigin(u, req.URL) {
 		return nil, errors.New("request does not match Git repository origin")
 	}
 	prefix := strings.TrimRight(u.EscapedPath(), "/")

@@ -120,8 +120,7 @@ Add two typed rules to `PolicySet`: `gitSmartHttp` for Git's smart HTTP protocol
 `git-upload-pack` for clone and fetch, and `git-receive-pack` for push. It does not cover SSH,
 `git://`, or dumb HTTP. A Git rule can be granted on its own for a non-GitHub host; a GitHub API rule can
 be granted without Git access. Each rule specifies its upstream directly and references an
-`EgressCredential`. Reuse `PolicyBinding` to grant sets to Identities. These examples illustrate
-the proposed schema; they are not deployable manifests.
+`EgressCredential`. Reuse `PolicyBinding` to grant sets to Identities. These examples show the policy schema; rollout requires the corresponding gates and credentials.
 
 ```yaml
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -133,14 +132,16 @@ spec:
   forProvider:
     rules:
       - type: gitSmartHttp
-        repositoryUrl: https://github.com/agentydragon/gaffer-private.git
         credentialRef: gaffer-private-reader
-        fetch: true
+        gitSmartHttp:
+          repositoryUrl: https://github.com/agentydragon/gaffer-private.git
+          fetch: true
       - type: githubApi
-        repository: agentydragon/gaffer-private
         credentialRef: gaffer-private-reader
-        pullRequests:
-          read: true
+        githubApi:
+          repository: agentydragon/gaffer-private
+          pullRequests:
+            read: true
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -151,23 +152,26 @@ spec:
   forProvider:
     rules:
       - type: gitSmartHttp
-        repositoryUrl: https://github.com/agentydragon/gaffer-private.git
         credentialRef: gaffer-private-bot
-        fetch: true
-        push:
-          - refs: "refs/heads/agent/*"
-            operations: [create, forcePush]
+        gitSmartHttp:
+          repositoryUrl: https://github.com/agentydragon/gaffer-private.git
+          fetch: true
+          push:
+            - refs: "refs/heads/agent/*"
+              operations: [create, forcePush]
       - type: githubApi
-        repository: agentydragon/gaffer-private
         credentialRef: gaffer-private-bot
-        pullRequests:
-          read: true
-          create:
-            headRefs: ["refs/heads/agent/*"]
-          edit:
-            author: credentialPrincipal
-          close:
-            author: credentialPrincipal
+        githubApi:
+          repository: agentydragon/gaffer-private
+          pullRequests:
+            read: true
+            create:
+              headRefs: ["refs/heads/agent/*"]
+            edit:
+              author: credentialPrincipal
+            close:
+              author: credentialPrincipal
+          credentialPrincipalId: "123456"
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding

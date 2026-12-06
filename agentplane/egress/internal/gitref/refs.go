@@ -1,5 +1,5 @@
-// Package gitpolicy authorizes Git ref operations and GitHub pull request requests.
-package gitpolicy
+// Package gitref validates Git branch refs and matches destination patterns.
+package gitref
 
 import "strings"
 
@@ -16,7 +16,7 @@ func MatchBranch(pattern, ref string) bool {
 		strings.HasPrefix(ref, prefix) && strings.HasSuffix(ref, suffix)
 }
 
-func validPattern(pattern string) bool {
+func ValidPattern(pattern string) bool {
 	return strings.Count(pattern, "*") <= 1 && ValidBranch(strings.Replace(pattern, "*", "x", 1))
 }
 

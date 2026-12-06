@@ -1,4 +1,4 @@
-package gitpolicy
+package githubapi
 
 import (
 	"context"
@@ -11,6 +11,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/gitref"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/httpsendpoint"
 )
 
 const (
@@ -22,13 +25,13 @@ var repositoryName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
 
 // PullRequestPolicy is the authorization for a single GitHub repository.
 type PullRequestPolicy struct {
-	APIBaseURL            string   `mapstructure:"api_base_url"`
-	Repository            string   `mapstructure:"repository"`
-	Read                  bool     `mapstructure:"read"`
-	CreateHeadRefs        []string `mapstructure:"create_head_refs"`
-	EditOwn               bool     `mapstructure:"edit_own"`
-	CloseOwn              bool     `mapstructure:"close_own"`
-	CredentialPrincipalID int64    `mapstructure:"credential_principal_id"`
+	APIBaseURL            string
+	Repository            string
+	Read                  bool
+	CreateHeadRefs        []string
+	EditOwn               bool
+	CloseOwn              bool
+	CredentialPrincipalID int64
 }
 
 // Endpoint validates the repository and operations and returns the API root.
@@ -37,7 +40,7 @@ func (p PullRequestPolicy) Endpoint() (*url.URL, error) {
 	if base == "" {
 		base = DefaultGitHubAPIBaseURL
 	}
-	u, err := parseEndpoint(base)
+	u, err := httpsendpoint.Parse(base)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +55,7 @@ func (p PullRequestPolicy) Endpoint() (*url.URL, error) {
 		return nil, errors.New("GitHub edits and closures need a positive credential principal ID")
 	}
 	for _, pattern := range p.CreateHeadRefs {
-		if !validPattern(pattern) {
+		if !gitref.ValidPattern(pattern) {
 			return nil, errors.New("GitHub PR creation requires valid head ref patterns")
 		}
 	}
@@ -72,7 +75,7 @@ func (p PullRequestPolicy) AuthorizePullRequest(req *http.Request, lookup PullRe
 	}
 	owner, _, _ := strings.Cut(p.Repository, "/")
 	prefix := strings.TrimRight(u.Path, "/") + "/repos/" + p.Repository + "/pulls"
-	if !MatchesOrigin(u, req.URL) {
+	if !httpsendpoint.MatchesOrigin(u, req.URL) {
 		return nil, errors.New("request does not match GitHub API origin")
 	}
 	route := req.URL.EscapedPath()
@@ -178,11 +181,11 @@ func (p PullRequestPolicy) checkCreate(fields map[string]any, owner string) erro
 		head = branch
 	}
 	base, _ := fields["base"].(string)
-	if !ValidBranch("refs/heads/" + base) {
+	if !gitref.ValidBranch("refs/heads/" + base) {
 		return errors.New("invalid pull request base")
 	}
 	for _, pattern := range p.CreateHeadRefs {
-		if MatchBranch(pattern, "refs/heads/"+head) {
+		if gitref.MatchBranch(pattern, "refs/heads/"+head) {
 			fields["head"] = head
 			return nil
 		}
@@ -202,7 +205,7 @@ func (p PullRequestPolicy) checkUpdate(fields map[string]any) error {
 				return errors.New("pull request state change is not allowed")
 			}
 		case "title", "body", "base":
-			if !p.EditOwn || key == "base" && !ValidBranch("refs/heads/"+v) {
+			if !p.EditOwn || key == "base" && !gitref.ValidBranch("refs/heads/"+v) {
 				return errors.New("pull request metadata change is not allowed")
 			}
 		default:
