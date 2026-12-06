@@ -7,7 +7,154 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
+
+type notifyingOutput chan string
+
+func (output notifyingOutput) Write(contents []byte) (int, error) {
+	select {
+	case output <- string(contents):
+	default:
+	}
+	return len(contents), nil
+}
+
+func awaitOutput(ctx context.Context, output <-chan string, expected string) (string, bool) {
+	var observed strings.Builder
+	for {
+		select {
+		case contents := <-output:
+			observed.WriteString(contents)
+			if strings.Contains(observed.String(), expected) {
+				return observed.String(), true
+			}
+		case <-ctx.Done():
+			return observed.String(), false
+		}
+	}
+}
+
+func TestSizeMeasurementsReportEveryCandidate(t *testing.T) {
+	bin := t.TempDir()
+	du := filepath.Join(bin, "du")
+	if err := os.WriteFile(du, []byte("#!/bin/sh\nprintf '1024\\t%s\\n' \"$4\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	plan := newCacheFixture(t)
+	first := createCacheEntry(t, plan, 1)
+	second := createCacheEntry(t, plan, 2)
+	got := executeRepoCache(t, t.Context(), plan, "--sizes")
+	for _, path := range []string{first, second} {
+		if !strings.Contains(got, `allocated in "`+path+`"`) {
+			t.Fatalf("size result missing for %q:\n%s", path, got)
+		}
+	}
+	if lines := strings.Count(got, " allocated in "); lines != 2 {
+		t.Fatalf("got %d size result lines, want both candidates:\n%s", lines, got)
+	}
+}
+
+func TestStalledSizeMeasurementDoesNotBlockGitLaneAndCancels(t *testing.T) {
+	bin := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "du-started")
+	fifo := filepath.Join(t.TempDir(), "du-input")
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	du := filepath.Join(bin, "du")
+	if err := os.WriteFile(du, []byte("#!/bin/sh\n: > \"$WORKSPACE_GC_SIZE_MARKER\"\nread _ < \"$WORKSPACE_GC_SIZE_FIFO\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("WORKSPACE_GC_SIZE_MARKER", marker)
+	t.Setenv("WORKSPACE_GC_SIZE_FIFO", fifo)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	output := make(notifyingOutput, 16)
+	report := newReport(&output, &output, false, true, true)
+	path := filepath.Join(t.TempDir(), "candidate-base")
+	prepare := func(context.Context) baseStartup {
+		location := baseLocation{path: path}
+		return baseStartup{
+			locations: []baseLocation{location},
+			operations: baseOperations{inspect: func(location baseLocation) baseFinding {
+				return baseFinding{location: location, verdict: candidate, reason: "safe to remove"}
+			}},
+		}
+	}
+	gitEvents := make(chan gitEvent, 2)
+	done := make(chan error, 1)
+	go func() {
+		err := runCleanup(ctx, prepare, 1, false, report, gitEvents, nil, nil)
+		report.finish(ctx.Err() != nil)
+		done <- err
+	}()
+
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer waitCancel()
+	observed, found := awaitOutput(waitCtx, output, `candidate "`+path+`": safe to remove`)
+	if !found {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("cleanup did not exit after cancellation")
+		}
+		t.Fatalf("candidate finding was not reported:\n%s", observed)
+	}
+	gitEvents <- gitInventory{kind: gitBranches, total: 1}
+	gitEvents <- gitFinding{kind: gitBranches, item: "refs/heads/independent", verdict: keep, reason: "unmerged"}
+	close(gitEvents)
+	observed, found = awaitOutput(waitCtx, output, `Branches keep "refs/heads/independent"`)
+	if !found {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("cleanup did not exit after cancellation")
+		}
+		t.Fatalf("stalled size measurement prevented the independent Git lane from reporting:\n%s", observed)
+	}
+
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("cleanup exited before the stalled size command started: %v", err)
+		case <-waitCtx.Done():
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("cleanup did not exit after cancellation")
+			}
+			t.Fatal("size command did not start after the scan completed")
+		case <-ticker.C:
+		}
+	}
+
+	cancel()
+	joinCtx, joinCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer joinCancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("cleanup returned an error after cancellation: %v", err)
+		}
+	case <-joinCtx.Done():
+		t.Fatal("cleanup did not join the canceled size command")
+	}
+}
 
 func TestNonTerminalSummaryUsesInventoryOrderAndPreservesCleanupCounts(t *testing.T) {
 	var output bytes.Buffer
