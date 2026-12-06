@@ -25,6 +25,7 @@ def assumption (d : StableIntrinsic) : String :=
     match d.value with
     | .identity name => s!"the stable host reference {name}"
     | .number bits => s!"the Number with binary64 bits {bits.toNat}"
+    | .string value => s!"the String {repr value}"
     | .undef => "undefined"
   if d.constant then
     s!"{d.id}: Throughout initialization, reading the global binding {d.binding} returns the unreplaced intrinsic %{d.owner}% and has no observable effects. (%{d.owner}%.{d.key} is {result} by ECMAScript, which CoreJS models, so it is not a premise.)"
@@ -214,7 +215,7 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
   match he : e with
   | .binary .div left (.num denominator) =>
     match kind : d.value with
-    | .identity _ | .undef =>
+    | .identity _ | .string _ | .undef =>
       none
     | .number bits =>
       let ⟨eq⟩ ← d.readMatch left

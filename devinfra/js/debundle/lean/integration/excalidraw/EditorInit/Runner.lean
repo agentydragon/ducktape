@@ -1,4 +1,5 @@
 import EditorInit.Page
+import EditorInit.Trace
 import EsmSplit.CoreJS.Run
 import Operations.Discover
 import Operations.Reference
@@ -9,7 +10,6 @@ source unit and its completed prefix on either side of a placement. -/
 
 open Lean (Json)
 open EsmSplit.ModuleFiles EsmSplit.Approaches.Operations CoreJS
-open CoreJS.LinkedBehavior (linkState)
 
 namespace EditorInit
 
@@ -21,29 +21,29 @@ def run (origin : String) (path : System.FilePath) : IO Json := IO.FS.withTempDi
     (HostPromise.importMetaAbsentKeys promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
   let original ← IO.ofExcept state.originalLink
-  let link := original.link
-  let mut s := linkState (page origin) [] link.ready
+  let link := original.link.forWorld (page origin) []
+  let units := unitsOf link.linked
+  let location := fun (unit : LinkedUnit) => do
+    let some part := state.parts.toList.find? (fun p => p.base ≤ unit.id && unit.id < p.base + p.file.nodes.size)
+      | throw (IO.userError s!"no source for scheduled unit {unit.id}")
+    return (part.file.name, unit.id - part.base)
+  let (count, s, ending) ← match traceUnits referenceFuel 0 units link.ready with
+    | .normal count s => pure (count, s, [("end", Json.str "normal")])
+    | .stopped count s unit stop => do
+      let (name, ordinal) ← location unit
+      let fields := match stop with
+        | .unknown reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
+        | .threw v => [("end", Json.str "throw"), ("reason", Json.str (showVal v))]
+        | .fuel => [("end", Json.str "fuel")]
+        | .violated promise => [("end", Json.str "violated"), ("promise", Json.str promise)]
+      pure (count, s, fields ++ [("module", Json.str name), ("ordinal", Lean.toJson ordinal)])
   let mut evaluated : Std.TreeMap String (Array Nat) := {}
-  let mut count := 0
-  let finish := fun (s : State (page origin)) (evaluated : Std.TreeMap String (Array Nat)) (count : Nat)
-      (fields : List (String × Json)) => Json.mkObj (fields ++ [
-        ("units", Lean.toJson count), ("output", Lean.toJson s.out), ("registrations", Lean.toJson s.world.state.events.calls),
-        ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
-  for unit in unitsOf link.linked do
-    let place := state.parts.toList.find? fun p => p.base ≤ unit.id && unit.id < p.base + p.file.nodes.size
-    let some part := place | throw (IO.userError s!"no source for scheduled unit {unit.id}")
-    let ordinal := unit.id - part.base
-    let where_ := [("module", Json.str part.file.name), ("ordinal", Lean.toJson ordinal)]
-    match runUnit referenceFuel unit.env unit.id unit.stmt s with
-    | .ok _ t =>
-      s := t
-      evaluated := evaluated.insert part.file.name ((evaluated.getD part.file.name #[]).push ordinal)
-      count := count + 1
-    | .unknown reason t => return finish t evaluated count ([("end", .str "unknown"), ("reason", .str reason)] ++ where_)
-    | .throw v t => return finish t evaluated count ([("end", .str "throw"), ("reason", .str (showVal v))] ++ where_)
-    | .fuel => return finish s evaluated count ([("end", .str "fuel")] ++ where_)
-    | .violated promise => return finish s evaluated count ([("end", .str "violated"), ("promise", .str promise)] ++ where_)
-  return finish s evaluated count [("end", .str "normal")]
+  for unit in units.take count do
+    let (name, ordinal) ← location unit
+    evaluated := evaluated.insert name ((evaluated.getD name #[]).push ordinal)
+  return Json.mkObj (ending ++ [("units", Lean.toJson count), ("output", Lean.toJson s.out),
+    ("registrations", Lean.toJson s.world.state.events.calls),
+    ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
 
 end EditorInit
 
