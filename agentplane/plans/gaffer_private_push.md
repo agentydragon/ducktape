@@ -7,6 +7,7 @@ an agent may merge an approved PR if the selected merge policy permits it.
 `gaffer-private` must remain private. The operator accepts granting access equally to all Sandboxes
 holding the shared bot credential; per-Sandbox or per-session separation is not required. The
 operator would like agents to edit and close only PRs opened by their shared bot identity.
+The operator does not want to rely on a protection bypass to merge their own PRs.
 
 ## Today
 
@@ -104,9 +105,10 @@ human-authored PRs. The check does not stop edits to a human PR via its writable
 This is separate from the PR-ownership gate. For a private repo, the options include:
 
 - **Personal GitHub Pro:** branch/tag rulesets can restrict updates outside `agent/`. An admin
-  bypass permits the operator to merge under an update restriction; alternatively, require PRs and
-  operator code-owner approval and allow the bot to merge after approval. The latter needs a plan
-  for the operator's own PRs. Both preserve personal ownership.
+  bypass would permit operator merges under an update restriction, but fails the no-bypass
+  constraint for the operator's own PRs. Requiring PRs and operator code-owner approval could allow
+  the bot to merge after approval; the operator's own PRs still need a non-bypass path because the
+  operator cannot approve them. Both preserve personal ownership.
 - **GitHub Team organization:** private branch/tag rulesets are available, as is the classic
   branch-protection allowlist for who can push. The latter can allow the operator to push/merge
   normally while excluding the bot; verify merge UX and checks in the actual setup. Team costs per
@@ -190,7 +192,7 @@ The standard Write role still permits managing other people's PRs, so moving the
 enforce bot-authored-only PR updates.
 
 On a personal repo with Pro, a ruleset restricting `main` updates with an admin bypass can block the
-bot, but each operator merge relies on that bypass. The operator finds routine bypass undesirable.
+bot, but each operator merge relies on that bypass, contrary to the constraint for their own PRs.
 With an organization branch allowlist, the operator can be an allowed pusher while the bot is not;
 verify normal merge UX and required-check enforcement with the actual configuration.
 
@@ -200,10 +202,12 @@ the destination. See [GitHub's transfer documentation](https://docs.github.com/e
 
 ## Main branch merge policy
 
-The operator accepts either of these; the choice is open:
+The operator accepts either of these for agent PRs, provided their own PRs can merge without
+bypassing protection; the choice is open:
 
-- **Operator-controlled merge:** restrict `main` updates to bypass actors. The operator merges
-  using bypass; agents cannot merge even after checks pass. Inventory any automation needing bypass.
+- **Operator-controlled merge:** only the operator or trusted automation can merge. A `main` update
+  restriction with an admin bypass alone does not meet the constraint for the operator's own PRs;
+  explore an organization push allowlist or another non-bypass route. Inventory automation access.
 - **Operator-approved merge:** require a PR and an approval; allow an agent or GitHub auto-merge to
   merge after the operator approves and the remaining checks pass. Configure stale-approval
   dismissal and verify the permitted reviewer identities and other credentials cannot satisfy the
@@ -214,7 +218,8 @@ The operator accepts either of these; the choice is open:
 The shared bot cannot approve a PR it authored, but can potentially approve a PR authored as the
 operator through the existing GitHub Action path. Test that a bot approval cannot replace the
 required operator code-owner review. The operator cannot approve their own PR, so that case needs a
-separate reviewer or an intentional bypass; neither is selected yet.
+non-bypass route. Another eligible code owner could approve if configured, but that may also let them
+approve agent PRs; no policy is selected yet.
 
 Requiring a PR with zero approvals, allowing the agent to merge without operator involvement, is
 not one of these accepted options. If bypasses and required CI checks are combined, split rulesets
