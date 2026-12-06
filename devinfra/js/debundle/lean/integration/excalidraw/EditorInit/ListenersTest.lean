@@ -98,6 +98,11 @@ private def checkInvalidInputs : IO Unit := do
   check (unknown badOptions && observed.calls.isEmpty && observed.installed.isEmpty)
     "unsupported options were accepted or changed listener state"
 
+  let (errorOptions, errorObserved) := listenerCall [] false (.host "root")
+    [.prim (.str "click"), .handle 9, .error .type "options"] {}
+  check (unknown errorOptions && errorObserved.calls.isEmpty && errorObserved.installed.isEmpty)
+    "Error-object options were coerced to capture=true instead of stopping"
+
 private def checkAbortSignalRefusal : IO Unit := do
   let (first, initial) := listenerCall [] false (.host "root")
     [.prim (.str "wheel"), .handle 7, .handle 10] {}

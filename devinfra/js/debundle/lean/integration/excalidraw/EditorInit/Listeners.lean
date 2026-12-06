@@ -109,6 +109,7 @@ def listenerCall (boundIdentities : List String) (remove : Bool) (receiver : WVa
   match options with
   | .handle _ => return next remove options listener events (if remove then ["capture"] else ["capture","once","passive","signal"])
   | .prim .undef | .prim .null => return finish remove listener events
+  | .error .. => return fail "unsupported Error-object listener options"
   | _ =>
     let some b := truth options | return fail "unsupported listener options"
     return finish remove {listener with capture := b} events
