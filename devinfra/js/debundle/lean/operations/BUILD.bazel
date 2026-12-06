@@ -995,6 +995,15 @@ executable_test(
 )
 
 executable_test(
+    name = "operations_selector_resolution_e2e_test",
+    src = "Operations/SelectorResolutionE2ETest.lean",
+    deps = [
+        ":operations_selector_output",
+        ":operations_selector_spec_tree",
+    ],
+)
+
+executable_test(
     name = "operations_selector_spec_tree_test",
     src = "Operations/SelectorSpecTreeTest.lean",
     deps = [":operations_selector_spec_tree"],
