@@ -17,7 +17,7 @@ namespace EditorInit
 
 /-- The reported claim has exactly the scope of the certificate theorem. -/
 private def normalEvidence {world : World} {candidate : Program} {display : Display} {final : State world}
-    (_ : LinkedBehavior.Ends world display candidate (.ok () final) ∧
+    (_ : Ends world display candidate (.ok () final) ∧
       ∀ n why s, runProgram world display n candidate ≠ .unknown why s) : String × Json :=
   ("candidateCertifiedNormal", .bool true)
 
