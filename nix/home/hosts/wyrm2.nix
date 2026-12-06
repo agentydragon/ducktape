@@ -17,7 +17,6 @@
     ../modules/talosconfig.nix
     ../modules/discord-minimized-autostart.nix
     ../modules/karere.nix
-    ./wyrm2-opencode.nix
   ];
 
   ducktape.forgejoSsh.sopsFile = ../../../ssh_keys/wyrm2-forgejo.sops.key;
