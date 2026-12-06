@@ -20,10 +20,12 @@ theorem evalNew {w : World} {k : CollectionKind}
     simp only [readHostRef, World.observeRef, h]
     rfl
   change
-    (readHostRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] :
+    (readGlobalRef k.global >>= fun ctor => constructTarget (n + 2) ctor ctor [] :
         M w Val) =
       _
-  rw [binding, M.pure_bind]
+  have ordinary : (readGlobalRef k.global : M w Val) = readHostRef (.binding k.global) := by
+    cases k <;> rfl
+  rw [ordinary, binding, M.pure_bind]
   change constructHost _ k.identity (.host k.identity) [] = _
   unfold constructHost
   have notArray : (k.identity == "intrinsic.Array") = false := by cases k <;> decide

@@ -778,12 +778,14 @@ inductive RealmSlot where
   | globalObject
   | promisePrototype
   | collectionPrototype (k : CollectionKind)
+  | domExceptionPrototype
+  | domExceptionConstructor
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
 def realmSlots : List RealmSlot :=
   [.errorPrototype, .errorConstructor, .globalObject, .promisePrototype] ++
-    CollectionKind.all.map .collectionPrototype
+    CollectionKind.all.map .collectionPrototype ++ [.domExceptionPrototype, .domExceptionConstructor]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -803,6 +805,12 @@ def promiseProto : Addr :=
 
 def collectionProto (k : CollectionKind) : Addr :=
   realmSlotAddr (.collectionPrototype k) (by cases k <;> decide)
+
+def domExceptionProto : Addr :=
+  realmSlotAddr .domExceptionPrototype (by decide)
+
+def domExceptionConstructor : Addr :=
+  realmSlotAddr .domExceptionConstructor (by decide)
 
 def arrayIteratorPrototype : Obj :=
   { proto := some iteratorProto,
@@ -841,13 +849,37 @@ def errorPrototype : Obj :=
         ("message", .data (.str "") true false true),
         ("toString", .data (.host "Error.prototype.toString") true false true)] }
 
-/-- Until Error construction is modeled, a call or construct ends in unknown.
-The host must supply any nonstandard own properties before exposing this object. -/
+/-- The standard own properties of %Error%. Calling or constructing it uses
+its opaque host function. -/
 def errorConstructorObject : Obj :=
   { proto := some functionProto, code := some (.host "%Error%"),
     props :=
       [("length", .data (.num 1) false false true), ("name", .data (.str "Error") false false true),
         ("prototype", .data (.obj errorProto) false false false)] }
+
+/-- Web IDL legacy constants, installed in the same order on both DOMException objects. -/
+def domExceptionConstants : List (PropertyKey × Property) :=
+  ["INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR", "WRONG_DOCUMENT_ERR",
+    "INVALID_CHARACTER_ERR", "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR", "NOT_FOUND_ERR",
+    "NOT_SUPPORTED_ERR", "INUSE_ATTRIBUTE_ERR", "INVALID_STATE_ERR", "SYNTAX_ERR",
+    "INVALID_MODIFICATION_ERR", "NAMESPACE_ERR", "INVALID_ACCESS_ERR", "VALIDATION_ERR",
+    "TYPE_MISMATCH_ERR", "SECURITY_ERR", "NETWORK_ERR", "ABORT_ERR", "URL_MISMATCH_ERR",
+    "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR", "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR"].zipIdx.map
+    fun (key, i) => (.str key, .data (.num (Float.ofNat (i + 1))) false true false)
+
+def domExceptionPrototype : Obj :=
+  let getters := ["code", "name", "message"].map fun key =>
+    (PropertyKey.str key, Property.accessor (.host s!"get DOMException.prototype.{key}") .undef true true)
+  { proto := some errorProto,
+    props := getters ++ domExceptionConstants ++
+      [(PropertyKey.str "constructor", .data (.obj domExceptionConstructor) true false true), stringTag "DOMException"] }
+
+def domExceptionConstructorObject : Obj :=
+  { proto := some functionProto, code := some (.host "%DOMException%"),
+    props :=
+      [(PropertyKey.str "length", Property.data (.num 0) false false true),
+        (.str "name", .data (.str "DOMException") false false true),
+        (.str "prototype", .data (.obj domExceptionProto) false false false)] ++ domExceptionConstants }
 
 /-- The intrinsic prototype exists even without a global Promise binding.
 Its methods cannot run until the Promise jobs are modeled. -/
@@ -891,6 +923,8 @@ def realmSlotObject : RealmSlot → Obj
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => promisePrototype
   | .collectionPrototype k => collectionPrototype k
+  | .domExceptionPrototype => domExceptionPrototype
+  | .domExceptionConstructor => domExceptionConstructorObject
 
 /-- The intrinsic prototypes, with every member a value of the host. `Function.prototype` is itself callable. -/
 def builtins : Array Obj :=
@@ -1839,6 +1873,19 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
   | some (.inr value, state) => fromW value { s with world := { s.world with state } }
   | none => .unknown (.unansweredHostRef ref) s
 
+/-- Use the modeled realm constructor only for a matching Error or
+DOMException binding observation. -/
+def readGlobalRef (name : String) : M W Val :=
+  let observe := readHostRef (.binding name)
+  match name with
+  | "Error" => do
+    let value ← observe
+    return if value = .host "%Error%" then .obj errorConstructor else value
+  | "DOMException" => do
+    let value ← observe
+    return if value = .host "%DOMException%" then .obj domExceptionConstructor else value
+  | _ => observe
+
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
 def observeHostIn (name key : String) : M W Val := fun s =>
@@ -2382,7 +2429,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .globalTypeof name =>
     observeGlobalTypeof name
   | .globalRef name =>
-    readHostRef (.binding name)
+    readGlobalRef name
   | .importMeta key =>
     readHostRef (.importMeta key)
   | .wellKnownSymbol sym =>
