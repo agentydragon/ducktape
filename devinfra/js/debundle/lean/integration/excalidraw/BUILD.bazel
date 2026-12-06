@@ -554,9 +554,3 @@ js_test(
     entry_point = "operations_font_subset.mjs",
     env = _FONT_SUBSET_ENV,
 )
-
-lean_library(
-    name = "editor_init_trace",
-    srcs = ["EditorInit/Trace.lean"],
-    deps = ["//devinfra/js/debundle/lean/operations:operations_graph_trace"],
-)
