@@ -978,6 +978,7 @@ lean_library(
         "//devinfra/js/debundle/lean/selectors:project",
         "//devinfra/js/debundle/lean/selectors:resolution",
         "//devinfra/js/debundle/lean/selectors:source",
+        "//devinfra/js/debundle/lean/selectors:deferred",
     ],
 )
 
@@ -1000,5 +1001,18 @@ lean_library(
     deps = [
         ":operations_resolved",
         "//devinfra/js/debundle/lean/selectors:export",
+    ],
+)
+
+lean_library(
+    name = "operations_selector_output",
+    testonly = False,
+    srcs = ["Operations/SelectorOutput.lean"],
+    deps = [
+        ":operations_resolved",
+        ":operations_selector_candidates",
+        ":operations_selector_placement",
+        "//devinfra/js/debundle/lean/selectors:export",
+        "//devinfra/js/debundle/lean/selectors:resolution",
     ],
 )

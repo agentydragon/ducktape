@@ -122,11 +122,32 @@ def main : IO Unit := do
     check (places.size == 2) "ambiguous claim should expose both source places"
   | _ => throw (IO.userError "two matching claim sites should remain ambiguous")
 
-  -- Guard anchors cannot be guessed from arbitrary subject identifiers.
-  let guardedInput ← mkInput "main" "const selected = 1;" #[moduleSpec "guarded" {
+  -- A guarded entity stays at its stable index with no provisional rows until
+  -- its named source-match anchor settles, then replays against that binding.
+  let guardedInput ← mkInput "main"
+    "const selected = 1; const result = consume(selected);" #[moduleSpec "guarded" {
+      sourceMatches := #[
+        bindingMatch "const selected = 1;" "selected",
+        bindingMatch "const result = consume(AST_CONTAINS_BINDING(selected));" "result"
+      ]
+    }]
+  let guardedChunk ← onlyChunk guardedInput
+  check (guardedChunk.entities.size == 2) "guarded generation should preserve both stable entity indices"
+  check (guardedChunk.entities[1]!.entity.rows.isEmpty)
+    "guarded entity should not expose provisional rows before anchor settlement"
+  let guardedResults ← IO.ofExcept (settleCandidates guardedChunk)
+  check (guardedResults.size == 2 && guardedResults[1]!.isOk)
+    "guarded entity should replay when its named anchor settles"
+  check (guardedResults[1]!.toOption.get!.rows.size == 1)
+    "guarded replay should retain the source row containing the anchor binding"
+
+  let absentAnchorInput ← mkInput "main" "const result = consume(other);" #[moduleSpec "guarded" {
     sourceMatches := #[bindingMatch
-      "const result = AST_CONTAINS_BINDING(selected);" "result"]
+      "const result = consume(AST_CONTAINS_BINDING(missing));" "result"]
   }]
-  match generate #[guardedInput] with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "an unresolved binding guard must fail closed before producing candidate rows")
+  let absentAnchorChunk ← onlyChunk absentAnchorInput
+  let absentAnchorResults ← IO.ofExcept (settleCandidates absentAnchorChunk)
+  match absentAnchorResults[0]! with
+  | .error (.invalid reason) =>
+    check (reason.contains "anchors") "unsettled anchors should produce an explicit invalid result"
+  | _ => throw (IO.userError "an unresolved named guard anchor must fail closed")

@@ -6,6 +6,7 @@ import Selector.Match
 import Selector.Project
 import Selector.Resolution
 import Selector.Source
+import Selector.Deferred
 import NativeJs.Parser
 import EsmSplit.ESTreeUnits
 import EsmSplit.Lower
@@ -16,8 +17,8 @@ import EsmSplit.Lower
 This is the pre-resolution adapter from authored source matches and a parsed
 chunk program to candidate rows. It preserves every top-level alignment and
 the original source-unit mapping. Nested list matching remains greedy, as in
-the Rust matcher. Binding-anchor predicates fail closed until the resolver
-can replay them after its reference fixpoint.
+the Rust matcher. Binding-anchor predicates are left as stable empty-row
+placeholders and replayed by `settleCandidates` when their named exports settle.
 -/
 
 namespace EsmSplit.Approaches.Operations.SelectorCandidates
@@ -50,12 +51,28 @@ structure Identity where
   noReentryCall : Option NoReentryCall := none
   deriving Repr, Inhabited
 
+/-- Replay context for a source-match whose AST_CONTAINS_BINDING anchor has not
+settled yet. Keeping the projected pattern and template here lets resolution
+re-run the original matcher after the named binding becomes concrete. -/
+structure DeferredReplay where
+  anchors : Array String
+  template : Program
+  pattern : Selector.Match.Pattern
+  targets : Array Target
+  freeNames : Array String
+  mode : Selector.Alpha.Mode
+  budget : Nat
+  claim : Bool
+  deriving Inhabited
+
 structure Candidate where
   identity : Identity
   entity : Selector.Resolution.Entity
   /-- Ambiguous cross-module names are retained for the caller's diagnostic path. -/
   ambiguousReferences : Array (String × Array String) := #[]
-  deriving Repr, Inhabited
+  /-- The exact selector data needed to replay predicates that await an anchor. -/
+  deferred : Option DeferredReplay := none
+  deriving Inhabited
 
 structure PinnedMember where
   chunk : String
@@ -93,6 +110,7 @@ structure ModuleMetadata where
 
 structure ChunkCandidates where
   chunk : String
+  program : Program
   sourceIndex : Selector.Source.Index
   entities : Array Candidate
   pins : Array PinnedMember
@@ -129,6 +147,7 @@ private structure Draft where
   identity : Identity
   entity : Selector.Resolution.Entity
   freeNames : Array String
+  deferred : Option DeferredReplay := none
   deriving Inhabited
 
 private def kindOf (topLevel : TopLevel) : UnitKind :=
@@ -362,7 +381,20 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
       throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding.getD ""}"
   let referenceNames := freeNames.filter fun name => !(targets.any fun target => target.binding == some name)
   let mode := if sourceMatch.exact then .exact else .alpha
-  let rows ← makeRows context template targets freeNames parts mode budget sourceMatch.claimStatement
+  let anchors := Selector.Project.bindingAnchors pattern
+  let deferred := if anchors.isEmpty then none else some {
+    anchors
+    template
+    pattern
+    targets
+    freeNames
+    mode
+    budget
+    claim := sourceMatch.claimStatement
+  }
+  let rows ← if anchors.isEmpty then
+    makeRows context template targets freeNames parts mode budget sourceMatch.claimStatement
+  else pure #[]
   let targets := if sourceMatch.claimStatement then
     #[{ exportName := String.singleton '\u0000' ++ s!"claim:{chunk}:{module.path}:{selectorIndex}", binding := none }]
   else targets
@@ -383,7 +415,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     exports := targets.map (·.exportName)
     rows
   }
-  return some { identity, entity, freeNames := referenceNames }
+  return some { identity, entity, freeNames := referenceNames, deferred }
 
 private def importLocal (specifier : ImportSpecifier) : String :=
   match specifier with
@@ -481,7 +513,12 @@ private def classifyReferences (drafts : Array Draft)
         ambiguous := ambiguous.push (name, modules)
         references := references.push { name, referent := .unprojected }
     let entity := { draft.entity with references, globals }
-    result := result.push { identity := draft.identity, entity, ambiguousReferences := ambiguous }
+    result := result.push {
+      identity := draft.identity
+      entity
+      ambiguousReferences := ambiguous
+      deferred := draft.deferred
+    }
   return result
 
 private def generateChunk (input : ChunkProgram) (budget : Nat) : Except String ChunkCandidates := do
@@ -509,6 +546,7 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) : Except String 
   }
   return {
     chunk := input.chunk
+    program := input.program
     sourceIndex := context.index
     entities
     pins
@@ -526,5 +564,52 @@ def generate (inputs : Array ChunkProgram) (budget := 100000) : Except String (A
   inputs.mapM fun input => do
     let sorted := input.modules.toList.mergeSort fun a b => a.path ≤ b.path
     generateChunk { input with modules := sorted.toArray } budget
+
+/-- Resolve ordinary candidates, then replay guarded candidates as their named
+anchors settle. The source program is retained by `ChunkCandidates`, so replay
+uses the exact AST and selector context from candidate generation. -/
+def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) := do
+  let context ← sourceContext chunk.program
+  let mut exports : Array Selector.Resolution.Export := #[]
+  for (candidate, entityIndex) in chunk.entities.zipIdx do
+    for (target, position) in candidate.identity.targets.zipIdx do
+      if target.binding.isSome then
+        exports := exports.push {
+          name := target.exportName
+          module := candidate.identity.modulePath
+          referent := .projected entityIndex position
+        }
+  for pin in chunk.pins do
+    exports := exports.push {
+      name := pin.exportName
+      module := pin.modulePath
+      referent := .fixed pin.binding
+    }
+  let deferred := chunk.entities.zipIdx.filterMap fun (candidate, entityIndex) =>
+    candidate.deferred.map fun replay => ⟨entityIndex, replay.anchors⟩
+  let resolveAnchor := fun entityIndex anchor results => do
+    let candidate ← chunk.entities[entityIndex]?
+    match Selector.Resolution.classify anchor candidate.identity.modulePath exports
+        Selector.Globals.names context.index.shadowed.toArray with
+    | .reference exported =>
+      match exported.referent with
+      | .fixed binding => some binding
+      | .projected target position =>
+        if target == entityIndex then none
+        else Selector.Deferred.settledBinding results target position
+      | .unprojected => none
+    | .global => some anchor
+    | .ambiguous _ | .wildcard => none
+  let replay := fun entityIndex bindings => do
+    let candidate ← match chunk.entities[entityIndex]? with
+      | some candidate => pure candidate
+      | none => throw s!"deferred selector entity index {entityIndex} is missing"
+    let data ← match candidate.deferred with
+      | some data => pure data
+      | none => throw s!"selector entity {entityIndex} was replayed without deferred context"
+    let boundPattern ← Selector.Project.bindAnchors data.pattern bindings
+    let parts ← patternParts boundPattern
+    makeRows context data.template data.targets data.freeNames parts data.mode data.budget data.claim
+  Selector.Deferred.settle (chunk.entities.map (·.entity)) deferred resolveAnchor replay
 
 end EsmSplit.Approaches.Operations.SelectorCandidates
