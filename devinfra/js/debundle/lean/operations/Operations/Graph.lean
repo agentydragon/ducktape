@@ -42,13 +42,25 @@ def GraphUnitId.toNat (unit : GraphUnitId) : Nat := unit.value
 def GraphUnitId.forOrdinal (base : GraphUnitId) (ordinal : FileUnitOrdinal) : GraphUnitId :=
   ⟨base.value + ordinal.value⟩
 
-/-- The ordinal of `unit` within the module beginning at `base`, if it belongs
-to that module's suffix of the graph identity space. -/
-def GraphUnitId.localOrdinal (unit base : GraphUnitId) : Option FileUnitOrdinal :=
-  if base.value ≤ unit.value then some ⟨unit.value - base.value⟩ else none
+/-- The ordinal of `unit` within the `unitCount` identities beginning at
+`base`, if it belongs to that bounded interval. -/
+def GraphUnitId.localOrdinal (unit base : GraphUnitId) (unitCount : Nat) : Option FileUnitOrdinal :=
+  if base.value ≤ unit.value then
+    let offset := unit.value - base.value
+    if offset < unitCount then some ⟨offset⟩ else none
+  else none
 
 def GraphUnitId.advance (unit : GraphUnitId) (count : Nat) : GraphUnitId :=
   ⟨unit.value + count⟩
+
+/-- Convert CoreJS's flattened IDs into file-local source-unit ordinals,
+checking the graph offset and the file's upper bound in one place. -/
+def graphUnitsToFileOrdinals (base : GraphUnitId) (unitCount : Nat)
+    (body : List (Nat × CoreJS.Stmt)) : Except String (List (FileUnitOrdinal × CoreJS.Stmt)) := do
+  body.mapM fun (id, stmt) => do
+    let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) base unitCount
+      | throw s!"graph unit {id} is outside module base {base.toNat} and its {unitCount} source units"
+    return (ordinal, stmt)
 
 /-- One entry of an operation log. A batch applies its moves, in order, as one
 checked transition: only the layout after its last move is checked. Its
@@ -308,24 +320,12 @@ private def checkGraph (program : Program) : Except String Unit := do
     for req in m.imports do
       unless names.contains req.source do throw s!"{m.name}: missing static provider {req.source}"
 
-/-- Re-index CoreJS's flattened IDs into the file-local source-unit ordinal
-space. Reject an identity outside this file instead of allowing Nat subtraction
-to silently turn it into a plausible local index. -/
-private def localRows (base : GraphUnitId) (unitCount : Nat)
-    (body : List (Nat × CoreJS.Stmt)) : Except String (Std.HashMap FileUnitOrdinal CoreJS.Stmt) := do
-  let rows ← body.mapM fun (id, stmt) => do
-    let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) base
-      | throw s!"graph unit {id} precedes module base {base.toNat}"
-    if ordinal.toNat ≥ unitCount then
-      throw s!"graph unit {id} is outside module base {base.toNat} and its {unitCount} source units"
-    return (ordinal, stmt)
-  return Std.HashMap.ofList rows
-
 /-- The planner's row for each node of `file`, inside the original lexical
 scope of `original`, whose unit IDs start at `base`. -/
 private def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.Module) :
     Except String (Array EsmSplit.Stmt) := do
-  let rows ← localRows base file.nodes.size original.body
+  let rowList ← graphUnitsToFileOrdinals base file.nodes.size original.body
+  let rows := Std.HashMap.ofList rowList
   let mut summaries : Array EsmSplit.Stmt := #[]
   for (node, i) in file.nodes.zipIdx do
     let summary ← match rows[FileUnitOrdinal.ofNat i]? with
@@ -368,7 +368,8 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
     Except String (List CoreJS.Module) := do
   -- The extra planner row keeps the public interface in the original module,
   -- even for moved inline exports.
-  let rows ← localRows part.base part.file.nodes.size part.original.body
+  let rowList ← graphUnitsToFileOrdinals part.base part.file.nodes.size part.original.body
+  let rows := Std.HashMap.ofList rowList
   let summaries ← part.summaries.get
   let interface := summaries.size
   let publicRow : EsmSplit.Stmt := {
@@ -420,8 +421,8 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
   for m in modules do
     if m.name != part.file.name then
       for (id, stmt) in m.body do
-        let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) part.base
-          | throw s!"graph unit {id} precedes module base {part.base.toNat}"
+        let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) part.base part.file.nodes.size
+          | throw s!"graph unit {id} is outside module base {part.base.toNat} and its {part.file.nodes.size} source units"
         if part.file.nodes[ordinal.toNat]?.any fun node =>
             let n := ESTree.Node.ofModuleItem node.item
             ModuleLocation.dependent part.absent n &&
@@ -432,12 +433,8 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
 /-- The part's modules with local unit IDs, as the planner sees them. -/
 private def GraphPart.current (part : GraphPart) : Except String Program := do
   let modules ← part.modules.mapM fun m => do
-    let body ← m.body.mapM fun (id, stmt) => do
-      let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) part.base
-        | throw s!"graph unit {id} precedes module base {part.base.toNat}"
-      if ordinal.toNat ≥ part.file.nodes.size then
-        throw s!"graph unit {id} is outside module base {part.base.toNat} and its {part.file.nodes.size} source units"
-      return (ordinal.toNat, stmt)
+    let rows ← graphUnitsToFileOrdinals part.base part.file.nodes.size m.body
+    let body := rows.map fun (ordinal, stmt) => (ordinal.toNat, stmt)
     return { m with body }
   return ⟨part.file.name, modules⟩
 
@@ -658,28 +655,33 @@ private def exportUnits (original : CoreJS.Module) (after : Program) (a b : Entr
 /-- The back edges behind the public names only `b` has. -/
 private def backEdges (parts : Array GraphPart) (original : CoreJS.Module) (after : Program)
     (a b : EntryExports.Bindings) : List BackEdge :=
-  let localUnit (module : String) (id : Nat) : FileUnitOrdinal :=
-    match parts.find? (·.modules.any (·.name == module)) with
-    | some part =>
-      ((GraphUnitId.ofNat id).localOrdinal part.base).getD (FileUnitOrdinal.ofNat id)
-    | none => FileUnitOrdinal.ofNat id
+  let localUnit (module : String) (id : Nat) : Option FileUnitOrdinal := do
+    let part ← parts.find? (·.modules.any (·.name == module))
+    (GraphUnitId.ofNat id).localOrdinal part.base part.file.nodes.size
   let kept := after.find original.name
   let exported := (kept.map (·.exports)).getD []
   (b.filter fun (name, _) => (a.lookup name).isNone).filterMap fun (publicName, _) => do
     let binding ← exported.lookup publicName
-    let declaring := ((kept.map (·.body)).getD []).filterMap fun (id, stmt) =>
-      if stmt.bindings.any (·.1 == binding) then some (localUnit original.name id) else none
-    -- Only modules that import the new public name read it: other modules'
-    -- free names are their own bindings, whatever their spelling.
-    let readers := after.modules.filterMap fun m =>
-      let locals := (m.imports.filter (·.source == original.name)).flatMap fun req =>
-        (req.names.filter (·.1 == publicName)).map (·.2)
-      if locals.isEmpty then none else
-        match m.body.filterMap fun (id, stmt) =>
-            if stmt.free.any locals.contains then some (localUnit m.name id) else none with
-        | [] => none
-        | units => some (m.name, units)
-    return { module := original.name, publicName, binding, declaring, readers }
+    let declaring := ((kept.map (·.body)).getD []).filterMap fun (id, stmt) => do
+      if stmt.bindings.any (·.1 == binding) then do
+        let ordinal ← localUnit original.name id
+        some ordinal
+      else none
+    if declaring.isEmpty then none else do
+      -- Only modules that import the new public name read it: other modules'
+      -- free names are their own bindings, whatever their spelling.
+      let readers := after.modules.filterMap fun m => do
+        let locals := (m.imports.filter (·.source == original.name)).flatMap fun req =>
+          (req.names.filter (·.1 == publicName)).map (·.2)
+        if locals.isEmpty then none else
+          match m.body.filterMap fun (id, stmt) => do
+              if stmt.free.any locals.contains then do
+                let ordinal ← localUnit m.name id
+                some ordinal
+              else none with
+          | [] => none
+          | units => some (m.name, units)
+      return { module := original.name, publicName, binding, declaring, readers }
 
 private def named (result : Except String α) : Except Refused α :=
   result.mapError fun reason => { reason }
@@ -763,8 +765,11 @@ private def GraphState.settle (state : GraphState) (parts : Array GraphPart) :
         unless order.contains source do
           let locals := (required.filter (·.source == source)).flatMap fun req => req.names.map (·.2)
           let readers := m.body.filterMap fun (id, stmt) => if stmt.free.any locals.contains then some id else none
-          let readerOrdinals := readers.map fun id =>
-            (((GraphUnitId.ofNat id).localOrdinal part.base).map FileUnitOrdinal.toNat).getD id
+          let readerOrdinals ← readers.mapM fun id => do
+            let some ordinal := (GraphUnitId.ofNat id).localOrdinal part.base part.file.nodes.size
+              | throw { reason := s!"{m.name}: graph unit {id} is outside module base {part.base.toNat} and its {part.file.nodes.size} source units",
+                        units := [GraphUnitId.ofNat id] }
+            return ordinal.toNat
           let why := if locals.isEmpty then "a side-effect import of the original module"
             else s!"read by units {readerOrdinals}"
           throw { reason := s!"{m.name}: imports: missing {source} ({why})",

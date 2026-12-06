@@ -240,12 +240,8 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     -- Fingerprint: the frontend checked `source_sha256` against the bytes it parsed.
     -- Census: the export must number units exactly as `ESTreeUnits.nodes` does.
     let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError placement.displayError
-    let rows ← original.body.mapM fun (id, stmt) => do
-      let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) base
-        | throw s!"chunk {chunk}: graph unit {id} precedes module base {base.toNat}"
-      if ordinal.toNat ≥ module.nodes.size then
-        throw s!"chunk {chunk}: graph unit {id} is outside module base {base.toNat} and its {module.nodes.size} source units"
-      return (ordinal, stmt)
+    let rows ← (graphUnitsToFileOrdinals base module.nodes.size original.body).mapError fun why =>
+      s!"chunk {chunk}: {why}"
     let rows := Std.HashMap.ofList rows
     let summaries := module.nodes.mapIdx fun i node =>
       (rows[FileUnitOrdinal.ofNat i]?.map (summarizeUnit [] node)).getD default

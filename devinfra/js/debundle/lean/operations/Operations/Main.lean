@@ -163,10 +163,10 @@ private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : Lis
 private def GraphState.locate (state : GraphState) (id : Nat) : Option (String × Nat) := do
   let unit := GraphUnitId.ofNat id
   let part ← state.parts.toList.find? fun p =>
-    match unit.localOrdinal p.base with
-    | some ordinal => ordinal.toNat < p.file.nodes.size
+    match unit.localOrdinal p.base p.file.nodes.size with
+    | some _ => true
     | none => false
-  let ordinal ← unit.localOrdinal part.base
+  let ordinal ← unit.localOrdinal part.base part.file.nodes.size
   return (part.file.name, ordinal.toNat)
 
 /-- Where the guarantee report goes, and the reference run's wall-clock budget. -/
