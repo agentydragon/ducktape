@@ -286,6 +286,40 @@ theorem sparseArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto)) (
     · exact safe item.1 (List.fst_mem_of_mem_zipIdx hitem) node hnode
     · cases hnode
 
+private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call : Call W)
+    (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))
+    (arrayRoot : A (.obj arrayProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (receiver separator limit : Val)
+    (receiverSafe : SafeVal A receiver) (separatorSafe : SafeVal A separator)
+    (limitSafe : SafeVal A limit) :
+    ReachFrame G r R cells A (SafeVal A) (stringSplit call receiver separator limit) := by
+  cases receiver <;> cases separator <;> simp only [stringSplit] <;>
+    try exact reachFrame_unknown r R cells A _ _
+  case str.str text delimiter =>
+    apply (reachFrame_getProp away call framed.getter objectRoot _ _ separatorSafe).bind
+    intro method methodSafe
+    split
+    · have limitFrame :
+        ReachFrame G r R cells A (fun _ => True) (stringSplitLimit limit : M W Nat) := by
+        cases limit <;> simp only [stringSplitLimit] <;>
+          first
+          | exact reachFrame_pure r R cells A _ trivial
+          | exact reachFrame_unknown r R cells A _ _
+      apply limitFrame.bind
+      intro max _
+      have partsSafe : ∀ v ∈ ((text.split delimiter).take max).map Val.str, SafeVal A v := by
+        intro value mem
+        obtain ⟨part, _, rfl⟩ := List.mem_map.1 mem
+        simp [SafeVal, Val.nodes]
+      exact (reachFrame_alloc _ (sparseArray_nodes arrayRoot [] _ partsSafe) objects).bind fun address found =>
+        reachFrame_pure r R cells A _ (safeVal_obj.2 found)
+    · apply framed method _ _ methodSafe separatorSafe
+      intro value member
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+      rcases member with rfl | rfl
+      · exact receiverSafe
+      · exact limitSafe
+
 theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
@@ -367,6 +401,9 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     exact
       (reachFrame_alloc _ (sparseArray_nodes arrayRoot holes args safe) objects).bind fun a ha =>
         reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  | stringSplit =>
+    exact reachFrame_stringSplit away call hf root arrayRoot objects _ _ _
+      (safe_arg safe 0) (safe_arg safe 1) (safe_arg safe 2)
   | dynamicImport target =>
     apply
       (reachFrame_alloc _ (by

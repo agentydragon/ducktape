@@ -36,6 +36,7 @@ export const WELL_KNOWN_SYMBOLS = [
   "toStringTag",
   "hasInstance",
   "toPrimitive",
+  "split",
   "dispose",
   "asyncDispose",
 ];

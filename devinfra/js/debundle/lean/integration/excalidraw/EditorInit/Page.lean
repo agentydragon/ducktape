@@ -32,6 +32,7 @@ def pageBinding : String → Option String
 def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option HostValue := do
     match r with
     | .importMeta "env" => return .undef
+    | .property "Symbol" "split" => return .identity "Symbol.split"
     | .property "intrinsic.Symbol" "for" => return .identity "intrinsic.Symbol.for"
     | .property "Math" "PI" => return .number 0x400921fb54442d18
     | .property "document" "getElementById" => return .identity "Document.prototype.getElementById"
@@ -244,6 +245,11 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
     | .host "intrinsic.Object.assign" _ (dst@(.handle _) :: sources) false => copySources dst s sources
+    -- The deployment checks String.prototype has no own Symbol.split before entry.
+    -- The evaluator stops on writes it cannot model to the opaque String.prototype.
+    | .host "String.prototype.split" receiver args false =>
+      (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)],
+        {s with pending := .forward :: s.pending})
     | .host "Function.prototype.apply" fn [recv, list] false =>
       match list with
       | .prim .null | .prim .undef => (.call fn recv [], {s with pending := .forward :: s.pending})

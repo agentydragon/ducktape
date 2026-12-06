@@ -60,6 +60,41 @@ function assertNormalObservations({ modeled, native }, types) {
   assert.deepEqual(modeled.registrations, native);
 }
 
+const split = run(
+  "string-split",
+  `
+  const path = ".labels.selection.".split(".");
+  const pieces = "😀x😀".split("😀");
+  const units = "😀".split("");
+  const capped = "a.b".split(".", 4294967297);
+  if (path.length === 4 && path[0] === "" && path[1] === "labels" &&
+      path[2] === "selection" && path[3] === "" &&
+      pieces.length === 3 && pieces[0] === "" && pieces[1] === "x" && pieces[2] === "" &&
+      units.length === 2 && units[0] === "\\uD83D" && units[1] === "\\uDE00" &&
+      capped.length === 1 && capped[0] === "a" &&
+      "".split("").length === 0 && "".split(".")[0] === "") {
+    window.addEventListener("string split pieces", () => {});
+  }
+  Object.prototype[Symbol.split] = function (value, limit) {
+    if (this === "." && value === "a.b" && limit === 0) return "inherited hook";
+    throw "incorrect hook arguments";
+  };
+  const hooked = "a.b".split(".", 0);
+  delete Object.prototype[Symbol.split];
+  if (hooked === "inherited hook" && "a.b".split(".")[1] === "b") {
+    window.addEventListener(hooked, () => {});
+  }
+  Object.prototype[Symbol.split] = 42;
+  try { "a.b".split("."); } catch { window.addEventListener("noncallable hook throws", () => {}); }
+  delete Object.prototype[Symbol.split];
+`
+);
+assertNormalObservations(split, ["string split pieces", "inherited hook", "noncallable hook throws"]);
+
+const { modeled: unsupportedSplit } = runModel("split-number-separator", `const parts = "a0b".split(0);`);
+assert.equal(unsupportedSplit.end, "unknown", JSON.stringify(unsupportedSplit));
+assert.match(unsupportedSplit.reason, /requires primitive string receiver and separator/);
+
 const control = run(
   "module-try",
   `
