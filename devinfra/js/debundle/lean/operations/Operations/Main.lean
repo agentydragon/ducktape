@@ -156,12 +156,18 @@ private def guaranteeReport (run : ReferenceRun) (locate : Nat → Option (Strin
 /-- Linked unit ids: a move's units are ordinals of the original file of its source module. -/
 private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : List Nat :=
   match state.parts.toList.find? (·.modules.any (·.name == move.source)) with
-  | some part => move.units.map (part.base + ·)
+  | some part => move.units.map fun unit =>
+      (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat
   | none => []
 
-private def GraphState.locate (state : GraphState) (id : Nat) : Option (String × Nat) :=
-  (state.parts.toList.find? fun p => p.base ≤ id && id < p.base + p.file.nodes.size).map
-    fun p => (p.file.name, id - p.base)
+private def GraphState.locate (state : GraphState) (id : Nat) : Option (String × Nat) := do
+  let unit := GraphUnitId.ofNat id
+  let part ← state.parts.toList.find? fun p =>
+    match unit.localOrdinal p.base with
+    | some ordinal => ordinal.toNat < p.file.nodes.size
+    | none => false
+  let ordinal ← unit.localOrdinal part.base
+  return (part.file.name, ordinal.toNat)
 
 /-- Where the guarantee report goes, and the reference run's wall-clock budget. -/
 private structure ReportSink where

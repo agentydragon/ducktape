@@ -15,6 +15,41 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
 
+/-- A source-unit ordinal within one graph module. Move requests and CoreJS
+still use `Nat` at their public boundaries; the graph planner keeps file-local
+ordinals distinct from graph-wide identities while translating between them. -/
+structure FileUnitOrdinal where
+  value : Nat
+  deriving Repr, BEq, Hashable, Inhabited
+
+def FileUnitOrdinal.ofNat (value : Nat) : FileUnitOrdinal := ⟨value⟩
+
+def FileUnitOrdinal.toNat (ordinal : FileUnitOrdinal) : Nat := ordinal.value
+
+instance (value : Nat) : OfNat FileUnitOrdinal value where
+  ofNat := ⟨value⟩
+
+/-- A source-unit identity in the flattened graph passed to CoreJS. -/
+structure GraphUnitId where
+  value : Nat
+  deriving Repr, BEq, Hashable, Inhabited
+
+def GraphUnitId.ofNat (value : Nat) : GraphUnitId := ⟨value⟩
+
+def GraphUnitId.toNat (unit : GraphUnitId) : Nat := unit.value
+
+/-- The graph-wide identity of a module-local source-unit ordinal. -/
+def GraphUnitId.forOrdinal (base : GraphUnitId) (ordinal : FileUnitOrdinal) : GraphUnitId :=
+  ⟨base.value + ordinal.value⟩
+
+/-- The ordinal of `unit` within the module beginning at `base`, if it belongs
+to that module's suffix of the graph identity space. -/
+def GraphUnitId.localOrdinal (unit base : GraphUnitId) : Option FileUnitOrdinal :=
+  if base.value ≤ unit.value then some ⟨unit.value - base.value⟩ else none
+
+def GraphUnitId.advance (unit : GraphUnitId) (count : Nat) : GraphUnitId :=
+  ⟨unit.value + count⟩
+
 /-- One entry of an operation log. A batch applies its moves, in order, as one
 checked transition: only the layout after its last move is checked. Its
 `imports` declare the import lists of modules that exist before it
@@ -47,16 +82,16 @@ structure BackEdge where
   /-- The binding's source spelling. -/
   binding : String
   /-- The leftover units of `module` that declare `binding`. -/
-  declaring : List Nat
+  declaring : List FileUnitOrdinal
   /-- Each module that reads `binding`, with its reading units. -/
-  readers : List (String × List Nat)
+  readers : List (String × List FileUnitOrdinal)
 
 def BackEdge.toJson (edge : BackEdge) : Lean.Json :=
   Lean.Json.mkObj [
     ("module", .str edge.module), ("publicName", .str edge.publicName), ("binding", .str edge.binding),
-    ("declaringUnits", Lean.toJson edge.declaring),
+    ("declaringUnits", Lean.toJson (edge.declaring.map FileUnitOrdinal.toNat)),
     ("readers", .arr (edge.readers.map fun (m, units) =>
-      Lean.Json.mkObj [("module", .str m), ("units", Lean.toJson units)]).toArray)]
+      Lean.Json.mkObj [("module", .str m), ("units", Lean.toJson (units.map FileUnitOrdinal.toNat))]).toArray)]
 
 /-- Where an owner of a unit left in its chunk stands when a check finds a
 back edge to it. -/
@@ -95,12 +130,12 @@ structure ChunkOwner where
 structure DependencyRow where
   readerModule : String
   readerOwner : Option ChunkOwner := none
-  readerUnits : List Nat
+  readerUnits : List FileUnitOrdinal
   binding : String
   readable : Option String := none
   chunk : String
   module : String
-  declaringUnit : Nat
+  declaringUnit : FileUnitOrdinal
   standing : Standing
   deriving Repr, BEq
 
@@ -109,10 +144,10 @@ def DependencyRow.toJson (row : DependencyRow) : Lean.Json :=
     [("readerModule", .str row.readerModule)] ++
     (row.readerOwner.map fun owner =>
       [("readerChunk", .str owner.chunk), ("readerOwner", .str owner.owner)]).getD [] ++
-    [("readerUnits", Lean.toJson row.readerUnits), ("binding", .str row.binding)] ++
+    [("readerUnits", Lean.toJson (row.readerUnits.map FileUnitOrdinal.toNat)), ("binding", .str row.binding)] ++
     (row.readable.map fun readable => [("readable", .str readable)]).getD [] ++
     [("chunk", .str row.chunk), ("module", .str row.module),
-     ("declaringUnit", Lean.toJson row.declaringUnit), ("status", .str row.standing.status)] ++
+     ("declaringUnit", Lean.toJson row.declaringUnit.toNat), ("status", .str row.standing.status)] ++
     (match row.standing with
       | .unclaimed => []
       | .excluded owner | .refused owner _ | .owned owner => [("owner", .str owner)]) ++
@@ -273,14 +308,27 @@ private def checkGraph (program : Program) : Except String Unit := do
     for req in m.imports do
       unless names.contains req.source do throw s!"{m.name}: missing static provider {req.source}"
 
+/-- Re-index CoreJS's flattened IDs into the file-local source-unit ordinal
+space. Reject an identity outside this file instead of allowing Nat subtraction
+to silently turn it into a plausible local index. -/
+private def localRows (base : GraphUnitId) (unitCount : Nat)
+    (body : List (Nat × CoreJS.Stmt)) : Except String (Std.HashMap FileUnitOrdinal CoreJS.Stmt) := do
+  let rows ← body.mapM fun (id, stmt) => do
+    let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) base
+      | throw s!"graph unit {id} precedes module base {base.toNat}"
+    if ordinal.toNat ≥ unitCount then
+      throw s!"graph unit {id} is outside module base {base.toNat} and its {unitCount} source units"
+    return (ordinal, stmt)
+  return Std.HashMap.ofList rows
+
 /-- The planner's row for each node of `file`, inside the original lexical
 scope of `original`, whose unit IDs start at `base`. -/
-private def summarizeNodes (file : GraphModule) (base : Nat) (original : CoreJS.Module) :
+private def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.Module) :
     Except String (Array EsmSplit.Stmt) := do
-  let rows := Std.HashMap.ofList (original.body.map fun (id, stmt) => (id - base, stmt))
+  let rows ← localRows base file.nodes.size original.body
   let mut summaries : Array EsmSplit.Stmt := #[]
   for (node, i) in file.nodes.zipIdx do
-    let summary ← match rows[i]? with
+    let summary ← match rows[FileUnitOrdinal.ofNat i]? with
       | some stmt => pure (summarizeUnit [] node stmt)
       | none => do
         unless node.item matches .import_ _ | .exportNamed { declaration := none, .. } do
@@ -293,7 +341,7 @@ private def summarizeNodes (file : GraphModule) (base : Nat) (original : CoreJS.
 owners of its executable rows. Each worker has exactly one source file. -/
 structure GraphPart where
   file : GraphModule
-  base : Nat
+  base : GraphUnitId
   original : CoreJS.Module
   modules : List CoreJS.Module
   /-- `summarizeNodes`, shared by every move out of this part. -/
@@ -318,10 +366,9 @@ list is checked exactly. -/
 private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
     (priority : String → List String) (retain : String → Bool) (exact : Option MoveOperation) :
     Except String (List CoreJS.Module) := do
-  let localRows (m : CoreJS.Module) := m.body.map fun (id, stmt) => (id - part.base, stmt)
   -- The extra planner row keeps the public interface in the original module,
   -- even for moved inline exports.
-  let rows := Std.HashMap.ofList (localRows part.original)
+  let rows ← localRows part.base part.file.nodes.size part.original.body
   let summaries ← part.summaries.get
   let interface := summaries.size
   let publicRow : EsmSplit.Stmt := {
@@ -336,7 +383,8 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
   let modules ← plan.mods.mapM fun planned => do
     -- `moduleOfIndexed (localRows part.original)`, looking rows up by ID.
     let m := { moduleOfIndexed [] bundle plan planned with
-      body := planned.stmts.filterMap fun id => rows[id]?.map (id, ·) }
+      body := planned.stmts.filterMap fun id =>
+        rows[FileUnitOrdinal.ofNat id]?.map fun stmt => (id, stmt) }
     -- A worker borrows only the original import bindings its body uses,
     -- directly from their providers (including default and aliased imports).
     -- Only workers need the names their bodies use: the original module, which
@@ -366,22 +414,32 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
     for (id, _) in m.body do
       if let some name := (rowsOf.getD id default).assigns.find? imported.contains then
         throw s!"unit {id} would introduce an assignment to imported binding {name}"
-    return { m with imports, body := m.body.map fun (i, stmt) => (part.base + i, stmt) }
+    return { m with imports, body := m.body.map fun (i, stmt) =>
+      ((GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat i)).toNat, stmt) }
   -- Keep every other unit that uses `import()` or `import.meta` at its original module path.
   for m in modules do
     if m.name != part.file.name then
       for (id, stmt) in m.body do
-        if part.file.nodes[id - part.base]?.any fun node =>
+        let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) part.base
+          | throw s!"graph unit {id} precedes module base {part.base.toNat}"
+        if part.file.nodes[ordinal.toNat]?.any fun node =>
             let n := ESTree.Node.ofModuleItem node.item
             ModuleLocation.dependent part.absent n &&
               !(ModuleLocation.relocatable part.absent part.file.name n && !stmt matches .opaque ..) then
-          throw s!"unit {id - part.base} uses import() or import.meta and must stay in {part.file.name}"
+          throw s!"unit {ordinal.toNat} uses import() or import.meta and must stay in {part.file.name}"
   return modules
 
 /-- The part's modules with local unit IDs, as the planner sees them. -/
-private def GraphPart.current (part : GraphPart) : Program :=
-  ⟨part.file.name, part.modules.map fun m =>
-    { m with body := m.body.map fun (id, stmt) => (id - part.base, stmt) }⟩
+private def GraphPart.current (part : GraphPart) : Except String Program := do
+  let modules ← part.modules.mapM fun m => do
+    let body ← m.body.mapM fun (id, stmt) => do
+      let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) part.base
+        | throw s!"graph unit {id} precedes module base {part.base.toNat}"
+      if ordinal.toNat ≥ part.file.nodes.size then
+        throw s!"graph unit {id} is outside module base {part.base.toNat} and its {part.file.nodes.size} source units"
+      return (ordinal.toNat, stmt)
+    return { m with body }
+  return ⟨part.file.name, modules⟩
 
 /-- With `retainRequests`, a module keeps every module it requested before the
 move, as a side-effect import where it no longer uses a binding. Its last named
@@ -389,7 +447,7 @@ use may have moved into a later worker, which would otherwise load that module
 after the modules this one still requests directly. -/
 private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainRequests : Bool) :
     Except String GraphPart := do
-  let current := part.current
+  let current ← part.current
   request.checkSelection current part.file.name (some part.file.nodes) part.absent
   let modules ← part.build (placement current request)
     (fun name => (part.declared[name]?).getD (request.importPriority current name))
@@ -409,13 +467,14 @@ modules. Each request's selection was checked against the layout it would
 see (`GraphState.planDeclared?`). -/
 private def GraphPart.moveAll (part : GraphPart) (requests : List MoveOperation) :
     Except String GraphPart := do
-  let current := part.current
-  let moved : Std.HashSet Nat := requests.foldl (fun s r => s.insertMany r.units) {}
+  let current ← part.current
+  let moved : Std.HashSet FileUnitOrdinal := requests.foldl (fun s r =>
+    s.insertMany (r.units.map FileUnitOrdinal.ofNat)) {}
   let spec : EsmSplit.Spec :=
     { entry := current.entry
       modules := (current.modules.map fun m =>
         (m.name, m.body.filterMap fun (id, _) =>
-          if m.name == part.file.name && moved.contains id then none
+          if m.name == part.file.name && moved.contains (FileUnitOrdinal.ofNat id) then none
           else some (Selector.stmt id))) ++
         requests.map fun r => (r.target, r.units.map .stmt) }
   let declared := requests.foldl (fun d r => d.insert r.target r.importOrder.order) part.declared
@@ -427,7 +486,8 @@ graph-wide identity space. Decoding a module as soon as it is read lets an
 unsupported unit refuse before the rest of the graph is parsed. -/
 structure GraphInput where
   files : Array (GraphModule × CoreJS.Module × List LinkedInput.TemplateSite) := #[]
-  size : Nat := 0
+  /-- Next graph-wide identity available when another file is decoded. -/
+  nextUnit : GraphUnitId := GraphUnitId.ofNat 0
   /-- Names of the files that are opaque stand-ins. -/
   standIns : List String := []
   /-- `import()` and `import.meta` uses of the stand-ins, which have no units to scan. -/
@@ -437,16 +497,18 @@ structure GraphInput where
   absentKeys : List String := []
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
-  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.size input.absentKeys).mapError
+  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat input.absentKeys).mapError
     fun why => s!"{file.name}: {why}"
-  return { input with files := input.files.push (file, original, sites), size := input.size + file.nodes.size }
+  return { input with
+    files := input.files.push (file, original, sites),
+    nextUnit := input.nextUnit.advance file.nodes.size }
 
 /-- Add an opaque unit built from the frontend summary. Its graph-wide identity
 is held by a placeholder node. -/
 def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTree.StandInSummary.Summary) :
     Except String (GraphInput × List String) := (do
   let source := summary.sourceText
-  let original ← StandIn.ofSummary name summary input.size
+  let original ← StandIn.ofSummary name summary input.nextUnit.toNat
   let mut deps := #[]
   for req in original.imports do
     validateModulePaths [req.source]
@@ -464,7 +526,8 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
       ast := { body := #[], sourceType := .module, sourceText := source } }
   let next : GraphInput :=
     { input with
-      files := input.files.push (file, original, []), size := input.size + 1
+      files := input.files.push (file, original, []),
+      nextUnit := input.nextUnit.advance 1,
       standIns := input.standIns ++ [name], standInUses := uses }
   return (next, deps.toList)).mapError
   fun why => s!"{name}: {why}"
@@ -532,7 +595,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   for (file, original, sites) in input.files do
     templates := templates ++ sites.toArray
     let part : GraphPart :=
-      { file, base := nodes.size, original, modules := [original]
+      { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
         standIn := input.standIns.contains file.name
         absent := ModuleLocation.absentImportMetaKeys input.absentKeys file.nodes }
     parts := parts.push part
@@ -563,13 +626,14 @@ def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts)
   let some current := part.modules.find? (·.name == op.module) |
     refuse s!"the rename module `{op.module}` does not name a current module"
   let identity ← op.check (facts part.file) part.renames
-    (fun unit => current.body.any (·.1 == part.base + unit)) (opaqueMeans part.modules)
+    (fun unit => current.body.any (·.1 ==
+      (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat)) (opaqueMeans part.modules)
   return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
 
 /-- A layout refusal. `units` are graph-wide (`exportUnits`). -/
 private structure Refused where
   reason : String
-  units : List Nat := []
+  units : List GraphUnitId := []
   backEdges : List BackEdge := []
   scheduleFailure : Option ScheduleFailure := none
 
@@ -579,7 +643,7 @@ private def Refused.toRefusal (refused : Refused) (kind : RefusalKind) : Refusal
 /-- The units an export mismatch of `original` implicates: those declaring a
 public binding whose cell differs, and, for a public name only `after` has
 (a binding left behind for a worker to import), the units elsewhere that read it. -/
-private def exportUnits (original : CoreJS.Module) (after : Program) (a b : EntryExports.Bindings) : List Nat :=
+private def exportUnits (original : CoreJS.Module) (after : Program) (a b : EntryExports.Bindings) : List GraphUnitId :=
   let differs := (a.filter fun (name, cell) => b.lookup name != some cell).map (·.1)
   let extra := (b.filter fun (name, _) => (a.lookup name).isNone).map (·.1)
   let locals := original.exports.filterMap fun (pub, loc) => if differs.contains pub then some loc else none
@@ -588,16 +652,17 @@ private def exportUnits (original : CoreJS.Module) (after : Program) (a b : Entr
   let readers := after.modules.flatMap fun m =>
     if m.name == original.name then [] else
       m.body.filterMap fun (id, stmt) => if stmt.free.any glue.contains then some id else none
-  readers ++ original.body.filterMap fun (id, stmt) =>
-    if stmt.bindings.any (locals.contains ·.1) then some id else none
+  (readers ++ original.body.filterMap fun (id, stmt) =>
+    if stmt.bindings.any (locals.contains ·.1) then some id else none).map GraphUnitId.ofNat
 
 /-- The back edges behind the public names only `b` has. -/
 private def backEdges (parts : Array GraphPart) (original : CoreJS.Module) (after : Program)
     (a b : EntryExports.Bindings) : List BackEdge :=
-  let localUnit (module : String) (id : Nat) : Nat :=
+  let localUnit (module : String) (id : Nat) : FileUnitOrdinal :=
     match parts.find? (·.modules.any (·.name == module)) with
-    | some part => id - part.base
-    | none => id
+    | some part =>
+      ((GraphUnitId.ofNat id).localOrdinal part.base).getD (FileUnitOrdinal.ofNat id)
+    | none => FileUnitOrdinal.ofNat id
   let kept := after.find original.name
   let exported := (kept.map (·.exports)).getD []
   (b.filter fun (name, _) => (a.lookup name).isNone).filterMap fun (publicName, _) => do
@@ -639,7 +704,8 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
   let ⟨strength, ⟨_, holds⟩⟩ ← (checkLinkedMoveNaming state.promises pair (allowInitializerSwap := true)
       (incoming := shared.incoming)).mapError
     fun (refused : MoveRefusal) =>
-      ({ reason := refused.reason, units := refused.units, backEdges := edges (), scheduleFailure := refused.scheduleFailure } : Refused)
+      ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),
+         scheduleFailure := refused.scheduleFailure } : Refused)
   for original in state.before.modules do
     let a ← named (EntryExports.resolve original.name pair.before.linked)
     let b ← named (EntryExports.resolve original.name pair.after.linked)
@@ -651,7 +717,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
 /-- Apply `request` to `parts` without checking the layout. Also returns the
 graph-wide units it selects. `existing` is as for `GraphState.apply`. -/
 private def GraphState.plan (state : GraphState) (parts : Array GraphPart) (existing : List String)
-    (request : MoveOperation) (retainRequests : Bool) : Except String (Array GraphPart × List Nat) := do
+    (request : MoveOperation) (retainRequests : Bool) : Except String (Array GraphPart × List GraphUnitId) := do
   validateModulePaths [request.target]
   unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
   unless ((state.together parts).find request.target).isNone do
@@ -663,7 +729,8 @@ private def GraphState.plan (state : GraphState) (parts : Array GraphPart) (exis
   if part.standIn then
     throw s!"the operation source `{request.source}` was read as an opaque stand-in"
   let moved ← (part.move request retainRequests).mapError fun why => s!"{part.file.name}: {why}"
-  return (parts.set! index moved, request.units.map (part.base + ·))
+  return (parts.set! index moved, request.units.map fun unit =>
+    GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit))
 
 /-- Declare the import lists of modules that exist before a batch, replacing earlier declarations. -/
 private def declare (parts : Array GraphPart) (imports : List (String × List String)) :
@@ -696,9 +763,12 @@ private def GraphState.settle (state : GraphState) (parts : Array GraphPart) :
         unless order.contains source do
           let locals := (required.filter (·.source == source)).flatMap fun req => req.names.map (·.2)
           let readers := m.body.filterMap fun (id, stmt) => if stmt.free.any locals.contains then some id else none
+          let readerOrdinals := readers.map fun id =>
+            (((GraphUnitId.ofNat id).localOrdinal part.base).map FileUnitOrdinal.toNat).getD id
           let why := if locals.isEmpty then "a side-effect import of the original module"
-            else s!"read by units {readers.map (· - part.base)}"
-          throw { reason := s!"{m.name}: imports: missing {source} ({why})", units := readers }
+            else s!"read by units {readerOrdinals}"
+          throw { reason := s!"{m.name}: imports: missing {source} ({why})",
+                  units := readers.map GraphUnitId.ofNat }
       for entry in order do
         unless names.contains entry do
           throw { reason := s!"{m.name}: imports: {entry} is not moved" }
@@ -716,10 +786,10 @@ qualify or any check fails; `planAll` then plans move by move, which also
 names a refusal's move. -/
 private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPart)
     (existing : List String) (moves : List MoveOperation) :
-    Option (Array GraphPart × List (List Nat)) := do
+    Option (Array GraphPart × List (List GraphUnitId)) := do
   let mut taken : Std.HashSet String := Std.HashSet.ofList
     ((state.together parts).modules.map (·.name))
-  let mut moved : Std.HashSet (Nat × Nat) := {}
+  let mut moved : Std.HashSet (Nat × FileUnitOrdinal) := {}
   let mut byPart : Std.HashMap Nat (Array MoveOperation) := {}
   let mut selected := #[]
   for request in moves do
@@ -733,13 +803,17 @@ private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPa
     guard (part.modules.all fun m => part.declared.contains m.name)
     -- The original layout shows every unit-local condition; a unit an earlier
     -- move of the batch took is no longer in the original module.
-    guard (request.checkSelection part.current part.file.name (some part.file.nodes)
+    let current ← part.current.toOption
+    guard (request.checkSelection current part.file.name (some part.file.nodes)
       part.absent).toBool
-    guard (request.units.all fun unit => !moved.contains (index, unit))
-    moved := request.units.foldl (fun s unit => s.insert (index, unit)) moved
+    guard (request.units.all fun unit =>
+      !moved.contains (index, FileUnitOrdinal.ofNat unit))
+    moved := request.units.foldl (fun s unit =>
+      s.insert (index, FileUnitOrdinal.ofNat unit)) moved
     taken := taken.insert request.target
     byPart := byPart.insert index ((byPart.getD index #[]).push request)
-    selected := selected.push (request.units.map (part.base + ·))
+    selected := selected.push (request.units.map fun unit =>
+      GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit))
   let mut parts := parts
   for (index, requests) in byPart.toList do
     let part ← parts[index]?
@@ -750,7 +824,7 @@ private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPa
 refusal names the position (from 1) of its move. -/
 private def GraphState.planAll (state : GraphState) (parts : Array GraphPart) (existing : List String)
     (moves : List MoveOperation) (retainRequests : Bool) :
-    Except (Nat × String) (Array GraphPart × List (List Nat)) := do
+    Except (Nat × String) (Array GraphPart × List (List GraphUnitId)) := do
   if let some planned := state.planDeclared? parts existing moves then
     return planned
   let mut parts := parts
@@ -768,10 +842,10 @@ plain one is refused and evaluates modules in another order. -/
 private def GraphState.batch (state : GraphState) (existing : List String) (moves : List MoveOperation)
     (imports : List (String × List String)) : Except Refusal GraphState := do
   let declared ← (declare state.parts imports).mapError Refusal.ofReason
-  let implicate (selected : List (List Nat)) (kind : RefusalKind) (refused : Refused) : Refusal :=
+  let implicate (selected : List (List GraphUnitId)) (kind : RefusalKind) (refused : Refused) : Refusal :=
     let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
     { refused.toRefusal kind with implicated := if implicated.isEmpty then none else some implicated }
-  let attempt (retainRequests : Bool) : Except Refusal (Array GraphPart × List (List Nat)) := do
+  let attempt (retainRequests : Bool) : Except Refusal (Array GraphPart × List (List GraphUnitId)) := do
     let (parts, selected) ← (state.planAll declared existing moves retainRequests).mapError
       fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k], planned := true } : Refusal)
     return (← (state.settle parts).mapError (implicate selected .importList), selected)
@@ -806,7 +880,7 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       -- Keep earlier requests when that gives a different module order.
       let order (retainRequests : Bool) : Option (List String) :=
         (state.plan state.parts existing request retainRequests).toOption.map
-          fun (planned : Array GraphPart × List Nat) => (state.together planned.1).evalOrder
+          fun (planned : Array GraphPart × List GraphUnitId) => (state.together planned.1).evalOrder
       if order false == order true then throw refusal
       else (attempt true).mapError fun _ => refusal
 
