@@ -33,7 +33,7 @@ const traversal = Array.from(
     observed.push(values.add(-0).add(NaN).add("second").add(0).add(NaN) === values);
     observed.push(values.forEach(function(item, duplicate, owner) {
       if (this !== receiver || owner !== values || !Object.is(item, duplicate)) throw Error("callback call");
-      if (item === "first") owner.add("during first").add(undefined);
+      if (item === "first") owner.add("during first").add();
       if (item === "second") owner.add("during second").add("during first");
       observed.push(Object.is(item, -0) ? "-0" : item);
     }, receiver));

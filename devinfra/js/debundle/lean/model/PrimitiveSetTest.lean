@@ -56,6 +56,8 @@ private def traversalWorld : World where
   step := fun _ _ _ s => (.unknown "unexpected primitive host call", s)
   talk := fun
     | .host "Set.prototype.forEach" receiver args false, s => setStep s (SetMethods.start receiver args)
+    | .host "Set.prototype.add" (.handle _) [.handle _] false, s =>
+      (.unknown "the world received an object-valued Set.add key", s)
     | .host name _ _ false, s => (.unknown s!"host function {name} is called", s)
     | result, pending :: rest => setStep rest (SetMethods.resume pending result)
     | _, [] => (.unknown "unexpected host result", [])
@@ -86,7 +88,7 @@ private def checkTraversal : IO Unit := do
       (check (.binary .strictEq duplicate item) "wrong duplicate argument")
       (check (.binary .strictNe duplicate duplicate) "expected duplicate NaN"),
     .ite (.binary .strictEq item (.str "first"))
-      (.expr (add (add owner (.str "during first")) .undef)) (.block []),
+      (.expr (.callMethod (add owner (.str "during first")) (.str "add") [])) (.block []),
     .ite (.binary .strictEq item (.str "second"))
       (.expr (add (add owner (.str "during second")) (.str "during first"))) (.block []),
     log item])
@@ -116,7 +118,7 @@ private def checkTraversalBoundaries : IO Unit := do
     | _ => throw (IO.userError "Set.forEach accepted an incompatible receiver or callback")
   let deleting := Expr.func (.mk (.fixed "remove") .normal false ["item", "duplicate", "set"]
     [.expr (.callMethod (.var "set") (.str "delete") [.var "item"])])
-  let unsupported := [(add empty (.obj []), UnknownReason.model "Set.add requires a represented primitive key"),
+  let unsupported := [(add empty (.obj []), UnknownReason.world "the world received an object-valued Set.add key"),
     (forEach (setExpr [.arr [.num 1]]) [deleting], .world "host function Set.prototype.delete is called"),
     (forEach empty [.host "opaque callback"], .world "Set.forEach requires a modeled callback")]
   for (expr, expected) in unsupported do

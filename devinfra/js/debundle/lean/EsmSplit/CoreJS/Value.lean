@@ -1241,7 +1241,8 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
     name == "intrinsic.Array" ||
     (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
     name == "intrinsic.RegExp" ||
-    (["Set.prototype.add", "Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
+    (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
+    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.get"].contains name &&
       !(this matches .host _)) ||
     (worldArgs name this args).isSome
 
