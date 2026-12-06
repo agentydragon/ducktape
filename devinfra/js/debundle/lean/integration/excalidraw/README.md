@@ -294,21 +294,7 @@ supports one declaration source chunk.
 
 ### Browser deployment replay
 
-The certified Excalidraw browser target is retired. Its historical
-[ownership subset](../../../excalidraw/deployment_smoke_subset.json),
-[deployment notes](joint.md), and pinned inputs remain available for investigation.
-Past structural certificates and browser replays describe those specific runs;
-they are not evidence that the current production constructor can certify the
-placement under strict observations.
-
-Restore a certified browser test when the production source/spec constructor
-emits a small, pinned real Excalidraw placement under the stated strict
-observation contract, the emitted files pass an independent disk recheck, and
-Chromium exercises an observable result from those files. The test must use the
-actual production output and report that contract.
-
-The browser suite checks the original editor, bare dynamic imports, and native
-`import.meta` behavior.
+The stock `//devinfra/js/debundle/lean:operations` binary takes the pinned JS, authored YAML and deployment promises. It emits ordinary JavaScript. The integration package supplies fixtures and checks the result. The [older deployment replay](joint.md) used a [selected ownership subset](../../../excalidraw/deployment_smoke_subset.json).
 
 `excalidraw_operations_split_browser_smoke` runs the full-spec Operations CLI
 on this pinned bundle, overlays the CLI's changed `main.js`, editor chunk and
