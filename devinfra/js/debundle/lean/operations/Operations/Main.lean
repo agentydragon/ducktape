@@ -424,17 +424,15 @@ operations and `report` the operation numbers and refusals. With
 `renameMembers`, the members of the accepted moves are renamed after the last
 move (`Resolved.renames`), batch or not. -/
 private def runResolved (promises : List CoreJS.HostPromise) (path out work : System.FilePath)
-    (chunks : List (String × Json)) (chunkModules : List (String × String)) (options : ResolvedArgs)
+    (chunks : List (String × Resolved.Placement)) (chunkModules : List (String × String)) (options : ResolvedArgs)
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) :
     IO CoreJS.Program := do
   let excluded := options.excluded.toList
-  let chunks ← IO.ofExcept (chunks.mapM fun (file, placement) => do
-    return (← placement.getObjValAs? String "chunk_id", file, placement))
-  let digests ← IO.ofExcept (chunks.mapM fun (_, file, placement) => do
-    return (file, ← placement.getObjValAs? String "source_sha256"))
+  let chunks := chunks.map fun (file, placement) => (placement.ownership.chunk, file, placement)
+  let digests := chunks.map fun (_, file, placement) => (file, placement.sourceSha256)
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let input := work / "input.mjs"
   let text ← IO.FS.readFile path
@@ -674,7 +672,7 @@ def main (args : List String) : IO UInt32 := do
       let mut chunks := #[]
       for file in options.placements do
         for placement in (← IO.ofExcept (Resolved.exports (← readJson file))) do
-          let id ← IO.ofExcept (placement.getObjValAs? String "chunk_id")
+          let id := placement.ownership.chunk
           let some module := bound[id]? | throw (IO.userError s!"{file}: chunk {id} has no --chunk binding")
           if chunks.any (·.1 == module) then throw (IO.userError s!"chunk {id} is resolved twice")
           chunks := chunks.push (module, placement)
