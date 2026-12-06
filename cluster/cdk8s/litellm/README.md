@@ -4,6 +4,7 @@ Generators for the LiteLLM proxy in the `litellm` namespace: the proxy config an
 route roster, the Deployment, database, secrets and key provisioning.
 
 - [Langfuse tracing](docs/langfuse_tracing.md): how requests are traced into Langfuse, and what that costs in storage.
+- [TODO](TODO.md): open LiteLLM provisioning and rotation work.
 
 ## TabbyAPI reasoning replay
 
