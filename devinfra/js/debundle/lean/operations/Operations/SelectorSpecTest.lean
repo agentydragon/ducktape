@@ -89,6 +89,20 @@ private def testConfig : IO Unit := do
     "module_roots chunk mapping was not read in authoring order"
   check (config.importOrder == #[("static/app", #["modules/runtime", "modules/helpers"])])
     "authored import_order was not read in order"
+  let generatedConfig ← IO.ofExcept <| parseAuthoringConfig <| String.intercalate "\n" [
+    "main_chunk_id: main",
+    "inputs: { root: extracted, js_list_path: extracted/js-files.txt }",
+    "unassigned_mode: { main: { kind: inline_in_entry } }",
+    "import_order:",
+    "  editor:",
+    "  - packages/excalidraw/colors",
+    "  - packages/math/vector",
+    "  main:",
+    "  - vendor/jotai/esm/vanilla"]
+  check (generatedConfig.importOrder == #[
+    ("editor", #["packages/excalidraw/colors", "packages/math/vector"]),
+    ("main", #["vendor/jotai/esm/vanilla"])])
+    "indentless import_order sequences from the generated config were not read"
   check (config.inputs != .mapping #[] && config.unassignedMode != .mapping #[])
     "inputs and unassigned mode were not retained"
   let host ← IO.ofExcept (Yaml.find (.mapping config.metadata) "host_behavior")

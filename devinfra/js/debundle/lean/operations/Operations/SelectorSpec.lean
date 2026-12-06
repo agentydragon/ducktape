@@ -35,6 +35,10 @@ private def countIndent (line : String) : Nat :=
 private def dropChars (value : String) (count : Nat) : String :=
   String.ofList (value.toList.drop count)
 
+private def isSequenceEntry (line : String) (indent : Nat) : Bool :=
+  let body := dropChars line indent
+  body == "-" || body.startsWith "- " || body.startsWith "-\t"
+
 private def stripCarriageReturn (value : String) : String :=
   match value.toList.reverse with
   | '\r' :: rest => String.ofList rest.reverse
@@ -371,9 +375,15 @@ where
         else parsePlainContinuation lines afterLine parentIndent raw
       else
         let nested := skipIgnorable lines afterLine
-        if nested < lines.size && countIndent lines[nested]! > parentIndent then
-          let indent := countIndent lines[nested]!
-          parseBlock lines nested indent
+        if nested < lines.size then
+          let nestedIndent := countIndent lines[nested]!
+          if nestedIndent > parentIndent then
+            parseBlock lines nested nestedIndent
+          else if nestedIndent == parentIndent && isSequenceEntry lines[nested]! parentIndent then
+            /- YAML permits an indentless sequence as a mapping value. The
+               generated Excalidraw config emits `import_order` this way. -/
+            parseBlock lines nested parentIndent
+          else pure (.scalar "", nested)
         else pure (.scalar "", nested)
 
   parseBlockScalar (lines : Array String) (start parentIndent : Nat) (style chomp : Char)
