@@ -6,8 +6,8 @@
 # missing Gmail modules in #2669 at PR time, before release.yml
 # publishes a broken artifact and sync-pins.yml rotates the pin onto it.
 #
-# nix-attic-push.yml still does the full-fleet build against pinned artifacts on
-# push to devel/main; this workflow is the fast per-PR gate.
+# Also build the public bootstrap closures against pinned artifacts before merge;
+# nix-attic-push.yml publishes those and the full fleet after pushes.
 #
 # Source of truth for pin → Bazel target + asset filename: devinfra/ci/artifact_targets.json,
 # which release.yml also reads for its rows.
@@ -159,6 +159,11 @@ jobs:
             .#checks.x86_64-linux.claude-code-permissions \
             .#checks.x86_64-linux.codex-execpolicy-evaluation \
             .#checks.x86_64-linux.gemini-cli-integration
+
+      - name: Build public bootstrap closures
+        run: |
+          nix run .#nix-fast-build -- --no-nom --option pure-eval false --skip-cached --fail-fast \
+            --flake .#atticPushTargets.x86_64-linux.public
 
       - name: Wait for the artifact build
         wait: artifact_build
