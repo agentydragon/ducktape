@@ -68,26 +68,28 @@ func TestInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {
 	if _, err := inputs.ResumeEnvironment.Decode(t.Context(), resumeArguments); err == nil {
 		t.Fatal("ResumeEnvironment.Decode accepted an oversized token")
 	}
-	for _, harness := range []sessionpb.Harness{
-		sessionpb.Harness_HARNESS_CLAUDE,
-		sessionpb.Harness_HARNESS_CODEX,
-		sessionpb.Harness_HARNESS_CENTRAL_SAMPLER,
+	// Decode validates the published schema before execution. Dispatcher only allows
+	// Identity callers to create native Sessions.
+	for _, test := range []struct {
+		harness sessionpb.Harness
+		allowed bool
+	}{
+		{sessionpb.Harness_HARNESS_CLAUDE, true},
+		{sessionpb.Harness_HARNESS_CODEX, true},
+		{sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, false},
+		{sessionpb.Harness_HARNESS_UNSPECIFIED, false},
 	} {
 		arguments, err := json.Marshal(map[string]any{
 			"target":     map[string]string{"namespace": "test-namespace", "name": "sandbox-one", "uid": "uid-1"},
 			"session_id": "11111111-1111-4111-8111-111111111111",
-			"spec":       map[string]any{"harness": harness.String(), "model": "model", "cwd": "/workspace"},
+			"spec":       map[string]any{"harness": test.harness.String(), "model": "model", "cwd": "/workspace"},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := inputs.CreateSession.Decode(t.Context(), arguments); err != nil {
-			t.Errorf("CreateSession.Decode rejected offered harness %s: %v", harness, err)
+		if _, err := inputs.CreateSession.Decode(t.Context(), arguments); (err == nil) != test.allowed {
+			t.Errorf("CreateSession.Decode(%s) = %v, want accepted=%t", test.harness, err, test.allowed)
 		}
-	}
-	const invalidHarness = `{"target":{"namespace":"test-namespace","name":"sandbox-one","uid":"uid-1"},"session_id":"11111111-1111-4111-8111-111111111111","spec":{"harness":"HARNESS_UNSPECIFIED","model":"model","cwd":"/workspace"}}`
-	if _, err := inputs.CreateSession.Decode(t.Context(), json.RawMessage(invalidHarness)); err == nil {
-		t.Fatal("CreateSession.Decode accepted the unspecified harness")
 	}
 }
 

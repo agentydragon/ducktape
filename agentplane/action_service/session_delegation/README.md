@@ -40,8 +40,8 @@ direct tool as `<group>__<action>`:
 
 The schemas are defined by the typed Go input records in `contract/inputs.go`; unknown fields are
 rejected. Target references include namespace, name and immutable UID. Session and command IDs are
-caller-minted UUIDs. Creation accepts one offered runtime configuration and optional setup script;
-`additional_instructions` is an additive standing brief and does not start a turn. Submit the first
+caller-minted UUIDs. Creation accepts a native Claude or Codex configuration and an optional setup script.
+The `additional_instructions` field adds a standing brief without starting a turn. Submit the first
 task separately with `sessions__submit_input`.
 
 `environments__list` returns the owning Discovery page; `environments__get` immediately refreshes

@@ -27,7 +27,7 @@ const (
 	ActionInterruptTurn = "interrupt_turn"
 )
 
-// Harness is a named protobuf Harness enum value, as JSON Schema exposes it to a tool caller.
+// Harness is a native harness that Dispatcher allows an Identity caller to create.
 type Harness string
 
 func (Harness) JSONSchema() *jsonschema.Schema {
@@ -36,17 +36,17 @@ func (Harness) JSONSchema() *jsonschema.Schema {
 		Enum: []any{
 			sessionpb.Harness_HARNESS_CLAUDE.String(),
 			sessionpb.Harness_HARNESS_CODEX.String(),
-			sessionpb.Harness_HARNESS_CENTRAL_SAMPLER.String(),
 		},
 	}
 }
 
 func (h Harness) Proto() (sessionpb.Harness, error) {
-	value, ok := sessionpb.Harness_value[string(h)]
-	if !ok || value == int32(sessionpb.Harness_HARNESS_UNSPECIFIED) {
-		return sessionpb.Harness_HARNESS_UNSPECIFIED, fmt.Errorf("unsupported harness enum value")
+	switch harness := sessionpb.Harness(sessionpb.Harness_value[string(h)]); harness {
+	case sessionpb.Harness_HARNESS_CLAUDE, sessionpb.Harness_HARNESS_CODEX:
+		return harness, nil
+	default:
+		return sessionpb.Harness_HARNESS_UNSPECIFIED, fmt.Errorf("unsupported native harness enum value")
 	}
-	return sessionpb.Harness(value), nil
 }
 
 type TargetRef struct {
