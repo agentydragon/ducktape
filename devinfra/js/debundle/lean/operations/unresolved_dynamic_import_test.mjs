@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -39,13 +39,16 @@ console.log("value", value);
 
 test("stop the reference run when an unresolved import request is reached", () => {
   const source = `
+const value = 6;
 const load = () => import("../outside.mjs");
 load();
 console.log("unreachable");
 `;
-  const { out, result } = run("reached-import", source, [{ source: "entry.mjs", target: "after.mjs", units: [2] }]);
+  const { result } = run("reached-import", source, [{ source: "entry.mjs", target: "value.mjs", units: [0] }]);
 
-  assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(JSON.parse(result.stdout).reason, /unresolved dynamic import .*outside\.mjs/);
-  assert.equal(existsSync(out), false);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.deepEqual({ end: verdict.reference.end, cause: verdict.reference.cause }, { end: "stopped", cause: "model" });
+  assert.match(verdict.reference.reason, /unresolved dynamic import .*outside\.mjs/);
+  assert.equal(verdict.guarantees[0].coverage, "before-stop");
 });
