@@ -148,7 +148,12 @@ assertNormalObservations(concat, [
 ]);
 const { modeled: unsupportedConcatSpecies } = runModel(
   "concat-custom-constructor",
-  `const source = []; source.constructor = {}; const result = source.concat("x");`
+  `const arrayPrototype = Object.getPrototypeOf([]);
+  const objectPrototype = Object.getPrototypeOf(arrayPrototype);
+  delete arrayPrototype.constructor;
+  delete objectPrototype.constructor;
+  objectPrototype.constructor = {};
+  const result = [].concat("x");`
 );
 assert.equal(unsupportedConcatSpecies.end, "unknown", JSON.stringify(unsupportedConcatSpecies));
 assert.match(unsupportedConcatSpecies.reason, /requires the intrinsic array species/);
