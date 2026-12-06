@@ -18,7 +18,7 @@ from agentplane.action_service.catalog import ActionGroup, Key
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.orchestration_v1.binding import LaunchPreset
 from agentplane.app.settings import Settings
-from agentplane.egress.settings import FeatureGates, ScmScope
+from agentplane.egress.settings import FeatureGates
 from agentplane.env.config import Executor, GuestResources
 from agentplane.eventblock.settings import EventBlockProfile
 from agentplane.identity.operator.settings import OperatorOidcSettings
@@ -99,7 +99,6 @@ class EgressProps:
     standing_workload_namespaces: tuple[str, ...] = ()
 
     feature_gates: FeatureGates | None = None
-    scm_credentials: Mapping[str, ScmScope] = field(default_factory=dict)
     github_author_timeout_seconds: int | None = None
 
     def __post_init__(self) -> None:

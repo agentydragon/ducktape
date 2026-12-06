@@ -2008,23 +2008,6 @@ data:
     feature_gates:
       git_smart_http: true
       github_api: true
-    scm_credentials:
-      gaffer-private-contribute:
-        git_smart_http:
-          repository_url: https://github.com/agentydragon/gaffer-private.git
-          fetch: true
-          push:
-            - refs: refs/heads/agent/*
-              create: true
-              force_push: true
-        github_api:
-          repository: agentydragon/gaffer-private
-          read: true
-          create_head_refs:
-            - refs/heads/agent/*
-          edit_own: true
-          close_own: true
-          credential_principal_id: 281469510
     github_author_timeout_seconds: 5
     forward:
       listen_address: 0.0.0.0:8888

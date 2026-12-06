@@ -40,41 +40,6 @@ class FeatureGates(BaseModel):
     github_api: bool = False
 
 
-class PushPermission(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    refs: str
-    create: bool = False
-    force_push: bool = False
-
-
-class GitSmartHttp(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    repository_url: str
-    fetch: bool = False
-    push: list[PushPermission] = Field(default_factory=list)
-
-
-class GitHubApi(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    repository: str
-    api_base_url: str | None = Field(default=None, exclude_if=lambda value: value is None)
-    read: bool = False
-    create_head_refs: list[str] = Field(default_factory=list)
-    edit_own: bool = False
-    close_own: bool = False
-    credential_principal_id: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
-
-
-class ScmScope(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    git_smart_http: GitSmartHttp | None = Field(default=None, exclude_if=lambda value: value is None)
-    github_api: GitHubApi | None = Field(default=None, exclude_if=lambda value: value is None)
-
-
 class Settings(BaseModel):
     """Static deployment settings rendered into a required YAML file."""
 
@@ -106,7 +71,6 @@ class Settings(BaseModel):
         description="Exact service authorities carried as opaque TLS; each destination verifies its caller.",
     )
     feature_gates: FeatureGates | None = Field(default=None, exclude_if=lambda value: value is None)
-    scm_credentials: dict[str, ScmScope] = Field(default_factory=dict, exclude_if=lambda value: not value)
     github_author_timeout_seconds: int | None = Field(
         default=None, strict=True, gt=0, le=_MAX_TIMEOUT_SECONDS, exclude_if=lambda value: value is None
     )
