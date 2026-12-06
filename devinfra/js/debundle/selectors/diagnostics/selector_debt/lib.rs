@@ -265,7 +265,7 @@ struct NameOnlyModuleGroupBuilder {
 ///
 /// Callers should apply any row filters first. This keeps grouping cheap and
 /// source-independent: it is a single pass over the in-memory report rows.
-pub fn group_name_only_by_module_depth(
+fn group_name_only_by_module_depth(
     name_only: &[NameOnlySelector],
     module_prefix_depth: usize,
 ) -> Vec<NameOnlyModuleGroup> {

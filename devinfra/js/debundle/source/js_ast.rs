@@ -904,7 +904,7 @@ pub fn synthesized_str(value: impl Into<Wtf8Atom>) -> Str {
 }
 
 /// The same synthesized literal as an expression.
-pub fn synthesized_string_literal(value: impl Into<Wtf8Atom>) -> Expr {
+fn synthesized_string_literal(value: impl Into<Wtf8Atom>) -> Expr {
     Expr::Lit(Lit::Str(synthesized_str(value)))
 }
 
