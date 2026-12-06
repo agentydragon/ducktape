@@ -14,16 +14,20 @@ open CoreJS.LinkedBehavior (Strength)
 
 namespace EsmSplit.Approaches.Operations
 
+private structure MoveFields where
+  source : String
+  target : String
+  units : List Nat
+  deriving Lean.FromJson
+
 private def moveOperation (json : Json) : Except String MoveOperation := do
-  let source ← json.getObjValAs? String "source"
-  let target ← json.getObjValAs? String "target"
-  let units ← json.getObjValAs? (List Nat) "units"
+  let fields : MoveFields ← Lean.fromJson? json
   -- A listed order is the target's declared import list; an omitted one is checked as empty.
   let importOrder ←
     match json.getObjVal? "importOrder" with
     | .ok value => .declared <$> (value.getArr? >>= (·.toList.mapM (·.getStr?)))
     | .error _ => pure (.exact [])
-  return { source, target, units, importOrder }
+  return { source := fields.source, target := fields.target, units := fields.units, importOrder }
 
 /-- A request's `imports`: declared import lists of modules that exist before it. -/
 private def declaredImports (json : Json) : Except String (List (String × List String)) :=
@@ -34,13 +38,16 @@ private def declaredImports (json : Json) : Except String (List (String × List 
       return (module, ← (← order.getArr?).toList.mapM (·.getStr?))
 
 private def operation (json : Json) : Except String Operation := do
-  match json.getObjValAs? String "op" with
-  | .ok "rename" =>
+  let op ← match json.getObjVal? "op" with
+    | .error _ => pure "move"
+    | .ok value => value.getStr?.mapError fun _ => "field `op` must be a string"
+  match op with
+  | "rename" =>
     return .rename {
       module := ← json.getObjValAs? String "module"
       binding := ← json.getObjValAs? String "binding"
       to := ← json.getObjValAs? String "to" }
-  | .ok "batch" =>
+  | "batch" =>
     let moves ← json.getObjValAs? (Array Json) "moves"
     if moves.isEmpty then throw "a batch needs at least one move"
     let imports ← declaredImports json
@@ -49,12 +56,12 @@ private def operation (json : Json) : Except String Operation := do
         unless op == .str "move" do throw s!"move {k + 1}: a batch holds only moves"
       (moveOperation move).mapError fun why => s!"move {k + 1}: {why}"
     return .batch moves imports
-  | .ok "move" | .error _ =>
+  | "move" =>
     -- A move that redeclares existing modules' imports is a batch of one, on the graph route.
     match ← declaredImports json with
     | [] => return .move (← moveOperation json)
     | imports => return .batch [← moveOperation json] imports
-  | .ok other => throw s!"unknown operation `{other}`"
+  | other => throw s!"unknown operation `{other}`"
 
 private def verdict (status : String) (fields : List (String × Json)) : Json :=
   Json.mkObj (("status", .str status) :: fields)

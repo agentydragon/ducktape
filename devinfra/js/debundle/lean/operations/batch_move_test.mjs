@@ -31,6 +31,30 @@ const observe = (file) =>
     { encoding: "utf8" }
   );
 
+test("operation tags distinguish omitted moves from malformed tags", () => {
+  const omitted = split("omitted-tag", [moves[0]]);
+  const explicit = split("explicit-tag", [{ ...moves[0], op: "move" }]);
+  assert.equal(omitted.status, 0, JSON.stringify(omitted.verdict));
+  assert.equal(explicit.status, 0, JSON.stringify(explicit.verdict));
+  assert.deepEqual(tree(omitted.out), tree(explicit.out));
+
+  for (const [name, op] of [
+    ["number", 123],
+    ["null", null],
+    ["unknown", "unknown"],
+  ]) {
+    const result = split(`bad-op-${name}`, [{ ...moves[0], op }]);
+    assert.equal(result.status, 1, JSON.stringify(result.verdict));
+    assert.match(result.verdict.reason, /operation 1: (field `op` must be a string|unknown operation)/);
+    assert.equal(existsSync(result.out), false);
+  }
+
+  const batch = split("bad-batch-tag", [{ op: "batch", moves: [{ ...moves[0], op: 123 }] }]);
+  assert.equal(batch.status, 1, JSON.stringify(batch.verdict));
+  assert.match(batch.verdict.reason, /operation 1: move 1: a batch holds only moves/);
+  assert.equal(existsSync(batch.out), false);
+});
+
 test("a batch publishes the same modules as its moves one at a time", () => {
   const batch = split("batch", [{ op: "batch", moves }]);
   assert.equal(batch.status, 0, JSON.stringify(batch.verdict));

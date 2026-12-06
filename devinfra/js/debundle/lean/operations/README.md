@@ -47,6 +47,9 @@ A request file is a nonempty JSON array of operations in execution order:
 moves, [batches](#batches) and [renames](#renaming-bindings). This example
 moves source unit 0 into `elements.mjs`.
 
+An omitted `op` means `"move"`. When present, `op` must be a string naming
+`"move"`, `"batch"`, or `"rename"`.
+
 ```json
 [{ "source": "entry.mjs", "target": "elements.mjs", "units": [0] }]
 ```
