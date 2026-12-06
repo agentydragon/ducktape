@@ -11,11 +11,12 @@ def promises : List HostPromise := [.standardGlobals, .importMetaAbsent "env"]
 def memberReads : List (String × List String) :=
   [("intrinsic.Object", ["assign", "create", "defineProperty", "getOwnPropertyDescriptor",
       "getOwnPropertyNames", "getPrototypeOf", "prototype"]),
-   ("intrinsic.Object.prototype", ["hasOwnProperty"]), ("intrinsic.Array", ["isArray"])]
+   ("intrinsic.Array", ["isArray"])]
 
 def pageBinding : String → Option String
   | "window" | "self" | "globalThis" => some "window"
   | "document" => some "document"
+  | "location" => some "location"
   | "Math" => some "Math"
   | "Symbol" => some "intrinsic.Symbol"
   | "Object" => some "intrinsic.Object"
@@ -23,7 +24,7 @@ def pageBinding : String → Option String
   | name => if ["String", "Number", "Proxy", "reportError", "parseInt"].contains name || (TypedArrays.Kind.ofName? name).isSome then some name
     else (CollectionKind.all.find? (fun k => k.global == name)).map CollectionKind.identity
 
-def pageRead (r : HostRef) : Option HostValue := do
+def pageRead (origin : String) (r : HostRef) : Option HostValue := do
     match r with
     | .importMeta "env" => return .undef
     | .property "intrinsic.Symbol" "for" => return .identity "intrinsic.Symbol.for"
@@ -31,15 +32,17 @@ def pageRead (r : HostRef) : Option HostValue := do
     | .property "document" "getElementById" => return .identity "Document.prototype.getElementById"
     | .property "root" "nodeType" => return .number 0x3ff0000000000000
     | .property "document" "nodeType" => return .number 0x4022000000000000
+    | .property "window" "EXCALIDRAW_EXPORT_SOURCE" => return .undef
+    | .property "window" "EXCALIDRAW_ASSET_PATH" => return .string "/"
+    | .property "location" "origin" => return .string origin
+    | .property "window" "top" => return .identity "window"
     | .property "root" "ownerDocument" => return .identity "document"
     | .binding n => return .identity (← pageBinding n)
     | .property owner key =>
-      if owner == "window" && ["window","self","globalThis","document","Object"].contains key then
+      if owner == "window" && ["window","self","globalThis","document","location","Object"].contains key then
         return .identity (← pageBinding key)
       if ["window","root","document"].contains owner && ["addEventListener","removeEventListener"].contains key then
         return .identity s!"EventTarget.prototype.{key}"
-      if owner == "intrinsic.Object.prototype" && key == "hasOwnProperty" then
-        return .identity "Object.prototype.hasOwnProperty"
       if owner == "Object.prototype.hasOwnProperty" && key == "call" then
         return .identity "Function.prototype.call"
       guard (((memberReads.lookup owner).getD []).contains key)
@@ -99,11 +102,11 @@ private def eventRequest (s : PageState) (result : EventStep × Events) : Reques
   | .finish request => (request, s)
   | .read r => (.get r.options (propertyName r.member), {s with pending := .eventOptions r :: s.pending})
 
-def page : World where
+def page (origin : String) : World where
   σ := PageState
   init := {}
   hostRef := fun r s =>
-    ((pageRead r).orElse fun _ => do
+    ((pageRead origin r).orElse fun _ => do
       let .property owner key := r | none
       TypedArrays.read s.memory owner key).map (·, s)
   hostSet := fun owner key value s =>
@@ -113,6 +116,8 @@ def page : World where
     else if ["require", "DO_NOT_EXPORT_CRC", "Buffer", "define", "exports", "module", "global"].contains n then some (.ret (.str "undefined"), s)
     else if ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
     else none
+  hostObject := fun name =>
+    if ["window", "document", "root", "location", "intrinsic.Object"].contains name then some { identity := name } else none
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root"].contains n || n.startsWith "object proxy " then some "object" else none
@@ -185,15 +190,15 @@ def page : World where
     | .run code part .. => (.unknown s!"opaque unit {code}, part {part}", s)
     | .host fn .. => (.unknown s!"unimplemented host constructor {fn}", s)
 
-private theorem stable {ref value} (read : pageRead ref = some value) : page.StableRead ref value := by
+private theorem stable {origin ref value} (read : pageRead origin ref = some value) : (page origin).StableRead ref value := by
   intro s
-  change ((pageRead ref).orElse _).map (·, s) = _
+  change ((pageRead origin ref).orElse _).map (·, s) = _
   rw [read]
   rfl
 
 /-- The evaluated page is among the worlds admitted by the two CLI promises.
 In particular these host reads stay stable across every host continuation. -/
-theorem page_satisfies : HostPromise.Worlds promises page := by
+theorem page_satisfies (origin : String) : HostPromise.Worlds promises (page origin) := by
   intro p hp
   simp only [promises, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl

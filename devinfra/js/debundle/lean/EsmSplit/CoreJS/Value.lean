@@ -323,17 +323,18 @@ inductive HostRef where
   | importMeta (key : String)
   deriving DecidableEq, Repr
 
-/-- A direct host read can return an opaque identity or the exact bits of a Number.
-Neither result grants a handle to a CoreJS heap object. -/
+/-- A direct host read can return an opaque identity or primitive data, without granting access to the CoreJS heap. -/
 inductive HostValue where
   | identity (name : String)
   | number (bits : UInt64)
+  | string (value : String)
   | undef
   deriving DecidableEq
 
 def HostValue.val : HostValue → Val
   | .identity name => .host name
   | .number bits => .num (Float.ofBits bits)
+  | .string value => .str value
   | .undef => .undef
 
 /-- An object owned by the host, distinct from objects represented in the CoreJS

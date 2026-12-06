@@ -26,6 +26,16 @@ function run(name, source) {
   return { modeled, native };
 }
 
+const prototype = run(
+  "object-prototype",
+  `
+  if (Object.getPrototypeOf({}) !== Object.prototype) throw "incorrect Object.prototype identity";
+  window.addEventListener("same prototype", () => {});
+`
+);
+assert.equal(prototype.modeled.end, "normal", JSON.stringify(prototype.modeled));
+assert.deepEqual(prototype.modeled.registrations, prototype.native);
+
 const alias = run(
   "aliased",
   `

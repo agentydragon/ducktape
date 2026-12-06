@@ -13,7 +13,7 @@ open CoreJS.LinkedBehavior (linkState)
 
 namespace EditorInit
 
-def run (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do
+def run (origin : String) (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do
   let some name := path.fileName | throw (IO.userError "expected an entry module path")
   let parsed ← loadModule path work true
   let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
@@ -22,10 +22,10 @@ def run (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do
   let state ← IO.ofExcept (GraphState.init promises name files)
   let original ← IO.ofExcept state.originalLink
   let link := original.link
-  let mut s := linkState page [] link.ready
+  let mut s := linkState (page origin) [] link.ready
   let mut evaluated : Std.TreeMap String (Array Nat) := {}
   let mut count := 0
-  let finish := fun (s : State page) (evaluated : Std.TreeMap String (Array Nat)) (count : Nat)
+  let finish := fun (s : State (page origin)) (evaluated : Std.TreeMap String (Array Nat)) (count : Nat)
       (fields : List (String × Json)) => Json.mkObj (fields ++ [
         ("units", Lean.toJson count), ("output", Lean.toJson s.out), ("registrations", Lean.toJson s.world.state.events.calls),
         ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
@@ -48,6 +48,9 @@ def run (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do
 end EditorInit
 
 def main (args : List String) : IO UInt32 := do
-  let [path] := args | throw (IO.userError "usage: editor_init_runner ENTRY.js")
-  IO.println (← EditorInit.run path).compress
+  let (path, origin) ← match args with
+    | [path, origin] => pure (path, origin)
+    | [path] => pure (path, "http://127.0.0.1")
+    | _ => throw (IO.userError "usage: editor_init_runner ENTRY.js [ORIGIN]")
+  IO.println (← EditorInit.run origin path).compress
   return 0

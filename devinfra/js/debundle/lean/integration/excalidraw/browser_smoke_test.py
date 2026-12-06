@@ -357,8 +357,8 @@ def save_startup_observations(original: object, split: object) -> None:
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
 
 
-def run_corejs_startup(runner: Path, entry: Path, label: str) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run([runner, entry], capture_output=True, text=True, timeout=90, check=False)
+def run_corejs_startup(runner: Path, entry: Path, origin: str, label: str) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run([runner, entry, origin], capture_output=True, text=True, timeout=90, check=False)
     outputs = undeclared_outputs_dir()
     (outputs / f"corejs-{label}.json").write_text(result.stdout)
     if result.stderr:
@@ -392,7 +392,8 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
         const root = document.getElementById("root");
         if (document.querySelectorAll("#root").length !== 1 || root.childNodes.length !== 0
             || root.ownerDocument !== document || root.nodeType !== 1
-            || globalThis !== self || self !== window || window.EXCALIDRAW_ASSET_PATH !== "/"
+            || globalThis !== self || self !== window || window.top !== window || window.EXCALIDRAW_ASSET_PATH !== "/"
+            || window.EXCALIDRAW_EXPORT_SOURCE !== undefined
             || [typeof require, typeof DO_NOT_EXPORT_CRC, typeof Buffer, typeof define, typeof exports,
                 typeof module, typeof global].some(t => t !== "undefined")
             || new Uint8Array(new Uint32Array([1]).buffer)[0] !== 1) {
@@ -438,8 +439,8 @@ async def test_operations_split_editor(
     assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
 
     runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
-    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", "original")
-    emitted_run = run_corejs_startup(runner, overlay["main.js"], "emitted")
+    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, "original")
+    emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, "emitted")
     source_model = check_corejs_startup(original_run, original["startup"], "original")
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
     assert source_model["output"] == emitted_model["output"]

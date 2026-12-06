@@ -556,8 +556,8 @@ lean_binary(
 )
 
 js_test(
-    name = "typed_arrays_test",
+    name = "page_differential_test",
     data = [":editor_init_runner"],
-    entry_point = "typed_arrays_test.mjs",
+    entry_point = "page_differential_test.mjs",
     env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
 )
