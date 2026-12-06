@@ -72,13 +72,36 @@ structure Refusal where
   planned : Bool := false
   backEdges : List BackEdge := []
   missingDependencies : Option (List Lean.Json) := none
+  /-- Additional evidence from a failed linked-schedule obligation. Diagnostics only. -/
+  scheduleFailure : Option Lean.Json := none
+
+private def dependencyStatus? (row : Lean.Json) : Option String :=
+  match row.getObjVal? "status" with
+  | .ok (.str status) => some status
+  | _ => none
+
+/-- Stable, machine-readable summary of the refusal's primary cause. When
+back-edge evidence exists, use the most upstream standing among dependencies;
+otherwise report a direct checker refusal. Schedule evidence remains available
+separately in `scheduleFailure`. -/
+def Refusal.primaryCause (refusal : Refusal) : String :=
+  let rows := refusal.missingDependencies.getD (refusal.backEdges.map (·.toJson))
+  let statuses := rows.filterMap dependencyStatus?
+  if statuses.contains "unclaimed" then "unclaimed"
+  else if statuses.contains "refused" then "dependency-refused"
+  else if statuses.contains "excluded" then "excluded-dependency"
+  else if statuses.contains "owned" then "owned-dependency"
+  else "direct"
 
 def Refusal.ofReason (reason : String) : Refusal := { reason }
 
 def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
   let dependencies := r.missingDependencies.getD (r.backEdges.map (·.toJson))
-  ("reason", .str r.reason) :: (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
-    (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)])
+  ("reason", .str r.reason) ::
+    (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
+    [("primaryCause", .str r.primaryCause)] ++
+    (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++
+    (r.scheduleFailure.map fun detail => [("scheduleFailure", detail)]).getD []
 
 /-- A refused operation and its number (from 1) in the log. -/
 structure LogRefusal where
@@ -469,6 +492,7 @@ private structure Refused where
   reason : String
   units : List Nat := []
   backEdges : List BackEdge := []
+  scheduleFailure : Option Lean.Json := none
 
 /-- The units an export mismatch of `original` implicates: those declaring a
 public binding whose cell differs, and, for a public name only `after` has
@@ -531,8 +555,8 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
     | _, _ => []
   let ⟨strength, ⟨_, holds⟩⟩ ← (checkLinkedMoveNaming state.promises pair (allowInitializerSwap := true)
       (incoming := shared.incoming)).mapError
-    fun (refused : ExactProjectedSwap.ExchangeRefusal) =>
-      ({ reason := refused.reason, units := refused.units, backEdges := edges () } : Refused)
+    fun (refused : MoveRefusal) =>
+      ({ reason := refused.reason, units := refused.units, backEdges := edges (), scheduleFailure := refused.scheduleFailure } : Refused)
   for original in state.before.modules do
     let a ← named (EntryExports.resolve original.name pair.before.linked)
     let b ← named (EntryExports.resolve original.name pair.after.linked)
@@ -664,7 +688,7 @@ private def GraphState.batch (state : GraphState) (existing : List String) (move
   let implicate (selected : List (List Nat)) (refused : Refused) : Refusal :=
     let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
     { reason := refused.reason, implicated := if implicated.isEmpty then none else some implicated
-      backEdges := refused.backEdges }
+      backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure }
   let attempt (retainRequests : Bool) : Except Refusal (Array GraphPart × List (List Nat)) := do
     let (parts, selected) ← (state.planAll declared existing moves retainRequests).mapError
       fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k], planned := true } : Refusal)
@@ -693,7 +717,7 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       let (next, _) ← (state.plan state.parts existing request retainRequests).mapError Refusal.ofReason
       let next ← (state.settle next).mapError fun refused => Refusal.ofReason refused.reason
       let layout ← (state.check next).mapError fun refused =>
-        ({ reason := refused.reason, backEdges := refused.backEdges } : Refusal)
+        ({ reason := refused.reason, backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure } : Refusal)
       return { state with parts := next, layout }
     match attempt false with
     | .ok next => pure next
