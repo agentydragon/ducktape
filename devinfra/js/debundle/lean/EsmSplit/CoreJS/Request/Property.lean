@@ -1091,7 +1091,7 @@ private theorem reachFrame_fromPropertyDescriptor {r R cells A}
   | some p =>
     have name : ReachFrame G r R cells A (SafeVal A)
         (match p with
-        | .named key .. => do return Val.str ((← getState).display.render key)
+        | .named key .. => do pure (Val.str ((← getState).display.render key))
         | _ => pure Val.undef : M W Val) := by
       cases p <;> first
       | exact reachFrame_displayName _

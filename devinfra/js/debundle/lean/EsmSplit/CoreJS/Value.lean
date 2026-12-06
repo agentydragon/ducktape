@@ -1886,7 +1886,7 @@ def fromPropertyDescriptor : Option Property → M W Val
   | none => pure .undef
   | some p => do
     let shown ← match p with
-      | .named key .. => do return Val.str ((← getState).display.render key)
+      | .named key .. => do pure (Val.str ((← getState).display.render key))
       | _ => pure Val.undef
     .obj <$> alloc (p.descriptorObject shown)
 
