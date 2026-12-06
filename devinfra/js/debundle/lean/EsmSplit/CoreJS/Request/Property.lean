@@ -696,6 +696,10 @@ theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
     intro prop _
     cases prop <;> try exact reachFrame_unknown r R cells A _ _
     case str key =>
+      change ReachFrame G r R cells A (fun _ => True)
+        (match value.primitive? with
+        | some v => discard (writeHostProperty owner key v)
+        | none => unknown "a nonprimitive value is written to a host property")
       split
       · exact (reachFrame_writeHostProperty r R cells A owner key _).bind fun _ _ =>
           reachFrame_pure r R cells A (P := fun _ => True) () trivial
