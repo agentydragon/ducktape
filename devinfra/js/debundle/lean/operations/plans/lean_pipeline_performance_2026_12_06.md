@@ -62,8 +62,8 @@ another; measure each change on the actual workload with output comparison.
    [graph checker](../Operations/Graph.lean) remains a sampled hotspot. Keep
    prefix- and state-dependent move checks intact. Medium effort; medium-low
    confidence.
-2. **Reuse selector projections for unsplit statements — implemented.**
-   [`sourceContext`](../Operations/SelectorCandidates.lean) now reuses the
+2. **Reuse selector projections for unsplit statements — 3–8%.**
+   **Implemented.** [`sourceContext`](../Operations/SelectorCandidates.lean) reuses the
    statement projection and its features for an unchanged unit. Split
    declarators still get their own projections, and the two indexes retain
    their own positions. End-to-end timing is pending.
