@@ -101,7 +101,7 @@ theorem iteratorStep_reachFrame {r R cells A} (away : Away r R A) (call : Call W
         fun result hr => ?_
     refine (reachFrame_requireIteratorObject _ result hr).bind fun a ha => ?_
     refine (get (.obj a) (.str "done") (safeVal_obj.2 ha)).bind fun v _ => ?_
-    refine (reachFrame_lift (toBoolean v) (fun _ _ => trivial)).bind fun isDone _ => ?_
+    refine (reachFrame_lift (toBoolean v W.hostObject) (fun _ _ => trivial)).bind fun isDone _ => ?_
     cases isDone with
     | true => exact done
     | false =>

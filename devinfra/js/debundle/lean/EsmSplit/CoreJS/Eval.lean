@@ -737,7 +737,7 @@ def evalExpr : Nat → Env → Expr → M W Val
       getSuperProp (callFn n) env.home env.this (← evalExpr n env k)
     | .getOptional o k => do
       let base ← evalExpr n env o
-      if !(← lift (shortCircuits .nullish base)) then
+      if !(← lift (shortCircuits .nullish base W.hostObject)) then
         pure .undef
       else
         do
@@ -745,7 +745,7 @@ def evalExpr : Nat → Env → Expr → M W Val
           getProp (callFn n) base key
     | .getOptionalThen o k property => do
       let base ← evalExpr n env o
-      if !(← lift (shortCircuits .nullish base)) then
+      if !(← lift (shortCircuits .nullish base W.hostObject)) then
         pure .undef
       else
         do
@@ -775,7 +775,7 @@ def evalExpr : Nat → Env → Expr → M W Val
     | .assignLogical t op rhs => do
       let r ← evalTarget n env t
       let old ← getRef (callFn n) env r
-      if ← lift (shortCircuits op old) then
+      if ← lift (shortCircuits op old W.hostObject) then
         pure old
       else
         let v ← evalExpr n env rhs
@@ -796,12 +796,12 @@ def evalExpr : Nat → Env → Expr → M W Val
     | .callSuper k args optional => do
       let callee ← getSuperProp (callFn n) env.home env.this (← evalExpr n env k)
       if optional then
-        if !(← lift (shortCircuits .nullish callee)) then
+        if !(← lift (shortCircuits .nullish callee W.hostObject)) then
           return .undef
       callFn n callee env.this (← evalArgs n env args)
     | .callOptionalReceiver o k args => do
       let base ← evalExpr n env o
-      if !(← lift (shortCircuits .nullish base)) then
+      if !(← lift (shortCircuits .nullish base W.hostObject)) then
         pure .undef
       else
         do
@@ -812,7 +812,7 @@ def evalExpr : Nat → Env → Expr → M W Val
       let base ← evalExpr n env o
       let key ← evalExpr n env k
       let callee ← getProp (callFn n) base key
-      if !(← lift (shortCircuits .nullish callee)) then
+      if !(← lift (shortCircuits .nullish callee W.hostObject)) then
         pure .undef
       else
         let result ← callFn n callee base (← evalArgs n env args)
@@ -840,12 +840,12 @@ def evalExpr : Nat → Env → Expr → M W Val
       lift (binop op x (← evalExpr n env b) W.hostObject)
     | .logical op a b => do
       let x ← evalExpr n env a
-      if ← lift (shortCircuits op x) then
+      if ← lift (shortCircuits op x W.hostObject) then
         pure x
       else
         evalExpr n env b
     | .cond c t e => do
-      if ← lift (toBoolean (← evalExpr n env c)) then
+      if ← lift (toBoolean (← evalExpr n env c) W.hostObject) then
         evalExpr n env t
       else
         evalExpr n env e
@@ -1117,7 +1117,7 @@ def execStmt : Nat → Env → Stmt → M W Flow
     | .varDecl _ | .funDecl _ => pure .normal
     | .ret e => .ret <$> evalExpr n env e
     | .ite c t e => do
-      if ← lift (toBoolean (← evalExpr n env c)) then
+      if ← lift (toBoolean (← evalExpr n env c) W.hostObject) then
         execStmt n env t
       else
         execStmt n env e
@@ -1201,7 +1201,7 @@ def converse : Nat → Nat → List (Option Addr) → Told → M W Val
 /-- Test the condition at its designated phase. At the other phase, proceed
 without evaluating it or changing state. -/
 def loopCondition (evaluate : Bool) (test : M W Val) : M W Bool :=
-  if evaluate then test >>= fun v => lift (toBoolean v) else pure true
+  if evaluate then test >>= fun v => lift (toBoolean v W.hostObject) else pure true
 /-- A loop turn uses the same sub-fuel for its body and condition. A post-test
 loop reaches its test only after a normal body or an unlabeled continue.
 `fresh` holds the per-iteration `let` bindings of a `for` loop. -/
@@ -1236,7 +1236,7 @@ theorem evalExpr_cond (n : Nat) (env : Env) (test yes no : Expr) (s : State W) :
       match evalExpr n env test s with
       | .ok v s' =>
         (do
-            let b ← lift (toBoolean v)
+            let b ← lift (toBoolean v W.hostObject)
             evalExpr n env (if b then yes else no))
           s'
       | .throw v s' => .throw v s'
@@ -1246,7 +1246,7 @@ theorem evalExpr_cond (n : Nat) (env : Env) (test yes no : Expr) (s : State W) :
   rw [evalExpr]
   cases h : evalExpr n env test s with
   | ok v s' =>
-    cases ht : toBoolean v with
+    cases ht : toBoolean v W.hostObject with
     | ok b => cases b <;> simp [bind, h, ht, lift, pure]
     | error err => cases err <;> simp [bind, h, ht, lift, throwErr, throwVal, unknown]
   | _ => simp [bind, h]
@@ -1255,7 +1255,7 @@ theorem evalExpr_cond (n : Nat) (env : Env) (test yes no : Expr) (s : State W) :
 receiver. An abrupt receiver is already propagated by the evaluator's bind. -/
 theorem evalExpr_getOptionalThen_skip (n : Nat) (env : Env) (o k property : Expr) {s post : State W}
     {base : Val} (receiver : evalExpr n env o s = .ok base post)
-    (skips : shortCircuits .nullish base = .ok false) :
+    (skips : shortCircuits .nullish base W.hostObject = .ok false) :
     evalExpr (n + 1) env (.getOptionalThen o k property) s = .ok .undef post := by
   simp [evalExpr, bind, pure, receiver, skips, lift]
 
@@ -1264,7 +1264,7 @@ the continuation does not run, and the getter's actual state is retained. -/
 theorem evalExpr_getOptionalThen_throw (n : Nat) (env : Env) (o k property : Expr)
     {s ready keyed stopped : State W} {base key why : Val}
     (receiver : evalExpr n env o s = .ok base ready)
-    (continues : shortCircuits .nullish base = .ok true)
+    (continues : shortCircuits .nullish base W.hostObject = .ok true)
     (evalKey : evalExpr n env k ready = .ok key keyed)
     (getter : getProp (callFn n) base key keyed = .throw why stopped) :
     evalExpr (n + 1) env (.getOptionalThen o k property) s = .throw why stopped := by

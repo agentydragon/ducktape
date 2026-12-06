@@ -304,7 +304,7 @@ private theorem exprBindingFootprintAt {W : World} (fuel : Nat) :
           have hb :
             ∀ x,
               CellFootprint (secondSummary.readCells env) (secondSummary.writeCells env)
-                (lift (shortCircuits op x) >>= fun done =>
+                (lift (shortCircuits op x W.hostObject) >>= fun done =>
                     if done then pure x else evalExpr fuel env second :
                   M W Val) := by
             intro x
@@ -316,7 +316,7 @@ private theorem exprBindingFootprintAt {W : World} (fuel : Nat) :
               · exact hr
               · exact cellFootprint_pure_mono x
             exact
-              ((cellFootprint_lift (shortCircuits op x)).bind hbranch).mono
+              ((cellFootprint_lift (shortCircuits op x W.hostObject)).bind hbranch).mono
                 (fun _ h => h.elim False.elim id) (fun _ h => h.elim False.elim id)
           have hc :=
             bindBindingFootprints env firstSummary.reads firstSummary.writes secondSummary.reads
@@ -356,12 +356,12 @@ private theorem exprBindingFootprintAt {W : World} (fuel : Nat) :
               ∀ x,
                 CellFootprint (bindingAddresses env (ts.reads ++ es.reads))
                   (bindingAddresses env (ts.writes ++ es.writes))
-                  (lift (toBoolean x) >>= fun test =>
+                  (lift (toBoolean x W.hostObject) >>= fun test =>
                       if test then evalExpr fuel env yes else evalExpr fuel env no :
                     M W Val) := by
               intro x
               exact
-                ((cellFootprint_lift (toBoolean x)).bind hbranch).mono
+                ((cellFootprint_lift (toBoolean x W.hostObject)).bind hbranch).mono
                   (fun _ h => h.elim False.elim id) (fun _ h => h.elim False.elim id)
             have hresult :=
               bindBindingFootprints env cs.reads cs.writes (ts.reads ++ es.reads)
