@@ -1583,9 +1583,12 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
   | .error .. =>
     unknown "a property of an engine error"
   | .host name =>
-    let .str key ← toKey key | unknown s!"a symbol property of host value {name} is written"
-    let some v := v.primitive? | unknown "a nonprimitive value is written to a host property"
-    discard (writeHostProperty name key v)
+    match ← toKey key with
+    | .str key =>
+      match v.primitive? with
+      | some v => discard (writeHostProperty name key v)
+      | none => unknown "a nonprimitive value is written to a host property"
+    | _ => unknown s!"a symbol property of host value {name} is written"
 
 /-- `delete base[key]` in strict code. -/
 def deleteProp (base key : Val) : M W Val := do
