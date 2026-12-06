@@ -159,7 +159,7 @@ func (r *baseReport) logUnavailable(err error) {
 	r.logOpenFailure = "Cannot open detail log: " + err.Error()
 }
 
-// Keep overflowed cleanup outcomes visible when their detail log could not be created.
+// Keep cleanup failures visible when the detail log is unavailable.
 func (r *baseReport) warnCleanup(message string) {
 	if r.logOpenFailure != "" {
 		r.cleanupFallback = append(r.cleanupFallback, message)
