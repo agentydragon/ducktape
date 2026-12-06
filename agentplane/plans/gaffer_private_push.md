@@ -110,6 +110,21 @@ one prevents a workflow from exercising its own credentials when it runs agent-c
 In particular, the existing bot policy allows unpathed GitHub API writes; adding the bot as a
 collaborator without changing that path would bypass a separate author-checking Action.
 
+## Agent interface preference
+
+Prefer standard Git and GitHub APIs for ordinary operations, so agents can use familiar clients.
+Use an Agentplane Action or service for an operation only when we need an additional gate. For
+example, agents could clone and push over Git and read and create PRs using GitHub's API; an
+ownership-checking operation could handle PR edits and closures if that gate is chosen. This is an
+interface preference, not a decision to gate those writes or a complete API allowlist.
+
+The GitHub ruleset remains responsible for Git ref restrictions. An Action's PR ownership check
+only works if no other credential or route lets that Sandbox perform the same update directly. The
+current shared bot policy has unpathed API access, and egress grants compose: a narrow allow rule
+does not override a wider one. Any change to the shared policy must preserve the bot's existing
+workflows in other repos and account for alternate REST, GraphQL, Git and Action paths. Test the
+actual clients and both allowed and refused requests before claiming the gate works.
+
 ## Main branch merge policy
 
 The operator accepts either of these; the choice is open:
