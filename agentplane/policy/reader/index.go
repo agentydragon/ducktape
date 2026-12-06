@@ -312,9 +312,8 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 		if bound.Identity == nil || bound.Identity.Name != subject.Name || !i.knowsIdentity(subject) {
 			return false
 		}
-		// An Identity ownerReference is only the old app's wire projection of the UID label. Accept it
-		// only when it exactly corroborates that label; an old or malformed reference must not turn a
-		// stale binding into an unowned, name-following grant.
+		// Reject legacy Identity owner references that disagree with the label or subject so a stale
+		// binding cannot become an unowned, name-following grant.
 		ownerUID := binding.Labels[policyapi.IdentityUIDLabel]
 		for _, owner := range binding.OwnerReferences {
 			if owner.Kind == "Identity" {
