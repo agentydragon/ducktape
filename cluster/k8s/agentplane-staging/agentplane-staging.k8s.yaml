@@ -14925,6 +14925,7 @@ spec:
             - operations:
                 - create
                 - forcePush
+                - delete
               refs: refs/heads/agent/*
           repositoryUrl: https://github.com/agentydragon/gaffer-private.git
         type: gitSmartHttp

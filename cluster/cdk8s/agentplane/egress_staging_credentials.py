@@ -288,6 +288,7 @@ def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
                                     operations=[
                                         PolicySetSpecForProviderRulesGitSmartHttpPushOperations.CREATE,
                                         PolicySetSpecForProviderRulesGitSmartHttpPushOperations.FORCE_PUSH,
+                                        PolicySetSpecForProviderRulesGitSmartHttpPushOperations.DELETE,
                                     ],
                                 )
                             ],
