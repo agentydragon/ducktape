@@ -126,6 +126,16 @@ theorem reachFrame_constructArray {r R cells A} (root : A (.obj arrayProto))
         ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s,
           fun _ hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
 
+private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj regexpProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr)) (args : List Val) :
+    ReachFrame G r R cells A (SafeVal A) (constructRegExp args : M W Val) := by
+  unfold constructRegExp
+  split <;> try exact reachFrame_unknown r R cells A _ _
+  apply (allocate _ ?_).bind
+  · exact fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  · simpa [regexpObject, Obj.nodes, Property.nodes, Val.nodes] using regexpRoot
+
 private theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (fun _ => True) (readPrimitiveSet receiver : M W (List Primitive)) := by
@@ -158,7 +168,8 @@ private theorem reachFrame_readPrimitiveMap {r R cells A} (away : Away r R A)
 
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (arrayRoot : A (.obj arrayProto)) (away : Away r R A) (safeThis : SafeVal A this)
+    (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
+    (away : Away r R A) (safeThis : SafeVal A this)
     (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
   unfold hostCall
@@ -178,6 +189,8 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
   · exact reachFrame_symbolKeyFor r R cells A _
   split
   · exact reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) args safe
+  split
+  · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
   split
   · apply (reachFrame_readPrimitiveSet away this safeThis).bind
     intro entries _
