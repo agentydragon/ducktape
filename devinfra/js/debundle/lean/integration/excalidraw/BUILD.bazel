@@ -423,13 +423,13 @@ py_test(
         "test_operations_split_editor",
     ],
     data = _EXCALIDRAW_BROWSER_DATA + [
-        "//devinfra/js/debundle/excalidraw:spec_placements",
+        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
         "//devinfra/js/debundle/lean:operations",
     ],
     env = dict(
         _EXCALIDRAW_BROWSER_ENV,
         EXCALIDRAW_OPERATIONS = "$(rlocationpath //devinfra/js/debundle/lean:operations)",
-        EXCALIDRAW_PLACEMENTS = "$(rlocationpath //devinfra/js/debundle/excalidraw:spec_placements)",
+        EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
     ),
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,

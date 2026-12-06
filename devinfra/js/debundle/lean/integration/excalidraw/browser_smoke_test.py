@@ -273,7 +273,8 @@ async def test_original_editor(
 def build_operations_split(editor_source: Path, runfiles: Runfiles, tmp_path: Path) -> dict[str, Path]:
     """Run the real CLI and collect only routes that differ from the pinned input."""
     bundle = editor_source.parent
-    placements = resolve(runfiles, os.environ["EXCALIDRAW_PLACEMENTS"])
+    config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
+    spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
     operations = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS"])
     output = tmp_path / "split"
     result = subprocess.run(
@@ -284,8 +285,10 @@ def build_operations_split(editor_source: Path, runfiles: Runfiles, tmp_path: Pa
             "standard-globals",
             "--host-promise",
             "import-meta-absent-env",
-            "--placements",
-            str(placements),
+            "--spec-config",
+            str(config),
+            "--modules-root",
+            str(spec / "modules"),
             "--chunk",
             "main=main.js",
             "--chunk",
