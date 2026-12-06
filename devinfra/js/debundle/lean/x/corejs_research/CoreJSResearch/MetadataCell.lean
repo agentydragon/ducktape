@@ -89,6 +89,8 @@ theorem missing_linked_root (W : World) (display : Display) :
       | .ok [(_, env)] s => (some ((root? env s).map (·.1)) : Option (Option (Addr × Addr)))
       | _ => none) =
       some none := by
+  unfold initialState
+  generalize builtins = realmObjects
   cbv
 
 private def addr (i : Nat) : Addr :=
