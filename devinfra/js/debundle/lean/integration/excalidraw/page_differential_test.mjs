@@ -167,7 +167,9 @@ const sets = run(
   }
   try { Object.create(proto).has("image"); }
   catch { window.addEventListener("set brand", () => {}); }
-  proto.add = () => { throw "empty constructor read add"; };
+  Object.defineProperty(proto, "add", {
+    get() { throw "empty constructor read add"; }
+  });
   if (empty.size === 0 && new Set(null).size === 0 && new Set(undefined).size === 0) {
     window.addEventListener("empty set", () => {});
   }
@@ -179,7 +181,9 @@ const replacedSetAdd = run(
   "replaced-set-add",
   `
   let observed = "";
-  Object.getPrototypeOf(new Set()).add = function (value) { observed += value; };
+  const proto = Object.getPrototypeOf(new Set());
+  delete proto.add;
+  proto.add = function (value) { observed += value; };
   const set = new Set(["a", "b"]);
   window.addEventListener(observed + ":" + set.size, () => {});
 `
