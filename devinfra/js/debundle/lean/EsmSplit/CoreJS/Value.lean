@@ -1549,20 +1549,32 @@ def applyDesc (current : Option Property) (d : Desc) : Except Abort (Option Prop
           pure
               (if cur.configurable then some (.accessor (d.get.getD .undef) (d.set.getD .undef) e c)
               else none)
-        else if !cur.configurable && !w && (d.writable == some true || (← differs d.value v)) then
-          pure none
         else
-          pure (some (.data (d.value.getD v) (d.writable.getD w) e c))
+          let changed := some (.data (d.value.getD v) (d.writable.getD w) e c)
+          if cur.configurable || w then
+            pure changed
+          else if d.writable == some true then
+            pure none
+          else if ← differs d.value v then
+            pure none
+          else
+            pure changed
       | .accessor g st _ _ =>
         if isData then
           pure
               (if cur.configurable then
                 some (.data (d.value.getD .undef) (d.writable.getD false) e c)
               else none)
-        else if !cur.configurable && ((← differs d.get g) || (← differs d.set st)) then
-          pure none
         else
-          pure (some (.accessor (d.get.getD g) (d.set.getD st) e c))
+          let changed := some (.accessor (d.get.getD g) (d.set.getD st) e c)
+          if cur.configurable then
+            pure changed
+          else if ← differs d.get g then
+            pure none
+          else if ← differs d.set st then
+            pure none
+          else
+            pure changed
       | .named key w _ _ =>
         if isAccessor then
           pure

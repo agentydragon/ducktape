@@ -59,7 +59,32 @@ private def checkHostComparisons : IO Unit := do
   | .unknown (.model "host value document is inspected") _ => pure ()
   | _ => throw (IO.userError "object-to-primitive coercion bypassed the host boundary")
 
+private def checkDescriptorComparisons : IO Unit := do
+  let original := Val.host "original"
+  let replacement := Val.str "replacement"
+  let descriptor : Desc := { value := some replacement }
+  for configurable in [false, true] do
+    match applyDesc (some (.data original true false configurable)) descriptor with
+    | .ok (some (.data value true false flag)) =>
+      require (value == replacement && flag == configurable) "write changed data property attributes"
+    | _ => throw (IO.userError "a writable data update inspected the old value")
+  match applyDesc (some (.data original false false true)) descriptor with
+  | .ok (some (.data value false false true)) =>
+    require (value == replacement) "configurable data property kept the old value"
+  | _ => throw (IO.userError "a configurable data update inspected the old value")
+  match applyDesc (some (.accessor original .undef false true)) { get := some .undef } with
+  | .ok (some (.accessor .undef .undef false true)) => pure ()
+  | _ => throw (IO.userError "a configurable accessor update inspected the old getter")
+  let fixed := some (Property.data original false false false)
+  match applyDesc fixed descriptor with
+  | .error (.unknown _) => pure ()
+  | _ => throw (IO.userError "updating a fixed value skipped the identity comparison")
+  match applyDesc fixed { descriptor with writable := some true } with
+  | .ok none => pure ()
+  | _ => throw (IO.userError "a forbidden writable attribute inspected the old value")
+
 def main : IO Unit := do
+  checkDescriptorComparisons
   checkHostComparisons
   match readHostRef (.binding "console") (initialState World.probe 0 []) with
   | .unknown (.unansweredHostRef (.binding "console")) _ => pure ()
