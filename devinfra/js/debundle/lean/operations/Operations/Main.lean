@@ -592,7 +592,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (path out work : Sy
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let files ← discover entry deps root work standIns boundSources []
     (CoreJS.HostPromise.importMetaAbsentKeys promises)
-  let mut chunks : List Resolved.Chunk := []
+  let mut chunks : List (String × String × Resolved.Placement) := []
   for chunk in sources do
     let some file := chunkModules.lookup chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     let some (source, _, _) := files.files.find? (fun (source, _, _) => source.name == file)
@@ -605,7 +605,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (path out work : Sy
     let priority := (tree.config.importOrder.find? fun (id, _) => id == chunk).map (·.2) |>.getD #[]
     let resolved ← IO.ofExcept (SelectorOutput.resolveChunk {
       chunk, program := source.ast, modules, sourceSha256 := some digest, importOrder := priority })
-    chunks := chunks ++ [{ id := chunk, file, placement := resolved }]
+    chunks := chunks ++ [(chunk, file, resolved)]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
 

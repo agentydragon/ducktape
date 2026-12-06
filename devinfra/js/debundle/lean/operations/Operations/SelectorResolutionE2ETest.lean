@@ -84,31 +84,31 @@ def main : IO Unit := do
     "a selector outcome did not settle to one source placement"
   let placement := Placement.fromSelector output.placement
   let chunkPlacement ← IO.ofExcept (resolveChunk input)
-  check (chunkPlacement.units.map (·.owner) == placement.units.map (·.owner))
+  check (chunkPlacement.ownership.units.map (·.owner) == placement.ownership.units.map (·.owner))
     "resolveChunk did not return the exported typed placement"
-  check (chunkPlacement.importOrder == placement.importOrder &&
-      chunkPlacement.moduleImports == placement.moduleImports)
+  check (chunkPlacement.ownership.owners == placement.ownership.owners &&
+      chunkPlacement.imports == placement.imports)
     "resolveChunk changed authored order or imports"
 
-  check (placement.chunkId == "main") "typed placement lost the source chunk"
+  check (placement.ownership.chunk == "main") "typed placement lost the source chunk"
   check (placement.sourceSha256 == digest) "typed placement did not retain the supplied digest"
-  check (placement.importOrder == ["logic"]) "typed placement lost the retained module import order"
-  check (placement.units.size == 5) "typed placement changed the source-unit census"
-  check (placement.units[0]?.map (·.owner) == some (some "logic")) "import-specifier pin did not claim its import unit"
-  check (placement.units[0]?.map (·.members) == some [("helper", "helper")])
+  check (placement.ownership.owners == ["logic"]) "typed placement lost the retained module import order"
+  check (placement.ownership.units.size == 5) "typed placement changed the source-unit census"
+  check (placement.ownership.units[0]?.map (·.owner) == some (some "logic")) "import-specifier pin did not claim its import unit"
+  check (placement.members[0]? == some [("helper", "helper")])
     "import-specifier pin did not retain its authored readable name"
-  check (placement.units[1]?.map (·.owner) == some (some "logic")) "first grouped target did not resolve"
-  check (placement.units[1]?.map (·.members) == some [("first", "First")])
+  check (placement.ownership.units[1]?.map (·.owner) == some (some "logic")) "first grouped target did not resolve"
+  check (placement.members[1]? == some [("first", "First")])
     "first grouped target has the wrong member mapping"
-  check (placement.units[2]?.map (·.owner) == some (some "logic")) "second grouped target did not resolve"
-  check (placement.units[2]?.map (·.members) == some [("second", "Second")])
+  check (placement.ownership.units[2]?.map (·.owner) == some (some "logic")) "second grouped target did not resolve"
+  check (placement.members[2]? == some [("second", "Second")])
     "second grouped target has the wrong member mapping"
-  check (placement.units[3]?.map (·.owner) == some (some "logic")) "delayed binding guard did not resolve"
-  check (placement.units[3]?.map (·.members) == some [("result", "Result")])
+  check (placement.ownership.units[3]?.map (·.owner) == some (some "logic")) "delayed binding guard did not resolve"
+  check (placement.members[3]? == some [("result", "Result")])
     "delayed binding guard resolved to the wrong binding"
-  check (placement.units[4]?.map (·.owner) == some (some "logic")) "referenced anonymous claim did not resolve"
-  check (placement.units[4]?.map (·.members) == some ([] : List (String × String)))
+  check (placement.ownership.units[4]?.map (·.owner) == some (some "logic")) "referenced anonymous claim did not resolve"
+  check (placement.members[4]? == some ([] : List (String × String)))
     "anonymous claim became a named exported member"
-  check (placement.moduleImports == [("logic", [EsmSplit.Approaches.Operations.Resolved.ImportEntry.module "vendor/math",
+  check (placement.imports == [("logic", [EsmSplit.Approaches.Operations.Resolved.ImportEntry.module "vendor/math",
       EsmSplit.Approaches.Operations.Resolved.ImportEntry.chunk "vendor"])])
     "authored module and chunk imports were not retained in typed placement"

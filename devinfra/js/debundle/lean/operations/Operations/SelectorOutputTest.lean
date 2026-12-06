@@ -61,11 +61,11 @@ def main : IO Unit := do
     }
   ]
   let placement ← IO.ofExcept (EsmSplit.Approaches.Operations.SelectorOutput.resolveChunk distinctInput)
-  check (placement.units.size == 2) "different binding names in split declarators should both resolve"
-  let firstUnit ← match placement.units[0]? with
+  check (placement.ownership.units.size == 2) "different binding names in split declarators should both resolve"
+  let firstUnit ← match placement.ownership.units[0]? with
     | some unit => pure unit
     | none => throw (IO.userError "first split declarator is missing")
-  let secondUnit ← match placement.units[1]? with
+  let secondUnit ← match placement.ownership.units[1]? with
     | some unit => pure unit
     | none => throw (IO.userError "second split declarator is missing")
   check (firstUnit.owner == some "first/pin") "first declarator lost its pin owner"
@@ -80,4 +80,4 @@ def main : IO Unit := do
     }
   ]
   let nearby ← IO.ofExcept (EsmSplit.Approaches.Operations.SelectorOutput.resolveChunk nearbyInput)
-  check (nearby.units.size == 2) "different binding names should not be rejected as duplicates"
+  check (nearby.ownership.units.size == 2) "different binding names should not be rejected as duplicates"
