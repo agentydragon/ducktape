@@ -87,7 +87,7 @@ structure PinnedMember where
   memberIndex : Nat
   exportName : String
   binding : String
-  requestedKind : Option String
+  requestedKind : Option BindingKind
   place : Option Selector.Resolution.Place
   deriving Repr, Inhabited
 
@@ -582,18 +582,17 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   }
   return some { identity, entity, freeNames := referenceNames, deferred }
 
-private def pinPlace (context : SourceContext) (name : String) (requestedKind : Option String) : Option Selector.Resolution.Place := Id.run do
+private def pinPlace (context : SourceContext) (name : String) (requestedKind : Option BindingKind) : Option Selector.Resolution.Place := Id.run do
   let some declarationUnits := context.index.declarations.get? name | return none
   let kindMatches := fun unit => match context.units[unit]? with
     | none => false
     | some info =>
       match requestedKind with
       | none => info.kind != .import_
-      | some "variable_declarator" => info.kind == .variable
-      | some "function_declaration" => info.kind == .function_
-      | some "class_declaration" => info.kind == .class_
-      | some "import_specifier" => false
-      | some _ => false
+      | some .variable_declarator => info.kind == .variable
+      | some .function_declaration => info.kind == .function_
+      | some .class_declaration => info.kind == .class_
+      | some .import_specifier => false
   let hasMatch := declarationUnits.any kindMatches
   if !hasMatch then return none
   let some unit := declarationUnits[0]? | return none
@@ -614,11 +613,7 @@ private def pinCandidates (chunk : String) (context : SourceContext) (program : 
   let mut pins := #[]
   for (member, memberIndex) in module.spec.members.zipIdx do
     let binding := member.binding
-    let kindOk := match binding.kind with
-      | none | some "variable_declarator" | some "function_declaration" | some "class_declaration" | some "import_specifier" => true
-      | some _ => false
-    unless kindOk do throw s!"{module.path}: members[{memberIndex}] has unsupported binding kind {binding.kind.getD ""}"
-    let place := if binding.kind == some "import_specifier" then
+    let place := if binding.kind == some .import_specifier then
       importPinPlace context program binding.name
     else pinPlace context binding.name binding.kind
     pins := pins.push {

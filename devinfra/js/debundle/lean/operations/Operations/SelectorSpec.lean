@@ -576,9 +576,28 @@ def strings (value : Yaml) : Except String (Array String) := do
 
 end Yaml
 
+inductive BindingKind where
+  | variable_declarator
+  | function_declaration
+  | class_declaration
+  | import_specifier
+  deriving Repr, Inhabited, BEq
+
+namespace BindingKind
+
+def parse (raw : String) : Except String BindingKind :=
+  match raw with
+  | "variable_declarator" => .ok .variable_declarator
+  | "function_declaration" => .ok .function_declaration
+  | "class_declaration" => .ok .class_declaration
+  | "import_specifier" => .ok .import_specifier
+  | _ => .error s!"unsupported binding kind {reprStr raw}"
+
+end BindingKind
+
 structure BindingSelector where
   name : String
-  kind : Option String := none
+  kind : Option BindingKind := none
   deriving Repr, Inhabited, BEq
 
 structure Member where
@@ -668,16 +687,19 @@ private def validateAnnotations (value : Yaml) : Except String Unit := do
 
 private def parseMember (value : Yaml) : Except String Member := do
   knownKeys value "members[]" ["name", "selector"]
-  let name ← optionalString value "name"
+  let exportName ← optionalString value "name"
   let selector ← Yaml.find value "selector"
   knownKeys selector "members[].selector" ["binding"]
   let binding ← Yaml.find selector "binding"
   knownKeys binding "members[].selector.binding" ["name", "kind"]
-  let selector : BindingSelector := {
-    name := ← Yaml.getString binding "name"
-    kind := ← optionalString binding "kind"
-  }
-  pure { name, binding := selector }
+  let bindingName ← Yaml.getString binding "name"
+  let kind ← match ← optionalString binding "kind" with
+    | none => pure none
+    | some raw =>
+      some <$> (BindingKind.parse raw).mapError fun error =>
+        s!"members[].selector.binding.kind: {error}"
+  let selector : BindingSelector := { name := bindingName, kind := kind }
+  pure { name := exportName, binding := selector }
 
 private def parseSourceBinding (value : Yaml) : Except String SourceBinding := do
   match value with

@@ -93,13 +93,12 @@ private def sourceMatchPreview (source : String) : String := Id.run do
   if chars.length <= 180 then return collapsed
   return String.ofList (chars.take 180) ++ "..."
 
-private def bindingKindPreview : Option String → String
+private def bindingKindPreview : Option BindingKind → String
   | none => "None"
-  | some "import_specifier" => "Some(ImportSpecifier)"
-  | some "variable_declarator" => "Some(VariableDeclarator)"
-  | some "function_declaration" => "Some(FunctionDeclaration)"
-  | some "class_declaration" => "Some(ClassDeclaration)"
-  | some other => s!"Some({other})"
+  | some .import_specifier => "Some(ImportSpecifier)"
+  | some .variable_declarator => "Some(VariableDeclarator)"
+  | some .function_declaration => "Some(FunctionDeclaration)"
+  | some .class_declaration => "Some(ClassDeclaration)"
 
 private def pinPreview (pin : PinnedMember) : String :=
   "BindingSelector { name: " ++ reprStr pin.binding ++ ", kind: " ++
@@ -248,7 +247,7 @@ private def bindingClaims (chunk : ChunkCandidates) (pinEntities : Array Selecto
     let decision := (Selector.Resolution.decisions entity result)[0]!
     if let some binding := resolvedBinding decision then
       claims := claims.push {
-        priority := if pin.requestedKind == some "import_specifier" then 0 else 1
+        priority := if pin.requestedKind == some .import_specifier then 0 else 1
         modulePath := pin.modulePath
         selectorIndex := pin.memberIndex
         targetIndex := 0
