@@ -1,6 +1,6 @@
 load("//devinfra/python:defs.bzl", "py_test")
 
-# A measurement (plans/lazy_cycles.md § Findings 4): run it by label.
+# A measurement (lean/docs/import_cycles.md § Depth): run it by label.
 py_test(
     name = "test_browser_module_depth",
     size = "large",
