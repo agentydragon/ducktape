@@ -1637,6 +1637,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_own_enumeration",
+    srcs = ["EsmSplit/CoreJS/OwnEnumeration.lean"],
+    deps = [":corejs_value"],
+)
+
+lean_library(
     name = "corejs_array_includes",
     srcs = ["EsmSplit/CoreJS/ArrayIncludes.lean"],
     deps = [":corejs_value"],
