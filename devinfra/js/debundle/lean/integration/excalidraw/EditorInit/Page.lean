@@ -96,6 +96,8 @@ structure Enumeration where
   collected : List WVal := []
 
 inductive Continuation where
+  | listenerKind (receiver : WVal) (args : List WVal)
+  | optionKind (receiver : WVal) (args : List WVal) (kind : String)
   | enumerateKeys (e : Enumeration)
   | enumerateDescriptor (e : Enumeration) (key : String)
   | enumerateEnumerable (e : Enumeration) (key : String)
@@ -160,6 +162,13 @@ private def applyItems (items : ApplyItems) (s : PageState) : Request × PageSta
     (.call items.fn items.thisArg items.reversed.reverse, {s with pending := .forward :: s.pending})
   else
     (.get items.arrayLike (propertyName (toString items.index)), {s with pending := .applyItem items :: s.pending})
+
+private def addListener (s : PageState) (receiver : WVal) (args : List WVal) (kind : String)
+    (option : Lean.Json) : Request × PageState :=
+  let (step, events) := listenerCall false receiver args s.events
+  let events := if events.calls.size == s.events.calls.size then events
+    else {events with arguments := events.arguments.push ⟨kind, option⟩}
+  eventRequest s (step, events)
 
 private def arrayStep (s : PageState) (result : ArrayMethods.Next) : Request × PageState :=
   match result.2 with
@@ -285,7 +294,8 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "Document.prototype.getElementById" (.host "document") [.prim (.str key)] false =>
       if key == "root" then (.done (.host "root"), s)
       else (.unknown "document.getElementById queries another element", s)
-    | .host "EventTarget.prototype.addEventListener" self args false => eventRequest s (listenerCall false self args s.events)
+    | .host "EventTarget.prototype.addEventListener" self args false =>
+      (.prim .valueTypeof [args.getD 1 (.prim .undef)], {s with pending := .listenerKind self args :: s.pending})
     | .host "EventTarget.prototype.removeEventListener" self args false => eventRequest s (listenerCall true self args s.events)
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
@@ -329,6 +339,22 @@ def page (origin : String) (deployment : Deployment) : World where
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
       match s.pending with
+      | .listenerKind self args :: rest =>
+        match v with
+        | .prim (.str name) =>
+          let s := {s with pending := rest}
+          let kind := toString name
+          match args[2]? with
+          | none => addListener s self args kind (.str "omitted")
+          | some (.prim .undef) => addListener s self args kind (.str "undefined")
+          | some (.prim .null) => addListener s self args kind (.str "null")
+          | some (.prim (.bool b)) => addListener s self args kind (.bool b)
+          | some option => (.prim .valueTypeof [option], {s with pending := .optionKind self args kind :: rest})
+        | _ => (.unknown "invalid listener typeof result", s)
+      | .optionKind self args kind :: rest =>
+        match v with
+        | .prim (.str name) => addListener {s with pending := rest} self args kind (.str (toString name))
+        | _ => (.unknown "invalid options typeof result", s)
       | .enumerateDescriptor e k :: rest =>
         match v with
         | .prim .undef => enumerate {s with pending := rest} e

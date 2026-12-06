@@ -378,3 +378,20 @@ const nonCallable = runModel(
 ).modeled;
 assert.equal(nonCallable.end, "unknown", JSON.stringify(nonCallable));
 assert.match(nonCallable.reason, /MessagePort.onmessage needs a callable/);
+
+const listenerArguments = run(
+  "listener-arguments",
+  `const noop = () => {};
+  const options = {get capture() { return false; }};
+  window.addEventListener("a", noop);
+  window.addEventListener("b", noop, false);
+  window.addEventListener("c", {handleEvent: noop}, options);
+  window.addEventListener("d", null, true);`
+);
+assertNormalObservations(listenerArguments, ["a", "b", "c", "d"]);
+assert.deepEqual(listenerArguments.modeled.listenerArguments, [
+  { listenerKind: "function", option: "omitted" },
+  { listenerKind: "function", option: false },
+  { listenerKind: "object", option: "object" },
+  { listenerKind: "object", option: true },
+]);

@@ -58,6 +58,7 @@ class CoreJSRun(TypedDict):
     declarations: dict[str, dict[str, list[str]]]
     output: list[str]
     registrations: list[dict[str, str]]
+    listenerArguments: list[dict[str, str | bool]]
     imports: list[str]
     randomConsumed: int
     messageChannels: dict[str, int]
@@ -502,6 +503,9 @@ def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: obje
     assert isinstance(registrations, list)
     assert registrations
     assert model["registrations"] == [{"target": row["target"], "type": row["type"]} for row in registrations]
+    assert model["listenerArguments"] == [
+        {"listenerKind": row["listenerKind"], "option": row["option"]} for row in registrations
+    ]
     assert model["randomConsumed"] == len(startup["deployment"]["random"])
     assert model["messageChannels"] == {key: startup["messageChannels"][key] for key in ("created", "startedPorts")}
     return model

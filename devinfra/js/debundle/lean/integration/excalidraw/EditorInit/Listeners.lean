@@ -16,8 +16,15 @@ structure Listener extends Registration where
   once : Bool := false
   passive : Option Bool := none
 
+/-- Argument shape recorded by the browser wrapper without reading option properties. -/
+structure ListenerArguments where
+  listenerKind : String
+  option : Lean.Json
+  deriving Lean.ToJson
+
 structure Events where
   calls : Array Registration := #[]
+  arguments : Array ListenerArguments := #[]
   installed : List Listener := []
 
 structure OptionsRead where
