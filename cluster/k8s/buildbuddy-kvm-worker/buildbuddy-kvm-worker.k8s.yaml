@@ -374,3 +374,11 @@ spec:
           for: 15m
           labels:
             severity: warning
+        - alert: BuildBuddyKvmWorkerWorkDiskLow
+          annotations:
+            description: "{{ $value | humanize1024 }}B available on /buildbuddy. The VM suite needs a 30 GiB start budget. Check the executor file cache and Docker storage on this worker."
+            summary: KVM worker {{ $labels.pod }} is low on work disk space
+          expr: min by (namespace, pod) ((node_filesystem_avail_bytes{namespace="buildbuddy-executor",service="buildbuddy-kvm-worker-metrics",endpoint="node-metrics",mountpoint="/buildbuddy"} and (time() - timestamp(node_filesystem_avail_bytes{namespace="buildbuddy-executor",service="buildbuddy-kvm-worker-metrics",endpoint="node-metrics",mountpoint="/buildbuddy"}) < 180))) < 32212254720 unless on (namespace, pod) (((buildbuddy_remote_execution_assigned_milli_cpu{namespace="buildbuddy-executor",service="buildbuddy-kvm-worker-metrics",endpoint="metrics"} and (time() - timestamp(buildbuddy_remote_execution_assigned_milli_cpu{namespace="buildbuddy-executor",service="buildbuddy-kvm-worker-metrics",endpoint="metrics"}) < 180)) > 0) and on (namespace, pod) ((buildbuddy_health_check_status{namespace="buildbuddy-executor",service="buildbuddy-kvm-worker-metrics",endpoint="metrics",health_check_name="registered_to_scheduler"} and (time() - timestamp(buildbuddy_health_check_status{namespace="buildbuddy-executor",service="buildbuddy-kvm-worker-metrics",endpoint="metrics",health_check_name="registered_to_scheduler"}) < 180)) == 1) and on (namespace, pod) ((buildbuddy_health_check_status{namespace="buildbuddy-executor",service="buildbuddy-kvm-worker-metrics",endpoint="metrics",health_check_name="executor_disk_usage"} and (time() - timestamp(buildbuddy_health_check_status{namespace="buildbuddy-executor",service="buildbuddy-kvm-worker-metrics",endpoint="metrics",health_check_name="executor_disk_usage"}) < 180)) == 1)) unless on (namespace, pod) kube_pod_deletion_timestamp{namespace="buildbuddy-executor"}
+          for: 3m
+          labels:
+            severity: warning
