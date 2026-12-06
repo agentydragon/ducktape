@@ -63,6 +63,7 @@ class CoreJSRun(TypedDict):
     output: list[str]
     registrations: list[dict[str, str]]
     listenerArguments: list[dict[str, str | bool]]
+    canvas2d: list[int]
     imageSources: list[str | None]
     imports: list[str]
     randomConsumed: int
@@ -171,10 +172,19 @@ async def smoke(
                 const deployment = {random, now, clipboard, platform: navigator.platform, userAgent: navigator.userAgent};
                 const original = EventTarget.prototype.addEventListener;
                 const images = [];
+                const canvases = [];
+                const contexts = [];
+                const getContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
+                Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {...getContext, value: function(...args) {
+                    const result = Reflect.apply(getContext.value, this, args);
+                    contexts.push({canvas: canvases.indexOf(this), kind: args[0], filter: !!result && 'filter' in result});
+                    return result;
+                }});
                 const create = Object.getOwnPropertyDescriptor(Document.prototype, 'createElement');
                 const getAttribute = Element.prototype.getAttribute;
                 Object.defineProperty(Document.prototype, 'createElement', {...create, value: function(...args) {
                     const element = Reflect.apply(create.value, this, args);
+                    if (this === document && element instanceof HTMLCanvasElement) canvases.push(element);
                     if (this === document && element instanceof HTMLImageElement) images.push(element);
                     return element;
                 }});
@@ -265,6 +275,8 @@ async def smoke(
                     Object.defineProperty(Math, 'random', randomDescriptor);
                     Object.defineProperty(Date, 'now', nowDescriptor);
                     Object.defineProperty(Document.prototype, 'createElement', create);
+                    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', getContext);
+                    globalThis.__debundleStartupContexts = contexts;
                     globalThis.__debundleStartupImageSources = images.map(img => apply(getAttribute, img, ['src']));
                     Object.defineProperty(globalThis, 'MessageChannel', channelDescriptor);
                     for (const [key, descriptor] of portDescriptors) {
@@ -325,6 +337,7 @@ async def smoke(
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
                 deployment: globalThis.__debundleStartupDeployment ?? null,
                 messageChannels: globalThis.__debundleStartupChannels ?? null,
+                contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
                 rootChildren: document.querySelector('#root').childElementCount,
@@ -551,6 +564,7 @@ def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: obje
     assert model["listenerArguments"] == [
         {"listenerKind": row["listenerKind"], "option": row["option"]} for row in registrations
     ]
+    assert startup["contexts"] == [{"canvas": index, "kind": "2d", "filter": True} for index in model["canvas2d"]]
     assert model["imageSources"] == startup["imageSources"]
     assert model["nowConsumed"] == len(startup["deployment"]["now"])
     assert model["randomConsumed"] == len(startup["deployment"]["random"])
