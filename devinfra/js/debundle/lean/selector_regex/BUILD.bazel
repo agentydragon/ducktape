@@ -11,8 +11,8 @@ package(
 
 lean_library(
     name = "selector_regex",
-    srcs = ["SelectorRegex.lean"],
     testonly = False,
+    srcs = ["SelectorRegex.lean"],
 )
 
 executable_test(
