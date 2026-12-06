@@ -119,6 +119,114 @@ private def owner (module : ModuleMetadata) : Selector.Export.Owner := {
     | .chunk id => .chunk id
 }
 
+private structure BindingClaim where
+  /-- Rust seeds import pins, then visits direct pins before projected selectors. -/
+  priority : Nat
+  modulePath : String
+  selectorIndex : Nat
+  targetIndex : Nat
+  exportName : String
+  binding : String
+  deriving Inhabited
+
+private def claimBefore (left right : BindingClaim) : Bool := Id.run do
+  if left.priority != right.priority then return left.priority < right.priority
+  if left.modulePath != right.modulePath then return left.modulePath < right.modulePath
+  if left.selectorIndex != right.selectorIndex then return left.selectorIndex < right.selectorIndex
+  if left.targetIndex != right.targetIndex then return left.targetIndex < right.targetIndex
+  return left.exportName < right.exportName
+
+private def resolvedBinding (decision : Selector.Resolution.Decision) : Option String :=
+  match decision with
+  | .resolved place _ => place.binding
+  | .ambiguous _ | .rejected _ => none
+
+private def bindingClaims (chunk : ChunkCandidates) (pinEntities : Array Selector.Resolution.Entity)
+    (sourceResults : Array Selector.Resolution.Result)
+    (pinResults : Array Selector.Resolution.Result) : Array BindingClaim := Id.run do
+  let mut claims := #[]
+  for (candidate, entityIndex) in chunk.entities.zipIdx do
+    let result := sourceResults[entityIndex]!
+    let decisions := Selector.Resolution.decisions candidate.entity result
+    for (target, targetIndex) in candidate.identity.targets.zipIdx do
+      if let some binding := decisions[targetIndex]?.bind resolvedBinding then
+        claims := claims.push {
+          priority := 2
+          modulePath := candidate.identity.modulePath
+          selectorIndex := candidate.identity.selectorIndex
+          targetIndex
+          exportName := target.exportName
+          binding
+        }
+  for (pin, pinIndex) in chunk.pins.zipIdx do
+    let result := pinResults[pinIndex]!
+    let entity := pinEntities[pinIndex]!
+    let decision := (Selector.Resolution.decisions entity result)[0]!
+    if let some binding := resolvedBinding decision then
+      claims := claims.push {
+        priority := if pin.requestedKind == some "import_specifier" then 0 else 1
+        modulePath := pin.modulePath
+        selectorIndex := pin.memberIndex
+        targetIndex := 0
+        exportName := pin.exportName
+        binding
+      }
+  return claims.toList.mergeSort claimBefore |>.toArray
+
+private def importLocal : ESTree.ImportSpecifier → String
+  | .default id | .namespace id => id.name
+  | .named _ id => id.name
+
+private def declarationKind : ESTree.Declaration → String
+  | .variable declaration => declaration.kind.toString
+  | .function_ _ => "function"
+  | .class_ _ => "class"
+
+private def declarationForBinding (program : ESTree.Program) (source : Selector.Source.Index)
+    (binding : String) : Except String Selector.Export.Declaration := do
+  if let some ordinals := source.declarations.get? binding then
+    let ordinal ← match ordinals[0]? with
+      | some ordinal => pure ordinal
+      | none => throw s!"source declaration index for `{binding}` is empty"
+    let sourceUnit ← match source.units[ordinal]? with
+      | some sourceUnit => pure sourceUnit
+      | none => throw s!"source declaration index for `{binding}` refers to missing unit {ordinal}"
+    let statement := sourceUnit.statement
+    let item ← match program.body[statement]? with
+      | some item => pure item
+      | none => throw s!"source declaration index for `{binding}` refers to missing body item {statement}"
+    let kind ← match item.item with
+      | .statement (.declaration declaration) => pure (declarationKind declaration)
+      | .exportNamed { declaration := some declaration, .. } => pure (declarationKind declaration)
+      | .exportDefault (.function_ _) => pure "function"
+      | .exportDefault (.class_ _) => pure "class"
+      -- A module-level `var` can be nested in a block, loop, or try statement.
+      | .statement _ => pure "var"
+      | _ => throw s!"body[{statement}] does not declare `{binding}`"
+    return { bodyIndex := statement, kind }
+  for (item, statement) in program.body.zipIdx do
+    if let .import_ declaration := item.item then
+      if declaration.specifiers.any (fun specifier => importLocal specifier == binding) then
+        return { bodyIndex := statement, kind := "import" }
+  throw s!"no source declaration found for resolved binding `{binding}`"
+
+/-- Reject a second owner of the same resolved binding. Distinct source-unit
+ordinals can still declare one `var` binding, so ownership is keyed by the
+binding name rather than its matched unit. Import pins are considered first,
+then direct pins, then source matches, matching Rust's member target order. -/
+private def rejectDuplicateBindingClaims (chunk : ChunkCandidates)
+    (pinEntities : Array Selector.Resolution.Entity)
+    (sourceResults : Array Selector.Resolution.Result)
+    (pinResults : Array Selector.Resolution.Result) : Except String Unit := do
+  let claims := bindingClaims chunk pinEntities sourceResults pinResults
+  let mut owners : Std.HashMap String BindingClaim := {}
+  for claim in claims do
+    if let some first := owners.get? claim.binding then
+      let declaration ← declarationForBinding chunk.program chunk.sourceIndex claim.binding
+      throw s!"duplicate_claim: binding {reprStr claim.binding} (`{declaration.kind}` at body[{declaration.bodyIndex}]) is already claimed by {first.modulePath} as `{first.exportName}`; duplicate owner {claim.modulePath} as `{claim.exportName}`"
+    owners := owners.insert claim.binding claim
+  pure ()
+
 /-- Resolve candidates and construct the resolver-compatible typed output.
 `sourceSha256` is required because placements must fingerprint the exact bytes
 that produced the parsed program. -/
@@ -137,6 +245,7 @@ def resolveOutput (input : ChunkProgram) : Except String Selector.Export.Output 
   let pinEntities := pinRows.map (·.1)
   let pinInfos := pinRows.map (·.2)
   let pinResults := Selector.Resolution.settle pinEntities
+  rejectDuplicateBindingClaims chunk pinEntities sourceResults pinResults
   Selector.Export.buildOutput chunk.chunk sourceSha256 chunk.importOrder
     (chunk.modules.map owner) chunk.sourceIndex
     (sourceEntities ++ pinEntities) (sourceInfos ++ pinInfos) (sourceResults ++ pinResults)

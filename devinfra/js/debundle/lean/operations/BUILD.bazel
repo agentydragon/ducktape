@@ -1031,3 +1031,12 @@ lean_library(
         "//devinfra/js/debundle/lean/selectors:resolution",
     ],
 )
+
+executable_test(
+    name = "operations_selector_output_test",
+    src = "Operations/SelectorOutputTest.lean",
+    deps = [
+        ":operations_selector_output",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
+)
