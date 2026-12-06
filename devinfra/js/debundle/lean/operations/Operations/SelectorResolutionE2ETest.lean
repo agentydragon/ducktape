@@ -112,4 +112,3 @@ def main : IO Unit := do
   check (placement.moduleImports == [("logic", [EsmSplit.Approaches.Operations.Resolved.ImportEntry.module "vendor/math",
       EsmSplit.Approaches.Operations.Resolved.ImportEntry.chunk "vendor"])])
     "authored module and chunk imports were not retained in typed placement"
-
