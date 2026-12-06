@@ -279,6 +279,7 @@ async def smoke(
                     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', getContext);
                     globalThis.__debundleStartupContexts = contexts;
                     const root = document.getElementById('root');
+                    globalThis.__debundleStartupRootChildren = root.childElementCount;
                     const container = '__reactContainer$' + random[0]?.radix36.slice(2);
                     const listening = '_reactListening' + random[1]?.radix36.slice(2);
                     const property = (owner, key) => {
@@ -355,7 +356,8 @@ async def smoke(
                 contexts: globalThis.__debundleStartupContexts ?? null,
                 imageSources: globalThis.__debundleStartupImageSources ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
-                rootChildren: document.querySelector('#root').childElementCount,
+                rootChildrenAtReturn: globalThis.__debundleStartupRootChildren ?? null,
+                rootChildrenAfterReady: document.querySelector('#root').childElementCount,
                 toolbarControls: [...document.querySelectorAll('.App-toolbar [data-testid]')]
                     .map(node => [node.getAttribute('data-testid'), !!node.disabled]).sort(),
                 interactiveCanvasCount: document.querySelectorAll('canvas.excalidraw__canvas.interactive').length,
