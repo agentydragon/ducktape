@@ -215,6 +215,12 @@ theorem reachFrame_requestImport (r R cells A) (target : String) :
       all_goals exact reachFrame_unknown r R cells A _ _)
     "" _ (fun _ => rfl)
 
+theorem reachFrame_writeHostProperty (r R cells A) (owner key : String) (value : Primitive) :
+    ReachFrame G r R cells A (SafeVal A) (writeHostProperty owner key value : M W Val) :=
+  reachFrame_hostObservation r R cells A (W.hostSet owner key value)
+    (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
+    s!"a property of host value {owner} is written" _ (fun _ => rfl)
+
 theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
     ReachFrame G r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) := by
   apply

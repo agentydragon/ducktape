@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.InvocationFrame
+import EsmSplit.CoreJS.IteratorFrame
 import EsmSplit.CoreJS.Request.Allocation
 
 /-! Frame the CoreJS primitive operations and every request the opaque world can issue. -/
@@ -422,6 +423,10 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
   | writeVar i v
   | initVar i v => exact perform_bindingOrKeys away call construct code _ rfl
   | get o k => exact perform_get away call construct code hf.getter root o k
+  | numericArray o =>
+    exact (reachFrame_fromW r R cells A o).bind fun v safe =>
+      (reachFrame_readNumericArray away (intrinsic _) v safe).bind fun numbers _ =>
+        reachFrame_pure r R cells A (.numbers numbers) trivial
   | set o k v => exact perform_set away call construct code hf.setter o k v
   | delete o k => exact perform_delete away call construct code o k
   | has k o => exact perform_has away call construct code k o
