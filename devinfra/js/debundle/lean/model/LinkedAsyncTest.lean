@@ -110,7 +110,7 @@ private def probe (input : Json) : Except String Json := do
   else if mode == "arrows" then
     match observeArrows program (initialState World.probe program.regions []) with
     | .ok result _ => return result
-    | .unknown msg _ => throw msg
+    | .unknown msg _ => throw msg.message
     | .throw _ _ => throw "arrow call threw synchronously"
     | .fuel => throw "ran out of fuel"
     | .violated promise => throw s!"violated {promise}"
@@ -119,7 +119,7 @@ private def probe (input : Json) : Except String Json := do
     | .ok result _ =>
       return result
     | .unknown msg _ =>
-      throw msg
+      throw msg.message
     | .throw _ _ =>
       throw "async call threw synchronously"
     | .fuel =>
@@ -129,7 +129,7 @@ private def probe (input : Json) : Except String Json := do
   else
     match runProgram World.probe [] 100 program with
     | .unknown msg _ =>
-      return Json.mkObj [("unknown", toJson msg)]
+      return Json.mkObj [("unknown", toJson msg.message)]
     | _ =>
       throw "expected unsupported execution"
 

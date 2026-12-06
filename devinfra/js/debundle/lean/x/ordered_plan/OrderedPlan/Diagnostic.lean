@@ -198,6 +198,10 @@ private def modelCounts (ss : List CoreJS.Stmt) : Nat × Nat × Nat :=
       | _ => false,
     ss.countP (·.inert), ss.countP fun s => !s.inert && s.allocs.isSome)
 
+private inductive ModelDiagnosticFailure where
+  | sharedPremise (message : String)
+  | orderAndMoves (message : String)
+
 /-- Report theorem premises for the diagnostic model of the proposed plan. These checks use
 the bundle without its outside `import`s
 (`WithoutImports`), after `Valid` and `FootprintsOfSyntax`:
@@ -218,14 +222,14 @@ private def modelDiagnostics (program : ESTree.Program) (asts : Array ESTree.Top
   let nodes := asts.map (ESTree.Node.ofModuleItem ·.item)
   let dynamicImport := nodes.any (anyNode (· matches .expr (.importCall ..)))
   let metaUrl := nodes.any (anyNode (· matches .expr (.metaProperty ..)))
-  let covered : Except String (List String) := do
+  let covered : Except ModelDiagnosticFailure (List String) := do
     unless checked do
-      throw "the split to pass the checks above"
+      throw (.sharedPremise "the split to pass the checks above")
     if let some i := nodes.findIdx? readsMeta then
-      throw
+      throw <| .sharedPremise
           s!"a bundle that does not read `import.meta`, which names the file a statement is in (statement {i}), other than in `new URL(\"/absolute\", import.meta.url)`"
     if dynamicImport && P.mods.any (·.name.contains '/') then
-      throw
+      throw <| .sharedPremise
           "every module in one directory, since the bundle has `import()`, which resolves against the file"
     let imports := (asts.filter (·.item matches .import_ _)).size
     let w :=
@@ -234,14 +238,14 @@ private def modelDiagnostics (program : ESTree.Program) (asts : Array ESTree.Top
       else withoutImports asts B S
     if imports > 0 then
       if let some what := importsMatter P w then
-        throw s!"the outside `import`s to change nothing else when left out, and they change {what}"
+        throw (.sharedPremise s!"the outside `import`s to change nothing else when left out, and they change {what}")
       unless decide (Valid w.B w.S w.P) do
-        throw "the split without the outside `import`s to pass the checks"
-    let body ← model.mapError fun why => s!"a CoreJS model lowered from the source: {why}"
+        throw (.sharedPremise "the split without the outside `import`s to pass the checks")
+    let body ← model.mapError fun why => .sharedPremise s!"a CoreJS model lowered from the source: {why}"
     let ss := body.stmts
     let nothing := body.empty
     unless footprintsOk ss w.B do
-      throw s!"FootprintsOfSyntax: {(footprintProblem w.B w.kept ss).getD "it fails"}"
+      throw (.sharedPremise s!"FootprintsOfSyntax: {(footprintProblem w.B w.kept ss).getD "it fails"}")
     let (nOpaque, inertN, allocN) := modelCounts ss
     let orderKept := decide (CoreJS.OrderKept ss w.P)
     let arr := ss.toArray
@@ -256,7 +260,7 @@ private def modelDiagnostics (program : ESTree.Program) (asts : Array ESTree.Top
         CoreJS.certifiedMayMoveAt arr w.B.toArray w.B.readsTab (CoreJS.bindingCertificateTab ss w.B)
       let (inverted, failed, first) := movesFailures allows w.P.execOrder.toArray
       let orig (k : Nat) := w.kept.getD k k
-      throw
+      throw <| .orderAndMoves
           s!"the plan to keep the order (OrderKept){match firstOut with
         | some (a, b) => s!": statement {orig a} runs where statement {orig b} does" | none => ""}; {moves} or certified bindings need every inverted pair to pass MayMove or checked nonconflicting binding summaries, and {failed} of the {inverted} do not{match first with
         | some (a, b) => s!", the first statement {orig a} before statement {orig b}" | none => ""}"
@@ -309,10 +313,8 @@ private def modelDiagnostics (program : ESTree.Program) (asts : Array ESTree.Top
     return lines
   match covered with
   | .ok lines => lines
-  | .error why =>
-    [if why.startsWith "the plan to keep the order" then
-        s!"  model diagnostic: none. {kept} needs {why}"
-      else s!"  model diagnostic: none. {kept} and {moves} need {why}"]
+  | .error (.sharedPremise why) => [s!"  model diagnostic: none. {kept} and {moves} need {why}"]
+  | .error (.orderAndMoves why) => [s!"  model diagnostic: none. {kept} needs {why}"]
 
 private structure DiagnosticOptions where
   prem : Effects.Premises

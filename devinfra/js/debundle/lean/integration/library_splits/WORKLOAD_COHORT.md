@@ -2,9 +2,9 @@
 
 These measurements record historical checker revisions. The [current CLI](../../README.md) checks supplied plans for one inline-declaration source. The current Acorn consumer test exercises Node and the source decoder.
 
-For the versioned cross-ladder ledger, including current ordinary requests,
-original ownership status, emissions, disk checks and consumers, see the
-[public scoreboard](../PUBLIC_SCOREBOARD.md).
+For the supported certificate contract — current requests, original ownership
+status, emissions and disk checks — see the checker's
+[CoreJS guarantee section](../../x/ordered_plan/README.md#request-a-corejs-guarantee).
 
 The baseline measurements use ordinary `//devinfra/js/debundle/lean/x/ordered_plan:lowersplit`
 at `d10843cd8d0fd27e7c84dd4a89204663bbbdf31c`. See the

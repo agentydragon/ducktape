@@ -152,7 +152,9 @@ private def structuralSparseHole (input : Json) : Except String Json := do
   return match
       CoreJS.LinkedInput.decodeStructuralSingleton source {} files plan [] with
     | .error refusal =>
-      Json.mkObj [("reason", toJson refusal.reason), ("reason_code", toJson refusal.reasonCode)]
+      Json.mkObj [
+        ("reason", toJson refusal.reason),
+        ("reason_code", toJson (refusal.reasonCode.map CoreJS.LinkedBehavior.StructuralRefusalCode.label))]
     | .ok _ => Json.mkObj [("accepted", toJson true)]
 
 private def constructorContexts (input : Json) : Except String Json := do
@@ -461,7 +463,7 @@ private def dependencyFreeProbe (m : CoreJS.Module) : Json :=
   | .fuel => Json.mkObj [("status", .str "fuel")]
   | .violated promise => Json.mkObj [("status", .str "violated"), ("promise", .str promise)]
   | .throw _ state => failed "throw" state.region
-  | .unknown reason state => failed reason state.region
+  | .unknown reason state => failed reason.message state.region
 
 private def moduleDiagnostic (input : Json) : Except String Json := do
   let path ← input.getObjValAs? String "path"

@@ -108,7 +108,7 @@ private def runUnit (methods : List Method) (fuel : Nat) (unit : LinkedUnit) : T
 def runImmediate (w : World) (display : Display) (fuel : Nat) (input : Input) : TurnResult w Env :=
   withLinkedTurn w display input.program fun linked turn =>
     match entryEnv input.program.entry linked with
-    | none => .unknown "expected the linked entry module" turn
+    | none => .unknown (.model "expected the linked entry module") turn
     | some env =>
       if input.methods.isEmpty then
         TurnResult.andThen (CoreJS.runUnits fuel (unitsOf linked)) turn fun () done => .ok env done

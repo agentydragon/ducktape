@@ -44,7 +44,7 @@ def observeExport {w : World} (p : Program) (display : Display) (fuel : Nat) (na
       (do
           observe (← readCell cell))
         state
-    else .unknown "missing public cell" state
+    else .unknown (.model "missing public cell") state
   | .throw v state => .throw v state
   | .unknown why state => .unknown why state
   | .fuel => .fuel

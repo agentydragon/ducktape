@@ -368,11 +368,15 @@ def checkPivot {w : World} (ready : State w) (incoming : Thunk (Option (Incoming
   do
   let ordinal := pivot.id
   let r := ordinal + 1
-  let exposed := StructuralRefusal.unclassified
-    s!"the linked state already exposes the region of unit {ordinal}"
+  let witness (accessingUnit := none) : RegionWitness :=
+    { unit := ordinal, accessingUnit }
+  let exposed := StructuralRefusal.withRegionWitness
+    none s!"the linked state already exposes the region of unit {ordinal}" witness
   let offender (_ : Unit) :=
     let offender := firstMovedRegionAccess? r pre crossed
-    StructuralRefusal.coded .movedRegionAccess (movedRegionAccessReason ordinal offender)
+    StructuralRefusal.withRegionWitness
+      (some .movedRegionAccess) (movedRegionAccessReason ordinal offender)
+      (witness (some ((offender.map Prod.snd).getD ordinal)))
   if (incoming.get).isNone then
     if ok : pivotFrameOk ready pre crossed pivot = true then
       return ⟨pivotFrameOk_sound ok⟩

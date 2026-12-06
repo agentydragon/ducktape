@@ -308,10 +308,10 @@ def Output.toJson (output : Output) : Json := Json.mkObj [
   ("placement", output.placement.toJson),
   ("outcomes", output.outcomes.toJson)]
 
-private def statementIndex (source : Source.Index) (unit : Nat) : Except String Nat := do
-  match source.units[unit]? with
-  | some sourceUnit => pure sourceUnit.statement
-  | none => throw s!"selector place references missing source-unit ordinal {unit}"
+private def statementIndex (source : Source.Index) (unit : Selector.Source.SourceUnitOrdinal) : Except String Nat := do
+  match source.units[Selector.Source.SourceUnitOrdinal.toNat unit]? with
+  | some sourceUnit => pure (Selector.Source.StatementIndex.toNat sourceUnit.statement)
+  | none => throw s!"selector place references missing source-unit ordinal {Selector.Source.SourceUnitOrdinal.toNat unit}"
 
 private def targetOutcomeName : EntityName → Option String
   | .export name => some name
@@ -453,21 +453,21 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
       match decision with
       | .resolved place _ =>
         let target := info.targets[position]!
-        let mut unit ← match units[place.unit]? with
+        let mut unit ← match units[Selector.Source.SourceUnitOrdinal.toNat place.unit]? with
           | some unit => pure unit
-          | none => throw s!"selector place references missing source-unit ordinal {place.unit}"
+          | none => throw s!"selector place references missing source-unit ordinal {Selector.Source.SourceUnitOrdinal.toNat place.unit}"
         match unit.owner with
         | none => unit := { unit with owner := some info.placementModule }
         | some previous =>
           unless previous == info.placementModule do
-            throw s!"source-unit ordinal {place.unit} has claims from {previous} and {info.placementModule}"
+            throw s!"source-unit ordinal {Selector.Source.SourceUnitOrdinal.toNat place.unit} has claims from {previous} and {info.placementModule}"
         if let some readable := targetOutcomeName target.entity then
           let some binding := place.binding
             | throw s!"member {info.placementModule}::{readable} resolved without a binding"
           if unit.members.any (·.1 == binding) then
-            throw s!"duplicate resolved member binding {binding} on source-unit ordinal {place.unit}"
+            throw s!"duplicate resolved member binding {binding} on source-unit ordinal {Selector.Source.SourceUnitOrdinal.toNat place.unit}"
           unit := { unit with members := unit.members.push (binding, readable) }
-        units := units.set! place.unit unit
+        units := units.set! (Selector.Source.SourceUnitOrdinal.toNat place.unit) unit
       | .ambiguous _ =>
         throw s!"selector entity {entityIndex} target {position} is ambiguous; cannot export canonical placement"
       | .rejected reason =>

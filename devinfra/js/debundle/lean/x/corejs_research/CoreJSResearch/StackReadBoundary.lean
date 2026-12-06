@@ -204,7 +204,7 @@ theorem overrideRetained (stack : String) :
 current model. -/
 theorem engineErrorReadUnknown (call : Call W) (state : State W) (message : String) :
     getProp call (.error .type message) (.str "stack") state =
-      .unknown "a property of an engine error" state :=
+      .unknown (.model "a property of an engine error") state :=
   rfl
 
 end CoreJS.StackReadBoundary

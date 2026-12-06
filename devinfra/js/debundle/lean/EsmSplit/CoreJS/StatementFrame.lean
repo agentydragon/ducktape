@@ -99,7 +99,8 @@ private def IteratorRemainderSafe (A : HeapNode → Prop) : Option IteratorCurso
 
 private theorem bindArrayElements_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))
-    (arrayIteratorRoot : A (.obj arrayIteratorProto)) (bindField : BindingPattern → Val → M W Unit)
+    (arrayRoot : A (.obj arrayProto)) (arrayIteratorRoot : A (.obj arrayIteratorProto))
+    (bindField : BindingPattern → Val → M W Unit)
     (frame : ∀ p v, SafeVal A v → ReachFrame G r R cells A (fun _ => True) (bindField p v))
     (elements : List (Option BindingPattern)) (cursor : Option IteratorCursor)
     (safe : IteratorRemainderSafe A cursor) :
@@ -114,7 +115,7 @@ private theorem bindArrayElements_reachFrame {r R cells A} (away : Away r R A) (
         (cursor.elim (pure none) (fun c => iteratorStep call c pattern.isSome)) := by
       cases cursor
       · exact reachFrame_pure r R cells A none trivial
-      · exact iteratorStep_reachFrame away call framed objectRoot _ _ safe
+      · exact iteratorStep_reachFrame away call framed objectRoot arrayRoot _ _ safe
     refine step.bind fun result hStep => ?_
     have hv : SafeVal A ((result.map Prod.fst).getD .undef) := by
       cases result
@@ -139,7 +140,7 @@ private theorem bindArrayElements_reachFrame {r R cells A} (away : Away r R A) (
       | none => exact reachFrame_errorValue e hBound
       | some current =>
         exact
-          iteratorClose_reachFrame away call framed objectRoot arrayIteratorRoot current hn
+          iteratorClose_reachFrame away call framed objectRoot arrayRoot arrayIteratorRoot current hn
             (.error e) hBound
 
 theorem bindArrayPattern_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
@@ -157,10 +158,10 @@ theorem bindArrayPattern_reachFrame {r R cells A} (away : Away r R A) (call : Ca
       (bindArrayPattern call fuel bindField elements rest v) := by
   unfold bindArrayPattern
   refine
-    (getIterator_reachFrame away call framed objectRoot arrayIteratorRoot v hv).bind
+    (getIterator_reachFrame away call framed objectRoot arrayRoot arrayIteratorRoot v hv).bind
       fun cursor hc => ?_
   refine
-    (bindArrayElements_reachFrame away call framed objectRoot arrayIteratorRoot bindField frame
+    (bindArrayElements_reachFrame away call framed objectRoot arrayRoot arrayIteratorRoot bindField frame
           elements (some cursor) hc).bind
       fun next hn => ?_
   cases rest with
@@ -169,7 +170,7 @@ theorem bindArrayPattern_reachFrame {r R cells A} (away : Away r R A) (call : Ca
     | none => exact reachFrame_pure r R cells A () trivial
     | some current =>
       exact
-        iteratorClose_reachFrame away call framed objectRoot arrayIteratorRoot current hn (.ok ())
+        iteratorClose_reachFrame away call framed objectRoot arrayRoot arrayIteratorRoot current hn (.ok ())
           trivial
   | some
     target =>
@@ -178,7 +179,7 @@ theorem bindArrayPattern_reachFrame {r R cells A} (away : Away r R A) (call : Ca
         (next.elim (pure []) (collectIterator call fuel)) := by
       cases next with
       | none => exact reachFrame_pure r R cells A [] (by simp)
-      | some current => exact collectIterator_reachFrame away call framed objectRoot fuel current hn
+      | some current => exact collectIterator_reachFrame away call framed objectRoot arrayRoot fuel current hn
     exact
       collected.bind fun values hv =>
         (allocate _ (literalArray_nodes arrayRoot values hv)).bind fun a ha =>
@@ -186,7 +187,8 @@ theorem bindArrayPattern_reachFrame {r R cells A} (away : Away r R A) (call : Ca
 
 private theorem loopIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))
-    (arrayIteratorRoot : A (.obj arrayIteratorProto)) (iteration : Val → M W Flow)
+    (arrayRoot : A (.obj arrayProto)) (arrayIteratorRoot : A (.obj arrayIteratorProto))
+    (iteration : Val → M W Flow)
     (frame : ∀ v, SafeVal A v → ReachFrame G r R cells A (FlowSafe A) (iteration v)) (fuel : Nat)
     (cursor : IteratorCursor) (safe : cursor.Safe A) :
     ReachFrame G r R cells A (FlowSafe A) (loopIterator call iteration fuel cursor) := by
@@ -195,7 +197,7 @@ private theorem loopIterator_reachFrame {r R cells A} (away : Away r R A) (call 
   | succ fuel ih =>
     simp only [loopIterator]
     refine
-      (iteratorStep_reachFrame away call framed objectRoot cursor true safe).bind
+      (iteratorStep_reachFrame away call framed objectRoot arrayRoot cursor true safe).bind
         fun result hStep => ?_
     cases result with
     | none => exact reachFrame_pure r R cells A Flow.normal (FlowSafe.normal A)
@@ -203,7 +205,7 @@ private theorem loopIterator_reachFrame {r R cells A} (away : Away r R A) (call 
       obtain ⟨value, next⟩ := pair
       refine (frame value hStep.1).attempt.bind fun result h => ?_
       have close :=
-        iteratorClose_reachFrame (P := FlowSafe A) away call framed objectRoot arrayIteratorRoot
+        iteratorClose_reachFrame (P := FlowSafe A) away call framed objectRoot arrayRoot arrayIteratorRoot
           next hStep.2
       cases result with
       | error e => exact close (.error e) h
@@ -218,7 +220,7 @@ private theorem loopIterator_reachFrame {r R cells A} (away : Away r R A) (call 
 
 theorem forOf_reachFrame_step {r R cells A n} (away : Away r R A)
     (framed : CallFramed G r R cells A (callFn n : Call W)) (objectRoot : A (.obj objectProto))
-    (arrayIteratorRoot : A (.obj arrayIteratorProto))
+    (arrayRoot : A (.obj arrayProto)) (arrayIteratorRoot : A (.obj arrayIteratorProto))
     (eval :
       ∀ e env,
         (∀ node ∈ Env.nodes env, A node) →
@@ -246,9 +248,9 @@ theorem forOf_reachFrame_step {r R cells A n} (away : Away r R A)
   refine (enter env head safe).bind fun sourceEnv hs => ?_
   refine (eval source sourceEnv hs).bind fun v hv => ?_
   refine
-    (getIterator_reachFrame away (callFn n) framed objectRoot arrayIteratorRoot v hv).bind
+    (getIterator_reachFrame away (callFn n) framed objectRoot arrayRoot arrayIteratorRoot v hv).bind
       fun cursor hc => ?_
-  apply loopIterator_reachFrame away (callFn n) framed objectRoot arrayIteratorRoot _ _ _ _ hc
+  apply loopIterator_reachFrame away (callFn n) framed objectRoot arrayRoot arrayIteratorRoot _ _ _ _ hc
   intro value hv
   exact
     (enter env head safe).bind fun next hn =>

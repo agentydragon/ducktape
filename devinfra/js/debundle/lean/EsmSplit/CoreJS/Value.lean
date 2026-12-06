@@ -282,6 +282,7 @@ inductive Told where
   | value (v : WVal)
   | threw (v : WVal)
   | keys (ks : List String)
+  | numbers (values : List Float)
 
 /-- What the world asks of the model while it runs opaque code. `readVar`, `writeVar` and `initVar` name a binding by
 its position in the names of the code (`opaqueNames`); every other request names objects by handle. -/
@@ -300,6 +301,8 @@ inductive Request where
   | has (k o : WVal)
   /-- The names of the own properties of an object, in order. -/
   | keys (o : WVal)
+  /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
+  | numericArray (o : WVal)
   | call (f this : WVal) (args : List WVal)
   | construct (f : WVal) (args : List WVal)
   /-- A new object whose prototype is `proto`, or `Object.prototype`. -/
@@ -361,6 +364,8 @@ structure World where
   /-- Classify a host object handle without running JavaScript or changing state.
   Return `none` when the handle's value is unknown or is not a host-owned object. -/
   hostObject : String → Option HostObjectIdentity := fun _ => none
+  /-- Assign a primitive to a string property of a host-owned identity. -/
+  hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
   next request. It sees the program's objects only through what it was handed, and its own state. -/
   talk : Told → σ → Request × σ
@@ -370,6 +375,12 @@ structure World where
   /-- `typeof` of the host value with this name, if the world says. ECMAScript `typeof` runs no code and an object's
   type never changes, so the answer depends on the value alone; a value whose type would change is another value. -/
   hostTypeof : String → Option String := fun _ => none
+  /-- Identities whose host property presence the world models. A predicate also classifies
+  identities allocated during evaluation. -/
+  hostInObject : String → Bool := fun _ => false
+  /-- The actual `in` result and next private host state for a classified object.
+  An absent answer is unknown; it does not mean the property is absent. -/
+  hostIn : String → String → σ → Option (Bool × σ) := fun _ _ _ => none
 
 /-- The promise a modification of the object at `a` breaks. Sealed objects are in region 0. -/
 def World.sealedBy (W : World) (a : Addr) : Option String :=
@@ -406,13 +417,31 @@ structure State (W : World) where
   /-- How binding-derived names read, fixed when the run starts (`initialState`). Nothing writes it. -/
   display : Display
 
+/-- Which side of the model boundary stopped evaluation. -/
+inductive UnknownReason where
+  | model (message : String)
+  | world (message : String)
+  | unansweredHostRef (ref : HostRef)
+  deriving BEq
+
+def UnknownReason.message : UnknownReason → String
+  | .model message | .world message => message
+  | .unansweredHostRef ref =>
+    let name := match ref with
+      | .binding name => name
+      | .property receiver key => s!"{receiver}.{key}"
+      | .importMeta key => s!"import.meta.{key}"
+    s!"unsupported host reference {name}"
+
+instance : ToString UnknownReason := ⟨UnknownReason.message⟩
+
 /-- How a computation ends. `unknown`: it reached code the model does not define. `fuel`: the bound ran out.
 `violated`: it modified an object the world seals (`World.sealed`), breaking the promise `promise`; like
 `fuel`, such a run is outside what is modeled and constrains nothing. -/
 inductive Res (W : World) (α : Type) where
   | ok (a : α) (s : State W)
   | throw (v : Val) (s : State W)
-  | unknown (why : String) (s : State W)
+  | unknown (why : UnknownReason) (s : State W)
   | fuel
   | violated (promise : String)
 
@@ -440,7 +469,9 @@ def throwVal {α : Type} (v : Val) : M W α := fun s => .throw v s
 def throwErr {α : Type} (kind : ErrorKind) (msg : String) : M W α :=
   throwVal (.error kind msg)
 
-def unknown {α : Type} (why : String) : M W α := fun s => .unknown why s
+def unknown {α : Type} (why : String) : M W α := fun s => .unknown (.model why) s
+
+def worldUnknown {α : Type} (why : String) : M W α := fun s => .unknown (.world why) s
 
 def outOfFuel {α : Type} : M W α := fun _ => .fuel
 
@@ -469,12 +500,12 @@ def State.cellAt (s : State W) (a : Addr) : Option Binding :=
 def getObj (a : Addr) : M W Obj := fun s =>
   match s.objAt a with
   | some o => .ok o s
-  | none => .unknown "model: no object at the address" s
+  | none => .unknown (.model "model: no object at the address") s
 
 def alloc (o : Obj) : M W Addr := fun s =>
   match s.heap[s.region]? with
   | some objs => .ok ⟨s.region, objs.size⟩ { s with heap := s.heap.set! s.region (objs.push o) }
-  | none => .unknown "model: no such region" s
+  | none => .unknown (.model "model: no such region") s
 
 def modifyObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
   .ok () { s with heap := s.heap.modify a.region (·.modify a.index f) }
@@ -503,7 +534,7 @@ theorem writeObj_of_region {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :
 def newCell (b : Binding) : M W Addr := fun s =>
   match s.cells[s.region]? with
   | some bs => .ok ⟨s.region, bs.size⟩ { s with cells := s.cells.set! s.region (bs.push b) }
-  | none => .unknown "model: no such region" s
+  | none => .unknown (.model "model: no such region") s
 
 private theorem modify_push {α : Type} (rows : Array (Array α)) (r : Nat) (h : r < rows.size)
     (x : α) : rows.modify r (·.push x) = rows.set! r (rows[r].push x) := by
@@ -520,7 +551,7 @@ def allocInPlace (o : Obj) : M W Addr := fun s =>
     let index := s.heap[s.region].size
     .ok ⟨s.region, index⟩ { s with heap := s.heap.modify s.region (·.push o) }
   else
-    .unknown "model: no such region" s
+    .unknown (.model "model: no such region") s
 
 @[csimp] theorem alloc_eq_inPlace : @alloc = @allocInPlace := by
   funext W o s
@@ -537,7 +568,7 @@ def newCellInPlace (b : Binding) : M W Addr := fun s =>
     let index := s.cells[s.region].size
     .ok ⟨s.region, index⟩ { s with cells := s.cells.modify s.region (·.push b) }
   else
-    .unknown "model: no such region" s
+    .unknown (.model "model: no such region") s
 
 @[csimp] theorem newCell_eq_inPlace : @newCell = @newCellInPlace := by
   funext W b s
@@ -962,7 +993,7 @@ def fromWorld (s : State W) : HostResult → Res W Val
   | .ret v => .ok v.val s
   | .throw v => .throw v.val s
   | .error kind msg => .throw (.error kind msg) s
-  | .unknown why => .unknown why s
+  | .unknown why => .unknown (.world why) s
 
 /-- An empty intrinsic collection has no own properties. Maps and Sets
 carry their entries in private slots. Weak collection brands remain opaque. -/
@@ -1518,20 +1549,32 @@ def applyDesc (current : Option Property) (d : Desc) : Except Abort (Option Prop
           pure
               (if cur.configurable then some (.accessor (d.get.getD .undef) (d.set.getD .undef) e c)
               else none)
-        else if !cur.configurable && !w && (d.writable == some true || (← differs d.value v)) then
-          pure none
         else
-          pure (some (.data (d.value.getD v) (d.writable.getD w) e c))
+          let changed := some (.data (d.value.getD v) (d.writable.getD w) e c)
+          if cur.configurable || w then
+            pure changed
+          else if d.writable == some true then
+            pure none
+          else if ← differs d.value v then
+            pure none
+          else
+            pure changed
       | .accessor g st _ _ =>
         if isData then
           pure
               (if cur.configurable then
                 some (.data (d.value.getD .undef) (d.writable.getD false) e c)
               else none)
-        else if !cur.configurable && ((← differs d.get g) || (← differs d.set st)) then
-          pure none
         else
-          pure (some (.accessor (d.get.getD g) (d.set.getD st) e c))
+          let changed := some (.accessor (d.get.getD g) (d.set.getD st) e c)
+          if cur.configurable then
+            pure changed
+          else if ← differs d.get g then
+            pure none
+          else if ← differs d.set st then
+            pure none
+          else
+            pure changed
       | .named key w _ _ =>
         if isAccessor then
           pure
@@ -1580,11 +1623,10 @@ def defineOwnProps (growth : Option Nat) (o : Obj) (k : PropertyKey) (p : Proper
   | some len => setOwn props (.str "length") (.data (.num (Float.ofNat len)) true false false)
   | none => props
 
-/-- Non-array definitions never update a length property. An array's existing
-length descriptor may be made non-writable without changing its value. -/
+/-- Only an array-index write can grow the length. Ordinary named and symbol
+properties use the same descriptor rules as other objects. -/
 def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
-  if o.array && !o.frozen && k == .str "length" then some none
-  else if o.array && !o.frozen && k.string?.isSome then arrayIndexWrite o k
+  if o.array && !o.frozen && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
   else some none
 
 /-- `DefinePropertyOrThrow` on the object at `a`. -/
@@ -1664,18 +1706,22 @@ def protoProp (call : Call W) (owner : String) (names : List String) (base : Val
 def readHostRef (ref : HostRef) : M W Val := fun s =>
   match W.hostRef ref s.world.state with
   | some (value, state) => .ok value.val { s with world := { s.world with state } }
-  | none =>
-    let name :=
-      match ref with
-      | .binding n => n
-      | .property receiver key => s!"{receiver}.{key}"
-      | .importMeta key => s!"import.meta.{key}"
-    .unknown s!"unsupported host reference {name}" s
+  | none => .unknown (.unansweredHostRef ref) s
 
-/-- Receivers whose property lookup can be answered by a host observation.
-The portable Object contract exposes only the saved method reference. -/
+/-- A world observation for `key in host`, available only for explicitly classified identities.
+`in` tests presence through the prototype chain without reading a property value. -/
+def observeHostIn (name key : String) : M W Val := fun s =>
+  if W.hostInObject name then
+    match W.hostIn name key s.world.state with
+    | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
+    | none => unknown s!"unsupported host in {key} in {name}" s
+  else
+    unknown s!"unclassified host in {key} in {name}" s
+
+/-- Properties whose observation returns a host value directly. Reads of
+modeled intrinsic prototypes validate the handle and return a heap object. -/
 def observedHostProperty (owner key : String) : Bool :=
-  owner == "window" || owner.startsWith "window." || owner == "intrinsic.Array" ||
+  owner == "window" || owner.startsWith "window." || (owner == "intrinsic.Array" && key != "prototype") ||
     (owner == "intrinsic.Object" && key == "defineProperty") ||
     (owner == "intrinsic.Symbol" && (key == "for" || key == "keyFor"))
 
@@ -1709,7 +1755,13 @@ def hostMember (name k : String) : M W Val :=
       else
         match intrinsicConstant? name k with
         | some value => pure value.val
-        | none => readHostRef (.property name k)
+        | none =>
+          if name == "intrinsic.Array" && k == "prototype" then do
+            if (← readHostRef (.property "intrinsic.Array" "prototype")) == .host "intrinsic.Array.prototype" then
+              pure (.obj arrayProto)
+            else
+              unknown "ambient Array.prototype has an unsupported identity"
+          else readHostRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
 can re-enter the evaluator; its result flows out with that effect intact. -/
@@ -1779,6 +1831,11 @@ def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : V
   | _ =>
     setOnReceiver receiver k v
 
+def writeHostProperty (owner key : String) (value : Primitive) : M W Val := fun s =>
+  match W.hostSet owner key value s.world.state with
+  | some (result, state) => fromWorld { s with world := { s.world with state } } result
+  | none => .unknown (.model s!"a property of host value {owner} is written") s
+
 /-- `base[key] = v` in strict code. A setter runs with `base` as `this`. -/
 def setProp (call : Call W) (base key v : Val) : M W Unit := do
   match base with
@@ -1797,7 +1854,9 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
   | .error .. =>
     unknown "a property of an engine error"
   | .host name =>
-    unknown s!"a property of host value {name}"
+    let .str key ← toKey key | unknown s!"a symbol property of host value {name} is written"
+    let some v := v.primitive? | unknown "a nonprimitive value is written to a host property"
+    discard (writeHostProperty name key v)
 
 /-- `delete base[key]` in strict code. -/
 def deleteProp (base key : Val) : M W Val := do
@@ -1836,7 +1895,9 @@ def hasProp (key base : Val) : M W Val := do
   | .error .. =>
     unknown "a property of an engine error"
   | .host name =>
-    unknown s!"a property of host value {name}"
+    match ← toKey key with
+    | .str k => observeHostIn name k
+    | _ => unknown s!"a symbol property of host value {name}"
   | _ =>
     throwErr .type "cannot use 'in' to search in a primitive"
 
@@ -1949,7 +2010,7 @@ def instanceOf (call : Call W) (value ctor : Val) : M W Val := do
 def observeGlobalTypeof (name : String) : M W Val := fun s =>
   match W.globalTypeof name s.world.state with
   | some (result, state) => fromWorld { s with world := { s.world with state } } result
-  | none => .unknown s!"unsupported host typeof {name}" s
+  | none => unknown s!"unsupported host typeof {name}" s
 
 /-- The generic flags getter performs observable property reads in ECMAScript order. -/
 def regexpFlagOrder : List (String × String) :=
@@ -2346,7 +2407,7 @@ def fromW : WVal → M W Val
   | .handle k => fun s =>
     match s.world.handed[k]? with
     | some a => .ok (.obj a) s
-    | none => .unknown "the world names an object it was not handed" s
+    | none => .unknown (.model "the world names an object it was not handed") s
   | .error kind msg => pure (.error kind msg)
   | .host name => pure (.host name)
 

@@ -29,10 +29,24 @@ const node = Array.from(
     inherited[0] = 7;
     const setter = [!Object.hasOwn(inherited, "0"), inherited.length === 3];
     delete Array.prototype[0];
+    Array.prototype.length = 0;
     const rangeError = (f) => {try { f(); return false; } catch (e) {return e instanceof RangeError;}};
-    [...first, ...filled, ...frozenLength, ...denseOne, ...denseTwo, ...maximum, ...setter,
-      rangeError(() => new Array(2.5)), rangeError(() => Array(-1)),
+    const ranges = [rangeError(() => new Array(2.5)), rangeError(() => Array(-1)),
       rangeError(() => new Array(4294967296))];
+    const xs = [5, 6];
+    const proto = Array.prototype;
+    const originalMethod = typeof proto.at === "function" && proto.at === xs.at;
+    const replacement = function(index) { return this[index] + 100; };
+    proto.at = replacement;
+    const methodDescriptor = Object.getOwnPropertyDescriptor(proto, "at");
+    proto[4294967295] = 1;
+    const prototype = [proto === Object.getPrototypeOf(xs), Array.isArray(proto), originalMethod,
+      Array.prototype.at === replacement, xs.at === replacement, xs.at(0) === 105,
+      methodDescriptor.writable && !methodDescriptor.enumerable && methodDescriptor.configurable,
+      proto[4294967295] === 1, proto.length === 0, xs.length === 2];
+    delete proto.at;
+    [...first, ...filled, ...frozenLength, ...denseOne, ...denseTwo, ...maximum, ...setter,
+      ...ranges, ...prototype, xs.at === undefined];
   `)
 ).map(String);
 const model = execFileSync(process.env.ARRAY_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");

@@ -50,17 +50,45 @@ private def checkHostComparisons : IO Unit := do
   for expr in [Expr.binary .strictEq window opaqueHandle, .binary .strictNe opaqueHandle opaqueHandle,
       .binary .eq opaqueHandle .null, .binary .ne .undef opaqueHandle] do
     match runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
-    | .unknown "host value unclassified is inspected" _ => pure ()
+    | .unknown (.model "host value unclassified is inspected") _ => pure ()
     | _ => throw (IO.userError "comparison accepted an unclassified handle")
   match runProgram World.probe [] 1000 (.single [.expr (.binary .eq (.host "document.all") .null)]) with
-  | .unknown "host value document.all is inspected" _ => pure ()
+  | .unknown (.model "host value document.all is inspected") _ => pure ()
   | _ => throw (IO.userError "a handle's spelling supplied its HTMLDDA classification")
   match runProgram comparisonWorld [] 1000 (.single [.expr (.binary .eq document (.num 0))]) with
-  | .unknown "host value document is inspected" _ => pure ()
+  | .unknown (.model "host value document is inspected") _ => pure ()
   | _ => throw (IO.userError "object-to-primitive coercion bypassed the host boundary")
 
+private def checkDescriptorComparisons : IO Unit := do
+  let original := Val.host "original"
+  let replacement := Val.str "replacement"
+  let descriptor : Desc := { value := some replacement }
+  for configurable in [false, true] do
+    match applyDesc (some (.data original true false configurable)) descriptor with
+    | .ok (some (.data value true false flag)) =>
+      require (value == replacement && flag == configurable) "write changed data property attributes"
+    | _ => throw (IO.userError "a writable data update inspected the old value")
+  match applyDesc (some (.data original false false true)) descriptor with
+  | .ok (some (.data value false false true)) =>
+    require (value == replacement) "configurable data property kept the old value"
+  | _ => throw (IO.userError "a configurable data update inspected the old value")
+  match applyDesc (some (.accessor original .undef false true)) { get := some .undef } with
+  | .ok (some (.accessor .undef .undef false true)) => pure ()
+  | _ => throw (IO.userError "a configurable accessor update inspected the old getter")
+  let fixed := some (Property.data original false false false)
+  match applyDesc fixed descriptor with
+  | .error (.unknown _) => pure ()
+  | _ => throw (IO.userError "updating a fixed value skipped the identity comparison")
+  match applyDesc fixed { descriptor with writable := some true } with
+  | .ok none => pure ()
+  | _ => throw (IO.userError "a forbidden writable attribute inspected the old value")
+
 def main : IO Unit := do
+  checkDescriptorComparisons
   checkHostComparisons
+  match readHostRef (.binding "console") (initialState World.probe 0 []) with
+  | .unknown (.unansweredHostRef (.binding "console")) _ => pure ()
+  | _ => throw (IO.userError "an unanswered global read lost its host reference")
   let some base := (({} : HostPromises).add .standardGlobals).toOption | throw (IO.userError "bundle refused")
   require (base.entries.map (fun (p, by_) => (p.id, by_)) ==
       [("standard-globals", none), (StableIntrinsic.standardMathPI.id, some "standard-globals"),

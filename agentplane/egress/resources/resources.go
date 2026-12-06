@@ -6,8 +6,13 @@ package resources
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/git_smart_http"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -20,7 +25,9 @@ const (
 	// CredentialsPlural is the plural of the EgressCredential kind.
 	CredentialsPlural = "egresscredentials"
 	// EgressRuleType is the PolicySet rule type this proxy enforces.
-	EgressRuleType = "egress"
+	EgressRuleType       = "egress"
+	GitSmartHTTPRuleType = "gitSmartHttp"
+	GitHubAPIRuleType    = "githubApi"
 	// PlaceholderPrefix starts every placeholder; see Placeholder.
 	PlaceholderPrefix = "agentplane-credential-"
 
@@ -256,6 +263,9 @@ type Rule struct {
 	// ClusterInternal declares the hosts are inside the cluster and meant to be, so the proxy's
 	// refusal of private addresses does not apply to them.
 	ClusterInternal bool
+	Endpoint        *url.URL
+	GitSmartHTTP    *gitsmarthttp.SmartHTTPPolicy
+	GitHubAPI       *githubapi.PullRequestPolicy
 }
 
 // PathGlob is a path pattern compiled once.
@@ -298,6 +308,12 @@ func (g PathGlob) Matches(path string) bool {
 
 // ParseRule validates one egress rule of a PolicySet.
 func ParseRule(rule policyapi.Rule) (Rule, error) {
+	if rule.Type == GitSmartHTTPRuleType || rule.Type == GitHubAPIRuleType {
+		return parseProtocolRule(rule)
+	}
+	if rule.GitSmartHTTP != nil || rule.GitHubAPI != nil {
+		return Rule{}, errors.New("protocol settings must match the rule type")
+	}
 	if len(rule.Hosts) == 0 || len(rule.Hosts) > maxHostsPerRule {
 		return Rule{}, fmt.Errorf("hosts needs 1 to %d entries", maxHostsPerRule)
 	}
@@ -322,6 +338,86 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 		parsed.CredentialRef = &rule.CredentialRef.Name
 	}
 	return parsed, nil
+}
+
+func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
+	if raw.CredentialRef == nil || raw.CredentialRef.Name == "" || raw.Hosts != nil ||
+		raw.Methods != nil || raw.Paths != nil || raw.ClusterInternal || raw.Role != nil ||
+		raw.Namespaces != nil || raw.ClusterRole != "" || raw.Policy != nil ||
+		raw.Operations != nil || raw.Targets != nil || raw.Environments != nil {
+		return Rule{}, errors.New("protocol rule requires a credentialRef and its protocol settings")
+	}
+	rule := Rule{CredentialRef: &raw.CredentialRef.Name}
+	var err error
+	switch raw.Type {
+	case GitSmartHTTPRuleType:
+		cfg := raw.GitSmartHTTP
+		if cfg == nil || raw.GitHubAPI != nil {
+			return Rule{}, errors.New("expected gitSmartHttp settings")
+		}
+		p := gitsmarthttp.SmartHTTPPolicy{RepositoryURL: cfg.RepositoryURL, Fetch: cfg.Fetch}
+		for _, push := range cfg.Push {
+			permission := gitsmarthttp.PushPermission{Refs: push.Refs}
+			for _, action := range push.Operations {
+				switch action {
+				case "create":
+					permission.Create = true
+				case "forcePush":
+					permission.ForcePush = true
+				default:
+					return Rule{}, errors.New("unsupported Git push operation")
+				}
+			}
+			p.Push = append(p.Push, permission)
+		}
+		rule.Endpoint, err = p.Endpoint()
+		if err != nil {
+			return Rule{}, err
+		}
+		rule.GitSmartHTTP = &p
+		path := strings.TrimRight(rule.Endpoint.Path, "/")
+		rule.Methods = []string{"GET", "POST"}
+		rule.Paths = []PathGlob{NewPathGlob(path + "/info/refs"), NewPathGlob(path + "/git-upload-pack"), NewPathGlob(path + "/git-receive-pack")}
+	case GitHubAPIRuleType:
+		cfg := raw.GitHubAPI
+		if cfg == nil || cfg.PullRequests == nil || raw.GitSmartHTTP != nil {
+			return Rule{}, errors.New("expected githubApi pull request settings")
+		}
+		pr := cfg.PullRequests
+		var principalID int64
+		if cfg.CredentialPrincipalID != "" {
+			principalID, err = strconv.ParseInt(cfg.CredentialPrincipalID, 10, 64)
+			if err != nil || principalID <= 0 || strconv.FormatInt(principalID, 10) != cfg.CredentialPrincipalID {
+				return Rule{}, errors.New("invalid GitHub credential principal ID")
+			}
+		}
+		p := githubapi.PullRequestPolicy{
+			APIBaseURL: cfg.APIBaseURL, Repository: cfg.Repository,
+			Read: pr.Read, CredentialPrincipalID: principalID,
+		}
+		if pr.Create != nil {
+			if len(pr.Create.HeadRefs) == 0 {
+				return Rule{}, errors.New("creating PRs requires headRefs")
+			}
+			p.CreateHeadRefs = pr.Create.HeadRefs
+		}
+		for _, auth := range []*policyapi.GitHubPRAuthor{pr.Edit, pr.Close} {
+			if auth != nil && auth.Author != "credentialPrincipal" {
+				return Rule{}, errors.New("unsupported PR author selector")
+			}
+		}
+		p.EditOwn, p.CloseOwn = pr.Edit != nil, pr.Close != nil
+		rule.Endpoint, err = p.Endpoint()
+		if err != nil {
+			return Rule{}, err
+		}
+		rule.GitHubAPI = &p
+		path := strings.TrimRight(rule.Endpoint.Path, "/") + "/repos/" + p.Repository + "/pulls"
+		rule.Methods = []string{"GET", "POST", "PATCH"}
+		rule.Paths = []PathGlob{NewPathGlob(path), NewPathGlob(path + "/*")}
+	}
+	rule.Hosts = []string{rule.Endpoint.Hostname()}
+	return rule, nil
 }
 
 // Secret is one Secret's data, never logged: it holds credential values.

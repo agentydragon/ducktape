@@ -13,6 +13,33 @@ Run `agentplane egress guide` or `agentplane egress guide credentials` inside a 
 bbr test //agentplane/egress/...
 ```
 
+## Experimental Git and GitHub routes
+
+The proxy enforces the `gitSmartHttp` and `githubApi` egress rule types alongside ordinary HTTP
+rules. Both protocol gates default to off. Enable them independently in the proxy deployment
+settings:
+
+```yaml
+feature_gates:
+  git_smart_http: true
+  github_api: false
+github_author_timeout_seconds: 5
+```
+
+Rules in a bound PolicySet specify destinations and operations and reference an ordinary
+`EgressCredential`. The same credential can be referenced by another rule for a different
+operation. An ordinary HTTP rule that grants substitution on the same endpoint does not enforce
+the typed rule's ref or PR restrictions; don't grant such an overlapping route to callers who
+should be restricted.
+
+Git smart HTTP can target any configured HTTPS Git server with an Authorization Basic password
+target. GitHub uses an Authorization Bearer target and defaults to `https://api.github.com`.
+For PR edits and closures, set the rule's `credentialPrincipalId` to the credential's GitHub
+account ID and configure a lookup timeout. See the [policy examples](../plans/gaffer_private_push.md#proposed-configuration).
+
+TODO: Give agents a read-only way to discover which feature gates affect their available routes,
+for example in `agentplane egress rules`. A gate is not a grant.
+
 ## Layout
 
 The Go implementation is split into public boundary packages and `internal/` runtime packages:

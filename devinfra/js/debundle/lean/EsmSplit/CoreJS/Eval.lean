@@ -186,6 +186,8 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
     let some names :=
       keys.mapM PropertyKey.string? | unknown "symbol property keys cross the opaque host boundary"
     pure (.keys names)
+  | .numericArray o => do
+    pure (.numbers (← readNumericArray (← fromW o)))
   | .call f this args => requestCall (fun run => run) call f this args
   | .construct f args => do
     pure (.value (← toW (← construct (← fromW f) (← args.mapM fromW))))
@@ -652,7 +654,7 @@ abbrev conversationStep {m : Type → Type} [Monad m] (sync : {α : Type} → M 
     do
       sync (throwVal (← sync (fromW v)))
   | .unknown why =>
-    sync (unknown why)
+    sync (worldUnknown why)
   | req =>
     let answer ← attemptRequest (request req)
     next (← sync (toldOf answer))

@@ -242,48 +242,13 @@ theorem readVar_noThrow {env : Env} {x : Name} {s : State W} (h : Initialized s 
   simp only [hl, M.bind_apply, getState, hc]
   trivial
 
-private theorem strictEq_noError (a b : Val) (k : ErrorKind) (msg : String) :
-    strictEq a b ≠ .error (.error k msg) := by
-  unfold strictEq
-  split <;> simp [inspectsHost, pure, Except.pure]
-
-private theorem sameValue_noError (a b : Val) (k : ErrorKind) (msg : String) :
-    sameValue a b ≠ .error (.error k msg) := by
-  unfold sameValue
-  split
-  · simp [pure, Except.pure]
-  · exact strictEq_noError _ _ _ _
-
 /-- The descriptor `CreateDataProperty` passes. -/
 abbrev dataDesc (v : Val) : Desc :=
   { value := some v, writable := some true, enumerable := some true, configurable := some true }
 
-private theorem differs_noError (wanted : Option Val) (have_ : Val) (k : ErrorKind) (msg : String) :
-    (match wanted with
-      | some v => (!·) <$> sameValue v have_
-      | none => pure false : Except Abort Bool) ≠ .error (.error k msg) := by
-  cases wanted with
-  | none => simp [pure, Except.pure]
-  | some v =>
-    simp only [Functor.map, Except.map]
-    cases h : sameValue v have_ with
-    | error e =>
-      rcases e with ⟨k', msg'⟩ | why
-      · exact (sameValue_noError v have_ k' msg' h).elim
-      · simp
-    | ok b => simp
-
 /-- A definition that gives a configurable property or gives up. -/
 def DescResult (r : Except Abort (Option Property)) : Prop :=
   (∃ p, r = .ok (some p) ∧ p.configurable = true) ∨ ∃ why, r = .error (.unknown why)
-
-private theorem DescResult.after {x : Except Abort Bool}
-    (hx : ∀ k msg, x ≠ .error (.error k msg)) {r : Except Abort (Option Property)}
-    (h : DescResult r) : DescResult (x >>= fun _ => r) := by
-  rcases x with (⟨k, msg⟩ | why) | b
-  · exact (hx k msg rfl).elim
-  · exact Or.inr ⟨why, rfl⟩
-  · exact h
 
 private theorem DescResult.some {p : Property} (h : p.configurable = true) :
     DescResult (pure (some p)) :=
@@ -306,10 +271,9 @@ private theorem applyDesc_configurable {cur : Option Property}
       subst conf
       unfold applyDesc
       simp only [Property.configurable, Bool.not_true, Bool.false_and, Bool.false_eq_true,
-        ↓reduceIte, hd, Option.getD_some]
+        Bool.true_or, ↓reduceIte, hd, Option.getD_some]
       split
-      · exact DescResult.some (by simp [Property.configurable])
-      · exact DescResult.after (differs_noError _ _) (DescResult.some (by simp [Property.configurable]))
+      all_goals exact DescResult.some (by simp [Property.configurable])
     | accessor g st e c =>
       simp only [Property.configurable] at conf
       subst conf
@@ -317,9 +281,7 @@ private theorem applyDesc_configurable {cur : Option Property}
       simp only [Property.configurable, Bool.not_true, Bool.false_and, Bool.false_eq_true,
         ↓reduceIte, hd, Option.getD_some]
       split
-      · exact DescResult.some (by simp [Property.configurable])
-      · exact DescResult.after (differs_noError _ _)
-          (DescResult.after (differs_noError _ _) (DescResult.some (by simp [Property.configurable])))
+      all_goals exact DescResult.some (by simp [Property.configurable])
     | named key w e c =>
       simp only [Property.configurable] at conf
       subst conf
@@ -394,7 +356,7 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
       · rw [hq]; exact Or.inl pconf
     · cases hs'; rfl
     · cases hs'; exact objAt_modify s a _ b hb
-  · have run : (defineOwn a k d : M W Unit) s = .unknown why s := by
+  · have run : (defineOwn a k d : M W Unit) s = .unknown (.model why) s := by
       simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, unknown]
     rw [run]
     exact ⟨trivial, fun s' hs' => by cases hs'⟩

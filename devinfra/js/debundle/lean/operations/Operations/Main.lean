@@ -344,28 +344,60 @@ private structure KeepGoingReport where
   /-- Refused import-cycle steps of several owners, `(chunk ID, owner)` pairs with the reason.
   Not operations: their owners are retried one at a time, and each owner's final status is
   its retry's. -/
-  cycleSteps : List (List (String × String) × String) := []
+  cycleSteps : List (List ChunkOwner × String) := []
   /-- What the check of each accepted move or batch established, by operation number. -/
   levels : List (Nat × Level) := []
 
-/-- Resolved-mode options: resolver outputs, `ID=MODULE` bindings of each chunk ID
-to its module path relative to the entry, `(chunk ID, owner)` pairs to leave
-unmoved, and whether to check each owner's move on its own instead of all as
-one batch. -/
+private inductive ResolvedInput where
+  | placements (files : Array String)
+  | authoredSpec (config modulesRoot : String) (ownershipSubset : Option String)
+  deriving Inhabited
+
+/-- Validated resolved-mode options shared by both input paths. -/
 private structure ResolvedArgs where
+  input : ResolvedInput
+  /-- `ID=MODULE` bindings of each chunk ID to its module path relative to the entry. -/
+  chunks : Array String := #[]
+  /-- Owners to leave unmoved. -/
+  excluded : Array ChunkOwner := #[]
+  /-- Whether to check each owner's move on its own instead of all as one batch. -/
+  sequential : Bool := false
+
+/-- Raw command-line options before the input mode has been validated. -/
+private structure RawResolvedArgs where
   placements : Array String := #[]
   specConfig : Option String := none
   modulesRoot : Option String := none
   ownershipSubset : Option String := none
   chunks : Array String := #[]
-  excluded : Array (String × String) := #[]
+  excluded : Array ChunkOwner := #[]
   sequential : Bool := false
+
+private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String ResolvedArgs := do
+  if raw.ownershipSubset.isSome && raw.specConfig.isNone then
+    throw "--ownership-subset requires --spec-config"
+  if raw.specConfig.isSome && !raw.placements.isEmpty then
+    throw "--spec-config and --placements cannot be combined"
+  let input ← match raw.specConfig with
+    | some config =>
+      let some modulesRoot := raw.modulesRoot | throw "--spec-config requires --modules-root"
+      pure (.authoredSpec config modulesRoot raw.ownershipSubset)
+    | none =>
+      if raw.modulesRoot.isSome then throw "--modules-root requires --spec-config"
+      if raw.placements.isEmpty then throw "expected --placements or --spec-config"
+      pure (.placements raw.placements)
+  pure {
+    input
+    chunks := raw.chunks
+    excluded := raw.excluded
+    sequential := raw.sequential
+  }
 
 /-- Apply placements derived from the exact `GraphInput` the caller supplies.
 The external-placement adapter authenticates source bytes before this point. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
-    (root out work : System.FilePath) (files : GraphInput) (chunks : List (String × String × Resolved.Placement))
-    (chunkModules : List (String × String)) (excluded : List (String × String))
+    (root out work : System.FilePath) (files : GraphInput) (chunks : List Resolved.ChunkPlacement)
+    (chunkModules : List Resolved.ChunkModule) (excluded : List ChunkOwner)
     (sequentialMode keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option (String × Task (Except String NativeJs.ResolvedProgram)))
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
@@ -378,7 +410,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let init ← IO.ofExcept (GraphState.init promises name files)
   -- Every rename names a chunk's binding, so scan each chunk once.
   let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
-    fun (file, _, _) => if chunks.any (·.2.1 == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
+    fun (file, _, _) => if chunks.any (·.file == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
       else none
   let facts (file : GraphModule) : RenameFacts :=
     match chunkFacts[file.name]? with
@@ -392,7 +424,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let operations := if sequentialMode then steps.map (·.operation)
     else if steps.isEmpty then [] else [Resolved.Step.batch steps]
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
-  let explain (refused : List ((String × String) × String)) (why : Refusal) :=
+  let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
     ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why
   -- A refusal names the authored import lists of the refused step: all moves of a batch.
   let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
@@ -418,7 +450,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) (known : Option Refusal) :
-      StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array ((String × String) × String))
+      StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array (ChunkOwner × String))
         (Except String) (Option Refusal) := do
     let (state, accepted, report, owners) ← get
     let number := report.accepted.length + report.refused.length + 1
@@ -433,7 +465,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       return none
     | .error raw =>
       let why := step.hint (← explain owners.toList raw)
-      let pairs := step.moves.map fun move => (move.chunk, move.owner)
+      let pairs := step.moves.map fun move => ({ chunk := move.chunk, owner := move.owner } : ChunkOwner)
       if pairs.length > 1 then
         set (state, accepted, { report with cycleSteps := report.cycleSteps ++ [(pairs, why.reason)] }, owners)
         return some raw
@@ -483,13 +515,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
 
 /-- Decode and authenticate external placements, then apply the typed values. -/
 private def runResolved (promises : List CoreJS.HostPromise) (path out work : System.FilePath)
-    (chunks : List (String × Resolved.Placement)) (chunkModules : List (String × String)) (options : ResolvedArgs)
+    (chunks : List Resolved.ChunkPlacement) (chunkModules : List Resolved.ChunkModule) (options : ResolvedArgs)
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO CoreJS.Program := do
-  let chunks := chunks.map fun (file, placement) => (placement.ownership.chunk, file, placement)
-  let digests := chunks.map fun (_, file, placement) => (file, placement.sourceSha256)
+  let digests := chunks.map fun chunk => (chunk.file, chunk.placement.sourceSha256)
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let input := work / "input.mjs"
   let text ← IO.FS.readFile path
@@ -502,7 +533,7 @@ private def runResolved (promises : List CoreJS.HostPromise) (path out work : Sy
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
-  let files ← discover entry deps root work standIns (chunks.map (·.2.1)) digests
+  let files ← discover entry deps root work standIns (chunks.map (·.file)) digests
     (CoreJS.HostPromise.importMetaAbsentKeys promises)
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
@@ -510,7 +541,7 @@ private def runResolved (promises : List CoreJS.HostPromise) (path out work : Sy
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
 private def runAuthored (promises : List CoreJS.HostPromise) (path out work : System.FilePath)
-    (tree : AuthoredSpec.Tree) (chunkModules : List (String × String)) (options : ResolvedArgs)
+    (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule) (options : ResolvedArgs)
     (ownershipSubset : Option SelectorOutput.OwnershipSubset)
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
@@ -530,14 +561,14 @@ private def runAuthored (promises : List CoreJS.HostPromise) (path out work : Sy
   let root := path.parent.getD "."
   let sources := tree.modules.toList.map (·.chunk) |>.eraseDups
   let boundSources ← sources.mapM fun chunk => do
-    let some file := chunkModules.lookup chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
+    let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let files ← discover entry deps root work standIns boundSources []
     (CoreJS.HostPromise.importMetaAbsentKeys promises)
-  let mut chunks : List (String × String × Resolved.Placement) := []
+  let mut chunks : List Resolved.ChunkPlacement := []
   for chunk in sources do
-    let some file := chunkModules.lookup chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
+    let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     let some (source, _, _) := files.files.find? (fun (source, _, _) => source.name == file)
       | throw (IO.userError s!"chunk {chunk}: module {file} is not reached from the entry")
     if files.standIns.contains file then throw (IO.userError s!"chunk {chunk}: module {file} is an opaque stand-in")
@@ -554,11 +585,11 @@ private def runAuthored (promises : List CoreJS.HostPromise) (path out work : Sy
     let resolved ← IO.ofExcept (match ownershipSubset with
       | some subset => SelectorOutput.resolveChunkSubset input subset
       | none => SelectorOutput.resolveChunk input)
-    chunks := chunks ++ [(chunk, file, resolved)]
+    chunks := chunks ++ [{ chunk, file, placement := resolved }]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
 
-private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except String (ResolvedArgs × List String)
+private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
   | "--placements" :: file :: rest => resolvedArgs { acc with placements := acc.placements.push file } rest
   | "--spec-config" :: file :: rest => resolvedArgs { acc with specConfig := some file } rest
@@ -569,7 +600,7 @@ private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except S
   | "--chunk" :: id :: rest => resolvedArgs { acc with chunks := acc.chunks.push id } rest
   | "--exclude" :: pair :: rest =>
     match pair.splitOn "::" with
-    | [chunk, owner] => resolvedArgs { acc with excluded := acc.excluded.push (chunk, owner) } rest
+    | [chunk, owner] => resolvedArgs { acc with excluded := acc.excluded.push { chunk, owner } } rest
     | _ => throw s!"expected --exclude CHUNK::OWNER, got {pair}"
   | rest => pure (acc, rest)
 
@@ -650,7 +681,7 @@ def main (args : List String) : IO UInt32 := do
     let fields := if renames.isEmpty then fields else fields ++ [("renames", .arr (renames.map (·.toJson)).toArray)]
     let checked ← kept.get
     let cycleSteps := checked.cycleSteps.map fun (members, reason) => Json.mkObj [
-      ("owners", .arr (members.map fun (chunk, owner) => Json.str s!"{chunk}::{owner}").toArray),
+      ("owners", .arr (members.map fun owner => Json.str s!"{owner.chunk}::{owner.owner}").toArray),
       ("reason", .str reason)]
     -- Each check relates its layout to the original, so the published output has the last one's strength.
     let fields := match ← reported.get with
@@ -670,36 +701,25 @@ def main (args : List String) : IO UInt32 := do
     return if refusedAny then 2 else 0
   try
     if args.head? == some "--placements" || args.head? == some "--spec-config" then
-      let (options, rest) ← IO.ofExcept (resolvedArgs {} args)
+      let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)
-      if options.ownershipSubset.isSome && options.specConfig.isNone then
-        throw (IO.userError "--ownership-subset requires --spec-config")
+      let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
       let mut bound : Std.HashMap String String := {}
       for pair in options.chunks do
         let [id, file] := pair.splitOn "=" | throw (IO.userError s!"expected --chunk ID=MODULE, got {pair}")
         if bound.contains id then throw (IO.userError s!"chunk {id} is bound twice")
         bound := bound.insert id file
-      if options.specConfig.isSome && !options.placements.isEmpty then
-        throw (IO.userError "--spec-config and --placements cannot be combined")
-      let mut chunks := #[]
-      for file in options.placements do
-        let json ← IO.ofExcept ((Lean.Json.parse (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
-        for placement in (← IO.ofExcept (Resolved.exports file json)) do
-          let id := placement.ownership.chunk
-          let some module := bound[id]? | throw (IO.userError s!"{file}: chunk {id} has no --chunk binding")
-          if chunks.any (·.1 == module) then throw (IO.userError s!"chunk {id} is resolved twice")
-          chunks := chunks.push (module, placement)
+      let chunkModules : List Resolved.ChunkModule := bound.toList.map fun (chunk, module) => { chunk, module }
       -- A binding without a placement only names its chunk's module for `chunk:` import entries.
       let outDir ← IO.ofExcept (outputDirectory out)
       -- Strict runs rename only on request: `RenameOperation.check` refuses
       -- function and class names, which resolver members routinely include.
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work => do
-        match options.specConfig with
-        | some config =>
-          let some modules := options.modulesRoot | throw (IO.userError "--spec-config requires --modules-root")
+        match options.input with
+        | .authoredSpec config modules subsetFile => do
           let tree ← AuthoredSpec.loadTree config modules
-          let ownershipSubset ← match options.ownershipSubset with
+          let ownershipSubset ← match subsetFile with
             | none => pure none
             | some file => do
               let json ← IO.ofExcept ((Lean.Json.parse (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
@@ -709,11 +729,18 @@ def main (args : List String) : IO UInt32 := do
                     module.canonicalPath == selection.module) do
                   throw (IO.userError s!"ownership subset names unknown module {selection.chunk}::{selection.module}")
               pure (some subset)
-          runAuthored promises entry outDir work tree bound.toList options ownershipSubset standIns keepGoing
+          runAuthored promises entry outDir work tree chunkModules options ownershipSubset standIns keepGoing
             flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
-        | none =>
-          if options.modulesRoot.isSome then throw (IO.userError "--modules-root requires --spec-config")
-          runResolved promises entry outDir work chunks.toList bound.toList options standIns keepGoing
+        | .placements files => do
+          let mut chunks : Array Resolved.ChunkPlacement := #[]
+          for file in files do
+            let json ← IO.ofExcept ((Lean.Json.parse (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
+            for placement in (← IO.ofExcept (Resolved.exports file json)) do
+              let id := placement.ownership.chunk
+              let some module := bound[id]? | throw (IO.userError s!"{file}: chunk {id} has no --chunk binding")
+              if chunks.any (·.file == module) then throw (IO.userError s!"chunk {id} is resolved twice")
+              chunks := chunks.push { chunk := id, file := module, placement }
+          runResolved promises entry outDir work chunks.toList chunkModules options standIns keepGoing
             flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
     if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")

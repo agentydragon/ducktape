@@ -22,7 +22,7 @@ private def observe (program : Program) (state : State World.probe) : Except Str
     return .arr items
   match read state with
   | .ok result _ => return result
-  | .unknown why _ => throw why
+  | .unknown why _ => throw why.message
   | _ => throw "observation did not finish"
 
 def main (args : List String) : IO Unit := do
@@ -33,7 +33,7 @@ def main (args : List String) : IO Unit := do
     let decoded ← IO.ofExcept (AuthenticatedSource.decodeIndexedSource ast source "entry.mjs")
     match runProgram World.probe [] 256 decoded.program with
     | .ok () state => IO.println (← IO.ofExcept (observe decoded.program state)).compress
-    | .unknown why _ => IO.println (Json.mkObj [("unknown", toJson why)]).compress
+    | .unknown why _ => IO.println (Json.mkObj [("unknown", toJson why.message)]).compress
     | .throw (.error .type why) _ =>
       IO.println (Json.mkObj [("throw", toJson "TypeError"), ("detail", toJson why)]).compress
     | .throw (.error _ why) _ => throw (IO.userError why)

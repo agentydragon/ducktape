@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -40,6 +41,8 @@ type config struct {
 	Forward                         listener.Config    `mapstructure:"forward"`
 	IdleTimeoutSeconds              int64              `mapstructure:"idle_timeout_seconds"`
 	ReadHeaderTimeoutSeconds        int64              `mapstructure:"read_header_timeout_seconds"`
+	FeatureGates                    proxy.FeatureGates `mapstructure:"feature_gates"`
+	GitHubAuthorTimeoutSeconds      int64              `mapstructure:"github_author_timeout_seconds"`
 	TLSPassthroughTargets           []string           `mapstructure:"tls_passthrough_targets"`
 	AdminListenAddress              string             `mapstructure:"admin_listen_address"`
 	AdminGRPCServiceCallers         []string           `mapstructure:"admin_grpc_service_callers"`
@@ -101,6 +104,16 @@ func loadConfig() (config, error) {
 		}
 		if timeout.seconds < 1 || timeout.seconds > maxTimeoutSeconds {
 			return config{}, fmt.Errorf("%s must be between %d and %d", timeout.name, 1, maxTimeoutSeconds)
+		}
+	}
+	if v, present := settings["github_author_timeout_seconds"]; present {
+		switch v.(type) {
+		case int, int64:
+		default:
+			return config{}, errors.New("github_author_timeout_seconds must be an integer")
+		}
+		if c.GitHubAuthorTimeoutSeconds < 1 || c.GitHubAuthorTimeoutSeconds > maxTimeoutSeconds {
+			return config{}, errors.New("github_author_timeout_seconds out of range")
 		}
 	}
 	c.DatabaseURL = os.Getenv(databaseURLEnv)

@@ -207,19 +207,19 @@ def viaShadow : M W (Receipt W) := do
 /-- A same-named shadow remains unknown; it cannot produce an intrinsic-origin receipt. -/
 theorem shadowRejected :
     viaShadow (controlStart W) =
-      .unknown "reference Error call shape is unsupported" (controlStart W) := by
+      .unknown (.model "reference Error call shape is unsupported") (controlStart W) := by
   rfl
 
 /-- The address of the ordinary Error.prototype lookalike does not select the intrinsic constructor. -/
 theorem lookalikeRejected (s : State W) :
     constructZero referenceCall finishEmpty (.obj ⟨1, 0⟩) (.obj ⟨1, 0⟩) [] s =
-      .unknown "reference Error call shape is unsupported" s := by
+      .unknown (.model "reference Error call shape is unsupported") s := by
   rfl
 
 /-- An alternate newTarget cannot obtain ordinary-newTarget evidence, even for the intrinsic callee. -/
 theorem alternateTargetRejected (s : State W) :
     constructZero referenceCall finishEmpty (.obj errorConstructor) (.obj ⟨1, 1⟩) [] s =
-      .unknown "reference Error call shape is unsupported" s := by
+      .unknown (.model "reference Error call shape is unsupported") s := by
   rfl
 
 -- A different newTarget is outside this ordinary-construction slice, even for the intrinsic callee.

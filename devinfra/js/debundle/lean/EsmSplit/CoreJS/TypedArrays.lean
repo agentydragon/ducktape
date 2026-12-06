@@ -1,0 +1,190 @@
+import EsmSplit.CoreJS.Value
+
+/-!
+Integer typed arrays in a synchronous host world. Views keep a buffer identity;
+allocating a view over a buffer shares its bytes, while a dense Array initializer
+copies its values. The world supplies its native endianness. This supports
+whole views of fixed buffers, indexed writes of numbers, strings, booleans or
+nullish values, and the listed metadata reads. Methods, arbitrary keys and
+other exotic-object observations stay with the host boundary.
+-/
+
+namespace CoreJS.TypedArrays
+
+inductive Kind where
+  | uint8
+  | uint16
+  | int32
+  | uint32
+  deriving BEq
+
+def Kind.ofName? : String → Option Kind
+  | "Uint8Array" => some .uint8
+  | "Uint16Array" => some .uint16
+  | "Int32Array" => some .int32
+  | "Uint32Array" => some .uint32
+  | _ => none
+
+private def Kind.width : Kind → Nat
+  | .uint8 => 1
+  | .uint16 => 2
+  | .int32 | .uint32 => 4
+
+structure View where
+  buffer : Nat
+  kind : Kind
+  byteOffset : Nat
+  length : Nat
+
+structure Memory where
+  littleEndian : Bool
+  buffers : Array (Array UInt8) := #[]
+  views : Array View := #[]
+  /-- The numeric snapshot reads only ordinary data and cannot reenter the host. -/
+  pendingCopy : Option Kind := none
+
+private def bufferPrefix := "typed-array buffer "
+private def viewPrefix := "typed-array view "
+
+private def identityIndex (stem name : String) : Option Nat :=
+  (name.dropPrefix? stem).bind (·.toString.toNat?)
+
+private def view (memory : Memory) (kind : Kind) (buffer byteOffset length : Nat) : Request × Memory :=
+  (.done (.host s!"{viewPrefix}{memory.views.size}"),
+    { memory with views := memory.views.push { buffer, kind, byteOffset, length } })
+
+private def allocate (memory : Memory) (kind : Kind) (bytes : Array UInt8) : Request × Memory :=
+  let buffer := memory.buffers.size
+  let memory := { memory with buffers := memory.buffers.push bytes }
+  view memory kind buffer 0 (bytes.size / kind.width)
+
+private def byte (width : Nat) (littleEndian : Bool) (offset : Nat) : Nat :=
+  if littleEndian then offset else width - 1 - offset
+
+private def encode (littleEndian : Bool) (kind : Kind) (n : Float) : List UInt8 :=
+  let word := Num.toUint32 n
+  (List.range kind.width).map fun i =>
+    (word >>> (8 * byte kind.width littleEndian i)).toUInt8
+
+private def decode (littleEndian : Bool) (kind : Kind) (bytes : Array UInt8) (index : Nat) : Float :=
+  let n := (List.range kind.width).foldl (fun word i =>
+    word + ((bytes.getD (index * kind.width + i) 0).toNat <<< (8 * byte kind.width littleEndian i))) 0
+  if kind == .int32 then Float.ofInt (int32Of n) else Float.ofNat n
+
+private def lengthLimit : Nat := 1048576
+
+private def allocateLength (memory : Memory) (kind : Kind) (n : Float) : Request × Memory :=
+  let length := if n.isNaN then 0 else n.toUInt64.toNat
+  if n ≤ -1 || n.isInf || n > 9007199254740991 then
+    (.throw (.error .range "typed-array length is out of range"), memory)
+  else if length > lengthLimit then
+    (.unknown "typed-array allocation exceeds the host model bound", memory)
+  else allocate memory kind (Array.replicate (length * kind.width) 0)
+
+private def toIndex (value : Primitive) : Except Abort Nat := do
+  let n ← toNumber value.val
+  if n.isNaN || n == 0 then return 0
+  if n.isInf then throw (.error .range "typed-array index is out of range")
+  let integer := Num.truncInt n
+  if integer < 0 || integer > (9007199254740991 : Int) then
+    throw (.error .range "typed-array index is out of range")
+  return integer.toNat
+
+private def bufferView (memory : Memory) (kind : Kind) (name : String)
+    (offsetArg lengthArg : Option Primitive) : Request × Memory := Id.run do
+  let some buffer := identityIndex bufferPrefix name | return (.unknown "unsupported typed-array source", memory)
+  let some bytes := memory.buffers[buffer]? | return (.unknown "unknown typed-array backing buffer", memory)
+  let offset : Except Abort Nat := match offsetArg with
+    | none => .ok 0
+    | some value => toIndex value
+  let offset ← match offset with
+    | .ok offset => pure offset
+    | .error (.error errorKind message) => return (.throw (.error errorKind message), memory)
+    | .error (.unknown reason) => return (.unknown reason, memory)
+  if offset % kind.width != 0 then
+    return (.throw (.error .range "typed-array byte offset is not aligned"), memory)
+  if offset > bytes.size then
+    return (.throw (.error .range "typed-array byte offset exceeds the buffer"), memory)
+  let lengthArg := lengthArg.filter (· != .undef)
+  let length ← match lengthArg with
+    | none =>
+      let remaining := bytes.size - offset
+      if remaining % kind.width != 0 then
+        return (.throw (.error .range "typed-array buffer size is not aligned"), memory)
+      pure (remaining / kind.width)
+    | some value =>
+      match toIndex value with
+      | .ok length => pure length
+      | .error (.error errorKind message) => return (.throw (.error errorKind message), memory)
+      | .error (.unknown reason) => return (.unknown reason, memory)
+  if length > (bytes.size - offset) / kind.width then
+    return (.throw (.error .range "typed-array view exceeds the buffer"), memory)
+  return view memory kind buffer offset length
+
+private def construct (memory : Memory) (kind : Kind) (args : List WVal) : Request × Memory :=
+  match args with
+  | [] => allocate memory kind #[]
+  | [.prim primitive] =>
+    match toNumber primitive.val with
+    | .ok n => allocateLength memory kind n
+    | .error (.error kind message) => (.throw (.error kind message), memory)
+    | .error (.unknown reason) => (.unknown reason, memory)
+  | [a@(.handle _)] => (.numericArray a, { memory with pendingCopy := some kind })
+  | [.host name] => bufferView memory kind name none none
+  | [.host name, .prim offset] => bufferView memory kind name (some offset) none
+  | [.host name, .prim offset, .prim length] =>
+    bufferView memory kind name (some offset) (some length)
+  | _ => (.unknown "unsupported typed-array constructor arguments", memory)
+
+/-- A whole-buffer constructor or the answer to its verified numeric-array snapshot. -/
+def talk (message : Told) (memory : Memory) : Option (Request × Memory) :=
+  match message with
+  | .host name (.host target) args true => do
+    let kind ← Kind.ofName? name
+    if target == name then some (construct memory kind args)
+    else some (.unknown "unsupported typed-array new target", memory)
+  | .numbers values => do
+    let kind ← memory.pendingCopy
+    let memory := { memory with pendingCopy := none }
+    return allocate memory kind (values.flatMap (encode memory.littleEndian kind)).toArray
+  | _ => none
+
+private def index? (key : String) : Option Nat :=
+  key.toNat?.filter (fun n => toString n == key && n ≤ 9007199254740991)
+
+private def number (n : Nat) : HostValue := .number (Float.ofNat n).toBits
+
+def read (memory : Memory) (receiver key : String) : Option HostValue := do
+  if let some buffer := identityIndex bufferPrefix receiver then
+    guard (key == "byteLength")
+    return number (← memory.buffers[buffer]?).size
+  let view ← memory.views[(← identityIndex viewPrefix receiver)]?
+  let bytes ← memory.buffers[view.buffer]?
+  match key with
+  | "buffer" => return .identity s!"{bufferPrefix}{view.buffer}"
+  | "byteLength" => return number (view.length * view.kind.width)
+  | "byteOffset" => return number view.byteOffset
+  | "length" => return number view.length
+  | key =>
+    let index ← index? key
+    if index < view.length then
+      return .number
+        (decode memory.littleEndian view.kind bytes (view.byteOffset / view.kind.width + index)).toBits
+    return .undef
+
+/-- Convert the value before checking bounds, as integer-indexed `[[Set]]` does. -/
+def write (receiver key : String) (value : Primitive) (memory : Memory) : Option (HostResult × Memory) := do
+  let view ← memory.views[(← identityIndex viewPrefix receiver)]?
+  let index ← index? key
+  let bytes ← memory.buffers[view.buffer]?
+  match toNumber value.val with
+  | .error (.error kind message) => return (.error kind message, memory)
+  | .error (.unknown reason) => return (.unknown reason, memory)
+  | .ok n =>
+    if index ≥ view.length then return (.ret .undef, memory)
+    let start := view.byteOffset + index * view.kind.width
+    let bytes := ((encode memory.littleEndian view.kind n).zipIdx).foldl
+      (fun bytes (byte, i) => bytes.set! (start + i) byte) bytes
+    return (.ret .undef, { memory with buffers := memory.buffers.set! view.buffer bytes })
+
+end CoreJS.TypedArrays

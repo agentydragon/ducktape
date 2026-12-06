@@ -58,50 +58,129 @@ def BackEdge.toJson (edge : BackEdge) : Lean.Json :=
     ("readers", .arr (edge.readers.map fun (m, units) =>
       Lean.Json.mkObj [("module", .str m), ("units", Lean.toJson units)]).toArray)]
 
+/-- Where an owner of a unit left in its chunk stands when a check finds a
+back edge to it. -/
+inductive Standing where
+  /-- No owner claims the unit: a spec gap. -/
+  | unclaimed
+  /-- Left in the chunk by `--exclude`. -/
+  | excluded (owner : String)
+  /-- The owner's own move was refused earlier, so this refusal cascades from it. -/
+  | refused (owner reason : String)
+  /-- The owner's move is in the checked layout. -/
+  | owned (owner : String)
+  deriving Repr, BEq
+
+def Standing.status : Standing → String
+  | .unclaimed => "unclaimed"
+  | .excluded _ => "excluded"
+  | .refused .. => "refused"
+  | .owned _ => "owned"
+
+def Standing.describe : Standing → String
+  | .unclaimed => "unclaimed"
+  | .excluded owner => s!"owned by {owner}, excluded"
+  | .refused owner reason =>
+    let reason := if reason.length ≤ 160 then reason else (reason.take 160).toString ++ "…"
+    s!"owned by {owner}, whose move was refused: {reason}"
+  | .owned owner => s!"owned by {owner}"
+
+/-- An authored owner within a source chunk. -/
+structure ChunkOwner where
+  chunk : String
+  owner : String
+  deriving Repr, BEq, Hashable
+
+/-- One resolved dependency behind a back edge, carried to the refusal JSON boundary. -/
+structure DependencyRow where
+  readerModule : String
+  readerOwner : Option ChunkOwner := none
+  readerUnits : List Nat
+  binding : String
+  readable : Option String := none
+  chunk : String
+  module : String
+  declaringUnit : Nat
+  standing : Standing
+  deriving Repr, BEq
+
+def DependencyRow.toJson (row : DependencyRow) : Lean.Json :=
+  Lean.Json.mkObj <|
+    [("readerModule", .str row.readerModule)] ++
+    (row.readerOwner.map fun owner =>
+      [("readerChunk", .str owner.chunk), ("readerOwner", .str owner.owner)]).getD [] ++
+    [("readerUnits", Lean.toJson row.readerUnits), ("binding", .str row.binding)] ++
+    (row.readable.map fun readable => [("readable", .str readable)]).getD [] ++
+    [("chunk", .str row.chunk), ("module", .str row.module),
+     ("declaringUnit", Lean.toJson row.declaringUnit), ("status", .str row.standing.status)] ++
+    (match row.standing with
+      | .unclaimed => []
+      | .excluded owner | .refused owner _ | .owned owner => [("owner", .str owner)]) ++
+    (match row.standing with
+      | .refused _ reason => [("ownerRefusal", .str reason)]
+      | _ => [])
+
+/-- Stable machine-readable summary of a refusal's primary cause. -/
+inductive PrimaryCause where
+  | unclaimed
+  | dependencyRefused
+  | excludedDependency
+  | ownedDependency
+  | direct
+  deriving Repr, BEq
+
+def PrimaryCause.label : PrimaryCause → String
+  | .unclaimed => "unclaimed"
+  | .dependencyRefused => "dependency-refused"
+  | .excludedDependency => "excluded-dependency"
+  | .ownedDependency => "owned-dependency"
+  | .direct => "direct"
+
+/-- The checker phase that determines whether an authored-import hint would be redundant. -/
+inductive RefusalKind where
+  | importList
+  | other
+  deriving BEq
+
 /-- Why an operation was refused. `implicated` lists the positions (from 1) of
 the batch moves that select a unit the refusal names; `none` when the
 operation is not a batch or the refusal names no such unit. `backEdges`
 explains an export mismatch that bindings left behind caused;
-`missingDependencies`, when set, replaces their JSON with a caller's richer
-form (`Resolved.explain`). Neither affects whether the operation is refused. -/
+`missingDependencies`, when set, carries the caller's richer typed rows
+(`Resolved.explain`). Neither affects whether the operation is refused. -/
 structure Refusal where
   reason : String
+  kind : RefusalKind := .other
   implicated : Option (List Nat) := none
   /-- A batch move (`implicated`) could not be planned: refused before any layout was
   checked, from the state before the batch and that move's predecessors. -/
   planned : Bool := false
   backEdges : List BackEdge := []
-  missingDependencies : Option (List Lean.Json) := none
+  missingDependencies : Option (List DependencyRow) := none
   /-- Additional evidence from a failed linked-schedule obligation. Diagnostics only. -/
-  scheduleFailure : Option Lean.Json := none
-
-private def dependencyStatus? (row : Lean.Json) : Option String :=
-  match row.getObjVal? "status" with
-  | .ok (.str status) => some status
-  | _ => none
+  scheduleFailure : Option ScheduleFailure := none
 
 /-- Stable, machine-readable summary of the refusal's primary cause. When
 back-edge evidence exists, use the most upstream standing among dependencies;
 otherwise report a direct checker refusal. Schedule evidence remains available
 separately in `scheduleFailure`. -/
-def Refusal.primaryCause (refusal : Refusal) : String :=
-  let rows := refusal.missingDependencies.getD (refusal.backEdges.map (·.toJson))
-  let statuses := rows.filterMap dependencyStatus?
-  if statuses.contains "unclaimed" then "unclaimed"
-  else if statuses.contains "refused" then "dependency-refused"
-  else if statuses.contains "excluded" then "excluded-dependency"
-  else if statuses.contains "owned" then "owned-dependency"
-  else "direct"
+def Refusal.primaryCause (refusal : Refusal) : PrimaryCause :=
+  let rows := refusal.missingDependencies.getD []
+  if rows.any (fun row => match row.standing with | .unclaimed => true | _ => false) then .unclaimed
+  else if rows.any (fun row => match row.standing with | .refused .. => true | _ => false) then .dependencyRefused
+  else if rows.any (fun row => match row.standing with | .excluded .. => true | _ => false) then .excludedDependency
+  else if rows.any (fun row => match row.standing with | .owned .. => true | _ => false) then .ownedDependency
+  else .direct
 
 def Refusal.ofReason (reason : String) : Refusal := { reason }
 
 def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
-  let dependencies := r.missingDependencies.getD (r.backEdges.map (·.toJson))
+  let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))
   ("reason", .str r.reason) ::
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
-    [("primaryCause", .str r.primaryCause)] ++
+    [("primaryCause", .str r.primaryCause.label)] ++
     (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++
-    (r.scheduleFailure.map fun detail => [("scheduleFailure", detail)]).getD []
+    (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
 
 /-- A refused operation and its number (from 1) in the log. -/
 structure LogRefusal where
@@ -492,7 +571,10 @@ private structure Refused where
   reason : String
   units : List Nat := []
   backEdges : List BackEdge := []
-  scheduleFailure : Option Lean.Json := none
+  scheduleFailure : Option ScheduleFailure := none
+
+private def Refused.toRefusal (refused : Refused) (kind : RefusalKind) : Refusal :=
+  { reason := refused.reason, kind, backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure }
 
 /-- The units an export mismatch of `original` implicates: those declaring a
 public binding whose cell differs, and, for a public name only `after` has
@@ -527,10 +609,11 @@ private def backEdges (parts : Array GraphPart) (original : CoreJS.Module) (afte
     let readers := after.modules.filterMap fun m =>
       let locals := (m.imports.filter (·.source == original.name)).flatMap fun req =>
         (req.names.filter (·.1 == publicName)).map (·.2)
-      match m.body.filterMap fun (id, stmt) =>
-          if stmt.free.any locals.contains then some (localUnit m.name id) else none with
-      | [] => none
-      | units => some (m.name, units)
+      if locals.isEmpty then none else
+        match m.body.filterMap fun (id, stmt) =>
+            if stmt.free.any locals.contains then some (localUnit m.name id) else none with
+        | [] => none
+        | units => some (m.name, units)
     return { module := original.name, publicName, binding, declaring, readers }
 
 private def named (result : Except String α) : Except Refused α :=
@@ -685,18 +768,17 @@ plain one is refused and evaluates modules in another order. -/
 private def GraphState.batch (state : GraphState) (existing : List String) (moves : List MoveOperation)
     (imports : List (String × List String)) : Except Refusal GraphState := do
   let declared ← (declare state.parts imports).mapError Refusal.ofReason
-  let implicate (selected : List (List Nat)) (refused : Refused) : Refusal :=
+  let implicate (selected : List (List Nat)) (kind : RefusalKind) (refused : Refused) : Refusal :=
     let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
-    { reason := refused.reason, implicated := if implicated.isEmpty then none else some implicated
-      backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure }
+    { refused.toRefusal kind with implicated := if implicated.isEmpty then none else some implicated }
   let attempt (retainRequests : Bool) : Except Refusal (Array GraphPart × List (List Nat)) := do
     let (parts, selected) ← (state.planAll declared existing moves retainRequests).mapError
       fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k], planned := true } : Refusal)
-    return (← (state.settle parts).mapError (implicate selected), selected)
+    return (← (state.settle parts).mapError (implicate selected .importList), selected)
   let (plain, selected) ← attempt false
   let refusal ← match state.check plain with
     | .ok layout => return { state with parts := plain, layout }
-    | .error refused => pure (implicate selected refused)
+    | .error refused => pure (implicate selected .other refused)
   let some (kept, _) := (attempt true).toOption | throw refusal
   if (state.together kept).evalOrder == (state.together plain).evalOrder then throw refusal
   match state.check kept with
@@ -715,9 +797,8 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
   | .move request =>
     let attempt (retainRequests : Bool) : Except Refusal GraphState := do
       let (next, _) ← (state.plan state.parts existing request retainRequests).mapError Refusal.ofReason
-      let next ← (state.settle next).mapError fun refused => Refusal.ofReason refused.reason
-      let layout ← (state.check next).mapError fun refused =>
-        ({ reason := refused.reason, backEdges := refused.backEdges, scheduleFailure := refused.scheduleFailure } : Refusal)
+      let next ← (state.settle next).mapError (·.toRefusal .importList)
+      let layout ← (state.check next).mapError (·.toRefusal .other)
       return { state with parts := next, layout }
     match attempt false with
     | .ok next => pure next

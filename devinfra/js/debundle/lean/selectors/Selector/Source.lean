@@ -11,15 +11,35 @@ selector windows use the former, while ownership uses the latter.
 
 namespace Selector.Source
 
+structure StatementIndex where
+  value : Nat
+  deriving Repr, BEq, Hashable, Inhabited
+
+def StatementIndex.toNat : StatementIndex → Nat
+  | ⟨value⟩ => value
+
+instance (n : Nat) : OfNat StatementIndex n where
+  ofNat := ⟨n⟩
+
+structure SourceUnitOrdinal where
+  value : Nat
+  deriving Repr, BEq, Hashable, Inhabited
+
+def SourceUnitOrdinal.toNat : SourceUnitOrdinal → Nat
+  | ⟨value⟩ => value
+
+instance (n : Nat) : OfNat SourceUnitOrdinal n where
+  ofNat := ⟨n⟩
+
 structure SourceUnit where
-  statement : Nat
+  statement : StatementIndex
   declared : List String
   deriving Repr, BEq, Inhabited
 
 structure Index where
   units : Array SourceUnit
   /-- A top-level binding may have multiple declarations, in source order. -/
-  declarations : Std.HashMap String (Array Nat)
+  declarations : Std.HashMap String (Array SourceUnitOrdinal)
   /-- Import locals also shadow names that otherwise denote JS globals. -/
   shadowed : Std.HashSet String
   deriving Inhabited
@@ -32,7 +52,7 @@ def importName : ESTree.ImportSpecifier → String
 def index (program : ESTree.Program) : Except String Index := do
   unless program.sourceType == .module do throw "selector input is not a module"
   let mut units : Array SourceUnit := #[]
-  let mut declarations : Std.HashMap String (Array Nat) := {}
+  let mut declarations : Std.HashMap String (Array SourceUnitOrdinal) := {}
   let mut shadowed : Std.HashSet String := {}
   for (statement, statementIndex) in program.body.zipIdx do
     if let .import_ declaration := statement.item then
@@ -41,8 +61,8 @@ def index (program : ESTree.Program) : Except String Index := do
     let pieces ← ESTreeUnits.nodes { program with body := #[statement] }
     for piece in pieces do
       let names := Lower.topDefs piece.item
-      let ordinal := units.size
-      units := units.push { statement := statementIndex, declared := names }
+      let ordinal : SourceUnitOrdinal := ⟨units.size⟩
+      units := units.push { statement := ⟨statementIndex⟩, declared := names }
       for name in names do
         shadowed := shadowed.insert name
         declarations := declarations.insert name ((declarations.getD name #[]).push ordinal)
