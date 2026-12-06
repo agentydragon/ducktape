@@ -220,6 +220,20 @@ observe the binding before initialization, where the source throws a
 ([`LinkedPivotCertificate.lean`](../EsmSplit/CoreJS/LinkedPivotCertificate.lean))
 relates normal completions and uncaught exceptions; see
 [Uncaught exceptions](#uncaught-exceptions).
+
+There is one narrow exception for deferred closures: a pivot may cross a
+nonempty run of `const` or `let` function initializers when every closure
+captures a binding in the pivot's region. The checker also proves that both
+the pivot and crossed initializers are quiet, complete, local allocations,
+that their linked regions are distinct, and that the prefix cannot already
+reach those regions. Because the crossed window contains only closure
+initializers, it cannot call a closure or hand one to a host before the pivot
+initializes the captured binding. Calls, opaque statements and other kinds of
+initializers in that window still refuse. The
+[deferred capture fixture](fixtures/deferred_capture/) checks a post-initialization
+call, the exported live aliases and the function's name and source text; its
+controls refuse an earlier call and a host hand-off.
+
 The [effect exchange fixture](fixtures/effect_exchange/) keeps an IIFE that
 writes a global registry first in the entry, and moves a table, an arrow and a
 class past it one at a time. Its consumer observes the same registry, values
@@ -833,6 +847,20 @@ A refusal caused by such a read (the chunk would gain an export) carries
 message in parentheses. Rows without a resolved chunk (request files) carry
 only `module`, `publicName`, `binding`, `declaringUnits` and `readers`. All of
 this is diagnostics: it is computed after the refusal and never changes it.
+
+Every operation refusal also has a machine-readable `primaryCause`: `unclaimed`
+for a spec gap, `dependency-refused` when the declaring owner's move failed,
+`excluded-dependency` or `owned-dependency` for those standings, and `direct`
+when no dependency row explains the refusal. The schedule evidence is reported
+separately when a linked-schedule check also refused.
+
+When the linked schedule checker refuses, `scheduleFailure` retains its
+`obligation`, any named `movedUnits` and `crossedUnits` with source and
+candidate module positions (zero based), and the exact exchange refusal. A
+`regionWitness`, when the checker already identifies one, records the declaring
+unit and its region (`unit + 1`); moved-region-access refusals also include the
+accessing unit. These fields preserve the proof check's evidence and never
+change which operations are accepted.
 
 ### Static spec-gap report
 

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -629,7 +630,10 @@ func (r *Driver) settleExpiredProviderCommand(ctx context.Context, owner session
 	if err != nil {
 		return false, err
 	}
-	const reason = "configured turn time limit exceeded"
+	reason := "turn time limit reached"
+	if seconds := r.settings.TurnTimeoutSeconds; seconds != nil {
+		reason = fmt.Sprintf("turn time limit reached (maximum: %s)", time.Duration(*seconds)*time.Second)
+	}
 	if attempt != nil {
 		if attempt.CommandID != commandID {
 			warnExpiryDecline(sessionID, commandID, "current_provider_attempt_belongs_to_another_command",

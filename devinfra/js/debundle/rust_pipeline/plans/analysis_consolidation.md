@@ -206,7 +206,7 @@ worklist. Sealed candidate reachability is compiled through SCCs; PF1 and PF5 tr
 remaining growing-graph and callback propagation work. PF4 tracks only the
 matched impact profile for compiled capability containment; its structural
 implementation and correctness bounds are documented in
-<../../docs/inference.md#prototype-capability-containment>.
+<../docs/inference.md#prototype-capability-containment>.
 
 | Dependency shape                             | Evaluation strategy                                                            | Work to account for                                                        |
 | -------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |

@@ -26,6 +26,9 @@ js_test(
     data = [
         "fixtures/arrow_closure/entry.mjs",
         "fixtures/arrow_closure/operations.json",
+        "fixtures/deferred_capture/consumer.mjs",
+        "fixtures/deferred_capture/entry.mjs",
+        "fixtures/deferred_capture/operations.json",
         "fixtures/hoisted_function/entry.mjs",
         "fixtures/hoisted_function/operations.json",
         "fixtures/retained_function/consumer.mjs",
@@ -573,6 +576,17 @@ js_test(
     ],
     entry_point = "rename_binding_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)"},
+)
+
+js_test(
+    name = "binding_rename_witnesses_test",
+    data = [
+        "fixtures/binding_rename_witnesses/eval_after.mjs.txt",
+        "fixtures/binding_rename_witnesses/eval_before.mjs.txt",
+        "fixtures/binding_rename_witnesses/reflection_after.mjs.txt",
+        "fixtures/binding_rename_witnesses/reflection_before.mjs.txt",
+    ],
+    entry_point = "binding_rename_witnesses_test.mjs",
 )
 
 js_test(

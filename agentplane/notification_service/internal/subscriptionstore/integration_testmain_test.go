@@ -1,7 +1,6 @@
 package subscriptionstore
 
 import (
-	"context"
 	"database/sql"
 	"os"
 	"testing"
@@ -19,12 +18,6 @@ var integrationDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTestsWithCloneTemplate(m, migrations.Up, &integrationDatabase))
-}
-
-func newStorageIntegrationDatabase(t *testing.T) (*sql.DB, context.Context) {
-	t.Helper()
-	db := postgres.Open(t, integrationDatabase.Clone(t))
-	return db, t.Context()
 }
 
 func defaultQuotas() Quotas {

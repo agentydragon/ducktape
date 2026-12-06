@@ -53,6 +53,23 @@ test("move a const arrow and call it after module evaluation", () => {
   compareClosures("arrow_closure", '["mul",30]\n');
 });
 
+test("move an initializer across a deferred closure only when it runs after initialization", () => {
+  const root = path.join(import.meta.dirname, "fixtures", "deferred_capture");
+  const source = path.join(root, "entry.mjs");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "deferred-capture-")), "out");
+  const verdict = move(source, path.join(root, "operations.json"), out, 0);
+  assert.equal(verdict.status, "accepted");
+
+  const consumer = path.join(root, "consumer.mjs");
+  const emittedConsumer = path.join(out, "consumer.mjs");
+  copyFileSync(consumer, emittedConsumer);
+  assert.deepEqual(observeModule(consumer), {
+    output: "true reader 6 6 () => value\n",
+    exports: {},
+  });
+  assert.deepEqual(observeModule(emittedConsumer), observeModule(consumer));
+});
+
 test("move a function declaration whose first call precedes it in the source", () => {
   compareClosures("hoisted_function", '42\n["mul",30]\n');
 });
@@ -129,6 +146,22 @@ test("keep arrow initialization ordered for an earlier reader even when the sour
     "const scale = 6; console.log(scale, typeof mul); function foo() { return scale; } const mul = () => foo(); export const result = mul;",
     [0, 2, 3],
     /changes executable source order/
+  );
+});
+
+test("refuse to move an initializer ahead of a crossed callback invocation", () => {
+  rejectMove(
+    "const reader = () => value; const result = reader(); const value = 6; export { reader, result, value };",
+    [2],
+    /moved region|may not complete ahead|TDZ/
+  );
+});
+
+test("refuse to move an initializer ahead of handing its deferred closure to a host", () => {
+  rejectMove(
+    "const reader = () => value; opaqueHost(reader); const value = 6; export { reader, value };",
+    [2],
+    /moved region|may not complete ahead|TDZ/
   );
 });
 

@@ -2,7 +2,7 @@
 
 Why analysis averages few cores on large inputs, where its serial time goes,
 and what each measured change did. Measurement protocol:
-<../../docs/bazel_integration.md#public-performance-workflow>. Open tasks:
+<../docs/bazel_integration.md#public-performance-workflow>. Open tasks:
 <../plans/analysis_performance.md>. Raw receipts cited as `/tmp/agents/...`
 in earlier revisions of this file were local scratch; BuildBuddy invocations
 and the revisions named here are the durable record.
@@ -260,7 +260,7 @@ payloads where the original transfer retained one.
 
 The census omits watchers only for exact property keys with no possible
 producer in the completed event list; missing reads still yield `Top`
-(<../../docs/inference.md#source-property-producer-census>). Census revision
+(<../docs/inference.md#source-property-producer-census>). Census revision
 `080abbb205` on metrics code `d23e4af589`, control `f2e676a2f6`.
 
 Excalidraw (three interleaved cycles): wall −6.6% with metrics off, +2.0% on,
