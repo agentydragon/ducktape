@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,55 +17,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func fixtureGit(t *testing.T, path string, args ...string) string {
-	t.Helper()
-	out, err := gitOutput(gitCommand(t.Context(), path, args...))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSuffix(out, "\n")
-}
-
-func createGitRepository(t *testing.T) string {
-	t.Helper()
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_COUNT", "0")
-	root := canonicalTemp(t)
-	fixtureGit(t, root, "init", "-b", "devel")
-	fixtureGit(t, root, "config", "user.email", "workspace-gc-test@example.invalid")
-	fixtureGit(t, root, "config", "user.name", "workspace-gc Test")
-	fixtureGit(t, root, "commit", "--allow-empty", "-m", "initial")
-	setFixtureDefault(t, root)
-	return root
-}
-
-func setFixtureDefault(t *testing.T, path string) {
-	t.Helper()
-	fixtureGit(t, path, "update-ref", "refs/remotes/origin/devel", "HEAD")
-	fixtureGit(t, path, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/devel")
-}
-
 func TestGitRefsRejectMalformedOutput(t *testing.T) {
 	path := createGitRepository(t)
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	wrapper := filepath.Join(dir, "git")
-	writeFixture(t, wrapper, []byte(`#!/bin/sh
+	installGitWrapper(t, t.TempDir(), `
 if [ "$3" = "for-each-ref" ]; then
   printf '%b' "$GC_FAKE_REFS"
   exit 0
 fi
-exec "$GC_REAL_GIT" "$@"
-`))
-	if err := os.Chmod(wrapper, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GC_REAL_GIT", git)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+`)
 	for name, output := range map[string]string{
 		"empty record":    `\n`,
 		"missing tip":     `refs/heads/topic\0000\n`,
@@ -81,42 +39,6 @@ exec "$GC_REAL_GIT" "$@"
 			}
 		})
 	}
-}
-
-func fixtureWorktree(t *testing.T, repository, branch string) string {
-	t.Helper()
-	path := filepath.Join(canonicalTemp(t), "worktree")
-	fixtureGit(t, repository, "worktree", "add", "-b", branch, "--", path)
-	return path
-}
-
-func pauseBeforeFirstRebaseReplay(t *testing.T, path, onto string) string {
-	t.Helper()
-	editor := filepath.Join(canonicalTemp(t), "invalid-sequence-editor")
-	writeFixture(t, editor, []byte("#!/bin/sh\nprintf 'invalid\\n' > \"$1\"\n"))
-	if err := os.Chmod(editor, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := gitOutput(gitCommand(t.Context(), path, "-c", "sequence.editor="+editor, "rebase", "--interactive", "--onto", onto, onto)); err == nil {
-		t.Fatal("invalid rebase todo unexpectedly succeeded")
-	}
-	status := fixtureGit(t, path, "status", "--porcelain=v1")
-	if status != "" {
-		t.Fatalf("paused rebase fixture is not porcelain-clean: %q", status)
-	}
-	if head := fixtureGit(t, path, "rev-parse", "HEAD"); head != onto {
-		t.Fatalf("paused rebase HEAD is %s, want landed base %s", head, onto)
-	}
-	state := fixtureGit(t, path, "rev-parse", "--path-format=absolute", "--git-path", "rebase-merge")
-	if _, err := os.Stat(state); err != nil {
-		t.Fatalf("paused rebase state is absent at %q: %v", state, err)
-	}
-	t.Cleanup(func() {
-		if _, err := gitOutput(gitCommand(context.Background(), path, "rebase", "--abort")); err != nil {
-			t.Errorf("abort disposable paused rebase: %v", err)
-		}
-	})
-	return state
 }
 
 func TestGitDoesNotDeleteBranchThatMovedAfterInspection(t *testing.T) {
@@ -611,30 +533,19 @@ func TestGitCleanupInterleavesInspectionDeletionAndPRBatches(t *testing.T) {
 	// Pause one real removal. Make the next checkout's status wait until
 	// that removal has started so observing its finding proves overlap.
 	bin := canonicalTemp(t)
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
 	started, release := filepath.Join(bin, "started"), filepath.Join(bin, "release")
-	wrapper := filepath.Join(bin, "git")
-	writeFixture(t, wrapper, []byte(`#!/bin/sh
+	installGitWrapper(t, bin, `
 if [ "$3" = worktree ] && [ "$4" = remove ] && [ "$6" = "$GC_FIRST_WORKTREE" ]; then
     touch "$GC_REMOVE_STARTED"
     while [ ! -f "$GC_REMOVE_RELEASE" ]; do sleep 0.02; done
 elif [ "$3" = status ] && [ "$2" = "$GC_NEXT_WORKTREE" ]; then
     while [ ! -f "$GC_REMOVE_STARTED" ]; do sleep 0.02; done
 fi
-exec "$GC_REAL_GIT" "$@"
-`))
-	if err := os.Chmod(wrapper, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GC_REAL_GIT", git)
+`)
 	t.Setenv("GC_FIRST_WORKTREE", first)
 	t.Setenv("GC_NEXT_WORKTREE", later)
 	t.Setenv("GC_REMOVE_STARTED", started)
 	t.Setenv("GC_REMOVE_RELEASE", release)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	firstBatch, lastBatch := make(chan struct{}), make(chan struct{})
@@ -915,12 +826,7 @@ func TestGitWorktreeProofRunsWhileBranchProofsAreBusy(t *testing.T) {
 	first := fixtureGit(t, root, "commit-tree", "-m", "one", "-p", repo.mainTip, repo.mainTip+"^{tree}")
 	second := fixtureGit(t, root, "commit-tree", "-m", "two", "-p", repo.mainTip, repo.mainTip+"^{tree}")
 	bin := canonicalTemp(t)
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrapper := filepath.Join(bin, "git")
-	writeFixture(t, wrapper, []byte(`#!/bin/sh
+	installGitWrapper(t, bin, `
 if [ "$3" = merge-tree ]; then
     read -r main tip
     touch "$GC_PROOF_DIR/$tip.started"
@@ -928,14 +834,8 @@ if [ "$3" = merge-tree ]; then
     { printf '%s %s\n' "$main" "$tip"; cat; } | "$GC_REAL_GIT" "$@"
     exit $?
 fi
-exec "$GC_REAL_GIT" "$@"
-`))
-	if err := os.Chmod(wrapper, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GC_REAL_GIT", git)
+`)
 	t.Setenv("GC_PROOF_DIR", bin)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	done := make(chan struct{})

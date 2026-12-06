@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,63 +12,6 @@ import (
 	"testing"
 	"time"
 )
-
-func newCacheFixture(t *testing.T) repoCachePlan {
-	t.Helper()
-	root := canonicalTemp(t)
-	plan := repoCachePlan{outputRoot: root, sessionRoot: filepath.Join(root, ".claude", "session-env")}
-	if err := os.MkdirAll(plan.contents(), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return plan
-}
-
-func createCacheEntry(t *testing.T, plan repoCachePlan, id int) string {
-	t.Helper()
-	path := filepath.Join(plan.contents(), strings.Repeat("a", 64), fmt.Sprintf("00000000-0000-0000-0000-%012x", id))
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, path+recordedInputsSuffix, []byte("inputs"))
-	writeFixture(t, filepath.Join(path, "payload"), []byte("cache contents"))
-	return path
-}
-
-func linkCacheEntry(t *testing.T, base, name, path string) {
-	t.Helper()
-	external := filepath.Join(base, "external")
-	if err := os.MkdirAll(external, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(path, filepath.Join(external, name)); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func executeRepoCache(t *testing.T, ctx context.Context, plan repoCachePlan, args ...string) string {
-	t.Helper()
-	t.Setenv("HOME", plan.outputRoot)
-	t.Setenv("XDG_STATE_HOME", filepath.Join(plan.outputRoot, "state"))
-	var output bytes.Buffer
-	command := newCommand()
-	command.SetOut(&output)
-	command.SetErr(&output)
-	command.SetArgs(append([]string{"repo-cache", "--bazel-output-user-root", plan.outputRoot, "--repo", "/missing-repo"}, args...))
-	if err := command.ExecuteContext(ctx); err != nil {
-		t.Fatalf("repo-cache: %v\n%s", err, &output)
-	}
-	return output.String()
-}
-
-func assertCacheEntry(t *testing.T, path string, present bool) {
-	t.Helper()
-	for _, path := range []string{path, path + recordedInputsSuffix} {
-		_, err := os.Lstat(path)
-		if (present && err != nil) || (!present && !errors.Is(err, os.ErrNotExist)) {
-			t.Errorf("%q: expected present=%t, stat returned %v", path, present, err)
-		}
-	}
-}
 
 func TestRepoCachePreviewAndDelete(t *testing.T) {
 	plan := newCacheFixture(t)
