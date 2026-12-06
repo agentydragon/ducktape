@@ -2,7 +2,7 @@
 
 Goal: move a declaration whose initializer reads `o.k` (`o` bound to an allocation-only record literal) ahead of units it follows, across any unit that cannot reach `o`'s region. Real proofs only: no `sorry`, axioms or new trusted premises.
 
-Landed (#22059, #22069, #22078, #22115): `PrefixProjection` record facts, `o.k` stand-ins, nested `o.k` leaves, primitive-field facts ([README](../README.md), the `o.k` paragraphs). Today any unit between record and read that is not allocation-only (`Extends`) forgets every fact.
+Current behavior: [README](../README.md), the `o.k` paragraphs. Today any unit between record and read that is not allocation-only (`Extends`) forgets every fact.
 
 Paths are relative to `devinfra/js/debundle/lean/`.
 

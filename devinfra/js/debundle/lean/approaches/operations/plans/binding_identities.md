@@ -2,7 +2,7 @@
 
 Design (owner-picked): bindings carry identities. A presentation `d` maps them to display names and is consulted only where JavaScript exposes a spelling. A rename changes only `d`. Statements: [`PresentationDesign.lean`](../../../x/corejs_research/CoreJSResearch/PresentationDesign.lean).
 
-Landed (#21926, #21980, #22022): the rename operation, functions and classes included ([README](../README.md#renaming-bindings), [`Rename.lean`](../../../EsmSplit/Approaches/Operations/Rename.lean)). Below: what it still refuses.
+Current behavior: [README](../README.md#renaming-bindings), [`Rename.lean`](../../../EsmSplit/Approaches/Operations/Rename.lean). Below: what it still refuses.
 
 Paths are relative to `devinfra/js/debundle/lean/`.
 
@@ -13,7 +13,7 @@ Paths are relative to `devinfra/js/debundle/lean/`.
 - Opaque statements name their functions `.fixed` (`initOpaque`, `initClosures` in `CoreJS/Eval.lean`). Their hoists carry spellings only; give them `DisplayKey`s to lift the first case.
 - The second case needs the lowering to say which bodies are opaque, or the world protocol to carry display keys for definitions it names.
 
-## Relaxations of the landed checks
+## Relaxations of the current checks
 
 - Inline exports (`export const a`): print `const b = …; export { b as a }`. That needs an export-list unit without a source ordinal.
 - Shorthand properties and patterns: print `{ a: b }`.

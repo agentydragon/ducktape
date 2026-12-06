@@ -1,6 +1,6 @@
 # Code structure: remaining renames and moves
 
-From the 2026-12-05 structure review (#22250). Landed: README/AGENTS lead with Operations (#22254), `PLAN.md` → `SPEC.md` (#22256), plan burn-down (#22258), `LinkedCertificate` deleted (#22259), proof-only CoreJS roots → `x/corejs_research/` (#22272), Operations untangled from ordered-plan constructors + ordered-plan → `x/ordered_plan/` (#22260), `SPLIT_PROOF_*` → `DEBUNDLE_LEAN_*` and launcher renames (#22318).
+From the 2026-12-05 structure review (#22250).
 
 Each step is its own PR: pure `git mv` + import/namespace rewrites + `BUILD.bazel` + `lean_proof_test` `modules`/`required_theorems` lists, no logic change. A namespace rename rewrites those lists in the same PR; the reviewer checks they only rename (an omission would read as a dropped theorem). Time steps 1–2 into a quiet window: they conflict with anyone on `Operations/*` or the schedule checker (`lean-perf`).
 

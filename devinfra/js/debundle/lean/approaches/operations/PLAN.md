@@ -4,14 +4,13 @@
 
 **Where we are.**
 
-- **Excalidraw** (`--placements --keep-going`, `standard-globals`; #22330, #22372): full spec 23 owners / 209 units accepted, 63 refused; selected (smoke subset) 46 / 366 / 0. Every accepted owner is `up-to-stop` (#22350). Refusal buckets: [Excalidraw README](../../integration/excalidraw/README.md).
-- **Tana web:** the Lean Operations spec in gaffer `tana/re/web/78d928dca7/operations/` (gaffer#1551–#1554) runs in ~15–26 s: 15 s for a 151-owner / 497-unit batch ([scaling plan](plans/schedule_check_scaling.md)), 26.5 s around the subprocess in gaffer#1556's BuildBuddy run.
-- **Landed:** guarantee levels `up-to-stop` / `all-outcomes` (#22337, #22350); the [reference run](README.md#reference-run) and where it stops (#22346); "promise violated" for writes to sealed intrinsics (#22367); one flat list of [host promises](README.md#host-promises) (`--host-promise`, #22300; `standard-globals` #22002, `import-meta-absent-env` #22270); lazy import cycles via declared import lists (#22298, #22302, #22303, #22310, #22322, #22327, #22330, #22372; [import cycles](../../docs/import_cycles.md)); perf (#22336, #22341, #22348, #22359, #22360, #22368–#22370, #22380, #22381).
+- **Excalidraw** (`operations_resolved`, `--keep-going`): full spec 25 / 238 / 61 (owners / units accepted / refused; devel `1236801812`); selected (smoke subset) 46 / 366 / 0 (last measured before #22343). Every accepted owner is `up-to-stop`. Refusal buckets: [Excalidraw README](../../integration/excalidraw/README.md).
+- **Tana web:** the Lean Operations spec in gaffer `tana/re/web/78d928dca7/operations/` runs in ~15–26 s (151 owners / 497 units: 15 s, [scaling plan](plans/schedule_check_scaling.md)).
 
-**Where we're going.**
+**Remaining / where we're going.**
 
 - The owner's agent grows the Tana spec toward most of the main chunk (~9.7k units).
-- [Guarantee audit](../../debug/guarantee_audit/README.md) D: host member reads, host calls and host constructors become world requests (#22338 stack: #22353, #22354, #22358); then a stand-in world that replays stand-ins faithfully.
+- [Guarantee audit](../../debug/guarantee_audit/README.md) D: host member reads, host calls and host constructors become world requests (#22338 stack); then a stand-in world that replays stand-ins faithfully.
 - C/E: [setup-time initializers](plans/setup_time_initializers.md).
 - [Schedule-check scaling](plans/schedule_check_scaling.md).
 - Proven vendor function summaries (React factories): #22315, design only, awaiting review.
@@ -25,6 +24,8 @@
 - Reference-run budget (audit B): wall-clock `--reference-budget-ms` (today) vs a deterministic bound.
 - Dev-loop proposals P1–P5 ([dev-loop speed](../../../../../debug/2026_12_05_dev_loop_speed/README.md)).
 - The Rust deletion gate.
+
+**Decided, not open:** Excalidraw `utils`/`Scene` (first calls of the `ns`/`is` CommonJS require thunks) stay in the chunk, with notes that our modeling of them is imperfect.
 
 Use a checked-in JavaScript input, operation log and Node consumer for each new runtime behavior. The pinned [Retrier integration test](../../integration/library_splits/retrier/README.md) checks a real package consumer. Retrier has one upstream implementation file. For multi-file packages, use the [public placement ladder](../../integration/library_splits/COMPLEXITY_LADDER.md) to assess how closely the split recovers the upstream grouping of definitions.
 
@@ -50,8 +51,7 @@ below gets a minimal public fixture (no private source) before the fix, per
 84 chunks / ~47k units. At devel `ba1432d497`, 79/84 chunks accept a trivial
 move and the entry graph needs no stubs. The entry peels front to back
 completely: all 9,707 executable units into 45 workers in one accepted run
-(337 s, 1.2 GiB), or 48 unmerged blocks (381 s), with #21207 and #21210
-(both merged since). Trajectory (420 → 9,707 units) in the report.
+(337 s, 1.2 GiB), or 48 unmerged blocks (381 s). Trajectory (420 → 9,707 units) in the report.
 An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
 22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
 calls into one shared table is correct, not a gap.
@@ -147,8 +147,8 @@ Handling ideas below are untested sketches, not decisions.
       unmoved. Most declarations lower only concretely, so one that fails,
       e.g. on an optional call or a BigInt literal, refuses with
       `statement N: <reason>`. Sketch: fall back to an opaque declaring unit
-      (`OpaqueInput.unit`), as non-declaration statements do (#22324 does
-      this for `const` call/member initializers only). Direct `eval`
+      (`OpaqueInput.unit`), as non-declaration statements do (already done for `const`
+      call/member initializers). Direct `eval`
       and top-level `await` stay refused: no lowering sees what they reach.
 - [ ] **Reads that cross effects need an isolated read region.** An
       allocation-only declaration may now read bindings of earlier
@@ -199,7 +199,7 @@ Handling ideas below are untested sketches, not decisions.
       decide between incremental checking and
       [transition certificates](README.md#certificates-for-expensive-transitions).
 
-  Later perf PRs (see Status) postdate this profile; re-profile before
+  Later perf work postdates this profile; re-profile before
   acting on its shares. Profile at devel `067ba2eaac`, 2026-12-04, on `wyrm2` (32 cores, shared
   with other jobs, so wall times vary ±20%). Tana: one trivial move
   (`[{"source":"index-DI2GynTv.js","target":"zz_probe_worker.mjs","units":[0]}]`)
@@ -309,7 +309,7 @@ editor=chunk-PN7KOLDJ.js bundle/main.js OUT`, which is the pilot's single
       envelope's `K`, so their hoisted functions must not reach the pivot's
       region even if no window unit calls them. Frame inert units with their own
       `G` if Excalidraw needs it.
-- [ ] **Import cycles: open questions** ([import cycles](../../docs/import_cycles.md), #22278–#22372).
+- [ ] **Import cycles: open questions** ([import cycles](../../docs/import_cycles.md)).
   - Derived import lists show only in the verdict (each move's `importOrder`, the batch `imports`). If review needs them: a verdict field `derivedImports`, or a tool writing them into YAML (deferred by the owner).
   - An authored override for the chunk residual's list (tree-config `chunk_imports`): not planned; revisit if a derived chunk list must be hand-fixed.
   - Splitting resolver `--spec-gaps-out` `later` rows into lazy/eager would add analysis to the resolver; the Lean refusal explanation covers it today.
@@ -334,17 +334,14 @@ something of that kind, not necessarily that code or syntax.
       ([README](README.md#moves-from-resolved-selector-ownership)). It checks
       the source digest and unit census, and renames moved `members`
       ([README](README.md#renaming-moved-members)).
-      Strict per-selector resolution is the only mode (#22236), with
-      per-entity outcomes (`--outcomes-out`, #22075), and the resolver no
-      longer depends on the Rust analysis. Remaining: owner-level moves
-      only; no finer intent (several moves per owner, moves between workers)
+      Remaining: owner-level moves only; no finer intent (several moves per owner, moves between workers)
       reaches the log from a spec.
 - [ ] **Unit identity across parsers.** The resolver (SWC) and the CLI's parser
       agree on unit counts and on the bindings named in `members`; anonymous
       units are matched by ordinal only. Sketch: export each unit's source span
       and have the CLI check that each span is exactly one of its units.
 - [ ] **More operation kinds.** Readable output needs more than moves:
-      rename or merge modules. Binding renames landed (#21926, #22022);
+      rename or merge modules. Binding renames:
       [what they still refuse](plans/binding_identities.md).
 
 ## Cross-chunk and deployment coverage
