@@ -17,10 +17,10 @@ const (
 
 // PushPermission grants operations on a Git destination pattern.
 type PushPermission struct {
-	Refs        string
-	Create      bool
-	FastForward bool
-	ForcePush   bool // Allows any update to an existing branch, but not deletion.
+	Refs        string `mapstructure:"refs"`
+	Create      bool   `mapstructure:"create"`
+	FastForward bool   `mapstructure:"fast_forward"`
+	ForcePush   bool   `mapstructure:"force_push"` // Allows any update to an existing branch, but not deletion.
 }
 
 // ConfirmFastForward verifies that an update cannot be applied as a non-fast-forward.
@@ -127,6 +127,11 @@ func validOID(oid string) bool {
 func zeroOID(oid string) bool { return strings.Trim(oid, "0") == "" }
 
 func supportedCapabilities(value string) bool {
+	for i := range len(value) {
+		if value[i] < ' ' || value[i] > '~' {
+			return false
+		}
+	}
 	for capability := range strings.FieldsSeq(value) {
 		switch capability {
 		case "report-status", "report-status-v2", "side-band-64k", "quiet", "atomic", "ofs-delta", "object-format=sha1", "object-format=sha256":

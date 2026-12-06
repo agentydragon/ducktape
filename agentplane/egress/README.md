@@ -13,6 +13,50 @@ Run `agentplane egress guide` or `agentplane egress guide credentials` inside a 
 bbr test //agentplane/egress/...
 ```
 
+## Experimental Git and GitHub routes
+
+The central proxy can apply Git smart HTTP and GitHub REST limits to dedicated credentials. Both
+feature gates default to off. Configure them independently in the proxy settings file:
+
+```yaml
+feature_gates:
+  git_smart_http: true
+  github_api: false
+scm_credentials:
+  example-app:
+    git_smart_http:
+      repository_url: https://github.com/example/project.git
+      fetch: true
+      push:
+        - refs: "refs/heads/agent/*"
+          create: true
+          force_push: true
+    github_api:
+      repository: example/project
+      read: true
+      edit_own: true
+      credential_principal_id: 123456
+github_author_timeout_seconds: 5
+```
+
+A scope does not grant access. An ordinary egress rule and a live binding must still authorize
+the credential. A credential listed in `scm_credentials` can only be substituted on a permitted
+SCM request, even if another bound egress rule names it. A disabled protocol is refused. Use a
+dedicated credential and do not expose the same token via another credential or Action. Keep the
+scope configured when turning off a gate. Removing a scope while retaining an ordinary egress
+grant would remove its extra checks.
+
+Git requires an Authorization Basic password target; GitHub requires an Authorization Bearer
+target. The REST API defaults to `https://api.github.com`; set `api_base_url` to override it. For
+edits and closures, configure the GitHub account ID associated with the credential and supply a
+lookup timeout. The proxy verifies the PR author through the admitted address and TLS connection
+settings. Fast-forward-only scopes are not accepted in the pilot because they need a verifier.
+The typed PolicySet examples in the [design plan](../plans/gaffer_private_push.md) are a separate
+planned API; the current pilot takes scopes in deployment settings.
+
+TODO: Give agents a read-only way to discover which feature gates affect their available routes,
+for example in `agentplane egress rules`. A gate is not a grant.
+
 ## Layout
 
 The Go implementation is split into public boundary packages and `internal/` runtime packages:

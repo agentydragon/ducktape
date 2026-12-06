@@ -20,6 +20,7 @@ const (
 	NoBinding             Reason = "no-binding"
 	NoRule                Reason = "no-rule"
 	InvalidBody           Reason = "invalid-body"
+	SCMForbidden          Reason = "scm-forbidden"
 	PlaceholderUnresolved Reason = "placeholder-unresolved"
 	CredentialUnavailable Reason = "credential-unavailable"
 	// ImpersonationForbidden is a request decided by a kubernetesServiceAccount credential that

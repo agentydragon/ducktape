@@ -16,6 +16,10 @@ func MatchBranch(pattern, ref string) bool {
 		strings.HasPrefix(ref, prefix) && strings.HasSuffix(ref, suffix)
 }
 
+func validPattern(pattern string) bool {
+	return strings.Count(pattern, "*") <= 1 && ValidBranch(strings.Replace(pattern, "*", "x", 1))
+}
+
 // ValidBranch implements Git's refname constraints for fully qualified branches.
 func ValidBranch(ref string) bool {
 	name, ok := strings.CutPrefix(ref, "refs/heads/")

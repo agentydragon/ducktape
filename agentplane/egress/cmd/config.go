@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -34,28 +35,31 @@ const (
 //
 // policy_service is where every Identity read goes: workload authentication and the rules watch.
 type config struct {
-	RulesNamespace                  string             `mapstructure:"rules_namespace"`
-	CredentialsNamespace            string             `mapstructure:"credentials_namespace"`
-	AllowedServiceAccountNamespaces []string           `mapstructure:"allowed_service_account_namespaces"`
-	Forward                         listener.Config    `mapstructure:"forward"`
-	IdleTimeoutSeconds              int64              `mapstructure:"idle_timeout_seconds"`
-	ReadHeaderTimeoutSeconds        int64              `mapstructure:"read_header_timeout_seconds"`
-	TLSPassthroughTargets           []string           `mapstructure:"tls_passthrough_targets"`
-	AdminListenAddress              string             `mapstructure:"admin_listen_address"`
-	AdminGRPCServiceCallers         []string           `mapstructure:"admin_grpc_service_callers"`
-	CACert                          string             `mapstructure:"ca_cert"`
-	CAKey                           string             `mapstructure:"ca_key"`
-	UpstreamCAFile                  string             `mapstructure:"upstream_ca_file"`
-	Kubeconfig                      string             `mapstructure:"kubeconfig"`
-	LogLevels                       map[string]string  `mapstructure:"log_levels"`
-	DatabaseURL                     string             `mapstructure:"-"`
-	DecisionHistorySize             int                `mapstructure:"decision_history_size"`
-	DecisionRetentionDays           int                `mapstructure:"decision_retention_days"`
-	DecisionQueueSize               int                `mapstructure:"decision_queue_size"`
-	DecisionBatchSize               int                `mapstructure:"decision_batch_size"`
-	ExemptNetworks                  []netip.Prefix     `mapstructure:"exempt_networks"`
-	LocalAPIServer                  *apiServerConfig   `mapstructure:"local_api_server"`
-	PolicyService                   identitycache.Peer `mapstructure:"policy_service"`
+	RulesNamespace                  string                    `mapstructure:"rules_namespace"`
+	CredentialsNamespace            string                    `mapstructure:"credentials_namespace"`
+	AllowedServiceAccountNamespaces []string                  `mapstructure:"allowed_service_account_namespaces"`
+	Forward                         listener.Config           `mapstructure:"forward"`
+	IdleTimeoutSeconds              int64                     `mapstructure:"idle_timeout_seconds"`
+	ReadHeaderTimeoutSeconds        int64                     `mapstructure:"read_header_timeout_seconds"`
+	FeatureGates                    proxy.FeatureGates        `mapstructure:"feature_gates"`
+	SCMCredentials                  map[string]proxy.SCMScope `mapstructure:"scm_credentials"`
+	GitHubAuthorTimeoutSeconds      int64                     `mapstructure:"github_author_timeout_seconds"`
+	TLSPassthroughTargets           []string                  `mapstructure:"tls_passthrough_targets"`
+	AdminListenAddress              string                    `mapstructure:"admin_listen_address"`
+	AdminGRPCServiceCallers         []string                  `mapstructure:"admin_grpc_service_callers"`
+	CACert                          string                    `mapstructure:"ca_cert"`
+	CAKey                           string                    `mapstructure:"ca_key"`
+	UpstreamCAFile                  string                    `mapstructure:"upstream_ca_file"`
+	Kubeconfig                      string                    `mapstructure:"kubeconfig"`
+	LogLevels                       map[string]string         `mapstructure:"log_levels"`
+	DatabaseURL                     string                    `mapstructure:"-"`
+	DecisionHistorySize             int                       `mapstructure:"decision_history_size"`
+	DecisionRetentionDays           int                       `mapstructure:"decision_retention_days"`
+	DecisionQueueSize               int                       `mapstructure:"decision_queue_size"`
+	DecisionBatchSize               int                       `mapstructure:"decision_batch_size"`
+	ExemptNetworks                  []netip.Prefix            `mapstructure:"exempt_networks"`
+	LocalAPIServer                  *apiServerConfig          `mapstructure:"local_api_server"`
+	PolicyService                   identitycache.Peer        `mapstructure:"policy_service"`
 }
 
 // apiServerConfig is an API server the proxy impersonates ServiceAccounts on: the host and port
@@ -101,6 +105,16 @@ func loadConfig() (config, error) {
 		}
 		if timeout.seconds < 1 || timeout.seconds > maxTimeoutSeconds {
 			return config{}, fmt.Errorf("%s must be between %d and %d", timeout.name, 1, maxTimeoutSeconds)
+		}
+	}
+	if v, present := settings["github_author_timeout_seconds"]; present {
+		switch v.(type) {
+		case int, int64:
+		default:
+			return config{}, errors.New("github_author_timeout_seconds must be an integer")
+		}
+		if c.GitHubAuthorTimeoutSeconds < 1 || c.GitHubAuthorTimeoutSeconds > maxTimeoutSeconds {
+			return config{}, errors.New("github_author_timeout_seconds out of range")
 		}
 	}
 	c.DatabaseURL = os.Getenv(databaseURLEnv)

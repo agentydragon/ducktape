@@ -22,12 +22,41 @@ var repositoryName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
 
 // PullRequestPolicy is the authorization for a single GitHub repository.
 type PullRequestPolicy struct {
-	APIBaseURL            string
-	Repository            string
-	Read                  bool
-	CreateHeadRefs        []string
-	EditOwn, CloseOwn     bool
-	CredentialPrincipalID int64
+	APIBaseURL            string   `mapstructure:"api_base_url"`
+	Repository            string   `mapstructure:"repository"`
+	Read                  bool     `mapstructure:"read"`
+	CreateHeadRefs        []string `mapstructure:"create_head_refs"`
+	EditOwn               bool     `mapstructure:"edit_own"`
+	CloseOwn              bool     `mapstructure:"close_own"`
+	CredentialPrincipalID int64    `mapstructure:"credential_principal_id"`
+}
+
+// Endpoint validates the repository and operations and returns the API root.
+func (p PullRequestPolicy) Endpoint() (*url.URL, error) {
+	base := p.APIBaseURL
+	if base == "" {
+		base = DefaultGitHubAPIBaseURL
+	}
+	u, err := parseEndpoint(base)
+	if err != nil {
+		return nil, err
+	}
+	owner, repo, _ := strings.Cut(p.Repository, "/")
+	if !repositoryName.MatchString(p.Repository) || owner == "." || owner == ".." || repo == "." || repo == ".." {
+		return nil, errors.New("invalid GitHub repository")
+	}
+	if !p.Read && len(p.CreateHeadRefs) == 0 && !p.EditOwn && !p.CloseOwn {
+		return nil, errors.New("GitHub policy needs at least one permission")
+	}
+	if (p.EditOwn || p.CloseOwn) && p.CredentialPrincipalID <= 0 {
+		return nil, errors.New("GitHub edits and closures need a positive credential principal ID")
+	}
+	for _, pattern := range p.CreateHeadRefs {
+		if !validPattern(pattern) {
+			return nil, errors.New("GitHub PR creation requires valid head ref patterns")
+		}
+	}
+	return u, nil
 }
 
 // PullRequestAuthor looks up the GitHub account ID at an authorized PR detail URL.
@@ -37,23 +66,13 @@ type PullRequestAuthor func(ctx context.Context, detailURL url.URL) (int64, erro
 // AuthorizePullRequest checks the route and operation and returns the canonical JSON
 // to forward for writes. Callers must forward that body rather than the original.
 func (p PullRequestPolicy) AuthorizePullRequest(req *http.Request, lookup PullRequestAuthor) ([]byte, error) {
-	base := p.APIBaseURL
-	if base == "" {
-		base = DefaultGitHubAPIBaseURL
+	u, err := p.Endpoint()
+	if err != nil {
+		return nil, err
 	}
-	u, err := url.Parse(base)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
-		u.Opaque != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
-		!repositoryName.MatchString(p.Repository) {
-		return nil, errors.New("invalid GitHub API configuration")
-	}
-	owner, repo, _ := strings.Cut(p.Repository, "/")
-	if owner == "." || owner == ".." || repo == "." || repo == ".." {
-		return nil, errors.New("invalid GitHub repository")
-	}
-	prefix := strings.TrimRight(u.EscapedPath(), "/") + "/repos/" + p.Repository + "/pulls"
-	if req.URL.Scheme != "https" || !strings.EqualFold(req.URL.Host, u.Host) ||
-		req.URL.User != nil || req.URL.Opaque != "" || req.URL.Fragment != "" {
+	owner, _, _ := strings.Cut(p.Repository, "/")
+	prefix := strings.TrimRight(u.Path, "/") + "/repos/" + p.Repository + "/pulls"
+	if !MatchesOrigin(u, req.URL) {
 		return nil, errors.New("request does not match GitHub API origin")
 	}
 	route := req.URL.EscapedPath()
@@ -65,8 +84,22 @@ func (p PullRequestPolicy) AuthorizePullRequest(req *http.Request, lookup PullRe
 	}
 	switch {
 	case req.Method == http.MethodGet && (list || detail) && p.Read:
-		if req.Body != nil && req.Body != http.NoBody {
+		if req.ContentLength != 0 || len(req.TransferEncoding) != 0 {
 			return nil, errors.New("unexpected body on pull request read")
+		}
+		query, err := url.ParseQuery(req.URL.RawQuery)
+		if err != nil {
+			return nil, errors.New("invalid pull request query")
+		}
+		for key, values := range query {
+			switch key {
+			case "state", "head", "base", "sort", "direction", "per_page", "page":
+				if !list || len(values) != 1 {
+					return nil, errors.New("invalid pull request filter")
+				}
+			default:
+				return nil, errors.New("unsupported pull request filter")
+			}
 		}
 		return nil, nil
 	case req.Method == http.MethodPost && list && len(p.CreateHeadRefs) > 0:

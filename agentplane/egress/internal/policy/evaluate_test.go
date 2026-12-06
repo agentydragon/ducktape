@@ -146,7 +146,7 @@ func TestEvaluate(t *testing.T) {
 		want    Decision
 	}{
 		"allow with substitution": {
-			base, outbound(withPlaceholder), Allowed{Binding: "b", Policy: "github", Rule: 0, Rewrites: swapped(secretValue)},
+			base, outbound(withPlaceholder), Allowed{Binding: "b", Policy: "github", Rule: 0, Credential: githubCredential.Name, Rewrites: swapped(secretValue)},
 		},
 		"allow without placeholder forwards as-is": {base, outbound(), Allowed{Binding: "b", Policy: "github"}},
 		"allow second rule on wildcard host": {
@@ -209,22 +209,22 @@ func TestEvaluate(t *testing.T) {
 		"the credentialed rule decides though the broad binding sorts first": {
 			broadAndCredentialed(binding("a-open", "open"), binding("b-github", "github")),
 			outbound(withPlaceholder),
-			Allowed{Binding: "b-github", Policy: "github", Rewrites: swapped(secretValue)},
+			Allowed{Binding: "b-github", Policy: "github", Credential: githubCredential.Name, Rewrites: swapped(secretValue)},
 		},
 		"the credentialed rule decides though the broad binding sorts last": {
 			broadAndCredentialed(binding("a-github", "github"), binding("b-open", "open")),
 			outbound(withPlaceholder),
-			Allowed{Binding: "a-github", Policy: "github", Rewrites: swapped(secretValue)},
+			Allowed{Binding: "a-github", Policy: "github", Credential: githubCredential.Name, Rewrites: swapped(secretValue)},
 		},
 		"the credentialed rule decides though its policy is listed second": {
 			broadAndCredentialed(binding("b", "open", "github")),
 			outbound(withPlaceholder),
-			Allowed{Binding: "b", Policy: "github", Rewrites: swapped(secretValue)},
+			Allowed{Binding: "b", Policy: "github", Credential: githubCredential.Name, Rewrites: swapped(secretValue)},
 		},
 		"the credentialed rule decides though its policy is listed first": {
 			broadAndCredentialed(binding("b", "github", "open")),
 			outbound(withPlaceholder),
-			Allowed{Binding: "b", Policy: "github", Rewrites: swapped(secretValue)},
+			Allowed{Binding: "b", Policy: "github", Credential: githubCredential.Name, Rewrites: swapped(secretValue)},
 		},
 		"a request carrying no placeholder is allowed by the broad rule": {
 			broadAndCredentialed(binding("a-open", "open"), binding("b-github", "github")),
@@ -238,11 +238,11 @@ func TestEvaluate(t *testing.T) {
 		},
 		"the placeholder picks the first of two credentialed rules": {
 			twoCredentials, outbound(withPlaceholder),
-			Allowed{Binding: "b", Policy: "tokens", Rule: 0, Rewrites: swapped(secretValue)},
+			Allowed{Binding: "b", Policy: "tokens", Rule: 0, Credential: githubCredential.Name, Rewrites: swapped(secretValue)},
 		},
 		"the placeholder picks the second of two credentialed rules": {
 			twoCredentials, outbound(header(authorization, "Bearer "+appPlaceholder)),
-			Allowed{Binding: "b", Policy: "tokens", Rule: 1, Rewrites: swapped(appSecretValue)},
+			Allowed{Binding: "b", Policy: "tokens", Rule: 1, Credential: appCredential.Name, Rewrites: swapped(appSecretValue)},
 		},
 		"a rule naming a missing credential refuses": {
 			newIndex([]*policyapi.PolicySet{policySet("github", githubRule)}, []*policyapi.PolicyBinding{binding("b", "github")}, nil),
@@ -282,7 +282,7 @@ func TestABasicUsernameTargetTakesTheHalfBeforeTheFirstColon(t *testing.T) {
 	got := scopedIndexWithSecret(credential).Evaluate(caller, request)
 
 	assertDecision(t, got, Allowed{
-		Binding: "b", Policy: "scoped",
+		Binding: "b", Policy: "scoped", Credential: credential.Name,
 		Rewrites: []presentation.HeaderRewrite{{Header: authorization, Values: []string{basic(secretValue + ":")}}},
 	})
 }
@@ -294,7 +294,7 @@ func TestAWholeValueTargetTakesTheHeaderEntire(t *testing.T) {
 	got := scopedIndexWithSecret(credential).Evaluate(caller, outbound(header("x-api-key", credential.Placeholder())))
 
 	assertDecision(t, got, Allowed{
-		Binding: "b", Policy: "scoped", Rewrites: []presentation.HeaderRewrite{{Header: "X-Api-Key", Values: []string{secretValue}}},
+		Binding: "b", Policy: "scoped", Credential: credential.Name, Rewrites: []presentation.HeaderRewrite{{Header: "X-Api-Key", Values: []string{secretValue}}},
 	})
 }
 
@@ -309,7 +309,7 @@ func TestSubstitutionCoversEveryValueOfTheHeader(t *testing.T) {
 	request := outbound(header(authorization, "Bearer "+githubCredential.Placeholder(), "Bearer other"))
 
 	assertDecision(t, base.Evaluate(caller, request), Allowed{
-		Binding: "b", Policy: "github",
+		Binding: "b", Policy: "github", Credential: githubCredential.Name,
 		Rewrites: []presentation.HeaderRewrite{{Header: authorization, Values: []string{"Bearer " + secretValue, "Bearer other"}}},
 	})
 }
@@ -446,7 +446,7 @@ func TestAPolicyBindingGrantsItsExistingSetsRulesBySetPosition(t *testing.T) {
 	)
 
 	assertDecision(t, index.Evaluate(caller, outbound(header(authorization, "Bearer "+githubCredential.Placeholder()))),
-		Allowed{Binding: "pb", Policy: "github", Rule: 2, Rewrites: swapped(secretValue)})
+		Allowed{Binding: "pb", Policy: "github", Rule: 2, Credential: githubCredential.Name, Rewrites: swapped(secretValue)})
 }
 
 func TestAPolicyBindingWithoutEgressRulesForTheCallerIsNoBinding(t *testing.T) {
@@ -505,20 +505,20 @@ func TestAllowedCarriesTheDecidingRulesClusterInternal(t *testing.T) {
 		"credential, rule declares it": {
 			[]policyapi.Rule{internal(githubRule)},
 			withPlaceholder,
-			Allowed{Binding: "b", Policy: "p", Rewrites: swapped(secretValue), ClusterInternal: true},
+			Allowed{Binding: "b", Policy: "p", Credential: githubCredential.Name, Rewrites: swapped(secretValue), ClusterInternal: true},
 		},
 		"credential, rule does not": {
-			[]policyapi.Rule{githubRule}, withPlaceholder, Allowed{Binding: "b", Policy: "p", Rewrites: swapped(secretValue)},
+			[]policyapi.Rule{githubRule}, withPlaceholder, Allowed{Binding: "b", Policy: "p", Credential: githubCredential.Name, Rewrites: swapped(secretValue)},
 		},
 		"credential, an earlier matching rule declares it": {
 			[]policyapi.Rule{internal(anyGitHub), githubRule},
 			withPlaceholder,
-			Allowed{Binding: "b", Policy: "p", Rule: 1, Rewrites: swapped(secretValue)},
+			Allowed{Binding: "b", Policy: "p", Rule: 1, Credential: githubCredential.Name, Rewrites: swapped(secretValue)},
 		},
 		"credential, the resolving rule declares it beside an earlier one that does not": {
 			[]policyapi.Rule{anyGitHub, internal(githubRule)},
 			withPlaceholder,
-			Allowed{Binding: "b", Policy: "p", Rule: 1, Rewrites: swapped(secretValue), ClusterInternal: true},
+			Allowed{Binding: "b", Policy: "p", Rule: 1, Credential: githubCredential.Name, Rewrites: swapped(secretValue), ClusterInternal: true},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -571,7 +571,7 @@ func admit(index *Index, subject reader.ServiceAccount, request Request) Decisio
 
 func TestAKubernetesServiceAccountCredentialSendsTheProxysBearerAndNamesTheAccount(t *testing.T) {
 	assertDecision(t, admit(accountIndex(proxyToken), caller, toAPIServer()), Allowed{
-		Binding: "b", Policy: "account",
+		Binding: "b", Policy: "account", Credential: accountCredential.Name,
 		Rewrites: []presentation.HeaderRewrite{
 			{Header: authorization, Values: []string{"Bearer proxy-own-token"}},
 			{Header: ImpersonateUserHeader, Values: []string{"system:serviceaccount:accounts:diagnostics"}},

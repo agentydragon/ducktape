@@ -10,22 +10,36 @@ import (
 
 // SmartHTTPPolicy authorizes Git smart HTTP on one HTTPS clone URL.
 type SmartHTTPPolicy struct {
-	RepositoryURL string
-	Fetch         bool
-	Push          []PushPermission
+	RepositoryURL string           `mapstructure:"repository_url"`
+	Fetch         bool             `mapstructure:"fetch"`
+	Push          []PushPermission `mapstructure:"push"`
+}
+
+// Endpoint validates the policy and returns its clone URL.
+func (p SmartHTTPPolicy) Endpoint() (*url.URL, error) {
+	u, err := parseEndpoint(p.RepositoryURL)
+	if err != nil {
+		return nil, err
+	}
+	if strings.Trim(u.Path, "/") == "" || !p.Fetch && len(p.Push) == 0 {
+		return nil, errors.New("Git policy needs a repository path and at least one operation")
+	}
+	for _, rule := range p.Push {
+		if !validPattern(rule.Refs) || !rule.Create && !rule.FastForward && !rule.ForcePush {
+			return nil, errors.New("Git push permission needs a branch pattern and at least one operation")
+		}
+	}
+	return u, nil
 }
 
 // Authorize returns a validated request body, if any. For receive-pack the caller
 // must forward the returned replay reader, and retain ownership of the original body.
 func (p SmartHTTPPolicy) Authorize(req *http.Request, confirm ConfirmFastForward) (io.Reader, error) {
-	u, err := url.Parse(p.RepositoryURL)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
-		u.Opaque != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
-		strings.Trim(u.EscapedPath(), "/") == "" {
-		return nil, errors.New("invalid Git repository URL")
+	u, err := p.Endpoint()
+	if err != nil {
+		return nil, err
 	}
-	if req.URL.Scheme != u.Scheme || !strings.EqualFold(req.URL.Host, u.Host) ||
-		req.URL.User != nil || req.URL.Opaque != "" || req.URL.Fragment != "" {
+	if !MatchesOrigin(u, req.URL) {
 		return nil, errors.New("request does not match Git repository origin")
 	}
 	prefix := strings.TrimRight(u.EscapedPath(), "/")
@@ -35,7 +49,7 @@ func (p SmartHTTPPolicy) Authorize(req *http.Request, confirm ConfirmFastForward
 	}
 	switch {
 	case req.Method == http.MethodGet && route == "/info/refs":
-		if req.Body == nil || req.Body == http.NoBody {
+		if req.ContentLength == 0 && len(req.TransferEncoding) == 0 {
 			if (req.URL.RawQuery == "service=git-upload-pack" && p.Fetch) ||
 				(req.URL.RawQuery == "service=git-receive-pack" && len(p.Push) > 0) {
 				return nil, nil

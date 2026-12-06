@@ -41,6 +41,8 @@ type Allowed struct {
 	Binding string
 	Policy  string
 	Rule    int
+	// Credential is the credential actually substituted; empty on uncredentialed requests.
+	Credential string
 	// Rewrites are the headers to forward with the real credential in place of its placeholder.
 	Rewrites []presentation.HeaderRewrite
 	// BodyRewrite is the JSON body to forward in place of the one sent, or nil.
@@ -153,6 +155,7 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 		Binding:         decided.binding,
 		Policy:          decided.policy,
 		Rule:            decided.number,
+		Credential:      name,
 		Rewrites:        presented[name].Rewrites(value),
 		BodyRewrite:     bodyRewrite,
 		ClusterInternal: decided.rule.ClusterInternal,
