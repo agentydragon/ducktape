@@ -1240,7 +1240,6 @@ lean_library(
         ":corejs_single_module",
         ":corejs_split",
         ":split",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_certificate_support",
     ],
 )
 
@@ -1293,7 +1292,6 @@ lean_library(
         ":corejs_split",
         ":ordered_region",
         ":split",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_certificate_support",
     ],
 )
 
@@ -1316,7 +1314,6 @@ lean_library(
         ":corejs_deployment_placement",
         ":corejs_split",
         ":split",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_certificate_support",
     ],
 )
 
@@ -1369,7 +1366,6 @@ lean_library(
         ":corejs_binding_moves",
         ":corejs_link_world",
         ":corejs_order_preserving_split",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_certificate_support",
     ],
 )
 
