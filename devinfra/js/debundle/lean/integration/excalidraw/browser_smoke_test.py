@@ -983,13 +983,15 @@ async def test_pinned_react_startup_isolated(
                     radix36: value.toString(36)});
                 return value;
             };
-            const host = Object.fromEntries(['Promise', 'WeakSet', 'requestAnimationFrame', 'event'].map(key => {
+            const host = Object.fromEntries(['Promise', 'WeakSet', 'requestAnimationFrame', 'event',
+                'CompositionEvent', 'TextEvent'].map(key => {
                 const descriptor = Object.getOwnPropertyDescriptor(window, key);
                 return [key, {present: key in window,
                     ownKind: !descriptor ? 'absent' : 'value' in descriptor ? 'data' : 'accessor',
                     dataType: descriptor && 'value' in descriptor ? typeof descriptor.value : null}];
             }));
-            globalThis.__reactProbeInput = {random, host,
+            globalThis.__reactProbeInput = {random, host, documentMode: 'documentMode' in document,
+                documentOnInput: 'oninput' in document,
                 hookType: typeof __REACT_DEVTOOLS_GLOBAL_HOOK__,
                 platform: navigator.platform, userAgent: navigator.userAgent};
         })()""")
@@ -1009,12 +1011,21 @@ async def test_pinned_react_startup_isolated(
     await asyncio.to_thread(
         (undeclared_outputs_dir() / "react-startup-regexp.json").write_text, json.dumps(native_regexp, indent=2)
     )
+    await asyncio.to_thread(
+        (undeclared_outputs_dir() / "react-startup-host.json").write_text, json.dumps(observed["input"], indent=2)
+    )
     assert not errors, errors
     assert observed["input"]["hookType"] == "undefined"
     assert observed["input"]["host"] == {
         key: {"present": True, "ownKind": "data", "dataType": "function"}
         for key in ("Promise", "WeakSet", "requestAnimationFrame")
-    } | {"event": {"present": True, "ownKind": "accessor", "dataType": None}}
+    } | {
+        "event": {"present": True, "ownKind": "accessor", "dataType": None},
+        "CompositionEvent": {"present": True, "ownKind": "data", "dataType": "function"},
+        "TextEvent": {"present": True, "ownKind": "data", "dataType": "function"},
+    }
+    assert observed["input"]["documentMode"] is False
+    assert observed["input"]["documentOnInput"] is True
     assert len(observed["input"]["random"]) == 2
     assert observed["sync"]["rendered"] == ""
     assert len([key for key in observed["sync"]["rootKeys"] if key.startswith("__reactContainer$")]) == 1

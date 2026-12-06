@@ -93,11 +93,13 @@ def read (state : State) : HostRef → Option HostValue
 /-- A `false` is an observed absence, not a fallback for an unrecognized key. -/
 def inProperty (state : State) (owner key : String) : Option Bool :=
   if owner == "window" then
-    if ["AnimationEvent", "TransitionEvent"].contains key then some true
+    if ["AnimationEvent", "TransitionEvent", "CompositionEvent", "TextEvent"].contains key then some true
     else if key == "netscape" then some false
     else none
   else if owner == "document" then
-    if key == "ontouchend" then some false else none
+    if key == "oninput" then some true
+    else if ["ontouchend", "documentMode"].contains key then some false
+    else none
   else if key == "filter" && state.contexts.any (fun id => owner == contextName id) then some true
   else if state.elements.any (fun id => owner == styleName id) then
     match key with

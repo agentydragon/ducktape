@@ -74,6 +74,17 @@ function assertNormalObservations({ modeled, native }, types) {
   assert.deepEqual(modeled.registrations, native);
 }
 
+const reactEventPresence = runModel(
+  "react-event-presence",
+  `if ("CompositionEvent" in window && "TextEvent" in window && !("documentMode" in document) &&
+      "oninput" in document) {
+    window.addEventListener("react event capabilities", () => {});
+  }`
+);
+assert.equal(reactEventPresence.modeled.end, "normal", JSON.stringify(reactEventPresence.modeled));
+assert.deepEqual(reactEventPresence.modeled.registrations, [{ target: "window", type: "react event capabilities" }]);
+assert.equal(runModel("unmeasured-event", `"UnmeasuredEvent" in window;`).modeled.end, "unknown");
+
 const split = run(
   "string-split",
   `
