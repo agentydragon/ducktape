@@ -303,7 +303,7 @@ reconciler if needed between those and live sandboxes", which the history-tag wa
 Already landed under every direction: History records and checks the writing Sandbox's UID on every
 push, keyed by the global Session ID ([History README](../history_service/README.md#session-writer-and-execution-sandbox)),
 and inbox tags live on the Sandbox as `spec.inboxTags`
-([Notification API](../notification_service/docs/api.md#messages)). The remaining candidates still
+([Sandboxes](../sandboxes/README.md)). The remaining candidates still
 need the operator's go.
 
 - **History's record of the Sandbox and history tags** (`HISTORY_SANDBOX_RECORD`), per the
