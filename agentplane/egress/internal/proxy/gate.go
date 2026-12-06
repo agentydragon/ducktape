@@ -91,6 +91,9 @@ func (p *Proxy) decide(
 	if !ok {
 		return outcome{decision: first, caller: who}
 	}
+	if admitted.ProtocolRule != nil && !p.options.FeatureGates.admits(admitted.ProtocolRule, p.options.GitHubAuthorTimeout) {
+		return refused(decision.ProtocolRuleForbidden)
+	}
 	pin, err := p.options.Upstream.Pin(ctx, host, port, admitted.ClusterInternal)
 	switch {
 	case errors.Is(err, upstream.ErrAddressForbidden):
@@ -113,7 +116,8 @@ func (p *Proxy) decide(
 			verdict = p.options.Policy.Evaluate(caller, request)
 		}
 		next, ok := verdict.(policy.Allowed)
-		return ok && p.options.Upstream.AllowsPin(pin, next.ClusterInternal) &&
+		return ok && admitted.Credential == next.Credential && p.options.Upstream.AllowsPin(pin, next.ClusterInternal) &&
+			reflect.DeepEqual(admitted.ProtocolRule, next.ProtocolRule) &&
 			reflect.DeepEqual(admitted.Rewrites, next.Rewrites) &&
 			reflect.DeepEqual(admitted.BodyRewrite, next.BodyRewrite) &&
 			reflect.DeepEqual(admitted.Impersonated, next.Impersonated)
