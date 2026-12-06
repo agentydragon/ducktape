@@ -137,7 +137,7 @@ private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj r
   · exact fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
   · simpa [regexpObject, Obj.nodes, Property.nodes, Val.nodes] using regexpRoot
 
-private theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
+theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (fun _ => True) (readPrimitiveSet receiver : M W (List Primitive)) := by
   cases receiver <;> simp only [readPrimitiveSet]
@@ -177,6 +177,25 @@ private theorem reachFrame_arrayIsArray {r R cells A} (away : Away r R A) (argum
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
 
+private theorem reachFrame_setAdd {r R cells A} (away : Away r R A) (receiver value : Val)
+    (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (setAdd receiver value : M W Val) := by
+  cases receiver <;> simp only [setAdd]
+  case obj address =>
+    apply (reachFrame_readPrimitiveSet away (.obj address) safe).bind
+    intro entries _
+    split
+    · rename_i key _
+      split
+      · exact reachFrame_pure r R cells A _ safe
+      · exact (reachFrame_writeObj away address (safeVal_obj.1 safe)
+          (fun o => {o with setData := some (entries ++ [canonicalCollectionKey key])})
+          (fun _ _ edge => Or.inl edge)).bind
+          fun _ _ => reachFrame_pure r R cells A _ safe
+    · exact reachFrame_unknown r R cells A _ _
+  case host => exact reachFrame_unknown r R cells A _ _
+  all_goals exact reachFrame_typeError _
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
@@ -207,6 +226,8 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     | cons a rest => exact safe a (by simp)
   split
   · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
+  split
+  · exact reachFrame_setAdd away this _ safeThis
   split
   · apply (reachFrame_readPrimitiveSet away this safeThis).bind
     intro entries _
