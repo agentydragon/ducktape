@@ -3,8 +3,13 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const observation = JSON.parse(readFileSync(process.env.CANVAS_IMAGE_BROWSER_OBSERVATION, "utf8"));
-assert.deepEqual(observation.contexts, [{ canvas: 0, kind: "2d", filter: true }]);
-const sources = observation.imageSources;
+const { original, split } = observation;
+for (const startup of [original, split]) {
+  assert.deepEqual(startup.contexts, [{ canvas: 0, kind: "2d", filter: true }]);
+}
+assert.deepEqual(split.contexts, original.contexts);
+assert.deepEqual(split.imageSources, original.imageSources);
+const sources = original.imageSources;
 assert.equal(sources.length, 4);
 assert.equal(new Set(sources).size, sources.length);
 assert(sources.every((source) => typeof source === "string" && source.startsWith("data:image/svg+xml,")));
