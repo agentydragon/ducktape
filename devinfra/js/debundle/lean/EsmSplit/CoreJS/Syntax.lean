@@ -116,12 +116,13 @@ inductive WellKnownSymbol where
   | toStringTag
   | hasInstance
   | toPrimitive
+  | split
   | dispose
   | asyncDispose
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .dispose, .asyncDispose]
+  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .split, .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
   | .hasInstance => "hasInstance"
@@ -130,6 +131,7 @@ def WellKnownSymbol.member : WellKnownSymbol → String
   | .replace => "replace"
   | .toStringTag => "toStringTag"
   | .toPrimitive => "toPrimitive"
+  | .split => "split"
   | .dispose => "dispose"
   | .asyncDispose => "asyncDispose"
 
@@ -181,6 +183,9 @@ inductive Prim where
   | templateArray (cooked : Bool)
   /-- Allocate an array whose listed indices have no own property. -/
   | sparseArray (holes : List Nat)
+  /-- Split a primitive string with a string separator. The host establishes
+  that the intrinsic String.prototype has no own Symbol.split. -/
+  | stringSplit
   | checkArrayFrom
   | templateIterable
   | forInKeys
