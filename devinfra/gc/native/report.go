@@ -54,19 +54,12 @@ type baseReport struct {
 	cleanupFallback     []string
 }
 
-func newReport(out, progress io.Writer, prune, showAll, sizes bool, locations []baseLocation) *baseReport {
+func newReport(out, progress io.Writer, prune, showAll, sizes bool) *baseReport {
 	report := &baseReport{
 		out: out, progressOut: progress, prune: prune, showAll: showAll, sizes: sizes,
 		log: slog.New(slog.NewTextHandler(io.Discard, nil)), rows: map[itemKind]reportRow{},
 	}
-	report.addInventory(bazelBases, len(locations), nil)
-	if prune {
-		paths := make([]string, 0, len(locations))
-		for _, location := range locations {
-			paths = append(paths, location.path)
-		}
-		report.filesystems = measureFilesystems(paths)
-	}
+	report.addInventory(bazelBases, 0, nil)
 	return report
 }
 

@@ -11,7 +11,7 @@ import (
 
 func TestNonTerminalSummaryUsesInventoryOrderAndPreservesCleanupCounts(t *testing.T) {
 	var output bytes.Buffer
-	report := newReport(&output, &output, true, false, false, nil)
+	report := newReport(&output, &output, true, false, false)
 	report.addInventory(bazelBases, 4, nil)
 	for _, verdict := range []verdict{candidate, keep} {
 		report.inspected(context.Background(), baseFinding{verdict: verdict})
@@ -51,7 +51,7 @@ func TestNonTerminalSummaryUsesInventoryOrderAndPreservesCleanupCounts(t *testin
 
 func TestCleanupDetailsSurviveUnavailableDetailLog(t *testing.T) {
 	var output bytes.Buffer
-	report := newReport(&output, &output, true, false, false, nil)
+	report := newReport(&output, &output, true, false, false)
 	report.addGitInventory(gitInventory{kind: gitBranches, total: 5})
 
 	stateHome := filepath.Join(t.TempDir(), "not-a-directory")
@@ -102,7 +102,7 @@ func TestCleanupDetailsSurviveUnavailableDetailLog(t *testing.T) {
 
 func TestCleanupDetailsStayInLogWhenAvailable(t *testing.T) {
 	var output bytes.Buffer
-	report := newReport(&output, &output, true, false, false, nil)
+	report := newReport(&output, &output, true, false, false)
 	report.addGitInventory(gitInventory{kind: gitBranches, total: 1})
 	log, err := report.openLog(t.TempDir())
 	if err != nil {

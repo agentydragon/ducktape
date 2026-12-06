@@ -98,7 +98,7 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 	if scope.repoCache && baseErr == nil {
 		cache = &repoCachePlan{outputRoot: opts.outputRoot, sessionRoot: sessionRoot}
 	}
-	report := newReport(command.OutOrStdout(), command.ErrOrStderr(), prune, opts.showAll, opts.sizes, nil)
+	report := newReport(command.OutOrStdout(), command.ErrOrStderr(), prune, opts.showAll, opts.sizes)
 	if !scope.bases {
 		delete(report.rows, bazelBases)
 	}

@@ -47,6 +47,14 @@ func createBase(t *testing.T, root, workspace string) baseLocation {
 	return baseLocation{path: path, hashed: true}
 }
 
+func prepareTestBases(locations []baseLocation, operations baseOperations) baseStartup {
+	paths := make([]string, 0, len(locations))
+	for _, location := range locations {
+		paths = append(paths, location.path)
+	}
+	return baseStartup{locations: locations, operations: operations, filesystems: measureFilesystems(paths)}
+}
+
 func absentHost(context.Context) (hostState, error) { return hostState{}, nil }
 
 func TestOutputBaseEvidence(t *testing.T) {
@@ -218,7 +226,8 @@ func TestRunPrunesWhileInspectionIsBlocked(t *testing.T) {
 
 	entered := make(chan struct{})
 	deleted := make(chan struct{})
-	report := newReport(io.Discard, io.Discard, true, false, false, []baseLocation{ready, slow})
+	locations := []baseLocation{ready, slow}
+	report := newReport(io.Discard, io.Discard, true, false, false)
 	operations := baseOperations{
 		inspect: func(location baseLocation) baseFinding {
 			if location == slow {
@@ -244,7 +253,7 @@ func TestRunPrunesWhileInspectionIsBlocked(t *testing.T) {
 		},
 	}
 	err := runCleanup(ctx, func(context.Context) baseStartup {
-		return baseStartup{locations: []baseLocation{ready, slow}, operations: operations}
+		return prepareTestBases(locations, operations)
 	}, 2, true, report, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -470,7 +479,7 @@ func TestBazelPreparationDoesNotBlockGitOrRepoCache(t *testing.T) {
 	events := startGitCleanup(ctx, gitPlan{path: root, worktrees: true, prune: true})
 	cache := newCacheFixture(t)
 	entry := createCacheEntry(t, cache, 1)
-	report := newReport(io.Discard, io.Discard, true, false, false, nil)
+	report := newReport(io.Discard, io.Discard, true, false, false)
 
 	startup := func(ctx context.Context) baseStartup {
 		ticker := time.NewTicker(20 * time.Millisecond)
