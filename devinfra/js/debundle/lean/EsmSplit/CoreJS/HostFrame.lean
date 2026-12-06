@@ -229,11 +229,15 @@ theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
   by_cases classified : W.hostInObjects.contains name
   · apply
       reachFrame_hostObservation r R cells A (W.hostIn name key)
-        (fun present => pure (.bool present))
-        (fun present => reachFrame_pure r R cells A (.bool present) (by simp [SafeVal, Val.nodes]))
+        (fun present => pure (Val.bool present))
+        (fun present => reachFrame_pure r R cells A (Val.bool present) (by simp [SafeVal, Val.nodes]))
         s!"unsupported host in {key} in {name}"
     intro s
     simp [observeHostIn, classified]
-  · exact (by simp [observeHostIn, classified]; exact reachFrame_unknown r R cells A _ _)
+  · have eq : (observeHostIn name key : M W Val) = unknown s!"unclassified host in {key} in {name}" := by
+      funext s
+      simp [observeHostIn, classified, unknown]
+    rw [eq]
+    exact reachFrame_unknown r R cells A _ _
 
 end CoreJS

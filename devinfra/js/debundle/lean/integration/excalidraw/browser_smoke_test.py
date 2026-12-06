@@ -533,12 +533,12 @@ async def test_operations_split_editor(
     families = ("file-open-", "directory-open-", "file-save-")
     candidates = {path.name for path in editor_source.parent.glob("*.js") if path.name.startswith(families)}
     assert len(candidates) == 6
-    selected = {specifier for specifier in source_model["imports"] if specifier.removeprefix("./") in candidates}
+    selected = set(source_model["imports"]) & candidates
     assert len(selected) == 3
     for observation in (original, split):
         fetched_urls = observation["fetched"]
         assert isinstance(fetched_urls, list)
-        assert selected == {f"./{name}" for name in candidates if f"{origin}/{name}" in fetched_urls}
+        assert selected == {name for name in candidates if f"{origin}/{name}" in fetched_urls}
     for move in moves:
         source = move["source"]
         missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
