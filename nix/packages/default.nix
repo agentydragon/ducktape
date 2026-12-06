@@ -57,7 +57,11 @@ let
         };
 
         # The upstream overflow assertion races shared singleton state.
-        python-ulid = pyprev.python-ulid.overridePythonAttrs { doCheck = false; };
+        python-ulid = pyprev.python-ulid.overridePythonAttrs (old: {
+          doCheck = false;
+          # python-ulid imports typing_extensions even on Python 3.14.
+          dependencies = (old.dependencies or [ ]) ++ [ pyfinal.typing-extensions ];
+        });
         # The upstream CLI broken-pipe test depends on pipe-reader scheduling.
         rich = pyprev.rich.overridePythonAttrs { doCheck = false; };
 
