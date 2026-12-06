@@ -135,7 +135,7 @@ Plug into `localPivotOk`/`completionChecked` (enum reads its own `var`: `varPivo
 
 ### D2. Intrinsic collections with an array-literal argument (host promises)
 
-No-argument `new X()` runs ahead under `standard-globals` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicCollection.lean`](../../EsmSplit/CoreJS/IntrinsicCollection.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.
+No-argument `new X()` runs ahead under `standard-globals` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicInitializer.lean`](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.
 
 ### E. `__publicField` static fields (proof-internal + B)
 

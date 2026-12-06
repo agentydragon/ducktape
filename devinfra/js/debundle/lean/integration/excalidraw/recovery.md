@@ -143,7 +143,7 @@ Under `--host-promise standard-globals`, the implied fact `unreplaced-WeakMap`
 makes the binding read return `%WeakMap%` without effects. The zero-argument
 construct with that same new target allocates an empty object with the
 intrinsic prototype, and the pivot check accepts the declaration
-([IntrinsicCollection.lean](../../EsmSplit/CoreJS/IntrinsicCollection.lean)).
+([IntrinsicInitializer.lean](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)).
 [WeakMapBoundary.lean](../../x/corejs_research/CoreJSResearch/WeakMapBoundary.lean)
 proves that the object record cannot carry the native brand; without the fact,
 `new` of any other identity is world talk (`Told.host` with `construct`). That is
@@ -164,7 +164,7 @@ owner and records nine retries. The largest passing addition on that baseline wa
 
 The [pinned heading source](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/heading.ts)
 defines the four direction vectors and the functions that use them. The
-[production selector](proposals/heading/packages/excalidraw/element/heading.yaml)
+[production selector](../../../excalidraw/spec/modules/editor/packages/excalidraw/element/heading.yaml)
 pins the direction order and the diamond angle boundaries. Nine heading
 bindings retain that owner; the smoke also selects `isLinearElementType` in
 the canonical type-check module. [All 316 bindings in one placement](https://app.buildbuddy.io/invocation/06adc7df-16c6-49b6-b80f-1082a9c6fefa)
