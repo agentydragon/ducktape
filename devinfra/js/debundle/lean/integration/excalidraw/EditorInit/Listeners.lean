@@ -24,6 +24,7 @@ structure ListenerArguments where
 
 structure Events where
   calls : Array Registration := #[]
+  removals : Array Registration := #[]
   arguments : Array ListenerArguments := #[]
   installed : List Listener := []
 
@@ -93,7 +94,8 @@ def listenerCall (remove : Bool) (receiver : WVal) (args : List WVal) (events : 
     | .prim .null | .prim .undef => pure none
     | _ => return fail "unsupported event listener callback"
   let listener : Listener := {target, type := name, callback}
-  let events := if remove then events else {events with calls := events.calls.push listener.toRegistration}
+  let events := if remove then {events with removals := events.removals.push listener.toRegistration}
+    else {events with calls := events.calls.push listener.toRegistration}
   let options := rest.headD (.prim .undef)
   match options with
   | .handle _ => return next remove options listener events (if remove then ["capture"] else ["capture","once","passive","signal"])

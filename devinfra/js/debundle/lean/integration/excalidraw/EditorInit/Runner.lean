@@ -62,6 +62,7 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
     ("imageSources", Lean.toJson s.world.state.dom.images),
     ("imports", Lean.toJson s.world.state.imports),
     ("registrations", Lean.toJson s.world.state.events.calls),
+    ("removals", Lean.toJson s.world.state.events.removals),
     ("listenerArguments", Lean.toJson s.world.state.events.arguments),
     ("nowConsumed", Lean.toJson s.world.state.nowConsumed),
     ("randomConsumed", Lean.toJson s.world.state.randomConsumed),

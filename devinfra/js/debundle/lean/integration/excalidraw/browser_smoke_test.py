@@ -63,6 +63,7 @@ class CoreJSRun(TypedDict):
     declarations: dict[str, dict[str, list[str]]]
     output: list[str]
     registrations: list[dict[str, str]]
+    removals: list[dict[str, str]]
     listenerArguments: list[dict[str, str | bool]]
     reactRoot: dict[str, bool]
     canvas2d: list[int]
@@ -175,7 +176,10 @@ async def smoke(
                 };
                 const deployment = {random, now, clipboard, workerType: typeof Worker,
                     platform: navigator.platform, userAgent: navigator.userAgent};
-                const original = EventTarget.prototype.addEventListener;
+                const eventTarget = EventTarget.prototype;
+                const add = eventTarget.addEventListener;
+                const remove = eventTarget.removeEventListener;
+                const removals = globalThis.__debundleStartupRemovals = [];
                 const images = [];
                 const canvases = [];
                 const contexts = [];
@@ -295,6 +299,8 @@ async def smoke(
                 Object.defineProperty(Math, 'random', {...randomDescriptor, value: observedRandom});
                 globalThis.__stopDebundleStartupTrace = () => {
                     recording = false;
+                    eventTarget.addEventListener = add;
+                    eventTarget.removeEventListener = remove;
                     Object.defineProperty(globalThis, 'queueMicrotask', queue);
                     globalThis.__debundleStartupMicrotasks = microtasks;
                     if (Object.getOwnPropertyDescriptor(Math, 'random')?.value !== observedRandom) {
@@ -333,7 +339,7 @@ async def smoke(
                         throw new Error('Math.random did not consume the exact startup input');
                     }
                 };
-                EventTarget.prototype.addEventListener = function(type, listener, options) {
+                const wrapListener = (operation, method, entries) => function(type, listener, options) {
                     if (recording) {
                         const root = document.getElementById('root');
                         const target = this === window ? 'window' : this === document ? 'document' :
@@ -342,12 +348,14 @@ async def smoke(
                         // accessors or proxies, and reading them here would add effects.
                         const option = arguments.length < 3 ? 'omitted' : options === undefined ? 'undefined' :
                             options === null ? 'null' : typeof options === 'boolean' ? options : typeof options;
-                        calls.push('addEventListener');
-                        rows.push({target, type: typeof type === 'string' ? type : '<non-string>',
+                        calls.push(operation);
+                        entries.push({target, type: typeof type === 'string' ? type : '<non-string>',
                             listenerKind: typeof listener, option});
                     }
-                    return apply(original, this, arguments);
+                    return apply(method, this, arguments);
                 };
+                eventTarget.addEventListener = wrapListener('addEventListener', add, rows);
+                eventTarget.removeEventListener = wrapListener('removeEventListener', remove, removals);
             })("""
                 + json.dumps(replay_deployment)
                 + ");"
@@ -379,6 +387,7 @@ async def smoke(
             """async () => ({
                 calls: globalThis.__debundleStartupCalls ?? null,
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
+                removals: globalThis.__debundleStartupRemovals ?? null,
                 deployment: globalThis.__debundleStartupDeployment ?? null,
                 microtasks: globalThis.__debundleStartupMicrotasks ?? null,
                 messageChannels: globalThis.__debundleStartupChannels ?? null,
@@ -611,6 +620,7 @@ def check_corejs_startup(result: subprocess.CompletedProcess[str], startup: obje
     assert isinstance(registrations, list)
     assert registrations
     assert model["registrations"] == [{"target": row["target"], "type": row["type"]} for row in registrations]
+    assert model["removals"] == [{"target": row["target"], "type": row["type"]} for row in startup["removals"]]
     assert model["listenerArguments"] == [
         {"listenerKind": row["listenerKind"], "option": row["option"]} for row in registrations
     ]
@@ -722,6 +732,10 @@ async def test_operations_split_editor(
             "handlers": ["function"],
             "posts": 0,
         }
+        assert (
+            original_startup["removals"]
+            == [{"target": "window", "type": "test", "listenerKind": "object", "option": "object"}] * 2
+        )
         assert original_startup["microtasks"] == {"queued": 1, "delivered": 0}
         assert original_startup["rootChildrenAtReturn"] == 0
         assert original_startup["rootChildrenAfterReady"] > 0
