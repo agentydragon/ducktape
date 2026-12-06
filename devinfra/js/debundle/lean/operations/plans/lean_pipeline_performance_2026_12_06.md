@@ -118,10 +118,10 @@ refusal contents. Modules skipped before produced no back-edge readers.
 
 The Excalidraw `operations_resolved_bench` comparison used five sequential
 single-run invocations per variant. All ten TestRunner actions used the same
-physical executor (`sjc-prod-r2207m01vm6bnd`). Only the CLI `elapsedMs` field is
-timed; Bazel setup and test-runner startup are excluded. The baseline runs came
-first, then the candidate runs. A temporary SHA-256 output-tree report was
-removed after collecting parity evidence.
+physical BuildBuddy executor (verified from execution metadata). Only the CLI
+`elapsedMs` field is timed; Bazel setup and test-runner startup are excluded.
+The baseline runs came first, then the candidate runs. A temporary SHA-256
+output-tree report was removed after collecting parity evidence.
 
 | Pair | Baseline CLI time / BuildBuddy invocation                                                        | Candidate CLI time / BuildBuddy invocation                                                       | Paired reduction |
 | ---: | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------: |
