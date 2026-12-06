@@ -146,6 +146,9 @@ def main : IO Unit := do
   let s := initialState World.probe 1 []
   let ctor := s.objAt errorConstructor
   let proto := s.objAt errorProto
+  unless (ctor.map (fun o => o.props.map Prod.fst)) == some
+      [PropertyKey.str "length", .str "name", .str "prototype"] do
+    throw (IO.userError "the standard Error constructor gained host-specific statics")
   let results :=
     [errorConstructor != errorProto, ctor.any (fun o => o.proto == some functionProto),
       proto.any (fun o => o.proto == some objectProto),

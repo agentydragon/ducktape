@@ -334,9 +334,9 @@ theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨
   intro value safe
   split
   · cases found : errorRealmAddr? value with
-    | none => simpa only [found, Option.elim] using reachFrame_pure r R cells A value safe
+    | none => exact reachFrame_pure r R cells A value safe
     | some addr =>
-      simp only [found, Option.elim]
+      simp only [Option.elim]
       unfold errorRealmAddr? at found
       split at found
       · cases found

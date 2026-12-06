@@ -787,6 +787,8 @@ inductive RealmSlot where
   | globalObject
   | promisePrototype
   | collectionPrototype (k : CollectionKind)
+  | chromiumErrorPrototype
+  | chromiumErrorConstructor
   | domExceptionPrototype
   | domExceptionConstructor
   deriving DecidableEq, BEq, Repr
@@ -794,7 +796,8 @@ inductive RealmSlot where
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
 def realmSlots : List RealmSlot :=
   [.errorPrototype, .errorConstructor, .globalObject, .promisePrototype] ++
-    CollectionKind.all.map .collectionPrototype ++ [.domExceptionPrototype, .domExceptionConstructor]
+    CollectionKind.all.map .collectionPrototype ++
+    [.chromiumErrorPrototype, .chromiumErrorConstructor, .domExceptionPrototype, .domExceptionConstructor]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -814,6 +817,12 @@ def promiseProto : Addr :=
 
 def collectionProto (k : CollectionKind) : Addr :=
   realmSlotAddr (.collectionPrototype k) (by cases k <;> decide)
+
+def chromiumErrorProto : Addr :=
+  realmSlotAddr .chromiumErrorPrototype (by decide)
+
+def chromiumErrorConstructor : Addr :=
+  realmSlotAddr .chromiumErrorConstructor (by decide)
 
 def domExceptionProto : Addr :=
   realmSlotAddr .domExceptionPrototype (by decide)
@@ -848,25 +857,31 @@ def regexpObject (data : RegExpData) : Obj :=
   { proto := some regexpProto, regexp := some data,
     props := [("lastIndex", .data (.num 0) true false false)] }
 
-/-- The own properties of %Error.prototype% in the pinned Chromium realm.
-`toString` is opaque. -/
-def errorPrototype : Obj :=
+private def errorPrototypeFor (constructor : Addr) : Obj :=
   { proto := some objectProto,
     props :=
-      [("constructor", .data (.obj errorConstructor) true false true),
+      [("constructor", .data (.obj constructor) true false true),
         ("name", .data (.str "Error") true false true),
         ("message", .data (.str "") true false true),
         ("toString", .data (.host "Error.prototype.toString") true false true)] }
 
-/-- The pinned Chromium Error constructor's own properties. Calling or
-constructing it uses its opaque host function. -/
-def errorConstructorObject : Obj :=
+private def errorConstructorFor (prototype : Addr) : Obj :=
   { proto := some functionProto, code := some (.host "%Error%"),
     props :=
       [(.str "length", .data (.num 1) false false true), (.str "name", .data (.str "Error") false false true),
-        (.str "prototype", .data (.obj errorProto) false false false)] ++
-      hostMembers "Error" ["captureStackTrace", "isError"] ++
-      [(.str "stackTraceLimit", .data (.num 10) true true true)] }
+        (.str "prototype", .data (.obj prototype) false false false)] }
+
+/-- The standard own properties of %Error.prototype%. `toString` is opaque. -/
+def errorPrototype : Obj := errorPrototypeFor errorConstructor
+
+/-- The standard own properties of %Error%. Calling or constructing it uses its opaque host function. -/
+def errorConstructorObject : Obj := errorConstructorFor errorProto
+
+/-- Additional own properties in the pinned Chromium realm. -/
+private def chromiumErrorConstructorObject : Obj :=
+  let ctor := errorConstructorFor chromiumErrorProto
+  { ctor with props := ctor.props ++ hostMembers "Error" ["captureStackTrace", "isError"] ++
+    [(.str "stackTraceLimit", .data (.num 10) true true true)] }
 
 /-- Web IDL legacy constants, installed in the same order on both DOMException objects. -/
 def domExceptionConstants : List (PropertyKey × Property) :=
@@ -881,7 +896,7 @@ def domExceptionConstants : List (PropertyKey × Property) :=
 def domExceptionPrototype : Obj :=
   let getters := ["code", "name", "message"].map fun key =>
     (PropertyKey.str key, Property.accessor (.host s!"get DOMException.prototype.{key}") .undef true true)
-  { proto := some errorProto,
+  { proto := some chromiumErrorProto,
     props := getters ++ domExceptionConstants ++
       [(PropertyKey.str "constructor", .data (.obj domExceptionConstructor) true false true), stringTag "DOMException"] }
 
@@ -934,6 +949,8 @@ def realmSlotObject : RealmSlot → Obj
   | .globalObject => { proto := none, props := [] }
   | .promisePrototype => promisePrototype
   | .collectionPrototype k => collectionPrototype k
+  | .chromiumErrorPrototype => errorPrototypeFor chromiumErrorConstructor
+  | .chromiumErrorConstructor => chromiumErrorConstructorObject
   | .domExceptionPrototype => domExceptionPrototype
   | .domExceptionConstructor => domExceptionConstructorObject
 
@@ -1886,7 +1903,7 @@ def readHostRef (ref : HostRef) : M W Val := fun s =>
 
 /-- Addresses of the modeled realm constructors, keyed by observed identity. -/
 def errorRealmAddr? (value : Val) : Option Addr :=
-  if value = .host "%Error%" then some errorConstructor
+  if value = .host "%Error%" then some chromiumErrorConstructor
   else if value = .host "%DOMException%" then some domExceptionConstructor
   else none
 

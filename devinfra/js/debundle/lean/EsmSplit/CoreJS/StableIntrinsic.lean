@@ -41,17 +41,6 @@ def dispatched (d : StableIntrinsic) : Bool :=
   !((hostNamespaces.lookup d.owner).getD []).contains d.key &&
     (observedHostProperty d.owner d.key || d.constant)
 
-private theorem pureRead {w : World} {ref value} (h : w.StableRead ref value) :
-    (readHostRef ref : M w Val) = pure value.val := by
-  funext s
-  simp only [readHostRef, World.observeRef, h]
-  rfl
-
-private theorem pureObservedRead {w : World} {ref value} (h : w.StableRead ref value)
-    (plain : errorRealmAddr? value.val = none) :
-    (readObservedRef ref : M w Val) = pure value.val := by
-  simp only [readObservedRef, pureRead h, M.pure_bind, plain, Option.elim, ite_self]
-
 private theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true) (plain : errorRealmAddr? d.value.val = none) :
     (hostMember d.owner d.key : M w Val) = pure d.value.val := by
@@ -59,7 +48,7 @@ private theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
   obtain ⟨notMethod, observed | isConstant⟩ := route
   · have notConstant : d.constant = false := by simp [constant, observed]
     simp only [hostMember, notMethod, observed, Bool.false_eq_true, ↓reduceIte,
-      pureObservedRead (hw.2 notConstant) plain]
+      (hw.2 notConstant).readObservedRef_eq_pure plain]
   · have parts := isConstant
     simp only [constant, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq,
       beq_iff_eq] at parts
@@ -71,7 +60,7 @@ private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied 
     (route : d.dispatched = true)
     (owner : errorRealmAddr? (.host d.owner) = none) (value : errorRealmAddr? d.value.val = none) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env d.readExpr = pure d.value.val := by
-    have binding := pureObservedRead hw.1 owner
+    have binding := hw.1.readObservedRef_eq_pure owner
     change
       (readObservedRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str d.key) :
           M w Val) =
@@ -108,7 +97,7 @@ private theorem evalMember_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfie
     (method : ((hostNamespaces.lookup d.owner).getD []).contains key = true)
     (owner : errorRealmAddr? (.host d.owner) = none) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env (d.memberExpr key) = pure (.host s!"{d.owner}.{key}") := by
-  have binding := pureObservedRead hw.1 owner
+  have binding := hw.1.readObservedRef_eq_pure owner
   change
     (readObservedRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str key) :
         M w Val) =
@@ -151,7 +140,7 @@ private theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisf
     (registry : d.value = .identity "intrinsic.Symbol.for") (text : JSString)
     (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env (d.registryExpr text) = pure (.registeredSymbol text) := by
-  have binding := pureObservedRead hw.1 owner
+  have binding := hw.1.readObservedRef_eq_pure owner
   change
     (readObservedRef (.binding d.binding) >>= fun base =>
         getProp (callFn (n + 2)) base (.str d.key) >>= fun callee =>
