@@ -1,8 +1,24 @@
-load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 
 package(default_visibility = ["//visibility:private"])
+
+js_binary(
+    name = "update_unicode_tables",
+    data = ["//devinfra/js/debundle/lean/translation:parser"],
+    entry_point = "unicode_tables.mjs",
+)
+
+js_test(
+    name = "unicode_tables_test",
+    data = [
+        "NativeJs/Unicode.lean",
+        "//devinfra/js/debundle/lean/translation:parser",
+    ],
+    entry_point = "unicode_tables.mjs",
+    env = {"UNICODE_FILE": "$(rootpath NativeJs/Unicode.lean)"},
+)
 
 lean_library(
     name = "unicode",
