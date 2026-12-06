@@ -70,9 +70,29 @@ private def checkArrayBrand : IO Unit := do
   | .unknown "host function intrinsic.Array.isArray is called" _ => pure ()
   | _ => throw (IO.userError "the array brand of an opaque receiver needs its world")
 
+private def checkSplitGetter : IO Unit := do
+  let splitKey := Expr.get (.host "intrinsic.Symbol") (.str "split")
+  let getterMark := Expr.assignOp (.var "trace") .add (.str "get:")
+  let splitter := Expr.func (.mk (.fixed "") .normal false ["text", "limit"]
+    [.ret (.binary .add .this (.var "limit"))])
+  let getter := Expr.func (.mk (.fixed "") .normal false []
+    [.expr getterMark, .ret splitter])
+  let descriptor := Expr.obj [.init (.str "get") getter]
+  let body := [
+    Stmt.decl .let_ "trace" (.str ""),
+    .expr (.prim .defineProperty [.prim .getPrototypeOf [.obj []], splitKey, descriptor]),
+    .decl .const "split" (.prim .stringSplit [.str "a.b", .str ".", .str "raw limit"]),
+    .ite (.binary .strictEq (.binary .add (.var "trace") (.var "split")) (.str "get:.raw limit"))
+      (.block []) (.throw (.str "inherited split getter"))]
+  match runProgram World.probe [] 1000 (.single body) with
+  | .ok .. => pure ()
+  | .unknown reason _ => throw (IO.userError reason)
+  | _ => throw (IO.userError "inherited split getter order or receiver")
+
 def main : IO Unit := do
   checkHostObjects
   checkArrayBrand
+  checkSplitGetter
   let some base := (({} : HostPromises).add .standardGlobals).toOption | throw (IO.userError "bundle refused")
   require (base.entries.map (fun (p, by_) => (p.id, by_)) ==
       [("standard-globals", none), (StableIntrinsic.standardMathPI.id, some "standard-globals"),
