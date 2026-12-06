@@ -2,7 +2,7 @@
 
 The graph is `chain_depth.mjs`'s: N modules in one import cycle, each importing
 its predecessor first, entered at the last, so the DFS stack holds all N
-(`plans/lazy_cycles.md` § Findings 4). A measurement, not a gate: it records
+(`lean/docs/import_cycles.md` § Depth). A measurement, not a gate: it records
 each depth's outcome in `module_depth.json` among the undeclared outputs.
 """
 

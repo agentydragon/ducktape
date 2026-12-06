@@ -747,7 +747,7 @@ reads the graph as usual, then converts each chunk before any move runs:
   the chunk itself for a back edge. Each step also declares the chunk's list:
   its own imports, then the moved steps in order, each as its last owner
   first. DFS then evaluates the steps in step order and each step's owners in
-  `import_order` ([plan](plans/lazy_cycles.md)). The schedule check decides
+  `import_order` ([why](../../docs/import_cycles.md#evaluation-order)). The schedule check decides
   whether that order preserves the source's behavior.
 
 The steps form one [batch](#batches); `--sequential` checks each step as its
@@ -1189,7 +1189,7 @@ ECMA-262 order, with enough stack for the output's import depth: the most
 modules on the linker's depth-first stack at once, entry included. The model
 has no stack limit, so a host that throws a `RangeError` while linking a deep
 graph falls outside every guarantee. An import cycle of N modules evaluated in
-a chosen order needs depth at least N ([plan](plans/lazy_cycles.md), Finding 4).
+a chosen order needs depth at least N ([import cycles](../../docs/import_cycles.md#depth)).
 
 `--max-import-depth N` (a leading flag in every mode) refuses to emit an output
 deeper than N, outside the proof: the refusal names the depth and the deepest
