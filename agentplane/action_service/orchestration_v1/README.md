@@ -23,7 +23,7 @@ Action is an act the operator delegates. No backend checks the caller itself yet
 **Launcher grants.** A launch names what its caller may then do to the new Sandbox without asking
 again: `send_message` to its Session inboxes, and any of this group's Actions that take the Sandbox.
 The executor writes them as a PolicySet and a PolicyBinding named `<sandbox>.launcher`, owned
-by the Sandbox. An Identity launcher's binding also names its Identity as an owner, pinning its UID;
+by the Sandbox. An Identity launcher's binding also carries the `identity-uid` label, pinning its UID;
 a same-named replacement inherits neither that grant nor the launch receipt. The binding's subject is
 `ExecutionRequest.caller`, the authenticated ServiceAccount or Identity incarnation that submitted
 the launch; no argument names it. Deleting the Sandbox makes the exact-target grant inert; deleting

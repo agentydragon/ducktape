@@ -503,8 +503,9 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 		}, bindingUID: "uid-operator-grant"},
 		{name: "another Sandbox incarnation", binding: func() *policyapi.PolicyBinding { return operatorBinding("sandbox-old") }, bindingUID: "uid-operator-grant"},
 		{name: "Identity owned, no Sandbox owner", binding: func() *policyapi.PolicyBinding {
-			item := operatorBinding("sandbox-uid")
-			item.OwnerReferences = []metav1.OwnerReference{{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Identity", Name: "agent-worker", UID: "uid-agent-worker"}}
+			item := binding("operator-grant", "worker", "base")
+			item.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent-worker"}}
+			item.Labels = map[string]string{policyapi.IdentityUIDLabel: "uid-agent-worker"}
 			return item
 		}, bindingUID: "uid-operator-grant"},
 		{name: "no owner", binding: func() *policyapi.PolicyBinding {
@@ -541,6 +542,8 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 func TestBindingMessagePreservesOwnerReferences(t *testing.T) {
 	controller := true
 	source := binding("worker", "worker", "base")
+	source.Labels = map[string]string{policyapi.IdentityUIDLabel: "identity-uid"}
+	source.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent-worker"}}
 	source.OwnerReferences = []metav1.OwnerReference{
 		{APIVersion: "v1", Kind: "Sandbox", Name: "worker", UID: "sandbox-uid", Controller: &controller},
 		{APIVersion: "batch/v1", Kind: "Job", Name: "cleanup", UID: "job-uid"},
@@ -550,10 +553,15 @@ func TestBindingMessagePreservesOwnerReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	owners := message.GetOwnerReferences()
-	if len(owners) != 2 || owners[0].GetApiVersion() != "v1" || owners[0].GetKind() != "Sandbox" ||
+	if len(owners) != 3 || owners[0].GetApiVersion() != "v1" || owners[0].GetKind() != "Sandbox" ||
 		owners[0].GetName() != "worker" || owners[0].GetUid() != "sandbox-uid" || !owners[0].GetController() ||
-		owners[1].GetUid() != "job-uid" || owners[1].GetController() {
+		owners[1].GetUid() != "job-uid" || owners[1].GetController() ||
+		owners[2].GetApiVersion() != policyapi.SchemeGroupVersion.String() || owners[2].GetKind() != "Identity" ||
+		owners[2].GetName() != "agent-worker" || owners[2].GetUid() != "identity-uid" || owners[2].GetController() {
 		t.Fatalf("PolicyBinding owner references = %v", owners)
+	}
+	if message.GetLabels()[policyapi.IdentityUIDLabel] != "identity-uid" {
+		t.Fatalf("PolicyBinding identity owner label = %v", message.GetLabels())
 	}
 }
 

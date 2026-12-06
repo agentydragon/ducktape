@@ -192,7 +192,7 @@ func (s *Service) UpdatePolicyBinding(ctx context.Context, request *policypb.Upd
 		if err := convert(current.Spec, actual); err != nil {
 			return false, err
 		}
-		if (len(current.OwnerReferences) != 0 || len(current.IdentityOwners()) != 0) && !proto.Equal(actual.GetSubject(), request.GetSpec().GetSubject()) {
+		if (len(current.OwnerReferences) != 0 || current.Labels[policyapi.IdentityUIDLabel] != "") && !proto.Equal(actual.GetSubject(), request.GetSpec().GetSubject()) {
 			return false, status.Error(codes.FailedPrecondition, "an owned grant cannot change its subject")
 		}
 		current.Spec = desired.Spec

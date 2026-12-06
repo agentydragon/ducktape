@@ -24,6 +24,7 @@ from agentplane.system_tests.driver.policy_service import policy_client, policy_
 # gazelle:include_dep @pypi//protobuf
 
 API_VERSION = f"{GROUP}/v1alpha1"
+IDENTITY_UID_LABEL = f"{GROUP}/identity-uid"
 # Sandbox claim synchronization runs every 60 s, including after the Kubernetes object is gone.
 CLAIM_RELEASE_SECONDS = 75
 
@@ -113,11 +114,7 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
 
         # Delete test-created bindings that still reference the Identity before deleting it.
         bindings = await client.bindings_for_identity(identity["name"])
-        foreign = [
-            binding
-            for binding in bindings
-            if not any(owner.uid == identity["uid"] for owner in binding.owner_references)
-        ]
+        foreign = [binding for binding in bindings if binding.labels.get(IDENTITY_UID_LABEL) != identity["uid"]]
         if foreign:
             async with policy_manager_client(cluster) as manager:
                 for binding in foreign:

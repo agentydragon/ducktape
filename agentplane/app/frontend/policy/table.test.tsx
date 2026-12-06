@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router";
 import { expect, it, vi } from "vitest";
 
 import { PolicyBindingSchema, PolicySetSchema } from "../../../policy/v1/policy_service_pb";
+import { IDENTITY_UID_LABEL } from "./metadata";
 import { BindingsTable } from "./table";
 
 vi.mock("../egress/credential_watch", () => ({ useCredentialMetadata: () => null }));
@@ -24,6 +25,7 @@ it("shows the missing and invalid references alongside the exact surviving egres
   });
   const binding = create(PolicyBindingSchema, {
     identity: { name: "mixed", uid: "binding-uid" },
+    labels: { [IDENTITY_UID_LABEL]: "identity-uid" },
     spec: { policySets: ["missing", "invalid", "valid"] },
     egressDiagnostics: {
       missingSets: ["missing"],
@@ -49,6 +51,7 @@ it("shows the missing and invalid references alongside the exact surviving egres
     await render();
     const rules = container.querySelector("tbody tr:nth-child(2)")?.textContent;
     expect(container.querySelector('[aria-label="Binding has issues"]')).not.toBeNull();
+    expect(container.textContent).toContain("identity's own");
     expect(rules).toContain("missing: missing PolicySet");
     expect(rules).toContain("invalid: no egress rules resolve. rules[0]: invalid host");
     expect(rules).toContain("rules[0] · egress · resolves for egress");

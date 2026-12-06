@@ -12,6 +12,7 @@ import { MarkGlyph } from "../ui/mark_glyph";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
 import { useCredentialMetadata } from "../egress/credential_watch";
+import { IDENTITY_UID_LABEL } from "./metadata";
 import { bindingState } from "./state";
 
 export const BINDING_GRANT_HELP =
@@ -20,7 +21,7 @@ export const BINDING_GRANT_HELP =
 function provenance(binding: PolicyBinding): "git" | "sandbox" | "identity" | "operator" {
   if ("kustomize.toolkit.fluxcd.io/name" in binding.labels) return "git";
   if (binding.ownerReferences.some((owner) => owner.controller && owner.kind === "Sandbox")) return "sandbox";
-  return binding.ownerReferences.some((owner) => owner.kind === "Identity") ? "identity" : "operator";
+  return binding.labels[IDENTITY_UID_LABEL] ? "identity" : "operator";
 }
 const PROVENANCE = { git: "from git", sandbox: "Sandbox", identity: "identity's own", operator: "operator" } as const;
 const NOT_REVOCABLE = {

@@ -89,8 +89,11 @@ creates the environment naming it, as three operations (operator, 2026-11-11).
 exact Identity incarnation. The service checks the live Identity by name and UID in the transaction
 that creates the binding, which also records the Identity's foreign key. Deleting an Identity deletes
 its owned grants in one transaction. Other bindings referencing the Identity block its deletion.
-PolicyService supplies the Identity owner in watch responses so service readers can verify the
-incarnation while composing effective grants.
+PolicyService supplies the Identity UID label in watch responses so service readers can verify the
+incarnation while composing effective grants. During independent app rollouts, it also synthesizes
+the retired Identity owner reference from that label for older app replicas; current readers use the
+label. The task DAG tracks the adapter's removal after all deployed app replicas use label-based
+ownership.
 
 Both creates take an optional `idempotency_key` of 1 to 200 characters of UTF-8 (AIP-155). Without
 one, behavior is as above. With one, an identical retry answers with the original result: the same
@@ -156,8 +159,9 @@ which denies the methods.
 
 `PolicyService.DeleteIdentity`, behind the same writer allowlist, deletes one Identity by name and
 observed UID, then deletes the PolicyBindings it owns in the same database transaction. It refuses an Identity
-named by a PolicyBinding that its UID does not own (label or owner reference): such a binding names a subject by
-name only, so it would grant a later Identity of the same name. It also refuses while a `WorkloadCredential` in a
+named by a PolicyBinding whose `identity-uid` label does not match its UID: such a binding names a
+subject by name only, so it would grant a later Identity of the same name. It also refuses while a
+`WorkloadCredential` in a
 namespace the workload-identity issuer serves has an Identity subject with the same name and either no UID or the
 current UID, since that workload acts as it. A credential pinned to a different UID does not block deletion.
 That refusal is `FAILED_PRECONDITION` with a `PreconditionFailure` violation per binding
@@ -168,7 +172,8 @@ not fenced.
 The Sandbox read is a call separate from the database write. Grant rereads the
 Sandbox after the write and attempts UID-guarded cleanup if the Sandbox was replaced, rebound or
 its Identity changed. This detects a race after the write; it is not an atomic fence. The Sandbox
-owner reference governs cleanup; the binding names the Identity and keeps the UID verified at insert.
+owner reference governs cleanup; a direct Identity grant uses the `identity-uid` label and pins the
+UID at insert.
 
 ## Kubernetes account intent
 

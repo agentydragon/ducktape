@@ -35,8 +35,9 @@ Policy Controller keeps. Deployed scope and the static grants around it:
   a wildcard `bind` or a broad ClusterRoleBinding in place of namespaced RoleBindings is not
   acceptable. Granting `bind` for a new role is a separate RBAC review.
 - **Ownership.** A runtime binding can belong to an Identity or Sandbox. Subject determines who
-  receives the grant, and owner references govern garbage collection. The Policy Controller uses
-  reconciliation to prune labeled native grants, including after a controller outage.
+  receives the grant; the `identity-uid` label pins an Identity-owned grant, while a Sandbox owner
+  reference governs Sandbox cleanup. The Policy Controller uses reconciliation to prune labeled
+  native grants, including after a controller outage.
 - **SA identity.** RBAC matches a subject by namespace and name, not UID, so a recreated
   ServiceAccount would inherit an uncleaned binding. Native bindings carry the account's UID and
   are deleted when the account is missing or its UID differs.
