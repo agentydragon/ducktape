@@ -363,7 +363,7 @@ a refusal that is not about the lists themselves. A suggestion only: nothing app
 derived list. -/
 def Step.hint (step : Step) (refusal : Refusal) : Refusal :=
   let differing := step.moves.filter fun m => m.authored && m.operation.importOrder.order != m.derived
-  if differing.isEmpty || (refusal.reason.splitOn ": imports: ").length > 1 then refusal
+  if differing.isEmpty || refusal.kind == .importList then refusal
   else { refusal with reason := "; ".intercalate (differing.map fun m =>
     s!"{m.chunk}::{m.owner}: authored imports {m.operation.importOrder.order}; derived list would be {m.derived}") ++
     s!" ({refusal.reason})" }
