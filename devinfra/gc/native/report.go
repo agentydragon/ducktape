@@ -153,7 +153,11 @@ func (r *baseReport) logUnavailable(err error) {
 }
 
 // Keep cleanup failures visible when the detail log is unavailable.
-func (r *baseReport) warnCleanup(message string) {
+func (r *baseReport) warnCleanup(item string, status removalStatus, reason, trash string) {
+	message := fmt.Sprintf("%s %q: %s", status, item, reason)
+	if trash != "" {
+		message += fmt.Sprintf(" (%q)", trash)
+	}
 	if r.logOpenFailure != "" {
 		r.cleanupFallback = append(r.cleanupFallback, message)
 		return
@@ -190,11 +194,7 @@ func (r *baseReport) finished(result removalResult) {
 	r.rows[bazelBases].removals[result.status]++
 	r.log.Info("output base cleanup", "path", result.path, "status", result.status, "reason", result.reason, "quarantine", result.trash)
 	if result.status != removed {
-		message := fmt.Sprintf("%s %q: %s", result.status, result.path, result.reason)
-		if result.trash != "" {
-			message += fmt.Sprintf(" (%q)", result.trash)
-		}
-		r.warnCleanup(message)
+		r.warnCleanup(result.path, result.status, result.reason, result.trash)
 	}
 	if r.showAll {
 		fmt.Fprintf(r.out, "%s %q\n", result.status, result.path)
@@ -239,7 +239,7 @@ func (r *baseReport) gitFinished(item gitOutcome) {
 	r.rows[item.kind].removals[item.status]++
 	r.log.Info("Git cleanup", "kind", item.kind, "item", item.item, "status", item.status, "reason", item.reason)
 	if item.status != removed || item.reason != "" {
-		r.warnCleanup(fmt.Sprintf("%s %q: %s", item.status, item.item, item.reason))
+		r.warnCleanup(item.item, item.status, item.reason, "")
 	}
 	if r.showAll {
 		fmt.Fprintf(r.out, "%s %s %q\n", item.kind, item.status, item.item)
@@ -270,11 +270,7 @@ func (r *baseReport) cacheFinished(result repoCacheOutcome) {
 	if result.busy {
 		r.cacheLockSkips++
 	} else if result.status != removed {
-		message := fmt.Sprintf("%s %q: %s", result.status, result.path, result.reason)
-		if result.trash != "" {
-			message += fmt.Sprintf(" (%q)", result.trash)
-		}
-		r.warnCleanup(message)
+		r.warnCleanup(result.path, result.status, result.reason, result.trash)
 	}
 	if r.showAll {
 		fmt.Fprintf(r.out, "Repo cache %s %q\n", result.status, result.path)
