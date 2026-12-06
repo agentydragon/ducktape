@@ -1,6 +1,7 @@
 import Operations.SelectorOutput
 import NativeJs.Parser
 
+open Lean (Json)
 open EsmSplit.Approaches.Operations.AuthoredSpec
 open EsmSplit.Approaches.Operations.SelectorCandidates
 
@@ -41,6 +42,31 @@ def main : IO Unit := do
     },
     moduleSpec "witness/keep" { members := #[pin "PinnedValue" "value"] }
   ]
+  let duplicateReport ← IO.ofExcept
+    (EsmSplit.Approaches.Operations.SelectorOutput.resolveReport duplicateInput)
+  let duplicateRows := match duplicateReport.toRowsJson with
+    | .arr rows => rows
+    | _ => #[]
+  let expectedDuplicateRow := Json.mkObj [
+    ("chunk", .str "main"),
+    ("placement", Json.mkObj [
+      ("logical_module", .str "keep/me"),
+      ("entity", Json.mkObj [("export", .str "selected")]),
+      ("selector_kind", .str "source_matches")]),
+    ("target_binding", .str "selected"),
+    ("selector_preview", .str "var selected = 2;"),
+    ("outcome", Json.mkObj [
+      ("kind", .str "duplicate_claim"),
+      ("binding", .str "value"),
+      ("declaration", Json.mkObj [
+        ("body_index", Lean.toJson (0 : Nat)),
+        ("kind", .str "var")]),
+      ("claimed_by", Json.mkObj [
+        ("logical_module", .str "witness/keep"),
+        ("entity", Json.mkObj [("export", .str "PinnedValue")])])]),
+    ("severity", .str "error")]
+  check (duplicateRows.contains expectedDuplicateRow)
+    "duplicate claim outcome did not match Rust's serialized row shape"
   match EsmSplit.Approaches.Operations.SelectorOutput.resolveChunk duplicateInput with
   | .error message =>
     check (message.contains "duplicate_claim") "duplicate binding error omitted its outcome kind"

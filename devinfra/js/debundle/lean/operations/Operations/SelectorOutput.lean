@@ -127,7 +127,21 @@ private structure BindingClaim where
   targetIndex : Nat
   exportName : String
   binding : String
+  selectorKind : Selector.Export.SelectorKind
+  entity : Selector.Export.EntityName
+  targetBinding : Option String
+  selectorPreview : Option String
   deriving Inhabited
+
+private structure SettledChunk where
+  candidates : ChunkCandidates
+  sourceSha256 : String
+  sourceEntities : Array Selector.Resolution.Entity
+  sourceInfos : Array Selector.Export.EntityInfo
+  sourceResults : Array Selector.Resolution.Result
+  pinEntities : Array Selector.Resolution.Entity
+  pinInfos : Array Selector.Export.EntityInfo
+  pinResults : Array Selector.Resolution.Result
 
 private def claimBefore (left right : BindingClaim) : Bool := Id.run do
   if left.priority != right.priority then return left.priority < right.priority
@@ -157,6 +171,10 @@ private def bindingClaims (chunk : ChunkCandidates) (pinEntities : Array Selecto
           targetIndex
           exportName := target.exportName
           binding
+          selectorKind := selectorKind candidate.identity.kind
+          entity := .export target.exportName
+          targetBinding := target.binding
+          selectorPreview := some (sourceMatchPreview candidate.identity.selectorPreview)
         }
   for (pin, pinIndex) in chunk.pins.zipIdx do
     let result := pinResults[pinIndex]!
@@ -170,6 +188,10 @@ private def bindingClaims (chunk : ChunkCandidates) (pinEntities : Array Selecto
         targetIndex := 0
         exportName := pin.exportName
         binding
+        selectorKind := .binding
+        entity := .export pin.exportName
+        targetBinding := none
+        selectorPreview := some (pinPreview pin)
       }
   return claims.toList.mergeSort claimBefore |>.toArray
 
@@ -214,41 +236,101 @@ private def declarationForBinding (program : ESTree.Program) (source : Selector.
 ordinals can still declare one `var` binding, so ownership is keyed by the
 binding name rather than its matched unit. Import pins are considered first,
 then direct pins, then source matches, matching Rust's member target order. -/
-private def rejectDuplicateBindingClaims (chunk : ChunkCandidates)
-    (pinEntities : Array Selector.Resolution.Entity)
-    (sourceResults : Array Selector.Resolution.Result)
-    (pinResults : Array Selector.Resolution.Result) : Except String Unit := do
-  let claims := bindingClaims chunk pinEntities sourceResults pinResults
+private def duplicateClaimRow? (settled : SettledChunk) : Except String (Option Selector.Export.OutcomeRow) := do
+  let claims := bindingClaims settled.candidates settled.pinEntities
+    settled.sourceResults settled.pinResults
   let mut owners : Std.HashMap String BindingClaim := {}
   for claim in claims do
     if let some first := owners.get? claim.binding then
-      let declaration ← declarationForBinding chunk.program chunk.sourceIndex claim.binding
-      throw s!"duplicate_claim: binding {reprStr claim.binding} (`{declaration.kind}` at body[{declaration.bodyIndex}]) is already claimed by {first.modulePath} as `{first.exportName}`; duplicate owner {claim.modulePath} as `{claim.exportName}`"
+      let declaration ← declarationForBinding settled.candidates.program
+        settled.candidates.sourceIndex claim.binding
+      return some {
+        chunk := settled.candidates.chunk
+        logicalModule := claim.modulePath
+        entity := claim.entity
+        selectorKind := claim.selectorKind
+        targetBinding := claim.targetBinding
+        selectorPreview := claim.selectorPreview
+        outcome := .duplicateClaim claim.binding declaration {
+          logicalModule := first.modulePath
+          entity := some (.export first.exportName)
+        }
+      }
     owners := owners.insert claim.binding claim
-  pure ()
+  return none
+
+private def rejectDuplicateBindingClaims (settled : SettledChunk) : Except String Unit := do
+  match ← duplicateClaimRow? settled with
+  | none => pure ()
+  | some row =>
+    match row.outcome with
+    | .duplicateClaim binding declaration claimedBy =>
+      let claimedByName := match claimedBy.entity with
+        | some (.export name) => name
+        | _ => "<unnamed>"
+      let duplicateName := match row.entity with
+        | .export name => name
+        | _ => "<unnamed>"
+      throw s!"duplicate_claim: binding {reprStr binding} (`{declaration.kind}` at body[{declaration.bodyIndex}]) is already claimed by {claimedBy.logicalModule} as `{claimedByName}`; duplicate owner {row.logicalModule} as `{duplicateName}`"
+    | _ => throw "internal error: duplicate claim diagnostic has the wrong outcome"
+
+private def settledEntities (settled : SettledChunk) : Array Selector.Resolution.Entity :=
+  settled.sourceEntities ++ settled.pinEntities
+
+private def settledInfos (settled : SettledChunk) : Array Selector.Export.EntityInfo :=
+  settled.sourceInfos ++ settled.pinInfos
+
+private def settledResults (settled : SettledChunk) : Array Selector.Resolution.Result :=
+  settled.sourceResults ++ settled.pinResults
+
+private def settleChunk (input : ChunkProgram) : Except String SettledChunk := do
+  let chunks ← SelectorCandidates.generate #[input]
+  let candidates ← match chunks[0]? with
+    | some chunk => pure chunk
+    | none => throw "selector candidate generation returned no chunk"
+  let sourceSha256 ← match candidates.sourceSha256 with
+    | some digest => pure digest
+    | none => throw s!"chunk {candidates.chunk} has no source fingerprint"
+  let sourceResults ← SelectorCandidates.settleCandidates candidates
+  let sourceEntities := candidates.entities.map (·.entity)
+  let sourceInfos ← candidates.entities.mapM (sourceEntityInfo candidates)
+  let pinRows ← candidates.pins.mapM (pinEntity candidates)
+  let pinEntities := pinRows.map (·.1)
+  let pinInfos := pinRows.map (·.2)
+  let pinResults := Selector.Resolution.settle pinEntities
+  return {
+    candidates
+    sourceSha256
+    sourceEntities
+    sourceInfos
+    sourceResults
+    pinEntities
+    pinInfos
+    pinResults
+  }
+
+/-- Build selector diagnostics independently from canonical placement. A
+duplicate binding claim is included as a Rust-shaped outcome row here; callers
+that need executable placement must use `resolveOutput` or `resolveChunk`,
+which reject that same report before returning placement. -/
+def resolveReport (input : ChunkProgram) : Except String Selector.Export.OutcomeReport := do
+  let settled ← settleChunk input
+  let report ← Selector.Export.buildOutcomeReport settled.candidates.sourceIndex
+    (settledEntities settled) (settledInfos settled) (settledResults settled)
+  match ← duplicateClaimRow? settled with
+  | none => pure report
+  | some duplicate => return { report with outcomes := report.outcomes.push duplicate }
 
 /-- Resolve candidates and construct the resolver-compatible typed output.
 `sourceSha256` is required because placements must fingerprint the exact bytes
 that produced the parsed program. -/
 def resolveOutput (input : ChunkProgram) : Except String Selector.Export.Output := do
-  let chunks ← SelectorCandidates.generate #[input]
-  let chunk ← match chunks[0]? with
-    | some chunk => pure chunk
-    | none => throw "selector candidate generation returned no chunk"
-  let sourceSha256 ← match chunk.sourceSha256 with
-    | some digest => pure digest
-    | none => throw s!"chunk {chunk.chunk} has no source fingerprint"
-  let sourceResults ← SelectorCandidates.settleCandidates chunk
-  let sourceEntities := chunk.entities.map (·.entity)
-  let sourceInfos ← chunk.entities.mapM (sourceEntityInfo chunk)
-  let pinRows ← chunk.pins.mapM (pinEntity chunk)
-  let pinEntities := pinRows.map (·.1)
-  let pinInfos := pinRows.map (·.2)
-  let pinResults := Selector.Resolution.settle pinEntities
-  rejectDuplicateBindingClaims chunk pinEntities sourceResults pinResults
-  Selector.Export.buildOutput chunk.chunk sourceSha256 chunk.importOrder
-    (chunk.modules.map owner) chunk.sourceIndex
-    (sourceEntities ++ pinEntities) (sourceInfos ++ pinInfos) (sourceResults ++ pinResults)
+  let settled ← settleChunk input
+  rejectDuplicateBindingClaims settled
+  Selector.Export.buildOutput settled.candidates.chunk settled.sourceSha256
+    settled.candidates.importOrder (settled.candidates.modules.map owner)
+    settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
+    (settledResults settled)
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :
