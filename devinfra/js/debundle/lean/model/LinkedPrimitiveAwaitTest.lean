@@ -48,7 +48,7 @@ private def probe (input : Json) : Except String Json := do
   | .unknown why turn =>
     return Json.mkObj [("unknown", toJson why.message), ("jobs", toJson turn.jobs.length)]
   | .throw (.str why) turn =>
-    return Json.mkObj [("throw", toJson why.message), ("jobs", toJson turn.jobs.length)]
+    return Json.mkObj [("throw", toJson why), ("jobs", toJson turn.jobs.length)]
   | .throw _ _ =>
     throw "unexpected module throw"
   | .fuel =>
