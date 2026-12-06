@@ -99,62 +99,74 @@ inductive ImportEntry where
   | chunk (id : String)
   deriving BEq
 
+private structure PlacementOrigin where
+  file : String
+  batchIndex : Option Nat := none
+
 structure Placement where
   ownership : EsmSplit.ResolvedOwnership
   sourceSha256 : String
   members : Array (List (String × String))
   imports : List (String × List ImportEntry)
   /-- Input file and optional batch position, for validation errors. -/
-  context : String := ""
+  origin : Option PlacementOrigin := none
 
-private def addContext (context why : String) : String :=
-  if context.endsWith ": " then context ++ display why
-  else context ++ (if why.startsWith "." || why.startsWith "[" then "" else ": ") ++ why
+private def PlacementOrigin.render (origin : PlacementOrigin) (error : PlacementError) : String :=
+  let error := match origin.batchIndex with
+    | none => error
+    | some i => { error with path := .field "placements" :: .index i :: error.path }
+  s!"{origin.file}: {error.display}"
 
-private def importEntry (entry : Json) : Except String ImportEntry := do
-  unless (← entry.getObj?).size == 1 do
-    throw s!"imports: expected one string `module` or `chunk` key, got {entry.compress}"
+private def importEntry (entry : Json) : Except PlacementError ImportEntry := do
+  unless (← PlacementError.lift entry.getObj?).size == 1 do
+    invalid s!"imports: expected one string `module` or `chunk` key, got {entry.compress}"
   match entry.getObjVal? "module", entry.getObjVal? "chunk" with
   | .ok (.str owner), .error _ => pure (.module owner)
   | .error _, .ok (.str id) => pure (.chunk id)
-  | _, _ => throw s!"imports: expected one string `module` or `chunk` key, got {entry.compress}"
+  | _, _ => invalid s!"imports: expected one string `module` or `chunk` key, got {entry.compress}"
 
-private def memberNames (unit : Json) : Except String (List (String × String)) := do
+private def memberNames (unit : Json) : Except PlacementError (List (String × String)) := do
   match unit.getObjVal? "members" with
   | .error _ => return []
   | .ok members => field "members" do
-      (← members.getObj?).toList.mapM fun (source, readable) => do
-        return (source, ← key source (readable.getStr?.mapError fun _ => "expected a string"))
+      (← PlacementError.lift members.getObj?).toList.mapM fun (source, readable) => do
+        return (source, ← key source <| PlacementError.lift (readable.getStr?.mapError fun _ => "expected a string"))
 
 /-- Decode a placement once, before it is used by conversion and diagnostics. -/
-def Placement.decode (json : Json) : Except String Placement := do
-  let ownership := Json.mkObj ((← json.getObj?).toList.filter (·.1 != "module_imports"))
+def Placement.decode (json : Json) : Except PlacementError Placement := do
+  let ownership := Json.mkObj ((← PlacementError.lift json.getObj?).toList.filter (·.1 != "module_imports"))
   let imports ← match json.getObjVal? "module_imports" with
     | .error _ => pure []
     | .ok lists => field "module_imports" do
-        (← lists.getObj?).toList.mapM fun (owner, entries) => key owner do
-          let entries ← entries.getArr?
+        (← PlacementError.lift lists.getObj?).toList.mapM fun (owner, entries) => key owner do
+          let entries ← PlacementError.lift entries.getArr?
           return (owner, ← entries.toList.zipIdx.mapM fun (entry, i) => index i (importEntry entry))
+  let owner ← EsmSplit.decodeResolvedOwnership ownership
+  let fingerprint ← required json "source_sha256"
   return {
-    ownership := ← EsmSplit.decodeResolvedOwnership ownership
-    sourceSha256 := ← field "source_sha256" ((← required json "source_sha256").getStr?.mapError fun _ => "expected a string")
+    ownership := owner
+    sourceSha256 := ← field "source_sha256" <| PlacementError.lift (fingerprint.getStr?.mapError fun _ => "expected a string")
     members := ← field "units" do
-      (← (← json.getObjVal? "units").getArr?).mapIdxM fun i unit => index i (memberNames unit)
+      let rows ← PlacementError.lift (json.getObjVal? "units" >>= Json.getArr?)
+      rows.mapIdxM fun i unit => index i (memberNames unit)
     imports }
 
 /-- The chunk exports in a resolver output: one object, or `{"placements": [...]}` from a batch. -/
 def exports (file : String) (json : Json) : Except String (List Placement) := do
-  let single := file ++ ": "
+  let single : PlacementOrigin := { file }
+  let decode (origin : PlacementOrigin) (row : Json) : Except String Placement := do
+    let placement ← (Placement.decode row).mapError origin.render
+    return { placement with origin := some origin }
   match json.getObjVal? "placements" with
   | .ok rows =>
-    let rows ← (field "placements" rows.getArr?).mapError (addContext single)
-    rows.toList.zipIdx.mapM fun (row, i) => do
-      let context := s!"{file}: placements[{i}]"
-      let placement ← (Placement.decode row).mapError (addContext context)
-      return { placement with context }
-  | .error _ => do
-    let placement ← (Placement.decode json).mapError (addContext single)
-    return [{ placement with context := single }]
+    let rows ← (field "placements" (PlacementError.lift rows.getArr?)).mapError single.render
+    rows.toList.zipIdx.mapM fun (row, i) => decode { file, batchIndex := some i } row
+  | .error _ => return [← decode single json]
+
+private def Placement.displayError (placement : Placement) (error : PlacementError) : String :=
+  match placement.origin with
+  | some origin => origin.render error
+  | none => error.display
 
 private def directory (file : String) : String :=
   String.join ((file.splitOn "/").dropLast.map (· ++ "/"))
@@ -210,7 +222,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
     let base := (input.files.extract 0 index).foldl (· + ·.1.nodes.size) 0
     -- Fingerprint: the frontend checked `source_sha256` against the bytes it parsed.
     -- Census: the export must number units exactly as `ESTreeUnits.nodes` does.
-    let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError (addContext placement.context)
+    let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError placement.displayError
     let rows := Std.HashMap.ofList (original.body.map fun (id, stmt) => (id - base, stmt))
     let summaries := module.nodes.mapIdx fun i node =>
       (rows[i]?.map (summarizeUnit [] node)).getD default
@@ -219,8 +231,8 @@ def convert {σ : Type} (input : GraphInput) (chunks : List (String × String ×
       for (source, _) in names do
         unless summaries[i]!.defs.contains source do
           (field "units" <| EsmSplit.PlacementError.index i <| field "members" <| key source <|
-            throw s!"the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`")
-            |>.mapError (addContext placement.context)
+            invalid s!"the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`")
+            |>.mapError placement.displayError
       return names
     let authored := placement.imports
     let order := placement.ownership.owners.filter fun owner => !excluded.contains (chunk, owner)

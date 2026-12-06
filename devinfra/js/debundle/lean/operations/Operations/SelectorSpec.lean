@@ -130,12 +130,22 @@ private def splitPair (line : String) : Option (String × String) := Id.run do
         return some (key, value)
   return none
 
-private def parseQuoted (value : String) : Except String (String × String) := do
+private inductive QuotedError where
+  | unterminatedDouble
+  | unterminatedSingle
+  | invalid (reason : String)
+
+private def QuotedError.message : QuotedError → String
+  | .unterminatedDouble => "unterminated double-quoted scalar"
+  | .unterminatedSingle => "unterminated single-quoted scalar"
+  | .invalid reason => reason
+
+private def parseQuoted (value : String) : Except QuotedError (String × String) := do
   let chars := value.toList
   match chars with
   | '"' :: rest =>
-    let rec takeDouble : List Char → List Char → Bool → Except String (String × List Char)
-      | [], _, _ => throw "unterminated double-quoted scalar"
+    let rec takeDouble : List Char → List Char → Bool → Except QuotedError (String × List Char)
+      | [], _, _ => throw .unterminatedDouble
       | char :: tail, accumulated, escaped =>
         if escaped then takeDouble tail (char :: accumulated) false
         else if char == '\\' then takeDouble tail (char :: accumulated) true
@@ -149,20 +159,20 @@ private def parseQuoted (value : String) : Except String (String × String) := d
           let raw := String.ofList ('"' :: escaped ++ ['"'])
           match Json.parse raw with
           | .ok (.str result) => pure (result, tail)
-          | .ok _ => throw "double-quoted scalar did not parse as a string"
-          | .error why => throw s!"invalid double-quoted scalar: {why}"
+          | .ok _ => throw (.invalid "double-quoted scalar did not parse as a string")
+          | .error why => throw (.invalid s!"invalid double-quoted scalar: {why}")
         else takeDouble tail (char :: accumulated) false
     let (decoded, remaining) ← takeDouble rest [] false
     pure (decoded, String.ofList remaining)
   | '\'' :: rest =>
-    let rec takeSingle : List Char → List Char → Except String (String × List Char)
-      | [], _ => throw "unterminated single-quoted scalar"
+    let rec takeSingle : List Char → List Char → Except QuotedError (String × List Char)
+      | [], _ => throw .unterminatedSingle
       | '\'' :: '\'' :: tail, accumulated => takeSingle tail ('\'' :: accumulated)
       | '\'' :: tail, accumulated => pure (String.ofList accumulated.reverse, tail)
       | char :: tail, accumulated => takeSingle tail (char :: accumulated)
     let (decoded, remaining) ← takeSingle rest []
     pure (decoded, String.ofList remaining)
-  | _ => throw "expected a quoted scalar"
+  | _ => throw (.invalid "expected a quoted scalar")
 
 private partial def parseFlowValue (chars : List Char) : Except String (Yaml × List Char) := do
   let chars := spaces chars
@@ -170,7 +180,7 @@ private partial def parseFlowValue (chars : List Char) : Except String (Yaml × 
   | '[' :: rest => parseFlowSequence rest #[]
   | '{' :: rest => parseFlowMapping rest #[]
   | '"' :: _ | '\'' :: _ =>
-    let (value, remaining) ← parseQuoted (String.ofList chars)
+    let (value, remaining) ← (parseQuoted (String.ofList chars)).mapError QuotedError.message
     pure (.scalar value, remaining.toList)
   | _ => parseFlowPlain chars
 where
@@ -210,7 +220,7 @@ where
   parseFlowKey (chars : List Char) : Except String (String × List Char) := do
     match spaces chars with
     | '"' :: _ | '\'' :: _ => do
-      let (key, remaining) ← parseQuoted (String.ofList (spaces chars))
+      let (key, remaining) ← (parseQuoted (String.ofList (spaces chars))).mapError QuotedError.message
       pure (key, remaining.toList)
     | rest =>
       let key := rest.takeWhile (· != ':')
@@ -225,7 +235,7 @@ private def parseInline (raw : String) : Except String Yaml := do
     if !(trim (String.ofList rest)).isEmpty then throw "trailing text after flow collection"
     pure parsed
   else if value.startsWith "\"" || value.startsWith "'" then
-    let (parsed, rest) ← parseQuoted value
+    let (parsed, rest) ← (parseQuoted value).mapError QuotedError.message
     if !(trim rest).isEmpty then throw "trailing text after quoted scalar"
     pure (.scalar parsed)
   else if value.startsWith "&" || value.startsWith "*" || value.startsWith "!" then
@@ -322,8 +332,8 @@ private def parseQuotedContinuation
   while true do
     match parseQuoted value with
     | .ok _ => return (← parseInline value, index)
-    | .error why =>
-      unless why.startsWith "unterminated" do throw why
+    | .error (.invalid reason) => throw reason
+    | .error .unterminatedDouble | .error .unterminatedSingle =>
       if index >= lines.size then
         throw "unterminated multiline quoted scalar"
       let line := lines[index]!
@@ -525,7 +535,7 @@ where
   parseKey (raw : String) : Except String String := do
     let raw := trim (stripComment raw)
     if raw.startsWith "\"" || raw.startsWith "'" then
-      let (key, rest) ← parseQuoted raw
+      let (key, rest) ← (parseQuoted raw).mapError QuotedError.message
       if !(trim rest).isEmpty then throw "trailing text after quoted YAML key"
       pure key
     else if raw.isEmpty || raw.startsWith "[" || raw.startsWith "{" then
