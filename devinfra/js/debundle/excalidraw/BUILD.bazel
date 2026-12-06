@@ -163,8 +163,8 @@ debundle_resolve_placements(
 filegroup(
     name = "spec_placements_oracle",
     srcs = [
-        ":spec_placements",
         "spec_placements.outcomes.json",
+        ":spec_placements",
     ],
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )

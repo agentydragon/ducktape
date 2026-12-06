@@ -67,10 +67,7 @@ def _first_difference(left: Any, right: Any, path: str = "$") -> str | None:
 
 
 def compare_exports(
-    rust_placement: Path,
-    rust_outcomes: Path,
-    lean_placement: Path,
-    lean_outcomes: Path,
+    rust_placement: Path, rust_outcomes: Path, lean_placement: Path, lean_outcomes: Path
 ) -> tuple[bool, list[str]]:
     """Compare canonical placement and selector outcomes for the same source bytes."""
     rust_placement_bytes, rust_placement_json = _read_json(rust_placement)
@@ -91,13 +88,7 @@ def compare_exports(
     reports: list[str] = [f"source inputs: same ({len(rust_fingerprints)} chunks)"]
     identical = True
     for name, rust_bytes, rust_json, lean_bytes, lean_json in (
-        (
-            "placement",
-            rust_placement_bytes,
-            rust_placement_json,
-            lean_placement_bytes,
-            lean_placement_json,
-        ),
+        ("placement", rust_placement_bytes, rust_placement_json, lean_placement_bytes, lean_placement_json),
         ("outcomes", rust_outcomes_bytes, rust_outcomes_json, lean_outcomes_bytes, lean_outcomes_json),
     ):
         if rust_bytes == lean_bytes:
@@ -122,10 +113,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         identical, reports = compare_exports(
-            args.rust_placement,
-            args.rust_outcomes,
-            args.lean_placement,
-            args.lean_outcomes,
+            args.rust_placement, args.rust_outcomes, args.lean_placement, args.lean_outcomes
         )
     except (OSError, ValueError) as exc:
         print(f"selector oracle: {exc}", file=sys.stderr)

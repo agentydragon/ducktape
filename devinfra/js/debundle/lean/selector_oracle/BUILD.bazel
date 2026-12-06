@@ -10,6 +10,7 @@ py_test(
     srcs = ["compare_test.py"],
     deps = [
         ":compare",
+        "//:conftest",
         "@pypi//pytest_bazel",
     ],
 )
