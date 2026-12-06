@@ -1000,6 +1000,16 @@ def toStr : Val → Except Abort JSString
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
 
+/-- Allocate an identity for an unregistered symbol in the current unit's region. -/
+def allocSymbol : M W Val :=
+  .symbol <$> alloc { proto := none, props := [] }
+
+/-- `Symbol(description)` converts a supplied description before allocating. The evaluator records the identity;
+reading the description is outside its fragment. -/
+def symbolCreate : Val → M W Val
+  | .undef => allocSymbol
+  | description => lift (toStr description) >>= fun _ => allocSymbol
+
 /-- `Symbol.for(key)` (ECMA-262 § Symbol.for): ToString of `key`, then the registry's symbol for that string. A key
 that needs user code to convert (an object) ends the run, as every such conversion does (`needsPrimitive`). -/
 def symbolFor (key : Val) : M W Val := do
@@ -1015,10 +1025,11 @@ def symbolKeyFor : Val → M W Val
   | .undef | .null | .bool _ | .num _ | .str _ | .obj _ | .error .. =>
     throwErr .type "Symbol.keyFor needs a symbol"
 
-/-- A call of the host function `name`: ECMAScript's own definition for the intrinsic `Symbol.for` and
-`Symbol.keyFor`, otherwise the world's step, if the world answers for it. -/
+/-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
+functions to the world's step. -/
 def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   if name == "%ThrowTypeError%" then throwErr .type "strict arguments callee"
+  else if name == "intrinsic.Symbol" then symbolCreate (args.headD .undef)
   else if name == "intrinsic.Symbol.for" then symbolFor (args.headD .undef)
   else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
   else
@@ -1031,7 +1042,8 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/
 def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
-  name == "%ThrowTypeError%" || name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
+  name == "%ThrowTypeError%" || name == "intrinsic.Symbol" ||
+    name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     (worldArgs name this args).isSome
 
 def isCallable (s : State W) : Val → Bool
@@ -1881,8 +1893,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     match ← readHostRef (.binding "Symbol") with
     | .host "intrinsic.Symbol" =>
       match args with
-      | [] | [.str _] =>
-        .symbol <$> alloc { proto := none, props := [] }
+      | [] | [.str _] => allocSymbol
       | _ =>
         unknown "unsupported Symbol description"
     | _ =>
