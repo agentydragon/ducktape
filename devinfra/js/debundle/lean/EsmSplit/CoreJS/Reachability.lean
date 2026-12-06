@@ -439,11 +439,15 @@ theorem Access.assign {cells : List (Option Addr)} {A : HeapNode → Prop} {s : 
 theorem State.assign_preserves {r : Nat} {R : Addr → Prop} {A : HeapNode → Prop} (away : Away r R A)
     {a : Addr} (ha : A (.cell a)) (s : State W) (v : Val) : Preserves r R s (s.assign a v) := by
   have har : a.region ≠ r := away.region _ ha
-  refine ⟨rfl, ?_, fun c hc => ?_, rfl⟩
+  refine ⟨rfl, ?_, fun c hc => ?_, rfl, ?_⟩
   · simp [State.assign, Array.getElem?_modify, har]
   · apply State.cellAt_assign_other
     intro hca
     exact away.reads a ha (hca ▸ hc)
+  · intro c hc
+    by_cases eq : c = a
+    · subst c; simpa [State.cellAt_assign_self] using hc
+    · simpa [State.cellAt_assign_other _ _ _ _ eq] using hc
 
 /-- An update outside a replaced region commutes with that replacement. -/
 theorem State.assign_put {r : Nat} (s : State W) (a : Addr) (v : Val) (ha : a.region ≠ r)

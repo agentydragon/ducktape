@@ -251,8 +251,8 @@ For a two-hop read, the first property must hold a second record literal with
 distinct static keys. The proof substitutes the same value at the same evaluator
 depth in both schedules. A write or call between the record and the read
 invalidates the recorded facts. A getter or a prototype lookup supplies no
-own data descriptor. A lexical declaration also needs a known linked cell. An
-unrecognized earlier unit can discard that liveness fact before the declaration.
+own data descriptor. A lexical declaration also needs an allocated binding cell. Every statement
+preserves the presence of cells allocated by linking, including across opaque calls.
 The
 [stable member read fixture](fixtures/stable_member_read/) moves
 `chosen = sizes.large` past a host call.
@@ -262,7 +262,7 @@ as in `{ fontFamily: FONT_FAMILY.Excalifont, size: 20 }`
 or `["plain", variants.large.file]`. The
 [nested member read fixture](fixtures/nested_member_read/) moves both kinds of
 literal past a host call. The [two-hop member read fixture](fixtures/two_hop_member_read/)
-moves a const array reading a nested const record ahead of an allocation-only declaration.
+moves a const array reading a nested const record ahead of an allocation-only declaration or a host call.
 
 A supported `export default <expression>` stays in its original module and
 evaluates once, in the checked statement order. The default import sees the

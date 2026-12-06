@@ -1,11 +1,12 @@
 import EsmSplit.CoreJS.ClassParents
+import EsmSplit.CoreJS.EvaluatorFrame
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedCells
 import EsmSplit.CoreJS.RecordOrigin
 
 /-! After a schedule check fails, prove selected own reads against the two
 actual linked prefixes. The replacements exist only in the scheduling proof.
-Unrecognized operations forget the whole table, including aliased receivers. -/
+Unrecognized operations forget values and shapes, including aliased receivers. -/
 
 namespace CoreJS.PrefixProjection
 
@@ -65,12 +66,6 @@ private structure Facts where
 private structure Holds (p : Facts) (s : State w) : Prop where
   live : ∀ c, p.live c = true → (s.cellAt c).isSome
   entry : ∀ c sh, (c, sh) ∈ p.entries → ∃ v m, s.cellAt c = some ⟨some v, m⟩ ∧ sh.Holds s v
-
-private def empty : Facts :=
-  ⟨fun _ => false, []⟩
-
-private theorem empty_holds (s : State w) : Holds empty s :=
-  ⟨by simp [empty], by simp [empty]⟩
 
 private theorem Holds.region {s : State w} (h : Holds p s) (r : Nat) :
     Holds p { s with region := r } := by
@@ -614,6 +609,13 @@ private structure Step (p : Facts) (u : LinkedUnit) where
   same : ∀ {w} n (s : State w), Holds p s → execStmt n u.env u.stmt s = execStmt n u.env stmt s
   post : ∀ {w} n (s t : State w) f, Holds p s → execStmt n u.env u.stmt s = .ok f t → Holds after t
 
+private def forgetEntries (p : Facts) (u : LinkedUnit) : Step p u :=
+  ⟨u.stmt, { p with entries := [] }, fun _ _ _ => rfl, by
+    intro w n s t f hs run
+    have live := execStmt_preservesCellDomain n u.env u.stmt s
+    rw [run] at live
+    exact ⟨fun c hc => live c (hs.live c hc), by simp⟩⟩
+
 private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : DeclKind) (x : Name) (e : Expr)
     (c : Addr) (lk : env.vars.lookup x = some c) (ex : ExprStep p env e) :
     Step p ⟨id, .decl kind x e, env⟩ :=
@@ -689,7 +691,7 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
             replacement := e, same := fun _ _ _ => rfl }
         else ex
       declStep limit p id env kind x e c h use
-    | _, _ => ⟨_, empty, fun _ _ _ => rfl, fun _ _ _ _ _ _ => empty_holds _⟩
+    | _, _ => forgetEntries p _
   | ⟨_, .expr e, env⟩ =>
     match expr? p env e with
     | some ex =>
@@ -708,8 +710,8 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
           · intro a sh ha
             obtain ⟨v, m, hb, hv⟩ := hs.entry _ _ ha
             exact ⟨v, m, ext.cells _ _ hb, sh.transport hv ext.objs⟩⟩
-    | none => ⟨_, empty, fun _ _ _ => rfl, fun _ _ _ _ _ _ => empty_holds _⟩
-  | u => ⟨u.stmt, empty, fun _ _ _ => rfl, fun _ _ _ _ _ _ => empty_holds _⟩
+    | none => forgetEntries p _
+  | u => forgetEntries p u
 
 private def normalize (limit : Nat) (recordPivots : Std.HashSet Nat) (p : Facts) (units : List LinkedUnit) :
     (result : List LinkedUnit) ×

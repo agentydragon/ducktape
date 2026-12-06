@@ -365,7 +365,7 @@ theorem frames_modifyObj {r R} (a : Addr) (ha : a.region ≠ r) (f : Obj → Obj
     simp only [modifyObj, Res.put, State.put]
     rw [modify_eq_set! _ _ _ #[], modify_eq_set! _ _ _ #[], hh, set!_comm _ (Ne.symm ha)]
   · intro s hr
-    exact ⟨by simp [Array.getElem?_modify, ha], rfl, fun _ _ => rfl, rfl⟩
+    exact ⟨by simp [Array.getElem?_modify, ha], rfl, fun _ _ => rfl, rfl, fun _ h => h⟩
 
 /-- Edges retained from the old record, and new edges into the accessible envelope,
 are safe even when the update completes a cycle. -/

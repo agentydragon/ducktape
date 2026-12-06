@@ -19,7 +19,7 @@ theorem frames_alloc (r R) (o : Obj) : Frames r R (alloc o : M W Addr) := by
   · intro s hr
     unfold alloc
     split
-    · exact ⟨by simp [hr], rfl, fun _ _ => rfl, rfl⟩
+    · exact ⟨by simp [hr], rfl, fun _ _ => rfl, rfl, fun _ h => h⟩
     · exact Preserves.refl r R s
 
 private def withObject (A : HeapNode → Prop) (a : Addr) (node : HeapNode) : Prop :=
