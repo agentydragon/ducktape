@@ -771,6 +771,7 @@ const QuotaIndicator = GObject.registerClass(
         text: "",
         style_class: "quota-popup-row quota-popup-timing",
         x_expand: true,
+        x_align: Clutter.ActorAlign.END,
       });
       item._timingLabel.clutter_text.line_wrap = true;
       item._timingLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
