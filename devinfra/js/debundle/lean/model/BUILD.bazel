@@ -159,6 +159,22 @@ test_runner(
     ],
 )
 
+test_runner(
+    name = "array_includes_test_runner",
+    src = "ArrayIncludesTest.lean",
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_array_includes",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
+)
+
+js_test(
+    name = "array_includes_differential_test",
+    data = [":array_includes_test_runner"],
+    entry_point = "array_includes_differential_test.mjs",
+    env = {"ARRAY_INCLUDES_TEST": "$(rootpath :array_includes_test_runner)"},
+)
+
 js_test(
     name = "primitive_set_differential_test",
     data = [":primitive_set_test_runner"],
