@@ -1,7 +1,9 @@
 import EditorInit.Page
 import EditorInit.Trace
 import EsmSplit.CoreJS.Run
+import EsmSplit.CoreJS.SyntaxMatch
 import Operations.Discover
+import Operations.Main
 import Operations.Reference
 
 /-! Synchronous initialization of one deployment, through the operations CLI's
@@ -13,15 +15,30 @@ open EsmSplit.ModuleFiles EsmSplit.Approaches.Operations CoreJS
 
 namespace EditorInit
 
-def run (origin : String) (deployment : Deployment) (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do
-  let some name := path.fileName | throw (IO.userError "expected an entry module path")
-  let parsed ← loadModule path work true
-  let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
-  let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") work false [] []
-    (HostPromise.importMetaAbsentKeys promises)
-  let state ← IO.ofExcept (GraphState.init promises name files)
+/-- The reported claim has exactly the scope of the certificate theorem. -/
+private def normalEvidence {world : World} {candidate : Program} {display : Display} {final : State world}
+    (_ : LinkedBehavior.Ends world display candidate (.ok () final) ∧
+      ∀ n why s, runProgram world display n candidate ≠ .unknown why s) : String × Json :=
+  ("candidateCertifiedNormal", .bool true)
+
+private def traceGraph (origin : String) (deployment : Deployment) (state : GraphState)
+    (checkCertificate := false) : IO Json := do
+  let world := page origin deployment
+  let admitted : Option (PLift (HostPromise.Worlds state.promises world)) ←
+    if checkCertificate then do
+      if state.parts.any (·.standIn) then
+        throw (IO.userError "certificate startup requires a fully lowered graph")
+      let installed ← IO.ofExcept (LinkedInput.installTemplates state.checked.program state.templates)
+      if (SyntaxMatch.programEq installed state.layout.installed).isNone then
+        throw (IO.userError "published layout differs from the checked installed program")
+      if same : state.promises = promises then
+        pure (some ⟨by
+          rw [same]
+          exact page_satisfies origin deployment⟩)
+      else throw (IO.userError "certificate startup requires the exact page host promises")
+    else pure none
   let original ← IO.ofExcept state.originalLink
-  let link := original.link.forWorld (page origin deployment) []
+  let link := original.link.forWorld world []
   let units := unitsOf link.linked
   let location := fun (unit : LinkedUnit) => do
     let some part := state.parts.toList.find? (fun p => p.base ≤ unit.id && unit.id < p.base + p.file.nodes.size)
@@ -29,12 +46,14 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
     let ordinal := unit.id - part.base
     let some node := part.file.nodes[ordinal]? | throw (IO.userError "invalid source ordinal")
     return (part.file.name, ordinal, Lower.topDefs node.item)
-  let (count, s, ending) ← match traceUnits referenceFuel 0 units link.ready with
+  let (count, s, ending) ← match traced : traceUnits referenceFuel 0 units link.ready with
     | .normal count s =>
       if s.world.state.nowConsumed != deployment.now.size then
         pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")])
       else if s.world.state.randomConsumed == deployment.random.size then
-        pure (count, s, [("end", Json.str "normal")])
+        let evidence := admitted.toList.map fun ⟨hw⟩ =>
+          normalEvidence (certified_normal_of_trace state.layout.holds hw link traced)
+        pure (count, s, ("end", Json.str "normal") :: evidence)
       else
         pure (count, s, [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")])
     | .stopped count s unit stop => do
@@ -73,9 +92,30 @@ def run (origin : String) (deployment : Deployment) (path : System.FilePath) : I
       ("startedPorts", Lean.toJson (Channels.started s.world.state.channels))]),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
 
+def run (origin : String) (deployment : Deployment) (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do
+  let some name := path.fileName | throw (IO.userError "expected an entry module path")
+  let parsed ← loadModule path work true
+  let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
+  let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") work false [] []
+    (HostPromise.importMetaAbsentKeys promises)
+  let state ← IO.ofExcept (GraphState.init promises name files)
+  traceGraph origin deployment state
+
+/-- Observe the baseline of the actual authored CLI invocation. The observation
+is included in its verdict only once the independently read output has passed
+the CLI's existing identity check and been published. -/
+def withOperations (origin : String) (deployment : Deployment) (args : List String) : IO UInt32 :=
+  EsmSplit.Approaches.Operations.main args fun state => do
+    return [("certificateStartup", ← traceGraph origin deployment state true)]
+
 end EditorInit
 
 def main (args : List String) : IO UInt32 := do
+  if let "--check-authored" :: origin :: inputs :: operations := args then
+    let deployment ← IO.ofExcept (EditorInit.Deployment.parse (← IO.FS.readFile inputs))
+    let code ← EditorInit.withOperations origin deployment operations
+    (← IO.getStdout).flush
+    IO.Process.exit code.toUInt8
   let (path, origin, inputs) ← match args with
     | [path, origin, inputs] => pure (path, origin, some inputs)
     | [path, origin] => pure (path, origin, none)

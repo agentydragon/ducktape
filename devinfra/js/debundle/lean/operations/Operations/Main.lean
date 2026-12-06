@@ -167,6 +167,7 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String �
 private structure ReportSink where
   budgetMs : Nat
   report : IO.Ref (Option Report)
+  inspectGraph : GraphState → IO Unit := fun _ => pure ()
 
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
@@ -376,6 +377,10 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let init ← IO.ofExcept (GraphState.init promises name files)
+  let publish (state : GraphState) := do
+    guarantees.inspectGraph state
+    publishGraph state.checked out work maxImportDepth
+      (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse
   -- Every rename names a chunk's binding, so scan each chunk once.
   let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
     fun (file, _, _) => if chunks.any (·.2.1 == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
@@ -414,8 +419,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
       (rename claims state next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
-    return ← publishGraph state.checked out work maxImportDepth
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse
+    return ← publish state
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) (known : Option Refusal) :
       StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array ((String × String) × String))
@@ -478,8 +482,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   renamed.set kept.toList
   report.set checked
   state.report guarantees checked.levels
-  publishGraph state.checked out work maxImportDepth
-    (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse
+  publish state
 
 /-- Decode and authenticate external placements, then apply the typed values. -/
 private def runResolved (promises : List CoreJS.HostPromise) (path out work : System.FilePath)
@@ -621,8 +624,13 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
 
 /-- Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
 published the accepted operations and refused others, 1 when nothing was
-published (a refused input, operation log or output, or every operation refused). -/
-def main (args : List String) : IO UInt32 := do
+published (a refused input, operation log or output, or every operation refused).
+
+The optional resolved-graph observer receives the final checked state before
+publication. Its diagnostics appear in a successful verdict after readback. -/
+def main (args : List String)
+    (inspectGraph : GraphState → IO (List (String × Json)) := fun _ => pure []) : IO UInt32 := do
+  let inspection ← IO.mkRef ([] : List (String × Json))
   let moves ← IO.mkRef ([] : List Resolved.Move)
   let renamed ← IO.mkRef ([] : List Resolved.Rename)
   let kept ← IO.mkRef ({} : KeepGoingReport)
@@ -637,7 +645,9 @@ def main (args : List String) : IO UInt32 := do
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
   let { standIns, keepGoing, host, .. } := flagged
-  let guarantees : ReportSink := { budgetMs := flagged.referenceBudgetMs, report := reported }
+  let guarantees : ReportSink :=
+    { budgetMs := flagged.referenceBudgetMs, report := reported
+      inspectGraph := fun state => inspection.set (← inspectGraph state) }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
@@ -666,7 +676,8 @@ def main (args : List String) : IO UInt32 := do
       else fields
   let finish (fields : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
-    IO.println (verdict (if refusedAny then "partial" else "accepted") (← report fields)).compress
+    IO.println (verdict (if refusedAny then "partial" else "accepted")
+      (← report (fields ++ (← inspection.get)))).compress
     return if refusedAny then 2 else 0
   try
     if args.head? == some "--placements" || args.head? == some "--spec-config" then
@@ -765,9 +776,3 @@ def main (args : List String) : IO UInt32 := do
     pure 1
 
 end EsmSplit.Approaches.Operations
-
-/-- Exit explicitly: a reference run given up after its budget may still be running. -/
-def main (args : List String) : IO UInt32 := do
-  let code ← EsmSplit.Approaches.Operations.main args
-  (← IO.getStdout).flush
-  IO.Process.exit code.toUInt8
