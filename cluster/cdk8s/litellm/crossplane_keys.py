@@ -76,8 +76,8 @@ def _key_spec(
         key_wo_secret_ref=(
             KeySpecForProviderKeyWoSecretRef(name=client_secret, key="api-key") if client_secret is not None else None
         ),
-        # Bump the client's version when its SOPS credential changes so Upjet
-        # updates that remote key instead of ignoring the write-only value.
+        # Changing this marker requires replacing the LiteLLM key; Upjet blocks
+        # replacement of managed resources. A version bump alone cannot rotate it.
         key_wo_version=client_key_version if client_secret is not None else None,
     )
     return KeySpec(
