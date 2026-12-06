@@ -1,3 +1,4 @@
+import Std.Data.HashMap
 import EsmSplit.CoreJS.ESTreeName
 import EsmSplit.CoreJS.Fragment
 import EsmSplit.CoreJS.HostProfile
@@ -438,7 +439,7 @@ private structure Lowering where
   imports : List Name
   /-- The least source unit that declares each module-scope binding (`DisplayKey`). A function or class named after
   a binding missing here gets a fixed name. -/
-  declaring : List (Name × Nat)
+  declaring : Std.HashMap Name Nat
   /-- The private names the enclosing class bodies declare. Their members reach them through per-class tables. -/
   privates : List String := []
   /-- `new.target` here is that of the enclosing ordinary function, read from its cell: inside its parameters and
@@ -459,9 +460,11 @@ private structure Lowering where
 
 /-- The name a function or class gets from binding `id`, spelled `x`: binding-derived for a module-scope binding. -/
 private def Lowering.bindingName (cx : Lowering) (id : ESTree.Identifier) (x : Name) : DisplayName :=
-  match id.binding, cx.declaring.lookup x with
-  | some .module, some unit => .binding ⟨unit, x⟩
-  | _, _ => .fixed x
+  if id.binding == some .module then
+    match cx.declaring[x]? with
+    | some unit => .binding ⟨unit, x⟩
+    | none => .fixed x
+  else .fixed x
 
 /-- The context of an ordinary function's parameters and body, once its `new.target` is prepared. -/
 private def Lowering.ordinaryFunction (cx : Lowering) (newTarget : Bool) : Lowering :=
@@ -2081,7 +2084,7 @@ private def discardedAwait? : ESTree.Stmt → Option ESTree.Expr
 
 /-- The context of a model-only cut: the empty host profile, no imports. -/
 private def cutLowering : Lowering :=
-  { profile := .empty, imports := [], declaring := [] }
+  { profile := .empty, imports := [], declaring := {} }
 
 /-- A model-only cut, for a top-level expression statement within the async
 body. The ordinary linked lowerer still retains the original deferred closure. -/
@@ -2155,7 +2158,7 @@ def primitiveMethodAwaitParts (name : Name) (f : ESTree.Function) :
 
 /-- Lower one module declaration and list its declared names in binding order.
 Function declarations initialize their cells at link time. `location` is as for `Lowering.location`. -/
-def linkedDeclaration (imports : List Name) (declaring : List (Name × Nat)) (d : ESTree.Declaration)
+def linkedDeclaration (imports : List Name) (declaring : Std.HashMap Name Nat) (d : ESTree.Declaration)
     (profile : HostProfile := .empty) (location : Option String := none)
     (absent : List String := []) : Except String (List Name × Stmt) := do
   validateLabelTargets [] (.ofDeclaration d)
@@ -2177,7 +2180,7 @@ def linkedDeclaration (imports : List Name) (declaring : List (Name × Nat)) (d 
 every member is an instance member. Ambient references in field bodies retain
 their ordinary lookup position, but refuse if evaluation reaches them. This
 entry is separate from the strict linked decoder. -/
-def linkedDeferredInstanceClass (imports : List Name) (declaring : List (Name × Nat)) (s : ESTree.Stmt) :
+def linkedDeferredInstanceClass (imports : List Name) (declaring : Std.HashMap Name Nat) (s : ESTree.Stmt) :
     Except String Stmt := do
   let .declaration (.class_ c) := s | throw "expected a class declaration"
   if c.superClass.isSome then throw "class heritage is eager"
@@ -2200,7 +2203,7 @@ def linkedDeferredInstanceClass (imports : List Name) (declaring : List (Name ×
 function or class keeps its binding. Otherwise the binding is `default`, a reserved word that no
 source identifier can name: an anonymous function is hoisted, an anonymous class and an expression
 are initialized where they stand, and an anonymous definition is named `default`. -/
-def linkedDefaultExport (imports : List Name) (declaring : List (Name × Nat)) (d : ESTree.DefaultExport)
+def linkedDefaultExport (imports : List Name) (declaring : Std.HashMap Name Nat) (d : ESTree.DefaultExport)
     (profile : HostProfile := .empty) (location : Option String := none)
     (absent : List String := []) : Except String (Name × Stmt) := do
   let cx : Lowering := { profile, imports, declaring, location, absent }
@@ -2221,7 +2224,7 @@ def linkedDefaultExport (imports : List Name) (declaring : List (Name × Nat)) (
     return ("default", .decl .const "default" (← linkedExpr cx false (.fixed "default") e))
 
 /-- A top-level executable statement of the linked fragment. `location` is as for `Lowering.location`. -/
-def linkedUnit (imports : List Name) (declaring : List (Name × Nat)) (s : ESTree.Stmt)
+def linkedUnit (imports : List Name) (declaring : Std.HashMap Name Nat) (s : ESTree.Stmt)
     (profile : HostProfile := .empty) (location : Option String := none)
     (absent : List String := []) : Except String Stmt := do
   validateLabelTargets [] (.stmt s)

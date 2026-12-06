@@ -578,7 +578,7 @@ private def namespaceLinks (input : Json) : Except String Json := do
 
 private def labelUnit (input : Json) : Except String Json := do
   let .statement s := (← ESTree.Decode.topLevel input).item | throw "expected a statement"
-  (CoreJS.FromESTree.linkedUnit [] [] s).map fun _ => Json.null
+  (CoreJS.FromESTree.linkedUnit [] {} s).map fun _ => Json.null
 
 private def fixtures (input : Json) : Except String Json := do
   let cases ← input.getArr?
