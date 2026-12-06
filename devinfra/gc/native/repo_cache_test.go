@@ -216,7 +216,7 @@ func TestRepoCacheCancellationAbandonsBlockedReadOnlyScans(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
-	report := newReport(io.Discard, io.Discard, true, false, false, nil)
+	report := newReport(io.Discard, io.Discard, true, false, false)
 	coordinatorDone := make(chan error, 1)
 	go func() {
 		coordinatorDone <- runCleanup(ctx, nil, 1, true, report, nil, &plan, nil)
@@ -270,7 +270,7 @@ func TestRepoCachePrunesBeforeAndAfterOutputBaseDetachment(t *testing.T) {
 	free, dependent := createCacheEntry(t, plan, 1), createCacheEntry(t, plan, 2)
 	linkCacheEntry(t, base.path, "ref", dependent)
 	locations := []baseLocation{base}
-	report := newReport(io.Discard, io.Discard, true, false, false, locations)
+	report := newReport(io.Discard, io.Discard, true, false, false)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
@@ -314,7 +314,7 @@ func TestRepoCachePrunesBeforeAndAfterOutputBaseDetachment(t *testing.T) {
 		},
 	}
 	err := runCleanup(ctx, func(context.Context) baseStartup {
-		return baseStartup{locations: locations, operations: operations}
+		return prepareTestBases(locations, operations)
 	}, 1, true, report, nil, &plan, nil)
 	if err != nil || ctx.Err() != nil {
 		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())

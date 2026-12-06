@@ -824,9 +824,10 @@ func TestForeignCloneRemovalReleasesWaitingBaseAndCache(t *testing.T) {
 			return removeBase(ctx, finding, absentHost, onDetach)
 		},
 	}
-	report := newReport(io.Discard, io.Discard, true, false, false, []baseLocation{base})
+	locations := []baseLocation{base}
+	report := newReport(io.Discard, io.Discard, true, false, false)
 	if err := runCleanup(ctx, func(context.Context) baseStartup {
-		return baseStartup{locations: []baseLocation{base}, operations: operations}
+		return prepareTestBases(locations, operations)
 	}, 1, true, report, events, &plan, provenance); err != nil {
 		t.Fatal(err)
 	}

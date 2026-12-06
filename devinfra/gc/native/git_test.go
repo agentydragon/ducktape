@@ -529,7 +529,7 @@ func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 	ready := createBase(t, output, filepath.Join(output, "missing"))
 	dependent := createBase(t, output, wt)
 	locations := []baseLocation{ready, dependent}
-	report := newReport(io.Discard, io.Discard, true, false, false, locations)
+	report := newReport(io.Discard, io.Discard, true, false, false)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 
@@ -583,7 +583,7 @@ func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 		},
 	}
 	err := runCleanup(ctx, func(context.Context) baseStartup {
-		return baseStartup{locations: locations, operations: operations}
+		return prepareTestBases(locations, operations)
 	}, 2, true, report, events, nil, nil)
 	if err != nil || ctx.Err() != nil {
 		t.Fatalf("cleanup failed or stalled: %v, %v", err, ctx.Err())
@@ -911,7 +911,7 @@ exec "$GC_REAL_GIT" "$@"
 
 func TestTerminalProgressFitsAndAligns(t *testing.T) {
 	var out bytes.Buffer
-	report := newReport(&out, &out, true, false, false, nil)
+	report := newReport(&out, &out, true, false, false)
 	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
 	report.addGitInventory(gitInventory{kind: gitBranches, total: 6})
 	report.gitInspected(gitFinding{kind: gitWorktrees, item: "a", verdict: candidate})
@@ -988,7 +988,7 @@ func TestProgressBarFitsWhenFatesRoundToFractionalCells(t *testing.T) {
 }
 
 func TestInlineProgressViewResizesAndClearsWithBubbleTea(t *testing.T) {
-	report := newReport(io.Discard, io.Discard, false, false, false, nil)
+	report := newReport(io.Discard, io.Discard, false, false, false)
 	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
 	report.gitInspected(gitFinding{kind: gitWorktrees, verdict: keep})
 	model := progressModel{frame: report.progressFrame("Workspace cleanup"), width: 80}
@@ -1013,7 +1013,7 @@ func TestInlineProgressViewResizesAndClearsWithBubbleTea(t *testing.T) {
 }
 
 func TestProgressReportsActivePhaseBeforeInventory(t *testing.T) {
-	report := newReport(io.Discard, io.Discard, true, false, false, nil)
+	report := newReport(io.Discard, io.Discard, true, false, false)
 	delete(report.rows, bazelBases)
 	report.cacheActivity = "Checking Bazel references"
 	frame := report.liveFrame(false).render(60)
@@ -1035,7 +1035,7 @@ func TestProgressReportsActivePhaseBeforeInventory(t *testing.T) {
 }
 
 func TestProgressActivityKeepsTableInPlace(t *testing.T) {
-	report := newReport(io.Discard, io.Discard, false, false, false, nil)
+	report := newReport(io.Discard, io.Discard, false, false, false)
 	report.addGitInventory(gitInventory{kind: gitBranches, total: 6})
 	report.addInventory(repoCacheEntries, 9, nil)
 	for _, width := range []int{30, 100} {
@@ -1060,7 +1060,7 @@ func TestProgressActivityKeepsTableInPlace(t *testing.T) {
 }
 
 func TestProgressShowsSkippedCacheWhileOtherWorkContinues(t *testing.T) {
-	report := newReport(io.Discard, io.Discard, true, false, false, nil)
+	report := newReport(io.Discard, io.Discard, true, false, false)
 	report.addInventory(repoCacheEntries, 1, nil)
 	report.cacheFinished(repoCacheOutcome{removalResult: removalResult{status: skipped}, busy: true})
 	header, _, _ := strings.Cut(report.liveFrame(false).render(70), "\n")
