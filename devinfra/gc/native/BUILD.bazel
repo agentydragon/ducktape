@@ -59,6 +59,7 @@ go_test(
         "git_test.go",
         "github_test.go",
         "repo_cache_test.go",
+        "report_test.go",
     ],
     embed = [":native_lib"],
     deps = [
