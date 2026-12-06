@@ -285,6 +285,15 @@ test("authored imports must identify exactly one module or chunk with a string",
     assert.match(verdict.reason, /imports: expected one string `module` or `chunk` key/);
     assert.equal(existsSync(out), false);
   }
+
+  const excluded = split(
+    "bad-excluded-import",
+    authored({ "geometry/area": [{ module: "geometry/size", extra: true }] }),
+    ["--exclude", "main::geometry/area"]
+  );
+  assert.equal(excluded.status, 1, JSON.stringify(excluded.verdict));
+  assert.match(excluded.verdict.reason, /imports: expected one string `module` or `chunk` key/);
+  assert.equal(existsSync(excluded.out), false);
 });
 
 test("an authored import list that conflicts with the layout is refused, never repaired", () => {
