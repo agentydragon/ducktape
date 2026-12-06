@@ -1,0 +1,22 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
+
+package(
+    default_testonly = True,
+    default_visibility = [
+        "//devinfra/js/debundle/lean:__pkg__",
+        "//devinfra/js/debundle/lean:__subpackages__",
+    ],
+)
+
+lean_library(
+    name = "selector_regex",
+    srcs = ["SelectorRegex.lean"],
+    testonly = False,
+)
+
+executable_test(
+    name = "selector_regex_test",
+    src = "SelectorRegexTest.lean",
+    deps = [":selector_regex"],
+)
