@@ -115,7 +115,7 @@ in the existing performance report, then remove this task.
 ### PF4 — Matched impact profile for compiled capability containment
 
 The structural containment implementation and its causal CLI/work-count
-coverage landed in #17107. They establish the indexed traversal
+coverage are in place (`analysis_vocabulary`). They establish the indexed traversal
 and semantic bounds, not an end-to-end speedup. The remaining work is a matched
 before/after profile of the same Excalidraw and Tana source/spec/package inputs,
 recording whether each workload reaches this pass and reporting CPU, wall time
