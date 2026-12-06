@@ -4,7 +4,6 @@
 
 import json
 import os
-import subprocess
 from pathlib import Path, PurePosixPath
 
 import httpx
@@ -354,40 +353,12 @@ async def test_original_editor(
         await smoke(playwright_driver, origin, editor_source, editor_providers)
 
 
-def build_operations_split(editor_source: Path, runfiles: Runfiles, tmp_path: Path) -> dict[str, Path]:
-    """Run the real CLI and collect only routes that differ from the pinned input."""
+def operations_overlay(editor_source: Path, runfiles: Runfiles) -> dict[str, Path]:
+    """Check the built Operations verdict and collect changed JavaScript routes."""
     bundle = editor_source.parent
-    config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
-    spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
-    operations = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS"])
-    output = tmp_path / "split"
-    result = subprocess.run(
-        [
-            operations,
-            "--keep-going",
-            "--host-promise",
-            "standard-globals",
-            "--host-promise",
-            "import-meta-absent-env",
-            "--spec-config",
-            config,
-            "--modules-root",
-            spec / "modules",
-            "--chunk",
-            "main=main.js",
-            "--chunk",
-            f"editor={editor_source.name}",
-            bundle / "main.js",
-            output,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-    assert result.returncode in (0, 2), result.stderr + result.stdout[-4000:]
-    verdict = json.loads(result.stdout)
-    assert (result.returncode, verdict["status"]) in {(0, "accepted"), (2, "partial")}
+    output = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"])
+    report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
+    verdict = json.loads(report.read_text())
     moves = verdict["moves"]
     actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
     assert len(actual) == len(moves), "duplicate accepted owner"
@@ -444,7 +415,7 @@ async def test_operations_split_editor(
     tmp_path: Path,
 ) -> None:
     """Compare the actual 25-owner CLI output with the original on one origin."""
-    overlay = build_operations_split(editor_source, runfiles, tmp_path)
+    overlay = operations_overlay(editor_source, runfiles)
     install_startup_wrapper(editor_app, runfiles, tmp_path)
 
     async with serve_app_in_loop(editor_app) as origin:

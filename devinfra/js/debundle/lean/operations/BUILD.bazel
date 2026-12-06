@@ -2,6 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library")
 
 package(
     default_testonly = True,
@@ -9,6 +10,19 @@ package(
         "//devinfra/js/debundle/lean:__pkg__",
         "//devinfra/js/debundle/lean:__subpackages__",
     ],
+)
+
+py_library(
+    name = "materialize",
+    testonly = False,
+    srcs = ["materialize.py"],
+)
+
+py_binary(
+    name = "materialize_bin",
+    testonly = False,
+    main_module = "devinfra.js.debundle.lean.operations.materialize",
+    deps = [":materialize"],
 )
 
 js_test(
