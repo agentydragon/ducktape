@@ -412,42 +412,16 @@ private structure ResolvedArgs where
   excluded : Array (String × String) := #[]
   sequential : Bool := false
 
-/-- Moves from resolver exports (`Resolved.moves`); `chunks` pairs each export
-with its chunk's module path relative to the entry. The converted moves are
-checked as one batch, or with `sequential` one at a time. Without `keepGoing`,
-`moves` receives the converted moves and `renamed` the renames before they are
-checked, and `refusal` the refusal. With it, a refused batch goes to
-`batchRefusal`, and each move is then converted after the previous one is
-checked (`Resolved.convert`), so a refused owner's units stay in its chunk
-exactly as with `--exclude`; `moves` and `renamed` receive the accepted
-operations and `report` the operation numbers and refusals. With
-`renameMembers`, the members of the accepted moves are renamed after the last
-move (`Resolved.renames`), batch or not. -/
-private def runResolved (promises : List CoreJS.HostPromise) (path out work : System.FilePath)
-    (chunks : List (String × Resolved.Placement)) (chunkModules : List (String × String)) (options : ResolvedArgs)
-    (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
+/-- Apply placements derived from the exact `GraphInput` the caller supplies.
+The external-placement adapter authenticates source bytes before this point. -/
+private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
+    (root out work : System.FilePath) (files : GraphInput) (chunks : List (String × String × Resolved.Placement))
+    (chunkModules : List (String × String)) (excluded : List (String × String))
+    (sequential keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
+    (originalParse : Option (String × Task (Except String NativeJs.ResolvedProgram)))
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) :
-    IO CoreJS.Program := do
-  let excluded := options.excluded.toList
-  let chunks := chunks.map fun (file, placement) => (placement.ownership.chunk, file, placement)
-  let digests := chunks.map fun (_, file, placement) => (file, placement.sourceSha256)
-  let some name := path.fileName | throw (IO.userError "expected an input filename")
-  let input := work / "input.mjs"
-  let text ← IO.FS.readFile path
-  IO.FS.writeFile input text
-  -- Publishing parses the input again for binding renames; start that parse now, beside the check.
-  let originalParse := if renameMembers then
-      some (text, Task.spawn fun _ => ESTree.OutputCheck.parseOriginal text)
-    else none
-  let parsed ← loadModule input work true (digests.lookup name)
-  let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
-  let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
-  IO.ofExcept (validateModulePaths [name])
-  let root := path.parent.getD "."
-  let files ← discover entry deps root work standIns (chunks.map (·.2.1)) digests
-    (CoreJS.HostPromise.importMetaAbsentKeys promises)
+    (guarantees : ReportSink) : IO CoreJS.Program := do
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
@@ -466,7 +440,7 @@ private def runResolved (promises : List CoreJS.HostPromise) (path out work : Sy
       Except RenameRefusal GraphState := do
     Resolved.distinct claims rename
     state.rename facts rename.operation
-  let operations := if options.sequential then steps.map (·.operation)
+  let operations := if sequential then steps.map (·.operation)
     else if steps.isEmpty then [] else [Resolved.Step.batch steps]
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List ((String × String) × String)) (why : Refusal) :=
@@ -476,7 +450,7 @@ private def runResolved (promises : List CoreJS.HostPromise) (path out work : Sy
     match result with
     | .ok state => pure (.ok state)
     | .error r => do
-      let refused := if options.sequential then (steps[r.operation - 1]?.map (·.moves)).getD [] else resolved
+      let refused := if sequential then (steps[r.operation - 1]?.map (·.moves)).getD [] else resolved
       let why ← explain [] r.refusal
       return .error { r with refusal := ({ moves := refused, imports := [] } : Resolved.Step).hint why }
   unless keepGoing do
@@ -526,7 +500,7 @@ private def runResolved (promises : List CoreJS.HostPromise) (path out work : Sy
     let ((), (state, accepted, checked, _)) ←
       IO.ofExcept ((Resolved.convert files chunks chunkModules excluded step).run (init, #[], {}, #[]))
     pure (state, accepted, checked)
-  let (state, accepted, checked) ← if options.sequential then sequential else
+  let (state, accepted, checked) ← if sequential then sequential else
     match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
     | .ok state =>
       let accepted := (List.range resolved.length).map (· + 1)
@@ -557,6 +531,32 @@ private def runResolved (promises : List CoreJS.HostPromise) (path out work : Sy
   state.report guarantees checked.levels
   publishGraph state.checked out work maxImportDepth
     (CoreJS.HostPromise.importMetaAbsentKeys promises) originalParse
+
+/-- Decode and authenticate external placements, then apply the typed values. -/
+private def runResolved (promises : List CoreJS.HostPromise) (path out work : System.FilePath)
+    (chunks : List (String × Resolved.Placement)) (chunkModules : List (String × String)) (options : ResolvedArgs)
+    (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
+    (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
+    (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
+    (guarantees : ReportSink) : IO CoreJS.Program := do
+  let chunks := chunks.map fun (file, placement) => (placement.ownership.chunk, file, placement)
+  let digests := chunks.map fun (_, file, placement) => (file, placement.sourceSha256)
+  let some name := path.fileName | throw (IO.userError "expected an input filename")
+  let input := work / "input.mjs"
+  let text ← IO.FS.readFile path
+  IO.FS.writeFile input text
+  let originalParse := if renameMembers then
+      some (text, Task.spawn fun _ => ESTree.OutputCheck.parseOriginal text)
+    else none
+  let parsed ← loadModule input work true (digests.lookup name)
+  let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
+  let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
+  IO.ofExcept (validateModulePaths [name])
+  let root := path.parent.getD "."
+  let files ← discover entry deps root work standIns (chunks.map (·.2.1)) digests
+    (CoreJS.HostPromise.importMetaAbsentKeys promises)
+  applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
+    maxImportDepth renameMembers originalParse moves renamed report refusal batchRefusal guarantees
 
 private partial def resolvedArgs (acc : ResolvedArgs) : List String → Except String (ResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
