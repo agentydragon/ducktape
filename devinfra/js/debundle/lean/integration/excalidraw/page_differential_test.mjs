@@ -36,6 +36,20 @@ const prototype = run(
 assert.equal(prototype.modeled.end, "normal", JSON.stringify(prototype.modeled));
 assert.deepEqual(prototype.modeled.registrations, prototype.native);
 
+const apply = run(
+  "apply-arraylike",
+  `
+  let calls = "";
+  const args = {get length() { calls += "L"; return 2; }, get 0() { calls += "0"; return 65; },
+    get 1() { calls += "1"; return 0x10042; }};
+  const text = String.fromCharCode.apply(null, args);
+  if (calls !== "L01" || text !== "AB") throw "array-like apply failed";
+  window.addEventListener(text, () => {});
+`
+);
+assert.equal(apply.modeled.end, "normal", JSON.stringify(apply.modeled));
+assert.deepEqual(apply.modeled.registrations, apply.native);
+
 const alias = run(
   "aliased",
   `

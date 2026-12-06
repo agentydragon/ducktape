@@ -32,6 +32,7 @@ def pageRead (origin : String) (r : HostRef) : Option HostValue := do
     | .property "document" "getElementById" => return .identity "Document.prototype.getElementById"
     | .property "root" "nodeType" => return .number 0x3ff0000000000000
     | .property "document" "nodeType" => return .number 0x4022000000000000
+    | .property "String.fromCharCode" "apply" => return .identity "Function.prototype.apply"
     | .property "window" "EXCALIDRAW_EXPORT_SOURCE" => return .undef
     | .property "window" "EXCALIDRAW_ASSET_PATH" => return .string "/"
     | .property "location" "origin" => return .string origin
@@ -57,7 +58,19 @@ structure CopyProperties extends Copy where
   source : WVal
   keys : List String
 
+structure ApplyRead where
+  fn : WVal
+  thisArg : WVal
+  arrayLike : WVal
+
+structure ApplyItems extends ApplyRead where
+  index : Nat
+  length : Nat
+  reversed : List WVal
+
 inductive Continuation where
+  | applyLength (read : ApplyRead)
+  | applyItem (items : ApplyItems)
   | forward
   | proxyType (target handler : WVal)
   | eventOptions (read : OptionsRead)
@@ -102,6 +115,20 @@ private def eventRequest (s : PageState) (result : EventStep × Events) : Reques
   | .finish request => (request, s)
   | .read r => (.get r.options (propertyName r.member), {s with pending := .eventOptions r :: s.pending})
 
+/-- CreateListFromArrayLike reads length once and gets each indexed property in order. -/
+private def applyItems (items : ApplyItems) (s : PageState) : Request × PageState :=
+  if items.index == items.length then
+    (.call items.fn items.thisArg items.reversed.reverse, {s with pending := .forward :: s.pending})
+  else
+    (.get items.arrayLike (propertyName (toString items.index)), {s with pending := .applyItem items :: s.pending})
+
+private def primitiveCall (fn : String) (args : List Primitive) : HostResult :=
+  if fn != "String.fromCharCode" then .unknown s!"unimplemented host function {fn}" else
+    match args.mapM (fun p => toNumber p.val) with
+    | .ok ns => .ret (.str (JSString.ofUnits (ns.map (fun n => (Num.toUint32 n).toUInt16))))
+    | .error (.error kind msg) => .error kind msg
+    | .error (.unknown why) => .unknown why
+
 def page (origin : String) : World where
   σ := PageState
   init := {}
@@ -121,7 +148,7 @@ def page (origin : String) : World where
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root"].contains n || n.startsWith "object proxy " then some "object" else none
-  step := fun fn _ _ s => (.unknown s!"unimplemented host function {fn}", s)
+  step := fun fn _ args s => (primitiveCall fn args, s)
   talk := fun msg s =>
     if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
     match msg with
@@ -136,6 +163,12 @@ def page (origin : String) : World where
     | .host "Proxy" _ [target@(.handle _), handler@(.handle _)] true =>
       (.prim .valueTypeof [target], {s with pending := .proxyType target handler :: s.pending})
     | .host "intrinsic.Object.assign" _ (dst@(.handle _) :: sources) false => copySources dst s sources
+    | .host "Function.prototype.apply" fn [recv, list] false =>
+      match list with
+      | .prim .null | .prim .undef => (.call fn recv [], {s with pending := .forward :: s.pending})
+      | .host _ | .handle _ =>
+        (.get list (propertyName "length"), {s with pending := .applyLength ⟨fn, recv, list⟩ :: s.pending})
+      | _ => (.unknown "unsupported apply argument list", s)
     | .host "Function.prototype.call" fn (thisArg :: args) false =>
       (.call fn thisArg args, {s with pending := .forward :: s.pending})
     | .host "Object.prototype.hasOwnProperty" self [(.prim (.str k))] false =>
@@ -153,6 +186,16 @@ def page (origin : String) : World where
       | none => (.unknown s!"unimplemented host function {fn}", s)
     | .value v =>
       match s.pending with
+      | .applyLength r :: rest =>
+        match v with
+        | .prim (.num n) =>
+          let length := n.toUInt64.toNat
+          if n == Float.ofNat length && length ≤ 32768 then
+            applyItems {toApplyRead := r, index := 0, length, reversed := []} {s with pending := rest}
+          else (.unknown "unsupported apply argument count", s)
+        | _ => (.unknown "unsupported apply length conversion", s)
+      | .applyItem items :: rest =>
+        applyItems {items with index := items.index + 1, reversed := v :: items.reversed} {s with pending := rest}
       | .eventOptions r :: rest => eventRequest {s with pending := rest} (r.resume v s.events)
       | .descriptor k copy :: rest =>
         match v with
@@ -202,9 +245,9 @@ theorem page_satisfies (origin : String) : HostPromise.Worlds promises (page ori
   intro p hp
   simp only [promises, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl
-  · refine ⟨⟨stable (by decide), fun _ => stable (by decide)⟩, ⟨stable (by decide), fun _ => stable (by decide)⟩, ?_⟩
+  · refine ⟨⟨stable (by rfl), fun _ => stable (by rfl)⟩, ⟨stable (by rfl), fun _ => stable (by rfl)⟩, ?_⟩
     intro k _
-    cases k <;> exact stable (by decide)
-  · exact stable (by decide)
+    cases k <;> exact stable (by rfl)
+  · exact stable (by rfl)
 
 end EditorInit

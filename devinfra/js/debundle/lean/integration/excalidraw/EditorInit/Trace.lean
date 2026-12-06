@@ -44,7 +44,7 @@ theorem traceUnits_normal {fuel start units s count final} (h : traceUnits (w :=
       obtain ⟨hc, hr⟩ := ih h
       exact ⟨by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hc,
         by simpa [runUnits, M.bind_apply, step] using hr⟩
-    | throw .. | unknown .. | fuel | violated .. =>
+    | throw _ _ | unknown _ _ | fuel | violated _ =>
       simp [traceUnits, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
 
 theorem traceProgram_normal {p w display fuel count final} (link : CheckedLink p w display)
