@@ -342,7 +342,13 @@ Chromium enqueues one microtask before static module return. The root still has 
 
 An unsupported request, exhausted evaluation budget, throw, or violated promise fails the normal-completion gate. The reports give the module and ordinal of the first failing unit. With the observed Worker capability, both graphs reached 1,618 units, including 204 moved declarations and 21 complete groups. Both stopped when the editor appended its first action to the action registry with `Array.prototype.concat`. [Paired runtime traces](https://app.buildbuddy.io/invocation/d3178978-95d4-4386-8f24-f272b95baeb9)
 
-For the certified pair of CoreJS programs, `certified_normal_of_trace` combines a normal baseline trace with the Operations proof. Under its host promises, the certified candidate reaches the same full final state and cannot exit `unknown` at any evaluator bound. The loader must identify the baseline and candidate with the programs in that certificate to apply the theorem to a pair of files.
+For the certified pair of CoreJS programs, `certified_normal_of_trace` combines a normal baseline trace with the Operations proof. Under its host promises, the certified candidate reaches the same full final state and cannot exit `unknown` at any evaluator bound. The fully lowered CLI invocation traces its own `originalLink` under the
+recorded page deployment. It checks the exact host promises and verifies that
+installing the published layout's template registry gives the certificate's
+candidate. The successful verdict records that the theorem applies after the
+CLI's independent readback has checked the published syntax with its original
+ordinal identities. The browser gate also reparses and runs the
+actual emitted files.
 
 The CLI’s accepted placement still carries its general up-to-stop guarantee. The concrete deployment regression separately requires two normal runs and compares their recorded effects with Chromium. Neither a successful CLI acceptance nor a matching pair of early stops satisfies this regression.
 

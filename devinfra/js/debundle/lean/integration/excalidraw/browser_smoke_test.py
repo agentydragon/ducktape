@@ -522,15 +522,14 @@ async def test_original_editor(
 
 
 def run_placements(
-    editor_source: Path, runfiles: Runfiles, output: Path, *, lower_all: bool
-) -> tuple[dict[str, Path], list[ResolvedMove]]:
+    editor_source: Path, runfiles: Runfiles, output: Path, command: list[str], *, lower_all: bool
+) -> tuple[dict[str, Path], list[ResolvedMove], object]:
     bundle = editor_source.parent
     config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
     spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
-    operations = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS"])
     result = subprocess.run(
         [
-            str(operations),
+            *command,
             "--keep-going",
             *(["--lower-all"] if lower_all else []),
             "--host-promise",
@@ -567,15 +566,24 @@ def run_placements(
         assert not missing, f"CLI skipped previously accepted {owner}: {sorted(missing)}"
 
     emitted = {file.relative_to(output).as_posix(): file for file in output.rglob("*") if file.is_file()}
-    return emitted, moves
+    return emitted, moves, verdict.get("certificateStartup")
 
 
 def build_operations_split(
-    editor_source: Path, runfiles: Runfiles, tmp_path: Path
-) -> tuple[dict[str, Path], list[ResolvedMove]]:
-    """Replay the default CLI output in both engines and check the full-lowering certificate is for those bytes."""
-    emitted, moves = run_placements(editor_source, runfiles, tmp_path / "default", lower_all=False)
-    full, full_moves = run_placements(editor_source, runfiles, tmp_path / "full", lower_all=True)
+    editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
+) -> tuple[dict[str, Path], list[ResolvedMove], object]:
+    """Check the default CLI's published bytes against the observed fully lowered invocation."""
+    operations = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS"])
+    emitted, moves, _ = run_placements(
+        editor_source, runfiles, tmp_path / "default", [str(operations)], lower_all=False
+    )
+    full, full_moves, certificate = run_placements(
+        editor_source,
+        runfiles,
+        tmp_path / "full",
+        [str(runner), "--check-authored", origin, str(deployment)],
+        lower_all=True,
+    )
     assert moves == full_moves
     assert emitted.keys() == full.keys()
     for name, published in emitted.items():
@@ -595,7 +603,7 @@ def build_operations_split(
     for name in overlay:
         if name not in {"main.js", editor_source.name}:
             assert not (bundle / name).exists(), name
-    return overlay, moves
+    return overlay, moves, certificate
 
 
 def save_startup_observations(original: object, split: object) -> None:
@@ -729,7 +737,7 @@ async def test_operations_split_editor(
     tmp_path: Path,
 ) -> None:
     """Compare the actual 25-owner CLI output with the original on one origin."""
-    overlay, moves = build_operations_split(editor_source, runfiles, tmp_path)
+    runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
     install_startup_wrapper(editor_app, runfiles, tmp_path)
 
     async with serve_app_in_loop(editor_app) as origin:
@@ -755,6 +763,9 @@ async def test_operations_split_editor(
         assert len(deployment["random"]) == 2
         inputs = undeclared_outputs_dir() / "deployment.json"
         inputs.write_text(json.dumps(deployment, indent=2) + "\n")
+        overlay, moves, certificate = await asyncio.to_thread(
+            build_operations_split, editor_source, runfiles, tmp_path, runner, origin, inputs
+        )
         install_editor_overlay(editor_app, editor_source, overlay, replacements={"main.js", editor_source.name})
         split = await smoke(
             playwright_driver,
@@ -774,11 +785,13 @@ async def test_operations_split_editor(
     assert isinstance(fetched, list)
     assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
 
-    runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
     original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, inputs, "original")
     emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, inputs, "emitted")
     source_model = check_corejs_startup(original_run, original_startup, "original")
     emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
+    assert isinstance(certificate, dict), "missing the fully lowered CLI's certificate startup"
+    assert certificate.pop("candidateCertifiedNormal", None) is True, certificate.get("reason", certificate)
+    assert certificate == source_model
     assert source_model["output"] == emitted_model["output"]
     assert source_model["imports"] == emitted_model["imports"]
     selected = [name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES)]

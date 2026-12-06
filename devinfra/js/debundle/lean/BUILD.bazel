@@ -1454,7 +1454,7 @@ lean_cli_binary(
 lean_binary(
     name = "operations_core",
     visibility = ["//visibility:public"],
-    deps = ["//devinfra/js/debundle/lean/operations:operations_main"],
+    deps = ["//devinfra/js/debundle/lean/operations:operations_cli_main"],
 )
 
 executable_test(
