@@ -2,6 +2,7 @@ load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placements")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -150,12 +151,22 @@ debundle_resolve_placements(
         "main",
         "editor",
     ],
+    outcomes_out = "spec_placements.outcomes.json",
     spec_gaps_out = "spec_placements.spec_gaps.json",
     spec_tree_inputs = [":spec"],
     tree_config = "config.yaml",
     tree_modules = "spec/modules",
     tree_source_root = ":source",
     tree_vendor_marks = "spec/vendor_marks.yaml",
+    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
+)
+
+filegroup(
+    name = "spec_placements_oracle",
+    srcs = [
+        "spec_placements.outcomes.json",
+        ":spec_placements",
+    ],
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )
 
@@ -201,4 +212,31 @@ py_test(
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
+)
+
+# Run the Lean selector resolver against the same generated source and authored
+# specs as the Rust placement target above. The test runner checks every
+# selector outcome and the full canonical placement for both active chunks.
+sh_test(
+    name = "selector_resolution_oracle_test",
+    srcs = ["selector_resolution_oracle_test.sh"],
+    args = [
+        "$(rlocationpath //devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner)",
+        "$(rlocationpath :config.yaml)",
+        "$(rlocationpath spec/config_template.yaml)",
+        "auto",
+        "$(rlocationpath :spec_placements)",
+        "$(rlocationpath :spec_placements.outcomes.json)",
+    ],
+    data = [
+        "spec/config_template.yaml",
+        ":config.yaml",
+        ":inputs",
+        ":spec",
+        ":spec_placements",
+        ":spec_placements.outcomes.json",
+        ":spec_placements_oracle",
+        "//devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner",
+    ],
+    use_bash_launcher = True,
 )

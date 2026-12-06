@@ -1,5 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("@rules_lean//lean:defs.bzl", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placement")
 load("//devinfra/lint:linters.bzl", "eslint_test")
@@ -801,6 +801,7 @@ js_test(
         "fixtures/resolved/source/main.js",
         ":operations_resolved_test",
         ":resolved_placement",
+        ":resolved_spec",
         "//devinfra/js/debundle/lean:operations_with_node",
     ],
     entry_point = "resolved_placement_test.mjs",
@@ -896,6 +897,18 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_selector_spec",
+    testonly = False,
+    srcs = ["Operations/SelectorSpec.lean"],
+)
+
+executable_test(
+    name = "operations_selector_spec_test",
+    src = "Operations/SelectorSpecTest.lean",
+    deps = [":operations_selector_spec"],
+)
+
+lean_library(
     name = "operations_resolved",
     testonly = False,
     srcs = ["Operations/Resolved.lean"],
@@ -922,11 +935,16 @@ lean_library(
         ":operations_move",
         ":operations_reference",
         ":operations_resolved",
+        ":operations_selector_candidates",
+        ":operations_selector_output",
+        ":operations_selector_spec_tree",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:module_files",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
     ],
 )
 
@@ -941,4 +959,106 @@ executable_test(
     name = "operations_move_test",
     src = "Operations/MoveTest.lean",
     deps = [":operations_move"],
+)
+
+lean_library(
+    name = "operations_selector_spec_tree",
+    testonly = False,
+    srcs = ["Operations/SelectorSpecTree.lean"],
+    deps = [":operations_selector_spec"],
+)
+
+lean_library(
+    name = "operations_selector_candidates",
+    testonly = False,
+    srcs = ["Operations/SelectorCandidates.lean"],
+    deps = [
+        ":operations_selector_spec",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean:lower_module",
+        "//devinfra/js/debundle/lean/native_js:parser",
+        "//devinfra/js/debundle/lean/selectors:align",
+        "//devinfra/js/debundle/lean/selectors:alpha",
+        "//devinfra/js/debundle/lean/selectors:deferred",
+        "//devinfra/js/debundle/lean/selectors:globals",
+        "//devinfra/js/debundle/lean/selectors:match",
+        "//devinfra/js/debundle/lean/selectors:project",
+        "//devinfra/js/debundle/lean/selectors:resolution",
+        "//devinfra/js/debundle/lean/selectors:source",
+    ],
+)
+
+executable_test(
+    name = "operations_selector_candidates_test",
+    src = "Operations/SelectorCandidatesTest.lean",
+    deps = [":operations_selector_candidates"],
+)
+
+executable_test(
+    name = "operations_selector_resolution_e2e_test",
+    src = "Operations/SelectorResolutionE2ETest.lean",
+    deps = [
+        ":operations_selector_output",
+        ":operations_selector_spec_tree",
+    ],
+)
+
+executable_test(
+    name = "operations_selector_spec_tree_test",
+    src = "Operations/SelectorSpecTreeTest.lean",
+    deps = [":operations_selector_spec_tree"],
+)
+
+lean_library(
+    name = "operations_selector_corpus_oracle_test_lib",
+    testonly = True,
+    srcs = ["Operations/SelectorCorpusOracleTest.lean"],
+    deps = [
+        ":operations_selector_candidates",
+        ":operations_selector_output",
+        ":operations_selector_spec_tree",
+        "//devinfra/js/debundle/lean/native_js:parser",
+        "//devinfra/js/debundle/lean/selectors:export",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
+
+lean_binary(
+    name = "operations_selector_corpus_oracle_runner",
+    testonly = True,
+    visibility = ["//devinfra/js/debundle/excalidraw:__pkg__"],
+    deps = [":operations_selector_corpus_oracle_test_lib"],
+)
+
+lean_library(
+    name = "operations_selector_placement",
+    testonly = False,
+    srcs = ["Operations/SelectorPlacement.lean"],
+    deps = [
+        ":operations_resolved",
+        "//devinfra/js/debundle/lean/selectors:export",
+    ],
+)
+
+lean_library(
+    name = "operations_selector_output",
+    testonly = False,
+    srcs = ["Operations/SelectorOutput.lean"],
+    deps = [
+        ":operations_resolved",
+        ":operations_selector_candidates",
+        ":operations_selector_placement",
+        "//devinfra/js/debundle/lean/selectors:export",
+        "//devinfra/js/debundle/lean/selectors:resolution",
+    ],
+)
+
+executable_test(
+    name = "operations_selector_output_test",
+    src = "Operations/SelectorOutputTest.lean",
+    deps = [
+        ":operations_selector_output",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
 )

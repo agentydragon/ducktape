@@ -97,6 +97,7 @@ def distinct (claims : RenameClaims) (r : Rename) : Except RenameRefusal Unit :=
 inductive ImportEntry where
   | module (owner : String)
   | chunk (id : String)
+  deriving BEq
 
 structure Placement where
   ownership : EsmSplit.ResolvedOwnership

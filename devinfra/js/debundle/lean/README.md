@@ -8,7 +8,7 @@ fixture="$PWD/$p/operations/fixtures/simple_move"
 bb run "//$p:operations" -- "$fixture/entry.mjs" "$fixture/operation.json" "$PWD/split-output"
 ```
 
-The CLI also takes the selector resolver's ownership export instead of a hand-written log: `operations --placements resolved.json --chunk ID=MODULE … ENTRY.js OUT`. See [Moves from resolved selector ownership](operations/README.md#moves-from-resolved-selector-ownership).
+The CLI can resolve an authored selector spec in Lean with `--spec-config` and `--modules-root`, or take the selector resolver's ownership export with `--placements`. See [Moves from resolved selector ownership](operations/README.md#moves-from-resolved-selector-ownership).
 
 After printing, the CLI reparses the staged output and checks that it lowers to the program Lean constructed. The guarantee is about the CoreJS model of JavaScript. It relies on the parser, scope annotations, lowering and the model's fidelity. [Uncaught exceptions](operations/README.md#uncaught-exceptions) states the guarantee. [Host promises](operations/README.md#host-promises) lists the optional host promises. The [import guarantees specification](docs/import_guarantees.md) covers external clients and deployment.
 

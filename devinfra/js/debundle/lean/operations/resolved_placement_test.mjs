@@ -494,3 +494,26 @@ test("authenticate a resolved placement on the native path", () => {
   assert.match(changed.verdict.reason, /source_sha256 differs from source bytes/);
   assert.equal(existsSync(changed.out), false);
 });
+
+test("authored selectors resolve in Lean and execute the emitted modules", async () => {
+  const out = path.join(tmp, "lean-authored");
+  const config = path.join(import.meta.dirname, "fixtures/resolved/config.yaml");
+  const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
+  const result = spawnSync(
+    process.env.OPERATIONS,
+    ["--spec-config", config, "--modules-root", modules, "--chunk", "main=main.js", source, out],
+    { encoding: "utf8" }
+  );
+  assert.ifError(result.error);
+  assert.equal(result.signal, null, result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(result.status, 0, JSON.stringify(verdict));
+  const expected = split("authored-rust-reference");
+  assert.equal(expected.status, 0, JSON.stringify(expected.verdict));
+  assert.deepEqual(verdict.moves, expected.verdict.moves);
+  const actual = await load(out, "main.js");
+  const reference = await load(expected.out, "main.js");
+  assert.deepEqual(Object.keys(actual).sort(), Object.keys(reference).sort());
+  assert.equal(actual.describe(), reference.describe());
+  assert.equal(actual.width, reference.width);
+});
