@@ -913,6 +913,7 @@ lean_library(
     deps = [
         ":corejs_expression_frame",
         ":corejs_invocation_frame",
+        ":corejs_iterator_frame",
         ":corejs_request_allocation",
     ],
 )
@@ -1605,6 +1606,12 @@ lean_library(
         ":corejs_number",
         ":corejs_syntax",
     ],
+)
+
+lean_library(
+    name = "corejs_typed_arrays",
+    srcs = ["EsmSplit/CoreJS/TypedArrays.lean"],
+    deps = [":corejs_value"],
 )
 
 lean_library(

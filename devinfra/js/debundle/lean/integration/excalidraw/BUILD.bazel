@@ -553,3 +553,10 @@ lean_binary(
     name = "editor_init_runner",
     deps = [":editor_init_modules"],
 )
+
+js_test(
+    name = "typed_arrays_test",
+    data = [":editor_init_runner"],
+    entry_point = "typed_arrays_test.mjs",
+    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
+)

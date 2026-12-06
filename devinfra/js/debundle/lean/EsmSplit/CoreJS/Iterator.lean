@@ -29,6 +29,27 @@ def checkArrayIteratorNext : M W Unit := do
   | _ =>
     unknown "array iterator next differs from the modeled intrinsic"
 
+/-- The fast path for the ordinary-array iterator. Every value is an own numeric data
+property. This excludes holes, inherited values, accessors and objects needing coercion. -/
+def numericArrayElements (o : Obj) : Except Abort (List Float) := do
+  let reason := Abort.unknown "expected a dense array of own numeric data properties"
+  unless o.array do throw reason
+  let some (.data (.num size) ..) := o.props.lookup (.str "length") | throw reason
+  let length := size.toUInt64.toNat
+  unless size == Float.ofNat length && length ≤ 1048576 do throw reason
+  (List.range length).mapM fun i =>
+    match o.props.lookup (.str (toString i)) with
+    | some (.data (.num n) ..) => pure n
+    | _ => throw reason
+
+def readNumericArray (v : Val) : M W (List Float) := do
+  let .obj address := v | unknown "expected a modeled Array"
+  let iterator ← lookupProp address (.wellKnownSymbol .iterator)
+  unless iterator matches some (.data (.host "Array.prototype.values") ..) do
+    unknown "expected the intrinsic Array iterator"
+  checkArrayIteratorNext
+  lift (numericArrayElements (← getObj address))
+
 def getIterator (call : Call W) (value : Val) : M W IteratorCursor := do
   let method ← getProp call value (.wellKnownSymbol .iterator)
   if let .host "Array.prototype.values" := method then

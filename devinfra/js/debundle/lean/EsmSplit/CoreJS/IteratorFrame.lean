@@ -37,6 +37,20 @@ private theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R
     | exact reachFrame_pure r R cells A () trivial
     | exact reachFrame_unknown r R cells A _ _
 
+theorem reachFrame_readNumericArray {r R cells A} (away : Away r R A)
+    (root : A (.obj arrayIteratorProto)) (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (fun _ => True) (readNumericArray v : M W (List Float)) := by
+  cases v <;> simp only [readNumericArray] <;>
+    try exact reachFrame_unknown r R cells A _ _
+  case obj address =>
+    have ha := safeVal_obj.1 safe
+    apply (reachFrame_lookupProp away ha (.wellKnownSymbol .iterator)).bind
+    intro iterator _
+    split <;> first
+    | exact reachFrame_unknown r R cells A _ _
+    | exact (reachFrame_checkArrayIteratorNext away root).bind fun _ _ =>
+        (reachFrame_getObj away ha).bind fun _ _ => reachFrame_lift _ (fun _ _ => trivial)
+
 theorem getIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))
     (arrayIteratorRoot : A (.obj arrayIteratorProto)) (value : Val) (safe : SafeVal A value) :
