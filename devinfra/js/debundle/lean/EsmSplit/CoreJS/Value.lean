@@ -201,6 +201,33 @@ structure Obj where
   frozen : Bool := false
   /-- Internal Promise state, independent of ordinary properties. -/
   promise : Option PromiseSlot := none
+  /-- Once enumerated, record changes to the prototype, own keys or their enumerability. -/
+  forInRevision : Option Nat := none
+  /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
+  forInSnapshot : List Nat := []
+
+def Obj.forInShape (o : Obj) : List (PropertyKey × Bool) :=
+  o.props.map fun (key, property) => (key, property.enumerable)
+
+def Obj.withWrite (f : Obj → Obj) (old : Obj) : Obj :=
+  let next := f old
+  match old.forInRevision with
+  | none => next
+  | some revision =>
+    let changed := old.proto != next.proto || old.forInShape != next.forInShape
+    { next with forInRevision := some (if changed then revision + 1 else revision) }
+
+@[simp] theorem Obj.withWrite_props (f : Obj → Obj) (o : Obj) : (o.withWrite f).props = (f o).props := by
+  unfold Obj.withWrite
+  split <;> rfl
+
+@[simp] theorem Obj.withWrite_array (f : Obj → Obj) (o : Obj) : (o.withWrite f).array = (f o).array := by
+  unfold Obj.withWrite
+  split <;> rfl
+
+@[simp] theorem Obj.withWrite_frozen (f : Obj → Obj) (o : Obj) : (o.withWrite f).frozen = (f o).frozen := by
+  unfold Obj.withWrite
+  split <;> rfl
 
 /-- A binding: `value` is `none` until it is initialized (the temporal dead zone). -/
 structure Binding where
@@ -443,10 +470,10 @@ initializes objects the same operation allocated. -/
 def writeObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
   match W.sealedBy a with
   | some promise => violate promise s
-  | none => modifyObj a f s
+  | none => modifyObj a (Obj.withWrite f) s
 
 theorem writeObj_ok {a : Addr} {f : Obj → Obj} {s t : State W} {x : Unit}
-    (h : (writeObj a f : M W Unit) s = .ok x t) : W.sealedBy a = none ∧ modifyObj a f s = .ok x t := by
+    (h : (writeObj a f : M W Unit) s = .ok x t) : W.sealedBy a = none ∧ modifyObj a (Obj.withWrite f) s = .ok x t := by
   cases hs : W.sealedBy a with
   | some p => simp [writeObj, hs, violate] at h
   | none =>
@@ -454,7 +481,7 @@ theorem writeObj_ok {a : Addr} {f : Obj → Obj} {s t : State W} {x : Unit}
     exact ⟨rfl, h⟩
 
 theorem writeObj_of_region {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :
-    (writeObj a f : M W Unit) = modifyObj a f := by
+    (writeObj a f : M W Unit) = modifyObj a (Obj.withWrite f) := by
   funext s
   simp [writeObj, World.sealedBy_of_region h]
 
@@ -1744,34 +1771,41 @@ def ownPropertyKeys (props : List (PropertyKey × Property)) : List PropertyKey 
 def ordinaryForIn (o : Obj) : Bool :=
   !o.array && o.code.isNone && o.regexp.isNone
 
-/-- Own string keys in order, with enumerability retained for inherited shadowing. -/
-def forInLevels : Nat → Addr → M W (List (Addr × List (String × Bool)))
+/-- The own string keys in order, with enumerability retained for inherited shadowing. -/
+structure ForInLevel where
+  keys : List (String × Bool)
+  revision : Nat
+
+def startForInWatch (watch : Bool) (addr : Addr) (o : Obj) : M W Unit :=
+  if watch && o.forInRevision.isNone then
+    modifyObj addr fun o => { o with forInRevision := some 0 }
+  else pure ()
+
+def forInLevels (watch : Bool) : Nat → Addr → M W (List ForInLevel)
   | 0, _ => unknown "for-in prototype chain exceeds the supported depth"
   | n + 1, a => do
     let obj ← getObj a
     if !ordinaryForIn obj then
       unknown "for-in requires an ordinary object and prototype chain"
     else
-      do
-        let keys :=
-          (ownPropertyKeys obj.props).filterMap fun k => do
-            let name ← k.string?
-            let property ← obj.props.lookup k
-            return (name, property.enumerable)
-        let tail ←
-          match obj.proto with
-          | some parent =>
-            forInLevels n parent
-          | none =>
-            pure []
-        pure ((a, keys) :: tail)
+      startForInWatch watch a obj
+      let keys := if watch then
+        (ownPropertyKeys obj.props).filterMap fun k => do
+          let name ← k.string?
+          let property ← obj.props.lookup k
+          return (name, property.enumerable)
+        else []
+      let tail ← match obj.proto with
+        | some parent => forInLevels watch n parent
+        | none => pure []
+      pure (⟨keys, obj.forInRevision.getD 0⟩ :: tail)
 
-def enumerableNames (levels : List (Addr × List (String × Bool))) : List String :=
+def enumerableNames (levels : List ForInLevel) : List String :=
   Id.run do
     let mut visited := []
     let mut names := []
-    for (_, keys) in levels do
-      for (name, enumerable) in keys do
+    for level in levels do
+      for (name, enumerable) in level.keys do
         unless visited.contains name do
           visited := name :: visited
           if enumerable then
@@ -1779,39 +1813,33 @@ def enumerableNames (levels : List (Addr × List (String × Bool))) : List Strin
     return names.reverse
 
 /-- A private table for the generated loop. Its numeric entries and length are own data. -/
-def forInKeyTable (names : List String) : Obj :=
+def forInKeyTable (levels : List ForInLevel) : Obj :=
+  let names := enumerableNames levels
   { proto := none,
     props :=
       ("length", .data (.num (Float.ofNat names.length)) false false false) ::
         names.zipIdx.map
-          (fun (name, index) => (toString index, .data (.str name) false false false)) }
+          (fun (name, index) => (toString index, .data (.str name) false false false)),
+    forInSnapshot := levels.map (·.revision) }
 
-def forInBaseLevels : Val → M W (List (Addr × List (String × Bool)))
+def forInBaseLevels (watch : Bool) : Val → M W (List ForInLevel)
   | .undef | .null => pure []
-  | .obj addr => forInLevels 32 addr
+  | .obj addr => forInLevels watch 32 addr
   | _ => unknown "for-in requires a modeled ordinary object"
 
 def forInKeys (base : Val) : M W Val := do
-  let levels ← forInBaseLevels base
-  .obj <$> alloc (forInKeyTable (enumerableNames levels))
+  let levels ← forInBaseLevels true base
+  .obj <$> alloc (forInKeyTable levels)
 
-/-- An admitted body can allocate or write to an unrelated ordinary record.
-Check that a property assignment cannot mutate the enumerated prototype chain
-or reach an accessor. Reached checks execute before the side-effect-free RHS. -/
-def checkForInWrite (base target key : Val) : M W Val := do
-  let .obj source := base | unknown "unsupported for-in write source"
-  let .obj destination := target | unknown "for-in write requires an ordinary object"
-  let levels ← forInLevels 32 source
-  if levels.any (fun level => level.1 == destination) then
-    unknown "for-in body writes to an enumerated object"
-  else
-    do
-      let _ ← forInLevels 32 destination
-      let property ← lookupProp destination (← toKey key)
-      if property.any (fun p => p matches .accessor ..) then
-        unknown "for-in body writes through an accessor"
-      else
-        pure .undef
+/-- A `for-in` snapshot is valid until an enumerated object changes its key shape or
+prototype (ECMA-262, EnumerateObjectProperties). A loop body can run arbitrary code, but the next enumeration decision
+stops after any such change, including a change the body subsequently reverses. -/
+def checkForInKeys (base table : Val) : M W Val := do
+  let table ← requireObj "for-in key table" table
+  let saved := (← getObj table).forInSnapshot
+  let levels ← forInBaseLevels false base
+  if saved == levels.map (·.revision) then pure .undef
+  else unknown "for-in enumeration changed before the next key"
 
 /-- Each private name owns a fresh, unreachable null-prototype table. Keys encode
 heap receiver identity; the associated descriptor distinguishes writable fields
@@ -1942,8 +1970,8 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     pure (.obj promise)
   | .forInKeys =>
     forInKeys (arg 0)
-  | .checkForInWrite =>
-    checkForInWrite (arg 0) (arg 1) (arg 2)
+  | .checkForInKeys =>
+    checkForInKeys (arg 0) (arg 1)
   | .log =>
     match args with
     | .str format :: _ :: _ =>

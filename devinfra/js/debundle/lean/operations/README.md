@@ -318,6 +318,13 @@ and `try`: it moves an `if` that declares `counter` with its writer, and
 keeps an `if` and a `try` that declare `scaled` and `parsed` while their
 inputs move. Its consumer checks the live values after each writer runs.
 
+Concrete `for…in` accepts a declared identifier or assigns to an existing
+identifier. A loop over an ordinary object can call functions, read accessors
+and write properties. The evaluator checks the enumerated keys and prototype
+chain before each next key. It stops after a mutation that could change
+enumeration, even if the body restored the original shape. A body that exits
+the loop executes that exit without another enumeration check.
+
 Direct `eval` and top-level `await` also prevent this construction. Code that
 requires the original module location prevents it for a single import-free
 input; a graph pins it (see [Dynamic imports](#dynamic-imports-and-importmeta)).

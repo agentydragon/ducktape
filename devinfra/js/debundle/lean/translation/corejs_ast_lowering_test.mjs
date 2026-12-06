@@ -557,6 +557,67 @@ assert.deepEqual(
   ["normal", "", objectRestNode.stdout.trimEnd().split("\n")]
 );
 
+// React's production createElement enumerates a predeclared key, calls a predicate,
+// and copies selected properties. Ordinary reads, writes and calls execute in order.
+const forInSources = [
+  `let trace = "";
+   const keep = { call(input, key) { trace += key; return input[key] !== 0; } };
+   function copy(input) {
+     let key, result = {};
+     if (input != null) for (key in (trace += "H", input))
+       keep.call(input, key) && key !== "skip" && (result[key] = input[key]);
+     return result;
+   }
+   const input = { __proto__: { inherited: 4 }, a: 2, get b() { trace += "G"; return 3; }, skip: 0 };
+   const result = copy(input);
+   console.log(trace, result.a, result.b, result.inherited, "skip" in result, "a" in copy(null));`,
+  `const source = { a: 1, b: 2 };
+   for (let key in source) {
+     if (key === "a") { source.b = 3; continue; }
+     console.log(key, source[key]);
+   }
+   function first() {
+     for (const key in source) { delete source.b; return key; }
+   }
+   console.log(first());`,
+];
+const forIn = run(
+  forInSources.map((source) => dumpSource(source, { includeOpaqueCaptures: true })),
+  true
+);
+for (const [i, source] of forInSources.entries()) {
+  const node = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
+  assert.equal(node.status, 0, node.stderr);
+  assert.deepEqual([forIn[i].end, forIn[i].detail, forIn[i].out], ["normal", "", node.stdout.trimEnd().split("\n")]);
+}
+
+// A deletion can change for-in behavior even when the body restores the same
+// keys. The checked model stops at the next key, after the body's own effects.
+const changedForInSources = [
+  "delete source.b; source.b = 2;",
+  'Object.defineProperty(source, "b", { enumerable: false });',
+  "Object.setPrototypeOf(source, { inherited: 3 });",
+].map(
+  (mutation) => `
+  const source = { a: 1, b: 2 };
+  function mutate() { ${mutation} }
+  for (const key in source) {
+    console.log("before", key);
+    mutate();
+    console.log("after", key);
+  }
+  console.log("after loop");
+`
+);
+for (const result of run(
+  changedForInSources.map((source) => dumpSource(source)),
+  true
+)) {
+  assert.equal(result.end, "unknown");
+  assert.match(result.detail, /for-in enumeration changed before the next key/);
+  assert.deepEqual(result.out, ["before a", "after a"]);
+}
+
 // A destructured rest parameter iterates the newly packed array. Elisions still
 // step the iterator, and an unfinished iterator is closed before the body.
 const restArraySources = [
