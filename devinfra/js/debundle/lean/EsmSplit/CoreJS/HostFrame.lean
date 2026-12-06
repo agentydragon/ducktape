@@ -242,19 +242,15 @@ theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
 /-- A classified host object's `in` observation has no CoreJS heap handle or edge. -/
 theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
     ReachFrame G r R cells A (SafeVal A) (observeHostIn name key : M W Val) := by
-  by_cases classified : W.hostInObjects.contains name
-  · apply
-      reachFrame_hostObservation r R cells A (W.hostIn name key)
-        (fun present => pure (Val.bool present))
-        (fun present => reachFrame_pure r R cells A (Val.bool present) (by simp [SafeVal, Val.nodes]))
-        s!"unsupported host in {key} in {name}"
-    intro s
-    simp only [observeHostIn, if_pos classified]
-    cases W.hostIn name key s.world.state <;> rfl
-  · have eq : (observeHostIn name key : M W Val) = unknown s!"unclassified host in {key} in {name}" := by
-      funext s
-      simp only [observeHostIn, if_neg classified, unknown]
-    rw [eq]
-    exact reachFrame_unknown r R cells A _ _
+  apply
+    reachFrame_hostObservation r R cells A (W.inObservation name key)
+      (fun present => pure (Val.bool present))
+      (fun present => reachFrame_pure r R cells A (Val.bool present) (by simp [SafeVal, Val.nodes]))
+      s!"unsupported host in {key} in {name}"
+  intro s
+  unfold observeHostIn
+  cases W.inObservation name key s.world.state with
+  | none => rfl
+  | some result => cases result; rfl
 
 end CoreJS

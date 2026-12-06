@@ -1,6 +1,7 @@
 import EditorInit.ArrayMethods
 import EditorInit.Channels
 import EditorInit.Deployment
+import EditorInit.Dom
 import EditorInit.Listeners
 import EditorInit.Text
 import EsmSplit.CoreJS.TypedArrays
@@ -122,6 +123,7 @@ inductive Continuation where
 
 structure PageState where
   events : Events := {}
+  dom : Dom.State := {}
   memory : TypedArrays.Memory := { littleEndian := true }
   channels : Channels.State := {}
   randomConsumed : Nat := 0
@@ -235,7 +237,8 @@ private def deploymentCall (deployment : Deployment) (fn : String) (self : Primi
     | .ok value => (.ret (.str value), s)
     | .error (.error kind msg) => (.error kind msg, s)
     | .error (.unknown why) => (.unknown why, s)
-  | _, _, _ => ((stringSearch fn self args).getD (primitiveCall fn args), s)
+  | _, _, _ =>
+    (((stringSearch fn self args).orElse fun _ => asciiLower fn self args).getD (primitiveCall fn args), s)
 
 def page (origin : String) (deployment : Deployment) : World where
   σ := PageState
@@ -243,7 +246,8 @@ def page (origin : String) (deployment : Deployment) : World where
   hostRef := fun r s =>
     ((pageRead origin deployment r).orElse fun _ => do
       let .property owner key := r | none
-      (TypedArrays.read s.memory owner key).orElse fun _ => Channels.portRef s.channels owner key).map (·, s)
+      (TypedArrays.read s.memory owner key).orElse fun _ => Channels.portRef s.channels owner key).orElse
+      (fun _ => Dom.read s.dom r) |>.map (·, s)
   hostSet := fun owner key value s =>
     match TypedArrays.write owner key value s.memory with
     | some (result, memory) => some (result, {s with memory})
@@ -259,26 +263,26 @@ def page (origin : String) (deployment : Deployment) : World where
       some (.ret (.str "undefined"), s)
     else if ["Proxy", "reportError", "setTimeout", "clearTimeout", "MessageChannel"].contains n ||
         (TypedArrays.Kind.ofName? n).isSome then some (.ret (.str "function"), s)
-    else none
+    else (Dom.globalTypeof n).map fun value => (.ret (.str value), s)
   hostObject := fun name =>
     if ["window", "document", "root", "location", "navigator", "performance", "intrinsic.Object",
         CollectionKind.set.identity].contains name then
       some { identity := name }
-    else Channels.identity? name
+    else (Channels.identity? name).orElse fun _ => Dom.hostObject name
   hostTypeof := fun n =>
     if n.startsWith "callable proxy " || ["Proxy", "reportError", "setTimeout", "clearTimeout", "MessageChannel",
         "Performance.prototype.now"].contains n || (TypedArrays.Kind.ofName? n).isSome then some "function"
     else if ["window","document","root","navigator","performance"].contains n || n.startsWith "object proxy " ||
         (Channels.identity? n).isSome then some "object"
-    else none
-  hostInObjects := ["window"]
+    else Dom.hostTypeof n
+  hostInObject := Dom.canObserveIn
   hostIn := fun owner key s =>
     if owner == "window" && ["top", "showOpenFilePicker", "ResizeObserver"].contains key then some (true, s)
-    else if owner == "window" && key == "netscape" then some (false, s)
-    else none
+    else (Dom.inProperty s.dom owner key).map (·, s)
   step := deploymentCall deployment
   talk := fun msg s =>
     if let some (request, memory) := TypedArrays.talk msg s.memory then (request, {s with memory}) else
+    if let some (request, dom) := Dom.talk msg s.dom then (request, {s with dom}) else
     match msg with
     | .numbers _ => (.unknown "unexpected typed-array snapshot", s)
     | .host "MessageChannel" (.host "MessageChannel") [] true =>
@@ -440,9 +444,7 @@ def page (origin : String) (deployment : Deployment) : World where
 private theorem stable {origin deployment ref value} (read : pageRead origin deployment ref = some value) :
     (page origin deployment).StableRead ref value := by
   intro s
-  change ((pageRead origin deployment ref).orElse _).map (·, s) = _
-  rw [read]
-  rfl
+  simp [page, read]
 
 /-- The evaluated page is among the worlds admitted by the two CLI promises.
 In particular these host reads stay stable across every host continuation. -/

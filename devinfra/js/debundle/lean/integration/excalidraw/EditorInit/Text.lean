@@ -21,6 +21,16 @@ def stringSearch (fn : String) (receiver : Primitive) (args : List Primitive) : 
     | none => return .ret (.num (-1))
   | _ => none
 
+/-- The pinned style probe lowercases ASCII event names. Other code units
+need Unicode case mapping and remain outside this page observation. -/
+def asciiLower (fn : String) (receiver : Primitive) (args : List Primitive) : Option HostResult := do
+  guard (fn == "String.prototype.toLowerCase" && args.isEmpty)
+  let .str input := receiver | none
+  guard (input.units.all (fun unit => unit.toNat < 128))
+  let lower := input.units.map fun unit =>
+    if 65 ≤ unit.toNat && unit.toNat ≤ 90 then UInt16.ofNat (unit.toNat + 32) else unit
+  return .ret (.str (JSString.ofUnits lower))
+
 private def word (c : Char) : Bool := c.isAlphanum || c == '_'
 
 /-- Literal-only alternatives on ASCII input. Each alternative can be anchored
