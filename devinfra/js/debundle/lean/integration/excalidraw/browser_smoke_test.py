@@ -114,12 +114,14 @@ async def smoke(
         if trace_startup:
             await page.add_init_script(
                 """(() => {
-                const rows = globalThis.__debundleStartupRegistrations = [];
-                const original = EventTarget.prototype.addEventListener;
+                const registrations = globalThis.__debundleStartupRegistrations = [];
+                const removals = globalThis.__debundleStartupRemovals = [];
                 let recording = true;
-                globalThis.__stopDebundleStartupRegistrations = () => { recording = false; };
-                EventTarget.prototype.addEventListener = function(type, listener, options) {
-                    if (recording) {
+                globalThis.__stopDebundleStartupListeners = () => { recording = false; };
+                const observe = (method, rows) => {
+                    const native = EventTarget.prototype[method];
+                    EventTarget.prototype[method] = function(type, listener, options) {
+                        if (!recording) return Reflect.apply(native, this, arguments);
                         const root = document.getElementById('root');
                         const target = this === window ? 'window' : this === document ? 'document' :
                             this === root ? 'root' : this instanceof Element ? 'other-element' : 'other-target';
@@ -127,11 +129,16 @@ async def smoke(
                         // accessors or proxies, and reading them here would add effects.
                         const option = arguments.length < 3 ? 'omitted' : options === undefined ? 'undefined' :
                             options === null ? 'null' : typeof options === 'boolean' ? options : typeof options;
-                        rows.push({target, type: typeof type === 'string' ? type : '<non-string>',
-                            listenerKind: typeof listener, option});
-                    }
-                    return Reflect.apply(original, this, arguments);
+                        const row = {target, type: typeof type === 'string' ? type : '<non-string>',
+                            listenerKind: typeof listener, option};
+                        // Position each removal among the registrations without duplicating the trace.
+                        if (rows === removals) row.registrationsBefore = registrations.length;
+                        rows.push(row);
+                        return Reflect.apply(native, this, arguments);
+                    };
                 };
+                observe('addEventListener', registrations);
+                observe('removeEventListener', removals);
             })();"""
             )
         errors: list[str] = []
@@ -160,6 +167,7 @@ async def smoke(
         startup = await page.evaluate(
             """async () => ({
                 registrations: globalThis.__debundleStartupRegistrations ?? null,
+                removals: globalThis.__debundleStartupRemovals ?? null,
                 mainExports: Object.keys(await import('/main.js')).sort(),
                 rootChildren: document.querySelector('#root').childElementCount,
                 toolbarControls: [...document.querySelectorAll('.App-toolbar [data-testid]')]
@@ -346,7 +354,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
     wrapper.write_text(
         html.replace(
             original_script,
-            '<script type="module">import "./main.js"; globalThis.__stopDebundleStartupRegistrations();</script>',
+            '<script type="module">import "./main.js"; globalThis.__stopDebundleStartupListeners();</script>',
         )
     )
     app.router.routes[0] = serve_file("", wrapper, headers={"Permissions-Policy": "unload=(self)"})
@@ -373,7 +381,14 @@ async def test_operations_split_editor(
     assert split["namespace"] == original["namespace"]
     assert split["probe"] == original["probe"]
     save_startup_observations(original["startup"], split["startup"])
-    assert split["startup"] == original["startup"]
+    startup = original["startup"]
+    assert isinstance(startup, dict)
+    # The pinned editor probes event options twice on window before installing root listeners.
+    assert [(row["target"], row["type"], row["registrationsBefore"]) for row in startup["removals"]] == [
+        ("window", "test", 1),
+        ("window", "test", 2),
+    ]
+    assert split["startup"] == startup
     # This comparison is evidence about the emitted files, not only a CLI verdict.
     fetched = split["fetched"]
     assert isinstance(fetched, list)
