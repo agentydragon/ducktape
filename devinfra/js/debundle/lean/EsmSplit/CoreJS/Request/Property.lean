@@ -696,10 +696,10 @@ theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
     intro prop _
     cases prop <;> try exact reachFrame_unknown r R cells A _ _
     case str key =>
-      split <;> first
-      | exact reachFrame_unknown r R cells A _ _
-      | exact (reachFrame_writeHostProperty r R cells A owner key _).bind fun _ _ =>
-          reachFrame_pure r R cells A () trivial
+      split
+      · exact (reachFrame_writeHostProperty r R cells A owner key _).bind fun _ _ =>
+          reachFrame_pure r R cells A (P := fun _ => True) () trivial
+      · exact reachFrame_unknown r R cells A _ _
 
 /-- Setting a property keeps reachable edges local, provided invoking an accessible setter does. -/
 theorem perform_set {r R cells A} (away : Away r R A) (call : Call W)
