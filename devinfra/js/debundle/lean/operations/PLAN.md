@@ -339,9 +339,16 @@ something of that kind, not necessarily that code or syntax.
       Remaining: owner-level moves only; no finer intent (several moves per owner, moves between workers)
       reaches the log from a spec.
 - [ ] **Unit identity across parsers.** The resolver (SWC) and the CLI's parser
-      agree on unit counts and on the bindings named in `members`; anonymous
-      units are matched by ordinal only. Sketch: export each unit's source span
-      and have the CLI check that each span is exactly one of its units.
+      check the source digest, unit count and bindings named in `members`;
+      anonymous units are matched by ordinal only. Equal counts do not establish
+      equal unit boundaries; no parser disagreement has yet been demonstrated.
+      Export a source identity for every unit and check it against the exact
+      authenticated input before applying ownership. Split declarations share a
+      statement span, so identify each declarator by its own range. Specify the
+      conversion between SWC byte offsets and Lean's UTF-16 positions, including
+      BOM handling. Reject mismatched boundaries even when counts agree; test
+      anonymous units, multiple declarators, named exports, UTF-8 astral characters,
+      CRLF and BOM, along with the existing named-binding and digest refusals.
 - [ ] **More operation kinds.** Readable output needs more than moves:
       rename or merge modules. Binding renames:
       [what they still refuse](plans/binding_identities.md).
