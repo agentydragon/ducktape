@@ -1839,6 +1839,7 @@ lean_proof_test(
         "CoreJS.reachFrame_fromWorld",
         "CoreJS.reachFrame_allocSymbol",
         "CoreJS.reachFrame_hostCall",
+        "CoreJS.reachFrame_replayArraySort",
         "CoreJS.reachFrame_observeGlobalTypeof",
         "CoreJS.reachFrame_readHostRef",
         "CoreJS.DeclarationArtifacts.check_sound",

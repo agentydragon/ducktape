@@ -1948,6 +1948,66 @@ def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
   | _ =>
     unknown "a property is set on a primitive receiver"
 
+/-- Accept only the comparator form used by the pinned locale selector. Its
+body is pure and always returns a nonzero result, so the engine's measured
+permutation is needed to preserve that engine's behavior. -/
+def sortComparatorKey (fn : Obj) : Except Abort String := do
+  let refusal := Abort.unknown "Array.sort requires a pure two-parameter string-key comparator"
+  let some (.closure (.mk _ .arrow false [left, right]
+      [.ret (.cond (.binary .gt (.get (.var a) (.str first)) (.get (.var b) (.str second)))
+        (.num positive) (.unary .neg (.num negative)))]) _ _) := fn.code | throw refusal
+  unless left != right && left == a && right == b && first == second && positive == 1 && negative == 1 do
+    throw refusal
+  let some property := first.toString? | throw refusal
+  pure property
+
+/-- Snapshot own string data keys only. Accessors, inherited indices, and
+non-object values can run code or change the sort inputs. -/
+def arraySortKey (array : Obj) (property : String) (index : Nat) : M W JSString := do
+  match array.props.lookup (.str (toString index)) with
+  | some (.data (.obj address) ..) =>
+    let obj ← getObj address
+    match obj.props.lookup (.str property) with
+    | some (.data (.str key) ..) => pure key
+    | _ => unknown "Array.sort requires each comparison key to be an own string data property"
+  | _ => unknown "Array.sort requires a dense array of modeled objects in own data properties"
+
+def checkArraySortOrder (observedKeys : List (List Nat)) (order : List Nat) (keys : List JSString) :
+    Except Abort Unit := do
+  let units := keys.map fun key => key.units.map UInt16.toNat
+  unless units == observedKeys do
+    throw (.unknown "Array.sort input keys differ from the host observation")
+  unless units.Nodup do
+    throw (.unknown "Array.sort comparison keys are repeated")
+  let invalid := Abort.unknown "Array.sort observation is not an ascending UTF-16 permutation"
+  let some output := order.mapM (keys[·]?) | throw invalid
+  let ascending := (output.zip (output.drop 1)).all fun (left, right) => compare left right == .lt
+  unless output.length == keys.length && ascending do throw invalid
+
+def writeArraySortItem (receiver : Val) (snapshot : Obj) (source destination : Nat) : M W Unit :=
+  match snapshot.props.lookup (.str (toString source)) with
+  | some (.data value ..) => setOnReceiver receiver (.str (toString destination)) value
+  | _ => unknown "Array.sort observation names a missing data property"
+
+/-- Replay a witnessed order only after checking the exact comparator, dense
+array, own string keys, and the native engine's ascending UTF-16 permutation.
+Indexed writes run in order and use strict OrdinarySet semantics. -/
+def replayArraySort (property : String) (observedKeys : List (List Nat)) (order : List Nat)
+    (receiver comparator : Val) : M W Val := do
+  let .obj target := receiver | unknown "Array.sort requires a modeled array receiver"
+  let .obj compareFn := comparator | unknown "Array.sort requires a modeled comparator"
+  let key ← lift (sortComparatorKey (← getObj compareFn))
+  if key != property then
+    unknown "Array.sort property differs from the host observation"
+  else
+    let snapshot ← getObj target
+    let indices ← lift (denseArrayIndices (min snapshot.props.length 4294967295)
+      "Array.sort requires an ordinary array length" snapshot)
+    let keys ← indices.mapM (arraySortKey snapshot key)
+    lift (checkArraySortOrder observedKeys order keys)
+    let _ ← order.zipIdx.mapM fun (source, destination) => writeArraySortItem receiver snapshot source destination
+    pure receiver
+
 /-- OrdinarySet in strict code: look `k` up from `a`. An inherited setter runs with `receiver`
 as `this`; otherwise `receiver` gets the property. A plain assignment passes `a` itself. -/
 def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
@@ -2435,6 +2495,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let values := if cooked then args.drop 1 else args
     let raw := if cooked then args.head? else none
     return .obj (← alloc (templateArrayObject values raw))
+  | .replayArraySort property keys order => replayArraySort property keys order (arg 0) (arg 1)
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
   | .dynamicImport target => do

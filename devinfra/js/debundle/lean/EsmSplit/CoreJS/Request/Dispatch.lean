@@ -367,6 +367,8 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     exact
       (reachFrame_alloc _ (sparseArray_nodes arrayRoot holes args safe) objects).bind fun a ha =>
         reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  | replayArraySort property keys order =>
+    exact reachFrame_replayArraySort away property keys order _ _ (safe_arg safe 0) (safe_arg safe 1)
   | unresolvedImport _ _ => exact reachFrame_unknown r R cells A _ _
   | dynamicImport target =>
     apply
