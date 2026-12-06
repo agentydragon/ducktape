@@ -1,8 +1,8 @@
 /-!
 # ECMAScript identifier code points
 
-These inclusive ranges represent Unicode 18.0 `ID_Start` and
-`ID_Continue − ID_Start`, matching the repository's pinned Acorn 8.19.0.
+These inclusive ranges represent `ID_Start` and `ID_Continue − ID_Start`
+from the Unicode version used by the repository's pinned Acorn.
 The pinned Acorn generates the tables; see `native_js/README.md` for the update command.
 The CI check compares all non-ASCII code points. ECMAScript's extra identifier characters
 are handled below.
