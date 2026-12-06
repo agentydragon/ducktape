@@ -253,12 +253,18 @@ const push = run(
   }
   const parent = Object.getPrototypeOf(Object.getPrototypeOf([]));
   let seen;
-  Object.defineProperty(parent, "0", {set(value) { seen = value; }, configurable: true});
-  const sparse = [];
-  const length = sparse.push("inherited setter", "own value");
+  Object.defineProperty(parent, "0", {
+    set(value) {
+      seen = value;
+      Object.defineProperty(this, "0", {value: "written by setter", writable: true, configurable: true});
+    },
+    configurable: true,
+  });
+  const receiver = [];
+  const length = receiver.push("inherited setter", "own value");
   delete parent[0];
-  if (length === 2 && sparse.length === 2 && !(0 in sparse) && sparse[1] === "own value" &&
-      seen === "inherited setter") {
+  if (length === 2 && receiver.length === 2 && receiver[0] === "written by setter" &&
+      receiver[1] === "own value" && seen === "inherited setter") {
     window.addEventListener("ordinary indexed Set", () => {});
   }
 `
