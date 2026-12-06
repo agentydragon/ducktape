@@ -93,8 +93,8 @@
       "sha256": "rrhgSn4QVjlG08mTjltTjvg1fYKGkef36hcMpOvQ25E="
     },
     "skill-workspace-gc": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-workspace-gc%2Fsha256-755ee37e1a0d/workspace-gc.skill",
-      "sha256": "dV7jfhoNkFbkDvnL9933gb5HSOzlPbVetIBbXkUmt+Q="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-workspace-gc%2Fsha256-31b22738c8b6/workspace-gc.skill",
+      "sha256": "MbInOMi2PH1U5ouej1C6cqV3/5yHz/K/AtGv2ec2hd4="
     },
     "skill-backtrace": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-backtrace%2Fsha256-566ef826e87e/backtrace.skill",
@@ -257,8 +257,8 @@
       "sha256": "hu3z8keJJIkShHR+u0uo35ABgzwqC2EOCUh/x3vKZrs="
     },
     "workspace-gc-native": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc-native%2Fsha256-0e57a91ac82c/workspace-gc-native",
-      "sha256": "DlepGsgsLSczG0TpqfDLIu3tvWlo9YUePrxkMfR01tA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc-native%2Fsha256-b897b80e673e/workspace-gc-native",
+      "sha256": "uJe4Dmc+h1Igbr7qTU6QIcXMnvJ+QzKkI1QO4WgsZuw="
     }
   }
 }
