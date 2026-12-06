@@ -193,6 +193,7 @@ py_test(
     },
     deps = [
         ":config",
+        ":crossplane_keys",
         ":proxy",
         ":secrets",
         ":upstreams",
