@@ -21,8 +21,10 @@ converting an object to a primitive (`valueOf` and `toString` are not run in thi
 **The world.** A host function that works on primitives is in the model without a definition: the model asks the
 `World` it runs in (`hostCall`). Which functions those are is a table in this file (`worldFunction`): for each one the
 claim is that, called with a primitive receiver and primitive arguments, it returns a primitive or throws, and that
-it reads and changes nothing the program can reach. A call of any other host function, or one that would hand the
-host an object, ends the run with `Res.unknown`.
+it reads and changes nothing the program can reach. A call of any other host value, or one that would hand the
+host an object, is a conversation with the world (`Told.host`): the world names the objects it is handed and asks
+for what it does with them, as it does for opaque code. A property of a host value the model does not define is a
+world observation (`hostMember`).
 -/
 
 namespace CoreJS
@@ -238,10 +240,13 @@ inductive WVal where
   | host (name : String)
 
 /-- What the model tells the world: run part `part` of the opaque code `code` (part 0 is a statement, another part a
-function the world made or a statement declared), as a call of `callee` with `this` and `args`; or how the last
-request ended. -/
+function the world made or a statement declared), as a call of `callee` with `this` and `args`; call the host value
+`fn`; or how the last request ended. -/
 inductive Told where
   | run (code part : Nat) (callee this : WVal) (args : List WVal) (construct : Bool)
+  /-- A call (`construct`: a `new`) of the host value `fn` that `hostCall` does not answer. What it does is the
+  world's, which may make requests about the objects it is handed. -/
+  | host (fn : String) (this : WVal) (args : List WVal) (construct : Bool)
   | value (v : WVal)
   | threw (v : WVal)
   | keys (ks : List String)
@@ -304,7 +309,7 @@ def HostValue.val : HostValue → Val
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
 state, ends as `step` says and leaves the next state. The model says which functions it asks the world about
-(`worldFunction`); a call that would hand the host an object ends the run as `unknown`. Everything proved about the
+(`worldFunction`); any other call of a host value is a conversation (`talk`, `Told.host`). Everything proved about the
 model holds for every world. -/
 structure World where
   σ : Type
@@ -334,7 +339,9 @@ def World.probe : World where
   σ := Unit
   init := ()
   step := fun _ _ _ st => (.ret .undef, st)
-  talk := fun _ st => (.unknown "unexpected opaque code in a closed linked program", st)
+  talk := fun
+    | .host fn .., st => (.unknown s!"host function {fn} is called", st)
+    | _, st => (.unknown "unexpected opaque code in a closed linked program", st)
 
 /-- The world's side of the state: its own state, and the objects it was handed, in the order it got them. -/
 structure Host (W : World) where
@@ -1008,6 +1015,12 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
       let (result, state) := W.step name this args s.world.state
       fromWorld { s with world := { s.world with state } } result
 
+/-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
+(`Told.host`). -/
+def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
+  name == "%ThrowTypeError%" || name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
+    (worldArgs name this args).isSome
+
 def isCallable (s : State W) : Val → Bool
   | .obj a => ((s.objAt a).bind (·.code)).isSome
   | _ => false
@@ -1407,7 +1420,7 @@ def intrinsicConstant? (owner key : String) : Option HostValue :=
   if owner == "Math" && key == "PI" then some (.number 0x400921fb54442d18) else none
 
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
-or an ECMAScript constant of an intrinsic (`intrinsicConstant?`). -/
+an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
   if ((hostNamespaces.lookup name).getD []).contains k then pure (.host s!"{name}.{k}")
   else
@@ -1417,7 +1430,7 @@ def hostMember (name k : String) : M W Val :=
       else
         match intrinsicConstant? name k with
         | some value => pure value.val
-        | none => unknown s!"a property of host value {name}"
+        | none => readHostRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
 can re-enter the evaluator; its result flows out with that effect intact. -/

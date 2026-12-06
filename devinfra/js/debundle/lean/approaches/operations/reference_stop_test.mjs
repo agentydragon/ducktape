@@ -19,9 +19,10 @@ function split(files, units, flags = []) {
   return JSON.parse(run.stdout);
 }
 
-const pushing = {
+// Writing an array's `length` stops the model in every world.
+const truncating = {
   "entry.mjs":
-    "const early = { k: 1 }; const registry = []; registry.push(1); const late = { k: 2 };" +
+    "const early = { k: 1 }; const registry = [1]; registry.length = 0; const late = { k: 2 };" +
     " export const result = [early, registry, late];",
 };
 
@@ -35,7 +36,7 @@ test("a run that ends normally covers every move", () => {
 });
 
 test("a model stop: a move after it is not covered", () => {
-  const verdict = split(pushing, [3]);
+  const verdict = split(truncating, [3]);
   assert.deepEqual(
     { end: verdict.reference.end, cause: verdict.reference.cause, ordinal: verdict.reference.ordinal },
     { end: "stopped", cause: "model", ordinal: 2 }
@@ -44,7 +45,7 @@ test("a model stop: a move after it is not covered", () => {
 });
 
 test("a model stop: a move before it is covered", () => {
-  const verdict = split(pushing, [0]);
+  const verdict = split(truncating, [0]);
   assert.equal(verdict.guarantees[0].coverage, "before-stop");
 });
 

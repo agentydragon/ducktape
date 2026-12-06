@@ -156,6 +156,16 @@ Not implemented.
 
 Recommendation: A (cheap, restores the prefix) + B now. D in the order above. C once D makes the reference run reach the editor's owners. Update the operations README "Uncaught exceptions" section, and `SPEC.md` § Acceptance, with the `unknown` caveat.
 
+### D: remaining work
+
+In order. Each turns a world-independent stop into a world request (`Told.host` conversation or a world observation) and needs Node differential cases.
+
+1. Host constructors: [#22358](https://github.com/agentydragon/ducktape/pull/22358) (draft). Make the conversation (`hostNew`) `constructHost`'s fallback in place of `unknown`, below #22343's collection case, and extend `reachFrame_constructHost`.
+2. `typeof` of host values (`World.hostTypeof`, pure in the identity): branch `world-requests/host-typeof`.
+3. Array `length` writes: the model refuses every one ("a property is defined on an array"), so a world that follows `push`'s spec stops at its final `Set(length)`. Model a write that keeps the length.
+4. First stops with `:excalidraw_probe`: React's factory (`Object.assign`, `hasOwnProperty`, `typeof reportError`) and main #123 `reduce`.
+5. Other world-independent host stops: `isConstructor` of a host value, writes/`in`/`delete` on host values, comparisons of host values.
+
 ## Files
 
 - [`GuaranteeAudit/Vacuity.lean`](GuaranteeAudit/Vacuity.lean), `:vacuity_axioms_test`.
