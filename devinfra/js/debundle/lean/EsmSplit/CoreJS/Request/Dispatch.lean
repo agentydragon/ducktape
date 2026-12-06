@@ -525,7 +525,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
         cases value <;> simp [SafeVal, Primitive.val, Val.nodes]
       · simp [SafeVal, Val.nodes]
     · exact reachFrame_unknown r R cells A _ _
-  | unresolvedImport .. => exact reachFrame_unknown r R cells A _ _
+  | unresolvedImport importer specifier => exact reachFrame_unknown r R cells A _ _
   | dynamicImport target =>
     apply
       (reachFrame_alloc _ (by
