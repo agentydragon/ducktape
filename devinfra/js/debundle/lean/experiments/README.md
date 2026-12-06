@@ -265,7 +265,7 @@ bbr test //devinfra/js/debundle/lean/es_order:es_order_sweep_test  # 500 graphs
 
 ## 11. debundle's e2e cases
 
-debundle does the same job without Lean. Its corpus ([`cases`](../../cases)) has 207 entries: a bundle, a spec, and the verdict debundle must give.
+debundle does the same job without Lean. Its corpus ([`cases`](../../cases)) pairs a bundle and a spec with the verdict debundle must give.
 The original experiment compared diagnostic previews with Node. The current corpus adapter can check an authored certificate or report that one is missing. [Corpus commands](../debundle_cases/README.md)
 Run it with the [Bazel corpus commands](../debundle_cases/README.md#run-it). Details, causes and the plan: [`debundle_cases/README.md`](../debundle_cases/README.md), [historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md).
 
