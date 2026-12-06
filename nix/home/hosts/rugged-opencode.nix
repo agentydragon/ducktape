@@ -82,8 +82,10 @@ let
       name = model.id;
       value = {
         inherit (model) name;
-        reasoning = false;
-        tool_call = model.toolCall;
+        capabilities = {
+          reasoning.supported = false;
+          tools = model.toolCall;
+        };
         limit = { inherit (model) context output; };
       };
     }) (builtins.attrValues modelsForPicker)
@@ -130,11 +132,16 @@ let
     text = ''
       ${selectModel false}
       case "''${1:-}" in
-        acp|models)
-          exec ${pkgsUnstable.opencode}/bin/opencode "$@"
+        run|mini)
+          command="$1"
+          shift
+          exec ${pkgsUnstable.opencode}/bin/opencode "$command" --model "rugged/$selected_model" "$@"
+          ;;
+        ""|-*)
+          exec ${pkgsUnstable.opencode}/bin/opencode mini --model "rugged/$selected_model" "$@"
           ;;
         *)
-          exec ${pkgsUnstable.opencode}/bin/opencode --model "rugged/$selected_model" "$@"
+          exec ${pkgsUnstable.opencode}/bin/opencode "$@"
           ;;
       esac
     '';
@@ -146,35 +153,62 @@ let
         "$schema" = "https://opencode.ai/config.json";
         model = "${offlineProvider}/${model.id}";
         default_agent = "local-build";
-        subagent_depth = 0;
-        plugin = [ ];
-        mcp = { };
-        agent.local-build = {
-          reasoningEffort = "none";
-          temperature = 0.2;
-          top_p = 0.95;
+        experimental.subagent_depth = 0;
+        update = "disable";
+        agents.local-build = {
           steps = 20;
-          permission = {
-            "*" = "deny";
-            read = "allow";
-            edit = "allow";
-            write = "allow";
-            bash = "allow";
-            glob = "allow";
-            grep = "allow";
-            list = "allow";
-          };
+          permissions = [
+            {
+              action = "*";
+              resource = "*";
+              effect = "deny";
+            }
+            {
+              action = "read";
+              resource = "*";
+              effect = "allow";
+            }
+            {
+              action = "edit";
+              resource = "*";
+              effect = "allow";
+            }
+            {
+              action = "shell";
+              resource = "*";
+              effect = "allow";
+            }
+            {
+              action = "glob";
+              resource = "*";
+              effect = "allow";
+            }
+            {
+              action = "grep";
+              resource = "*";
+              effect = "allow";
+            }
+            {
+              action = "list";
+              resource = "*";
+              effect = "allow";
+            }
+          ];
         };
-        provider.${offlineProvider} = {
-          npm = "@ai-sdk/openai-compatible";
+        providers.${offlineProvider} = {
+          package = "aisdk:@ai-sdk/openai-compatible";
           name = if routerEnabled then "Rugged local llama.cpp router" else "Rugged local Ollama";
-          options = {
+          settings = {
             baseURL = "http://127.0.0.1:11436/v1";
             timeout = false;
             headerTimeout = false;
             chunkTimeout = false;
           };
-          models = builtins.mapAttrs (_: model: model // { temperature = true; }) providerModels;
+          body = {
+            temperature = 0.2;
+            top_p = 0.95;
+          };
+          models = providerModels;
         };
       }
     );
@@ -195,18 +229,27 @@ let
         exit 2
       fi
 
-      mkdir -p "$(dirname "$OPENCODE_CONFIG")"
-      cp "$selected_config" "$OPENCODE_CONFIG"
+      config_path="$XDG_CONFIG_HOME/opencode/opencode.json"
+      mkdir -p "$(dirname "$config_path")"
+      cp "$selected_config" "$config_path"
       ${pkgs.gnused}/bin/sed -i \
         "s|http://127.0.0.1:11436/v1|http://127.0.0.1:$backend_port/v1|g" \
-        "$OPENCODE_CONFIG"
+        "$config_path"
 
       set +e
-      if [[ "''${1:-}" == acp || "''${1:-}" == models ]]; then
-        ${pkgsUnstable.opencode}/bin/opencode "$@"
-      else
-        ${pkgsUnstable.opencode}/bin/opencode --model "$selected_route" --agent local-build "$@"
-      fi
+      case "''${1:-}" in
+        run|mini)
+          command="$1"
+          shift
+          ${pkgsUnstable.opencode}/bin/opencode --standalone "$command" --model "$selected_route" --agent local-build "$@"
+          ;;
+        ""|-*)
+          ${pkgsUnstable.opencode}/bin/opencode --standalone mini --model "$selected_route" --agent local-build "$@"
+          ;;
+        *)
+          ${pkgsUnstable.opencode}/bin/opencode --standalone "$@"
+          ;;
+      esac
       result=$?
       set -e
       exit "$result"
@@ -267,8 +310,6 @@ let
         --setenv TMPDIR /tmp
         --setenv LANG "''${LANG:-C.UTF-8}"
         --setenv TERM "''${TERM:-xterm-256color}"
-        --setenv OPENCODE_CONFIG /tmp/offline-home/.config/opencode/opencode.json
-        --setenv OPENCODE_DISABLE_AUTOUPDATE 1
         --setenv GIT_OPTIONAL_LOCKS 0
         --setenv RUGGED_OPENCODE_BACKEND_PORT "$backend_port"
         --setenv RUGGED_OPENCODE_MODEL "''${RUGGED_OPENCODE_MODEL:-qwen3-4b}"
@@ -300,9 +341,9 @@ in
   ducktape.opencode.providers = {
     # On-device model endpoint; the router is mutually exclusive with Ollama.
     rugged = {
-      npm = "@ai-sdk/openai-compatible";
+      package = "aisdk:@ai-sdk/openai-compatible";
       name = "Rugged local ${backendLabel}";
-      options = {
+      settings = {
         baseURL = "http://127.0.0.1:11436/v1";
         timeout = false;
         headerTimeout = false;
@@ -314,19 +355,21 @@ in
     # Gemma 4 on local Intel iGPU via Google LiteRT-LM. Start separately:
     #   litert-lm serve --host 127.0.0.1 --port 9379 --enable-speculative-decoding=true
     rugged-litert = {
-      npm = "@ai-sdk/openai-compatible";
+      package = "aisdk:@ai-sdk/openai-compatible";
       name = "Rugged local LiteRT-LM";
-      options.baseURL = "http://127.0.0.1:9379/v1";
+      settings.baseURL = "http://127.0.0.1:9379/v1";
       # The current Gemma 4 E2B LiteRT artifact rewrites its magic-number target
       # to 32000 tokens, so advertise that as the usable full context here rather
       # than Ollama's larger GGUF/QAT context.
       models."gemma4-e2b-it,gpu,32000" = {
         name = "Gemma 4 E2B LiteRT-LM MTP 32k (rugged iGPU)";
-        reasoning = false;
-        # The endpoint requires max_completion_tokens (max_tokens is ignored).
-        # Three raw structured tool calls and a tool-result follow-up passed;
-        # a full OpenCode agent task is still unverified, so keep calls disabled.
-        tool_call = false;
+        capabilities = {
+          reasoning.supported = false;
+          # The endpoint requires max_completion_tokens (max_tokens is ignored).
+          # Three raw structured tool calls and a tool-result follow-up passed;
+          # a full OpenCode agent task is still unverified, so keep calls disabled.
+          tools = false;
+        };
         limit = {
           context = 32000;
           output = 8192;
