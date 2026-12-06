@@ -236,13 +236,15 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
       | throw s!"chunk {chunk}: module {file} is not reached from the entry"
     if input.standIns.contains file then throw s!"chunk {chunk}: module {file} was read as an opaque stand-in"
     let some (module, original, _) := input.files[index]? | throw s!"chunk {chunk}: missing module {file}"
-    let base := (input.files.extract 0 index).foldl (· + ·.1.nodes.size) 0
+    let base := GraphUnitId.ofNat <| (input.files.extract 0 index).foldl (· + ·.1.nodes.size) 0
     -- Fingerprint: the frontend checked `source_sha256` against the bytes it parsed.
     -- Census: the export must number units exactly as `ESTreeUnits.nodes` does.
     let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError placement.displayError
-    let rows := Std.HashMap.ofList (original.body.map fun (id, stmt) => (id - base, stmt))
+    let rows ← (graphUnitsToFileOrdinals base module.nodes.size original.body).mapError fun why =>
+      s!"chunk {chunk}: {why}"
+    let rows := Std.HashMap.ofList rows
     let summaries := module.nodes.mapIdx fun i node =>
-      (rows[i]?.map (summarizeUnit [] node)).getD default
+      (rows[FileUnitOrdinal.ofNat i]?.map (summarizeUnit [] node)).getD default
     let declared := EsmSplit.Bundle.declIdx summaries.toList
     let members ← placement.members.mapIdxM fun i names => do
       for (source, _) in names do
@@ -268,7 +270,8 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
         (declared.getD name []).head?.bind fun unit => if selected.contains unit then none else some unit
     let reads (k : Nat) : List Nat := ((mentioned k).filterMap (ownerOf[·]?)).eraseDups.filter (· != k)
     let providersOf (selected : List Nat) : List String :=
-      let free := selected.flatMap fun i => (rows[i]?.map (·.free)).getD []
+      let free := selected.flatMap fun i =>
+        (rows[FileUnitOrdinal.ofNat i]?.map (·.free)).getD []
       (original.imports.map (·.source)).eraseDups.filter fun provider =>
         original.imports.any fun req => req.source == provider && req.names.any (free.contains ·.2)
     -- Owners in the checked layout, by step, and the list each unauthored one declares.
@@ -348,8 +351,9 @@ def explain (chunks : List ChunkPlacement) (moves : List Move) (progress : Progr
     let chunk := chunkPlacement.chunk
     let placement := chunkPlacement.placement
     let some declaring := edge.declaring.head? | continue
-    let some unit := placement.ownership.units[declaring]? | throw s!"chunk {chunk}: no unit {declaring}"
-    let readable := placement.members[declaring]?.bind (·.lookup edge.binding)
+    let some unit := placement.ownership.units[declaring.toNat]? |
+      throw s!"chunk {chunk}: no unit {declaring.toNat}"
+    let readable := placement.members[declaring.toNat]?.bind (·.lookup edge.binding)
     let standing : Standing := match unit.owner with
       | some owner =>
         if progress.excluded.contains { chunk, owner } then .excluded owner
@@ -362,7 +366,7 @@ def explain (chunks : List ChunkPlacement) (moves : List Move) (progress : Progr
       let move := moves.find? (·.operation.target == reader)
       let label := (move.map fun m => s!"{m.chunk}::{m.owner}").getD reader
       let name := (readable.map fun r => s!"`{edge.binding}` ({r})").getD s!"`{edge.binding}`"
-      let sentence := s!"{name}, unit {declaring}, {standing.describe}"
+      let sentence := s!"{name}, unit {declaring.toNat}, {standing.describe}"
       sentences := match sentences.findIdx? (·.1 == label) with
         | some i => sentences.modify i fun (l, xs) => (l, xs.push sentence)
         | none => sentences.push (label, #[sentence])
