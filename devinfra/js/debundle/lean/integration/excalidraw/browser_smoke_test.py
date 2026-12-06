@@ -466,6 +466,7 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             || window.EXCALIDRAW_EXPORT_SOURCE !== undefined
             || [typeof require, typeof DO_NOT_EXPORT_CRC, typeof Buffer, typeof define, typeof exports,
                 typeof module, typeof global].some(t => t !== "undefined")
+            || window.devicePixelRatio !== 1
             || Array.prototype.constructor !== Array || Array[Symbol.species] !== Array
             || Object.getOwnPropertyDescriptor(String.prototype, Symbol.split) !== undefined
             || new Uint8Array(new Uint32Array([1]).buffer)[0] !== 1) {

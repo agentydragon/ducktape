@@ -278,3 +278,12 @@ const enumeration = run(
   window.addEventListener(keys.length + ":" + keys[1] + ":" + values.length + ":" + values[1], () => {});`
 );
 assertNormalObservations(enumeration, ["3:later:2:7"]);
+
+const includes = run(
+  "array-includes",
+  `const marker = {};
+  const xs = [NaN, -0, , marker];
+  window.addEventListener("" + xs.includes(NaN) + xs.includes(0) + xs.includes(undefined) + xs.includes(marker) +
+    xs.includes({}), () => {});`
+);
+assertNormalObservations(includes, ["truetruetruetruefalse"]);

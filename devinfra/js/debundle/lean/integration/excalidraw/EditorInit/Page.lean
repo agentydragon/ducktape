@@ -32,6 +32,7 @@ def pageBinding : String → Option String
 def pageRead (origin : String) (deployment : Deployment) (r : HostRef) : Option HostValue := do
     match r with
     | .importMeta "env" => return .undef
+    | .binding "devicePixelRatio" | .property "window" "devicePixelRatio" => return .number 0x3ff0000000000000
     | .property "Symbol" "split" => return .identity "Symbol.split"
     | .property "intrinsic.Symbol" "for" => return .identity "intrinsic.Symbol.for"
     | .property "Math" "PI" => return .number 0x400921fb54442d18
