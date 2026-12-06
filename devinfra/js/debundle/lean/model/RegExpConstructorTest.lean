@@ -42,7 +42,13 @@ private def outcomeKind (computation : M World.probe Val) : String :=
   | .fuel => "fuel"
   | .violated _ => "violated"
 
-def main : IO Unit := do
+def main (args : List String) : IO Unit := do
+  if let source :: inputs := args then
+    let some pattern := AnchoredClassPattern.parse source
+      | throw (IO.userError "expected a flagless anchored class pattern")
+    for input in inputs do
+      IO.println (pattern.test (.text input))
+    return
   let state := { initialState World.probe 1 [] with region := 1 }
   match scenario state with
   | .ok values _ =>
