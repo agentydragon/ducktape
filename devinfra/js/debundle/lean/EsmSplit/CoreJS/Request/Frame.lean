@@ -188,6 +188,28 @@ theorem reachFrame_displayName {r R cells A} (key : DisplayKey) :
         return Val.str ((← getState).display.render key) : M W Val) := by
   refine ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ => ⟨fun _ hn => (by cases hn), hs⟩⟩
 
+theorem ReachFrame.mapM {r R cells A} {P : β → Prop} {f : α → M W β} (xs : List α)
+    (frame : ∀ x ∈ xs, ReachFrame G r R cells A P (f x)) :
+    ReachFrame G r R cells A (fun ys => ∀ y ∈ ys, P y) (xs.mapM f) := by
+  suffices loop :
+    ∀ acc : List β,
+      (∀ y ∈ acc, P y) → ReachFrame G r R cells A (fun ys => ∀ y ∈ ys, P y) (List.mapM.loop f xs acc)
+    from loop [] (by simp)
+  induction xs with
+  | nil =>
+    intro acc hacc
+    simp only [List.mapM.loop]
+    exact reachFrame_pure r R cells A acc.reverse (fun b hb => hacc b (List.mem_reverse.mp hb))
+  | cons x xs ih =>
+    intro acc hacc
+    simp only [List.mapM.loop]
+    exact
+      (frame x List.mem_cons_self).bind fun y hy =>
+        ih (fun a ha => frame a (List.mem_cons_of_mem _ ha)) (y :: acc) fun b hb => by
+          rcases List.mem_cons.mp hb with rfl | hb
+          · exact hy
+          · exact hacc b hb
+
 theorem reachFrame_unknown (r R cells A) (P : α → Prop) (why : String) :
     ReachFrame G r R cells A P (unknown why : M W α) :=
   .of_frames (frames_unknown r R why) (fun _ hs _ => hs)

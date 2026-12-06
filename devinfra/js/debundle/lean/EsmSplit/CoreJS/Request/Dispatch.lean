@@ -340,42 +340,6 @@ private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call :
       · exact receiverSafe
       · exact limitSafe
 
-private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R A)
-    (setRoot : A (.obj (collectionProto .set))) (iteratorRoot : A (.obj arrayIteratorProto))
-    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (iterable : Val) (safe : SafeVal A iterable) :
-    ReachFrame G r R cells A (SafeVal A) (constructPrimitiveSet iterable : M W Val) := by
-  unfold constructPrimitiveSet
-  refine ReachFrame.bind (P := fun _ => True) ?_ fun entries _ => ?_
-  · unfold primitiveSetEntries
-    split
-    · exact reachFrame_pure r R cells A _ trivial
-    · apply (reachFrame_getObj away setRoot).bind
-      intro prototype _
-      split <;>
-        first
-        | exact reachFrame_unknown r R cells A _ _
-        | exact (reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe).bind fun _ _ =>
-            reachFrame_pure r R cells A _ trivial
-  · refine (reachFrame_alloc _ (by simpa [collectionObject, Obj.nodes] using setRoot) objects).bind ?_
-    intro address found
-    exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
-
-private theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
-    (receiver : Val) (safe : SafeVal A receiver) :
-    ReachFrame G r R cells A (fun _ => True) (readPrimitiveSet receiver : M W (List Primitive)) := by
-  cases receiver <;> simp only [readPrimitiveSet]
-  case host =>
-    exact reachFrame_unknown r R cells A _ _
-  case obj address =>
-    apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
-    intro obj _
-    split <;>
-      first
-      | exact reachFrame_pure r R cells A _ trivial
-      | exact reachFrame_errorValue (.error .type _) (by simp [SafeVal, Val.nodes])
-  all_goals exact reachFrame_errorValue (.error .type _) (by simp [SafeVal, Val.nodes])
-
 private theorem reachFrame_readPrimitiveMapPair {r R cells A} (away : Away r R A)
     (root : A (.obj arrayIteratorProto)) (entry : Val) (safe : SafeVal A entry) :
     ReachFrame G r R cells A (fun _ => True) (readPrimitiveMapPair entry : M W (Primitive × Primitive)) := by
@@ -507,17 +471,6 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | stringSplit =>
     exact reachFrame_stringSplit away call hf root arrayRoot objects _ _ _
       (safe_arg safe 0) (safe_arg safe 1) (safe_arg safe 2)
-  | constructPrimitiveSet =>
-    exact reachFrame_constructPrimitiveSet away (collectionRoot .set) iteratorRoot objects _ (safe_arg safe 0)
-  | setHas =>
-    apply (reachFrame_readPrimitiveSet away _ (safe_arg safe 0)).bind
-    intro entries _
-    split
-    · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-    · exact reachFrame_unknown r R cells A _ _
-  | setSize =>
-    exact (reachFrame_readPrimitiveSet away _ (safe_arg safe 0)).bind fun _ _ =>
-      reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
   | constructPrimitiveMap =>
     exact reachFrame_constructPrimitiveMap away (collectionRoot .map) iteratorRoot objects _ (safe_arg safe 0)
   | constructEmptyWeakMap =>

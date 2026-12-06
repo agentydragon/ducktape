@@ -38,28 +38,6 @@ theorem ReachFrame.withCells {r R inside outside A P} {m : M W α} (hf : ReachFr
     · exact trivial
     · exact trivial
 
-theorem ReachFrame.mapM {r R cells A} {P : β → Prop} {f : α → M W β} (xs : List α)
-    (frame : ∀ x ∈ xs, ReachFrame G r R cells A P (f x)) :
-    ReachFrame G r R cells A (fun ys => ∀ y ∈ ys, P y) (xs.mapM f) := by
-  suffices loop :
-    ∀ acc : List β,
-      (∀ y ∈ acc, P y) → ReachFrame G r R cells A (fun ys => ∀ y ∈ ys, P y) (List.mapM.loop f xs acc)
-    from loop [] (by simp)
-  induction xs with
-  | nil =>
-    intro acc hacc
-    simp only [List.mapM.loop]
-    exact reachFrame_pure r R cells A acc.reverse (fun b hb => hacc b (List.mem_reverse.mp hb))
-  | cons x xs ih =>
-    intro acc hacc
-    simp only [List.mapM.loop]
-    exact
-      (frame x List.mem_cons_self).bind fun y hy =>
-        ih (fun a ha => frame a (List.mem_cons_of_mem _ ha)) (y :: acc) fun b hb => by
-          rcases List.mem_cons.mp hb with rfl | hb
-          · exact hy
-          · exact hacc b hb
-
 def CallFramed (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : List (Option Addr)) (A : HeapNode → Prop)
     (call : Call W) : Prop :=
   ∀ f this args,
@@ -138,7 +116,7 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
     ReachFrame G r R cells A (SafeVal A) (hostInvoke (fun run => run) (converse n) name this args : M W Val) := by
   unfold hostInvoke
   split
-  · exact reachFrame_hostCall r R cells A name this args away outside arrayRoot ha
+  · exact reachFrame_hostCall r R cells A name this args away outside arrayRoot ht ha
   · have roots : ∀ a, some a ∈ ([] : List (Option Addr)) → A (.cell a) := by simp
     apply (reachFrame_toW r R cells A this ht).bind
     intro receiver _
@@ -309,8 +287,31 @@ private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj r
   · exact fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
   · simpa [regexpObject, Obj.nodes, Property.nodes, Val.nodes] using regexpRoot
 
+private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R A)
+    (setRoot : A (.obj (collectionProto .set))) (iteratorRoot : A (.obj arrayIteratorProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    (iterable : Val) (safe : SafeVal A iterable) :
+    ReachFrame G r R cells A (SafeVal A) (constructPrimitiveSet iterable : M W Val) := by
+  unfold constructPrimitiveSet
+  refine ReachFrame.bind (P := fun _ => True) ?_ fun entries _ => ?_
+  · unfold primitiveSetEntries
+    split
+    · exact reachFrame_pure r R cells A _ trivial
+    · apply (reachFrame_getObj away setRoot).bind
+      intro prototype _
+      split <;>
+        first
+        | exact reachFrame_unknown r R cells A _ _
+        | exact (reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe).bind fun _ _ =>
+            reachFrame_pure r R cells A _ trivial
+  · refine (allocate _ (by simpa [collectionObject, Obj.nodes] using setRoot)).bind ?_
+    intro address found
+    exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
+
 /-- Intrinsic constructs allocate objects with their standard prototypes. -/
-theorem reachFrame_constructHost {r R cells A} (collectionRoot : ∀ k, A (.obj (collectionProto k)))
+theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
+    (collectionRoot : ∀ k, A (.obj (collectionProto k))) (iteratorRoot : A (.obj arrayIteratorProto))
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
     (allocate :
       ∀ o : Obj,
@@ -333,6 +334,10 @@ theorem reachFrame_constructHost {r R cells A} (collectionRoot : ∀ k, A (.obj 
         List.flatMap_nil, Option.toList_none, List.append_nil, List.mem_singleton] at h
       subst h
       exact collectionRoot _
+    · exact hother
+  · split
+    · exact reachFrame_constructPrimitiveSet away (collectionRoot .set) iteratorRoot allocate _
+        (safeArgs _ (by simp))
     · exact hother
   · exact hother
 
@@ -387,7 +392,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   cases callee
   case host name =>
     exact
-      reachFrame_constructHost collectionRoot arrayRoot regexpRoot allocate
+      reachFrame_constructHost away collectionRoot iteratorRoot arrayRoot regexpRoot allocate
         (reachFrame_hostNew conversation name target args safeTarget safeArgs) name target args
         safeArgs
   case obj a =>

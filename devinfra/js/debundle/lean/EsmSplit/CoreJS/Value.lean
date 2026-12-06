@@ -981,8 +981,8 @@ def fromWorld (s : State W) : HostResult → Res W Val
   | .error kind msg => .throw (.error kind msg) s
   | .unknown why => .unknown why s
 
-/-- The empty intrinsic collection has no own properties. A Set carries its
-entries in a private slot. The other collection brands remain opaque. -/
+/-- An empty intrinsic collection has no own properties. Maps and Sets
+carry their entries in private slots. Weak collection brands remain opaque. -/
 def collectionObject (k : CollectionKind) : Obj :=
   { proto := some (collectionProto k), props := [],
     setData := if k == .set then some [] else none,
@@ -1023,22 +1023,6 @@ def constructRegExp (args : List Val) : M W Val := do
   let some source := input.toString? | unknown "ill-formed RegExp source"
   let some _ := AnchoredClassPattern.parse source | unknown "unsupported or invalid RegExp constructor pattern"
   .obj <$> alloc (regexpObject ⟨source, ""⟩)
-
-/-- Construct an intrinsic with its fixed prototype when it is its own new
-target. Other targets go to the world. -/
-def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
-  if name == "intrinsic.Array" && newTarget == .host "intrinsic.Array" then
-    constructArray args
-  else if name == "intrinsic.RegExp" && newTarget == .host "intrinsic.RegExp" then
-    constructRegExp args
-  else
-    match CollectionKind.ofIdentity? name, newTarget, args with
-    | some k, .host target, [] =>
-      if target == name then do
-        let a ← alloc (collectionObject k)
-        pure (.obj a)
-      else other
-    | _, _, _ => other
 
 /-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
 made, a host value, or an engine error. -/
@@ -1133,6 +1117,30 @@ def arrayIsArray : Val → M W Val
   | .host name => unknown s!"cannot determine the array brand of host value {name}"
   | _ => pure (.bool false)
 
+/-- SameValueZero on primitives whose values are represented directly. -/
+def Primitive.sameValueZero : Primitive → Primitive → Bool
+  | .undef, .undef | .null, .null => true
+  | .bool a, .bool b => a == b
+  | .num a, .num b => a == b || (a.isNaN && b.isNaN)
+  | .str a, .str b => a == b
+  | _, _ => false
+
+def readPrimitiveSet : Val → M W (List Primitive)
+  | .obj address => do
+    let some entries := (← getObj address).setData | throwErr .type "incompatible Set receiver"
+    pure entries
+  | .host name => unknown s!"cannot determine the Set brand of host value {name}"
+  | _ => throwErr .type "incompatible Set receiver"
+
+def setHas (receiver value : Val) : M W Val := do
+  let entries ← readPrimitiveSet receiver
+  let some key := value.primitive? | unknown "Set.has requires a represented primitive key"
+  pure (.bool (entries.any (·.sameValueZero key)))
+
+def setSize (receiver : Val) : M W Val := do
+  let entries ← readPrimitiveSet receiver
+  pure (.num (Float.ofNat entries.length))
+
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
 def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
@@ -1142,6 +1150,8 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Symbol.keyFor" then symbolKeyFor (args.headD .undef)
   else if name == "intrinsic.Array" then constructArray args
   else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
+  else if name == "Set.prototype.has" then setHas this (args.headD .undef)
+  else if name == "get Set.prototype.size" then setSize this
   else
     match worldArgs name this args with
     | none => unknown s!"host function {name} is called"
@@ -1156,6 +1166,7 @@ def hostAnswers (name : String) (this : Val) (args : List Val) : Bool :=
     name == "intrinsic.Symbol.for" || name == "intrinsic.Symbol.keyFor" ||
     name == "intrinsic.Array" ||
     (name == "intrinsic.Array.isArray" && !(args.headD .undef matches .host _)) ||
+    ((name == "Set.prototype.has" || name == "get Set.prototype.size") && !(this matches .host _)) ||
     (worldArgs name this args).isSome
 
 def isCallable (s : State W) : Val → Bool
@@ -1195,11 +1206,6 @@ def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := f
   | .registeredSymbol a, .registeredSymbol b => pure (a == b)
   | .obj a, .obj b => pure (a == b)
   | _, _ => pure false
-
-/-- SameValueZero on primitives whose values are represented directly. -/
-def Primitive.sameValueZero : Primitive → Primitive → Bool
-  | .num a, .num b => a == b || (a.isNaN && b.isNaN)
-  | a, b => (strictEq a.val b.val).toOption.getD false
 
 /-- `SameValue`: as `===`, but a NaN is itself and the two zeros differ. -/
 def sameValue : Val → Val → Except Abort Bool
@@ -2227,21 +2233,23 @@ def constructPrimitiveSet (iterable : Val) : M W Val := do
   let entries ← primitiveSetEntries iterable
   .obj <$> alloc { collectionObject .set with setData := some entries }
 
-def readPrimitiveSet : Val → M W (List Primitive)
-  | .obj address => do
-    let some entries := (← getObj address).setData | throwErr .type "incompatible Set receiver"
-    pure entries
-  | .host name => unknown s!"cannot determine the Set brand of host value {name}"
-  | _ => throwErr .type "incompatible Set receiver"
-
-def setHas (receiver value : Val) : M W Val := do
-  let entries ← readPrimitiveSet receiver
-  let some key := value.primitive? | unknown "Set.has requires a represented primitive key"
-  pure (.bool (entries.any (·.sameValueZero key)))
-
-def setSize (receiver : Val) : M W Val := do
-  let entries ← readPrimitiveSet receiver
-  pure (.num (Float.ofNat entries.length))
+/-- Construct an intrinsic with its fixed prototype when it is its own new
+target. Other targets go to the world. -/
+def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
+  if name == "intrinsic.Array" && newTarget == .host "intrinsic.Array" then
+    constructArray args
+  else if name == "intrinsic.RegExp" && newTarget == .host "intrinsic.RegExp" then
+    constructRegExp args
+  else
+    match CollectionKind.ofIdentity? name, newTarget, args with
+    | some k, .host target, [] =>
+      if target == name then do
+        let a ← alloc (collectionObject k)
+        pure (.obj a)
+      else other
+    | some .set, .host target, iterable :: _ =>
+      if target == name then constructPrimitiveSet iterable else other
+    | _, _, _ => other
 
 def readPrimitiveMapPair (entry : Val) : M W (Primitive × Primitive) := do
   let pair ← readDenseArray Val.primitive? 2 "Map entries require dense primitive pairs" entry
@@ -2359,9 +2367,6 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
   | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
-  | .constructPrimitiveSet => constructPrimitiveSet (arg 0)
-  | .setHas => setHas (arg 0) (arg 1)
-  | .setSize => setSize (arg 0)
   | .constructPrimitiveMap => constructPrimitiveMap (arg 0)
   | .constructEmptyWeakMap => constructEmptyWeakMap (arg 0)
   | .mapGet => mapGet (arg 0) (arg 1)

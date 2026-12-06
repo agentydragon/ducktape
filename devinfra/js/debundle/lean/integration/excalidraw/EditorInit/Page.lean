@@ -338,12 +338,6 @@ def page (origin : String) (deployment : Deployment) : World where
       (.prim .constructPrimitiveMap [args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
     | .host "Map.prototype.get" receiver args false =>
       (.prim .mapGet [receiver, args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
-    | .host "%Set%" (.host "%Set%") args true =>
-      (.prim .constructPrimitiveSet [args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
-    | .host "Set.prototype.has" receiver args false =>
-      (.prim .setHas [receiver, args.headD (.prim .undef)], {s with pending := .forward :: s.pending})
-    | .host "get Set.prototype.size" receiver _ false =>
-      (.prim .setSize [receiver], {s with pending := .forward :: s.pending})
     | .host "String.prototype.split" receiver args false =>
       (.prim .stringSplit [receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef)],
         {s with pending := .forward :: s.pending})

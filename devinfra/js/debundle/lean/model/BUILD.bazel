@@ -75,6 +75,19 @@ js_test(
 )
 
 test_runner(
+    name = "primitive_set_test_runner",
+    src = "PrimitiveSetTest.lean",
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "primitive_set_differential_test",
+    data = [":primitive_set_test_runner"],
+    entry_point = "primitive_set_differential_test.mjs",
+    env = {"PRIMITIVE_SET_TEST": "$(rootpath :primitive_set_test_runner)"},
+)
+
+test_runner(
     name = "error_realm_test_runner",
     src = "ErrorRealmTest.lean",
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
