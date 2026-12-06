@@ -105,8 +105,6 @@ func (opts commandOptions) run(command *cobra.Command, scope cleanupScope, prune
 	report.deleteForeignClones = deleteForeignClones
 	if log, err := report.openLog(home); err == nil {
 		defer log.Close()
-	} else {
-		report.warn("Cannot open detail log: " + err.Error())
 	}
 	defer report.stopProgress()
 
