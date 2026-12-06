@@ -72,7 +72,20 @@ namespace Selector.Align
 /-- Enumerate every complete top-level alignment, retaining the independent
 state of each successful branch. Unlike `alignM`, this is for selector sites:
 distinct placements must remain visible to ambiguity detection. -/
-private partial def searchAllM (matchItem : α → β → σ → Except ε (Option σ))
+private def lowerBound (positions : Array Nat) (target : Nat) : Nat := Id.run do
+  let mut low := 0
+  let mut high := positions.size
+  while low < high do
+    let middle := low + (high - low) / 2
+    if positions[middle]! < target then low := middle + 1
+    else high := middle
+  return low
+
+private def positionsInRange (positions : Array Nat) (start stop : Nat) : Array Nat :=
+  positions.extract (lowerBound positions start) (lowerBound positions stop)
+
+private partial def searchAllM (possiblePositions : Option (Array (Array Nat)))
+    (matchItem : α → β → σ → Except ε (Option σ))
     (exhausted : ε) (pattern : Array (Part α)) (subject : Array β) (p s : Nat)
     (state : σ) (positions : Array (Option Nat)) : StateT Nat (Except ε) (Array (Match σ)) := do
   let remaining ← get
@@ -88,27 +101,58 @@ private partial def searchAllM (matchItem : α → β → σ → Except ε (Opti
     if p + 1 == pattern.size then
       return #[⟨state, positions.push none⟩]
     let mut found := #[]
-    for candidate in [s:subject.size + 1] do
-      found := found ++ (← searchAllM matchItem exhausted pattern subject (p + 1) candidate state (positions.push none))
+    -- A gap before a fixed item need only try positions whose indexed root
+    -- features can match that item. The supplied positions are a sorted
+    -- superset; `matchItem` remains authoritative for the full tree.
+    if let some (.item _) := pattern[p + 1]? then
+      if let some index := possiblePositions then
+        let candidates := positionsInRange (index[p + 1]?.getD #[]) s subject.size
+        for candidate in candidates do
+          found := found ++ (← searchAllM possiblePositions matchItem exhausted pattern subject
+            (p + 1) candidate state (positions.push none))
+      else
+        for candidate in [s:subject.size + 1] do
+          found := found ++ (← searchAllM possiblePositions matchItem exhausted pattern subject
+            (p + 1) candidate state (positions.push none))
+    else
+      for candidate in [s:subject.size + 1] do
+        found := found ++ (← searchAllM possiblePositions matchItem exhausted pattern subject
+          (p + 1) candidate state (positions.push none))
     return found
   | some (.item value) =>
     let some target := subject[s]? | return #[]
     let some next ← liftM (matchItem value target state) | return #[]
-    searchAllM matchItem exhausted pattern subject (p + 1) (s + 1) next (positions.push (some s))
+    searchAllM possiblePositions matchItem exhausted pattern subject (p + 1) (s + 1) next (positions.push (some s))
   | some (.floating value) =>
     let mut found := #[]
-    for candidate in [s:subject.size] do
+    let candidates := match possiblePositions with
+      | some index => positionsInRange (index[p]?.getD #[]) s subject.size
+      | none => Array.range (subject.size - s) |>.map (· + s)
+    for candidate in candidates do
       if let some target := subject[candidate]? then
         if let some next ← liftM (matchItem value target state) then
           for nextPos in [candidate + 1:subject.size + 1] do
-            found := found ++ (← searchAllM matchItem exhausted pattern subject (p + 1) nextPos next
+            found := found ++ (← searchAllM possiblePositions matchItem exhausted pattern subject (p + 1) nextPos next
               (positions.push (some candidate)))
     return found
 
 def alignAllM (matchItem : α → β → σ → Except ε (Option σ))
     (pattern : Array (Part α)) (subject : Array β) (initial : σ)
     (budget : Nat) (exhausted : ε) : Except ε (Array (Match σ)) := do
-  let (result, _) ← (searchAllM matchItem exhausted pattern subject 0 0 initial #[]).run budget
+  let (result, _) ← (searchAllM none matchItem exhausted pattern subject 0 0 initial #[]).run budget
+  return result
+
+/-- Enumerate every complete top-level alignment using a conservative site index.
+`possiblePositions[i]` must be a sorted, duplicate-free superset of every subject
+position that can match or produce an explicit error for item part `i`; gaps use
+an empty array. The full matcher still decides every visited site, preserving
+match states and failures while avoiding calls for root-incompatible subjects. -/
+def alignAllIndexedM (possiblePositions : Array (Array Nat))
+    (matchItem : α → β → σ → Except ε (Option σ))
+    (pattern : Array (Part α)) (subject : Array β) (initial : σ)
+    (budget : Nat) (exhausted : ε) : Except ε (Array (Match σ)) := do
+  let (result, _) ← (searchAllM (some possiblePositions) matchItem exhausted
+    pattern subject 0 0 initial #[]).run budget
   return result
 
 end Selector.Align

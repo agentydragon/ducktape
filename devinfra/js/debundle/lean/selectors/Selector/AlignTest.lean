@@ -32,6 +32,10 @@ def main : IO Unit := do
   let all ← IO.ofExcept (alignAllM enumerate #[.gap, .item "x", .gap] #[1, 2, 1] [] 100 "budget exhausted")
   check (all.map (·.positions) == #[#[none, some 0, none], #[none, some 1, none], #[none, some 2, none]])
     "top-level alignment did not enumerate all distinct sites"
+  let indexed ← IO.ofExcept (alignAllIndexedM #[#[], #[0, 1, 2], #[]] enumerate
+    #[.gap, .item "x", .gap] #[1, 2, 1] [] 100 "budget exhausted")
+  check (indexed.map (·.positions) == all.map (·.positions))
+    "indexed top-level enumeration differs from exhaustive enumeration"
   let repeated ← IO.ofExcept (alignAllM enumerate #[.item "x", .gap, .item "x"] #[1, 2, 1] [] 100 "budget exhausted")
   check (repeated.size == 1 && repeated[0]!.state.lookup "x" == some 1)
     "alignment branches did not preserve independent identifier mappings"

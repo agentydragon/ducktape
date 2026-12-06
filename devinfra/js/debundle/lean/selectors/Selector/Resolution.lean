@@ -85,6 +85,17 @@ structure Export where
   referent : Referent
   deriving Repr, BEq, Inhabited
 
+/-- Name index used when classifying many references against one export set. -/
+structure ExportIndex where
+  byName : Std.HashMap String (Array Export) := {}
+  deriving Inhabited
+
+def ExportIndex.of (exports : Array Export) : ExportIndex := Id.run do
+  let mut byName : Std.HashMap String (Array Export) := {}
+  for entry in exports do
+    byName := byName.insert entry.name ((byName.getD entry.name #[]).push entry)
+  return { byName }
+
 inductive Meaning where
   | reference (entry : Export)
   | ambiguous (modules : Array String)
@@ -97,6 +108,18 @@ must be unique across modules. A shadowed global becomes a wildcard. -/
 def classify (name module : String) (exports : Array Export)
     (globals shadowed : Array String) : Meaning := Id.run do
   let named := exports.filter (fun entry => entry.name == name)
+  if let some localExport := named.find? (fun entry => entry.module == module) then
+    return .reference localExport
+  match named.toList with
+  | [entry] => return .reference entry
+  | [] => return if globals.contains name && !shadowed.contains name then .global else .wildcard
+  | _ => return .ambiguous (named.map (·.module))
+
+/-- Indexed counterpart to `classify`. The supplied arrays preserve Rust's
+export order within each name; global and shadowed names use set membership. -/
+def classifyIndexed (name module : String) (exports : ExportIndex)
+    (globals shadowed : Std.HashSet String) : Meaning := Id.run do
+  let named := exports.byName.getD name #[]
   if let some localExport := named.find? (fun entry => entry.module == module) then
     return .reference localExport
   match named.toList with

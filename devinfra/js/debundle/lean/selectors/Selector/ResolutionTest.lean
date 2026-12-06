@@ -17,6 +17,14 @@ def main : IO Unit := do
   check (classify "X" "c" exported #[] #[] == .ambiguous #["a", "b"]) "ambiguous export accepted"
   check (classify "console" "c" exported Selector.Globals.names #[] == .global) "global not recognized"
   check (classify "console" "c" exported Selector.Globals.names #["console"] == .wildcard) "shadowing ignored"
+  let exportIndex := ExportIndex.of exported
+  let globals := Std.HashSet.ofList Selector.Globals.names.toList
+  let shadowed := ({} : Std.HashSet String).insert "console"
+  for name in #["X", "console", "missing"] do
+    for module in #["a", "b", "c"] do
+      let old := classify name module exported Selector.Globals.names #["console"]
+      let indexed := classifyIndexed name module exportIndex globals shadowed
+      check (indexed == old) s!"indexed classification changed {module}::{name}"
   let base : Entity := { exports := #["Anchor"], rows := #[row 0 "a"] }
   let dependent : Entity := {
     exports := #["Reader"]

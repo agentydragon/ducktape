@@ -19,8 +19,8 @@ private def mkInput (chunk js : String) (modules : Array ModuleSpec) : IO ChunkP
 private def bindingMatch (source localName : String) : SourceMatch :=
   { matchSource := source, bindings := #[.local localName] }
 
-private def onlyChunk (input : ChunkProgram) : IO ChunkCandidates := do
-  let chunks ← IO.ofExcept (generate #[input])
+private def onlyChunk (input : ChunkProgram) (useIndex := true) : IO ChunkCandidates := do
+  let chunks ← IO.ofExcept (generate #[input] 100000 useIndex)
   match chunks.toList with
   | [chunk] => pure chunk
   | _ => throw (IO.userError s!"expected exactly one chunk, got {chunks.size}")
@@ -45,6 +45,9 @@ def main : IO Unit := do
     sourceMatches := #[bindingMatch "const selected = 2;" "selected"]
   }]
   let splitChunk ← onlyChunk splitInput
+  let splitExhaustive ← onlyChunk splitInput false
+  check (splitChunk.entities.map (·.entity) == splitExhaustive.entities.map (·.entity))
+    "indexed split-declarator candidates differ from exhaustive matching"
   let some splitCandidate := splitChunk.entities[0]? |
     throw (IO.userError "split-declarator selector produced no entity")
   check (splitCandidate.entity.rows.size == 1) "split-declarator selector should have one row"
@@ -80,6 +83,9 @@ def main : IO Unit := do
     sourceMatches := #[grouped]
   }]
   let groupedChunk ← onlyChunk groupedInput
+  let groupedExhaustive ← onlyChunk groupedInput false
+  check (groupedChunk.entities.map (·.entity) == groupedExhaustive.entities.map (·.entity))
+    "indexed grouped candidates differ from exhaustive matching"
   let some groupedCandidate := groupedChunk.entities[0]? |
     throw (IO.userError "grouped selector produced no entity")
   check (groupedCandidate.entity.exports.size == 2) "grouped selector should have two exports"
@@ -108,6 +114,20 @@ def main : IO Unit := do
   let exactMissChunk ← onlyChunk exactMissInput
   check exactMissChunk.entities[0]!.entity.rows.isEmpty
     "exact-mode selector should not alpha-match a renamed declaration"
+
+  -- Regex selectors use search semantics: the required pattern may occur in
+  -- the middle of a decoded string. The index must retain all string-literal
+  -- roots instead of treating the pattern text as an exact token.
+  let regexInput ← mkInput "main" "const asset = 'prefix-asset-42-suffix';" #[moduleSpec "regex" {
+    sourceMatches := #[bindingMatch
+      "const selected = STR_LITERAL_MATCHING_RE('asset-[0-9]+');" "selected"]
+  }]
+  let regexChunk ← onlyChunk regexInput
+  let regexExhaustive ← onlyChunk regexInput false
+  check (regexChunk.entities.map (·.entity) == regexExhaustive.entities.map (·.entity))
+    "indexed unanchored-regex candidates differ from exhaustive matching"
+  check (regexChunk.entities[0]!.entity.rows.size == 1)
+    "unanchored regex should match a substring of the source string"
 
   -- Free names connect only within a chunk. The second candidate keeps its
   -- reference to the first candidate's exported binding for Resolution.settle.
@@ -144,6 +164,9 @@ def main : IO Unit := do
     sourceMatches := #[claim]
   }]
   let claimChunk ← onlyChunk claimInput
+  let claimExhaustive ← onlyChunk claimInput false
+  check (claimChunk.entities.map (·.entity) == claimExhaustive.entities.map (·.entity))
+    "indexed anonymous claim candidates differ from exhaustive matching"
   let claimCandidate := claimChunk.entities[0]!
   check (claimCandidate.entity.rows.size == 2) "claim selector should retain both top-level alignments"
   let narrowed := Selector.Resolution.narrow claimCandidate.entity
@@ -151,6 +174,24 @@ def main : IO Unit := do
   | #[.ambiguous places] =>
     check (places.size == 2) "ambiguous claim should expose both source places"
   | _ => throw (IO.userError "two matching claim sites should remain ambiguous")
+
+  -- A run hole is an unconstrained sibling run; its indexed path must retain
+  -- every complete alignment and the same claim target positions.
+  let runHole : SourceMatch := {
+    matchSource := "if (true) { before(); STMT_LIST; after(); }"
+    claimStatement := true
+    exact := true
+  }
+  let runHoleInput ← mkInput "main"
+    "if (true) { before(); middle(); after(); } if (true) { before(); after(); }" #[moduleSpec "run-hole" {
+      sourceMatches := #[runHole]
+    }]
+  let runHoleChunk ← onlyChunk runHoleInput
+  let runHoleExhaustive ← onlyChunk runHoleInput false
+  check (runHoleChunk.entities.map (·.entity) == runHoleExhaustive.entities.map (·.entity))
+    "indexed run-hole alignments differ from exhaustive matching"
+  check (runHoleChunk.entities[0]!.entity.rows.size == 2)
+    "indexed run-hole matching lost one complete anonymous claim site"
 
   -- A guarded entity stays at its stable index with no provisional rows until
   -- its named source-match anchor settles, then replays against that binding.
@@ -181,3 +222,14 @@ def main : IO Unit := do
   | .error (.invalid reason) =>
     check (reason.contains "anchors") "unsettled anchors should produce an explicit invalid result"
   | _ => throw (IO.userError "an unresolved named guard anchor must fail closed")
+
+  let auditInputs := #[
+    { splitInput with chunk := "split" },
+    { groupedInput with chunk := "grouped" },
+    { regexInput with chunk := "regex" },
+    { claimInput with chunk := "claim" },
+    { runHoleInput with chunk := "run-hole" },
+    { guardedInput with chunk := "guarded" },
+    { absentAnchorInput with chunk := "absent-anchor" }
+  ]
+  IO.ofExcept (assertIndexEquivalent auditInputs)
