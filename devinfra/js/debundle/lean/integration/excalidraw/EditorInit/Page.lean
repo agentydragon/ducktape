@@ -204,6 +204,19 @@ private def regexFlags (read : RegexRead) (s : PageState) : List Char → Reques
     | some result => (.done (.prim (.bool result)), s)
     | none => (.unknown "unsupported regular expression or input to RegExp.test", s)
 
+/-- Min/max over numeric arguments. ECMAScript breaks ties at zero by sign.
+A NaN result or a coercion requires behavior beyond the pinned numeric calls. -/
+private def mathExtremum (maximum : Bool) (args : List WVal) : Request :=
+  let bound := Float.ofBits (if maximum then 0xfff0000000000000 else 0x7ff0000000000000)
+  let result := args.foldlM (m := Option) (fun current arg => do
+    let .prim (.num x) := arg | none
+    guard (!x.isNaN)
+    let preferZero := x == 0 && current == 0 && ((x.toBits == 0) == maximum)
+    return if preferZero || (if maximum then current < x else x < current) then x else current) bound
+  match result with
+  | some n => .done (.prim (.num n))
+  | none => .unknown "Math.min/max requires numeric arguments without NaN"
+
 /-- Object.is compares primitive payloads using SameValue and preserves identity
 for objects handed to the host. Opaque host values require a separate identity witness. -/
 private def objectIs : WVal → WVal → Option Bool
@@ -318,6 +331,8 @@ def page (origin : String) (deployment : Deployment) : World where
     | .host "MessageChannel" (.host "MessageChannel") [] true =>
       let (request, channels) := Channels.create s.channels
       (request, {s with channels})
+    | .host "Math.max" _ args false => (mathExtremum true args, s)
+    | .host "Math.min" _ args false => (mathExtremum false args, s)
     | .host "intrinsic.Object.is" _ args false =>
       match objectIs (args.getD 0 (.prim .undef)) (args.getD 1 (.prim .undef)) with
       | some b => (.done (.prim (.bool b)), s)

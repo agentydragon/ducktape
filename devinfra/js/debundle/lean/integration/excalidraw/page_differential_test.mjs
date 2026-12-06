@@ -591,6 +591,18 @@ assert.deepEqual(listenerArguments.modeled.listenerArguments, [
   { listenerKind: "object", option: true },
 ]);
 
+const extrema = run(
+  "throttle-extrema",
+  `
+  if (Math.max(0, 60000) === 60000 && Math.min(1, -2, -1) === -2 &&
+      1 / Math.max(-0, 0) > 0 && 1 / Math.min(0, -0) < 0 &&
+      Math.max() === -1 / 0 && Math.min() === 1 / 0) {
+    window.addEventListener("numeric extrema", () => {});
+  }`
+);
+assertNormalObservations(extrema, ["numeric extrema"]);
+assert.equal(runModel("coercing-max", "Math.max({valueOf(){ return 1; }});").modeled.end, "unknown");
+
 const intrinsicEquality = run(
   "react-intrinsic-equality",
   `
