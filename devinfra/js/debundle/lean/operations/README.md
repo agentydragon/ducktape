@@ -834,6 +834,20 @@ message in parentheses. Rows without a resolved chunk (request files) carry
 only `module`, `publicName`, `binding`, `declaringUnits` and `readers`. All of
 this is diagnostics: it is computed after the refusal and never changes it.
 
+Every operation refusal also has a machine-readable `primaryCause`: `unclaimed`
+for a spec gap, `dependency-refused` when the declaring owner's move failed,
+`excluded-dependency` or `owned-dependency` for those standings, and `direct`
+when no dependency row explains the refusal. The schedule evidence is reported
+separately when a linked-schedule check also refused.
+
+When the linked schedule checker refuses, `scheduleFailure` retains its
+`obligation`, any named `movedUnits` and `crossedUnits` with source and
+candidate module positions (zero based), and the exact exchange refusal. A
+`regionWitness`, when the checker already identifies one, records the declaring
+unit and its region (`unit + 1`); moved-region-access refusals also include the
+accessing unit. These fields preserve the proof check's evidence and never
+change which operations are accepted.
+
 ### Static spec-gap report
 
 A moved owner may not read a binding that stays in its chunk. The resolver's

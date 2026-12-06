@@ -211,6 +211,7 @@ test("--keep-going leaves a refused owner in its chunk, as --exclude does", () =
   };
   assert.deepEqual(kept.verdict.batchRefusal.missingDependencies, [area], JSON.stringify(kept.verdict));
   assert.deepEqual(kept.verdict.refused[0].missingDependencies, [area]);
+  assert.equal(kept.verdict.refused[0].primaryCause, "excluded-dependency");
   assert.match(
     kept.verdict.refused[0].reason,
     /^main::text\/describe reads 1 binding\(s\) left in its chunk: `area` \(scaledArea\), unit 2, owned by geometry\/area, excluded \(checker: /
@@ -238,8 +239,23 @@ test("a back edge to a unit no owner claims is a spec gap", () => {
     return reorder(["geometry/size", "text/describe"])(p);
   });
   assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.refusal.primaryCause, "unclaimed");
   assert.deepEqual(dependencies(verdict.refusal), [["text/describe", "area", 2, "unclaimed", undefined]]);
   assert.match(verdict.refusal.reason, /`area`, unit 2, unclaimed/);
+});
+
+test("a back edge to an owner whose move was refused is a dependency refusal", () => {
+  const { status, verdict } = split(
+    "dependency-refused",
+    (p) => ({ ...p, module_imports: { "geometry/area": [] } }),
+    [],
+    ["--keep-going", "--renames=off"]
+  );
+  assert.equal(status, 2, JSON.stringify(verdict));
+  const refused = verdict.refused.find(({ request }) => request.owner === "text/describe");
+  assert.ok(refused, JSON.stringify(verdict.refused));
+  assert.equal(refused.missingDependencies[0].status, "refused");
+  assert.equal(refused.primaryCause, "dependency-refused");
 });
 
 test("an owner read from a later position in import order moves first", async () => {
