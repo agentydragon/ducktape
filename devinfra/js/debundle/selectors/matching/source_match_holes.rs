@@ -58,8 +58,8 @@
 //! keyword-prefix of it.
 
 pub const ANYTHING_HOLE_KEYWORD: &str = "ANYTHING";
-pub const EXPR_HOLE_KEYWORD: &str = "EXPR";
-pub const STMT_HOLE_KEYWORD: &str = "STMT";
+const EXPR_HOLE_KEYWORD: &str = "EXPR";
+const STMT_HOLE_KEYWORD: &str = "STMT";
 pub const STMT_LIST_HOLE_KEYWORD: &str = "STMT_LIST";
 pub const CASE_REST_HOLE_KEYWORD: &str = "CASE_REST";
 pub const DECLARATORS_HOLE_KEYWORD: &str = "DECLARATORS";

@@ -392,7 +392,7 @@ impl NodeBuiltinModuleExt for NodeBuiltinModule {
 /// replaces with built-in implementations.
 pub use spec_wire_proto::debundle::spec::BunModule;
 
-pub trait BunModuleExt: Sized {
+trait BunModuleExt: Sized {
     /// Recognize only the exact request spellings.
     fn from_static_specifier(specifier: &str) -> Option<Self>;
 }

@@ -30,7 +30,7 @@ pub const MAX_CANDIDATES_PER_SELECTOR: usize = 100;
 
 /// [`Outcome::Ambiguous`] lists at most this many candidates. The solver stops
 /// enumerating alternatives at the same bound.
-pub const MAX_LISTED_CANDIDATES: usize = 5;
+const MAX_LISTED_CANDIDATES: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SelectorOutcome<E = InvalidSelectorError> {
@@ -873,7 +873,7 @@ impl<E> Default for SelectorOutcomeReport<E> {
     }
 }
 
-pub type SelectorIdentity<'a> = (
+type SelectorIdentity<'a> = (
     &'a str,
     &'a Option<Placement>,
     &'a Option<String>,
