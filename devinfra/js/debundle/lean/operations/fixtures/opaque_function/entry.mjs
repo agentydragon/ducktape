@@ -5,8 +5,9 @@ var calls = 0;
 console.log(total({ a: 1, b: 0, c: 2 }), describe({ name: "early" }));
 function total(options) {
   var sum = 0;
-  for (var key in options) {
-    if (options[key]) sum += options[key] * scale;
+  const cursor = {};
+  for (cursor.key in options) {
+    if (options[cursor.key]) sum += options[cursor.key] * scale;
   }
   return sum;
 }

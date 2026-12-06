@@ -133,8 +133,18 @@ private theorem reachFrame_instanceOf {r R cells A} (away : Away r R A) (call : 
       (reachFrame_lift (P := fun _ => True) (toBoolean result) (fun _ _ => trivial)).bind fun b _ =>
         boolean b
 
-private theorem reachFrame_forInLevels {r R cells A} (away : Away r R A) (n : Nat) (a : Addr)
-    (address : A (.obj a)) : ReachFrame G r R cells A (fun _ => True) (forInLevels n a : M W _) := by
+private theorem reachFrame_startForInWatch {r R cells A} (away : Away r R A) (watch : Bool)
+    (a : Addr) (address : A (.obj a)) (o : Obj) :
+    ReachFrame G r R cells A (fun _ => True) (startForInWatch watch a o : M W Unit) := by
+  unfold startForInWatch
+  split
+  · apply reachFrame_modifyObj away a address
+    intro object node member
+    exact Or.inl (by simpa [Obj.nodes] using member)
+  · exact reachFrame_pure r R cells A _ trivial
+
+private theorem reachFrame_forInLevels {r R cells A} (away : Away r R A) (watch : Bool) (n : Nat) (a : Addr)
+    (address : A (.obj a)) : ReachFrame G r R cells A (fun _ => True) (forInLevels watch n a : M W _) := by
   induction n generalizing a with
   | zero => exact reachFrame_unknown r R cells A _ _
   | succ n ih =>
@@ -143,7 +153,9 @@ private theorem reachFrame_forInLevels {r R cells A} (away : Away r R A) (n : Na
     intro obj safe
     split
     · exact reachFrame_unknown r R cells A _ _
-    · cases parent : obj.proto with
+    · apply (reachFrame_startForInWatch away watch a address obj).bind
+      intro _ _
+      cases parent : obj.proto with
       | none =>
         simp only [M.pure_bind]
         exact reachFrame_pure r R cells A _ trivial
@@ -151,20 +163,20 @@ private theorem reachFrame_forInLevels {r R cells A} (away : Away r R A) (n : Na
         have aParent : A (.obj b) := safe _ (by simp [Obj.nodes, parent])
         exact (ih b aParent).bind fun _ _ => reachFrame_pure r R cells A _ trivial
 
-private theorem reachFrame_forInBaseLevels {r R cells A} (away : Away r R A) (base : Val)
+private theorem reachFrame_forInBaseLevels {r R cells A} (away : Away r R A) (watch : Bool) (base : Val)
     (safe : SafeVal A base) :
-    ReachFrame G r R cells A (fun _ => True) (forInBaseLevels base : M W _) := by
+    ReachFrame G r R cells A (fun _ => True) (forInBaseLevels watch base : M W _) := by
   cases base <;>
     first
     | exact reachFrame_pure r R cells A [] trivial
-    | exact reachFrame_forInLevels away 32 _ (safeVal_obj.1 safe)
+    | exact reachFrame_forInLevels away watch 32 _ (safeVal_obj.1 safe)
     | exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_forInKeys {r R cells A} (away : Away r R A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (base : Val) (safe : SafeVal A base) :
     ReachFrame G r R cells A (SafeVal A) (forInKeys base : M W Val) := by
   unfold forInKeys
-  apply (reachFrame_forInBaseLevels away base safe).bind
+  apply (reachFrame_forInBaseLevels away true base safe).bind
   intro levels _
   apply
     (reachFrame_alloc _ ?_ objects).bind fun addr address =>
@@ -174,27 +186,19 @@ private theorem reachFrame_forInKeys {r R cells A} (away : Away r R A)
   subst property
   simp at member
 
-private theorem reachFrame_checkForInWrite {r R cells A} (away : Away r R A) (base target key : Val)
-    (baseSafe : SafeVal A base) (targetSafe : SafeVal A target) :
-    ReachFrame G r R cells A (SafeVal A) (checkForInWrite base target key : M W Val) := by
-  cases base <;> try exact reachFrame_unknown r R cells A _ _
-  case obj source =>
-    cases target <;> try exact reachFrame_unknown r R cells A _ _
-    case obj destination =>
-      unfold checkForInWrite
-      apply (reachFrame_forInLevels away 32 source (safeVal_obj.1 baseSafe)).bind
-      intro levels _
-      split
-      · exact reachFrame_unknown r R cells A _ _
-      · apply (reachFrame_forInLevels away 32 destination (safeVal_obj.1 targetSafe)).bind
-        intro _ _
-        apply (reachFrame_toKey r R cells A key).bind
-        intro k _
-        apply (reachFrame_lookupProp away (safeVal_obj.1 targetSafe) k).bind
-        intro property _
-        split
-        · exact reachFrame_unknown r R cells A _ _
-        · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+private theorem reachFrame_checkForInKeys {r R cells A} (away : Away r R A) (base table : Val)
+    (baseSafe : SafeVal A base) (tableSafe : SafeVal A table) :
+    ReachFrame G r R cells A (SafeVal A) (checkForInKeys base table : M W Val) := by
+  unfold checkForInKeys
+  apply (reachFrame_requireObj "for-in key table" table tableSafe).bind
+  intro a address
+  apply (reachFrame_getObj away address).bind
+  intro obj _
+  apply (reachFrame_forInBaseLevels away false base baseSafe).bind
+  intro levels _
+  split
+  · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+  · exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_privateSlot {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (op : PrivateOp) (table receiver value setter : Val)
@@ -372,11 +376,12 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
       (reachFrame_requestImport r R cells A target).bind fun _ _ =>
         reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
   | forInKeys => exact reachFrame_forInKeys away objects _ (safe_arg safe 0)
-  | checkForInWrite =>
-    exact reachFrame_checkForInWrite away _ _ _ (safe_arg safe 0) (safe_arg safe 1)
+  | checkForInKeys =>
+    exact reachFrame_checkForInKeys away _ _ (safe_arg safe 0) (safe_arg safe 1)
   | log => exact reachFrame_prim_log call args
   | create => exact reachFrame_create call args (safe_arg safe 0) objects
   | getPrototypeOf => exact reachFrame_prim_getPrototypeOf away call args safe
+  | getOwnPropertyDescriptor => exact reachFrame_getOwnPropertyDescriptor away objects root _ _ (safe_arg safe 0)
   | setPrototypeOf => exact reachFrame_prim_setPrototypeOf away call args safe
   | defineProperty => exact reachFrame_prim_defineProperty away call hf.getter root args safe
 

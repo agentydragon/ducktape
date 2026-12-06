@@ -300,7 +300,7 @@ theorem writeObj_keeps (a : Addr) (f : Obj → Obj) {base s : State W} (hb : Ext
   unfold writeObj
   split
   · trivial
-  · exact modifyObj_keeps a f hb ha
+  · exact modifyObj_keeps a (Obj.withWrite f) hb ha
 
 theorem setCell_keeps (a : Addr) (v : Val) {base s : State W} (hb : Extends base s)
     (ha : base.cellAt a = none) : (setCell a v s).Keeps base := by

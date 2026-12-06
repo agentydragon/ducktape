@@ -266,6 +266,7 @@ def wval (j : Json) : Except String WVal :=
 def primName : String → Except String Prim
   | "log" => pure .log
   | "defineProperty" => pure .defineProperty
+  | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
   | "create" => pure .create
   | "getPrototypeOf" => pure .getPrototypeOf
   | "setPrototypeOf" => pure .setPrototypeOf

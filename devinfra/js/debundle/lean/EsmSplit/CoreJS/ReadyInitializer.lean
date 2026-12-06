@@ -388,7 +388,7 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
     refine ⟨by unfold writeObj; split <;> trivial, fun s' hs' => ?_⟩
     replace hs' := (writeObj_ok hs').2
     refine ⟨?_, ?_, fun b hb => ?_⟩
-    · refine ⟨_, modifyObj_self ho hs', frozen, array, fun q hq => ?_⟩
+    · refine ⟨_, modifyObj_self ho hs', by simpa using frozen, by simpa using array, fun q hq => ?_⟩
       rcases mem_setOwn (by simpa [defineOwnProps] using hq) with hq | hq
       · exact conf q hq
       · rw [hq]; exact Or.inl pconf

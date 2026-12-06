@@ -201,18 +201,20 @@ private theorem findProp_eq_findOnPrototype (s : State W) (n : Nat) (a : Addr) (
       cases h : o.props.lookup key <;> simp only [findProp, findOnPrototype, ho, h]
       cases o.proto <;> simp [ih]
 
+private theorem ownProperty_nodes {o : Obj} {key p node}
+    (found : o.props.lookup key = some p) (edge : node ∈ p.nodes) : node ∈ o.nodes := by
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_right
+  exact List.mem_flatMap.mpr ⟨(key, p), lookup_mem found, edge⟩
+
 private theorem PrototypePath.propertySafe {cells A} {s : State W} (hs : Access cells A s)
     {key p a path} (hp : PrototypePath s (fun _ o => o.props.lookup key) p a path)
     (ha : A (.obj a)) : ∀ node ∈ p.nodes, A node := by
   induction hp with
   | own ho hk =>
     intro node hn
-    apply hs.closed _ _ ha
-    apply Edge.obj ho
-    apply List.mem_append_left
-    apply List.mem_append_left
-    apply List.mem_append_right
-    exact List.mem_flatMap.mpr ⟨(key, p), lookup_mem hk, hn⟩
+    exact hs.closed _ _ ha (.obj ho (ownProperty_nodes hk hn))
   | inherited ho _ hproto _ ih => exact ih (hs.prototype ha ho hproto)
 
 private theorem findOnPrototype_same {cells A} {s t : State W} (hs : Access cells A s)
@@ -607,12 +609,7 @@ theorem reachFrame_defineOwn {r R cells A} (away : Away r R A) {a : Addr} (ha : 
   · exact reachFrame_unknown r R cells A _ _
   · have ownSafe : ∀ p, p ∈ current.props.lookup key → ∀ node ∈ p.nodes, A node := by
       intro p hp node edge
-      have member := lookup_mem (show current.props.lookup key = some p from hp)
-      exact
-        currentSafe node
-          (List.mem_append_left _
-            (List.mem_append_left _
-              (List.mem_append_right _ (List.mem_flatMap.mpr ⟨(key, p), member, edge⟩))))
+      exact currentSafe node (ownProperty_nodes (show current.props.lookup key = some p from hp) edge)
     apply (reachFrame_applyDesc (current.props.lookup key) d safe ownSafe).bind
     intro result guard
     cases result with
@@ -1065,6 +1062,73 @@ theorem reachFrame_prim_getPrototypeOf {r R cells A} (away : Away r R A) (call :
     | none => exact reachFrame_pure r R cells A Val.null (fun _ hn => by cases hn)
     | some p =>
       exact reachFrame_pure r R cells A (Val.obj p) (safeVal_obj.2 (ho _ (by simp [Obj.nodes, h])))
+
+private theorem descriptorObject_safe {A : HeapNode → Prop} (root : A (.obj objectProto))
+    (p : Property) (safe : ∀ n ∈ p.nodes, A n) (shown : Val) (shownSafe : SafeVal A shown) :
+    ∀ n ∈ (p.descriptorObject shown).nodes, A n := by
+  intro n edge
+  cases p <;>
+    simp [Property.descriptorObject, Property.enumerable, Property.configurable, Obj.nodes, Property.nodes,
+      Val.nodes] at edge
+  case data =>
+    rcases edge with rfl | edge
+    · exact root
+    · exact safe n edge
+  case accessor =>
+    rcases edge with rfl | getter | setter
+    · exact root
+    · exact safe n (List.mem_append_left _ getter)
+    · exact safe n (List.mem_append_right _ setter)
+  case named =>
+    rcases edge with rfl | edge
+    · exact root
+    · exact shownSafe n edge
+
+private theorem reachFrame_fromPropertyDescriptor {r R cells A}
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (root : A (.obj objectProto))
+    (found : Option Property) (safe : ∀ p ∈ found, ∀ n ∈ p.nodes, A n) :
+    ReachFrame G r R cells A (SafeVal A) (fromPropertyDescriptor found : M W Val) := by
+  cases found with
+  | none => exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+  | some p =>
+    have name : ReachFrame G r R cells A (SafeVal A) (p.descriptorDisplay : M W Val) := by
+      cases p <;> first
+      | exact reachFrame_displayName _
+      | exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+    unfold fromPropertyDescriptor
+    apply name.bind
+    intro shown shownSafe
+    exact (reachFrame_alloc _ (descriptorObject_safe root p (safe p rfl) shown shownSafe) objects).bind
+      fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+
+/-- A fresh descriptor exposes only edges already reachable from the receiver. -/
+theorem reachFrame_getOwnPropertyDescriptor {r R cells A} (away : Away r R A)
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (root : A (.obj objectProto))
+    (receiver key : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (getOwnPropertyDescriptor receiver key : M W Val) := by
+  cases receiver <;> simp only [getOwnPropertyDescriptor] <;>
+    first
+    | exact reachFrame_throwErr r R cells A _ _ _
+    | exact reachFrame_unknown r R cells A _ _
+    | apply (reachFrame_toKey r R cells A key).bind
+  all_goals intro k _
+  case obj a =>
+    apply (reachFrame_getObj away (safeVal_obj.1 safe)).bind
+    intro o h
+    apply reachFrame_fromPropertyDescriptor objects root
+    intro p found n edge
+    exact h n (ownProperty_nodes (show o.props.lookup k = some p from found) edge)
+  case str s =>
+    split
+    · rename_i value found
+      apply (reachFrame_lift value (fun v hv => stringOwn_safe (hv ▸ found))).bind
+      intro v hv
+      apply reachFrame_fromPropertyDescriptor objects root
+      intro p found n edge
+      cases found
+      exact hv n edge
+    · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+  all_goals exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
 
 private theorem reachFrame_prototypeArg {r R cells A} (v : Val) (safe : SafeVal A v) :
     ReachFrame G r R cells A (fun parent => ∀ a ∈ parent, A (.obj a))

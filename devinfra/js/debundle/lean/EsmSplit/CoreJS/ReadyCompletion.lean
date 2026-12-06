@@ -304,15 +304,14 @@ theorem defineOwn_total {a : Addr} {k : PropertyKey} {d : Desc} {s : State W} {o
     (ho : s.objAt a = some o) (frozen : o.frozen = false) (array : o.array = false)
     (hr : a.region ≠ 0) (hs : Sized s) {p : Property} (hp : applyDesc (o.props.lookup k) d = .ok (some p)) :
     ∃ t, defineOwn a k d s = .ok () t ∧ Sized t ∧ t.cells = s.cells ∧
-      (∀ b, b ≠ a → t.objAt b = s.objAt b) ∧ t.objAt a = some { o with props := setOwn o.props k p } := by
+      (∀ b, b ≠ a → t.objAt b = s.objAt b) ∧ t.objAt a = some (o.withWrite fun o => { o with props := setOwn o.props k p }) := by
   have index : ownIndexWrite o k = some none := by simp [ownIndexWrite, array]
   have getObj_eq : (getObj a : M W Obj) s = .ok o s := by simp [getObj, ho]
   obtain ⟨_, t, hm, ht, _⟩ := total_modifyObj (W := W) a
-    (fun o' => { o' with props := defineOwnProps none o' k p }) s hs
+    (Obj.withWrite fun o' => { o' with props := defineOwnProps none o' k p }) s hs
   have run : (defineOwn a k d : M W Unit) s =
-      modifyObj a (fun o' => { o' with props := defineOwnProps none o' k p }) s := by
-    simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, pure,
-      writeObj_of_region hr] <;> rfl
+      modifyObj a (Obj.withWrite fun o' => { o' with props := defineOwnProps none o' k p }) s := by
+    simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, pure, writeObj_of_region hr] <;> rfl
   refine ⟨t, run.trans hm, ht, by cases hm; rfl, fun b hb => by cases hm; exact objAt_modify s a _ b hb, ?_⟩
   rw [modifyObj_self ho hm]
   rfl
@@ -522,10 +521,10 @@ theorem createData_fresh {a : Addr} {name : String} {names : List String} {v : V
   obtain ⟨t, run, ht, cells, others, hobj⟩ :=
     defineOwn_total (d := dataDesc v) (p := .data v true true true) ho frozen array region hs
       (by rw [absent]; rfl)
-  refine ⟨t, run, ht, cells, others, _, hobj, frozen, array, region, fun x hx => ?_⟩
+  refine ⟨t, run, ht, cells, others, _, hobj, by simpa using frozen, by simpa using array, region, fun x hx => ?_⟩
   have ne : PropertyKey.str x ≠ .str name := by
     intro eq; cases eq; exact distinct hx
-  simp only [lookup_setOwn_ne ne]
+  simp only [Obj.withWrite_props, lookup_setOwn_ne ne]
   exact fresh x (List.mem_cons_of_mem _ hx)
 
 /-- The class under construction. -/
@@ -548,7 +547,7 @@ theorem total_classDefine {proto c : Addr} {F : List String} (static : Bool) (na
   have define : ∀ {a K}, PlainOpen s a K → (∀ k' ∈ K, PropertyKey.str name ≠ .str k') →
       ∃ t, defineOwn a (.str name) d s = .ok () t ∧ Sized t ∧ t.cells = s.cells ∧
         (∀ b, b ≠ a → t.objAt b = s.objAt b) ∧ PlainOpen t a K ∧
-        ∃ o, s.objAt a = some o ∧ ∃ p, t.objAt a = some { o with props := setOwn o.props (.str name) p } := by
+        ∃ o, s.objAt a = some o ∧ ∃ p, t.objAt a = some (o.withWrite fun o => { o with props := setOwn o.props (.str name) p }) := by
     intro a K ⟨o, ho, frozen, array, region, props⟩ away
     have cur : ∀ p, o.props.lookup (.str name) = some p → p.configurable = true ∧ p.plain = true := by
       intro p hp
@@ -558,8 +557,8 @@ theorem total_classDefine {proto c : Addr} {F : List String} (static : Bool) (na
       · exact (away k' hk' eq).elim
     obtain ⟨p, hp, pconf, pplain⟩ := applyDesc_ok cur hd hplain
     obtain ⟨t, run, ht, cells, others, hobj⟩ := defineOwn_total ho frozen array region hs hp
-    refine ⟨t, run, ht, cells, others, ⟨_, hobj, frozen, array, region, fun q hq => ?_⟩, o, ho, p, hobj⟩
-    rcases mem_setOwn hq with hq | hq
+    refine ⟨t, run, ht, cells, others, ⟨_, hobj, by simpa using frozen, by simpa using array, region, fun q hq => ?_⟩, o, ho, p, hobj⟩
+    rcases mem_setOwn (by simpa using hq) with hq | hq
     · exact props q hq
     · rw [hq]; exact ⟨Or.inl pconf, pplain⟩
   cases static with
@@ -578,10 +577,10 @@ theorem total_classDefine {proto c : Addr} {F : List String} (static : Bool) (na
     obtain ⟨o', ho', frozen, array, region, fresh⟩ := freshC
     rw [ho] at ho'
     cases ho'
-    refine ⟨_, hobj, frozen, array, region, fun x hx => ?_⟩
+    refine ⟨_, hobj, by simpa using frozen, by simpa using array, region, fun x hx => ?_⟩
     have ne : PropertyKey.str x ≠ .str name := by
       intro eq; cases eq; exact hF rfl hx
-    simp only [lookup_setOwn_ne ne]
+    simp only [Obj.withWrite_props, lookup_setOwn_ne ne]
     exact fresh x hx
 
 theorem total_makeClassMethod {proto c : Addr} {F : List String} (env : Env) (home : Addr)
@@ -865,8 +864,8 @@ theorem createData_plainOpen {a : Addr} {name : String} {v : Val} {s : State W}
   obtain ⟨p, hp, pconf, pplain⟩ :=
     applyDesc_ok cur (d := dataDesc v) rfl (by simp [Desc.plain, hv])
   obtain ⟨t, run, ht, cells, _, hobj⟩ := defineOwn_total ho frozen array region hs hp
-  refine ⟨t, run, ht, cells, _, hobj, frozen, array, region, fun q hq => ?_⟩
-  rcases mem_setOwn hq with hq | hq
+  refine ⟨t, run, ht, cells, _, hobj, by simpa using frozen, by simpa using array, region, fun q hq => ?_⟩
+  rcases mem_setOwn (by simpa using hq) with hq | hq
   · exact props q hq
   · rw [hq]; exact ⟨Or.inl pconf, pplain⟩
 
