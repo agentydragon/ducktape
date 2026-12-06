@@ -1212,6 +1212,19 @@ def arrayIsArray : Val → M W Val
   | .host name => unknown s!"cannot determine the array brand of host value {name}"
   | _ => pure (.bool false)
 
+/-- Dispatch collection methods and functions answered by a primitive world step. -/
+def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
+  if name == "Set.prototype.add" then setAdd this (args.headD .undef)
+  else if name == "Set.prototype.has" then setHas this (args.headD .undef)
+  else if name == "get Set.prototype.size" then setSize this
+  else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
+  else
+    match worldArgs name this args with
+    | none => unknown s!"host function {name} is called"
+    | some (this, args) => fun s =>
+      let (result, state) := W.step name this args s.world.state
+      fromWorld { s with world := { s.world with state } } result
+
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
 def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
@@ -1222,16 +1235,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == "intrinsic.Array" then constructArray args
   else if name == "intrinsic.Array.isArray" then arrayIsArray (args.headD .undef)
   else if name == "intrinsic.RegExp" then constructRegExp args
-  else if name == "Set.prototype.add" then setAdd this (args.headD .undef)
-  else if name == "Set.prototype.has" then setHas this (args.headD .undef)
-  else if name == "get Set.prototype.size" then setSize this
-  else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
-  else
-    match worldArgs name this args with
-    | none => unknown s!"host function {name} is called"
-    | some (this, args) => fun s =>
-      let (result, state) := W.step name this args s.world.state
-      fromWorld { s with world := { s.world with state } } result
+  else hostCallRemaining name this args
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/

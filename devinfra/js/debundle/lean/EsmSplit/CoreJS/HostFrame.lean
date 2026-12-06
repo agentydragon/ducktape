@@ -226,6 +226,7 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     | cons a rest => exact safe a (by simp)
   split
   · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
+  unfold hostCallRemaining
   split
   · exact reachFrame_setAdd away this _ safeThis
   split
