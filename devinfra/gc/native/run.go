@@ -278,5 +278,8 @@ func runCleanup(
 			report.progress(ctx.Err() != nil)
 		}
 	}
+	if report.sizes {
+		report.measureSizes(ctx)
+	}
 	return cleanupErr
 }

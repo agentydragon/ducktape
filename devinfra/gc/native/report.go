@@ -44,6 +44,7 @@ type baseReport struct {
 	prune               bool
 	live                *terminalProgress
 	rows                map[itemKind]reportRow
+	sizeQueue           []string
 	checkingPRs         int
 	cacheActivity       string
 	cacheLockSkips      int
@@ -175,8 +176,8 @@ func (r *baseReport) inspected(ctx context.Context, finding baseFinding) {
 	if r.showAll {
 		fmt.Fprintf(r.out, "%s %q: %s\n", finding.verdict, finding.location.path, finding.reason)
 	}
-	if r.sizes && finding.verdict == candidate {
-		r.printSize(ctx, finding.location.path)
+	if r.sizes && finding.verdict == candidate && ctx.Err() == nil {
+		r.sizeQueue = append(r.sizeQueue, finding.location.path)
 	}
 }
 
@@ -187,6 +188,26 @@ func (r *baseReport) printSize(ctx context.Context, path string) {
 		fmt.Fprintf(r.out, "%s allocated in %q\n", humanize.IBytes(n), path)
 	} else {
 		r.warn(fmt.Sprintf("Size unavailable for %q", path))
+	}
+}
+
+func (r *baseReport) measureSizes(ctx context.Context) {
+	paths := r.sizeQueue
+	r.sizeQueue = nil
+	if len(paths) == 0 || ctx.Err() != nil {
+		return
+	}
+	// The scan panel and stdout can share a terminal. Finish rendering before
+	// streaming size results so both the status and the results stay in scrollback.
+	r.stopProgress()
+	if output := r.progressTerminal(); output != nil {
+		fmt.Fprintf(output, "Measuring sizes (%d eligible)…\n", len(paths))
+	}
+	for _, path := range paths {
+		if ctx.Err() != nil {
+			return
+		}
+		r.printSize(ctx, path)
 	}
 }
 
@@ -259,8 +280,8 @@ func (r *baseReport) cacheInspected(ctx context.Context, item repoCacheFinding) 
 	if r.showAll {
 		fmt.Fprintf(r.out, "Repo cache %s %q: %s\n", item.verdict, item.path, item.reason)
 	}
-	if r.sizes && item.verdict == candidate {
-		r.printSize(ctx, item.path)
+	if r.sizes && item.verdict == candidate && ctx.Err() == nil {
+		r.sizeQueue = append(r.sizeQueue, item.path)
 	}
 }
 

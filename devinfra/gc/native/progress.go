@@ -230,8 +230,11 @@ func (r *baseReport) progress(stopping bool) {
 
 	// Start on the first progress tick so quick commands skip the live panel.
 	// Detailed output streams directly to stdout and stays in scrollback.
-	output, ok := r.progressOut.(*os.File)
-	if r.showAll || r.sizes || !ok || os.Getenv("TERM") == "dumb" || !term.IsTerminal(int(output.Fd())) {
+	if r.showAll {
+		return
+	}
+	output := r.progressTerminal()
+	if output == nil {
 		return
 	}
 	width, _, _ := term.GetSize(int(output.Fd()))
@@ -246,11 +249,18 @@ func (r *baseReport) progress(stopping bool) {
 	}()
 }
 
+func (r *baseReport) progressTerminal() *os.File {
+	if output, ok := r.progressOut.(*os.File); ok && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(output.Fd())) {
+		return output
+	}
+	return nil
+}
+
 func (r *baseReport) stopProgress() {
 	if r.live == nil {
 		return
 	}
-	// Let Bubble Tea erase its live view before finish prints the summary.
+	// Let Bubble Tea erase its live view before ordinary terminal output resumes.
 	close(r.live.frames)
 	if err := <-r.live.done; err != nil {
 		r.log.Warn("terminal progress", "error", err)
