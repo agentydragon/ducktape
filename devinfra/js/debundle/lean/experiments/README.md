@@ -20,7 +20,7 @@ eager read and the translation validator's verdict, and runs the unsafe output i
 
 ## 4. How much does Lean's own automation write?
 
-`Experiments/Automation.lean` (deleted; recorded here), the lemmas that took the most iterations by hand:
+`Semantics.lean` needed fiddly list/commutation facts to prove its swaps commute; `Experiments/Automation.lean` (deleted; recorded here) tracked the ones that took the most iterations by hand, each compiling with the noted scaffolding:
 
 | Lemma                                         | `grind` unaided | with a little scaffolding                                                    |
 | --------------------------------------------- | --------------- | ---------------------------------------------------------------------------- |
@@ -33,7 +33,7 @@ Tactics finish leaf goals. The ideas (the frame fact, "slide the maximum to the 
 
 ## 5. How far does the check scale?
 
-Times and conditions: [`TIMINGS.md`](TIMINGS.md). Raw output: [`records/`](records).
+Raw output: [`records/`](records). The currently supported checker contract is [Request a CoreJS guarantee](../x/ordered_plan/README.md#request-a-corejs-guarantee).
 
 ### Reproduce the timing workload
 
