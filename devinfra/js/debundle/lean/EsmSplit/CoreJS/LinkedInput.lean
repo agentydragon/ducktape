@@ -303,18 +303,6 @@ private def constCallInitializer : ESTree.Stmt → Bool
     | _ => false
   | _ => false
 
-/-- Evaluating this class creates its constructor and fixed-key methods.
-The location-dependent statements in the methods run only when called. -/
-private def simpleClassDefinition (absent : List String) (stmt : ESTree.Stmt) : Bool := Id.run do
-  let classDecl := match stmt with
-    | .declaration (.class_ c) => some c
-    | .declaration (.variable { declarations := #[{ id := .identifier _, init := some (.class_ c), .. }], .. }) => some c
-    | _ => none
-  let some c := classDecl | return false
-  return !c.superClass.any (fun e => ModuleLocation.dependent absent (.expr e)) && c.body.all fun
-    | .method { key := .identifier _, .. } | .method { key := .literal _, .. } => true
-    | _ => false
-
 /-- `declaring` is as for `FromESTree.linkedUnit`. -/
 private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
     (declaring : Std.HashMap Name Nat) (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
@@ -368,10 +356,12 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
           return concrete
         located := none
     if pinned && located.isNone && ModuleLocation.dependent absent (.stmt j) then
-      if simpleClassDefinition absent j && !ModuleLocation.unresolved absent path (.stmt j) (stopAtUnresolvedLiterals := true) then
-        -- Pinning still keeps the class at this path. Only its methods use the location.
+      if !ModuleLocation.dependent absent (.stmt j) (includeFunctionBodies := false) &&
+          !ModuleLocation.unresolved absent path (.stmt j) (stopAtUnresolvedLiterals := true) then
+        -- The closure retains its defining path. Concrete evaluation still runs any callback
+        -- invoked by the initializer and stops if it reaches an unresolved request.
         let concrete := do
-          checkOperationsDeclarationContext (.stmt j) "class declaration" (some path) absent
+          checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type (some path) absent
           lowerConcrete' (some path)
         if let .ok lowered := concrete then return lowered
       -- The world runs top-level reads of the module's location in a retained unit.

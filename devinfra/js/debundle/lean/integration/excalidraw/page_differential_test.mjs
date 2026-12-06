@@ -313,6 +313,15 @@ const editorClass = `
     "," + editor.value + "," + typeof editor.paste, () => {});
 `;
 assertNormalObservations(run("deferred-bare-import", editorClass), ["XI,1,true,42,function"]);
+const componentFactory = `
+  function wrap(name, component) { component.displayName = name; return component; }
+  const Dialog = wrap("TTDDialogBase", () => import("@excalidraw/mermaid-to-excalidraw"));
+  window.addEventListener(Dialog.displayName + "," + typeof Dialog, () => {});
+`;
+assertNormalObservations(run("pinned-component-import", componentFactory), ["TTDDialogBase,function"]);
+const invokedComponent = runModel("pinned-component-called", componentFactory + "Dialog();").modeled;
+assert.equal(invokedComponent.end, "unknown");
+assert.match(invokedComponent.reason, /unresolved dynamic import/);
 const reachedImport = runModel("called-bare-import", editorClass + "editor.importPlugin();").modeled;
 assert.equal(reachedImport.end, "unknown", JSON.stringify(reachedImport));
 assert.match(reachedImport.reason, /unresolved dynamic import @excalidraw\/mermaid-to-excalidraw from/);

@@ -89,12 +89,14 @@ def locationFree (absent : List String) (e : ESTree.Expr) : Bool :=
 `new URL("<origin-relative URL>", import.meta.url)` does not count: it is the same from every module of the
 deployment (`ModuleInput.baseIndependentUrl`), and neither does a read `import.meta.<key>` for a key in `absent`
 (`FromESTree`'s `Lowering.absent`). -/
-partial def dependent (absent : List String) (n : ESTree.Node) : Bool :=
+partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionBodies := true) : Bool :=
+  let below := fun c => dependent absent c includeFunctionBodies
   match n with
+  | .expr (.function_ _) | .expr (.arrow _) | .stmt (.declaration (.function_ _)) =>
+    includeFunctionBodies && n.children.any below
   | .expr (.importCall ..) => true
-  | .expr e =>
-    !locationFree absent e && (importMeta e || n.children.any (dependent absent))
-  | _ => n.children.any (dependent absent)
+  | .expr e => !locationFree absent e && (importMeta e || n.children.any below)
+  | _ => n.children.any below
 
 /-- Whether a unit that stays at `importer` uses `import()` or `import.meta` in a way concrete lowering does not
 resolve there. It resolves each `import("<relative path>")` without options to the module path it requests, and
