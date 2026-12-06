@@ -610,10 +610,11 @@ a gap against the selected lifetime direction.
 ### Decision: Session and inbox lifetimes after environment deletion
 
 The operator asked to resolve Dispatcher Session-record lifetime and Notification inbox lifetime
-together. The Notification worker [resolves the Session by ID
-and checks the Identity it records against the inbox owner](../notification_service/internal/worker/worker.go),
-and a missing or unplaced destination only postpones delivery. [Retiring an inbox and cancelling its
-subscriptions](../notification_service/internal/inbox/inboxes.go) stays an explicit `RetireInbox` call
+together. The pre-cutover Notification worker resolved the Session by ID
+and checked the Identity it recorded against the inbox owner
+(`notification_service/internal/worker/worker.go`),
+and a missing or unplaced destination only postponed delivery. Retiring an inbox and cancelling its
+subscriptions (`notification_service/internal/inbox/inboxes.go`) stayed an explicit `RetireInbox` call
 that the worker never makes, so a disappearing environment cannot retire an inbox.
 
 The selected policy is an independent Session lifetime: deleting a native Session's required

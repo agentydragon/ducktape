@@ -329,7 +329,28 @@ private theorem reachFrame_constructPrimitiveMap {r R cells A} (away : Away r R 
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
-/-- A modeled host construct preserves the intrinsic prototype and any Set contents. -/
+private theorem reachFrame_constructEmptyWeakMap {r R cells A} (away : Away r R A)
+    (root : A (.obj (collectionProto .weakMap))) (iteratorRoot : A (.obj arrayIteratorProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    (iterable : Val) (safe : SafeVal A iterable) :
+    ReachFrame G r R cells A (SafeVal A) (constructEmptyWeakMap iterable : M W Val) := by
+  unfold constructEmptyWeakMap
+  refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => ?_
+  · unfold checkEmptyWeakMapInput
+    split
+    · exact reachFrame_pure r R cells A _ trivial
+    · apply (reachFrame_getObj away root).bind
+      intro prototype _
+      split
+      · exact (reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe).bind fun _ _ =>
+          reachFrame_pure r R cells A _ trivial
+      · exact reachFrame_unknown r R cells A _ _
+  · refine (allocate _ (by simpa [collectionObject, Obj.nodes] using root)).bind ?_
+    intro address found
+    exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
+
+/-- A modeled host construct preserves reachability through its prototype and stored contents. -/
 theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
     (collectionRoot : ∀ k, A (.obj (collectionProto k))) (iteratorRoot : A (.obj arrayIteratorProto))
     (arrayRoot : A (.obj arrayProto))
@@ -359,6 +380,10 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
     · exact hother
   · split
     · exact reachFrame_constructPrimitiveMap away (collectionRoot .map) iteratorRoot allocate _
+        (safeArgs _ (by simp))
+    · exact hother
+  · split
+    · exact reachFrame_constructEmptyWeakMap away (collectionRoot .weakMap) iteratorRoot allocate _
         (safeArgs _ (by simp))
     · exact hother
   · exact hother
