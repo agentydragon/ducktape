@@ -1549,20 +1549,32 @@ def applyDesc (current : Option Property) (d : Desc) : Except Abort (Option Prop
           pure
               (if cur.configurable then some (.accessor (d.get.getD .undef) (d.set.getD .undef) e c)
               else none)
-        else if !cur.configurable && !w && (d.writable == some true || (← differs d.value v)) then
-          pure none
         else
-          pure (some (.data (d.value.getD v) (d.writable.getD w) e c))
+          let changed := some (.data (d.value.getD v) (d.writable.getD w) e c)
+          if cur.configurable || w then
+            pure changed
+          else if d.writable == some true then
+            pure none
+          else if ← differs d.value v then
+            pure none
+          else
+            pure changed
       | .accessor g st _ _ =>
         if isData then
           pure
               (if cur.configurable then
                 some (.data (d.value.getD .undef) (d.writable.getD false) e c)
               else none)
-        else if !cur.configurable && ((← differs d.get g) || (← differs d.set st)) then
-          pure none
         else
-          pure (some (.accessor (d.get.getD g) (d.set.getD st) e c))
+          let changed := some (.accessor (d.get.getD g) (d.set.getD st) e c)
+          if cur.configurable then
+            pure changed
+          else if ← differs d.get g then
+            pure none
+          else if ← differs d.set st then
+            pure none
+          else
+            pure changed
       | .named key w _ _ =>
         if isAccessor then
           pure
@@ -1611,11 +1623,10 @@ def defineOwnProps (growth : Option Nat) (o : Obj) (k : PropertyKey) (p : Proper
   | some len => setOwn props (.str "length") (.data (.num (Float.ofNat len)) true false false)
   | none => props
 
-/-- Non-array definitions never update a length property. An array's existing
-length descriptor may be made non-writable without changing its value. -/
+/-- Only an array-index write can grow the length. Ordinary named and symbol
+properties use the same descriptor rules as other objects. -/
 def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
-  if o.array && !o.frozen && k == .str "length" then some none
-  else if o.array && !o.frozen && k.string?.isSome then arrayIndexWrite o k
+  if o.array && !o.frozen && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
   else some none
 
 /-- `DefinePropertyOrThrow` on the object at `a`. -/
@@ -1707,10 +1718,10 @@ def observeHostIn (name key : String) : M W Val := fun s =>
   else
     unknown s!"unclassified host in {key} in {name}" s
 
-/-- Receivers whose property lookup can be answered by a host observation.
-The portable Object contract exposes only the saved method reference. -/
+/-- Properties whose observation returns a host value directly. Reads of
+modeled intrinsic prototypes validate the handle and return a heap object. -/
 def observedHostProperty (owner key : String) : Bool :=
-  owner == "window" || owner.startsWith "window." || owner == "intrinsic.Array" ||
+  owner == "window" || owner.startsWith "window." || (owner == "intrinsic.Array" && key != "prototype") ||
     (owner == "intrinsic.Object" && key == "defineProperty") ||
     (owner == "intrinsic.Symbol" && (key == "for" || key == "keyFor"))
 
@@ -1744,7 +1755,13 @@ def hostMember (name k : String) : M W Val :=
       else
         match intrinsicConstant? name k with
         | some value => pure value.val
-        | none => readHostRef (.property name k)
+        | none =>
+          if name == "intrinsic.Array" && k == "prototype" then do
+            if (← readHostRef (.property "intrinsic.Array" "prototype")) == .host "intrinsic.Array.prototype" then
+              pure (.obj arrayProto)
+            else
+              unknown "ambient Array.prototype has an unsupported identity"
+          else readHostRef (.property name k)
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
 can re-enter the evaluator; its result flows out with that effect intact. -/

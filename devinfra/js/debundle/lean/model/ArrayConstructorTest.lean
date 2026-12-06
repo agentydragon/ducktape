@@ -4,6 +4,13 @@ open CoreJS
 
 private def ctor : Val := .host "intrinsic.Array"
 
+private def prototypeWorld (identity : String) : World :=
+  { World.probe with
+    hostRef := fun
+      | .binding "Array", state => some (.identity "intrinsic.Array", state)
+      | .property "intrinsic.Array" "prototype", state => some (.identity identity, state)
+      | _, _ => none }
+
 private def ownData (o : Obj) (key : String) (value : Val) : Bool :=
   match o.props.lookup (.str key) with
   | some (.data v true true true) => v == value
@@ -57,11 +64,59 @@ private def scenario : M World.probe (List Bool) := do
       ← rangeError (callFn 30 ctor .undef [.num (-1)]),
       ← rangeError (construct 30 ctor [.num 4294967296])]
 
-def main : IO Unit := do
-  let s := { initialState World.probe 1 [] with region := 1 }
-  match scenario s with
+private def observedPrototypeScenario : M (prototypeWorld "intrinsic.Array.prototype") (List Bool) := do
+  let call := callFn 30
+  let eval := evalExpr 30 ⟨[], .undef, none⟩
+  let prototype := Expr.get (.prim (.globalRef "Array") []) (.str "prototype")
+  let proto ← eval prototype
+  let .obj a := proto | throwErr .type "Array.prototype is not a modeled object"
+  let xs ← eval (.arr [.num 5, .num 6])
+  let actual ← prim call .getPrototypeOf [xs]
+  let brand := (← getObj a).array
+  let method ← getProp call proto (.str "at")
+  let inherited ← getProp call xs (.str "at")
+  let replacement ← eval <|
+    .func (.mk (.fixed "replacement") .normal false ["index"]
+      [.ret (.binary .add (.get .this (.var "index")) (.num 100))])
+  setProp call proto (.str "at") replacement
+  let reread ← eval prototype
+  let current ← getProp call reread (.str "at")
+  let currentInherited ← getProp call xs (.str "at")
+  let result ← call currentInherited xs [.num 0]
+  let methodDescriptor := (← getObj a).props.lookup (.str "at")
+  setProp call proto (.str "4294967295") (.num 1)
+  let named ← getProp call proto (.str "4294967295")
+  let protoLength ← getProp call proto (.str "length")
+  let xsLength ← getProp call xs (.str "length")
+  discard (deleteProp proto (.str "at"))
+  let deleted ← getProp call xs (.str "at")
+  pure [proto == actual, brand, method == .host "Array.prototype.at" && method == inherited,
+    current == replacement, currentInherited == replacement, result == .num 105,
+    methodDescriptor matches some (.data _ true false true),
+    named == .num 1, protoLength == .num 0, xsLength == .num 2, deleted == .undef]
+
+private def checkPrototypeRefusals : IO Unit := do
+  let ref := HostRef.property "intrinsic.Array" "prototype"
+  let wrongWorld := prototypeWorld "another.prototype"
+  match getProp (callFn 30) ctor (.str "prototype") (initialState World.probe 1 []) with
+  | .unknown (.unansweredHostRef actual) _ =>
+    unless actual = ref do throw (IO.userError s!"unexpected missing host reference {repr actual}")
+  | _ => throw (IO.userError "a missing Array.prototype observation was accepted")
+  match getProp (callFn 30) ctor (.str "prototype") (initialState wrongWorld 1 []) with
+  | .unknown (.model "ambient Array.prototype has an unsupported identity") _ => pure ()
+  | _ => throw (IO.userError "a different Array.prototype identity was accepted")
+
+private def printScenario {w : World} (run : M w (List Bool)) : IO Unit := do
+  let s := { initialState w 1 [] with region := 1 }
+  match run s with
   | .ok values _ => IO.println (String.intercalate "\n" (values.map toString))
   | .throw _ _ => throw (IO.userError "scenario unexpectedly threw")
   | .unknown why _ => throw (IO.userError why.message)
   | .fuel => throw (IO.userError "scenario exhausted fuel")
   | .violated promise => throw (IO.userError s!"scenario violated {promise}")
+
+
+def main : IO Unit := do
+  checkPrototypeRefusals
+  printScenario scenario
+  printScenario observedPrototypeScenario

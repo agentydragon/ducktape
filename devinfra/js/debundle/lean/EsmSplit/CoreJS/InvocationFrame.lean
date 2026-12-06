@@ -551,7 +551,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         · exact reachFrame_typeError "not a constructor"
         · simp only []
           apply
-            (reachFrame_getProp away (callFn n) getter root target (.str "prototype")
+            (reachFrame_getProp away (callFn n) getter root arrayRoot target (.str "prototype")
                 safeTarget).bind
           intro proto hp
           apply (reachFrame_constructorReceiver root allocate proto hp).bind
@@ -576,7 +576,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         split
         · exact reachFrame_typeError "not a constructor"
         · apply
-            (reachFrame_getProp away (callFn n) getter root target (.str "prototype")
+            (reachFrame_getProp away (callFn n) getter root arrayRoot target (.str "prototype")
                 safeTarget).bind
           intro proto hp
           apply (reachFrame_constructorReceiver root allocate proto hp).bind
