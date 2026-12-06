@@ -417,6 +417,74 @@ func TestWorktreeIndexFlagsPreventPrune(t *testing.T) {
 	}
 }
 
+func TestWorktreeCleanupAfterMergePreservesItsBranch(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		squash, pr bool
+	}{
+		{name: "merge commit", pr: true},
+		{name: "squash with merged PR", squash: true, pr: true},
+		{name: "squash with local proof", squash: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := createGitRepository(t)
+			worktree := fixtureWorktree(t, root, "topic")
+			const ref = "refs/heads/topic"
+			writeFixture(t, filepath.Join(worktree, "feature"), []byte("topic work"))
+			fixtureGit(t, worktree, "add", "feature")
+			fixtureGit(t, worktree, "commit", "-m", "add feature")
+			writeFixture(t, filepath.Join(worktree, "feature"), []byte("finish topic work"))
+			fixtureGit(t, worktree, "commit", "-am", "finish feature")
+			tip := fixtureGit(t, worktree, "rev-parse", "HEAD")
+			if tc.squash {
+				fixtureGit(t, root, "merge", "--squash", ref)
+				fixtureGit(t, root, "commit", "-m", "squash topic")
+				if tc.pr {
+					// This follow-up stops a no-op merge from proving the squash.
+					writeFixture(t, filepath.Join(root, "feature"), []byte("change after the PR landed"))
+					fixtureGit(t, root, "commit", "-am", "edit feature after squash")
+				}
+			} else {
+				fixtureGit(t, root, "merge", "--no-ff", "--no-edit", ref)
+			}
+			setFixtureDefault(t, root)
+			plan := gitPlan{path: root, worktrees: true, prune: true}
+			if tc.pr {
+				plan.lookup = func(_ context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
+					batches <- pullRequestBatch{refs: refs, results: map[string]pullRequestStatus{
+						ref: {prs: []pullRequest{{Number: 7, State: "MERGED", Head: tip, Base: "devel"}}},
+					}}
+				}
+			}
+			var finding gitFinding
+			var outcome gitOutcome
+			for event := range startGitCleanup(t.Context(), plan) {
+				switch item := event.(type) {
+				case gitFinding:
+					if item.item == worktree {
+						finding = item
+					}
+				case gitOutcome:
+					if item.item == worktree {
+						outcome = item
+					}
+				case gitProblem:
+					t.Errorf("cleanup problem: %v", item.err)
+				}
+			}
+			if finding.verdict != candidate || outcome.status != removed {
+				t.Fatalf("expected a landed worktree to be removed, got %+v and %+v", finding, outcome)
+			}
+			if _, err := os.Stat(worktree); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("linked worktree still exists: %v", err)
+			}
+			if got := fixtureGit(t, root, "rev-parse", ref); got != tip {
+				t.Fatalf("retained worktree branch = %s, want %s", got, tip)
+			}
+		})
+	}
+}
+
 func TestGitHubWaitDoesNotHoldBazelAndWorktreeUnblocksItsBase(t *testing.T) {
 	root := createGitRepository(t)
 	wt := fixtureWorktree(t, root, "already-landed")

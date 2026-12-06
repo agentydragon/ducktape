@@ -175,16 +175,23 @@ func (r gitRepository) landedAfterAncestry(ctx context.Context, tip string, prs 
 	if tip == "" {
 		return ""
 	}
-	for _, pr := range prs {
-		if pr.State == "MERGED" && pr.Base == r.name() && r.isAncestor(ctx, tip, pr.Head) {
-			return fmt.Sprintf("merged PR #%d covers this tip", pr.Number)
-		}
+	if reason := r.mergedPRLanding(ctx, tip, r.name(), prs); reason != "" {
+		return reason
 	}
 	if r.sameTreeAfterMerge(ctx, tip) {
 		return "merging the tip would leave the default branch tree unchanged"
 	}
 	if r.patchesLanded(ctx, tip) {
 		return "all patches have equivalents on the default branch"
+	}
+	return ""
+}
+
+func (r gitRepository) mergedPRLanding(ctx context.Context, tip, base string, prs []pullRequest) string {
+	for _, pr := range prs {
+		if pr.State == "MERGED" && pr.Base == base && r.isAncestor(ctx, tip, pr.Head) {
+			return fmt.Sprintf("merged PR #%d covers this tip", pr.Number)
+		}
 	}
 	return ""
 }
